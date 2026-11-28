@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+- **Greyed-out buttons stay off.** A button that is busy or unavailable no longer does anything when pressed, across every room. Graphics tuning now refuses Apply, Test, Undervolt and Reset until you accept its warning, and Tune CPU asks before it starts its long test. _Checked in code only._
+- **Text no longer runs under buttons.** Long descriptions beside a button or switch wrap in their own column on Devices, Settings, Storage, Apps and the game page. _Verified: on screen._
+- **One look for every page.** Buttons, chips, switches, cards, rows, search boxes and dialogs are now the same shared pieces in every room, pages share one frame and title row, and Apps lost its outer box. _Verified: on screen._
+- **Exo rests when nothing changes.** Leaving the Library no longer keeps Exo redrawing in the background, hovering Library tiles no longer re-sorts your games, and replies from the host only redraw when something changed. _Verified: on screen._
+- **The top bar stays put.** The bar no longer scrolls away and leaves the window buttons floating over the page; content scrolls under it. _Verified: on screen._
+- **Dialogs fit the window and close properly.** Sheets and dialogs sit below the title bar, fit a small window, close with Escape one layer at a time, and menus open at the thing you pressed. _Checked in code only._
+- **Store fixes.** A finished trailer replays, a paused trailer keeps its frame, the screenshot viewer fits the window, search no longer shows old results, and the game page shows the lowest price on record and similar games. _Checked in code only._
+- **Captures fixes.** Clip speed works, Copy in the snip editor copies, loading shows as loading, and capture dates use your local time. _Checked in code only._
+- **Discord fixes.** The server strip no longer shifts when you pick a server, friends can be picked from the keyboard in a new group, status dots use their colors, and Ctrl+F focuses search. _Verified: on screen._
+- **Gifts and Steam sign-in work again.** Accepting or declining a gift, signing in to Steam on the web, opening store links and copying Discord images now run where Windows needs them to. _Checked in code only._
+- **Exo has its icon.** The window, taskbar, Alt+Tab and Task Manager show the Exo icon. _Verified: on screen._
+- **Plainer words.** Developer terms, raw error text and wrong plurals are gone from messages, and failures say what to do next. _Checked in code only._
+
 ## 4.0.0 — November 28, 2026
 - **Exo is now 0.1 beta.** The new native app starts its own version line: this release shows as 0.1 beta in Settings › About, What's New, Setup and Windows' Installed apps. It is a beta, so expect some bugs; report anything odd from Settings › About › Report a problem. _Verified: on screen._
 - **All-new native desktop interface.** Exo Launcher now runs on a hardware-accelerated native desktop interface by default for faster startup, smoother scrolling, and lower idle memory across Library, Store, Game pages, Discord, Music, Devices, Exo AI, Apps, Captures, and Settings, with your existing settings, games, and accounts carried over automatically. _Verified: on screen._
