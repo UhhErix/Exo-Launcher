@@ -10,23 +10,270 @@ use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, apply_glass, bad, fg_faint, fg_muted,
-    glass_button, glass_button_opt, glass_rim, glass_rim_bottom, glass_rim_top, good, hairline,
-    hex, hover_fill, icon_arrow_up, icon_bell_off, icon_bookmark, icon_bookmark_filled, icon_check,
-    icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz,
-    icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile,
-    icon_sparkles, icon_trash, popover_transition_from, pressed_fill, primary_button, scrim_fill,
-    subtle_fill, type_body, type_control, type_label, type_page, type_section, type_small,
+    BG, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
+    MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_FLIGHT, SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass, art_surface_fill, bad, fg_faint,
+    fg_muted, focus_ring_color, glass_button, glass_button_opt, glass_rim, glass_rim_bottom,
+    glass_rim_top, good, hairline, hex, hover_fill, icon_arrow_up, icon_bell_off, icon_bookmark,
+    icon_bookmark_filled, icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_copy,
+    icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz, icon_paperclip,
+    icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles,
+    icon_trash, popover_transition_from, pressed_fill, primary_button, scrim_fill, subtle_fill,
+    surface_card, text_scale, type_body, type_control, type_label, type_page, type_section,
+    type_small,
 };
+use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
 use rune::{
-    Color, Cursor, El, GrowthSpec, LightboxItem, ScrollSpec, Spring, SpringPair, SurfaceFit,
-    Transition, Tx, auto_grow, col, edit_access, el, lightbox, row, text, text_input,
+    Color, Cursor, El, GrowthSpec, LightboxItem, ScrollSpec, Shape, SpringPair, SurfaceFit,
+    Transition, Tx, auto_grow, canvas, col, edit_access, el, lightbox, row, text, text_input,
 };
 use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
-const QUICK_EMOJIS: &[&str] = &["👍", "🔥", "😂", "❤️", "👀", "🚀"];
+const QUICK_EMOJIS: &[(&str, &str)] = &[
+    ("👍", "Thumbs up"),
+    ("🔥", "Fire"),
+    ("😂", "Face with tears of joy"),
+    ("❤️", "Red heart"),
+    ("👀", "Eyes"),
+    ("🚀", "Rocket"),
+];
+
+fn readable_emoji_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Emoji".into();
+    }
+    let stripped = trimmed.trim_end_matches('\u{fe0f}');
+    for &(glyph, name) in QUICK_EMOJIS {
+        if glyph == trimmed || glyph.trim_end_matches('\u{fe0f}') == stripped {
+            return name.into();
+        }
+    }
+    for &(_, items) in discord_pickers::UNICODE_EMOJI_GROUPS {
+        for &(glyph, name) in items {
+            if glyph == trimmed || glyph.trim_end_matches('\u{fe0f}') == stripped {
+                return name.into();
+            }
+        }
+    }
+    match stripped {
+        "✅" => return "Check mark".into(),
+        "❌" => return "Cross mark".into(),
+        "⭐" => return "Star".into(),
+        "🎉" => return "Party popper".into(),
+        "💯" => return "Hundred points".into(),
+        "🙏" => return "Folded hands".into(),
+        "😎" => return "Smiling face with sunglasses".into(),
+        "🤔" => return "Thinking face".into(),
+        "😭" => return "Loudly crying face".into(),
+        "💀" => return "Skull".into(),
+        "👏" => return "Clapping hands".into(),
+        "💪" => return "Flexed biceps".into(),
+        "🎮" => return "Video game".into(),
+        "🎵" => return "Musical note".into(),
+        "🔗" => return "Link".into(),
+        "📌" => return "Pushpin".into(),
+        "✨" => return "Sparkles".into(),
+        "⚡" => return "High voltage".into(),
+        "⚠" => return "Warning".into(),
+        "ℹ" => return "Information".into(),
+        "◀" | "⬅" => return "Previous".into(),
+        "▶" | "➡" => return "Next".into(),
+        "🔄" => return "Refresh".into(),
+        "🗑" => return "Delete".into(),
+        _ => {}
+    }
+    let candidate = trimmed.split(':').next().unwrap_or(trimmed).trim();
+    if !candidate.is_empty() && candidate.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return candidate.replace(['_', '-'], " ");
+    }
+    "Emoji".into()
+}
+
+fn full_local_datetime_label(at: LocalDate) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    format!(
+        "{} {}, {} at {}",
+        MONTHS[(at.month as usize + 11) % 12],
+        at.day,
+        at.year,
+        at.clock_12h(),
+    )
+}
+
+fn local_day_label(at: LocalDate) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    format!(
+        "{} {}, {}",
+        MONTHS[(at.month as usize + 11) % 12],
+        at.day,
+        at.year,
+    )
+}
+
+fn reply_elbow() -> El {
+    let shape = Shape::new().view_box(18.0, 12.0).stroke(
+        vec![
+            [3.0, 12.0],
+            [3.0, 7.0],
+            [3.3, 5.5],
+            [4.2, 4.2],
+            [5.5, 3.3],
+            [7.0, 3.0],
+            [17.0, 3.0],
+        ],
+        1.5,
+        fg_faint(),
+    );
+    canvas(shape).size(18.0, 12.0)
+}
+
+fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
+    row()
+        .key(key)
+        .role("menuitem")
+        .label_static(label)
+        .focusable(true)
+        .w_full()
+        .min_h(MENU_ROW_MIN_H)
+        .px(MENU_ROW_PAD_X)
+        .gap(MENU_ROW_GAP)
+        .center_y()
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .focus_highlight(hover_fill())
+        .press_scale(ROW_PRESS_SCALE)
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .cursor(Cursor::Pointer)
+        .hit()
+        .press_on_down()
+        .child(icon)
+        .child(text(label).font(type_control()).color(FG))
+}
+
+fn lookup_channel_name<'a>(s: &'a AppState, id: &str) -> Option<&'a str> {
+    if let Some(gid) = s.discord.active_guild_id.as_deref()
+        && let Some(chans) = s.discord.channels_by_guild.get(gid)
+        && let Some(ch) = chans.channels.iter().find(|c| c.id == id)
+    {
+        return Some(ch.name.as_str());
+    }
+    s.discord.channels_by_guild.values().find_map(|chans| {
+        chans
+            .channels
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.name.as_str())
+    })
+}
+
+fn lookup_role<'a>(s: &'a AppState, id: &str) -> Option<discord_md::ResolvedRole<'a>> {
+    let find_in = |chans: &'a exo_rpc::DiscordChannels| {
+        chans.roles.get(id).map(|role| discord_md::ResolvedRole {
+            name: role.name.as_str(),
+            color: role
+                .color
+                .as_deref()
+                .and_then(discord_threads::parse_hex_color),
+        })
+    };
+    if let Some(gid) = s.discord.active_guild_id.as_deref()
+        && let Some(chans) = s.discord.channels_by_guild.get(gid)
+        && let Some(found) = find_in(chans)
+    {
+        return Some(found);
+    }
+    s.discord.channels_by_guild.values().find_map(find_in)
+}
+
+fn build_message_ctx_target(
+    s: &AppState,
+    channel_id: &str,
+    message_id: &str,
+) -> Option<ContextMenuTarget> {
+    let msg = s
+        .discord
+        .chat
+        .messages_by_channel
+        .get(channel_id)?
+        .iter()
+        .find(|m| m.id == message_id)?;
+    let my_id = s.discord.home.me.as_ref().map(|m| m.id.as_str());
+    Some(ContextMenuTarget::DiscordMessage {
+        channel_id: channel_id.to_string(),
+        guild_id: s.discord.active_guild_id.clone(),
+        message_id: msg.id.clone(),
+        author_id: msg.author.id.clone(),
+        author_name: msg.display_name().to_string(),
+        content: msg.content.clone(),
+        mine: my_id == Some(msg.author.id.as_str()),
+        pinned: msg.pinned,
+    })
+}
+
+fn find_component_by_idx(
+    comps: &[DiscordAppComponent],
+    base_idx: usize,
+    target_idx: usize,
+) -> Option<&DiscordAppComponent> {
+    for (i, c) in comps.iter().enumerate() {
+        let idx = if base_idx == usize::MAX {
+            i
+        } else {
+            base_idx * 31 + i
+        };
+        if idx == target_idx && matches!(c.kind, 3 | 5 | 6 | 7 | 8) {
+            return Some(c);
+        }
+        if let Some(found) = find_component_by_idx(&c.components, idx, target_idx) {
+            return Some(found);
+        }
+        if let Some(ref acc) = c.accessory {
+            let acc_idx = idx * 31 + 99;
+            if acc_idx == target_idx && matches!(acc.kind, 3 | 5 | 6 | 7 | 8) {
+                return Some(acc);
+            }
+            if let Some(found) = find_component_by_idx(&acc.components, acc_idx, target_idx) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
 
 fn inline_bar_transition(dy: f32) -> Transition {
     let enter = Transition::offset(0.0, dy).combined(Transition::opacity());
@@ -59,11 +306,19 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn within_seven_minutes(a: &DiscordMessage, b: &DiscordMessage) -> bool {
+fn within_seven_minutes(
+    a: &DiscordMessage,
+    b: &DiscordMessage,
+    a_sent: Option<LocalDate>,
+    b_sent: Option<LocalDate>,
+) -> bool {
     if let (Some(ta), Some(tb)) = (a.snowflake_ms(), b.snowflake_ms()) {
         return (tb - ta).abs() <= 7 * 60 * 1000;
     }
-    a.day_key() == b.day_key() && a.time_short() == b.time_short()
+    match (a_sent, b_sent) {
+        (Some(da), Some(db)) => da.day_index == db.day_index && da.clock_24h() == db.clock_24h(),
+        _ => false,
+    }
 }
 
 fn tiny_action(key: String, label: &'static str, danger: bool, icon: El) -> El {
@@ -76,7 +331,7 @@ fn tiny_action(key: String, label: &'static str, danger: bool, icon: El) -> El {
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .size(24.0, 24.0)
-        .radius(6.0)
+        .radius(RADIUS_SMALL)
         .fill(Color::TRANSPARENT)
         .hover(if danger {
             bad().alpha(0.22)
@@ -84,31 +339,16 @@ fn tiny_action(key: String, label: &'static str, danger: bool, icon: El) -> El {
             hover_fill()
         })
         .press(pressed_fill())
-        .center()
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .center()
         .child(icon)
 }
 
-fn channel_name_map(s: &AppState) -> std::collections::HashMap<String, String> {
-    let mut map = std::collections::HashMap::new();
-    for chans in s.discord.channels_by_guild.values() {
-        for ch in &chans.channels {
-            map.insert(ch.id.clone(), ch.name.clone());
-        }
-        for (id, role) in &chans.roles {
-            map.insert(format!("&{id}"), role.name.clone());
-        }
-    }
-    map
-}
-
-fn embed_card(
-    s: &AppState,
-    embed: &DiscordEmbed,
-    channels: &std::collections::HashMap<String, String>,
-    msg_id: &str,
-    scale: f32,
-) -> El {
+fn embed_card(s: &AppState, embed: &DiscordEmbed, msg_id: &str, scale: f32) -> El {
+    let ch_lookup = |id: &str| lookup_channel_name(s, id);
+    let role_lookup = |id: &str| lookup_role(s, id);
     let accent = embed
         .color
         .filter(|&c| c != 0)
@@ -148,6 +388,11 @@ fn embed_card(
                 .label(title.clone())
                 .focusable(true)
                 .w_full()
+                .min_h(24.0)
+                .radius(RADIUS_SMALL)
+                .hover(hover_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -159,10 +404,11 @@ fn embed_card(
     if let Some(ref desc) = embed.description
         && !desc.is_empty()
     {
-        inner = inner.child(discord_md::render_markdown_with_channels(
+        inner = inner.child(discord_md::render_markdown_with_lookup(
             desc,
             &[],
-            channels,
+            &ch_lookup,
+            &role_lookup,
             msg_id,
             true,
         ));
@@ -173,10 +419,11 @@ fn embed_card(
             let mut fc = col()
                 .gap(2.0)
                 .child(text(f.name.clone()).font(type_label()).color(fg_muted()))
-                .child(discord_md::render_markdown_with_channels(
+                .child(discord_md::render_markdown_with_lookup(
                     &f.value,
                     &[],
-                    channels,
+                    &ch_lookup,
+                    &role_lookup,
                     msg_id,
                     true,
                 ));
@@ -243,8 +490,9 @@ fn embed_card(
                 .radius(RADIUS_SMALL)
                 .continuous_corners()
                 .clip_rounded(RADIUS_SMALL)
-                .fill(Color::WHITE.alpha(0.03))
-                .border(1.0, Color::WHITE.alpha(0.06))
+                .fill(art_surface_fill())
+                .border(1.0, hairline())
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .on_press(move |s: &mut AppState| {
@@ -262,12 +510,13 @@ fn embed_card(
                         );
                     }
                 })
-                .on_secondary_press(move |s: &mut AppState, p, _| {
+                .on_secondary_press(move |s: &mut AppState, p, tx| {
                     s.discord.chat.links.image_menu = Some(ImageMenuState {
                         original_url: orig_c.clone(),
                         x: p.x,
                         y: p.y,
                     });
+                    tx.focus_when_shown("dc-image-menu-copy", true);
                 });
             if let Some(img) = s.remote_image_sized(&url, gw.max(320.0), scale) {
                 tile = tile.pixels_fit(img.pixels(), SurfaceFit::Fill);
@@ -323,12 +572,13 @@ fn embed_card(
                         );
                     }
                 })
-                .on_secondary_press(move |s: &mut AppState, p, _| {
+                .on_secondary_press(move |s: &mut AppState, p, tx| {
                     s.discord.chat.links.image_menu = Some(ImageMenuState {
                         original_url: orig_c.clone(),
                         x: p.x,
                         y: p.y,
                     });
+                    tx.focus_when_shown("dc-image-menu-copy", true);
                 })
                 .pixels_fit(img.pixels(), SurfaceFit::Fit),
         );
@@ -378,12 +628,13 @@ fn embed_card(
                         );
                     }
                 })
-                .on_secondary_press(move |s: &mut AppState, p, _| {
+                .on_secondary_press(move |s: &mut AppState, p, tx| {
                     s.discord.chat.links.image_menu = Some(ImageMenuState {
                         original_url: orig_c.clone(),
                         x: p.x,
                         y: p.y,
                     });
+                    tx.focus_when_shown("dc-image-menu-copy", true);
                 })
                 .pixels_fit(img.pixels(), SurfaceFit::Fit),
         );
@@ -417,7 +668,7 @@ fn embed_card(
         .py(8.0)
         .gap(10.0)
         .radius(RADIUS_SMALL)
-        .fill(Color::WHITE.alpha(0.025))
+        .fill(surface_card())
         .child(el().w(3.0).radius(2.0).fill(accent))
         .child(inner)
 }
@@ -508,12 +759,13 @@ fn render_attachment(s: &AppState, att: &DiscordAttachment, scale: f32) -> El {
                     );
                 }
             })
-            .on_secondary_press(move |s: &mut AppState, p, _| {
+            .on_secondary_press(move |s: &mut AppState, p, tx| {
                 s.discord.chat.links.image_menu = Some(ImageMenuState {
                     original_url: orig_menu.clone(),
                     x: p.x,
                     y: p.y,
                 });
+                tx.focus_when_shown("dc-image-menu-copy", true);
             });
         if let Some(img) = s.remote_image_sized(&url, box_w, scale) {
             frame = frame.pixels_fit(img.pixels(), SurfaceFit::Fit);
@@ -535,11 +787,18 @@ fn render_attachment(s: &AppState, att: &DiscordAttachment, scale: f32) -> El {
                     .focusable(true)
                     .expanded(alt_open)
                     .pin(Some(8.0), None, None, Some(8.0))
-                    .px(6.0)
-                    .py(2.0)
-                    .radius(4.0)
+                    .min_w(32.0)
+                    .min_h(24.0)
+                    .px(8.0)
+                    .center()
+                    .radius(RADIUS_SMALL)
                     .fill(BG.alpha(0.82))
                     .border(1.0, glass_rim())
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -600,17 +859,18 @@ fn render_attachment(s: &AppState, att: &DiscordAttachment, scale: f32) -> El {
                     el().w_full()
                         .px(12.0)
                         .py(8.0)
-                        .fill(hex(0x0c0c10, 1.0))
+                        .fill(discord_md::md_code_block_bg())
                         .child(
                             text(preview)
                                 .font(type_label())
-                                .color(hex(0xe4e4eb, 1.0))
+                                .color(discord_md::md_code_fg())
                                 .w_full()
                                 .wrap(),
                         ),
                 );
                 if long {
                     let u = att.url.clone();
+                    let line_word = if lines.len() == 1 { "line" } else { "lines" };
                     card = card.child(
                         el().key(format!("dc-att-exp-{}", att.id))
                             .role("button")
@@ -622,19 +882,23 @@ fn render_attachment(s: &AppState, att: &DiscordAttachment, scale: f32) -> El {
                             .focusable(true)
                             .expanded(*expanded)
                             .w_full()
+                            .min_h(28.0)
                             .px(12.0)
                             .py(6.0)
                             .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
                             .on_press(move |s: &mut AppState| s.toggle_file_text_expand(&u))
                             .child(
                                 text(if *expanded {
-                                    format!("Collapse ({} lines)", lines.len())
+                                    format!("Collapse ({} {line_word})", lines.len())
                                 } else {
                                     format!(
-                                        "Expand ({}{} lines)",
+                                        "Expand ({}{} {line_word})",
                                         lines.len(),
                                         if *left > 0 { "+" } else { "" }
                                     )
@@ -750,21 +1014,39 @@ fn render_component_node(
             let style = comp.style.unwrap_or(2);
             let is_link = style == 5;
             let label = comp.label.clone().unwrap_or_default();
-            let emoji = comp
-                .emoji
-                .as_ref()
-                .and_then(|e| e.name.as_deref())
-                .map(|n| format!("{n} "))
+            let emoji_raw = comp.emoji.as_ref().and_then(|e| e.name.as_deref());
+            let emoji = emoji_raw
+                .map(|n| {
+                    if label.is_empty() {
+                        n.to_string()
+                    } else {
+                        format!("{n} ")
+                    }
+                })
                 .unwrap_or_default();
             let busy = comp
                 .custom_id
                 .as_deref()
                 .is_some_and(|id| s.discord.chat.apps.component_busy.as_deref() == Some(id));
+            let inactive = comp.disabled || busy;
+            let accessible_label = if !label.is_empty() {
+                label.clone()
+            } else if let Some(raw) = emoji_raw {
+                readable_emoji_name(raw)
+            } else {
+                "Button".to_string()
+            };
             let fill = match style {
                 1 => FG,
                 3 => good().alpha(0.22),
                 4 => bad().alpha(0.22),
                 _ => subtle_fill(),
+            };
+            let hover_c = match style {
+                1 => FG.alpha(0.92),
+                3 => good().alpha(0.30),
+                4 => bad().alpha(0.30),
+                _ => hover_fill(),
             };
             let fg_c = match style {
                 1 => PRIMARY_FG,
@@ -775,13 +1057,9 @@ fn render_component_node(
             let mut btn = row()
                 .key(format!("dc-comp-btn-{}-{idx}", msg.id))
                 .role(if is_link { "link" } else { "button" })
-                .label(if label.is_empty() {
-                    "Button".to_string()
-                } else {
-                    label.clone()
-                })
-                .focusable(!comp.disabled)
-                .disabled(comp.disabled)
+                .label(accessible_label)
+                .focusable(!inactive)
+                .disabled(inactive)
                 .h(30.0)
                 .px(12.0)
                 .gap(5.0)
@@ -789,14 +1067,14 @@ fn render_component_node(
                 .radius(RADIUS_SMALL)
                 .fill(fill)
                 .border(1.0, glass_rim())
-                .opacity(if comp.disabled { 0.45 } else { 1.0 })
-                .cursor(if comp.disabled {
-                    Cursor::Default
+                .opacity(if inactive { DISABLED_ALPHA } else { 1.0 })
+                .cursor(if inactive {
+                    Cursor::NotAllowed
                 } else {
                     Cursor::Pointer
                 })
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
-                .press_on_down()
                 .child(
                     text(if busy {
                         "Working…".to_string()
@@ -806,15 +1084,22 @@ fn render_component_node(
                     .font(type_small())
                     .color(fg_c),
                 );
+            if !inactive {
+                btn = btn
+                    .hover(hover_c)
+                    .press(pressed_fill())
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK);
+            }
             if is_link {
                 btn = btn.child(icon_external(12.0, fg_c));
-                if let Some(ref url) = comp.url {
+                if !inactive && let Some(ref url) = comp.url {
                     let u = url.clone();
                     btn = btn.on_press(move |s: &mut AppState| s.open_external_url(&u));
                 }
-            } else if !comp.disabled
-                && let Some(ref custom_id) = comp.custom_id
-            {
+            } else if !inactive && let Some(ref custom_id) = comp.custom_id {
                 let cid = msg.channel_id.clone();
                 let mid = msg.id.clone();
                 let app_id = msg
@@ -846,96 +1131,59 @@ fn render_component_node(
                 .clone()
                 .unwrap_or_else(|| "Select an option".into());
             let sid_toggle = select_id.clone();
-            let mut box_col = col().w(300.0).gap(4.0).child(
-                row()
-                    .key(format!("dc-comp-sel-{select_id}"))
-                    .role("button")
-                    .label(placeholder.clone())
-                    .focusable(true)
-                    .expanded(is_open)
-                    .w_full()
-                    .h(34.0)
-                    .px(10.0)
-                    .justify_between()
-                    .center_y()
-                    .radius(RADIUS_SMALL)
-                    .fill(subtle_fill())
-                    .border(1.0, glass_rim())
+            let has_options = !comp.options.is_empty();
+            let inactive = comp.disabled;
+            let mut trigger = row()
+                .key(format!("dc-comp-sel-{select_id}"))
+                .role("button")
+                .label(placeholder.clone())
+                .focusable(!inactive)
+                .disabled(inactive)
+                .expanded(is_open)
+                .w(300.0)
+                .h(34.0)
+                .px(10.0)
+                .justify_between()
+                .center_y()
+                .radius(RADIUS_SMALL)
+                .fill(subtle_fill())
+                .border(1.0, glass_rim())
+                .opacity(if inactive { DISABLED_ALPHA } else { 1.0 })
+                .cursor(if inactive {
+                    Cursor::NotAllowed
+                } else {
+                    Cursor::Pointer
+                })
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .hit()
+                .child(text(placeholder).font(type_small()).color(fg_muted()))
+                .child(if is_open {
+                    icon_chevron_up(13.0, fg_faint())
+                } else {
+                    icon_chevron_down(13.0, fg_faint())
+                });
+            if !inactive {
+                trigger = trigger
                     .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
+                    .press(pressed_fill())
                     .press_on_down()
-                    .on_press(move |s: &mut AppState| {
+                    .press_scale(ROW_PRESS_SCALE)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .on_press_tx(move |s: &mut AppState, tx| {
                         if s.discord.chat.apps.open_select_id.as_deref()
                             == Some(sid_toggle.as_str())
                         {
                             s.discord.chat.apps.open_select_id = None;
                         } else {
                             s.discord.chat.apps.open_select_id = Some(sid_toggle.clone());
+                            if has_options {
+                                tx.focus_when_shown(format!("dc-comp-sopt-{sid_toggle}-0"), true);
+                            }
                         }
-                    })
-                    .child(text(placeholder).font(type_small()).color(fg_muted()))
-                    .child(
-                        text(if is_open { "▲" } else { "▼" })
-                            .font(type_label())
-                            .color(fg_faint()),
-                    ),
-            );
-            if is_open && !comp.options.is_empty() {
-                let mut opts = col()
-                    .w_full()
-                    .padding(4.0)
-                    .gap(2.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .border(1.0, glass_rim());
-                for (oi, opt) in comp.options.iter().enumerate() {
-                    let cid = msg.channel_id.clone();
-                    let mid = msg.id.clone();
-                    let app_id = msg
-                        .application_id
-                        .clone()
-                        .unwrap_or_else(|| msg.author.id.clone());
-                    let flags = msg.flags;
-                    let ctype = comp.kind;
-                    let cust = comp.custom_id.clone().unwrap_or_default();
-                    let val = opt.value.clone();
-                    opts = opts.child(
-                        col()
-                            .key(format!("dc-comp-sopt-{select_id}-{oi}"))
-                            .role("option")
-                            .label(opt.label.clone())
-                            .focusable(true)
-                            .w_full()
-                            .px(8.0)
-                            .py(6.0)
-                            .radius(6.0)
-                            .hover(hover_fill())
-                            .cursor(Cursor::Pointer)
-                            .hit()
-                            .press_on_down()
-                            .on_press(move |s: &mut AppState| {
-                                s.press_message_component(ComponentPress {
-                                    channel_id: &cid,
-                                    message_id: &mid,
-                                    application_id: &app_id,
-                                    message_flags: flags,
-                                    component_type: ctype,
-                                    custom_id: &cust,
-                                    values: Some(vec![val.clone()]),
-                                });
-                            })
-                            .child(text(opt.label.clone()).font(type_small()).color(FG))
-                            .child(if let Some(ref d) = opt.description {
-                                text(d.clone()).font(type_label()).color(fg_faint())
-                            } else {
-                                el()
-                            }),
-                    );
-                }
-                box_col = box_col.child(opts);
+                    });
             }
-            box_col
+            trigger
         }
         9 => {
             let mut inner = col().grow(1.0).min_w(0.0).gap(4.0);
@@ -982,7 +1230,12 @@ fn render_component_node(
 
 fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f32) -> Vec<El> {
     let mut out = Vec::new();
-    if let Some(jam_url) = extract_spotify_jam_url(&msg.content)
+    if !msg.content.contains("://") {
+        return out;
+    }
+    let lower_content = msg.content.to_ascii_lowercase();
+    if lower_content.contains("spotify.")
+        && let Some(jam_url) = extract_spotify_jam_url(&msg.content)
         && s.discord
             .chat
             .links
@@ -1026,196 +1279,213 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
         );
     }
 
-    for code in extract_invite_codes(&msg.content) {
-        match s.discord.chat.links.invites.get(&code) {
-            Some(InviteCardEntry::Loaded(inv)) => {
-                let title = inv.name.clone().unwrap_or_else(|| "Discord server".into());
-                let joined = inv.joined;
-                let code_c = code.clone();
-                let gid_c = inv.guild_id.clone();
-                let cid_c = inv.channel_id.clone();
-                let subtitle = match (inv.online, inv.members) {
-                    (Some(o), Some(m)) => format!("{o} Online · {m} Members"),
-                    (None, Some(m)) => format!("{m} Members"),
-                    _ => "Server invite".into(),
-                };
-                out.push(
-                    col()
-                        .key(format!("dc-invcard-{}-{code}", msg.id))
-                        .w(400.0)
-                        .padding(12.0)
-                        .gap(8.0)
-                        .radius(RADIUS_CARD)
-                        .fill(card_surface())
-                        .border(1.0, glass_rim())
-                        .child(
-                            text(if is_mine {
-                                "You sent an invite to join a server"
-                            } else {
-                                "You've been invited to join a server"
-                            })
-                            .font(type_label())
-                            .color(fg_muted()),
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .gap(10.0)
-                                .center_y()
-                                .child(avatar_box(
-                                    s,
-                                    inv.icon.as_deref(),
-                                    &title,
-                                    40.0,
-                                    10.0,
-                                    None,
-                                    false,
-                                    scale,
-                                ))
-                                .child(
-                                    col()
-                                        .grow(1.0)
-                                        .min_w(0.0)
-                                        .child(
-                                            text(title).font(type_control()).color(FG).truncate(),
-                                        )
-                                        .child(text(subtitle).font(type_label()).color(fg_muted())),
-                                )
-                                .child(if joined {
-                                    glass_button_opt("dc-inv-go", "Joined", None, false)
-                                        .key(format!("dc-inv-go-{code}"))
-                                        .on_press(move |s: &mut AppState| {
-                                            if let Some(ref g) = gid_c {
-                                                s.open_discord_guild(g);
-                                                if let Some(ref c) = cid_c {
-                                                    s.open_discord_channel(c);
-                                                }
-                                            }
-                                        })
+    if msg.content.contains("discord.gg/")
+        || msg.content.contains("discord.com/invite/")
+        || msg.content.contains("discordapp.com/invite/")
+    {
+        for code in extract_invite_codes(&msg.content) {
+            match s.discord.chat.links.invites.get(&code) {
+                Some(InviteCardEntry::Loaded(inv)) => {
+                    let title = inv.name.clone().unwrap_or_else(|| "Discord server".into());
+                    let joined = inv.joined;
+                    let code_c = code.clone();
+                    let gid_c = inv.guild_id.clone();
+                    let cid_c = inv.channel_id.clone();
+                    let subtitle = match (inv.online, inv.members) {
+                        (Some(o), Some(m)) => format!(
+                            "{o} online · {m} {}",
+                            if m == 1 { "member" } else { "members" }
+                        ),
+                        (None, Some(m)) => {
+                            format!("{m} {}", if m == 1 { "member" } else { "members" })
+                        }
+                        _ => "Server invite".into(),
+                    };
+                    out.push(
+                        col()
+                            .key(format!("dc-invcard-{}-{code}", msg.id))
+                            .w(400.0)
+                            .padding(12.0)
+                            .gap(8.0)
+                            .radius(RADIUS_CARD)
+                            .fill(card_surface())
+                            .border(1.0, glass_rim())
+                            .child(
+                                text(if is_mine {
+                                    "You sent an invite to join a server"
                                 } else {
-                                    primary_button("dc-inv-join", "Join", None)
-                                        .key(format!("dc-inv-join-{code}"))
-                                        .on_press(move |s: &mut AppState| {
-                                            s.join_invite_code(&code_c)
-                                        })
-                                }),
-                        ),
-                );
-            }
-            Some(InviteCardEntry::Invalid) => {
-                out.push(
-                    col()
-                        .w(400.0)
-                        .padding(12.0)
-                        .gap(4.0)
-                        .radius(RADIUS_CARD)
-                        .fill(card_surface())
-                        .border(1.0, hairline())
-                        .child(
-                            text("Invalid invite")
-                                .font(type_control())
+                                    "You’ve been invited to join a server"
+                                })
+                                .font(type_label())
                                 .color(fg_muted()),
-                        )
-                        .child(
-                            text(if is_mine {
-                                "Try sending a new invite"
-                            } else {
-                                "Ask for a new invite"
-                            })
-                            .font(type_label())
-                            .color(fg_faint()),
-                        ),
-                );
+                            )
+                            .child(
+                                row()
+                                    .w_full()
+                                    .gap(10.0)
+                                    .center_y()
+                                    .child(avatar_box(
+                                        s,
+                                        inv.icon.as_deref(),
+                                        &title,
+                                        40.0,
+                                        10.0,
+                                        None,
+                                        false,
+                                        scale,
+                                    ))
+                                    .child(
+                                        col()
+                                            .grow(1.0)
+                                            .min_w(0.0)
+                                            .child(
+                                                text(title)
+                                                    .font(type_control())
+                                                    .color(FG)
+                                                    .truncate(),
+                                            )
+                                            .child(
+                                                text(subtitle).font(type_label()).color(fg_muted()),
+                                            ),
+                                    )
+                                    .child(if joined {
+                                        glass_button_opt("dc-inv-go", "Joined", None, false)
+                                            .key(format!("dc-inv-go-{code}"))
+                                            .on_press(move |s: &mut AppState| {
+                                                if let Some(ref g) = gid_c {
+                                                    s.open_discord_guild(g);
+                                                    if let Some(ref c) = cid_c {
+                                                        s.open_discord_channel(c);
+                                                    }
+                                                }
+                                            })
+                                    } else {
+                                        primary_button("dc-inv-join", "Join", None)
+                                            .key(format!("dc-inv-join-{code}"))
+                                            .on_press(move |s: &mut AppState| {
+                                                s.join_invite_code(&code_c)
+                                            })
+                                    }),
+                            ),
+                    );
+                }
+                Some(InviteCardEntry::Invalid) => {
+                    out.push(
+                        col()
+                            .w(400.0)
+                            .padding(12.0)
+                            .gap(4.0)
+                            .radius(RADIUS_CARD)
+                            .fill(card_surface())
+                            .border(1.0, hairline())
+                            .child(
+                                text("Invalid invite")
+                                    .font(type_control())
+                                    .color(fg_muted()),
+                            )
+                            .child(
+                                text(if is_mine {
+                                    "Send a new invite."
+                                } else {
+                                    "Ask for a new invite."
+                                })
+                                .font(type_label())
+                                .color(fg_faint()),
+                            ),
+                    );
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 
-    for code in extract_gift_codes(&msg.content) {
-        match s.discord.chat.links.gifts.get(&code) {
-            Some(GiftCardEntry::Loaded(gift)) => {
-                let claimed = gift.redeemed;
-                let code_c = code.clone();
-                let cid_c = msg.channel_id.clone();
-                out.push(
-                    col()
-                        .key(format!("dc-gift-{}-{code}", msg.id))
-                        .w(400.0)
-                        .padding(12.0)
-                        .gap(8.0)
-                        .radius(RADIUS_CARD)
-                        .fill(card_surface())
-                        .border(1.0, glass_rim())
-                        .child(
-                            text(match gift.gifter.as_deref() {
-                                Some(g) => format!("{g} sent a gift"),
-                                None if is_mine => "You sent a gift".into(),
-                                None => "You received a gift".into(),
-                            })
-                            .font(type_label())
-                            .color(fg_muted()),
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .gap(10.0)
-                                .center_y()
-                                .child(icon_sparkles(22.0, good()))
-                                .child(
-                                    col()
-                                        .grow(1.0)
-                                        .min_w(0.0)
-                                        .child(
-                                            text(gift.name.clone())
-                                                .font(type_control())
-                                                .color(FG)
-                                                .truncate(),
-                                        )
-                                        .child(
-                                            text(if claimed {
-                                                "Claimed"
-                                            } else {
-                                                "Ready to claim"
-                                            })
-                                            .font(type_label())
-                                            .color(fg_muted()),
-                                        ),
-                                )
-                                .child(if claimed {
-                                    glass_button_opt("dc-gift-done", "Claimed", None, false)
-                                        .key(format!("dc-gift-done-{code}"))
-                                } else {
-                                    primary_button("dc-gift-claim", "Accept", None)
-                                        .key(format!("dc-gift-claim-{code}"))
-                                        .on_press(move |s: &mut AppState| {
-                                            s.redeem_gift_code(&code_c, Some(&cid_c))
-                                        })
-                                }),
-                        ),
-                );
-            }
-            Some(GiftCardEntry::Invalid) => {
-                out.push(
-                    col()
-                        .w(400.0)
-                        .padding(12.0)
-                        .gap(4.0)
-                        .radius(RADIUS_CARD)
-                        .fill(card_surface())
-                        .border(1.0, hairline())
-                        .child(
-                            text("Gift expired or invalid")
-                                .font(type_control())
-                                .color(fg_muted()),
-                        )
-                        .child(
-                            text("This gift code can no longer be claimed.")
+    if msg.content.contains("discord.gift/") || msg.content.contains("discord.com/gifts/") {
+        for code in extract_gift_codes(&msg.content) {
+            match s.discord.chat.links.gifts.get(&code) {
+                Some(GiftCardEntry::Loaded(gift)) => {
+                    let claimed = gift.redeemed;
+                    let code_c = code.clone();
+                    let cid_c = msg.channel_id.clone();
+                    out.push(
+                        col()
+                            .key(format!("dc-gift-{}-{code}", msg.id))
+                            .w(400.0)
+                            .padding(12.0)
+                            .gap(8.0)
+                            .radius(RADIUS_CARD)
+                            .fill(card_surface())
+                            .border(1.0, glass_rim())
+                            .child(
+                                text(match gift.gifter.as_deref() {
+                                    Some(g) => format!("{g} sent a gift"),
+                                    None if is_mine => "You sent a gift".into(),
+                                    None => "You received a gift".into(),
+                                })
                                 .font(type_label())
-                                .color(fg_faint()),
-                        ),
-                );
+                                .color(fg_muted()),
+                            )
+                            .child(
+                                row()
+                                    .w_full()
+                                    .gap(10.0)
+                                    .center_y()
+                                    .child(icon_sparkles(22.0, good()))
+                                    .child(
+                                        col()
+                                            .grow(1.0)
+                                            .min_w(0.0)
+                                            .child(
+                                                text(gift.name.clone())
+                                                    .font(type_control())
+                                                    .color(FG)
+                                                    .truncate(),
+                                            )
+                                            .child(
+                                                text(if claimed {
+                                                    "Claimed"
+                                                } else {
+                                                    "Ready to claim"
+                                                })
+                                                .font(type_label())
+                                                .color(fg_muted()),
+                                            ),
+                                    )
+                                    .child(if claimed {
+                                        glass_button_opt("dc-gift-done", "Claimed", None, false)
+                                            .key(format!("dc-gift-done-{code}"))
+                                    } else {
+                                        primary_button("dc-gift-claim", "Accept", None)
+                                            .key(format!("dc-gift-claim-{code}"))
+                                            .on_press(move |s: &mut AppState| {
+                                                s.redeem_gift_code(&code_c, Some(&cid_c))
+                                            })
+                                    }),
+                            ),
+                    );
+                }
+                Some(GiftCardEntry::Invalid) => {
+                    out.push(
+                        col()
+                            .w(400.0)
+                            .padding(12.0)
+                            .gap(4.0)
+                            .radius(RADIUS_CARD)
+                            .fill(card_surface())
+                            .border(1.0, hairline())
+                            .child(
+                                text("This gift expired or isn’t valid")
+                                    .font(type_control())
+                                    .color(fg_muted()),
+                            )
+                            .child(
+                                text("This gift code can no longer be claimed.")
+                                    .font(type_label())
+                                    .color(fg_faint()),
+                            ),
+                    );
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 
@@ -1225,6 +1495,16 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
 fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
     let my_id = s.discord.home.me.as_ref().map(|m| m.id.as_str());
     let name = msg.display_name().to_string();
+    let sent = msg.sent_at(to_local_date);
+    let ts_el = || -> El {
+        match sent {
+            Some(at) => text(at.clock_12h())
+                .label(full_local_datetime_label(at))
+                .font(type_label())
+                .color(fg_faint()),
+            None => el(),
+        }
+    };
     match msg.msg_type {
         3 => {
             let ended = msg
@@ -1248,6 +1528,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
             Some(
                 row()
                     .key(format!("dc-msg-row-{}", msg.id))
+                    .role("listitem")
                     .w_full()
                     .px(16.0)
                     .py(6.0)
@@ -1255,7 +1536,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .center_y()
                     .child(icon_phone(14.0, if missed { bad() } else { good() }))
                     .child(text(line).font(type_small()).color(fg_muted()))
-                    .child(text(msg.time_short()).font(type_label()).color(fg_faint())),
+                    .child(ts_el()),
             )
         }
         18 => {
@@ -1267,6 +1548,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .unwrap_or_else(|| msg.content.clone());
             let mut r = row()
                 .key(format!("dc-msg-row-{}", msg.id))
+                .role("listitem")
                 .w_full()
                 .px(16.0)
                 .py(6.0)
@@ -1278,13 +1560,18 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                         .font(type_small())
                         .color(fg_muted()),
                 )
-                .child(text(msg.time_short()).font(type_label()).color(fg_faint()));
+                .child(ts_el());
             if let Some(ref th) = msg.thread {
                 let tid = th.id.clone();
                 r = r
                     .role("button")
                     .label(format!("Open thread {thread_name}"))
                     .focusable(true)
+                    .radius(RADIUS_SMALL)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -1321,26 +1608,30 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 && votes > 0
             {
                 format!(
-                    "{name}'s poll \"{question}\" closed. {w} won with {votes} of {total} votes."
+                    "{name}’s poll “{question}” closed. {w} won with {votes} of {total} {}.",
+                    if total == 1 { "vote" } else { "votes" }
                 )
             } else {
-                format!("{name}'s poll \"{question}\" closed. There was no winner.")
+                format!("{name}’s poll “{question}” closed. There was no winner.")
             };
             Some(
                 row()
                     .key(format!("dc-msg-row-{}", msg.id))
+                    .role("listitem")
                     .w_full()
                     .px(16.0)
                     .py(6.0)
                     .gap(8.0)
                     .center_y()
                     .child(icon_check(14.0, good()))
-                    .child(text(summary).font(type_small()).color(fg_muted()).wrap()),
+                    .child(text(summary).font(type_small()).color(fg_muted()).wrap())
+                    .child(ts_el()),
             )
         }
         6 => Some(
             row()
                 .key(format!("dc-msg-row-{}", msg.id))
+                .role("listitem")
                 .w_full()
                 .px(16.0)
                 .py(6.0)
@@ -1352,15 +1643,12 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                         .font(type_small())
                         .color(fg_muted()),
                 )
-                .child(
-                    text(msg.time_short_12h())
-                        .font(type_label())
-                        .color(fg_faint()),
-                ),
+                .child(ts_el()),
         ),
         67 => Some(
             row()
                 .key(format!("dc-msg-row-{}", msg.id))
+                .role("listitem")
                 .w_full()
                 .px(16.0)
                 .py(6.0)
@@ -1372,14 +1660,269 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                         .font(type_small())
                         .color(fg_muted()),
                 )
-                .child(
-                    text(msg.time_short_12h())
-                        .font(type_label())
-                        .color(fg_faint()),
-                ),
+                .child(ts_el()),
         ),
         _ => None,
     }
+}
+
+fn hash_message_row_version(
+    s: &AppState,
+    channel_id: &str,
+    msg: &DiscordMessage,
+    prev: Option<&DiscordMessage>,
+    scale: f32,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    channel_id.hash(&mut h);
+    msg.id.hash(&mut h);
+    msg.msg_type.hash(&mut h);
+    msg.content.hash(&mut h);
+    msg.timestamp.hash(&mut h);
+    msg.edited_timestamp.hash(&mut h);
+    msg.pending.hash(&mut h);
+    msg.failed.hash(&mut h);
+    msg.pinned.hash(&mut h);
+    msg.flags.hash(&mut h);
+    msg.author.id.hash(&mut h);
+    msg.author.username.hash(&mut h);
+    msg.author.global_name.hash(&mut h);
+    msg.author.avatar.hash(&mut h);
+    msg.author.bot.hash(&mut h);
+    if let Some(p) = prev {
+        p.id.hash(&mut h);
+        p.msg_type.hash(&mut h);
+        p.author.id.hash(&mut h);
+        p.timestamp.hash(&mut h);
+    } else {
+        0u8.hash(&mut h);
+    }
+    s.discord
+        .home
+        .me
+        .as_ref()
+        .map(|m| m.id.as_str())
+        .hash(&mut h);
+    s.discord.active_guild_id.hash(&mut h);
+    (s.discord.chat.emoji_picker_for.as_deref() == Some(msg.id.as_str())).hash(&mut h);
+    s.discord.revealed_spoilers.contains(&msg.id).hash(&mut h);
+    (s.discord.chat.highlighted_message_id.as_deref() == Some(msg.id.as_str())).hash(&mut h);
+    s.discord
+        .chat
+        .inbox
+        .bookmark_ids
+        .contains(&msg.id)
+        .hash(&mut h);
+    if let Some(gid) = s.discord.active_guild_id.as_deref()
+        && let Some(c) = s
+            .discord
+            .chat
+            .links
+            .guild_colors
+            .get(gid)
+            .and_then(|m| m.get(&msg.author.id))
+    {
+        c.hash(&mut h);
+    }
+    if msg.content.contains("<#") || msg.content.contains("<@&") || !msg.embeds.is_empty() {
+        s.discord.channels_rev.hash(&mut h);
+    }
+    if let Some(av) = msg.author.avatar_url() {
+        s.discord_remote_image_sized(&av, 64.0, scale)
+            .is_some()
+            .hash(&mut h);
+    }
+    if let Some(ref r) = msg.referenced_message {
+        r.id.hash(&mut h);
+        r.content.hash(&mut h);
+        r.author.id.hash(&mut h);
+        if let Some(rav) = r.author.avatar_url() {
+            s.discord_remote_image_sized(&rav, 64.0, scale)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    msg.reactions.len().hash(&mut h);
+    for r in &msg.reactions {
+        r.count.hash(&mut h);
+        r.me.hash(&mut h);
+        r.me_burst.hash(&mut h);
+        r.emoji.id.hash(&mut h);
+        r.emoji.name.hash(&mut h);
+        if let Some(ref d) = r.count_details {
+            d.normal.hash(&mut h);
+            d.burst.hash(&mut h);
+        }
+        if let Some(ref eid) = r.emoji.id {
+            let url = format!("https://cdn.discordapp.com/emojis/{eid}.webp?size=48");
+            s.remote_image_sized(&url, 24.0, scale)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    msg.attachments.len().hash(&mut h);
+    for att in &msg.attachments {
+        att.id.hash(&mut h);
+        att.filename.hash(&mut h);
+        att.flags.hash(&mut h);
+        s.discord
+            .chat
+            .links
+            .revealed_media
+            .contains(&att.id)
+            .hash(&mut h);
+        s.discord
+            .chat
+            .links
+            .alt_shown
+            .contains(&att.id)
+            .hash(&mut h);
+        if att.is_image() {
+            let box_w = att
+                .width
+                .filter(|&w| w > 0)
+                .map(|w| (w as f32).min(420.0))
+                .unwrap_or(340.0);
+            s.remote_image_sized(att.best_image_url(), box_w, scale)
+                .is_some()
+                .hash(&mut h);
+        } else if is_text_preview_filename(&att.filename, att.content_type.as_deref()) {
+            match s.discord.chat.links.file_texts.get(&att.url) {
+                Some(FileTextEntry::Loading) => 1u8.hash(&mut h),
+                Some(FileTextEntry::Failed) => 2u8.hash(&mut h),
+                Some(FileTextEntry::Loaded {
+                    text,
+                    left,
+                    expanded,
+                }) => {
+                    3u8.hash(&mut h);
+                    text.len().hash(&mut h);
+                    left.hash(&mut h);
+                    expanded.hash(&mut h);
+                }
+                None => 0u8.hash(&mut h),
+            }
+        }
+    }
+    msg.embeds.len().hash(&mut h);
+    for emb in &msg.embeds {
+        emb.title.hash(&mut h);
+        emb.description.hash(&mut h);
+        emb.color.hash(&mut h);
+        emb.fields.len().hash(&mut h);
+        if let Some(url) = emb
+            .image
+            .as_ref()
+            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
+            .map(exo_rpc::remote_art::normalize_gif_image_url)
+        {
+            s.remote_image_sized(&url, 360.0, scale)
+                .is_some()
+                .hash(&mut h);
+        }
+        if let Some(url) = emb
+            .thumbnail
+            .as_ref()
+            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
+            .map(exo_rpc::remote_art::normalize_gif_image_url)
+        {
+            s.remote_image_sized(&url, 240.0, scale)
+                .is_some()
+                .hash(&mut h);
+        }
+        if let Some(url) = emb
+            .video
+            .as_ref()
+            .and_then(|v| v.url.as_deref().or(v.proxy_url.as_deref()))
+            .map(exo_rpc::remote_art::normalize_gif_image_url)
+        {
+            s.remote_image_sized(&url, 340.0, scale)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    msg.sticker_items.len().hash(&mut h);
+    for st in &msg.sticker_items {
+        st.id.hash(&mut h);
+        let url = discord_pickers::sticker_cdn_url(&st.id, st.format_type, 160);
+        s.remote_image_sized(&url, 128.0, scale)
+            .is_some()
+            .hash(&mut h);
+    }
+    if let Some(ref poll) = msg.poll {
+        poll.answers.len().hash(&mut h);
+        if let Some(ref res) = poll.results {
+            res.is_finalized.hash(&mut h);
+            for ac in &res.answer_counts {
+                ac.id.hash(&mut h);
+                ac.count.hash(&mut h);
+                ac.me_voted.hash(&mut h);
+            }
+        }
+        if let Some(picks) = s.discord.chat.poll_picks.get(&msg.id) {
+            let mut sorted: Vec<i32> = picks.iter().copied().collect();
+            sorted.sort_unstable();
+            sorted.hash(&mut h);
+        }
+    }
+    if !msg.components.is_empty() {
+        msg.components.len().hash(&mut h);
+        s.discord.chat.apps.component_busy.hash(&mut h);
+        s.discord.chat.apps.component_error.hash(&mut h);
+        let open_here = s
+            .discord
+            .chat
+            .apps
+            .open_select_id
+            .as_deref()
+            .filter(|sid| sid.starts_with(&msg.id));
+        open_here.hash(&mut h);
+    }
+    if let Some(ref th) = msg.thread {
+        th.id.hash(&mut h);
+        th.name.hash(&mut h);
+        th.message_count.hash(&mut h);
+    }
+    if msg.content.contains("://") {
+        if msg.content.contains("discord.gg/")
+            || msg.content.contains("discord.com/invite/")
+            || msg.content.contains("discordapp.com/invite/")
+        {
+            for code in extract_invite_codes(&msg.content) {
+                match s.discord.chat.links.invites.get(&code) {
+                    Some(InviteCardEntry::Loaded(inv)) => {
+                        1u8.hash(&mut h);
+                        inv.joined.hash(&mut h);
+                        inv.name.hash(&mut h);
+                    }
+                    Some(InviteCardEntry::Invalid) => 2u8.hash(&mut h),
+                    Some(InviteCardEntry::Loading) => 3u8.hash(&mut h),
+                    None => 0u8.hash(&mut h),
+                }
+            }
+        }
+        if msg.content.contains("discord.gift/") || msg.content.contains("discord.com/gifts/") {
+            for code in extract_gift_codes(&msg.content) {
+                match s.discord.chat.links.gifts.get(&code) {
+                    Some(GiftCardEntry::Loaded(g)) => {
+                        1u8.hash(&mut h);
+                        g.redeemed.hash(&mut h);
+                    }
+                    Some(GiftCardEntry::Invalid) => 2u8.hash(&mut h),
+                    Some(GiftCardEntry::Loading) => 3u8.hash(&mut h),
+                    None => 0u8.hash(&mut h),
+                }
+            }
+        }
+        if msg.content.to_ascii_lowercase().contains("spotify.")
+            && let Some(jam_url) = extract_spotify_jam_url(&msg.content)
+        {
+            s.discord.chat.links.jams.get(&jam_url).hash(&mut h);
+        }
+    }
+    scale.to_bits().hash(&mut h);
+    text_scale().to_bits().hash(&mut h);
+    h.finish()
 }
 
 fn message_row(
@@ -1395,13 +1938,21 @@ fn message_row(
 
     let my_id = s.discord.home.me.as_ref().map(|m| m.id.as_str());
     let is_mine = my_id == Some(msg.author.id.as_str());
-    let new_day = prev.is_none_or(|p| !msg.day_key().is_empty() && p.day_key() != msg.day_key());
+    let sent = msg.sent_at(to_local_date);
+    let prev_sent = prev.and_then(|p| p.sent_at(to_local_date));
+    let new_day = match (sent, prev_sent) {
+        (Some(cur), Some(p)) => cur.day_index != p.day_index,
+        (Some(_), None) => true,
+        _ => false,
+    };
     let grouped = !new_day
         && msg.referenced_message.is_none()
         && msg.interaction_metadata.is_none()
         && msg.interaction.is_none()
         && prev.is_some_and(|p| {
-            p.msg_type == 0 && p.author.id == msg.author.id && within_seven_minutes(p, msg)
+            p.msg_type == 0
+                && p.author.id == msg.author.id
+                && within_seven_minutes(p, msg, prev_sent, sent)
         });
 
     let is_editing = s
@@ -1444,7 +1995,7 @@ fn message_row(
 
     if let Some(ref r) = msg.referenced_message {
         let preview: String = if r.content.is_empty() {
-            "Click to see attachment".into()
+            "Attachment".into()
         } else {
             r.content.chars().take(80).collect()
         };
@@ -1459,21 +2010,22 @@ fn message_row(
                 .label(format!("Jump to reply from {}", r.display_name()))
                 .focusable(true)
                 .w_full()
+                .min_h(24.0)
+                .px(4.0)
                 .gap(6.0)
                 .center_y()
+                .radius(RADIUS_SMALL)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
                 .on_press(move |s: &mut AppState| {
                     s.jump_to_discord_message(jump_gid.as_deref(), &jump_cid, &jump_mid)
                 })
-                .child(
-                    el().w(14.0)
-                        .h(10.0)
-                        .mt(4.0)
-                        .border_sides([1.5, 0.0, 0.0, 1.5], fg_faint())
-                        .radius(4.0),
-                )
+                .child(reply_elbow())
                 .child(avatar_box(
                     s,
                     r_av.as_deref(),
@@ -1505,12 +2057,16 @@ fn message_row(
     let msg_content_for_edit = msg.content.clone();
     let is_pinned = msg.pinned;
 
-    let mut actions = row().gap(2.0).center_y();
+    let mut actions = row()
+        .key(format!("dc-msg-actions-{}", msg.id))
+        .gap(2.0)
+        .center_y();
     if !show_emoji_bar {
         actions = actions.group_opacity(0.0, 1.0);
     }
     {
         let mid_e = mid_actions.clone();
+        let first_qrx = format!("dc-qrx-{}-{}", msg.id, QUICK_EMOJIS[0].0);
         actions = actions.child(
             tiny_action(
                 format!("dc-msg-react-{}", msg.id),
@@ -1518,12 +2074,14 @@ fn message_row(
                 false,
                 icon_smile(13.0, fg_faint()),
             )
-            .on_press(move |s: &mut AppState| {
+            .expanded(show_emoji_bar)
+            .on_press_tx(move |s: &mut AppState, tx| {
                 if s.discord.chat.emoji_picker_for.as_deref() == Some(mid_e.as_str()) {
                     s.discord.chat.emoji_picker_for = None;
                     s.discord.chat.picker.open_for_reaction = None;
                 } else {
                     s.open_expression_picker_for_reaction(&mid_e);
+                    tx.focus_when_shown(first_qrx.clone(), true);
                 }
             }),
         );
@@ -1538,9 +2096,10 @@ fn message_row(
                 false,
                 icon_reply(13.0, fg_faint()),
             )
-            .on_press(move |s: &mut AppState| {
+            .on_press_tx(move |s: &mut AppState, tx| {
                 s.discord.chat.reply_to = Some((mid_r.clone(), name_r.clone()));
                 s.discord.chat.reply_ping = true;
+                tx.focus_when_shown("dc-composer-input", false);
             }),
         );
     }
@@ -1554,6 +2113,7 @@ fn message_row(
                 false,
                 icon_pin(13.0, if is_pinned { good() } else { fg_faint() }),
             )
+            .checked(is_pinned)
             .on_press(move |s: &mut AppState| s.toggle_discord_pin(&cid_p, &mid_p, is_pinned)),
         );
     }
@@ -1576,6 +2136,7 @@ fn message_row(
                     icon_bookmark(13.0, fg_faint())
                 },
             )
+            .checked(bookmarked)
             .on_press(move |s: &mut AppState| {
                 if bookmarked {
                     s.unsave_discord_message(&cid_bm, &mid_bm);
@@ -1609,6 +2170,25 @@ fn message_row(
             .on_press(move |s: &mut AppState| s.delete_discord_message(&cid_d, &mid_d)),
         );
     }
+    {
+        let cid_m = cid_actions.clone();
+        let mid_m = mid_actions.clone();
+        let more_key = format!("dc-msg-more-{}", msg.id);
+        let more_key_c = more_key.clone();
+        actions = actions.child(
+            tiny_action(
+                more_key,
+                "More actions",
+                false,
+                icon_more_horiz(13.0, fg_faint()),
+            )
+            .on_press(move |s: &mut AppState| {
+                if let Some(target) = build_message_ctx_target(s, &cid_m, &mid_m) {
+                    s.open_context_menu_at_element(target, &more_key_c);
+                }
+            }),
+        );
+    }
 
     let mut actions = Some(actions);
 
@@ -1618,7 +2198,8 @@ fn message_row(
         .as_deref()
         .and_then(|gid| s.discord.chat.links.guild_colors.get(gid))
         .and_then(|m| m.get(&msg.author.id))
-        .and_then(|hex_s| discord_threads::parse_hex_color(hex_s));
+        .and_then(|hex_s| discord_threads::parse_hex_color(hex_s))
+        .map(discord_md::lift_accent_color);
     let name_color = if is_mine {
         fg_muted()
     } else {
@@ -1636,6 +2217,14 @@ fn message_row(
                 .role("button")
                 .label(format!("Open profile of {author_name}"))
                 .focusable(true)
+                .min_h(24.0)
+                .px(4.0)
+                .center_y()
+                .radius(RADIUS_SMALL)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1669,15 +2258,31 @@ fn message_row(
                     .child(text("App").font(type_label()).color(FG)),
             );
         }
-        let ts = msg.time_short_12h();
-        if !ts.is_empty() {
-            header_left = header_left.child(text(ts).font(type_label()).color(fg_faint()));
+        if let Some(at) = sent {
+            header_left = header_left.child(
+                text(at.clock_12h())
+                    .key(format!("dc-msg-ts-{}", msg.id))
+                    .label(full_local_datetime_label(at))
+                    .font(type_label())
+                    .color(fg_faint()),
+            );
+        }
+        if msg.pending {
+            header_left = header_left.child(text("Sending…").font(type_label()).color(fg_faint()));
         }
         if msg.edited_timestamp.is_some() {
-            header_left = header_left.child(text("(edited)").font(type_label()).color(fg_faint()));
+            header_left = header_left.child(
+                text("(edited)")
+                    .label_static("Edited")
+                    .font(type_label())
+                    .color(fg_faint()),
+            );
         }
         if (msg.flags & 4096) != 0 {
-            header_left = header_left.child(icon_bell_off(11.0, fg_faint()));
+            header_left = header_left.child(
+                el().label_static("Silent message")
+                    .child(icon_bell_off(11.0, fg_faint())),
+            );
         }
         if msg.pinned {
             header_left = header_left.child(
@@ -1698,7 +2303,8 @@ fn message_row(
         );
     }
 
-    let ch_names = channel_name_map(s);
+    let ch_lookup = |id: &str| lookup_channel_name(s, id);
+    let role_lookup = |id: &str| lookup_role(s, id);
     if is_editing {
         if let Some((_, ref edit_buf)) = s.discord.chat.editing {
             body = body.child(
@@ -1749,10 +2355,11 @@ fn message_row(
         );
     } else if !msg.content.is_empty() {
         let md = el().key(format!("dc-msg-body-{}", msg.id)).w_full().child(
-            discord_md::render_markdown_with_channels(
+            discord_md::render_markdown_with_lookup(
                 &msg.content,
                 &msg.mentions,
-                &ch_names,
+                &ch_lookup,
+                &role_lookup,
                 &msg.id,
                 reveal_spoilers,
             ),
@@ -1871,7 +2478,7 @@ fn message_row(
 
     if (msg.flags & 4) == 0 {
         for embed in &msg.embeds {
-            body = body.child(embed_card(s, embed, &ch_names, &msg.id, scale));
+            body = body.child(embed_card(s, embed, &msg.id, scale));
         }
     }
 
@@ -1921,6 +2528,11 @@ fn message_row(
                 .fill(subtle_fill())
                 .border(1.0, hairline())
                 .hover(hover_fill())
+                .press(pressed_fill())
+                .press_scale(ROW_PRESS_SCALE)
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -1930,7 +2542,7 @@ fn message_row(
                 .child(
                     text(format!(
                         "{cnt} {}",
-                        if cnt == 1 { "Message" } else { "Messages" }
+                        if cnt == 1 { "message" } else { "messages" }
                     ))
                     .font(type_label())
                     .color(fg_faint()),
@@ -1955,6 +2567,14 @@ fn message_row(
                         .role("button")
                         .label_static("Dismiss message")
                         .focusable(true)
+                        .min_h(24.0)
+                        .px(6.0)
+                        .center()
+                        .radius(RADIUS_SMALL)
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -1966,7 +2586,7 @@ fn message_row(
         );
     }
 
-    if !msg.reactions.is_empty() || show_emoji_bar {
+    if !msg.reactions.is_empty() {
         let mut rrow = row().w_full().gap(6.0).pt(2.0).flex_wrap().center_y();
         for r in &msg.reactions {
             let (normal, burst) = r
@@ -1974,6 +2594,12 @@ fn message_row(
                 .as_ref()
                 .map(|d| (d.normal, d.burst))
                 .unwrap_or((r.count, 0));
+            let emoji_name = r
+                .emoji
+                .name
+                .as_deref()
+                .map(readable_emoji_name)
+                .unwrap_or_else(|| "Emoji".into());
             for (is_burst, cnt, mine) in [(true, burst, r.me_burst), (false, normal, r.me)] {
                 if cnt <= 0 {
                     continue;
@@ -1984,11 +2610,12 @@ fn message_row(
                 let cid_view = channel_id.to_string();
                 let mid_view = msg.id.clone();
                 let key_view = r.emoji.key();
+                let rx_word = if cnt == 1 { "reaction" } else { "reactions" };
                 rrow = rrow.child(
                     row()
                         .key(format!("dc-rx-{}-{}-{is_burst}", msg.id, key_rx))
                         .role("button")
-                        .label(format!("{}, {cnt}", r.emoji.display()))
+                        .label(format!("{emoji_name}, {cnt} {rx_word}"))
                         .focusable(true)
                         .checked(mine)
                         .h(26.0)
@@ -2003,6 +2630,10 @@ fn message_row(
                         })
                         .border(1.0, if mine { good().alpha(0.45) } else { hairline() })
                         .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -2024,112 +2655,86 @@ fn message_row(
                 );
             }
         }
-        if show_emoji_bar {
-            let mut bar = row()
-                .key(format!("dc-emoji-bar-{}", msg.id))
-                .h(28.0)
-                .px(6.0)
-                .gap(2.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(card_surface())
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
-            for &em in QUICK_EMOJIS {
-                let cid_q = channel_id.to_string();
-                let mid_q = msg.id.clone();
-                let em_s = em.to_string();
-                let already = msg.reactions.iter().any(|r| r.emoji.key() == em && r.me);
-                bar = bar.child(
-                    el().key(format!("dc-qrx-{}-{em}", msg.id))
-                        .role("button")
-                        .label(format!("React with {em}"))
-                        .focusable(true)
-                        .checked(already)
-                        .size(24.0, 24.0)
-                        .radius(12.0)
-                        .hover(hover_fill())
-                        .cursor(Cursor::Pointer)
-                        .center()
-                        .hit()
-                        .press_on_down()
-                        .on_press(move |s: &mut AppState| {
-                            s.toggle_discord_reaction(&cid_q, &mid_q, &em_s, already)
-                        })
-                        .child(text(em).font(type_small()).color(FG)),
-                );
-            }
-            rrow = rrow.child(bar);
-        }
         body = body.child(rrow);
     }
-
-    let msg_ctx_target = ContextMenuTarget::DiscordMessage {
-        channel_id: channel_id.to_string(),
-        guild_id: s.discord.active_guild_id.clone(),
-        message_id: msg.id.clone(),
-        author_id: msg.author.id.clone(),
-        author_name: msg.display_name().to_string(),
-        content: msg.content.clone(),
-        mine: is_mine,
-        pinned: msg.pinned,
-    };
 
     let row_fill = if highlighted {
         good().alpha(0.08)
     } else {
         Color::TRANSPARENT
     };
+    let row_hover = if highlighted {
+        good().alpha(0.12)
+    } else {
+        hover_fill()
+    };
+    let row_label = match sent {
+        Some(at) => format!("{author_name}, {}", full_local_datetime_label(at)),
+        None => author_name.clone(),
+    };
+    let cid_ctx = channel_id.to_string();
+    let mid_ctx = msg.id.clone();
 
     let line = if grouped {
         row()
             .key(format!("dc-msg-row-{}", msg.id))
+            .role("listitem")
+            .label(row_label)
             .w_full()
             .pl(56.0)
             .pr(16.0)
             .py(2.0)
+            .radius(RADIUS_SMALL)
             .fill(row_fill)
-            .opacity(if msg.pending { 0.6 } else { 1.0 })
+            .hover(row_hover)
             .hover_group()
-            .hover_motion(Spring::NONE, SPRING_QUICK)
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .hit()
             .on_secondary_press(move |s: &mut AppState, p, _| {
-                s.open_context_menu(msg_ctx_target.clone(), p.x, p.y);
+                if let Some(target) = build_message_ctx_target(s, &cid_ctx, &mid_ctx) {
+                    s.open_context_menu(target, p.x, p.y);
+                }
             })
             .child(body)
     } else {
         let av_url = msg.author.avatar_url();
-        let author_ctx = ContextMenuTarget::DiscordMember {
-            guild_id: s.discord.active_guild_id.clone(),
-            user_id: msg.author.id.clone(),
-            name: msg.display_name().to_string(),
-            username: Some(msg.author.username.clone()).filter(|u| !u.is_empty()),
-            in_voice: false,
-        };
         let pf_uid = msg.author.id.clone();
         let pf_gid = s.discord.active_guild_id.clone();
         let pf_name = msg.display_name().to_string();
         let pf_uname = msg.author.username.clone();
         let pf_av = av_url.clone();
+        let ctx_uid = pf_uid.clone();
+        let ctx_gid = pf_gid.clone();
+        let ctx_name = pf_name.clone();
+        let ctx_uname = pf_uname.clone();
         row()
             .key(format!("dc-msg-row-{}", msg.id))
+            .role("listitem")
+            .label(row_label)
             .w_full()
             .px(16.0)
             .pt(10.0)
             .pb(3.0)
             .gap(10.0)
+            .radius(RADIUS_SMALL)
             .fill(row_fill)
-            .opacity(if msg.pending { 0.6 } else { 1.0 })
+            .hover(row_hover)
             .hover_group()
-            .hover_motion(Spring::NONE, SPRING_QUICK)
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .hit()
             .on_secondary_press(move |s: &mut AppState, p, _| {
-                s.open_context_menu(msg_ctx_target.clone(), p.x, p.y);
+                if let Some(target) = build_message_ctx_target(s, &cid_ctx, &mid_ctx) {
+                    s.open_context_menu(target, p.x, p.y);
+                }
             })
             .child(
                 el().key(format!("dc-msg-avatar-{}", msg.id))
                     .role("button")
                     .label(format!("Open profile of {}", msg.display_name()))
                     .focusable(true)
+                    .radius(15.0)
+                    .opacity(if msg.pending { 0.55 } else { 1.0 })
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
                     .on_press(move |s: &mut AppState| {
@@ -2144,7 +2749,17 @@ fn message_row(
                         });
                     })
                     .on_secondary_press(move |s: &mut AppState, p, _| {
-                        s.open_context_menu(author_ctx.clone(), p.x, p.y);
+                        s.open_context_menu(
+                            ContextMenuTarget::DiscordMember {
+                                guild_id: ctx_gid.clone(),
+                                user_id: ctx_uid.clone(),
+                                name: ctx_name.clone(),
+                                username: (!ctx_uname.is_empty()).then(|| ctx_uname.clone()),
+                                in_voice: false,
+                            },
+                            p.x,
+                            p.y,
+                        );
                     })
                     .child(avatar_box(
                         s,
@@ -2160,7 +2775,7 @@ fn message_row(
             .child(body)
     };
 
-    if new_day && !msg.day_key().is_empty() {
+    if new_day && let Some(at) = sent {
         col()
             .w_full()
             .child(
@@ -2172,7 +2787,11 @@ fn message_row(
                     .gap(10.0)
                     .center_y()
                     .child(el().grow(1.0).h(1.0).fill(hairline()))
-                    .child(text(msg.day_label()).font(type_label()).color(fg_faint()))
+                    .child(
+                        text(local_day_label(at))
+                            .font(type_label())
+                            .color(fg_faint()),
+                    )
                     .child(el().grow(1.0).h(1.0).fill(hairline())),
             )
             .child(line)
@@ -2274,7 +2893,19 @@ pub fn timeline_and_composer(
                             return el();
                         };
                         let prev = i.checked_sub(1).and_then(|p| list.get(p));
-                        message_row(s, &cid_build, msg, prev, scale)
+                        let is_editing = s
+                            .discord
+                            .chat
+                            .editing
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == &msg.id);
+                        if is_editing {
+                            return message_row(s, &cid_build, msg, prev, scale);
+                        }
+                        let ver = hash_message_row_version(s, &cid_build, msg, prev, scale);
+                        rune::memo(format!("dc-msg-row-{}", msg.id), ver, || {
+                            message_row(s, &cid_build, msg, prev, scale)
+                        })
                     },
                 ),
         );
@@ -2340,8 +2971,8 @@ pub fn timeline_and_composer(
                                 .label_static("Mention author")
                                 .focusable(true)
                                 .checked(ping_on)
-                                .px(8.0)
-                                .h(22.0)
+                                .px(10.0)
+                                .h(24.0)
                                 .radius(RADIUS_PILL)
                                 .fill(if ping_on {
                                     good().alpha(0.18)
@@ -2356,6 +2987,11 @@ pub fn timeline_and_composer(
                                         hairline()
                                     },
                                 )
+                                .hover(hover_fill())
+                                .press(pressed_fill())
+                                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                .motion(SPRING_QUICK)
+                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .center()
                                 .cursor(Cursor::Pointer)
                                 .hit()
@@ -2364,7 +3000,7 @@ pub fn timeline_and_composer(
                                     s.discord.chat.reply_ping = !s.discord.chat.reply_ping;
                                 })
                                 .child(
-                                    text(if ping_on { "@ On" } else { "@ Off" })
+                                    text(if ping_on { "Mention on" } else { "Mention off" })
                                         .font(type_label())
                                         .color(if ping_on { good() } else { fg_muted() }),
                                 ),
@@ -2461,9 +3097,14 @@ pub fn timeline_and_composer(
                     false,
                     icon_plus(14.0, fg_muted()),
                 )
-                .on_press(|s: &mut AppState| {
-                    s.discord.chat.plus_menu_open = !s.discord.chat.plus_menu_open;
+                .expanded(s.discord.chat.plus_menu_open)
+                .on_press_tx(|s: &mut AppState, tx| {
+                    let open = !s.discord.chat.plus_menu_open;
+                    s.discord.chat.plus_menu_open = open;
                     s.discord.chat.picker.open_for_composer = false;
+                    if open {
+                        tx.focus_when_shown("dc-pm-drop-hint", true);
+                    }
                 }),
             )
             .child(middle)
@@ -2474,6 +3115,7 @@ pub fn timeline_and_composer(
                     false,
                     icon_smile(15.0, fg_muted()),
                 )
+                .expanded(s.discord.chat.picker.open_for_composer)
                 .on_press(|s: &mut AppState| {
                     s.open_expression_picker_for_composer(ExpressionTab::Emoji);
                 }),
@@ -2499,6 +3141,8 @@ pub fn timeline_and_composer(
                     } else {
                         pressed_fill()
                     })
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .center()
                     .motion(SPRING_QUICK)
                     .on_press_tx(send_with_launch)
@@ -2533,6 +3177,14 @@ pub fn timeline_and_composer(
                         .role("button")
                         .label_static("Upload as file")
                         .focusable(true)
+                        .min_h(24.0)
+                        .px(6.0)
+                        .center()
+                        .radius(RADIUS_SMALL)
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
                         .press_on_down()
@@ -2559,7 +3211,7 @@ pub fn timeline_and_composer(
                 .radius(RADIUS_CARD)
                 .fill(subtle_fill())
                 .child(
-                    text("You don't have permission to send messages in this channel.")
+                    text("You don’t have permission to send messages here.")
                         .font(type_small())
                         .color(fg_muted()),
                 ),
@@ -2584,89 +3236,6 @@ pub fn timeline_and_composer(
         .on_drop_files(|s: &mut AppState, files, _| s.attach_discord_files(files))
         .child(timeline)
         .child(composer_wrap);
-
-    if s.discord.chat.plus_menu_open {
-        let has_text = !s.discord.chat.composer.text.trim().is_empty();
-        let mut pmenu = apply_glass(
-            col()
-                .key("dc-plus-menu")
-                .role("menu")
-                .focus_group()
-                .pin(Some(14.0), None, None, Some(64.0))
-                .w(230.0)
-                .padding(6.0)
-                .gap(2.0)
-                .radius(RADIUS_CARD)
-                .transition(popover_transition_from(rune::Vec2::new(0.0, 1.0))),
-            ExoGlass::Menu,
-        )
-        .child(
-            row()
-                .key("dc-pm-drop-hint")
-                .role("menuitem")
-                .label_static("Upload a file")
-                .focusable(true)
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .hover(hover_fill())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .on_press(|s: &mut AppState| {
-                    s.discord.chat.plus_menu_open = false;
-                    s.notice = Some("Drop files onto the chat to upload".into());
-                })
-                .child(icon_paperclip(14.0, FG))
-                .child(text("Upload a file").font(type_small()).color(FG)),
-        );
-        if has_text {
-            pmenu = pmenu.child(
-                row()
-                    .key("dc-pm-as-file")
-                    .role("menuitem")
-                    .label_static("Upload message as file")
-                    .focusable(true)
-                    .w_full()
-                    .h(34.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(RADIUS_SMALL)
-                    .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press(|s: &mut AppState| s.upload_composer_text_as_file())
-                    .child(icon_paperclip(14.0, FG))
-                    .child(text("Upload message as file").font(type_small()).color(FG)),
-            );
-        }
-        pmenu = pmenu.child(
-            row()
-                .key("dc-pm-poll")
-                .role("menuitem")
-                .label_static("Create poll")
-                .focusable(true)
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .hover(hover_fill())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .on_press(|s: &mut AppState| s.open_poll_creator())
-                .child(icon_sparkles(14.0, FG))
-                .child(text("Create poll").font(type_small()).color(FG)),
-        );
-        stage = stage.child(pmenu);
-    }
 
     if let Some(picker) = discord_pickers::expression_picker_popover(s, scale) {
         stage = stage.child(picker);
@@ -2724,20 +3293,26 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 .label_static("Mark as spoiler")
                 .focusable(true)
                 .checked(u.spoiler)
-                .px(5.0)
-                .h(20.0)
-                .radius(4.0)
+                .min_w(24.0)
+                .h(24.0)
+                .px(8.0)
+                .radius(RADIUS_SMALL)
                 .fill(if u.spoiler {
                     good().alpha(0.2)
                 } else {
                     subtle_fill()
                 })
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
                 .on_press(move |s: &mut AppState| s.toggle_attachment_spoiler(&lid_sp))
-                .child(text("SP").font(type_label()).color(if u.spoiler {
+                .child(text("Spoiler").font(type_label()).color(if u.spoiler {
                     good()
                 } else {
                     fg_muted()
@@ -2838,37 +3413,16 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             })
             .build(s)
             {
-                out.push(
-                    el().key("dc-lightbox-titlebar-scrim")
-                        .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                        .h(exo_kit::TITLEBAR_HEIGHT)
-                        .fill(scrim_fill())
-                        .inert(),
-                );
-                out.push(
-                    el().key("dc-lightbox-frame")
-                        .pin(
-                            Some(exo_kit::TITLEBAR_HEIGHT),
-                            Some(0.0),
-                            Some(0.0),
-                            Some(0.0),
-                        )
-                        .child(lb_el),
-                );
+                let mut lb_el = lb_el;
                 if !active_orig.is_empty() {
                     let orig_copy = active_orig.clone();
                     let orig_save = active_orig.clone();
                     let orig_open = active_orig;
-                    out.push(
+                    lb_el = lb_el.child(
                         apply_glass(
                             row()
                                 .key("dc-lightbox-actions")
-                                .pin(
-                                    Some(exo_kit::TITLEBAR_HEIGHT + 12.0),
-                                    None,
-                                    None,
-                                    Some(20.0),
-                                )
+                                .pin(None, None, Some(20.0), Some(20.0))
                                 .padding(6.0)
                                 .gap(6.0)
                                 .center_y()
@@ -2910,6 +3464,23 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                         ),
                     );
                 }
+                out.push(
+                    el().key("dc-lightbox-titlebar-scrim")
+                        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                        .h(exo_kit::TITLEBAR_HEIGHT)
+                        .fill(scrim_fill())
+                        .inert(),
+                );
+                out.push(
+                    el().key("dc-lightbox-frame")
+                        .pin(
+                            Some(0.0),
+                            Some(exo_kit::TITLEBAR_HEIGHT),
+                            Some(0.0),
+                            Some(0.0),
+                        )
+                        .child(lb_el),
+                );
             }
         } else if let Some(active) = slides.get(
             s.discord
@@ -2922,11 +3493,13 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             let orig_open = active.original_url.clone();
             out.push(
                 el().key("dc-lightbox-loading")
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .fill(scrim_fill())
+                    .role("dialog")
+                    .label_static("Loading image")
+                    .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                    .modal(true, |st: &mut AppState| st.close_discord_lightbox())
+                    .modal_scrim(scrim_fill())
+                    .modal_live(["top-bar"])
                     .center()
-                    .hit()
-                    .on_press(|st: &mut AppState| st.close_discord_lightbox())
                     .child(
                         apply_glass(
                             col()
@@ -2965,6 +3538,248 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             );
         }
     }
+    if s.discord.chat.plus_menu_open {
+        let has_text = !s.discord.chat.composer.text.trim().is_empty();
+        let mut pmenu = apply_glass(
+            col()
+                .key("dc-plus-menu")
+                .role("menu")
+                .label_static("Message actions")
+                .focus_group()
+                .anchored_fit(
+                    "dc-composer-plus".to_string(),
+                    rune::Side::Top,
+                    rune::Align::Start,
+                    6.0,
+                )
+                .w(232.0)
+                .padding(MENU_SURFACE_PAD)
+                .gap(MENU_SURFACE_GAP)
+                .radius(RADIUS_CARD + 2.0)
+                .continuous_corners()
+                .clip_rounded(RADIUS_CARD + 2.0)
+                .hit()
+                .transition(popover_transition_from(rune::Vec2::new(0.0, 1.0))),
+            ExoGlass::Menu,
+        )
+        .child(
+            menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(14.0, FG)).on_press(
+                |s: &mut AppState| {
+                    s.discord.chat.plus_menu_open = false;
+                    s.notice = Some("Drop files onto the chat to upload.".into());
+                },
+            ),
+        );
+        if has_text {
+            pmenu = pmenu.child(
+                menu_item_row(
+                    "dc-pm-as-file",
+                    "Upload message as file",
+                    icon_paperclip(14.0, FG),
+                )
+                .on_press(|s: &mut AppState| s.upload_composer_text_as_file()),
+            );
+        }
+        pmenu = pmenu.child(
+            menu_item_row("dc-pm-poll", "Create poll", icon_sparkles(14.0, FG))
+                .on_press(|s: &mut AppState| s.open_poll_creator()),
+        );
+        out.push(
+            el().key("dc-plus-menu-modal")
+                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .modal(true, |s: &mut AppState| {
+                    s.discord.chat.plus_menu_open = false;
+                })
+                .modal_live(["top-bar", "dc-composer-plus"])
+                .focus_return("dc-composer-plus")
+                .child(pmenu),
+        );
+    }
+    if let Some(ref open_sid) = s.discord.chat.apps.open_select_id
+        && let Some((msg_id, idx_str)) = open_sid.rsplit_once(':')
+        && let Ok(target_idx) = idx_str.parse::<usize>()
+    {
+        let found_msg = s
+            .active_chat_channel_id()
+            .and_then(|cid| s.discord.chat.messages_by_channel.get(&cid))
+            .and_then(|list| list.iter().find(|m| m.id == msg_id))
+            .or_else(|| {
+                s.discord
+                    .chat
+                    .messages_by_channel
+                    .values()
+                    .find_map(|list| list.iter().find(|m| m.id == msg_id))
+            });
+        if let Some(msg) = found_msg
+            && let Some(comp) = find_component_by_idx(&msg.components, usize::MAX, target_idx)
+            && !comp.options.is_empty()
+        {
+            let trigger_key = format!("dc-comp-sel-{open_sid}");
+            let mut opts = apply_glass(
+                col()
+                    .key(format!("dc-comp-smenu-{open_sid}"))
+                    .role("listbox")
+                    .label(
+                        comp.placeholder
+                            .clone()
+                            .unwrap_or_else(|| "Select an option".into()),
+                    )
+                    .focus_group()
+                    .anchored_fit(
+                        trigger_key.clone(),
+                        rune::Side::Bottom,
+                        rune::Align::Start,
+                        4.0,
+                    )
+                    .w(300.0)
+                    .padding(MENU_SURFACE_PAD)
+                    .gap(MENU_SURFACE_GAP)
+                    .radius(RADIUS_CARD + 2.0)
+                    .continuous_corners()
+                    .clip_rounded(RADIUS_CARD + 2.0)
+                    .hit()
+                    .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
+                ExoGlass::Menu,
+            );
+            for (oi, opt) in comp.options.iter().enumerate() {
+                let cid = msg.channel_id.clone();
+                let mid = msg.id.clone();
+                let app_id = msg
+                    .application_id
+                    .clone()
+                    .unwrap_or_else(|| msg.author.id.clone());
+                let flags = msg.flags;
+                let ctype = comp.kind;
+                let cust = comp.custom_id.clone().unwrap_or_default();
+                let val = opt.value.clone();
+                let mut item = col()
+                    .key(format!("dc-comp-sopt-{open_sid}-{oi}"))
+                    .role("option")
+                    .label(opt.label.clone())
+                    .focusable(true)
+                    .w_full()
+                    .min_h(MENU_ROW_MIN_H)
+                    .px(MENU_ROW_PAD_X)
+                    .py(6.0)
+                    .gap(2.0)
+                    .justify_center()
+                    .radius(RADIUS_SMALL)
+                    .continuous_corners()
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .focus_highlight(hover_fill())
+                    .press_scale(ROW_PRESS_SCALE)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .cursor(Cursor::Pointer)
+                    .hit()
+                    .press_on_down()
+                    .on_press(move |s: &mut AppState| {
+                        s.press_message_component(ComponentPress {
+                            channel_id: &cid,
+                            message_id: &mid,
+                            application_id: &app_id,
+                            message_flags: flags,
+                            component_type: ctype,
+                            custom_id: &cust,
+                            values: Some(vec![val.clone()]),
+                        });
+                    })
+                    .child(text(opt.label.clone()).font(type_control()).color(FG));
+                if let Some(ref d) = opt.description {
+                    item = item.child(text(d.clone()).font(type_label()).color(fg_faint()));
+                }
+                opts = opts.child(item);
+            }
+            out.push(
+                el().key(format!("dc-comp-smenu-modal-{open_sid}"))
+                    .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                    .modal(true, |s: &mut AppState| {
+                        s.discord.chat.apps.open_select_id = None;
+                    })
+                    .modal_live(["top-bar", trigger_key.as_str()])
+                    .focus_return(trigger_key)
+                    .child(opts),
+            );
+        }
+    }
+    if let Some(ref mid) = s.discord.chat.emoji_picker_for
+        && let Some(cid) = s.active_chat_channel_id()
+    {
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get(&cid)
+            .and_then(|list| list.iter().find(|m| m.id == *mid));
+        let trigger_key = format!("dc-msg-react-{mid}");
+        let mut bar = apply_glass(
+            row()
+                .key(format!("dc-emoji-bar-{mid}"))
+                .role("menu")
+                .label_static("Quick reactions")
+                .focus_group()
+                .anchored_fit(trigger_key.clone(), rune::Side::Top, rune::Align::End, 6.0)
+                .h(38.0)
+                .px(MENU_SURFACE_PAD)
+                .gap(4.0)
+                .center_y()
+                .radius(RADIUS_PILL)
+                .hit()
+                .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
+            ExoGlass::Menu,
+        );
+        for &(em, em_name) in QUICK_EMOJIS {
+            let cid_q = cid.clone();
+            let mid_q = mid.clone();
+            let em_s = em.to_string();
+            let already =
+                msg.is_some_and(|m| m.reactions.iter().any(|r| r.emoji.key() == em && r.me));
+            bar = bar.child(
+                el().key(format!("dc-qrx-{mid}-{em}"))
+                    .role("menuitem")
+                    .label(format!("React with {em_name}"))
+                    .focusable(true)
+                    .checked(already)
+                    .size(28.0, 28.0)
+                    .radius(RADIUS_SMALL)
+                    .fill(if already {
+                        good().alpha(0.18)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .focus_highlight(hover_fill())
+                    .press_scale(PRESS_SCALE)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .cursor(Cursor::Pointer)
+                    .center()
+                    .hit()
+                    .press_on_down()
+                    .on_press(move |s: &mut AppState| {
+                        s.toggle_discord_reaction(&cid_q, &mid_q, &em_s, already);
+                        s.discord.chat.emoji_picker_for = None;
+                        s.discord.chat.picker.open_for_reaction = None;
+                    })
+                    .child(text(em).font(type_small()).color(FG)),
+            );
+        }
+        out.push(
+            el().key(format!("dc-emoji-bar-modal-{mid}"))
+                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .modal(true, |s: &mut AppState| {
+                    s.discord.chat.emoji_picker_for = None;
+                    s.discord.chat.picker.open_for_reaction = None;
+                })
+                .modal_live(["top-bar", "dc-expr-picker", trigger_key.as_str()])
+                .focus_return(trigger_key)
+                .child(bar),
+        );
+    }
     if let Some(ref im) = s.discord.chat.links.image_menu {
         let copy_src = im.original_url.clone();
         let save_src = im.original_url.clone();
@@ -2975,114 +3790,70 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             im.x.round() as i32,
             im.y.round() as i32
         );
-        let menu = col()
-            .key("dc-image-menu")
-            .role("menu")
-            .focus_group()
-            .anchored_fit(pt_key.clone(), rune::Side::Bottom, rune::Align::Start, 1.0)
-            .w(196.0)
-            .padding(6.0)
-            .gap(2.0)
-            .radius(RADIUS_CARD)
-            .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
-            .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Menu))
-            .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0)))
-            .child(
-                row()
-                    .key("dc-image-menu-copy")
-                    .role("menuitem")
-                    .label_static("Copy image")
-                    .focusable(true)
-                    .w_full()
-                    .h(32.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press(move |s: &mut AppState| s.discord_image_action("copy", &copy_src))
-                    .child(icon_copy(13.0, FG))
-                    .child(text("Copy image").font(type_small()).color(FG)),
+        let menu = apply_glass(
+            col()
+                .key("dc-image-menu")
+                .role("menu")
+                .label_static("Image actions")
+                .focus_group()
+                .anchored_fit(pt_key.clone(), rune::Side::Bottom, rune::Align::Start, 1.0)
+                .w(196.0)
+                .padding(MENU_SURFACE_PAD)
+                .gap(MENU_SURFACE_GAP)
+                .radius(RADIUS_CARD + 2.0)
+                .continuous_corners()
+                .clip_rounded(RADIUS_CARD + 2.0)
+                .hit()
+                .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
+            ExoGlass::Menu,
+        )
+        .child(
+            menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(13.0, FG))
+                .on_press(move |s: &mut AppState| s.discord_image_action("copy", &copy_src)),
+        )
+        .child(
+            menu_item_row("dc-image-menu-save", "Save image", icon_download(13.0, FG))
+                .on_press(move |s: &mut AppState| s.discord_image_action("save", &save_src)),
+        )
+        .child(
+            el().w_full()
+                .py(3.0)
+                .px(10.0)
+                .child(el().w_full().h(1.0).fill(hairline())),
+        )
+        .child(
+            menu_item_row("dc-image-menu-copy-link", "Copy link", icon_copy(13.0, FG)).on_press_tx(
+                move |s: &mut AppState, tx| {
+                    tx.copy(copy_link.clone());
+                    s.discord.chat.links.image_menu = None;
+                    s.notice = Some("Copied image link".into());
+                },
+            ),
+        )
+        .child(
+            menu_item_row(
+                "dc-image-menu-open-link",
+                "Open link",
+                icon_external(13.0, FG),
             )
-            .child(
-                row()
-                    .key("dc-image-menu-save")
-                    .role("menuitem")
-                    .label_static("Save image")
-                    .focusable(true)
-                    .w_full()
-                    .h(32.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press(move |s: &mut AppState| s.discord_image_action("save", &save_src))
-                    .child(icon_download(13.0, FG))
-                    .child(text("Save image").font(type_small()).color(FG)),
-            )
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(
-                row()
-                    .key("dc-image-menu-copy-link")
-                    .role("menuitem")
-                    .label_static("Copy link")
-                    .focusable(true)
-                    .w_full()
-                    .h(32.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        tx.copy(copy_link.clone());
-                        s.discord.chat.links.image_menu = None;
-                        s.notice = Some("Copied image link".into());
-                    })
-                    .child(icon_copy(13.0, FG))
-                    .child(text("Copy link").font(type_small()).color(FG)),
-            )
-            .child(
-                row()
-                    .key("dc-image-menu-open-link")
-                    .role("menuitem")
-                    .label_static("Open link")
-                    .focusable(true)
-                    .w_full()
-                    .h(32.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .radius(6.0)
-                    .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press(move |s: &mut AppState| {
-                        s.discord.chat.links.image_menu = None;
-                        s.open_external_url(&open_link);
-                    })
-                    .child(icon_external(13.0, FG))
-                    .child(text("Open link").font(type_small()).color(FG)),
-            );
+            .on_press(move |s: &mut AppState| {
+                s.discord.chat.links.image_menu = None;
+                s.open_external_url(&open_link);
+            }),
+        );
         out.push(
             el().key("dc-image-menu-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .hit()
-                .on_press(|s: &mut AppState| s.discord.chat.links.image_menu = None)
-                .child(el().key(pt_key).absolute(im.x, im.y).size(0.0, 0.0))
-                .child(menu.hit().on_press(|_: &mut AppState| {})),
+                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .modal(true, |s: &mut AppState| {
+                    s.discord.chat.links.image_menu = None
+                })
+                .modal_live(["top-bar"])
+                .child(
+                    el().key(pt_key)
+                        .absolute(im.x, (im.y - TITLEBAR_HEIGHT).max(0.0))
+                        .size(0.0, 0.0),
+                )
+                .child(menu),
         );
     }
     out
@@ -3098,6 +3869,7 @@ pub fn header_tools(s: &AppState) -> El {
             el().key("dc-hdr-search")
                 .role("button")
                 .label("Search")
+                .checked(search_open)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hit()
@@ -3112,6 +3884,8 @@ pub fn header_tools(s: &AppState) -> El {
                 })
                 .hover(hover_fill())
                 .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .motion(SPRING_QUICK)
                 .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
@@ -3121,6 +3895,7 @@ pub fn header_tools(s: &AppState) -> El {
             el().key("dc-hdr-pins")
                 .role("button")
                 .label("Pinned messages")
+                .checked(pins_open)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hit()
@@ -3135,6 +3910,8 @@ pub fn header_tools(s: &AppState) -> El {
                 })
                 .hover(hover_fill())
                 .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .motion(SPRING_QUICK)
                 .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer())
@@ -3243,6 +4020,278 @@ mod tests {
         assert!(
             copied.contains("SelectableDiscordPhrase"),
             "expected Ctrl+C after dragging across Discord message to copy text, got {copied:?}"
+        );
+    }
+
+    #[test]
+    fn discord_lightbox_actions_stay_inside_modal_and_do_not_close_viewer() {
+        let mut s = AppState::default();
+        s.room = crate::state::Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.chat.links.lightbox_slides = vec![crate::discord_chat_state::LightboxSlide {
+            src: "https://cdn.discordapp.com/attachments/1/2/photo.png".into(),
+            original_url: "https://cdn.discordapp.com/attachments/1/2/photo.png".into(),
+            alt: "Photo".into(),
+            caption: String::new(),
+        }];
+        s.discord.chat.links.lightbox.open(0);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1440.0, 900.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.state.install_waker(std::sync::Arc::new(|| {}));
+        if let Some(cache) = rt.state.image_cache.as_ref() {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(16, 16, image::Rgba([60, 120, 200, 255]))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .expect("png");
+            let img = cache.load_capped(png.into_inner(), 16.0, 1.0);
+            img.wait().expect("decode");
+            let url = "https://cdn.discordapp.com/attachments/1/2/photo.png";
+            let bucket = crate::image_cache::bucket_dim(1400.0);
+            let key = format!(
+                "rem:{}@{bucket:.0}",
+                exo_rpc::remote_art::canonical_cache_key(url)
+            );
+            rt.state.images.borrow_mut().insert(
+                key,
+                Some(img),
+                crate::image_cache::CacheRoom::Discord,
+                bucket,
+                1.0,
+            );
+        }
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (frame_rect, _) = rt
+            .presented("dc-lightbox-frame")
+            .expect("dc-lightbox-frame");
+        assert!(
+            (frame_rect[1] - exo_kit::TITLEBAR_HEIGHT).abs() <= 1.0,
+            "lightbox frame should sit below titlebar, got {frame_rect:?}"
+        );
+        assert!(
+            frame_rect[0].abs() <= 1.0,
+            "lightbox frame should start at left=0, got {frame_rect:?}"
+        );
+
+        for btn in ["dc-lb-copy", "dc-lb-save", "dc-lb-open"] {
+            let (bx, by) = rt.find(btn).unwrap_or_else(|| panic!("missing {btn}"));
+            rt.pointer_move(bx, by);
+            rt.pointer_down(bx, by);
+            rt.pointer_up(bx, by);
+            rt.frame(2.0 / 60.0);
+            assert!(
+                rt.state.discord.chat.links.lightbox.is_open(),
+                "clicking {btn} closed the Discord photo viewer"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_component_link_does_not_fire_and_emoji_button_has_readable_label() {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            shell::view,
+            (1440.0, 900.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+            if let Some(list) = s.discord.chat.messages_by_channel.get_mut("ch-general") {
+                list.push(DiscordMessage {
+                    id: "msg-comp-test".into(),
+                    channel_id: "ch-general".into(),
+                    author: DiscordUser {
+                        id: "u-bot".into(),
+                        username: "lobbybot".into(),
+                        global_name: Some("Lobby Bot".into()),
+                        ..Default::default()
+                    },
+                    content: "Lobby actions".into(),
+                    timestamp: "2026-11-25T15:30:00.000Z".into(),
+                    components: vec![exo_rpc::DiscordAppComponent {
+                        kind: 1,
+                        components: vec![
+                            exo_rpc::DiscordAppComponent {
+                                kind: 2,
+                                style: Some(5),
+                                label: Some("Disabled link".into()),
+                                url: Some("https://example.com/blocked".into()),
+                                disabled: true,
+                                ..Default::default()
+                            },
+                            exo_rpc::DiscordAppComponent {
+                                kind: 2,
+                                style: Some(2),
+                                custom_id: Some("fire-btn".into()),
+                                emoji: Some(exo_rpc::DiscordReactionEmoji {
+                                    id: None,
+                                    name: Some("🔥".into()),
+                                    animated: false,
+                                }),
+                                ..Default::default()
+                            },
+                        ],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            }
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (lx, ly) = rt
+            .find("dc-comp-btn-msg-comp-test-0")
+            .expect("disabled link button");
+        rt.pointer_move(lx, ly);
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        rt.frame(2.0 / 60.0);
+        assert!(
+            rt.take_url_requests().is_empty(),
+            "disabled component link should not fire"
+        );
+
+        let emoji_btn = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dc-comp-btn-msg-comp-test-1"))
+            .expect("emoji-only component button");
+        assert_eq!(emoji_btn.label.as_deref(), Some("Fire"));
+
+        let ts_el = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dc-msg-ts-msg-comp-test"))
+            .expect("message timestamp element");
+        let ts_label = ts_el.label.as_deref().unwrap_or("");
+        assert!(
+            ts_label.contains("2026"),
+            "timestamp label should include full local date-time, got {ts_label:?}"
+        );
+    }
+
+    #[test]
+    fn chat_menus_focus_in_and_dismiss_on_escape_and_more_opens_context_menu() {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            shell::view,
+            (1440.0, 900.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+            if let Some(list) = s.discord.chat.messages_by_channel.get_mut("ch-general") {
+                list.push(DiscordMessage {
+                    id: "msg-menu-test".into(),
+                    channel_id: "ch-general".into(),
+                    author: DiscordUser {
+                        id: "u-bot".into(),
+                        username: "lobbybot".into(),
+                        global_name: Some("Lobby Bot".into()),
+                        ..Default::default()
+                    },
+                    content: "Pick a map".into(),
+                    timestamp: "2026-11-25T16:00:00.000Z".into(),
+                    components: vec![exo_rpc::DiscordAppComponent {
+                        kind: 1,
+                        components: vec![exo_rpc::DiscordAppComponent {
+                            kind: 3,
+                            custom_id: Some("map-select".into()),
+                            placeholder: Some("Choose map".into()),
+                            options: vec![
+                                exo_rpc::DiscordAppSelectOption {
+                                    label: "Mirage".into(),
+                                    value: "mirage".into(),
+                                    description: Some("Classic 5v5".into()),
+                                    ..Default::default()
+                                },
+                                exo_rpc::DiscordAppSelectOption {
+                                    label: "Inferno".into(),
+                                    value: "inferno".into(),
+                                    ..Default::default()
+                                },
+                            ],
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            }
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (px, py) = rt.find("dc-composer-plus").expect("plus trigger");
+        rt.pointer_move(px, py);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.discord.chat.plus_menu_open);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("dc-pm-drop-hint") && e.focused),
+            "plus menu should focus its first item"
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(!rt.state.discord.chat.plus_menu_open);
+
+        let (sx, sy) = rt
+            .find("dc-comp-sel-msg-menu-test:0")
+            .expect("component select trigger");
+        rt.pointer_move(sx, sy);
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(5.0 / 60.0);
+        rt.settle_all();
+        rt.frame(6.0 / 60.0);
+        assert_eq!(
+            rt.state.discord.chat.apps.open_select_id.as_deref(),
+            Some("msg-menu-test:0")
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("dc-comp-sopt-msg-menu-test:0-0") && e.focused),
+            "component select menu should focus its first option"
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(7.0 / 60.0);
+        assert!(rt.state.discord.chat.apps.open_select_id.is_none());
+
+        let (mx, my) = rt
+            .find("dc-msg-more-msg-menu-test")
+            .expect("message more button");
+        rt.pointer_move(mx, my);
+        rt.pointer_down(mx, my);
+        rt.pointer_up(mx, my);
+        rt.frame(8.0 / 60.0);
+        assert!(
+            rt.state.context_menu.is_some(),
+            "message more button should open the message context menu"
         );
     }
 }

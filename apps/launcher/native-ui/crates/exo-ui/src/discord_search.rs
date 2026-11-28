@@ -3,60 +3,29 @@ use crate::discord_chat_state::{
     ChatDrawer, InboxTab, SearchChip, SearchFilterKey, SearchSort, discord_deeplink_target,
 };
 use crate::discord_md;
+use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
-    BG, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    SPRING_QUICK, bad, fg_faint, fg_muted, glass_button, glass_control_fill, glass_rim,
-    glass_rim_bottom, glass_rim_top, good, hairline, hover_fill, icon_bookmark, icon_check,
-    icon_close, icon_filter, icon_hash, icon_pin, icon_search, icon_trash, subtle_fill, type_label,
-    type_section, type_small,
+    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, RADIUS_CARD,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, bad,
+    chip_row, fg_muted, focus_ring_color, glass_control_fill, glass_rim, glass_rim_bottom,
+    glass_rim_top, good, hairline, hover_fill, icon_bookmark, icon_check, icon_close, icon_filter,
+    icon_hash, icon_pin, icon_search, pressed_fill, subtle_fill, type_label, type_section,
+    type_small,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
-use rune::{Color, Cursor, El, ScrollSpec, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, ScrollSpec, col, edit_access, el, row, text, text_input};
 
-fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(24.0, 24.0)
-        .radius(6.0)
-        .fill(Color::TRANSPARENT)
-        .hover(if danger {
-            bad().alpha(0.22)
-        } else {
-            hover_fill()
-        })
-        .center()
-        .motion(SPRING_QUICK)
-        .child(icon)
+fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn {
+    if danger {
+        IconBtn::danger(key, label, icon).compact()
+    } else {
+        IconBtn::quiet(key, label, icon).compact()
+    }
 }
 
-fn seg_tab(key: &str, label: &str, active: bool) -> El {
-    el().key(key)
-        .role("tab")
-        .label(label)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(26.0)
-        .px(10.0)
-        .radius(RADIUS_PILL)
-        .fill(if active { FG } else { subtle_fill() })
-        .hover(if active { FG } else { hover_fill() })
-        .center()
-        .motion(SPRING_QUICK)
-        .child(
-            text(label)
-                .font(type_label())
-                .color(if active { PRIMARY_FG } else { fg_muted() }),
-        )
+fn seg_tab(key: &str, label: &str, active: bool) -> Chip {
+    Chip::new(key, label, active)
 }
 
 type RemoveAction = (&'static str, Box<dyn Fn(&mut AppState) + 'static>);
@@ -94,27 +63,17 @@ fn result_message_card(
                 .font(type_small())
                 .color(FG)
                 .grow(1.0)
+                .min_w(0.0)
                 .truncate(),
         )
-        .child(text(m.time_short()).font(type_label()).color(fg_faint()))
+        .child(text(m.time_short()).font(type_label()).color(fg_muted()))
         .child(
-            el().key(format!("dc-res-jump-{}", m.id))
-                .role("button")
-                .label_static("Jump to message")
-                .focusable(true)
-                .px(8.0)
-                .h(22.0)
-                .radius(RADIUS_PILL)
-                .fill(subtle_fill())
-                .hover(hover_fill())
-                .center()
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
+            Btn::secondary(format!("dc-res-jump-{}", m.id), "Jump")
+                .aria_label("Jump to message")
+                .compact()
                 .on_press(move |s: &mut AppState| {
                     s.jump_to_discord_message(jump_gid.as_deref(), &jump_cid, &jump_mid);
-                })
-                .child(text("Jump").font(type_label()).color(FG)),
+                }),
         );
 
     if let Some((rm_label, rm_cb)) = on_remove {
@@ -123,7 +82,7 @@ fn result_message_card(
                 format!("dc-res-rm-{}", m.id),
                 rm_label,
                 true,
-                icon_close(11.0, fg_muted()),
+                icon_close(11.0, bad()),
             )
             .on_press(move |s: &mut AppState| rm_cb(s)),
         );
@@ -144,7 +103,7 @@ fn result_message_card(
             Some(g) => format!("{g} · #{}", p.name),
             None => format!("#{}", p.name),
         };
-        card = card.child(text(place_text).font(type_label()).color(fg_faint()));
+        card = card.child(text(place_text).font(type_label()).color(fg_muted()));
     }
 
     card = card.child(head).child(discord_md::render_markdown(
@@ -162,7 +121,7 @@ fn result_message_card(
                 if m.attachments.len() == 1 { "" } else { "s" }
             ))
             .font(type_label())
-            .color(fg_faint()),
+            .color(fg_muted()),
         );
     }
 
@@ -198,9 +157,14 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
         }
     }
 
+    let (avail_w, _) = dc_window_bounds(s);
+    let drawer_w = (320.0 * scale).min(avail_w * 0.45).max(260.0);
+
     col()
         .key("dc-pins-drawer")
-        .w(320.0)
+        .role("region")
+        .label("Pinned messages")
+        .w(drawer_w)
         .h_full()
         .px(10.0)
         .py(10.0)
@@ -208,6 +172,12 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
         .radius(RADIUS_PANEL)
         .fill(BG)
         .border(1.0, glass_rim())
+        .transition(dc_drawer_transition())
+        .on_visible(|_: &mut AppState, vis, tx| {
+            if vis {
+                tx.focus("dc-drawer-close", false);
+            }
+        })
         .child(
             row()
                 .w_full()
@@ -238,6 +208,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(dc_scroll_fade())
                 .child(list),
         )
 }
@@ -273,6 +244,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                                 },
                             ),
                         )
+                        .expanded(s.discord.chat.search.show_filters)
                         .on_press(|s: &mut AppState| {
                             s.discord.chat.search.show_filters = !s.discord.chat.search.show_filters
                         }),
@@ -306,7 +278,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search or type has:image, pinned:true…", fg_muted())
+                    .placeholder("Search or use has:, pinned:, before:…", fg_muted())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.chat.search_input
                     }))
@@ -318,14 +290,15 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     );
 
     if !s.discord.chat.search.chips.is_empty() {
-        let mut chip_row = row().w_full().gap(4.0).flex_wrap();
+        let mut active_chips = row().w_full().gap(4.0).flex_wrap();
         for (idx, chip) in s.discord.chat.search.chips.iter().enumerate() {
             let neg = if chip.negated { "-" } else { "" };
-            chip_row = chip_row.child(
+            active_chips = active_chips.child(
                 row()
                     .key(format!("dc-schip-{idx}"))
-                    .h(24.0)
-                    .px(8.0)
+                    .h(28.0)
+                    .pl(8.0)
+                    .pr(2.0)
                     .gap(4.0)
                     .center_y()
                     .radius(RADIUS_PILL)
@@ -341,19 +314,24 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             .role("button")
                             .label_static("Remove filter")
                             .focusable(true)
-                            .size(16.0, 16.0)
-                            .radius(8.0)
+                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                            .size(24.0, 24.0)
+                            .radius(RADIUS_PILL)
                             .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .motion(SPRING_QUICK)
                             .center()
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
+                            .press_scale(PRESS_SCALE)
                             .on_press(move |s: &mut AppState| s.remove_search_chip(idx))
                             .child(icon_close(10.0, fg_muted())),
                     ),
             );
         }
-        header_bar = header_bar.child(chip_row);
+        header_bar = header_bar.child(active_chips);
     }
 
     if s.discord.chat.search.show_filters {
@@ -366,12 +344,12 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
             .child(text("Quick filters").font(type_label()).color(fg_muted()));
 
-        let mut has_row = row().w_full().gap(4.0).flex_wrap();
-        for kind in ["link", "image", "file", "video", "embed", "poll", "sticker"] {
-            let k_s = kind.to_string();
-            has_row = has_row.child(
-                seg_tab(&format!("dc-sf-has-{kind}"), &format!("has:{kind}"), false).on_press(
-                    move |s: &mut AppState| {
+        let has_row = row().w_full().gap(4.0).flex_wrap().children(
+            ["link", "image", "file", "video", "embed", "poll", "sticker"].map(|kind| {
+                let k_s = kind.to_string();
+                seg_tab(&format!("dc-sf-has-{kind}"), &format!("has:{kind}"), false)
+                    .role("button")
+                    .on_press(move |s: &mut AppState| {
                         s.add_search_chip(SearchChip {
                             key: SearchFilterKey::Has,
                             label: k_s.clone(),
@@ -379,82 +357,80 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             negated: false,
                             range_ms: None,
                         });
-                    },
-                ),
-            );
-        }
+                    })
+            }),
+        );
         quick = quick.child(has_row).child(
             row()
                 .w_full()
                 .gap(4.0)
                 .flex_wrap()
-                .child(seg_tab("dc-sf-pinned", "pinned:true", false).on_press(
-                    |s: &mut AppState| {
-                        s.add_search_chip(SearchChip {
-                            key: SearchFilterKey::Pinned,
-                            label: "true".into(),
-                            value: "true".into(),
-                            negated: false,
-                            range_ms: None,
-                        });
-                    },
-                ))
-                .child(seg_tab("dc-sf-bot", "authorType:bot", false).on_press(
-                    |s: &mut AppState| {
-                        s.add_search_chip(SearchChip {
-                            key: SearchFilterKey::AuthorType,
-                            label: "bot".into(),
-                            value: "bot".into(),
-                            negated: false,
-                            range_ms: None,
-                        });
-                    },
-                ))
                 .child(
-                    seg_tab("dc-sf-from", "from:", false).on_press(|s: &mut AppState| {
-                        s.discord.chat.search_input.text.push_str(" from:");
-                        s.discord.chat.search.show_filters = false;
-                    }),
+                    seg_tab("dc-sf-pinned", "pinned:true", false)
+                        .role("button")
+                        .on_press(|s: &mut AppState| {
+                            s.add_search_chip(SearchChip {
+                                key: SearchFilterKey::Pinned,
+                                label: "true".into(),
+                                value: "true".into(),
+                                negated: false,
+                                range_ms: None,
+                            });
+                        }),
                 )
-                .child(seg_tab("dc-sf-before", "before:today", false).on_press(
-                    |s: &mut AppState| {
-                        s.discord.chat.search_input.text.push_str(" before:today");
-                        s.run_discord_search();
-                    },
-                )),
+                .child(
+                    seg_tab("dc-sf-bot", "authorType:bot", false)
+                        .role("button")
+                        .on_press(|s: &mut AppState| {
+                            s.add_search_chip(SearchChip {
+                                key: SearchFilterKey::AuthorType,
+                                label: "bot".into(),
+                                value: "bot".into(),
+                                negated: false,
+                                range_ms: None,
+                            });
+                        }),
+                )
+                .child(
+                    seg_tab("dc-sf-before", "before:today", false)
+                        .role("button")
+                        .on_press(|s: &mut AppState| {
+                            s.discord.chat.search_input.text.push_str(" before:today");
+                            s.run_discord_search();
+                        }),
+                )
+                .child(
+                    seg_tab("dc-sf-during", "during:today", false)
+                        .role("button")
+                        .on_press(|s: &mut AppState| {
+                            s.discord.chat.search_input.text.push_str(" during:today");
+                            s.run_discord_search();
+                        }),
+                ),
         );
         header_bar = header_bar.child(quick);
     }
 
-    header_bar = header_bar.child(
-        row()
-            .w_full()
-            .gap(4.0)
-            .child(
-                seg_tab(
-                    "dc-ssort-new",
-                    "Newest",
-                    s.discord.chat.search.sort == SearchSort::Newest,
-                )
-                .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Newest)),
-            )
-            .child(
-                seg_tab(
-                    "dc-ssort-old",
-                    "Oldest",
-                    s.discord.chat.search.sort == SearchSort::Oldest,
-                )
-                .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Oldest)),
-            )
-            .child(
-                seg_tab(
-                    "dc-ssort-rel",
-                    "Relevant",
-                    s.discord.chat.search.sort == SearchSort::Relevance,
-                )
-                .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Relevance)),
-            ),
-    );
+    header_bar = header_bar.child(chip_row([
+        seg_tab(
+            "dc-ssort-new",
+            "Newest",
+            s.discord.chat.search.sort == SearchSort::Newest,
+        )
+        .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Newest)),
+        seg_tab(
+            "dc-ssort-old",
+            "Oldest",
+            s.discord.chat.search.sort == SearchSort::Oldest,
+        )
+        .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Oldest)),
+        seg_tab(
+            "dc-ssort-rel",
+            "Relevant",
+            s.discord.chat.search.sort == SearchSort::Relevance,
+        )
+        .on_press(|s: &mut AppState| s.set_search_sort(SearchSort::Relevance)),
+    ]));
 
     let mut list = col().w_full().gap(8.0).pb(76.0);
     if let Some(ref err) = s.discord.chat.search.error {
@@ -472,7 +448,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         let msg = if s.discord.chat.search_input.text.trim().is_empty()
             && s.discord.chat.search.chips.is_empty()
         {
-            "Type words or filters (from:, in:, has:, before:, pinned:) and press Enter."
+            "Type words or filters (has:, pinned:, authorType:, before:, during:, after:) and press Enter."
         } else {
             "No matching messages found."
         };
@@ -484,10 +460,14 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 .wrap(),
         );
     } else {
+        let total = s.discord.chat.search_total;
         list = list.child(
-            text(format!("{} results", s.discord.chat.search_total))
-                .font(type_label())
-                .color(fg_muted()),
+            text(format!(
+                "{total} {}",
+                if total == 1 { "result" } else { "results" }
+            ))
+            .font(type_label())
+            .color(fg_muted()),
         );
         for m in &s.discord.chat.search_results {
             let place = s
@@ -500,13 +480,14 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             list = list.child(result_message_card(s, m, place, scale, None));
         }
         let offset = s.discord.chat.search.offset;
-        let total = s.discord.chat.search_total;
         if offset > 0 || offset + 25 < total {
             let mut pager = row().w_full().justify_between().center_y().pt(4.0);
             if offset > 0 {
                 let prev = offset.saturating_sub(25);
                 pager = pager.child(
-                    glass_button("dc-search-prev", "Previous", None)
+                    Btn::secondary("dc-search-prev", "Previous")
+                        .compact()
+                        .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
                 );
             } else {
@@ -515,12 +496,14 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             pager = pager.child(
                 text(format!("Page {}", offset / 25 + 1))
                     .font(type_label())
-                    .color(fg_faint()),
+                    .color(fg_muted()),
             );
             if offset + 25 < total {
                 let next = offset + 25;
                 pager = pager.child(
-                    glass_button("dc-search-next", "Next", None)
+                    Btn::secondary("dc-search-next", "Next")
+                        .compact()
+                        .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(next)),
                 );
             } else {
@@ -530,9 +513,14 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         }
     }
 
+    let (avail_w, _) = dc_window_bounds(s);
+    let drawer_w = (340.0 * scale).min(avail_w * 0.45).max(260.0);
+
     col()
         .key("dc-search-drawer")
-        .w(340.0)
+        .role("region")
+        .label("Search messages")
+        .w(drawer_w)
         .h_full()
         .px(10.0)
         .py(10.0)
@@ -540,6 +528,12 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         .radius(RADIUS_PANEL)
         .fill(BG)
         .border(1.0, glass_rim())
+        .transition(dc_drawer_transition())
+        .on_visible(|_: &mut AppState, vis, tx| {
+            if vis {
+                tx.focus("dc-chat-search-input", false);
+            }
+        })
         .child(header_bar)
         .child(
             col()
@@ -549,36 +543,26 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(dc_scroll_fade())
                 .child(list),
         )
 }
 
 pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let tab = s.discord.chat.inbox.tab;
-    let tabs_row = row()
-        .w_full()
-        .gap(4.0)
-        .flex_wrap()
-        .child(
-            seg_tab("dc-inb-fy", "For you", tab == InboxTab::ForYou)
-                .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::ForYou)),
-        )
-        .child(
-            seg_tab("dc-inb-un", "Unreads", tab == InboxTab::Unreads)
-                .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Unreads)),
-        )
-        .child(
-            seg_tab("dc-inb-mn", "Mentions", tab == InboxTab::Mentions)
-                .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Mentions)),
-        )
-        .child(
-            seg_tab("dc-inb-bm", "Bookmarks", tab == InboxTab::Bookmarks)
-                .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Bookmarks)),
-        )
-        .child(
-            seg_tab("dc-inb-rm", "Reminders", tab == InboxTab::Reminders)
-                .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Reminders)),
-        );
+    let tabs_row = chip_row([
+        seg_tab("dc-inb-fy", "For you", tab == InboxTab::ForYou)
+            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::ForYou))
+            .autofocus(),
+        seg_tab("dc-inb-un", "Unreads", tab == InboxTab::Unreads)
+            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Unreads)),
+        seg_tab("dc-inb-mn", "Mentions", tab == InboxTab::Mentions)
+            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Mentions)),
+        seg_tab("dc-inb-bm", "Bookmarks", tab == InboxTab::Bookmarks)
+            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Bookmarks)),
+        seg_tab("dc-inb-rm", "Reminders", tab == InboxTab::Reminders)
+            .on_press(|s: &mut AppState| s.select_inbox_tab(InboxTab::Reminders)),
+    ]);
 
     let body = match tab {
         InboxTab::ForYou => inbox_for_you_list(s, scale),
@@ -588,9 +572,14 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
         InboxTab::Reminders => inbox_saved_list(s, true, scale),
     };
 
+    let (avail_w, _) = dc_window_bounds(s);
+    let panel_w = (360.0 * sc).min(avail_w * 0.48).max(280.0);
+
     col()
         .key("dc-inbox-panel")
-        .w(360.0 * sc)
+        .role("dialog")
+        .label("Inbox")
+        .w(panel_w)
         .h_full()
         .px(12.0)
         .py(12.0)
@@ -598,6 +587,14 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .radius(RADIUS_PANEL)
         .fill(BG)
         .border(1.0, glass_rim())
+        .transition(dc_drawer_transition())
+        .modal(true, |s: &mut AppState| s.discord.inbox_open = false)
+        .modal_live(["top-bar", "dc-band-inbox"])
+        .on_visible(|_: &mut AppState, vis, tx| {
+            if vis {
+                tx.focus("dc-inb-fy", false);
+            }
+        })
         .child(
             row()
                 .w_full()
@@ -631,7 +628,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
     }
     if s.discord.chat.inbox.for_you_loading && s.discord.chat.inbox.for_you.is_empty() {
         list = list.child(
-            text("Loading For You…")
+            text("Loading for you…")
                 .font(type_small())
                 .color(fg_muted()),
         );
@@ -661,7 +658,6 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                 .radius(RADIUS_CARD)
                 .fill(BG)
                 .border(1.0, hairline())
-                .hover(hover_fill())
                 .child(avatar_box(
                     s,
                     pic.as_deref(),
@@ -694,9 +690,15 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     .role("button")
                     .label(item.body.clone().unwrap_or_else(|| "Notification".into()))
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
                     .on_press(move |s: &mut AppState| {
                         s.discord.inbox_open = false;
                         if let Some(ref m) = mid {
@@ -715,7 +717,9 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
             && let Some(last_id) = s.discord.chat.inbox.for_you.last().map(|i| i.id.clone())
         {
             list = list.child(
-                glass_button("dc-fy-more", "Load more", None)
+                Btn::secondary("dc-fy-more", "Load more")
+                    .compact()
+                    .busy(s.discord.chat.inbox.for_you_loading)
                     .on_press(move |s: &mut AppState| s.load_discord_for_you(Some(&last_id))),
             );
         }
@@ -727,6 +731,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(dc_scroll_fade())
         .child(list)
 }
 
@@ -734,7 +739,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
     let mut list = col().w_full().gap(10.0).pb(76.0);
     if s.discord.unreads.is_empty() {
         list = list.child(
-            text("You're all caught up.")
+            text("You’re all caught up.")
                 .font(type_small())
                 .color(fg_muted()),
         );
@@ -788,11 +793,24 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     .role("button")
                                     .label(ch.name.clone())
                                     .focusable(true)
+                                    .focus_ring(
+                                        FOCUS_RING_WIDTH,
+                                        FOCUS_RING_OFFSET,
+                                        focus_ring_color(),
+                                    )
+                                    .min_h(28.0)
+                                    .px(6.0)
                                     .gap(5.0)
                                     .center_y()
+                                    .radius(RADIUS_SMALL)
+                                    .hover(hover_fill())
+                                    .press(pressed_fill())
+                                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                    .motion(SPRING_QUICK)
                                     .cursor(Cursor::Pointer)
                                     .hit()
                                     .press_on_down()
+                                    .press_scale(ROW_PRESS_SCALE)
                                     .on_press(move |s: &mut AppState| {
                                         s.discord.inbox_open = false;
                                         s.open_discord_guild(&gid_open);
@@ -825,16 +843,22 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                 .role("button")
                                 .label(m.display_name().to_string())
                                 .focusable(true)
+                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .w_full()
+                                .min_h(28.0)
                                 .gap(6.0)
                                 .center_y()
-                                .px(4.0)
-                                .py(3.0)
-                                .radius(6.0)
+                                .px(6.0)
+                                .py(4.0)
+                                .radius(RADIUS_SMALL)
                                 .hover(hover_fill())
+                                .press(pressed_fill())
+                                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                .motion(SPRING_QUICK)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
+                                .press_scale(ROW_PRESS_SCALE)
                                 .on_press(move |s: &mut AppState| {
                                     s.discord.inbox_open = false;
                                     s.jump_to_discord_message(Some(&jg), &jc, &jm);
@@ -862,6 +886,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     .font(type_label())
                                     .color(fg_muted())
                                     .grow(1.0)
+                                    .min_w(0.0)
                                     .truncate(),
                                 ),
                         );
@@ -879,18 +904,20 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(dc_scroll_fade())
         .child(list)
 }
 
 fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
-    let mut filter_bar = row().w_full().gap(4.0).flex_wrap();
+    let mut filter_chips = Vec::new();
     if s.discord.active_guild_id.is_some() {
-        filter_bar = filter_bar.child(
+        filter_chips.push(
             seg_tab(
                 "dc-mn-server",
                 "This server",
                 s.discord.chat.inbox.mentions_this_server,
             )
+            .role("checkbox")
             .on_press(|s: &mut AppState| {
                 s.discord.chat.inbox.mentions_this_server =
                     !s.discord.chat.inbox.mentions_this_server;
@@ -898,26 +925,27 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
             }),
         );
     }
-    filter_bar = filter_bar
-        .child(
-            seg_tab(
-                "dc-mn-ev",
-                "@everyone",
-                s.discord.chat.inbox.mentions_everyone,
-            )
+    filter_chips.push(
+        seg_tab(
+            "dc-mn-ev",
+            "@everyone",
+            s.discord.chat.inbox.mentions_everyone,
+        )
+        .role("checkbox")
+        .on_press(|s: &mut AppState| {
+            s.discord.chat.inbox.mentions_everyone = !s.discord.chat.inbox.mentions_everyone;
+            s.load_discord_mentions(None);
+        }),
+    );
+    filter_chips.push(
+        seg_tab("dc-mn-roles", "Roles", s.discord.chat.inbox.mentions_roles)
+            .role("checkbox")
             .on_press(|s: &mut AppState| {
-                s.discord.chat.inbox.mentions_everyone = !s.discord.chat.inbox.mentions_everyone;
+                s.discord.chat.inbox.mentions_roles = !s.discord.chat.inbox.mentions_roles;
                 s.load_discord_mentions(None);
             }),
-        )
-        .child(
-            seg_tab("dc-mn-roles", "Roles", s.discord.chat.inbox.mentions_roles).on_press(
-                |s: &mut AppState| {
-                    s.discord.chat.inbox.mentions_roles = !s.discord.chat.inbox.mentions_roles;
-                    s.load_discord_mentions(None);
-                },
-            ),
-        );
+    );
+    let filter_bar = row().w_full().gap(6.0).flex_wrap().children(filter_chips);
 
     let mut list = col().w_full().gap(8.0).pb(76.0);
     if let Some(ref err) = s.discord.chat.inbox.mentions_error {
@@ -937,7 +965,7 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
         );
     } else if s.discord.chat.inbox.mentions.is_empty() {
         list = list.child(
-            text("You're all caught up.")
+            text("You’re all caught up.")
                 .font(type_small())
                 .color(fg_muted()),
         );
@@ -978,6 +1006,7 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(dc_scroll_fade())
                 .child(list),
         )
 }
@@ -1003,7 +1032,7 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
             text(if reminders {
                 "Loading reminders…"
             } else {
-                "Loading saved messages…"
+                "Loading bookmarks…"
             })
             .font(type_small())
             .color(fg_muted()),
@@ -1011,7 +1040,7 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
     } else if items.is_empty() {
         list = list.child(
             text(if reminders {
-                "Set a reminder from a message's menu, and it shows here."
+                "Set a reminder from a message’s menu, and it shows here."
             } else {
                 "Bookmark a message from its menu to find it here."
             })
@@ -1062,7 +1091,6 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
             list = list.child(block);
         }
     }
-    let _ = icon_trash;
     col()
         .grow(1.0)
         .w_full()
@@ -1070,5 +1098,59 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(dc_scroll_fade())
         .child(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_drawer_and_inbox_panel_mount_cleanly() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.chat.drawer = ChatDrawer::Search;
+        s.discord.chat.search.show_filters = true;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| row().w(1280.0).h(800.0).child(search_drawer(st, 1.0)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-search-drawer").is_some());
+        assert!(rt.find("dc-chat-search-input").is_some());
+        assert!(rt.find("dc-sf-during").is_some());
+        assert!(rt.find("dc-sf-from").is_none());
+
+        let mut s2 = AppState::default();
+        s2.chrome.top_bar_width = 1280.0;
+        s2.chrome.window_height = 800.0;
+        s2.discord.inbox_open = true;
+        let mut rt2 = rune::Runtime::new(
+            s2,
+            |st: &AppState, _cx| {
+                el().w_full().h_full().child(
+                    row()
+                        .pin(None, Some(48.0), Some(12.0), Some(12.0))
+                        .child(inbox_panel(st, 1.0, 1.0)),
+                )
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt2.frame(0.0);
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+        assert!(rt2.find("dc-inbox-panel").is_some());
+        rt2.pointer_down(20.0, 100.0);
+        rt2.pointer_up(20.0, 100.0);
+        rt2.frame(2.0 / 60.0);
+        assert!(!rt2.state.discord.inbox_open);
+    }
 }

@@ -63,6 +63,87 @@ debug = "line-tables-only"
 strip = false
 panic = "abort"
 
+[profile.release.package.rune]
+opt-level = 3
+[profile.release.package.rune-core]
+opt-level = 3
+[profile.release.package.rune-edit]
+opt-level = 3
+[profile.release.package.rune-fx]
+opt-level = 3
+[profile.release.package.rune-gpu]
+opt-level = 3
+[profile.release.package.rune-image]
+opt-level = 3
+[profile.release.package.rune-kit]
+opt-level = 3
+[profile.release.package.rune-media]
+opt-level = 3
+[profile.release.package.rune-motion]
+opt-level = 3
+[profile.release.package.rune-spell]
+opt-level = 3
+[profile.release.package.rune-staging]
+opt-level = 3
+[profile.release.package.rune-taffy]
+opt-level = 3
+[profile.release.package.rune-text]
+opt-level = 3
+[profile.release.package.rune-tiny-skia-path]
+opt-level = 3
+[profile.release.package.rune-ui]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.parley]
+opt-level = 3
+[profile.release.package.parley_data]
+opt-level = 3
+[profile.release.package.parley_emoji]
+opt-level = 3
+[profile.release.package.parley_engine]
+opt-level = 3
+[profile.release.package.fontique]
+opt-level = 3
+[profile.release.package.harfrust]
+opt-level = 3
+[profile.release.package.read-fonts]
+opt-level = 3
+[profile.release.package.skrifa]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.zeno]
+opt-level = 3
+[profile.release.package.yazi]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.zune-core]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.tiff]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+
 [profile.release-cdylib]
 inherits = "release"
 panic = "unwind"

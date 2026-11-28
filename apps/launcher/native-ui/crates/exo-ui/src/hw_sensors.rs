@@ -42,7 +42,7 @@ impl Default for HwSensorsUiState {
 }
 
 impl AppState {
-    pub fn tick_hw_sensors(&mut self, now: f64) -> bool {
+    pub fn tick_hw_sensors_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
         let mut changed = false;
         if let Ok(mut g) = self.pc.hw_sensors_ui.slot.lock() {
             if let Some(a) = g.audit.take() {
@@ -64,19 +64,32 @@ impl AppState {
         if mode == PollMode::Hidden {
             return changed;
         }
-        if self.pc.hw_sensors_ui.audit.is_none()
-            && !self.pc.hw_sensors_ui.busy
-            && now - self.pc.hw_sensors_ui.last_poll_at >= 2.0
-        {
-            self.pc.hw_sensors_ui.last_poll_at = now;
-            self.refresh_hw_sensors_async();
-            return true;
+        if self.pc.hw_sensors_ui.busy {
+            if let Some(t) = tx {
+                t.wake_at(now + 0.25);
+            }
+            return changed;
+        }
+        if self.pc.hw_sensors_ui.audit.is_none() {
+            let due = self.pc.hw_sensors_ui.last_poll_at + 2.0;
+            if now >= due {
+                self.pc.hw_sensors_ui.last_poll_at = now;
+                self.refresh_hw_sensors_async();
+                if let Some(t) = tx {
+                    t.wake_at(now + 0.25);
+                }
+                return true;
+            }
+            if let Some(t) = tx {
+                t.wake_at(due);
+            }
         }
         changed
     }
 
     pub fn refresh_hw_sensors_async(&mut self) {
         let slot = Arc::clone(&self.pc.hw_sensors_ui.slot);
+        let waker = self.store_ext.waker.clone();
         if let Ok(mut g) = slot.lock() {
             if g.busy {
                 return;
@@ -93,6 +106,9 @@ impl AppState {
                     g.audit = Some(audit);
                     g.gpu_overview = Some(gpu_overview);
                     g.busy = false;
+                }
+                if let Some(w) = waker {
+                    w();
                 }
             });
     }
@@ -328,20 +344,14 @@ pub(crate) fn graphics_drs_view(s: &AppState) -> El {
     let mut body = col().w_full();
     let Some(ref ov) = s.pc.hw_sensors_ui.gpu_overview else {
         return body.child(menu_row(
-            "Driver profile telemetry",
-            Some("Read-only NVAPI DRS / ADLX / IGCL snapshot".into()),
+            "Graphics driver settings",
+            Some("Current settings reported by your graphics driver".into()),
             None,
             status_badge("Idle".into(), BadgeTone::Neutral),
         ));
     };
 
     if let Some(ref drs) = ov.nvidia_drs {
-        body = body.child(menu_row(
-            "NVAPI DRS read latency",
-            Some("Direct Rust FFI · 100% read-only".into()),
-            None,
-            status_badge(format!("{:.2} ms", drs.read_latency_ms), BadgeTone::Good),
-        ));
         for item in drs.settings.iter().take(5) {
             body = body.child(menu_row(
                 item.label,
@@ -419,7 +429,7 @@ mod tests {
             pawnio: PawnIoStatus {
                 installed: false,
                 dll_loadable: false,
-                note: "Optional PawnIO not installed".into(),
+                note: "Optional sensor support isn’t installed".into(),
                 timings: None,
             },
             findings,

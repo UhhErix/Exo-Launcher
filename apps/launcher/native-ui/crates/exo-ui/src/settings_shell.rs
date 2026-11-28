@@ -1,26 +1,30 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, ExoGlass, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
-    RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X,
-    SETTINGS_ROW_MIN_H, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SHEET_H, SETTINGS_SHEET_W,
-    SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, SPRING_QUICK, SPRING_SMOOTH, SPRING_SNAPPY,
-    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, bad, card_border, fg_faint, fg_muted,
-    glass_rim_bottom, glass_rim_top, glass_still_control_fill, hairline, hover_fill, icon_close,
-    icon_search, modal_card_transition, pressed_fill, scaled, scrim_fill, selected_fill,
+    BG, Btn, CHIP_GAP, CHIP_MIN_W, CHIP_PAD_X, Chip, ExoGlass, FG, FOCUS_RING_OFFSET,
+    FOCUS_RING_WIDTH, GAP, ICON_BTN_SIZE, PAGE_GUTTER, PRESS_SCALE, RADIUS_PANEL, RADIUS_SHEET,
+    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SECTION_HEAD_GAP, SETTINGS_COLUMN_MAX_W,
+    SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W,
+    SETTINGS_SLIDER_W, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT,
+    TRANSPARENT, apply_glass, card_border, fg_muted, focus_ring_color, hover_fill, icon_close,
+    modal_card_transition, pressed_fill, scaled, scrim_fill, section_head_keyed, selected_fill,
     slider_range, surface_card, switch_pill_keyed, text_scale, type_body, type_control, type_page,
-    type_section, type_small, type_title,
+    type_small, type_title,
 };
 use rune::{
-    Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row,
-    text, text_input,
+    Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
 };
 use std::rc::Rc;
+
+pub(crate) use exo_kit::{
+    SetRow, card_block, card_note, card_of, controls, divider, row_extra, set_row, slider_control,
+    text_field, value_row,
+};
 
 const SIDEBAR_PAD_X: f32 = 12.0;
 const SIDEBAR_PAD_Y: f32 = 14.0;
 const SIDEBAR_GAP: f32 = 12.0;
 const HEADER_H: f32 = 34.0;
-const HEADER_BTN: f32 = 30.0;
+const HEADER_BTN: f32 = ICON_BTN_SIZE;
 const NAV_ITEM_H: f32 = 36.0;
 const NAV_ICON: f32 = 15.0;
 const TITLE_H: f32 = 40.0;
@@ -30,18 +34,7 @@ const BODY_PT: f32 = 16.0;
 const BODY_PB: f32 = 48.0;
 const FADE_TOP: f32 = 16.0;
 const FADE_BOTTOM: f32 = 28.0;
-const HEAD_H: f32 = 28.0;
-const HEAD_GAP: f32 = 8.0;
-const CONTROL_GAP: f32 = 8.0;
-const BUTTON_H: f32 = 32.0;
-const BUTTON_PX: f32 = 14.0;
-const CHIP_H: f32 = 28.0;
-const CHIP_PX: f32 = 12.0;
-const CHIP_GAP: f32 = 6.0;
-const CHIP_MIN_W: f32 = 48.0;
-const STEP_BTN: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
-const SLIDER_VALUE_W: f32 = 52.0;
 const CHOICE_INLINE_MAX_W: f32 = 340.0;
 const CHAR_W: f32 = 7.2;
 
@@ -59,39 +52,8 @@ pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
     (SETTINGS_SHEET_W.min(w_room), SETTINGS_SHEET_H.min(h_room))
 }
 
-fn button_base(key: String, label: String, icon: Option<El>) -> El {
-    let mut btn = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(BUTTON_H)
-        .px(BUTTON_PX)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn
-}
-
-fn quiet_button(key: String, label: String, icon: Option<El>, ink: Color) -> El {
-    button_base(key, label.clone(), icon)
-        .fill(glass_still_control_fill())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .child(text(label).font(type_control()).color(ink))
-}
-
 pub(crate) fn set_btn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
-    quiet_button(key.into(), label.into(), icon, FG)
+    Btn::secondary(key, label).icon_opt(icon).build()
 }
 
 pub(crate) fn set_danger_btn(
@@ -99,7 +61,7 @@ pub(crate) fn set_danger_btn(
     label: impl Into<String>,
     icon: Option<El>,
 ) -> El {
-    quiet_button(key.into(), label.into(), icon, bad())
+    Btn::danger(key, label).icon_opt(icon).build()
 }
 
 pub(crate) fn set_primary_btn(
@@ -107,12 +69,7 @@ pub(crate) fn set_primary_btn(
     label: impl Into<String>,
     icon: Option<El>,
 ) -> El {
-    let label = label.into();
-    button_base(key.into(), label.clone(), icon)
-        .fill(FG)
-        .hover(FG.alpha(0.92))
-        .press(FG.alpha(0.84))
-        .child(text(label).font(type_control()).color(PRIMARY_FG))
+    Btn::primary(key, label).icon_opt(icon).build()
 }
 
 pub(crate) fn header_button(
@@ -121,23 +78,7 @@ pub(crate) fn header_button(
     icon: El,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(HEADER_BTN, HEADER_BTN)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(TRANSPARENT)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .on_press(on_press)
-        .child(icon)
+    exo_kit::IconBtn::quiet(key, label, icon).on_press(on_press)
 }
 
 pub(crate) fn search_field<F>(
@@ -150,49 +91,10 @@ pub(crate) fn search_field<F>(
 where
     F: for<'a> Fn(&'a mut AppState) -> &'a mut TextEdit + Copy + 'static,
 {
-    let mut bar = row()
-        .w_full()
-        .h(HEADER_H)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .hit()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, card_border())
-        .child(icon_search(14.0, fg_muted()))
-        .child(
-            text_input(edit, type_body())
-                .key(format!("{prefix}-search"))
-                .label(label)
-                .grow(1.0)
-                .single_line()
-                .color(FG)
-                .placeholder(label, fg_muted())
-                .on_edit(access),
-        );
-    if !edit.text.trim().is_empty() {
-        bar = bar.child(
-            el().key(format!("{prefix}-search-clear"))
-                .role("button")
-                .label(clear_label)
-                .focusable(true)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .size(22.0, 22.0)
-                .radius(RADIUS_PILL)
-                .center()
-                .hover(hover_fill())
-                .on_press(move |s: &mut AppState| {
-                    let e = access(s);
-                    e.text.clear();
-                    e.sync_invariants();
-                })
-                .child(icon_close(12.0, fg_muted())),
-        );
-    }
-    bar
+    exo_kit::search_field(format!("{prefix}-search"), edit, label)
+        .clear_key(format!("{prefix}-search-clear"))
+        .clear_label(clear_label)
+        .on_edit(access)
 }
 
 pub(crate) struct SearchHit {
@@ -214,6 +116,7 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
         .key(format!("{prefix}-search-hits"))
         .role("listbox")
         .label("Matching settings")
+        .focus_group()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -230,6 +133,8 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
                 .focusable(true)
                 .hit()
                 .cursor(Cursor::Pointer)
+                .press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
                 .w_full()
                 .px(12.0)
                 .py(8.0)
@@ -237,6 +142,10 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
                 .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .focus_fill(selected_fill())
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| f(s))
                 .child(text(hit.label).font(type_body()).color(FG).wrap())
                 .child(text(hit.page_label).font(type_small()).color(fg_muted()))
@@ -258,6 +167,7 @@ pub(crate) fn nav_item(
         .label(label)
         .checked(active)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -268,13 +178,14 @@ pub(crate) fn nav_item(
         .fill(TRANSPARENT)
         .hover(if active { TRANSPARENT } else { hover_fill() })
         .press(if active { TRANSPARENT } else { pressed_fill() })
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .on_press(on_press);
     if active {
         item = item.child(
             el().key(format!("{prefix}-nav-pill"))
                 .matched(format!("{prefix}-nav-pill"))
-                .motion(SPRING_SNAPPY)
+                .motion(SPRING_MOVE)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(RADIUS_SMALL)
                 .fill(selected_fill())
@@ -362,7 +273,7 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
                 .child(
                     text(page.title)
                         .key(format!("{prefix}-page-title-text"))
-                        .font(type_page().letter_spacing(-0.02))
+                        .font(type_page())
                         .color(FG)
                         .truncate(),
                 ),
@@ -429,6 +340,8 @@ pub(crate) fn sheet(
     let (w, h) = sheet_size(s);
     let body = row()
         .key(spec.key)
+        .role("dialog")
+        .label(spec.title)
         .w(w)
         .h(h)
         .padding(GAP)
@@ -459,216 +372,13 @@ pub(crate) fn sheet(
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
-    row()
-        .w_full()
-        .min_h(HEAD_H)
-        .px(2.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .child(
-            text(title.to_string())
-                .key(format!("set-sec-head-{title}"))
-                .font(type_section())
-                .color(FG),
-        )
-        .children(action)
+    section_head_keyed(format!("set-sec-head-{title}"), title, action).px(2.0)
 }
 
 pub(crate) fn settings_card() -> El {
-    exo_kit::amoled_card(RADIUS_CARD)
+    exo_kit::amoled_card(RADIUS_PANEL)
         .w_full()
-        .clip_rounded(RADIUS_CARD)
-}
-
-pub(crate) fn divider() -> El {
-    el().w_full().h(1.0).fill(hairline())
-}
-
-pub(crate) fn card_of(rows: Vec<El>) -> El {
-    let mut card = settings_card();
-    for (idx, r) in rows.into_iter().enumerate() {
-        if idx > 0 {
-            card = card.child(divider());
-        }
-        card = card.child(r);
-    }
-    card
-}
-
-pub(crate) fn card_note(words: impl Into<String>, ink: Color) -> El {
-    el().w_full()
-        .px(SETTINGS_ROW_PAD_X)
-        .py(SETTINGS_ROW_PAD_Y)
-        .child(text(words.into()).font(type_small()).color(ink).wrap())
-}
-
-pub(crate) fn text_field(input: El) -> El {
-    row()
-        .w_full()
-        .min_h(HEADER_H)
-        .px(12.0)
-        .center_y()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_SMALL)
-        .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .child(input.grow(1.0).color(FG))
-}
-
-pub(crate) fn card_block(child: El) -> El {
-    el().w_full()
-        .px(SETTINGS_ROW_PAD_X)
-        .py(SETTINGS_ROW_PAD_Y)
-        .child(child)
-}
-
-pub(crate) fn row_extra(child: El) -> El {
-    col()
-        .w_full()
-        .px(SETTINGS_ROW_PAD_X)
-        .pb(SETTINGS_ROW_PAD_Y + 4.0)
-        .gap(10.0)
-        .child(child)
-}
-
-pub(crate) struct SetRow {
-    label: String,
-    detail: Option<String>,
-    error: Option<String>,
-    highlight: bool,
-    key: Option<String>,
-    icon: Option<El>,
-    control: Option<El>,
-}
-
-impl SetRow {
-    pub fn new(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            detail: None,
-            error: None,
-            highlight: false,
-            key: None,
-            icon: None,
-            control: None,
-        }
-    }
-
-    pub fn detail(mut self, detail: Option<impl Into<String>>) -> Self {
-        self.detail = detail.map(Into::into);
-        self
-    }
-
-    pub fn error(mut self, error: Option<impl Into<String>>) -> Self {
-        self.error = error.map(Into::into);
-        self
-    }
-
-    pub fn highlight(mut self, on: bool) -> Self {
-        self.highlight = on;
-        self
-    }
-
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-
-    pub fn icon(mut self, icon: El) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn control(mut self, control: El) -> Self {
-        self.control = Some(control);
-        self
-    }
-
-    fn text_col(&self) -> El {
-        let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(
-            text(self.label.clone())
-                .key(format!("set-label-{}", self.label))
-                .font(type_control())
-                .color(FG)
-                .wrap(),
-        );
-        if let Some(ref sub) = self.detail {
-            left = left.child(
-                text(sub.clone())
-                    .key(format!("set-sub-{}", self.label))
-                    .font(type_small())
-                    .color(fg_muted())
-                    .wrap(),
-            );
-        }
-        if let Some(ref err) = self.error {
-            left = left.child(text(err.clone()).font(type_small()).color(bad()).wrap());
-        }
-        left
-    }
-
-    fn wrap(&self) -> El {
-        let mut wrap = col().w_full().px(SETTINGS_ROW_PAD_X).py(SETTINGS_ROW_PAD_Y);
-        if let Some(ref k) = self.key {
-            wrap = wrap.key(k.clone());
-        }
-        if self.highlight {
-            wrap = wrap.fill(hover_fill());
-        }
-        wrap
-    }
-
-    pub fn build(mut self) -> El {
-        let text_col = self.text_col();
-        let left = match self.icon.take() {
-            Some(ic) => row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(14.0)
-                .center_y()
-                .child(ic)
-                .child(text_col),
-            None => text_col,
-        };
-        self.wrap().child(
-            row()
-                .w_full()
-                .min_h(SETTINGS_ROW_MIN_H)
-                .gap(16.0)
-                .justify_between()
-                .center_y()
-                .child(left)
-                .children(self.control.take()),
-        )
-    }
-
-    pub fn build_stacked(mut self, below: El) -> El {
-        let text_col = self.text_col();
-        let _ = self.control.take();
-        self.wrap().child(
-            col()
-                .w_full()
-                .gap(10.0)
-                .child(row().w_full().min_h(20.0).center_y().child(text_col))
-                .child(below),
-        )
-    }
-}
-
-pub(crate) fn set_row(
-    title: &str,
-    subtitle: Option<&str>,
-    error: Option<&str>,
-    highlight: bool,
-    control: El,
-) -> El {
-    SetRow::new(title)
-        .detail(subtitle)
-        .error(error)
-        .highlight(highlight)
-        .control(control)
-        .build()
+        .clip_rounded(RADIUS_PANEL)
 }
 
 pub(crate) fn toggle_row(
@@ -684,31 +394,6 @@ pub(crate) fn toggle_row(
         .highlight(highlight)
         .control(switch_pill_keyed(key, label, on).on_press(on_toggle))
         .build()
-}
-
-pub(crate) fn value_text(value: impl Into<String>) -> El {
-    text(value.into()).font(type_body()).color(fg_muted())
-}
-
-pub(crate) fn controls(items: Vec<El>) -> El {
-    row().gap(CONTROL_GAP).center_y().children(items)
-}
-
-pub(crate) fn value_row(label: &str, value: impl Into<String>, trailing: Option<El>) -> El {
-    let mut items = vec![value_text(value)];
-    items.extend(trailing);
-    SetRow::new(label).control(controls(items)).build()
-}
-
-pub(crate) fn slider_control(track: El, value: impl Into<String>) -> El {
-    row().gap(12.0).center_y().child(track).child(
-        row().w(scaled(SLIDER_VALUE_W)).justify_end().child(
-            text(value.into())
-                .font(type_small())
-                .color(fg_muted())
-                .truncate(),
-        ),
-    )
 }
 
 pub(crate) struct Level {
@@ -769,28 +454,17 @@ pub(crate) fn level_row(
         .build()
 }
 
-fn step_button(key: String, label: String, glyph: &'static str, live: bool) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(live)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(STEP_BTN, STEP_BTN)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .center()
-        .child(
-            text(glyph)
-                .font(type_control())
-                .color(if live { FG } else { fg_faint() }),
-        )
+fn step_button(
+    key: String,
+    label: String,
+    glyph: &'static str,
+    live: bool,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    exo_kit::IconBtn::secondary(key, label, text(glyph).font(type_control()).color(FG))
+        .compact()
+        .disabled(!live)
+        .on_press(on_press)
 }
 
 pub(crate) fn stepper(
@@ -803,32 +477,28 @@ pub(crate) fn stepper(
     on_inc: impl Fn(&mut AppState) + 'static,
 ) -> El {
     row()
-        .gap(CONTROL_GAP)
+        .gap(ROW_CONTROL_GAP)
         .center_y()
-        .child(
-            step_button(
-                format!("{prefix}-dec"),
-                format!("Decrease {label}"),
-                "−",
-                can_dec,
-            )
-            .on_press(on_dec),
-        )
+        .child(step_button(
+            format!("{prefix}-dec"),
+            format!("Decrease {label}"),
+            "−",
+            can_dec,
+            on_dec,
+        ))
         .child(
             row()
                 .w(STEP_VALUE_W)
                 .justify_center()
                 .child(text(value_text).font(type_control()).color(FG)),
         )
-        .child(
-            step_button(
-                format!("{prefix}-inc"),
-                format!("Increase {label}"),
-                "+",
-                can_inc,
-            )
-            .on_press(on_inc),
-        )
+        .child(step_button(
+            format!("{prefix}-inc"),
+            format!("Increase {label}"),
+            "+",
+            can_inc,
+            on_inc,
+        ))
 }
 
 pub(crate) fn step_row(
@@ -852,7 +522,6 @@ pub(crate) struct Choice {
     label: String,
     active: bool,
     role: &'static str,
-    checked: bool,
     on_press: Rc<dyn Fn(&mut AppState)>,
 }
 
@@ -868,7 +537,6 @@ impl Choice {
             label: label.into(),
             active,
             role: "tab",
-            checked: false,
             on_press: Rc::new(on_press),
         }
     }
@@ -878,13 +546,12 @@ impl Choice {
         self
     }
 
-    pub fn checked(mut self) -> Self {
-        self.checked = true;
+    pub fn checked(self) -> Self {
         self
     }
 
     fn width(&self) -> f32 {
-        (self.label.chars().count() as f32 * CHAR_W * text_scale() + 2.0 * CHIP_PX + 2.0)
+        (self.label.chars().count() as f32 * CHAR_W * text_scale() + 2.0 * CHIP_PAD_X + 2.0)
             .max(CHIP_MIN_W)
     }
 }
@@ -910,39 +577,10 @@ pub(crate) fn choice_values<T: Clone + PartialEq + 'static>(
 
 pub(crate) fn chip(c: Choice) -> El {
     let f = c.on_press;
-    let base = el()
-        .key(c.key)
+    Chip::new(c.key, c.label, c.active)
         .role(c.role)
-        .label(c.label.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(CHIP_H)
         .min_w(CHIP_MIN_W)
-        .px(CHIP_PX)
-        .radius(RADIUS_PILL)
-        .center()
-        .motion(SPRING_QUICK)
-        .on_press(move |s: &mut AppState| f(s));
-    let chip = if c.active {
-        base.fill(FG)
-            .hover(FG)
-            .press(FG.alpha(0.84))
-            .child(text(c.label).font(type_control()).color(PRIMARY_FG))
-    } else {
-        base.fill(glass_still_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .child(text(c.label).font(type_control()).color(FG))
-    };
-    if c.checked {
-        chip.checked(c.active)
-    } else {
-        chip
-    }
+        .on_press(move |s: &mut AppState| f(s))
 }
 
 pub(crate) fn chips(choices: Vec<Choice>) -> El {
@@ -983,7 +621,7 @@ impl Group {
         Self {
             el: col()
                 .w_full()
-                .gap(HEAD_GAP)
+                .gap(SECTION_HEAD_GAP)
                 .child(section_head(title, action))
                 .child(card),
             title: title.to_string(),
@@ -1282,6 +920,70 @@ pub(crate) mod tests {
         rt.frame(5.0 / 60.0);
         assert_eq!(rt.state.discord.settings_page, DiscordSettingsPage::Privacy);
         assert!(rt.state.discord.settings_ext.search.text.is_empty());
+    }
+
+    #[test]
+    fn disabled_stepper_drops_handler_and_search_clear_is_at_least_24() {
+        let mut s = discord_settings(DiscordSettingsPage::Voice);
+        s.discord.settings_ext.search = rune::TextEdit::new("voice");
+        let mut rt = settled(s, (1920.0, 1080.0));
+
+        let clear = rect(&rt, "dc-set-search-clear");
+        assert!(
+            clear[2] >= 24.0 && clear[3] >= 24.0,
+            "search clear button must be >= 24x24: {clear:?}"
+        );
+
+        let hits = super::super::discord_settings::search_discord_settings("voice");
+        assert!(!hits.is_empty());
+        let hit_key = format!("dc-set-hit-{}", hits[0].0);
+        let before = rt.instances.len();
+        rt.update(move |_, tx| tx.focus(hit_key.clone(), true));
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(
+            rt.instances.len() > before,
+            "focused settings search hit should render a visible keyboard focus ring"
+        );
+
+        let mut step_rt = Runtime::new(
+            AppState::default(),
+            |st: &AppState, cx: &mut rune::Cx<AppState>| {
+                cx.focus_ring(
+                    exo_kit::FOCUS_RING_WIDTH,
+                    exo_kit::FOCUS_RING_OFFSET,
+                    exo_kit::focus_ring_color(),
+                );
+                rune::col().padding(20.0).child(super::stepper(
+                    "probe-step",
+                    "Delay",
+                    format!("{}", st.notice.is_some()),
+                    false,
+                    true,
+                    |st: &mut AppState| st.notice = Some("dec-fired".into()),
+                    |st: &mut AppState| st.notice = Some("inc-fired".into()),
+                ))
+            },
+            (400.0, 120.0),
+            Env::new(true, 1.0),
+        );
+        step_rt.frame(0.0);
+        step_rt.settle_all();
+        step_rt.frame(1.0 / 60.0);
+        let dec = rect(&step_rt, "probe-step-dec");
+        step_rt.pointer_down(dec[0] + dec[2] * 0.5, dec[1] + dec[3] * 0.5);
+        step_rt.pointer_up(dec[0] + dec[2] * 0.5, dec[1] + dec[3] * 0.5);
+        step_rt.frame(2.0 / 60.0);
+        assert!(
+            step_rt.state.notice.is_none(),
+            "disabled stepper button must not fire its handler"
+        );
+        let (ix, iy) = step_rt.find("probe-step-inc").expect("inc");
+        step_rt.pointer_down(ix, iy);
+        step_rt.pointer_up(ix, iy);
+        step_rt.frame(3.0 / 60.0);
+        assert_eq!(step_rt.state.notice.as_deref(), Some("inc-fired"));
     }
 
     #[test]

@@ -399,7 +399,7 @@ public sealed partial class WebHostBridge
             DiscordClient.DiscordSession.VideoFrame -= PostVideoFrame;
         }
         StopGiftsTimer();
-        _gifts.Close();
+        CloseGifts();
         DetachAppsCache();
         UnwatchDevices();
         UnwatchEq();
@@ -768,7 +768,7 @@ public sealed partial class WebHostBridge
                 "library.get" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams).WaitAsync(token), requestToken).ConfigureAwait(false),
                 "library.refresh" => await _rpcWork.RunAsync(method, token => LibraryGetAsync(paramsEl, hasParams: true, force: true,
                     full: ReadBool(paramsEl, hasParams, "full") == true).WaitAsync(token), requestToken).ConfigureAwait(false),
-                "keys.preview" => await KeysPreviewAsync().ConfigureAwait(true),
+                "keys.preview" => await KeysPreviewAsync(requestToken).ConfigureAwait(true),
                 "keys.activate" => await KeysActivateAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "game.get" => await GameGetAsync(paramsEl, hasParams).ConfigureAwait(true),
                 "game.launch" => await GameLaunchAsync(paramsEl, hasParams).ConfigureAwait(true),
@@ -1018,7 +1018,7 @@ public sealed partial class WebHostBridge
                 "app.log" => LogFromUi(paramsEl, hasParams),
                 "app.repairCache" => await RepairCacheAsync(paramsEl, hasParams).ConfigureAwait(false),
                 "app.openLogs" => OpenLogsFolder(),
-                "app.logsFor" => await LogsForAsync(paramsEl, hasParams).ConfigureAwait(true),
+                "app.logsFor" => await LogsForAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "report.preview" => await ReportPreviewAsync().ConfigureAwait(true),
                 "report.send" => await ReportSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(true),
                 "app.checkUpdate" => await CheckUpdateAsync(ReadBool(paramsEl, hasParams, "manual") == true, requestToken).ConfigureAwait(true),
@@ -1342,12 +1342,85 @@ public sealed partial class WebHostBridge
         return new { ok = false, message = $"Windows couldn’t open {what}." };
     }
 
+    private static void EnsureUiSyncContext(DispatcherQueue queue)
+    {
+        if (SynchronizationContext.Current is not DispatcherQueueSynchronizationContext)
+            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+    }
+
+    private Task<T> RunOnUiAsync<T>(Func<Task<T>> work, T whenUnavailable, CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested)
+            return Task.FromCanceled<T>(ct);
+        if (_queue.HasThreadAccess)
+        {
+            EnsureUiSyncContext(_queue);
+            try { return ct.CanBeCanceled ? work().WaitAsync(ct) : work(); }
+            catch (OperationCanceledException ex)
+            {
+                var token = ex.CancellationToken.IsCancellationRequested ? ex.CancellationToken : ct;
+                return Task.FromCanceled<T>(token.IsCancellationRequested ? token : new CancellationToken(canceled: true));
+            }
+            catch (Exception ex) { return Task.FromException<T>(ex); }
+        }
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_queue.TryEnqueue(() => UiGuard.Run(() => _ = RunAsync())))
+            return Task.FromResult(whenUnavailable);
+        return ct.CanBeCanceled ? done.Task.WaitAsync(ct) : done.Task;
+
+        async Task RunAsync()
+        {
+            if (ct.IsCancellationRequested)
+            {
+                done.TrySetCanceled(ct);
+                return;
+            }
+            EnsureUiSyncContext(_queue);
+            try
+            {
+                done.TrySetResult(await work().ConfigureAwait(true));
+            }
+            catch (OperationCanceledException ex)
+            {
+                var token = ex.CancellationToken.IsCancellationRequested ? ex.CancellationToken : ct;
+                if (token.IsCancellationRequested) done.TrySetCanceled(token);
+                else done.TrySetCanceled();
+            }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) done.TrySetCanceled(ct);
+                else done.TrySetException(ex);
+            }
+        }
+    }
+
+    private Task<T> RunSyncOnUiAsync<T>(Func<T> work, T whenUnavailable, CancellationToken ct = default) =>
+        RunOnUiAsync(() => Task.FromResult(work()), whenUnavailable, ct);
+
+    private Task<bool> CopyClipboardTextOnUiAsync(string text, string context, CancellationToken ct = default) =>
+        RunSyncOnUiAsync(() =>
+        {
+            try
+            {
+                var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                package.SetText(text);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"{context}: the clipboard refused the report: {ex.Message}");
+                return false;
+            }
+        }, whenUnavailable: false, ct);
+
     /// <summary>
     /// app.logsFor: what an error's Copy logs button copies (<see cref="AppLog.ReportFor"/>), put on Windows' clipboard here
     /// (still on the UI thread, which owns it): the page's own clipboard write fails without a word when the window lost
     /// the focus while the report was built, which left the old clipboard to be pasted. copied says it took.
     /// </summary>
-    private async Task<object> LogsForAsync(JsonElement p, bool hasParams)
+    private async Task<object> LogsForAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
         var error = ReadString(p, hasParams, "error") ?? "";
         var area = ReadString(p, hasParams, "area") ?? "";
@@ -1358,18 +1431,9 @@ public sealed partial class WebHostBridge
                 _services.AppVersion, Environment.OSVersion.Version.ToString(), Environment.UserName, profile);
             CrashReport.Payload? payload = CrashReport.Build(error, built, _services.AppVersion, Environment.OSVersion.Version.ToString(), Environment.UserName, profile, Environment.MachineName);
             return (built, payload);
-        }).ConfigureAwait(true);
+        }).ConfigureAwait(false);
         if (report is not null) _ = CrashReport.SendAsync(report);
-        var copied = false;
-        try
-        {
-            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            package.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-            Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-            copied = true;
-        }
-        catch (Exception ex) { AppLog.Warn("Copy logs: the clipboard refused the report: " + ex.Message); }
+        var copied = await CopyClipboardTextOnUiAsync(text, "Copy logs", ct).ConfigureAwait(false);
         AppLog.Info($"Logs {(copied ? "copied" : "built")} for an error in {(area.Length == 0 ? "the app" : area)}.");
         return new { ok = true, text, copied };
     }
@@ -1524,19 +1588,22 @@ public sealed partial class WebHostBridge
         return new { ok = result.Ok, message = result.Message };
     }
 
-    private async Task<object> KeysPreviewAsync()
+    private async Task<object> KeysPreviewAsync(CancellationToken ct)
     {
-        string? raw = null;
-        try
+        var raw = await RunOnUiAsync(async () =>
         {
-            var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-            if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
-                raw = await content.GetTextAsync();
-        }
-        catch
-        {
-            /* clipboard can be empty or locked */
-        }
+            try
+            {
+                var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+                if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                    return await content.GetTextAsync();
+            }
+            catch
+            {
+                /* clipboard can be empty or locked */
+            }
+            return null;
+        }, whenUnavailable: (string?)null, ct).ConfigureAwait(false);
 
         var key = GameKeyActivation.Normalize(raw);
         if (!GameKeyActivation.LooksLikeKey(key))

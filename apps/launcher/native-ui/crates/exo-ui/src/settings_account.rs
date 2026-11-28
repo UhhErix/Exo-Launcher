@@ -1,6 +1,4 @@
-use crate::settings_shell::{
-    Group, SetRow, divider, set_btn, set_danger_btn, set_primary_btn, settings_card, text_field,
-};
+use crate::settings_shell::{Group, SetRow, divider, settings_card, text_field};
 use crate::settings_state::{
     AccountScreen, AccountSecurityForm, AccountSignedOutMode, RECOVERY_CODE_LENGTH,
     account_session_label, format_unix_timestamp, held_sentences, normalize_recovery_code,
@@ -8,29 +6,36 @@ use crate::settings_state::{
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, FG, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_BASE, bad, exo_mark,
-    fg_muted, glass_panel, glass_rim_bottom, glass_rim_top, modal_card_transition, scaled,
-    scrim_fill, type_body, type_control, type_section, type_small, type_title,
+    BG, Btn, FG, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_BASE, SPRING_QUICK,
+    bad, exo_mark, fg_muted, glass_panel, glass_rim_bottom, glass_rim_top, hover_fill,
+    modal_card_transition, modal_scrim_transition, pressed_fill, scrim_fill, type_body,
+    type_control, type_section, type_small, type_title,
 };
-use rune::{
-    Cursor, El, PasswordInput, TextStyle, Transition, col, edit_access, el, row, text, text_input,
-};
+use rune::{El, PasswordInput, col, edit_access, el, row, text, text_input};
 
 fn link_btn(
     key: &'static str,
     label: &'static str,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .py(4.0)
-        .px(4.0)
-        .on_press(on_press)
-        .child(text(label).font(type_small()).color(fg_muted()))
+    Btn::quiet(key, label).compact().on_press(on_press)
+}
+
+fn password_reveal_btn(revealed: bool) -> El {
+    row()
+        .min_h(24.0)
+        .px(6.0)
+        .center_y()
+        .radius(RADIUS_SMALL)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
+        .child(
+            text(if revealed { "Hide" } else { "Show" })
+                .font(type_small())
+                .color(fg_muted()),
+        )
 }
 
 fn set_row(
@@ -66,20 +71,16 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
                 .radius(RADIUS_SMALL)
                 .fill(BG)
                 .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-                .child(
-                    text(group.to_string())
-                        .font(TextStyle::new(scaled(14.0), 600.0))
-                        .color(FG),
-                ),
+                .child(text(group.to_string()).font(type_section()).color(FG)),
         );
     }
 
     let copy_btn =
-        set_btn("recovery-copy", "Copy", None).on_press_tx(move |s: &mut AppState, tx| {
+        Btn::secondary("recovery-copy", "Copy").on_press_tx(move |s: &mut AppState, tx| {
             tx.copy(code_copy.clone());
             s.wp4.account_recovery_note = Some("Copied.".into());
         });
-    let save_btn = set_btn("recovery-save", "Save as text file", None)
+    let save_btn = Btn::secondary("recovery-save", "Save as text file")
         .on_press(move |s: &mut AppState| s.wp4_save_recovery_code_file(code_save.clone()));
 
     let confirm_input = text_field(
@@ -97,21 +98,16 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
     );
 
     let can_finish = confirmed && !finishing;
-    let mut finish_btn = set_primary_btn(
+    let finish_btn = Btn::primary(
         "recovery-continue",
         if s.wp4.account_recovery_failed {
             "Try again"
         } else {
             "Continue"
         },
-        None,
     )
     .disabled(!can_finish)
-    .opacity(if can_finish { 1.0 } else { 0.45 });
-    if can_finish {
-        finish_btn =
-            finish_btn.on_press(move |s: &mut AppState| s.wp4_confirm_recovery_code(for_settings));
-    }
+    .on_press(move |s: &mut AppState| s.wp4_confirm_recovery_code(for_settings));
 
     let mut out = col()
         .w_full()
@@ -137,7 +133,7 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
     out = out
         .child(
             text("Type the code to confirm")
-                .font(TextStyle::new(scaled(13.0), 500.0))
+                .font(type_control())
                 .color(FG),
         )
         .child(confirm_input)
@@ -187,15 +183,15 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             .gap(8.0)
             .center_y()
             .child(
-                set_btn("set-acct-keep", "Keep me signed in", None)
+                Btn::secondary("set-acct-keep", "Keep me signed in")
                     .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = false),
             )
             .child(
-                set_primary_btn("set-acct-signout-go", "Sign out", None)
+                Btn::primary("set-acct-signout-go", "Sign out")
                     .on_press(|s: &mut AppState| s.wp4_account_sign_out()),
             )
     } else {
-        set_btn("set-acct-signout", "Sign out", None)
+        Btn::secondary("set-acct-signout", "Sign out")
             .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = true)
     };
 
@@ -223,7 +219,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             Some(prob),
             s.wp4.account_sync_error.as_deref(),
             hi("about-account-sync"),
-            set_btn("set-acct-sync-now", "Sync now", None)
+            Btn::secondary("set-acct-sync-now", "Sync now")
                 .on_press(|s: &mut AppState| s.wp4_account_sync_now()),
         ));
     }
@@ -247,14 +243,13 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         None,
         None,
         hi("about-account-password"),
-        set_btn(
+        Btn::secondary(
             "set-acct-pass-toggle",
             if sec_form == AccountSecurityForm::Password {
                 "Cancel"
             } else {
                 "Change"
             },
-            None,
         )
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
@@ -270,12 +265,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         let can_submit = !s.wp4.account_current_pass.text.is_empty()
             && !s.wp4.account_new_pass.text.is_empty()
             && !s.wp4.account_security_busy;
-        let mut submit_btn = set_primary_btn("set-acct-pass-submit", "Change password", None)
+        let submit_btn = Btn::primary("set-acct-pass-submit", "Change password")
             .disabled(!can_submit)
-            .opacity(if can_submit { 1.0 } else { 0.45 });
-        if can_submit {
-            submit_btn = submit_btn.on_press(|s: &mut AppState| s.wp4_account_change_password());
-        }
+            .on_press(|s: &mut AppState| s.wp4_account_change_password());
         let mut form = col()
             .w_full()
             .px(SETTINGS_ROW_PAD_X)
@@ -327,14 +319,13 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 if pk.passkeys.len() == 1 { "" } else { "s" }
             )
         };
-        let add_btn = set_btn(
+        let add_btn = Btn::secondary(
             "set-acct-passkey-add",
             if s.wp4.account_passkey_reauth_needed {
                 "Confirm & add"
             } else {
                 "Add passkey"
             },
-            None,
         )
         .disabled(s.wp4.account_passkey_busy)
         .on_press(|s: &mut AppState| s.wp4_account_passkey_register());
@@ -379,7 +370,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 "Added".to_string()
             };
             let warn = if item.flagged {
-                Some("Unusual sign-in counter detected — consider replacing this passkey.")
+                Some(
+                    "Unusual sign-in activity detected. Replace this passkey if you don’t recognize it.",
+                )
             } else {
                 None
             };
@@ -393,7 +386,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 Some(&used),
                 warn,
                 false,
-                set_btn("set-acct-passkey-remove", "Remove", None)
+                Btn::secondary("set-acct-passkey-remove", "Remove")
                     .disabled(s.wp4.account_passkey_busy)
                     .on_press(move |s: &mut AppState| s.wp4_account_passkey_delete(pid.clone())),
             ));
@@ -406,14 +399,13 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         None,
         None,
         hi("about-account-recovery"),
-        set_btn(
+        Btn::secondary(
             "set-acct-rec-toggle",
             if sec_form == AccountSecurityForm::Recovery {
                 "Cancel"
             } else {
                 "Replace"
             },
-            None,
         )
         .on_press(move |s: &mut AppState| {
             s.wp4.account_security_error = None;
@@ -427,12 +419,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
 
     if sec_form == AccountSecurityForm::Recovery {
         let can_submit = !s.wp4.account_code_pass.text.is_empty() && !s.wp4.account_security_busy;
-        let mut submit_btn = set_primary_btn("set-acct-rec-submit", "Make a new code", None)
+        let submit_btn = Btn::primary("set-acct-rec-submit", "Make a new code")
             .disabled(!can_submit)
-            .opacity(if can_submit { 1.0 } else { 0.45 });
-        if can_submit {
-            submit_btn = submit_btn.on_press(|s: &mut AppState| s.wp4_account_new_recovery_code());
-        }
+            .on_press(|s: &mut AppState| s.wp4_account_new_recovery_code());
         let mut form = col()
             .w_full()
             .px(SETTINGS_ROW_PAD_X)
@@ -477,10 +466,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         None,
         None,
         hi("about-account-sessions"),
-        set_btn(
+        Btn::secondary(
             "set-acct-sessions-toggle",
             if sessions_open { "Hide" } else { "Show" },
-            None,
         )
         .on_press(|s: &mut AppState| {
             s.wp4.account_sessions_open = !s.wp4.account_sessions_open;
@@ -533,25 +521,20 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                                 .gap(8.0)
                                 .center_y()
                                 .child(
-                                    set_btn(format!("set-acct-rev-cancel-{dev}"), "Cancel", None)
+                                    Btn::secondary(format!("set-acct-rev-cancel-{dev}"), "Cancel")
                                         .on_press(|s: &mut AppState| {
                                             s.wp4.account_session_confirm_remove = None
                                         }),
                                 )
                                 .child(
-                                    set_danger_btn(
-                                        format!("set-acct-rev-go-{dev}"),
-                                        "Remove?",
-                                        None,
-                                    )
-                                    .on_press(
-                                        move |s: &mut AppState| {
+                                    Btn::danger(format!("set-acct-rev-go-{dev}"), "Sign out?")
+                                        .armed(true)
+                                        .on_press(move |s: &mut AppState| {
                                             s.wp4_revoke_account_session(dev.clone())
-                                        },
-                                    ),
+                                        }),
                                 )
                         } else {
-                            set_btn(format!("set-acct-rev-{dev}"), "Remove", None).on_press(
+                            Btn::secondary(format!("set-acct-rev-{dev}"), "Sign out").on_press(
                                 move |s: &mut AppState| {
                                     s.wp4.account_session_confirm_remove = Some(dev.clone())
                                 },
@@ -589,7 +572,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             s.wp4.account_export_note.as_deref(),
             None,
             hi("about-account-export"),
-            set_btn("set-acct-export", "Save a copy", None)
+            Btn::secondary("set-acct-export", "Save a copy")
                 .on_press(|s: &mut AppState| s.wp4_export_account_data()),
         ))
         .child(divider())
@@ -599,10 +582,9 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             None,
             None,
             hi("about-account-delete"),
-            set_danger_btn(
+            Btn::danger(
                 "set-acct-delete-toggle",
                 if del_open { "Cancel" } else { "Delete" },
-                None,
             )
             .on_press(|s: &mut AppState| {
                 s.wp4.account_delete_open = !s.wp4.account_delete_open;
@@ -612,12 +594,10 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
 
     if del_open {
         let can_del = !s.wp4.account_delete_pass.text.is_empty() && !s.wp4.account_delete_busy;
-        let mut del_btn = set_danger_btn("set-acct-delete-go", "Delete my account", None)
+        let del_btn = Btn::danger("set-acct-delete-go", "Delete my account")
+            .armed(true)
             .disabled(!can_del)
-            .opacity(if can_del { 1.0 } else { 0.45 });
-        if can_del {
-            del_btn = del_btn.on_press(|s: &mut AppState| s.wp4_delete_account());
-        }
+            .on_press(|s: &mut AppState| s.wp4_delete_account());
         let mut form = col()
             .w_full()
             .px(SETTINGS_ROW_PAD_X)
@@ -730,11 +710,7 @@ fn signed_out_section(s: &AppState) -> Group {
                 s.wp4.account_show_pass = next;
                 s.wp4.account_password.set_revealed(next);
             })
-            .reveal_button(|revealed| {
-                text(if revealed { "Hide" } else { "Show" })
-                    .font(type_small())
-                    .color(fg_muted())
-            });
+            .reveal_button(password_reveal_btn);
     }
     form = form
         .child(text("Password").font(type_small()).color(fg_muted()))
@@ -751,12 +727,9 @@ fn signed_out_section(s: &AppState) -> Group {
         );
     }
 
-    let mut submit_btn = set_primary_btn("set-acct-submit", submit_label, None)
+    let submit_btn = Btn::primary("set-acct-submit", submit_label)
         .disabled(!can_submit)
-        .opacity(if can_submit { 1.0 } else { 0.45 });
-    if can_submit {
-        submit_btn = submit_btn.on_press(|s: &mut AppState| s.wp4_account_signed_out_submit());
-    }
+        .on_press(|s: &mut AppState| s.wp4_account_signed_out_submit());
 
     let mut actions = row()
         .w_full()
@@ -788,7 +761,7 @@ fn signed_out_section(s: &AppState) -> Group {
             .is_some_and(|pk| pk.supported)
         {
             actions = actions.child(
-                set_btn("set-acct-passkey-signin", "Sign in with passkey", None)
+                Btn::secondary("set-acct-passkey-signin", "Sign in with passkey")
                     .disabled(s.wp4.account_form_busy)
                     .on_press(|s: &mut AppState| s.wp4_account_passkey_sign_in()),
             );
@@ -863,22 +836,18 @@ pub fn account_step_view(s: &AppState) -> El {
                         .w_full()
                         .gap(12.0)
                         .child(
-                            set_btn("flow-choose-create", "Create an account", None)
+                            Btn::secondary("flow-choose-create", "Create an account")
+                                .on_press(|s: &mut AppState| s.wp4_flow_open(AccountScreen::Create))
                                 .grow(1.0)
                                 .h(52.0)
-                                .justify_center()
-                                .on_press(|s: &mut AppState| {
-                                    s.wp4_flow_open(AccountScreen::Create)
-                                }),
+                                .justify_center(),
                         )
                         .child(
-                            set_btn("flow-choose-signin", "Sign in", None)
+                            Btn::secondary("flow-choose-signin", "Sign in")
+                                .on_press(|s: &mut AppState| s.wp4_flow_open(AccountScreen::SignIn))
                                 .grow(1.0)
                                 .h(52.0)
-                                .justify_center()
-                                .on_press(|s: &mut AppState| {
-                                    s.wp4_flow_open(AccountScreen::SignIn)
-                                }),
+                                .justify_center(),
                         ),
                 )
         }
@@ -890,17 +859,17 @@ pub fn account_step_view(s: &AppState) -> El {
                     s.wp4.flow_offline_from
                 };
             let mut actions = row().w_full().gap(10.0).justify_end().center_y().child(
-                set_btn("flow-offline-later", "Continue without an account", None)
+                Btn::secondary("flow-offline-later", "Continue without an account")
                     .on_press(|s: &mut AppState| s.wp4_continue_without_account()),
             );
             if s.wp4.flow_offline_from == AccountScreen::NewCode {
                 actions = actions.child(
-                    set_btn("flow-offline-signout", "Sign out of this PC", None)
+                    Btn::secondary("flow-offline-signout", "Sign out of this PC")
                         .on_press(|s: &mut AppState| s.wp4_flow_sign_out()),
                 );
             }
             actions = actions.child(
-                set_primary_btn("flow-offline-retry", "Try again", None)
+                Btn::primary("flow-offline-retry", "Try again")
                     .on_press(move |s: &mut AppState| s.wp4_flow_open(back_to)),
             );
             col()
@@ -958,11 +927,7 @@ pub fn account_step_view(s: &AppState) -> El {
                             s.wp4.flow_show_pass = next;
                             s.wp4.flow_password.set_revealed(next);
                         })
-                        .reveal_button(|revealed| {
-                            text(if revealed { "Hide" } else { "Show" })
-                                .font(type_small())
-                                .color(fg_muted())
-                        })
+                        .reveal_button(password_reveal_btn)
                         .build()
                         .w_full(),
                 ));
@@ -979,27 +944,23 @@ pub fn account_step_view(s: &AppState) -> El {
                 out = out.child(text(err.clone()).font(type_small()).color(bad()).wrap());
             }
             let can = !busy && !locked;
-            let mut submit = set_primary_btn(
+            let submit = Btn::primary(
                 "flow-create-submit",
                 if busy {
                     "Creating your account"
                 } else {
                     "Create account"
                 },
-                None,
             )
             .disabled(!can)
-            .opacity(if can { 1.0 } else { 0.45 });
-            if can {
-                submit = submit.on_press(|s: &mut AppState| s.wp4_flow_submit());
-            }
+            .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(
                 row()
                     .w_full()
                     .pt(6.0)
                     .justify_between()
                     .child(
-                        set_btn("flow-create-back", "Back", None)
+                        Btn::secondary("flow-create-back", "Back")
                             .on_press(|s: &mut AppState| s.wp4_flow_open(AccountScreen::Choose)),
                     )
                     .child(submit),
@@ -1048,12 +1009,9 @@ pub fn account_step_view(s: &AppState) -> El {
                 );
             }
             let can = !busy && !locked;
-            let mut submit = set_primary_btn("flow-signin-submit", "Sign in", None)
+            let submit = Btn::primary("flow-signin-submit", "Sign in")
                 .disabled(!can)
-                .opacity(if can { 1.0 } else { 0.45 });
-            if can {
-                submit = submit.on_press(|s: &mut AppState| s.wp4_flow_submit());
-            }
+                .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(link_btn(
                 "flow-signin-forgot",
                 "Forgot your password?",
@@ -1065,7 +1023,7 @@ pub fn account_step_view(s: &AppState) -> El {
                     .pt(6.0)
                     .justify_between()
                     .child(
-                        set_btn("flow-signin-back", "Back", None)
+                        Btn::secondary("flow-signin-back", "Back")
                             .on_press(|s: &mut AppState| s.wp4_flow_open(AccountScreen::Choose)),
                     )
                     .child(submit),
@@ -1126,19 +1084,16 @@ pub fn account_step_view(s: &AppState) -> El {
             let can = !busy
                 && !s.wp4.flow_reset_code.text.trim().is_empty()
                 && !s.wp4.flow_password.text.is_empty();
-            let mut submit = set_primary_btn("flow-reset-submit", "Reset password", None)
+            let submit = Btn::primary("flow-reset-submit", "Reset password")
                 .disabled(!can)
-                .opacity(if can { 1.0 } else { 0.45 });
-            if can {
-                submit = submit.on_press(|s: &mut AppState| s.wp4_flow_submit());
-            }
+                .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(
                 row()
                     .w_full()
                     .pt(6.0)
                     .justify_between()
                     .child(
-                        set_btn("flow-reset-back", "Back", None)
+                        Btn::secondary("flow-reset-back", "Back")
                             .on_press(move |s: &mut AppState| s.wp4_flow_open(back_to)),
                     )
                     .child(submit),
@@ -1189,20 +1144,16 @@ pub fn account_step_view(s: &AppState) -> El {
                 );
             }
             let can = !busy && !locked && !s.wp4.flow_password.text.is_empty();
-            let mut submit = set_primary_btn(
+            let submit = Btn::primary(
                 "flow-newcode-submit",
                 if busy {
                     "Making a new code"
                 } else {
                     "Make a new code"
                 },
-                None,
             )
             .disabled(!can)
-            .opacity(if can { 1.0 } else { 0.45 });
-            if can {
-                submit = submit.on_press(|s: &mut AppState| s.wp4_flow_submit());
-            }
+            .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(link_btn(
                 "flow-newcode-forgot",
                 "Forgot your password?",
@@ -1214,7 +1165,7 @@ pub fn account_step_view(s: &AppState) -> El {
                     .pt(6.0)
                     .justify_between()
                     .child(
-                        set_btn("flow-newcode-signout", "Sign out of this PC", None)
+                        Btn::secondary("flow-newcode-signout", "Sign out of this PC")
                             .disabled(busy)
                             .on_press(|s: &mut AppState| s.wp4_flow_sign_out()),
                     )
@@ -1226,6 +1177,8 @@ pub fn account_step_view(s: &AppState) -> El {
 
 pub fn account_sheet_layers(s: &AppState) -> Vec<El> {
     let card = glass_panel("exo-account-sheet", 480.0)
+        .role("dialog")
+        .label("Your Exo account")
         .padding(28.0)
         .gap(16.0)
         .motion(SPRING_BASE)
@@ -1245,7 +1198,7 @@ pub fn account_sheet_layers(s: &AppState) -> Vec<El> {
         .key("account-sheet-host")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
-        .transition(Transition::none())
+        .transition(modal_scrim_transition())
         .child(card);
 
     vec![host]

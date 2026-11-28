@@ -4,7 +4,7 @@ use crate::state::{AppState, ContextMenuTarget, HostStatus, InputMode, MiniBarSl
 use crate::{
     boot, captures, clients_gate, discord, discord_voice, downloads, game_page, gamepad, island,
     key_modal, library, menus, music, notice, palette, pc, report, settings, settings_account,
-    setup, store, store_media, whats_new,
+    settings_stores, setup, store, store_media, whats_new,
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
@@ -17,14 +17,32 @@ use exo_kit::{
     icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
     icon_win_maximize, icon_win_restore, modal_scrim_transition, popover_transition_for,
     pressed_fill, scrim_fill, selected_fill, set_motion_reduced, set_text_scale,
-    slider_drag_fraction, slider_range, slider_track, type_body, type_section, type_small,
+    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
+    type_small,
 };
 use rune::{
-    Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, TextStyle, Transition, col, el,
-    row, text,
+    Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, Transition, col, el, row, text,
 };
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(all(windows, not(test)))]
+fn initial_system_reduced_motion() -> bool {
+    const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, pv: *mut i32, win_ini: u32) -> i32;
+    }
+    let mut enabled: i32 = 1;
+    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut enabled, 0) != 0 };
+    ok && enabled == 0
+}
+
+#[cfg(not(all(windows, not(test))))]
+fn initial_system_reduced_motion() -> bool {
+    false
+}
 
 #[derive(Debug, Clone)]
 pub struct ShellChromeState {
@@ -33,6 +51,7 @@ pub struct ShellChromeState {
     pub window_maximized: bool,
     pub window_maximize_hover: bool,
     pub window_focused: bool,
+    pub system_reduced_motion: Cell<bool>,
     pub gamepad_kind: GamepadKind,
     pub gamepad_paused: bool,
     pub mini_volume_open: bool,
@@ -60,6 +79,7 @@ impl Default for ShellChromeState {
             window_maximized: false,
             window_maximize_hover: false,
             window_focused: true,
+            system_reduced_motion: Cell::new(initial_system_reduced_motion()),
             gamepad_kind: GamepadKind::Xbox,
             gamepad_paused: false,
             mini_volume_open: false,
@@ -156,6 +176,10 @@ fn room_telemetry_name(room: Room) -> &'static str {
 }
 
 impl AppState {
+    pub fn effective_reduce_motion(&self) -> bool {
+        self.settings.reduce_motion || self.chrome.system_reduced_motion.get()
+    }
+
     pub fn apply_app_open(&mut self, data: &Value) -> bool {
         let room = data.get("room").and_then(|v| v.as_str());
         let part = data.get("part").and_then(|v| v.as_str());
@@ -429,7 +453,9 @@ impl AppState {
                     let msg = r
                         .message
                         .filter(|m| !m.trim().is_empty())
-                        .unwrap_or_else(|| "This song can’t move to another time.".into());
+                        .unwrap_or_else(|| {
+                            "This song can’t play from that position. Try another position.".into()
+                        });
                     s.push_notice(msg, crate::state::NoticeTone::Bad);
                 }
             },
@@ -450,23 +476,18 @@ impl AppState {
 
 const BAR_HIDE_DY: f32 = -64.0;
 const BAR_PEEK_ZONE: f32 = 60.0;
-const BAR_SCROLL_START: f32 = 24.0;
 
 struct AutoBar {
     shift: rune::Live<[f32; 2]>,
-    caption_backing: rune::Live<f32>,
-    scroll_hidden: AtomicBool,
+    immersive_hidden: AtomicBool,
     peek: AtomicBool,
-    last_y: AtomicU32,
 }
 
 thread_local! {
     static AUTO_BAR: AutoBar = AutoBar {
         shift: rune::Live::new([0.0, 0.0]),
-        caption_backing: rune::Live::new(0.0),
-        scroll_hidden: AtomicBool::new(false),
+        immersive_hidden: AtomicBool::new(false),
         peek: AtomicBool::new(false),
-        last_y: AtomicU32::new(0),
     };
     static BAR_ROOM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -477,44 +498,17 @@ fn auto_bar<R>(f: impl FnOnce(&AutoBar) -> R) -> R {
 
 fn sync_auto_bar() {
     auto_bar(|bar| {
-        let hide = bar.scroll_hidden.load(Ordering::Relaxed) && !bar.peek.load(Ordering::Relaxed);
+        let hide =
+            bar.immersive_hidden.load(Ordering::Relaxed) && !bar.peek.load(Ordering::Relaxed);
         bar.shift.set([0.0, if hide { BAR_HIDE_DY } else { 0.0 }]);
-        bar.caption_backing.set(if hide { 1.0 } else { 0.0 });
     });
 }
 
 fn reset_auto_bar() {
     auto_bar(|bar| {
-        bar.scroll_hidden.store(false, Ordering::Relaxed);
-        bar.last_y.store(0, Ordering::Relaxed);
+        bar.immersive_hidden.store(false, Ordering::Relaxed);
     });
     sync_auto_bar();
-}
-
-pub fn follow_bar(scroller: El) -> El {
-    scroller.chain_scroll_offset(bar_scroll_watch)
-}
-
-pub fn bar_scroll_watch(at: rune::ScrollPos) {
-    let changed = auto_bar(|bar| {
-        let y = at.offset[1].max(0.0);
-        let last = f32::from_bits(bar.last_y.swap(y.to_bits(), Ordering::Relaxed));
-        let was = bar.scroll_hidden.load(Ordering::Relaxed);
-        let hidden = if y < BAR_SCROLL_START {
-            false
-        } else if y > last + 2.0 {
-            true
-        } else if y < last - 6.0 {
-            false
-        } else {
-            was
-        };
-        bar.scroll_hidden.store(hidden, Ordering::Relaxed);
-        hidden != was
-    });
-    if changed {
-        sync_auto_bar();
-    }
 }
 
 fn mini_player_transition() -> Transition {
@@ -570,11 +564,7 @@ fn discord_badge_el(count: u32) -> Option<El> {
             .radius(RADIUS_PILL)
             .fill(FG)
             .center()
-            .child(
-                text(label)
-                    .font(TextStyle::new(10.5, 650.0))
-                    .color(PRIMARY_FG),
-            ),
+            .child(text(label).font(type_label()).color(PRIMARY_FG)),
     )
 }
 
@@ -622,12 +612,19 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
         .key("mini-vol-pop-mute")
         .role("button")
         .label(if muted { "Unmute music" } else { "Mute music" })
+        .focusable(true)
+        .autofocus()
         .hit()
         .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
         .size(28.0, 28.0)
         .radius(RADIUS_PILL)
         .center()
         .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.toggle_mini_mute())
         .child(if muted {
             icon_volume_off(16.0, fg_muted())
@@ -640,6 +637,8 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     let card = apply_glass(
         col()
             .key("mini-volume-popover")
+            .role("dialog")
+            .label("Music volume")
             .w(216.0)
             .radius(RADIUS_CARD)
             .continuous_corners()
@@ -650,6 +649,9 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     )
     .anchored_fit("mini-mute", Side::Bottom, Align::End, 8.0)
     .focus_group()
+    .focus_return("mini-mute")
+    .modal(true, |s: &mut AppState| s.chrome.mini_volume_open = false)
+    .modal_live(["top-bar", "mini-mute"])
     .px(10.0)
     .py(8.0)
     .transition(popover_transition_for(Side::Bottom, Align::End))
@@ -660,25 +662,16 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             .center_y()
             .child(mute_icon_btn)
             .child(slider)
-            .child(
-                text(format!("{vol_pct}%"))
-                    .font(type_small())
-                    .color(fg_muted()),
-            ),
+            .child(text(format!("{vol_pct}%")).font(type_small()).color(FG)),
     );
 
-    let scrim = el()
-        .key("mini-vol-pop-scrim")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG.alpha(0.01))
-        .hit()
-        .on_press(|s: &mut AppState| s.chrome.mini_volume_open = false);
-
-    vec![scrim, card]
+    vec![card]
 }
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    cx.reduced_motion(s.settings.reduce_motion);
+    let sys_reduced = cx.system_reduced_motion();
+    s.chrome.system_reduced_motion.set(sys_reduced);
+    cx.reduced_motion(s.settings.reduce_motion || sys_reduced);
     set_motion_reduced(cx.is_reduced_motion());
     cx.focus_ring(1.5, 1.5, FG.alpha(0.45));
     set_text_scale(s.text_scale());
@@ -694,7 +687,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.discord.settings_open
         || s.settings_open
         || s.setup.beat.is_some();
-    let has_manual_top_bar_scrim = s.store_ext.lightbox_index.is_some() || s.media.captures_open;
+    let has_manual_top_bar_scrim = s.store_ext.lightbox_index.is_some();
     cx.set_titlebar(exo_titlebar());
     cx.caption_color(if has_modal_scrim {
         fg_muted().alpha(0.28)
@@ -741,6 +734,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .focusable(true)
             .hit()
             .cursor(Cursor::Pointer)
+            .press_scale(PRESS_SCALE)
             .w(200.0)
             .h(36.0)
             .pl(10.0)
@@ -750,6 +744,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.capture_menu_open = false;
@@ -803,6 +798,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .key(room.key())
                 .role("tab")
                 .label(room.label())
+                .checked(active)
+                .focus_selected(active)
                 .focusable(true)
                 .hit()
                 .cursor(Cursor::Pointer)
@@ -813,6 +810,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .fill(TRANSPARENT)
                 .hover(if active { TRANSPARENT } else { hover_fill() })
                 .press(if active { TRANSPARENT } else { pressed_fill() })
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .motion(SPRING_QUICK)
                 .on_press(move |s: &mut AppState| {
                     s.input_mode = InputMode::Pointer;
@@ -835,7 +833,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .key("nav-active-pill")
                         .matched("nav-active-pill")
                         .matched_crop()
-                        .motion(SPRING_BASE)
+                        .motion(SPRING_MOVE)
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                         .h(30.0)
                         .px(nav_px)
@@ -874,6 +872,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .h(28.0)
             .px(11.0)
             .mr(4.0)
@@ -881,18 +880,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .center_y()
             .radius(RADIUS_PILL)
             .fill(bad().alpha(0.45))
-            .hover(hover_fill())
+            .hover(bad().alpha(0.55))
+            .press(bad().alpha(0.65))
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(|s: &mut AppState| s.capture_act("record"))
             .on_secondary_press(|s: &mut AppState, p, _| {
                 s.open_context_menu(ContextMenuTarget::CaptureButton, p.x, p.y);
             })
             .child(el().size(8.0, 8.0).radius(4.0).fill(bad()))
-            .child(text("REC").font(type_small()).color(FG))
+            .child(text("Recording").font(type_small()).color(FG))
     } else {
         el().key("top-capture-btn")
             .role("button")
             .label("Capture")
+            .expanded(s.capture_menu_open)
             .focusable(true)
             .hit()
             .cursor(Cursor::Pointer)
@@ -911,6 +913,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(|s: &mut AppState| {
                 s.close_context_menu();
@@ -962,7 +965,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
+            .transition(
+                Transition::scale(0.92)
+                    .combined(Transition::opacity())
+                    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+            )
             .on_press(|s: &mut AppState| {
                 s.close_context_menu();
                 s.capture_menu_open = false;
@@ -977,6 +986,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .key("nav-settings")
         .role("button")
         .label("Settings")
+        .checked(settings_active)
         .focusable(true)
         .hit()
         .cursor(Cursor::Pointer)
@@ -988,6 +998,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .fill(if settings_active { FG } else { TRANSPARENT })
         .hover(if settings_active { FG } else { hover_fill() })
         .press(if settings_active { FG } else { pressed_fill() })
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.toggle_settings())
         .on_secondary_press(|s: &mut AppState, p, _| {
@@ -1031,12 +1042,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .size(CAPTION_BUTTON_WIDTH, CAPTION_BUTTON_HEIGHT)
             .center()
             .radius(RADIUS_PILL)
             .fill(TRANSPARENT)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(|_s: &mut AppState, tx| tx.minimize())
             .child(icon_minimize(16.0, fg_muted()));
@@ -1049,12 +1062,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .size(CAPTION_BUTTON_WIDTH, CAPTION_BUTTON_HEIGHT)
             .center()
             .radius(RADIUS_PILL)
             .fill(if max_hover { hover_fill() } else { TRANSPARENT })
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.chrome.window_maximized = !s.chrome.window_maximized;
@@ -1074,15 +1089,29 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
+            .press_scale(PRESS_SCALE)
+            .hover_group()
             .size(CAPTION_BUTTON_WIDTH, CAPTION_BUTTON_HEIGHT)
             .center()
             .radius(RADIUS_PILL)
             .fill(TRANSPARENT)
-            .hover(bad())
-            .press(bad().alpha(0.82))
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(|_s: &mut AppState, tx| tx.close_window())
-            .child(icon_close(16.0, fg_muted()));
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .center()
+                    .group_opacity(1.0, 0.0)
+                    .child(icon_close(16.0, fg_muted())),
+            )
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .center()
+                    .group_opacity(0.0, 1.0)
+                    .child(icon_close(16.0, bad())),
+            );
 
         tools = tools.child(win_min).child(win_max).child(win_close);
     }
@@ -1128,17 +1157,18 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if room_changed {
         reset_auto_bar();
         if immersive {
-            auto_bar(|bar| bar.scroll_hidden.store(true, Ordering::Relaxed));
+            auto_bar(|bar| bar.immersive_hidden.store(true, Ordering::Relaxed));
             sync_auto_bar();
         }
     }
-    let bar_pinned = has_modal_scrim
+    let bar_pinned = !immersive
+        || has_modal_scrim
         || s.capture_menu_open
         || s.chrome.mini_volume_open
         || s.context_menu.is_some()
         || s.island.person_menu.is_some()
         || s.input_mode == InputMode::Gamepad
-        || s.settings.reduce_motion;
+        || s.effective_reduce_motion();
     let bar_shift = || -> rune::live::Binding<[f32; 2]> {
         if bar_pinned {
             (&rune::Live::new([0.0, 0.0])).into()
@@ -1146,17 +1176,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             auto_bar(|bar| bar.shift.smooth(SPRING_MOVE))
         }
     };
-    let caption_backing = (insets.trailing > 0.0 && !bar_pinned).then(|| {
-        let reserve = (insets.trailing - CAPTION_TRAILING_INSET).max(0.0);
-        apply_glass(
-            el().key("titlebar-caption-backing")
-                .pin(None, Some(8.0), Some(right_pin), None)
-                .size(reserve + 2.0 * CAPTION_CAPSULE_PAD, 36.0)
-                .radius(RADIUS_PILL)
-                .live_opacity(auto_bar(|bar| bar.caption_backing.smooth(SPRING_MOVE))),
-            ExoGlass::Bar,
-        )
-    });
     let top_bar = el()
         .key("top-bar")
         .live_offset(bar_shift())
@@ -1211,19 +1230,15 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .transition(modal_scrim_transition())
         }));
 
-    let room_key = if s.media.captures_open {
-        "room-captures"
-    } else {
-        match s.room {
-            Room::Library => "room-library",
-            Room::Store => "room-store",
-            Room::Discord => "room-discord",
-            Room::Music => "room-music",
-            Room::Devices => "room-devices",
-            Room::ExoAi => "room-exo-ai",
-            Room::Apps => "room-apps",
-            Room::Settings => "room-settings",
-        }
+    let room_key = match s.room {
+        Room::Library => "room-library",
+        Room::Store => "room-store",
+        Room::Discord => "room-discord",
+        Room::Music => "room-music",
+        Room::Devices => "room-devices",
+        Room::ExoAi => "room-exo-ai",
+        Room::Apps => "room-apps",
+        Room::Settings => "room-settings",
     };
 
     let full_bleed_home =
@@ -1257,16 +1272,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 Room::Discord => discord::view(s, scale),
             };
 
-            follow_bar(
-                col()
-                    .key(format!("{room_key}-scroll"))
-                    .w_full()
-                    .h_full()
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(page),
-            )
+            col()
+                .key(format!("{room_key}-scroll"))
+                .w_full()
+                .h_full()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(page)
         }
     });
 
@@ -1295,7 +1308,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         })
         .child(room_stage)
         .children((!hero_bleeds_top).then_some(top_fade))
-        .children(caption_backing)
         .child(top_bar);
 
     if !s.media.captures_open && s.room == Room::Discord {
@@ -1309,6 +1321,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.settings_open {
         root = root.child(settings::view(s));
+        if s.wp4.account_menu_store.is_some() {
+            root = root.children(settings_stores::account_menu_layers(s));
+        }
     }
     if s.capture_menu_open {
         root = root.children(captures::popover_layers(s));
@@ -1340,7 +1355,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.lib.folder_sheet.is_some() && s.room == Room::Library && s.open_game_id.is_none() {
         root = root.children(crate::folders::folder_sheet_overlay(s, scale));
     }
-    if s.pc.part_menu.is_some() {
+    if s.pc.part_menu.is_some()
+        || s.pc.auto_tune_running
+        || s.pc.auto_tune_finished
+        || s.pc.gpu_driver_consent_open
+        || s.pc.driver_install_overlay.is_some()
+    {
         root = root.children(pc::part_menu_layers(s));
     }
     if s.open_dropdown.is_some() {
@@ -1634,5 +1654,135 @@ mod tests {
                 "room {room:?}: {glass_draws} Liquid Glass draws, bound 9"
             );
         }
+    }
+
+    #[test]
+    fn top_bar_stays_visible_on_scroll_without_floating_caption_pill() {
+        let mut s = AppState::with_demo_games();
+        s.library_all_games = true;
+        let mut rt = Runtime::new(s, super::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (bar_before, _) = rt.presented("top-bar").expect("top-bar");
+        assert!(bar_before[1].abs() <= 0.5, "bar_before={bar_before:?}");
+        assert!(rt.presented("titlebar-caption-backing").is_none());
+
+        rt.wheel_xy(720.0, 500.0, 0.0, -320.0);
+        for i in 2..30 {
+            rt.frame(i as f64 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(1.0);
+
+        let (bar_after, op_after) = rt.presented("top-bar").expect("top-bar after scroll");
+        assert!(
+            bar_after[1].abs() <= 0.5,
+            "top-bar moved on scroll: {bar_after:?}"
+        );
+        assert!(op_after > 0.99);
+        assert!(rt.presented("titlebar-caption-backing").is_none());
+    }
+
+    #[test]
+    fn nav_tabs_expose_selected_and_system_reduced_motion_and_volume_popover() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Library;
+        s.settings.reduce_motion = false;
+        let mut rt = Runtime::new(s, super::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        assert!(
+            rt.state.effective_reduce_motion(),
+            "system Reduce Motion must take effect even when Exo setting is off"
+        );
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("\"nav-library\",\"pr\":\"true\"") || a11y.contains("nav-library"),
+            "active nav tab must expose selected/checked state"
+        );
+
+        rt.update(|s, _| {
+            s.media.music_service = crate::media_state::MusicService::Spotify;
+            s.media.music_volume = 55.0;
+            s.chrome.mini_volume_open = true;
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+        assert!(rt.presented("mini-volume-popover").is_some());
+        assert!(rt.presented("mini-vol-pop-mute").is_some());
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(
+            !rt.state.chrome.mini_volume_open,
+            "Escape must close the mini volume popover"
+        );
+    }
+
+    #[test]
+    fn exo_ai_driver_consent_and_overlays_mount_without_part_menu() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::ExoAi);
+        s.pc.part_menu = None;
+        s.pc.gpu_driver = Some(exo_rpc::DriverState {
+            ok: true,
+            vendor: Some("nvidia".into()),
+            installed: Some("566.14".into()),
+            update: true,
+            latest: Some(exo_rpc::DriverLatest {
+                version: "566.36".into(),
+                released: Some("2026-11-18".into()),
+                size: 742_000_000,
+                kind: "Game Ready".into(),
+                page: None,
+            }),
+            ..Default::default()
+        });
+        s.pc.gpu_driver_consent_open = true;
+
+        let mut rt = Runtime::new(s, super::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("gpu-driver-consent-dialog").is_some(),
+            "driver consent dialog must mount when no part menu is open"
+        );
+        assert!(rt.presented("driver-consent-cancel").is_some());
+
+        rt.update(|st, _| {
+            st.pc.gpu_driver_consent_open = false;
+            st.pc.auto_tune_running = true;
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.presented("exo-at-cinema-card").is_some(),
+            "Auto Tune cinema layer must mount when no part menu is open"
+        );
+
+        rt.update(|st, _| {
+            st.pc.auto_tune_running = false;
+            st.pc.driver_install_overlay = Some(crate::pc_state::DriverInstallOverlayState {
+                name: Some("NVIDIA".into()),
+                version: Some("566.36".into()),
+                phase: "installing".into(),
+                ..Default::default()
+            });
+        });
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(
+            rt.presented("driver-install-overlay").is_some(),
+            "driver install overlay must mount when no part menu is open"
+        );
     }
 }

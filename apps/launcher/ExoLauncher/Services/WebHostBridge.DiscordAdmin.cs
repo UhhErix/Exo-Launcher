@@ -23,7 +23,7 @@ public sealed partial class WebHostBridge
 
     private static readonly object NotAllowed = new { ok = false, message = "You don't have permission to do that here." };
 
-    private static async Task<object> DiscordAdminAsync(JsonElement p, bool hasParams, CancellationToken ct)
+    private async Task<object> DiscordAdminAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
         if (DiscordSession.Current is not { } session) return new { ok = false, message = "Discord isn't connected." };
         var action = ReadString(p, hasParams, "action") ?? "";
@@ -342,7 +342,7 @@ public sealed partial class WebHostBridge
     }
 
     // Invites, Integrations, AutoMod, the Audit Log and Bans.
-    private static async Task<object> AdminModerationAsync(AdminCall call, string action)
+    private async Task<object> AdminModerationAsync(AdminCall call, string action)
     {
         var rest = call.Session.Rest;
         switch (action)
@@ -365,14 +365,13 @@ public sealed partial class WebHostBridge
                 return await AdminEditWebhookAsync(call, edited).ConfigureAwait(false);
             case "copyWebhook" when call.Can(ManageWebhooks) && call.IdOf("webhookId") is { } copied:
                 // Still on the UI thread, which owns the clipboard.
-                var one = await rest.WebhookAsync(copied, call.Ct).ConfigureAwait(true);
+                var one = await rest.WebhookAsync(copied, call.Ct).ConfigureAwait(false);
                 if (one.Body is not { ValueKind: JsonValueKind.Object } hookBody || !hookBody.TryGetProperty("token", out var token) || token.GetString() is not { Length: > 0 } secret)
                     return new { ok = false, message = one.Error ?? "Discord didn't send this webhook's link." };
-                var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                package.SetText($"https://discord.com/api/webhooks/{copied}/{secret}");
-                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
-                Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
-                return new { ok = true, message = (string?)null };
+                var copiedOk = await CopyClipboardTextOnUiAsync($"https://discord.com/api/webhooks/{copied}/{secret}", "Copy webhook", call.Ct).ConfigureAwait(false);
+                return copiedOk
+                    ? new { ok = true, message = (string?)null }
+                    : new { ok = false, message = (string?)"Exo could not copy this webhook's link." };
             case "createInvite" when call.IdOf("channelId") is { } inviteChannel && InGuild(call, inviteChannel) && (call.Session.Cache.ChannelPermissions(inviteChannel) & 1UL) != 0:
                 // Discord's choices: expire after 30 minutes to 7 days or never, up to 100 uses or no limit.
                 var maxAge = (int)(ReadDouble(call.P, call.HasParams, "maxAge") ?? 604800);

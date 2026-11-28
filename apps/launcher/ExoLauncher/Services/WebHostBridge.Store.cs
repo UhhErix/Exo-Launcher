@@ -16,8 +16,14 @@ public sealed partial class WebHostBridge
     {
         if (!Uri.TryCreate(ReadString(p, hasParams, "url"), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps || !IsStoreHost(url.Host))
             return new { ok = false };
-        var owner = HostWindow.OwnerHwnd;
-        var page = owner == 0 ? url : await StoreLinks.ResolveAsync(url, owner, ct).ConfigureAwait(true) ?? url;
+        var page = !StoreLinks.IsRedirect(url)
+            ? url
+            : await RunOnUiAsync(
+                () => _detached || HostWindow.OwnerHwnd is not (not 0 and var owner)
+                    ? Task.FromResult<Uri?>(null)
+                    : StoreLinks.ResolveAsync(url, owner, ct),
+                whenUnavailable: (Uri?)null,
+                ct).ConfigureAwait(false) ?? url;
         if (page.Scheme != Uri.UriSchemeHttps || !IsStoreHost(page.Host)) page = url;
         try
         {

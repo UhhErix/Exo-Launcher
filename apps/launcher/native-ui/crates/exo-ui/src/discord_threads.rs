@@ -3,17 +3,20 @@ use crate::discord_chat_state::ProfileTab;
 use crate::discord_md;
 use crate::state::AppState;
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SPRING_QUICK, apply_glass, bad, danger_button, fg_faint, fg_muted, glass_button,
-    glass_button_opt, glass_control_fill, glass_rim, good, hairline, hex, hover_fill, icon_check,
-    icon_close, icon_external, icon_hash, icon_plus, icon_search, icon_trash, icon_user_plus,
-    icon_users, modal_card_transition, primary_button, scrim_fill, subtle_fill, switch_pill,
-    type_body, type_control, type_label, type_section, type_small,
+    BG, Btn, CARD_PAD_X, CARD_PAD_Y, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET,
+    FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP,
+    PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT, TRANSPARENT, bad, chip_row, danger_hover_fill,
+    danger_press_fill, divider, fg_muted, focus_ring_color, glass_control_fill, glass_rim, good,
+    hairline, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
+    icon_search, icon_trash, icon_user_plus, icon_users, modal_host, pressed_fill, scaled,
+    selected_fill, subtle_fill, switch_pill, type_body, type_label, type_section, type_small,
+    type_title,
 };
 use exo_rpc::{DiscordMessage, DiscordPoll};
 use rune::{
-    Color, Cursor, El, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text,
-    text_input,
+    Color, Cursor, El, ScrollFade, SpringPair, SurfaceFit, TextEdit, Transition, col, edit_access,
+    el, row, text, text_input,
 };
 use std::collections::HashMap;
 
@@ -56,38 +59,91 @@ const REPORT_REASONS: &[&str] = &[
     "Impersonation or other violation",
 ];
 
-fn modal_wrap(key: &'static str, card: El, on_close: impl Fn(&mut AppState) + 'static) -> El {
-    let card = apply_glass(card, ExoGlass::Sheet)
-        .modal(true, on_close)
-        .modal_scrim(scrim_fill());
-    el().key(key)
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(card)
+pub(crate) fn dc_window_bounds(s: &AppState) -> (f32, f32) {
+    let win_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let win_h = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height
+    } else {
+        800.0
+    };
+    let avail_w = (win_w - 2.0 * PAGE_GUTTER).max(320.0);
+    let avail_h = (win_h - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(280.0);
+    (avail_w, avail_h)
 }
 
-fn choice_pill(key: String, label: &str, active: bool) -> El {
-    el().key(key)
-        .role("radio")
-        .label(label.to_string())
-        .checked(active)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(26.0)
-        .px(10.0)
-        .radius(RADIUS_PILL)
-        .fill(if active { FG } else { subtle_fill() })
-        .hover(if active { FG } else { hover_fill() })
-        .center()
-        .motion(SPRING_QUICK)
+pub(crate) fn dc_modal_size(s: &AppState, pref_w: f32, pref_h: f32) -> (f32, f32) {
+    let (avail_w, avail_h) = dc_window_bounds(s);
+    (scaled(pref_w).min(avail_w), scaled(pref_h).min(avail_h))
+}
+
+pub(crate) fn dc_scroll_fade() -> ScrollFade {
+    ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
+        .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM))
+}
+
+pub(crate) fn dc_drawer_transition() -> Transition {
+    let enter = Transition::offset(20.0, 0.0).combined(Transition::opacity());
+    let exit = Transition::offset(16.0, 0.0).combined(Transition::opacity());
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+}
+
+pub(crate) fn dc_modal_header_bar(
+    title: impl Into<String>,
+    close_key: impl Into<String>,
+    on_close: impl Fn(&mut AppState) + 'static,
+) -> El {
+    col()
+        .w_full()
         .child(
-            text(label)
-                .font(type_label())
-                .color(if active { PRIMARY_FG } else { fg_muted() }),
+            row()
+                .w_full()
+                .px(CARD_PAD_X)
+                .py(CARD_PAD_Y)
+                .gap(12.0)
+                .justify_between()
+                .center_y()
+                .child(
+                    text(title.into())
+                        .font(type_title())
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(
+                    IconBtn::quiet(close_key, "Close", icon_close(14.0, fg_muted()))
+                        .compact()
+                        .on_press(on_close),
+                ),
         )
+        .child(divider())
+}
+
+pub(crate) fn dc_finish_modal(el: El) -> El {
+    el
+}
+
+pub(crate) fn dc_modal_footer_row(content: El) -> El {
+    el().w_full().px(CARD_PAD_X).py(12.0).child(content)
+}
+
+pub(crate) fn dc_modal_footer(actions: impl IntoIterator<Item = El>) -> El {
+    dc_modal_footer_row(
+        row()
+            .w_full()
+            .justify_end()
+            .center_y()
+            .gap(8.0)
+            .children(actions),
+    )
+}
+
+fn choice_pill(key: String, label: &str, active: bool) -> Chip {
+    Chip::new(key, label, active).role("radio")
 }
 
 pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
@@ -123,30 +179,39 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
             let fid = f.id.clone();
             let mut frow = row()
                 .key(format!("dc-cdm-f-{}", f.id))
+                .role("checkbox")
+                .label(f.name.clone())
+                .checked(picked)
+                .disabled(disabled)
+                .focusable(!disabled)
                 .w_full()
-                .h(38.0)
+                .min_h(38.0)
                 .px(8.0)
+                .py(4.0)
                 .gap(10.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(if picked {
-                    subtle_fill()
-                } else {
-                    Color::TRANSPARENT
-                })
-                .opacity(if disabled { 0.45 } else { 1.0 })
-                .hover(if disabled {
-                    Color::TRANSPARENT
-                } else {
-                    hover_fill()
-                })
+                .fill(if picked { selected_fill() } else { TRANSPARENT })
                 .cursor(if disabled {
-                    Cursor::Default
+                    Cursor::NotAllowed
                 } else {
                     Cursor::Pointer
                 })
                 .hit()
-                .press_on_down()
+                .motion(SPRING_QUICK);
+            if disabled {
+                frow = frow.opacity(DISABLED_ALPHA);
+            } else {
+                frow = frow
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .on_press(move |s: &mut AppState| s.toggle_create_dm_friend(&fid));
+            }
+            frow = frow
                 .child(avatar_box(
                     s,
                     f.avatar.as_deref(),
@@ -162,104 +227,103 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .font(type_small())
                         .color(FG)
                         .grow(1.0)
+                        .min_w(0.0)
                         .truncate(),
                 );
             if picked {
                 frow = frow.child(icon_check(14.0, good()));
             }
-            if !disabled {
-                frow = frow.on_press(move |s: &mut AppState| s.toggle_create_dm_friend(&fid));
-            }
             list = list.child(frow);
         }
     }
 
-    let mut card = col()
-        .key("dc-create-dm-card")
-        .w(420.0)
-        .padding(18.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon_users(16.0, FG))
-                        .child(text("Select friends").font(type_section()).color(FG)),
-                )
-                .child(
-                    el().key("dc-cdm-close")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(hover_fill())
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .on_press(|s: &mut AppState| s.discord.chat.create_dm = None)
-                        .child(icon_close(13.0, fg_muted())),
-                ),
-        )
-        .child(
-            text(if left == 0 {
-                "This group has a 10 member limit.".to_string()
-            } else {
-                format!(
-                    "You can add {left} more friend{}.",
-                    if left == 1 { "" } else { "s" }
-                )
-            })
-            .font(type_label())
-            .color(fg_muted()),
-        )
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .child(icon_search(13.0, fg_muted()))
-                .child(
-                    text_input(&dlg.query, type_small())
-                        .key("dc-cdm-find")
-                        .label("Find a friend")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Find a friend", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            match s.discord.chat.create_dm.as_mut() {
-                                Some(dlg) => &mut dlg.query,
-                                None => &mut s.ui_discard_edit,
-                            }
-                        })),
-                ),
-        )
+    let (w, max_h) = dc_modal_size(s, 420.0, 520.0);
+    let header = col()
+        .w_full()
         .child(
             col()
                 .w_full()
-                .h(240.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list),
-        );
+                .px(CARD_PAD_X)
+                .pt(CARD_PAD_Y)
+                .pb(12.0)
+                .gap(10.0)
+                .child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .gap(8.0)
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .center_y()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(icon_users(16.0, FG))
+                                .child(
+                                    text("Select friends")
+                                        .font(type_title())
+                                        .color(FG)
+                                        .truncate(),
+                                ),
+                        )
+                        .child(
+                            IconBtn::quiet("dc-cdm-close", "Close", icon_close(14.0, fg_muted()))
+                                .compact()
+                                .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
+                        ),
+                )
+                .child(
+                    text(if left == 0 {
+                        "This group has a 10-member limit.".to_string()
+                    } else {
+                        format!(
+                            "You can add {left} more friend{}.",
+                            if left == 1 { "" } else { "s" }
+                        )
+                    })
+                    .font(type_small())
+                    .color(fg_muted()),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .h(34.0)
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(RADIUS_SMALL)
+                        .fill(glass_control_fill())
+                        .border(1.0, glass_rim())
+                        .child(icon_search(13.0, fg_muted()))
+                        .child(
+                            text_input(&dlg.query, type_small())
+                                .key("dc-cdm-find")
+                                .label("Find a friend")
+                                .autofocus()
+                                .grow(1.0)
+                                .single_line()
+                                .color(FG)
+                                .placeholder("Find a friend", fg_muted())
+                                .on_edit(edit_access(|s: &mut AppState| {
+                                    match s.discord.chat.create_dm.as_mut() {
+                                        Some(dlg) => &mut dlg.query,
+                                        None => &mut s.ui_discard_edit,
+                                    }
+                                })),
+                        ),
+                ),
+        )
+        .child(divider());
 
     if let Some(ref err) = dlg.error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()));
+        list = list.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     let btn_label = if dlg.busy {
@@ -269,24 +333,29 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
     } else {
         "Create DM"
     };
-    card = card.child(
-        row()
-            .w_full()
-            .justify_end()
-            .gap(8.0)
-            .child(
-                glass_button_opt("dc-cdm-cancel", "Cancel", None, false)
-                    .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
-            )
-            .child(
-                primary_button("dc-cdm-submit", btn_label, None)
-                    .on_press(|s: &mut AppState| s.submit_create_dm()),
-            ),
-    );
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-cdm-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
+        Btn::primary("dc-cdm-submit", btn_label)
+            .busy(dlg.busy)
+            .disabled(dlg.picked.is_empty())
+            .on_press(|s: &mut AppState| s.submit_create_dm()),
+    ]);
 
-    Some(modal_wrap("dc-create-dm-scrim", card, |s| {
-        s.discord.chat.create_dm = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-create-dm-card", |s: &mut AppState| {
+            s.discord.chat.create_dm = None
+        })
+        .label("Select friends")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(header)
+        .body_padding(CARD_PAD_X, 12.0)
+        .child(list)
+        .footer(footer)
+        .build(),
+    ))
 }
 
 pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
@@ -296,6 +365,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
         let mut arow = row().w_full().gap(6.0).center_y().child(
             row()
                 .grow(1.0)
+                .min_w(0.0)
                 .h(34.0)
                 .px(10.0)
                 .center_y()
@@ -309,7 +379,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                         .grow(1.0)
                         .single_line()
                         .color(FG)
-                        .placeholder(format!("Answer {}", i + 1), fg_faint())
+                        .placeholder(format!("Answer {}", i + 1), fg_muted())
                         .on_edit(edit_access(move |s: &mut AppState| {
                             match s
                                 .discord
@@ -326,26 +396,20 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
         );
         if pc.answers.len() > 2 {
             arow = arow.child(
-                el().key(format!("dc-poll-ans-rm-{i}"))
-                    .role("button")
-                    .label(format!("Remove answer {}", i + 1))
-                    .focusable(true)
-                    .size(28.0, 28.0)
-                    .radius(14.0)
-                    .hover(bad().alpha(0.22))
-                    .center()
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
-                    .on_press(move |s: &mut AppState| {
-                        if let Some(ref mut p) = s.discord.chat.poll_creator
-                            && p.answers.len() > 2
-                            && i < p.answers.len()
-                        {
-                            p.answers.remove(i);
-                        }
-                    })
-                    .child(icon_trash(13.0, bad())),
+                IconBtn::danger(
+                    format!("dc-poll-ans-rm-{i}"),
+                    format!("Remove answer {}", i + 1),
+                    icon_trash(13.0, bad()),
+                )
+                .compact()
+                .on_press(move |s: &mut AppState| {
+                    if let Some(ref mut p) = s.discord.chat.poll_creator
+                        && p.answers.len() > 2
+                        && i < p.answers.len()
+                    {
+                        p.answers.remove(i);
+                    }
+                }),
             );
         }
         answers_col = answers_col.child(arow);
@@ -353,64 +417,39 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
 
     if pc.answers.len() < 10 {
         answers_col = answers_col.child(
-            glass_button_opt(
-                "dc-poll-add-ans",
-                "Add another answer",
-                Some(icon_plus(12.0, FG)),
-                false,
-            )
-            .on_press(|s: &mut AppState| {
-                if let Some(ref mut p) = s.discord.chat.poll_creator
-                    && p.answers.len() < 10
-                {
-                    p.answers.push(TextEdit::default());
-                }
-            }),
+            Btn::secondary("dc-poll-add-ans", "Add another answer")
+                .compact()
+                .icon(icon_plus(12.0, FG))
+                .on_press(|s: &mut AppState| {
+                    if let Some(ref mut p) = s.discord.chat.poll_creator
+                        && p.answers.len() < 10
+                    {
+                        p.answers.push(TextEdit::default());
+                    }
+                }),
         );
     }
 
-    let mut dur_row = row().w_full().gap(4.0).flex_wrap();
-    for &(hrs, lbl) in POLL_DURATIONS {
-        dur_row = dur_row.child(
+    let dur_row = row()
+        .role("radiogroup")
+        .focus_group()
+        .w_full()
+        .gap(6.0)
+        .flex_wrap()
+        .children(POLL_DURATIONS.iter().map(|&(hrs, lbl)| {
             choice_pill(format!("dc-poll-dur-{hrs}"), lbl, pc.hours == hrs).on_press(
                 move |s: &mut AppState| {
                     if let Some(ref mut p) = s.discord.chat.poll_creator {
                         p.hours = hrs;
                     }
                 },
-            ),
-        );
-    }
+            )
+        }));
 
-    let mut card = col()
-        .key("dc-poll-creator-card")
-        .w(480.0)
-        .padding(20.0)
+    let (w, max_h) = dc_modal_size(s, 480.0, 620.0);
+    let mut body = col()
+        .w_full()
         .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Create a poll").font(type_section()).color(FG))
-                .child(
-                    el().key("dc-poll-close")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(hover_fill())
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .on_press(|s: &mut AppState| s.discord.chat.poll_creator = None)
-                        .child(icon_close(13.0, fg_muted())),
-                ),
-        )
         .child(
             col()
                 .w_full()
@@ -429,10 +468,11 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                             text_input(&pc.question, type_body())
                                 .key("dc-poll-question")
                                 .label("Question")
+                                .autofocus()
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("What question do you want to ask?", fg_faint())
+                                .placeholder("What question do you want to ask?", fg_muted())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.poll_creator.as_mut() {
                                         Some(p) => &mut p.question,
@@ -477,31 +517,38 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
         );
 
     if let Some(ref err) = pc.error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
-    card = card.child(
-        row()
-            .w_full()
-            .justify_end()
-            .gap(8.0)
-            .child(
-                glass_button_opt("dc-poll-cancel", "Cancel", None, false)
-                    .on_press(|s: &mut AppState| s.discord.chat.poll_creator = None),
-            )
-            .child(
-                primary_button(
-                    "dc-poll-post",
-                    if pc.busy { "Posting…" } else { "Post" },
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.submit_poll_creator()),
-            ),
-    );
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-poll-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.chat.poll_creator = None),
+        Btn::primary("dc-poll-post", if pc.busy { "Posting…" } else { "Post" })
+            .busy(pc.busy)
+            .on_press(|s: &mut AppState| s.submit_poll_creator()),
+    ]);
 
-    Some(modal_wrap("dc-poll-creator-scrim", card, |s| {
-        s.discord.chat.poll_creator = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-poll-creator-card", |s: &mut AppState| {
+            s.discord.chat.poll_creator = None
+        })
+        .label("Create a poll")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar("Create a poll", "dc-poll-close", |s| {
+            s.discord.chat.poll_creator = None
+        }))
+        .child(body)
+        .footer(footer)
+        .build(),
+    ))
 }
 
 pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
@@ -525,7 +572,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
 
     let mut card = col()
         .key(format!("dc-poll-{}", msg.id))
-        .w(440.0)
+        .w_full()
         .max_w(480.0)
         .padding(14.0)
         .gap(10.0)
@@ -544,7 +591,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
         card = card.child(
             text("Multiple answers")
                 .font(type_label())
-                .color(fg_faint()),
+                .color(fg_muted()),
         );
     }
 
@@ -585,6 +632,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
                         .font(type_small())
                         .color(FG)
                         .grow(1.0)
+                        .min_w(0.0)
                         .truncate(),
                 );
             if mine {
@@ -607,6 +655,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
                 .label(format!("{emoji_prefix}{label}"))
                 .checked(picked)
                 .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .w_full()
                 .h(36.0)
                 .px(10.0)
@@ -627,15 +676,20 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
                     },
                 )
                 .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
                 .on_press(move |s: &mut AppState| s.toggle_poll_pick(&mid_c, aid, multi))
                 .child(
                     text(format!("{emoji_prefix}{label}"))
                         .font(type_small())
                         .color(FG)
                         .grow(1.0)
+                        .min_w(0.0)
                         .truncate(),
                 );
             if picked {
@@ -651,8 +705,8 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
         let cid = msg.channel_id.clone();
         let mid = msg.id.clone();
         actions = actions.child(
-            glass_button("dc-poll-unvote", "Remove vote", None)
-                .key(format!("dc-poll-unvote-{}", msg.id))
+            Btn::secondary(format!("dc-poll-unvote-{}", msg.id), "Remove vote")
+                .compact()
                 .on_press(move |s: &mut AppState| s.submit_poll_vote(&cid, &mid, Vec::new())),
         );
     }
@@ -660,8 +714,8 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
         let cid = msg.channel_id.clone();
         let mid = msg.id.clone();
         actions = actions.child(
-            glass_button("dc-poll-end", "End poll", None)
-                .key(format!("dc-poll-end-{}", msg.id))
+            Btn::secondary(format!("dc-poll-end-{}", msg.id), "End poll")
+                .compact()
                 .on_press(move |s: &mut AppState| s.end_discord_poll(&cid, &mid)),
         );
     }
@@ -673,8 +727,8 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
             .unwrap_or_default();
         if !chosen.is_empty() {
             actions = actions.child(
-                primary_button("dc-poll-vote", "Vote", None)
-                    .key(format!("dc-poll-vote-{}", msg.id))
+                Btn::primary(format!("dc-poll-vote-{}", msg.id), "Vote")
+                    .compact()
                     .on_press(move |s: &mut AppState| {
                         s.submit_poll_vote(&cid, &mid, chosen.clone())
                     }),
@@ -684,7 +738,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
 
     let status = if closed {
         format!(
-            "{total} {} · Poll closed",
+            "{total} {} · poll closed",
             if total == 1 { "vote" } else { "votes" }
         )
     } else {
@@ -696,7 +750,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
             .w_full()
             .justify_between()
             .center_y()
-            .child(text(status).font(type_label()).color(fg_faint()))
+            .child(text(status).font(type_label()).color(fg_muted()))
             .child(actions),
     )
 }
@@ -704,42 +758,40 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
 pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     let dlg = s.discord.chat.invite_dialog.as_ref()?;
     if dlg.editing {
-        let mut exp_row = row().w_full().gap(4.0).flex_wrap();
-        for &(secs, lbl) in INVITE_EXPIRES {
-            exp_row = exp_row.child(
+        let exp_row = row()
+            .role("radiogroup")
+            .focus_group()
+            .w_full()
+            .gap(6.0)
+            .flex_wrap()
+            .children(INVITE_EXPIRES.iter().map(|&(secs, lbl)| {
                 choice_pill(format!("dc-inv-exp-{secs}"), lbl, dlg.max_age == secs).on_press(
                     move |s: &mut AppState| {
                         if let Some(ref mut d) = s.discord.chat.invite_dialog {
                             d.max_age = secs;
                         }
                     },
-                ),
-            );
-        }
-        let mut uses_row = row().w_full().gap(4.0).flex_wrap();
-        for &(u, lbl) in INVITE_USES {
-            uses_row = uses_row.child(
+                )
+            }));
+        let uses_row = row()
+            .role("radiogroup")
+            .focus_group()
+            .w_full()
+            .gap(6.0)
+            .flex_wrap()
+            .children(INVITE_USES.iter().map(|&(u, lbl)| {
                 choice_pill(format!("dc-inv-use-{u}"), lbl, dlg.max_uses == u).on_press(
                     move |s: &mut AppState| {
                         if let Some(ref mut d) = s.discord.chat.invite_dialog {
                             d.max_uses = u;
                         }
                     },
-                ),
-            );
-        }
-        let card = col()
-            .key("dc-invite-edit-card")
-            .w(440.0)
-            .padding(20.0)
+                )
+            }));
+        let (w, max_h) = dc_modal_size(s, 440.0, 520.0);
+        let edit_body = col()
+            .w_full()
             .gap(12.0)
-            .radius(RADIUS_PANEL)
-            .transition(modal_card_transition())
-            .child(
-                text("Server invite link settings")
-                    .font(type_section())
-                    .color(FG),
-            )
             .child(
                 col()
                     .w_full()
@@ -776,29 +828,40 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 }
                             }),
                     ),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .justify_end()
-                    .gap(8.0)
-                    .child(
-                        glass_button_opt("dc-inv-edit-back", "Cancel", None, false).on_press(
-                            |s: &mut AppState| {
-                                if let Some(ref mut d) = s.discord.chat.invite_dialog {
-                                    d.editing = false;
-                                }
-                            },
-                        ),
-                    )
-                    .child(
-                        primary_button("dc-inv-edit-gen", "Generate a new link", None)
-                            .on_press(|s: &mut AppState| s.generate_invite_link()),
-                    ),
             );
-        return Some(modal_wrap("dc-invite-scrim", card, |s| {
-            s.discord.chat.invite_dialog = None
-        }));
+        let edit_footer = dc_modal_footer([
+            Btn::secondary("dc-inv-edit-back", "Cancel").on_press(|s: &mut AppState| {
+                if let Some(ref mut d) = s.discord.chat.invite_dialog {
+                    d.editing = false;
+                }
+            }),
+            Btn::primary("dc-inv-edit-gen", "Generate a new link")
+                .busy(dlg.busy)
+                .on_press(|s: &mut AppState| s.generate_invite_link()),
+        ]);
+        return Some(dc_finish_modal(
+            modal_host("dc-invite-edit-card", |s: &mut AppState| {
+                if let Some(ref mut d) = s.discord.chat.invite_dialog {
+                    d.editing = false;
+                }
+            })
+            .label("Server invite link settings")
+            .surface(ExoGlass::Sheet)
+            .width(w)
+            .max_h(max_h)
+            .header(dc_modal_header_bar(
+                "Server invite link settings",
+                "dc-inv-close",
+                |s| {
+                    if let Some(ref mut d) = s.discord.chat.invite_dialog {
+                        d.editing = false;
+                    }
+                },
+            ))
+            .child(edit_body)
+            .footer(edit_footer)
+            .build(),
+        ));
     }
 
     let q = dlg.query.text.trim().to_lowercase();
@@ -821,6 +884,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     } else {
         for f in friends {
             let sent = dlg.sent_to.contains(&f.id);
+            let pending = dlg.url.is_none();
             let fid = f.id.clone();
             flist = flist.child(
                 row()
@@ -831,7 +895,6 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .gap(8.0)
                     .center_y()
                     .radius(RADIUS_SMALL)
-                    .hover(hover_fill())
                     .child(avatar_box(
                         s,
                         f.avatar.as_deref(),
@@ -847,21 +910,17 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .font(type_small())
                             .color(FG)
                             .grow(1.0)
+                            .min_w(0.0)
                             .truncate(),
                     )
                     .child(
-                        glass_button_opt(
-                            "dc-inv-send",
+                        Btn::secondary(
+                            format!("dc-inv-send-{}", f.id),
                             if sent { "Sent" } else { "Invite" },
-                            None,
-                            false,
                         )
-                        .key(format!("dc-inv-send-{}", f.id))
-                        .on_press(move |s: &mut AppState| {
-                            if !sent {
-                                s.send_invite_to_friend(&fid);
-                            }
-                        }),
+                        .compact()
+                        .disabled(sent || pending)
+                        .on_press(move |s: &mut AppState| s.send_invite_to_friend(&fid)),
                     ),
             );
         }
@@ -872,170 +931,169 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .clone()
         .unwrap_or_else(|| "Making a link…".to_string());
     let copy_url = dlg.url.clone();
+    let copy_disabled = copy_url.is_none() || dlg.busy;
+    let heading = format!("Invite friends to {}", dlg.guild_name);
 
-    let mut card = col()
-        .key("dc-invite-card")
-        .w(460.0)
-        .padding(20.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
+    let (w, max_h) = dc_modal_size(s, 460.0, 540.0);
+    let mut header_inner = col()
+        .w_full()
+        .px(CARD_PAD_X)
+        .pt(CARD_PAD_Y)
+        .pb(12.0)
+        .gap(10.0)
         .child(
             row()
                 .w_full()
                 .justify_between()
                 .center_y()
+                .gap(10.0)
                 .child(
-                    text(format!("Invite friends to {}", dlg.guild_name))
-                        .font(type_section())
-                        .color(FG),
+                    text(heading.clone())
+                        .font(type_title())
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
                 )
                 .child(
-                    el().key("dc-inv-close")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(hover_fill())
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None)
-                        .child(icon_close(13.0, fg_muted())),
+                    IconBtn::quiet("dc-inv-close", "Close", icon_close(14.0, fg_muted()))
+                        .compact()
+                        .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None),
                 ),
         );
 
     if let Some(ref ch) = dlg.channel_name {
-        card = card.child(
+        header_inner = header_inner.child(
             text(format!("Recipients will land in #{ch}"))
-                .font(type_label())
+                .font(type_small())
                 .color(fg_muted()),
         );
     }
 
-    card = card
+    header_inner = header_inner.child(
+        row()
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .gap(8.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(glass_control_fill())
+            .border(1.0, glass_rim())
+            .child(icon_search(13.0, fg_muted()))
+            .child(
+                text_input(&dlg.query, type_small())
+                    .key("dc-inv-search")
+                    .label("Search for friends")
+                    .autofocus()
+                    .grow(1.0)
+                    .single_line()
+                    .color(FG)
+                    .placeholder("Search for friends", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        match s.discord.chat.invite_dialog.as_mut() {
+                            Some(dlg) => &mut dlg.query,
+                            None => &mut s.ui_discard_edit,
+                        }
+                    })),
+            ),
+    );
+    let header = col().w_full().child(header_inner).child(divider());
+
+    let mut footer_col = col()
+        .w_full()
+        .gap(8.0)
+        .child(
+            text("Or, send a server invite link to a friend")
+                .font(type_small())
+                .color(fg_muted()),
+        )
         .child(
             row()
                 .w_full()
-                .h(34.0)
-                .px(10.0)
                 .gap(8.0)
                 .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .child(icon_search(13.0, fg_muted()))
-                .child(
-                    text_input(&dlg.query, type_small())
-                        .key("dc-inv-search")
-                        .label("Search for friends")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Search for friends", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            match s.discord.chat.invite_dialog.as_mut() {
-                                Some(dlg) => &mut dlg.query,
-                                None => &mut s.ui_discard_edit,
-                            }
-                        })),
-                ),
-        )
-        .child(
-            col()
-                .w_full()
-                .h(180.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(flist),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(
-                    text("Or, send a server invite link to a friend")
-                        .font(type_label())
-                        .color(fg_muted()),
-                )
                 .child(
                     row()
-                        .w_full()
-                        .gap(8.0)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h(34.0)
+                        .px(10.0)
                         .center_y()
-                        .child(
-                            row()
-                                .grow(1.0)
-                                .h(34.0)
-                                .px(10.0)
-                                .center_y()
-                                .radius(RADIUS_SMALL)
-                                .fill(subtle_fill())
-                                .border(1.0, hairline())
-                                .child(text(link_text).font(type_small()).color(FG).truncate()),
-                        )
-                        .child(
-                            primary_button(
-                                "dc-inv-copy",
-                                if dlg.copied { "Copied" } else { "Copy" },
-                                None,
-                            )
-                            .on_press_tx(
-                                move |s: &mut AppState, tx| {
-                                    if let Some(ref u) = copy_url {
-                                        tx.copy(u.clone());
-                                        if let Some(ref mut d) = s.discord.chat.invite_dialog {
-                                            d.copied = true;
-                                        }
-                                        s.notice = Some("Copied invite link".into());
-                                    }
-                                },
-                            ),
-                        ),
+                        .radius(RADIUS_SMALL)
+                        .fill(subtle_fill())
+                        .border(1.0, hairline())
+                        .child(text(link_text).font(type_small()).color(FG).truncate()),
+                )
+                .child(
+                    Btn::primary("dc-inv-copy", if dlg.copied { "Copied" } else { "Copy" })
+                        .busy(dlg.busy)
+                        .disabled(copy_disabled)
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            if let Some(ref u) = copy_url {
+                                tx.copy(u.clone());
+                                if let Some(ref mut d) = s.discord.chat.invite_dialog {
+                                    d.copied = true;
+                                }
+                                s.notice = Some("Copied invite link".into());
+                            }
+                        }),
                 ),
         );
 
     if let Some(ref err) = dlg.error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()));
+        footer_col = footer_col.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
-    card = card.child(
+    footer_col = footer_col.child(
         row()
             .w_full()
             .justify_between()
             .center_y()
+            .gap(8.0)
             .child(
                 text(if dlg.max_age == 0 {
                     "Your invite link will never expire."
                 } else {
                     "Your invite link expires after its set duration."
                 })
-                .font(type_label())
-                .color(fg_faint()),
+                .font(type_small())
+                .color(fg_muted())
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
             )
             .child(
-                el().key("dc-inv-edit-link")
-                    .role("button")
-                    .label_static("Edit invite link")
-                    .focusable(true)
-                    .cursor(Cursor::Pointer)
-                    .hit()
-                    .press_on_down()
+                Btn::quiet("dc-inv-edit-link", "Edit invite link")
+                    .compact()
                     .on_press(|s: &mut AppState| {
                         if let Some(ref mut d) = s.discord.chat.invite_dialog {
                             d.editing = true;
                         }
-                    })
-                    .child(text("Edit invite link").font(type_label()).color(good())),
+                    }),
             ),
     );
 
-    Some(modal_wrap("dc-invite-scrim", card, |s| {
-        s.discord.chat.invite_dialog = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-invite-card", |s: &mut AppState| {
+            s.discord.chat.invite_dialog = None
+        })
+        .label(heading)
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(header)
+        .body_padding(CARD_PAD_X, 12.0)
+        .child(flist)
+        .footer(dc_modal_footer_row(footer_col))
+        .build(),
+    ))
 }
 
 struct ForwardTarget {
@@ -1096,21 +1154,22 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .label(t.name.clone())
             .checked(on)
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .w_full()
             .h(36.0)
             .px(8.0)
             .gap(8.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(if on {
-                subtle_fill()
-            } else {
-                Color::TRANSPARENT
-            })
+            .fill(if on { selected_fill() } else { TRANSPARENT })
             .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
             .on_press(move |s: &mut AppState| s.toggle_forward_target(&id_c));
         if t.is_dm {
             r = r.child(avatar_box(
@@ -1132,12 +1191,13 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .font(type_small())
                     .color(FG)
                     .grow(1.0)
+                    .min_w(0.0)
                     .truncate(),
             )
             .child(
                 text(t.place.unwrap_or_default())
-                    .font(type_label())
-                    .color(fg_faint()),
+                    .font(type_small())
+                    .color(fg_muted()),
             );
         if on {
             r = r.child(icon_check(14.0, good()));
@@ -1145,252 +1205,231 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         list = list.child(r);
     }
 
-    let mut card = col()
-        .key("dc-forward-card")
-        .w(440.0)
-        .padding(18.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Forward to").font(type_section()).color(FG))
-                .child(
-                    el().key("dc-fwd-close")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(hover_fill())
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None)
-                        .child(icon_close(13.0, fg_muted())),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .child(icon_search(13.0, fg_muted()))
-                .child(
-                    text_input(&dlg.query, type_small())
-                        .key("dc-fwd-search")
-                        .label("Search conversations")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Search", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            match s.discord.chat.forward_dialog.as_mut() {
-                                Some(dlg) => &mut dlg.query,
-                                None => &mut s.ui_discard_edit,
-                            }
-                        })),
-                ),
-        )
+    let (w, max_h) = dc_modal_size(s, 440.0, 520.0);
+    let header = col()
+        .w_full()
         .child(
             col()
                 .w_full()
-                .h(220.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list),
-        )
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .px(CARD_PAD_X)
+                .pt(CARD_PAD_Y)
+                .pb(12.0)
+                .gap(10.0)
                 .child(
-                    text_input(&dlg.note, type_small())
-                        .key("dc-fwd-note")
-                        .label("Optional message")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Add an optional message", fg_faint())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            match s.discord.chat.forward_dialog.as_mut() {
-                                Some(dlg) => &mut dlg.note,
-                                None => &mut s.ui_discard_edit,
-                            }
-                        }))
-                        .on_submit(|s: &mut AppState, _| s.submit_forward_dialog()),
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .gap(10.0)
+                        .child(text("Forward to").font(type_title()).color(FG))
+                        .child(
+                            IconBtn::quiet("dc-fwd-close", "Close", icon_close(14.0, fg_muted()))
+                                .compact()
+                                .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .h(34.0)
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(RADIUS_SMALL)
+                        .fill(glass_control_fill())
+                        .border(1.0, glass_rim())
+                        .child(icon_search(13.0, fg_muted()))
+                        .child(
+                            text_input(&dlg.query, type_small())
+                                .key("dc-fwd-search")
+                                .label("Search conversations")
+                                .autofocus()
+                                .grow(1.0)
+                                .single_line()
+                                .color(FG)
+                                .placeholder("Search", fg_muted())
+                                .on_edit(edit_access(|s: &mut AppState| {
+                                    match s.discord.chat.forward_dialog.as_mut() {
+                                        Some(dlg) => &mut dlg.query,
+                                        None => &mut s.ui_discard_edit,
+                                    }
+                                })),
+                        ),
                 ),
-        );
-
-    if let Some(ref err) = dlg.error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()));
-    }
+        )
+        .child(divider());
 
     let send_label: &'static str = if dlg.busy { "Sending…" } else { "Send" };
-
-    card = card.child(
+    let mut footer_col = col().w_full().gap(10.0).child(
+        row()
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(glass_control_fill())
+            .border(1.0, glass_rim())
+            .child(
+                text_input(&dlg.note, type_small())
+                    .key("dc-fwd-note")
+                    .label("Optional message")
+                    .grow(1.0)
+                    .single_line()
+                    .color(FG)
+                    .placeholder("Add an optional message", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        match s.discord.chat.forward_dialog.as_mut() {
+                            Some(dlg) => &mut dlg.note,
+                            None => &mut s.ui_discard_edit,
+                        }
+                    }))
+                    .on_submit(|s: &mut AppState, _| s.submit_forward_dialog()),
+            ),
+    );
+    if let Some(ref err) = dlg.error {
+        footer_col = footer_col.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
+    }
+    footer_col = footer_col.child(
         row()
             .w_full()
             .justify_end()
             .gap(8.0)
             .child(
-                glass_button_opt("dc-fwd-cancel", "Cancel", None, false)
+                Btn::secondary("dc-fwd-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
             )
             .child(
-                primary_button("dc-fwd-submit", send_label, None)
+                Btn::primary("dc-fwd-submit", send_label)
+                    .busy(dlg.busy)
+                    .disabled(dlg.picked.is_empty())
                     .on_press(|s: &mut AppState| s.submit_forward_dialog()),
             ),
     );
 
-    Some(modal_wrap("dc-forward-scrim", card, |s| {
-        s.discord.chat.forward_dialog = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-forward-card", |s: &mut AppState| {
+            s.discord.chat.forward_dialog = None
+        })
+        .label("Forward to")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(header)
+        .body_padding(CARD_PAD_X, 12.0)
+        .child(list)
+        .footer(dc_modal_footer_row(footer_col))
+        .build(),
+    ))
 }
 
 pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
     let dlg = s.discord.chat.new_thread_dialog.as_ref()?;
-    let mut card = col()
-        .key("dc-new-thread-card")
-        .w(400.0)
-        .padding(18.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(text("Create thread").font(type_section()).color(FG))
-        .child(
-            row()
-                .w_full()
-                .h(36.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .child(
-                    text_input(&dlg.name, type_body())
-                        .key("dc-new-thread-name")
-                        .label("Thread name")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Thread name", fg_faint())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            match s.discord.chat.new_thread_dialog.as_mut() {
-                                Some(dlg) => &mut dlg.name,
-                                None => &mut s.ui_discard_edit,
-                            }
-                        }))
-                        .on_submit(|s: &mut AppState, _| s.submit_new_thread_dialog()),
-                ),
-        );
-
-    if let Some(ref err) = dlg.error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()));
-    }
-
-    card = card.child(
+    let (w, max_h) = dc_modal_size(s, 400.0, 320.0);
+    let mut body = col().w_full().gap(10.0).child(
         row()
             .w_full()
-            .justify_end()
-            .gap(8.0)
+            .h(36.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(glass_control_fill())
+            .border(1.0, glass_rim())
             .child(
-                glass_button_opt("dc-nt-cancel", "Cancel", None, false)
-                    .on_press(|s: &mut AppState| s.discord.chat.new_thread_dialog = None),
-            )
-            .child(
-                primary_button(
-                    "dc-nt-create",
-                    if dlg.busy { "Creating…" } else { "Create" },
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.submit_new_thread_dialog()),
+                text_input(&dlg.name, type_body())
+                    .key("dc-new-thread-name")
+                    .label("Thread name")
+                    .autofocus()
+                    .grow(1.0)
+                    .single_line()
+                    .color(FG)
+                    .placeholder("Thread name", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        match s.discord.chat.new_thread_dialog.as_mut() {
+                            Some(dlg) => &mut dlg.name,
+                            None => &mut s.ui_discard_edit,
+                        }
+                    }))
+                    .on_submit(|s: &mut AppState, _| s.submit_new_thread_dialog()),
             ),
     );
 
-    Some(modal_wrap("dc-new-thread-scrim", card, |s| {
-        s.discord.chat.new_thread_dialog = None
-    }))
+    if let Some(ref err) = dlg.error {
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
+    }
+
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-nt-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.chat.new_thread_dialog = None),
+        Btn::primary(
+            "dc-nt-create",
+            if dlg.busy { "Creating…" } else { "Create" },
+        )
+        .busy(dlg.busy)
+        .disabled(dlg.name.text.trim().is_empty())
+        .on_press(|s: &mut AppState| s.submit_new_thread_dialog()),
+    ]);
+
+    Some(dc_finish_modal(
+        modal_host("dc-new-thread-card", |s: &mut AppState| {
+            s.discord.chat.new_thread_dialog = None
+        })
+        .label("Create thread")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar("Create thread", "dc-nt-close", |s| {
+            s.discord.chat.new_thread_dialog = None
+        }))
+        .child(body)
+        .footer(footer)
+        .build(),
+    ))
 }
 
 pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
     let dlg = s.discord.chat.report_dialog.as_ref()?;
-    let mut card = col()
-        .key("dc-report-card")
-        .w(440.0)
-        .padding(20.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Report message").font(type_section()).color(FG))
-                .child(
-                    el().key("dc-rep-close")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .size(26.0, 26.0)
-                        .radius(13.0)
-                        .hover(hover_fill())
-                        .center()
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None)
-                        .child(icon_close(13.0, fg_muted())),
-                ),
-        )
-        .child(
-            col()
-                .w_full()
-                .padding(10.0)
-                .gap(4.0)
-                .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .child(text(dlg.author_name.clone()).font(type_small()).color(FG))
-                .child(
-                    text(dlg.preview.clone())
-                        .font(type_label())
-                        .color(fg_muted())
-                        .w_full()
-                        .wrap(),
-                ),
-        );
+    let (w, max_h) = dc_modal_size(s, 440.0, 560.0);
+    let mut body = col().w_full().gap(12.0).child(
+        col()
+            .w_full()
+            .padding(10.0)
+            .gap(4.0)
+            .radius(RADIUS_SMALL)
+            .fill(subtle_fill())
+            .child(text(dlg.author_name.clone()).font(type_small()).color(FG))
+            .child(
+                text(dlg.preview.clone())
+                    .font(type_small())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            ),
+    );
 
-    if dlg.done {
-        card = card
-            .child(
-                text("Report sent to Discord.")
-                    .font(type_body())
-                    .color(good()),
-            )
-            .child(
-                row().w_full().justify_end().child(
-                    primary_button("dc-rep-done", "Done", None)
-                        .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None),
-                ),
-            );
+    let footer = if dlg.done {
+        body = body.child(
+            text("Report sent to Discord.")
+                .font(type_body())
+                .color(good()),
+        );
+        row().w_full().justify_end().child(
+            Btn::primary("dc-rep-done", "Done")
+                .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None),
+        )
     } else {
-        let mut reasons = col().w_full().gap(4.0);
+        let mut reasons = col().role("radiogroup").focus_group().w_full().gap(4.0);
         for &reason in REPORT_REASONS {
             let active = dlg.selected_reason == reason;
             let r_s = reason.to_string();
@@ -1400,23 +1439,26 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                     .role("radio")
                     .label(reason.to_string())
                     .checked(active)
+                    .focus_selected(active)
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .w_full()
-                    .h(34.0)
+                    .min_h(34.0)
                     .px(10.0)
+                    .py(4.0)
                     .justify_between()
                     .center_y()
                     .radius(RADIUS_SMALL)
-                    .fill(if active {
-                        subtle_fill()
-                    } else {
-                        Color::TRANSPARENT
-                    })
+                    .fill(if active { selected_fill() } else { TRANSPARENT })
                     .border(1.0, if active { glass_rim() } else { hairline() })
                     .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
                     .on_press(move |s: &mut AppState| {
                         if let Some(ref mut d) = s.discord.chat.report_dialog {
                             d.selected_reason = r_s.clone();
@@ -1430,82 +1472,93 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                     }),
             );
         }
-        card = card.child(reasons);
+        body = body.child(reasons);
         if let Some(ref err) = dlg.error {
-            card = card.child(text(err.clone()).font(type_small()).color(bad()));
+            body = body.child(
+                text(err.clone())
+                    .font(type_small())
+                    .color(bad())
+                    .w_full()
+                    .wrap(),
+            );
         }
-        card = card.child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(
-                    glass_button_opt("dc-rep-cancel", "Cancel", None, false)
-                        .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None),
+        row()
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .child(
+                Btn::secondary("dc-rep-cancel", "Cancel")
+                    .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None),
+            )
+            .child(
+                Btn::danger(
+                    "dc-rep-send",
+                    if dlg.busy {
+                        "Submitting…"
+                    } else {
+                        "Submit report"
+                    },
                 )
-                .child(
-                    danger_button(
-                        "dc-rep-send",
-                        if dlg.busy {
-                            "Submitting…"
-                        } else {
-                            "Submit report"
-                        },
-                        None,
-                    )
-                    .on_press(|s: &mut AppState| s.submit_report_message()),
-                ),
-        );
-    }
+                .busy(dlg.busy)
+                .disabled(dlg.selected_reason.is_empty())
+                .on_press(|s: &mut AppState| s.submit_report_message()),
+            )
+    };
 
-    Some(modal_wrap("dc-report-scrim", card, |s| {
-        s.discord.chat.report_dialog = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-report-card", |s: &mut AppState| {
+            s.discord.chat.report_dialog = None
+        })
+        .label("Report message")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar("Report message", "dc-rep-close", |s| {
+            s.discord.chat.report_dialog = None
+        }))
+        .child(body)
+        .footer(dc_modal_footer_row(footer))
+        .build(),
+    ))
 }
 
 pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
     let draft = s.discord.chat.modifying_attachment.as_ref()?;
-    let mut card = col()
-        .key("dc-mod-att-card")
-        .w(420.0)
-        .padding(18.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(text("Modify attachment").font(type_section()).color(FG))
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(text("Filename").font(type_small()).color(fg_muted()))
-                .child(
-                    row()
-                        .w_full()
-                        .h(34.0)
-                        .px(10.0)
-                        .center_y()
-                        .radius(RADIUS_SMALL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
-                        .child(
-                            text_input(&draft.name, type_small())
-                                .key("dc-mod-att-name")
-                                .label("Filename")
-                                .grow(1.0)
-                                .single_line()
-                                .color(FG)
-                                .on_edit(edit_access(|s: &mut AppState| {
-                                    match s.discord.chat.modifying_attachment.as_mut() {
-                                        Some(draft) => &mut draft.name,
-                                        None => &mut s.ui_discard_edit,
-                                    }
-                                })),
-                        ),
-                ),
-        );
+    let (w, max_h) = dc_modal_size(s, 420.0, 460.0);
+    let mut body = col().w_full().gap(12.0).child(
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(text("Filename").font(type_small()).color(fg_muted()))
+            .child(
+                row()
+                    .w_full()
+                    .h(34.0)
+                    .px(10.0)
+                    .center_y()
+                    .radius(RADIUS_SMALL)
+                    .fill(glass_control_fill())
+                    .border(1.0, glass_rim())
+                    .child(
+                        text_input(&draft.name, type_small())
+                            .key("dc-mod-att-name")
+                            .label("Filename")
+                            .autofocus()
+                            .grow(1.0)
+                            .single_line()
+                            .color(FG)
+                            .on_edit(edit_access(|s: &mut AppState| {
+                                match s.discord.chat.modifying_attachment.as_mut() {
+                                    Some(draft) => &mut draft.name,
+                                    None => &mut s.ui_discard_edit,
+                                }
+                            })),
+                    ),
+            ),
+    );
 
     if draft.is_media {
-        card = card.child(
+        body = body.child(
             col()
                 .w_full()
                 .gap(4.0)
@@ -1527,7 +1580,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
                                 .label("Description")
                                 .w_full()
                                 .color(FG)
-                                .placeholder("Add a description", fg_faint())
+                                .placeholder("Add a description", fg_muted())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.modifying_attachment.as_mut() {
                                         Some(draft) => &mut draft.description,
@@ -1541,41 +1594,47 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
         );
     }
 
-    card = card
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Mark as spoiler").font(type_small()).color(FG))
-                .child(
-                    switch_pill("dc-mod-att-spoiler", "Mark as spoiler", draft.spoiler).on_press(
-                        |s: &mut AppState| {
-                            if let Some(ref mut d) = s.discord.chat.modifying_attachment {
-                                d.spoiler = !d.spoiler;
-                            }
-                        },
-                    ),
+    body = body.child(
+        row()
+            .w_full()
+            .justify_between()
+            .center_y()
+            .child(text("Mark as spoiler").font(type_small()).color(FG))
+            .child(
+                switch_pill("dc-mod-att-spoiler", "Mark as spoiler", draft.spoiler).on_press(
+                    |s: &mut AppState| {
+                        if let Some(ref mut d) = s.discord.chat.modifying_attachment {
+                            d.spoiler = !d.spoiler;
+                        }
+                    },
                 ),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(
-                    glass_button_opt("dc-mod-att-cancel", "Cancel", None, false)
-                        .on_press(|s: &mut AppState| s.discord.chat.modifying_attachment = None),
-                )
-                .child(
-                    primary_button("dc-mod-att-save", "Save", None)
-                        .on_press(|s: &mut AppState| s.save_modify_attachment()),
-                ),
-        );
+            ),
+    );
 
-    Some(modal_wrap("dc-mod-att-scrim", card, |s| {
-        s.discord.chat.modifying_attachment = None
-    }))
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-mod-att-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.chat.modifying_attachment = None),
+        Btn::primary("dc-mod-att-save", "Save")
+            .on_press(|s: &mut AppState| s.save_modify_attachment()),
+    ]);
+
+    Some(dc_finish_modal(
+        modal_host("dc-mod-att-card", |s: &mut AppState| {
+            s.discord.chat.modifying_attachment = None
+        })
+        .label("Modify attachment")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar(
+            "Modify attachment",
+            "dc-mod-att-close",
+            |s| s.discord.chat.modifying_attachment = None,
+        ))
+        .child(body)
+        .footer(footer)
+        .build(),
+    ))
 }
 
 pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
@@ -1646,7 +1705,11 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .and_then(|e| e.presence.as_ref())
         .map(|p| p.status.as_str());
 
-    let width = if dlg.full { 560.0 } else { 360.0 };
+    let (width, height) = if dlg.full {
+        dc_modal_size(s, 560.0, 580.0)
+    } else {
+        dc_modal_size(s, 360.0, 460.0)
+    };
     let banner_h = if dlg.full { 112.0 } else { 72.0 };
     let av_size = if dlg.full { 80.0 } else { 64.0 };
 
@@ -1662,6 +1725,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             banner = banner.pixels_fit(img.pixels(), SurfaceFit::Fill);
         }
     }
+    banner = banner.child(
+        el().pin(None, Some(10.0), Some(10.0), None).child(
+            IconBtn::secondary("dc-pf-close", "Close", icon_close(13.0, FG))
+                .compact()
+                .on_press(|s: &mut AppState| s.discord.chat.profile_dialog = None),
+        ),
+    );
 
     let uid_msg = dlg.user_id.clone();
     let uid_add = dlg.user_id.clone();
@@ -1670,9 +1740,9 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .as_ref()
         .and_then(|e| e.relationship)
         .unwrap_or(0);
-    let mut actions = row().gap(6.0).center_y();
+    let mut actions = row().gap(6.0).center_y().flex_wrap();
     if !is_me {
-        actions = actions.child(primary_button("dc-pf-msg-btn", "Message", None).on_press(
+        actions = actions.child(Btn::primary("dc-pf-msg-btn", "Message").compact().on_press(
             move |s: &mut AppState| {
                 s.discord.chat.profile_dialog = None;
                 s.open_dm_with_friend(&uid_msg);
@@ -1680,30 +1750,25 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         ));
         if rel == 0 {
             actions = actions.child(
-                glass_button_opt(
-                    "dc-pf-add-btn",
-                    "Add friend",
-                    Some(icon_user_plus(13.0, FG)),
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
+                Btn::secondary("dc-pf-add-btn", "Add friend")
+                    .compact()
+                    .icon(icon_user_plus(13.0, FG))
+                    .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         } else if rel == 3 {
             actions = actions.child(
-                glass_button_opt(
-                    "dc-pf-acc-btn",
-                    "Accept",
-                    Some(icon_check(13.0, good())),
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
+                Btn::secondary("dc-pf-acc-btn", "Accept")
+                    .compact()
+                    .icon(icon_check(13.0, good()))
+                    .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         }
     }
     if !dlg.full {
         actions = actions.child(
-            glass_button_opt("dc-pf-full-btn", "Full profile", None, false).on_press(
-                |s: &mut AppState| {
+            Btn::secondary("dc-pf-full-btn", "Full profile")
+                .compact()
+                .on_press(|s: &mut AppState| {
                     let uid = s
                         .discord
                         .chat
@@ -1716,17 +1781,17 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     if let Some(u) = uid {
                         s.fetch_mutual_friends(&u);
                     }
-                },
-            ),
+                }),
         );
     }
 
-    let mut body = col().w_full().px(16.0).pb(16.0).gap(12.0);
+    let mut body = col().w_full().gap(12.0);
     body = body.child(
         row()
             .w_full()
             .justify_between()
             .center_y()
+            .gap(10.0)
             .child(avatar_box(
                 s,
                 avatar_url.as_deref(),
@@ -1748,7 +1813,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         col()
             .w_full()
             .gap(2.0)
-            .child(text(display_name).font(type_section()).color(FG))
+            .child(text(display_name.clone()).font(type_section()).color(FG))
             .child(text(sub_line).font(type_small()).color(fg_muted())),
     );
 
@@ -1774,7 +1839,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 }
                 chip = chip.child(
                     text(b.description.clone())
-                        .font(type_label())
+                        .font(type_small())
                         .color(fg_muted()),
                 );
                 brow = brow.child(chip);
@@ -1787,65 +1852,61 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         let mf = prof.mutual_friends_count.unwrap_or(0);
         let ms = prof.mutual_guilds.len();
         if dlg.full {
-            body = body.child(
-                row()
-                    .w_full()
-                    .gap(6.0)
-                    .child(
-                        choice_pill(
-                            "dc-pft-about".into(),
-                            "About me",
-                            dlg.tab == ProfileTab::About,
-                        )
-                        .on_press(|s: &mut AppState| {
-                            if let Some(ref mut d) = s.discord.chat.profile_dialog {
-                                d.tab = ProfileTab::About;
-                            }
-                        }),
-                    )
-                    .child(
-                        choice_pill(
-                            "dc-pft-friends".into(),
-                            &format!("Mutual friends ({mf})"),
-                            dlg.tab == ProfileTab::Friends,
-                        )
-                        .on_press(|s: &mut AppState| {
-                            let uid = s
-                                .discord
-                                .chat
-                                .profile_dialog
-                                .as_ref()
-                                .map(|d| d.user_id.clone());
-                            if let Some(ref mut d) = s.discord.chat.profile_dialog {
-                                d.tab = ProfileTab::Friends;
-                            }
-                            if let Some(u) = uid {
-                                s.fetch_mutual_friends(&u);
-                            }
-                        }),
-                    )
-                    .child(
-                        choice_pill(
-                            "dc-pft-servers".into(),
-                            &format!("Mutual servers ({ms})"),
-                            dlg.tab == ProfileTab::Servers,
-                        )
-                        .on_press(|s: &mut AppState| {
-                            if let Some(ref mut d) = s.discord.chat.profile_dialog {
-                                d.tab = ProfileTab::Servers;
-                            }
-                        }),
+            body = body.child(chip_row([
+                Chip::new("dc-pft-about", "About me", dlg.tab == ProfileTab::About).on_press(
+                    |s: &mut AppState| {
+                        if let Some(ref mut d) = s.discord.chat.profile_dialog {
+                            d.tab = ProfileTab::About;
+                        }
+                    },
+                ),
+                Chip::new(
+                    "dc-pft-friends",
+                    format!(
+                        "Mutual {} ({mf})",
+                        if mf == 1 { "friend" } else { "friends" }
                     ),
-            );
+                    dlg.tab == ProfileTab::Friends,
+                )
+                .on_press(|s: &mut AppState| {
+                    let uid = s
+                        .discord
+                        .chat
+                        .profile_dialog
+                        .as_ref()
+                        .map(|d| d.user_id.clone());
+                    if let Some(ref mut d) = s.discord.chat.profile_dialog {
+                        d.tab = ProfileTab::Friends;
+                    }
+                    if let Some(u) = uid {
+                        s.fetch_mutual_friends(&u);
+                    }
+                }),
+                Chip::new(
+                    "dc-pft-servers",
+                    format!(
+                        "Mutual {} ({ms})",
+                        if ms == 1 { "server" } else { "servers" }
+                    ),
+                    dlg.tab == ProfileTab::Servers,
+                )
+                .on_press(|s: &mut AppState| {
+                    if let Some(ref mut d) = s.discord.chat.profile_dialog {
+                        d.tab = ProfileTab::Servers;
+                    }
+                }),
+            ]));
         } else if mf > 0 || ms > 0 {
+            let mutual_label = format!(
+                "{mf} mutual friend{} · {ms} mutual server{}",
+                if mf == 1 { "" } else { "s" },
+                if ms == 1 { "" } else { "s" }
+            );
             body = body.child(
                 row().gap(8.0).child(
-                    el().role("button")
-                        .label_static("View mutual friends and servers")
-                        .focusable(true)
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
+                    Btn::quiet("dc-pf-mutual-btn", mutual_label)
+                        .aria_label("View mutual friends and servers")
+                        .compact()
                         .on_press(|s: &mut AppState| {
                             let uid = s
                                 .discord
@@ -1860,16 +1921,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             if let Some(u) = uid {
                                 s.fetch_mutual_friends(&u);
                             }
-                        })
-                        .child(
-                            text(format!(
-                                "{mf} mutual friend{} · {ms} mutual server{}",
-                                if mf == 1 { "" } else { "s" },
-                                if ms == 1 { "" } else { "s" }
-                            ))
-                            .font(type_label())
-                            .color(fg_muted()),
-                        ),
+                        }),
                 ),
             );
         }
@@ -1884,6 +1936,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     row()
                         .w_full()
                         .padding(10.0)
+                        .gap(8.0)
                         .justify_between()
                         .center_y()
                         .radius(RADIUS_SMALL)
@@ -1891,20 +1944,28 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .border(1.0, hairline())
                         .child(
                             col()
-                                .child(text(voice.channel.clone()).font(type_small()).color(FG))
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(
+                                    text(voice.channel.clone())
+                                        .font(type_small())
+                                        .color(FG)
+                                        .truncate(),
+                                )
                                 .child(
                                     text(voice.guild.clone())
-                                        .font(type_label())
-                                        .color(fg_faint()),
+                                        .font(type_small())
+                                        .color(fg_muted())
+                                        .truncate(),
                                 ),
                         )
                         .child(
-                            glass_button_opt("dc-pf-join-vc", "Join voice", None, false).on_press(
-                                move |s: &mut AppState| {
+                            Btn::secondary("dc-pf-join-vc", "Join voice")
+                                .compact()
+                                .on_press(move |s: &mut AppState| {
                                     s.discord.chat.profile_dialog = None;
                                     s.join_discord_voice(Some(&gid_v), &cid_v);
-                                },
-                            ),
+                                }),
                         ),
                 );
             }
@@ -1913,7 +1974,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     col()
                         .w_full()
                         .gap(4.0)
-                        .child(text("About me").font(type_label()).color(fg_muted()))
+                        .child(text("About me").font(type_small()).color(fg_muted()))
                         .child(discord_md::render_markdown(&bio_s, &[], &dlg.user_id, true)),
                 );
             }
@@ -1932,11 +1993,11 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .radius(RADIUS_SMALL)
                             .fill(subtle_fill())
                             .border(1.0, hairline())
-                            .child(text(acc.name.clone()).font(type_label()).color(FG))
+                            .child(text(acc.name.clone()).font(type_small()).color(FG))
                             .child(if acc.verified {
                                 icon_check(11.0, good())
                             } else {
-                                icon_external(11.0, fg_faint())
+                                icon_external(11.0, fg_muted())
                             }),
                     );
                 }
@@ -1944,7 +2005,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     col()
                         .w_full()
                         .gap(4.0)
-                        .child(text("Connections").font(type_label()).color(fg_muted()))
+                        .child(text("Connections").font(type_small()).color(fg_muted()))
                         .child(conns),
                 );
             }
@@ -1953,7 +2014,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 let mut note_sec = col()
                     .w_full()
                     .gap(4.0)
-                    .child(text("Note").font(type_label()).color(fg_muted()))
+                    .child(text("Note").font(type_small()).color(fg_muted()))
                     .child(
                         row()
                             .w_full()
@@ -1962,6 +2023,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .child(
                                 row()
                                     .grow(1.0)
+                                    .min_w(0.0)
                                     .h(32.0)
                                     .px(10.0)
                                     .center_y()
@@ -1975,7 +2037,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                             .grow(1.0)
                                             .single_line()
                                             .color(FG)
-                                            .placeholder("Click to add a note", fg_faint())
+                                            .placeholder("Click to add a note", fg_muted())
                                             .on_edit(edit_access(|s: &mut AppState| {
                                                 match s.discord.chat.profile_dialog.as_mut() {
                                                     Some(dlg) => &mut dlg.note,
@@ -1986,14 +2048,21 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                     ),
                             )
                             .child(if dirty {
-                                primary_button("dc-pf-note-save", "Save", None)
+                                Btn::primary("dc-pf-note-save", "Save")
+                                    .compact()
                                     .on_press(|s: &mut AppState| s.save_profile_note())
                             } else {
                                 el()
                             }),
                     );
                 if let Some(ref ne) = dlg.note_error {
-                    note_sec = note_sec.child(text(ne.clone()).font(type_label()).color(bad()));
+                    note_sec = note_sec.child(
+                        text(ne.clone())
+                            .font(type_small())
+                            .color(bad())
+                            .w_full()
+                            .wrap(),
+                    );
                 }
                 body = body.child(note_sec);
             }
@@ -2010,7 +2079,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 }
                 Some(list) if list.is_empty() => {
                     flist = flist.child(
-                        text("No friends in common")
+                        text("No friends in common.")
                             .font(type_small())
                             .color(fg_muted()),
                     );
@@ -2033,6 +2102,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .role("button")
                                 .label(name.clone())
                                 .focusable(true)
+                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .w_full()
                                 .h(40.0)
                                 .px(8.0)
@@ -2040,9 +2110,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .center_y()
                                 .radius(RADIUS_SMALL)
                                 .hover(hover_fill())
+                                .press(pressed_fill())
+                                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                .motion(SPRING_QUICK)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
+                                .press_scale(ROW_PRESS_SCALE)
                                 .on_press(move |s: &mut AppState| {
                                     s.open_user_profile_dialog(
                                         crate::discord_chat_state::ProfileOpenRequest {
@@ -2091,6 +2165,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .role("button")
                             .label(g.name.clone())
                             .focusable(true)
+                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                             .w_full()
                             .h(40.0)
                             .px(8.0)
@@ -2098,9 +2173,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .center_y()
                             .radius(RADIUS_SMALL)
                             .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .motion(SPRING_QUICK)
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
+                            .press_scale(ROW_PRESS_SCALE)
                             .on_press(move |s: &mut AppState| {
                                 s.discord.chat.profile_dialog = None;
                                 s.open_discord_guild(&gid);
@@ -2110,18 +2189,26 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 g.icon.as_deref(),
                                 &g.name,
                                 28.0,
-                                8.0,
+                                RADIUS_SMALL,
                                 None,
                                 false,
                                 scale,
                             ))
                             .child(
                                 col()
-                                    .child(text(g.name.clone()).font(type_small()).color(FG))
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .child(
+                                        text(g.name.clone())
+                                            .font(type_small())
+                                            .color(FG)
+                                            .truncate(),
+                                    )
                                     .child(
                                         text(mg.nick.clone().unwrap_or_default())
-                                            .font(type_label())
-                                            .color(fg_faint()),
+                                            .font(type_small())
+                                            .color(fg_muted())
+                                            .truncate(),
                                     ),
                             ),
                     );
@@ -2129,7 +2216,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             }
             if count == 0 {
                 slist = slist.child(
-                    text("No servers in common")
+                    text("No servers in common.")
                         .font(type_small())
                         .color(fg_muted()),
                 );
@@ -2139,7 +2226,13 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     }
 
     if let Some(ref err) = dlg.error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     } else if dlg.loading && dlg.profile.is_none() {
         body = body.child(
             text("Loading profile…")
@@ -2148,28 +2241,25 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         );
     }
 
-    let card = col()
-        .key("dc-profile-card")
-        .w(width)
-        .h(if dlg.full { 580.0 } else { 460.0 })
-        .radius(RADIUS_PANEL)
-        .clip_rounded(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .child(banner)
-        .child(
-            col()
-                .grow(1.0)
-                .w_full()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(body),
-        );
-
-    Some(modal_wrap("dc-profile-scrim", card, |s| {
-        s.discord.chat.profile_dialog = None
-    }))
+    Some(dc_finish_modal(
+        modal_host("dc-profile-card", |s: &mut AppState| {
+            if let Some(ref mut d) = s.discord.chat.profile_dialog
+                && d.role_picker_open
+            {
+                d.role_picker_open = false;
+                return;
+            }
+            s.discord.chat.profile_dialog = None;
+        })
+        .label(format!("Profile: {display_name}"))
+        .surface(ExoGlass::Sheet)
+        .width(width)
+        .max_h(height)
+        .header(banner)
+        .body_padding(16.0, 14.0)
+        .child(body)
+        .build(),
+    ))
 }
 
 fn profile_roles_section(s: &AppState) -> El {
@@ -2216,72 +2306,84 @@ fn profile_roles_section(s: &AppState) -> El {
             .unwrap_or_else(fg_muted);
         let mut chip = row()
             .key(format!("dc-pf-role-{rid}"))
-            .h(24.0)
-            .px(8.0)
+            .h(28.0)
+            .pl(8.0)
+            .pr(if removable { 2.0 } else { 8.0 })
             .gap(5.0)
             .center_y()
             .radius(RADIUS_PILL)
             .fill(subtle_fill())
             .border(1.0, hairline())
             .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color))
-            .child(text(name.clone()).font(type_label()).color(FG));
+            .child(text(name.clone()).font(type_small()).color(FG));
         if removable {
             let rid_rm = rid.clone();
-            chip = chip.child(
-                el().key(format!("dc-pf-role-rm-{rid}"))
-                    .role("button")
-                    .label(format!("Remove role {name}"))
-                    .focusable(true)
-                    .size(16.0, 16.0)
-                    .radius(8.0)
-                    .hover(bad().alpha(0.22))
-                    .center()
-                    .cursor(Cursor::Pointer)
-                    .hit()
+            let role_busy = dlg.role_busy;
+            let mut rm = el()
+                .key(format!("dc-pf-role-rm-{rid}"))
+                .role("button")
+                .label(format!("Remove role {name}"))
+                .disabled(role_busy)
+                .focusable(!role_busy)
+                .size(24.0, 24.0)
+                .radius(RADIUS_PILL)
+                .center()
+                .cursor(if role_busy {
+                    Cursor::NotAllowed
+                } else {
+                    Cursor::Pointer
+                })
+                .hit()
+                .motion(SPRING_QUICK);
+            if !role_busy {
+                rm = rm
+                    .hover(danger_hover_fill())
+                    .press(danger_press_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .press_on_down()
-                    .on_press(move |s: &mut AppState| s.change_profile_role(&rid_rm, false))
-                    .child(icon_close(10.0, fg_muted())),
-            );
+                    .press_scale(PRESS_SCALE)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .on_press(move |s: &mut AppState| s.change_profile_role(&rid_rm, false));
+            } else {
+                rm = rm.opacity(DISABLED_ALPHA);
+            }
+            chip = chip.child(rm.child(icon_close(10.0, fg_muted())));
         }
         chips = chips.child(chip);
     }
 
     if editable {
         chips = chips.child(
-            el().key("dc-pf-role-add")
-                .role("button")
-                .label_static("Add role")
-                .focusable(true)
-                .size(24.0, 24.0)
-                .radius(12.0)
-                .fill(subtle_fill())
-                .border(1.0, glass_rim())
-                .hover(hover_fill())
-                .center()
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .on_press(|s: &mut AppState| {
-                    if let Some(ref mut d) = s.discord.chat.profile_dialog {
+            IconBtn::secondary("dc-pf-role-add", "Add role", icon_plus(12.0, FG))
+                .compact()
+                .expanded(dlg.role_picker_open)
+                .on_press_tx(|s: &mut AppState, tx| {
+                    let opened = if let Some(ref mut d) = s.discord.chat.profile_dialog {
                         d.role_picker_open = !d.role_picker_open;
                         d.role_query = TextEdit::default();
+                        d.role_picker_open
+                    } else {
+                        false
+                    };
+                    if opened {
+                        tx.focus("dc-pf-role-q", false);
                     }
-                })
-                .child(icon_plus(12.0, FG)),
+                }),
         );
     }
 
     let mut sec = col()
         .w_full()
         .gap(6.0)
-        .child(text("Roles").font(type_label()).color(fg_muted()))
+        .child(text("Roles").font(type_small()).color(fg_muted()))
         .child(chips);
 
     if dlg.role_picker_open
         && let Some(ref rp) = dlg.role_person
     {
         let q = dlg.role_query.text.trim().to_lowercase();
-        let mut opts = col().w_full().gap(2.0);
+        let role_busy = dlg.role_busy;
+        let mut opts = col().role("listbox").label("Add role").w_full().gap(2.0);
         for choice in rp
             .choices
             .iter()
@@ -2298,29 +2400,45 @@ fn profile_roles_section(s: &AppState) -> El {
                 .as_deref()
                 .and_then(parse_hex_color)
                 .unwrap_or_else(fg_muted);
-            opts = opts.child(
-                row()
-                    .key(format!("dc-pf-ropt-{}", choice.id))
-                    .role("option")
-                    .label(choice.name.clone())
-                    .focusable(true)
-                    .w_full()
-                    .h(28.0)
-                    .px(8.0)
-                    .gap(6.0)
-                    .center_y()
-                    .radius(6.0)
+            let mut opt = row()
+                .key(format!("dc-pf-ropt-{}", choice.id))
+                .role("option")
+                .label(choice.name.clone())
+                .disabled(role_busy)
+                .focusable(!role_busy)
+                .w_full()
+                .h(28.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(RADIUS_SMALL)
+                .cursor(if role_busy {
+                    Cursor::NotAllowed
+                } else {
+                    Cursor::Pointer
+                })
+                .hit()
+                .motion(SPRING_QUICK);
+            if !role_busy {
+                opt = opt
                     .hover(hover_fill())
-                    .cursor(Cursor::Pointer)
-                    .hit()
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .press_on_down()
-                    .on_press(move |s: &mut AppState| s.change_profile_role(&rid, true))
-                    .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
+                    .press_scale(ROW_PRESS_SCALE)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .on_press(move |s: &mut AppState| s.change_profile_role(&rid, true));
+            } else {
+                opt = opt.opacity(DISABLED_ALPHA);
+            }
+            opts = opts.child(
+                opt.child(el().size(8.0, 8.0).radius(4.0).fill(dot))
                     .child(text(choice.name.clone()).font(type_small()).color(FG)),
             );
         }
         sec = sec.child(
             col()
+                .key("dc-pf-role-picker")
                 .w_full()
                 .padding(8.0)
                 .gap(6.0)
@@ -2331,10 +2449,11 @@ fn profile_roles_section(s: &AppState) -> El {
                     text_input(&dlg.role_query, type_small())
                         .key("dc-pf-role-q")
                         .label("Find a role")
+                        .autofocus()
                         .w_full()
                         .single_line()
                         .color(FG)
-                        .placeholder("Find a role", fg_faint())
+                        .placeholder("Find a role", fg_muted())
                         .on_edit(edit_access(|s: &mut AppState| {
                             match s.discord.chat.profile_dialog.as_mut() {
                                 Some(dlg) => &mut dlg.role_query,
@@ -2347,7 +2466,13 @@ fn profile_roles_section(s: &AppState) -> El {
     }
 
     if let Some(ref err) = dlg.role_error {
-        sec = sec.child(text(err.clone()).font(type_label()).color(bad()));
+        sec = sec.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     sec
@@ -2359,6 +2484,743 @@ pub fn parse_hex_color(raw: &str) -> Option<Color> {
     Some(hex(val, 1.0))
 }
 
-pub fn _unused_imports_guard() {
-    let _ = type_control;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discord_admin::{ChannelSettingsTab, ServerSection};
+    use crate::discord_chat_state::{
+        ActiveAppModal, ChatDrawer, CreateDmState, ForwardDialogState, InboxTab, InviteDialogState,
+        PollCreatorState, ProfileDialogState, ReactorsDialogState,
+    };
+    use crate::discord_state::{DiscordPlace, DiscordSettingsPage};
+    use crate::discord_voice_state::{GoLiveTab, VoicePanel};
+    use crate::state::Room;
+    use exo_rpc::{
+        DiscordAppComponent, DiscordAppModal, DiscordAudioDevice, DiscordAudioReply,
+        DiscordChannel, DiscordChannels, DiscordDm, DiscordEvent, DiscordEventEntry, DiscordFriend,
+        DiscordGuild, DiscordMe, DiscordMessage, DiscordModeration, DiscordPaymentChoice,
+        DiscordReaction, DiscordReactionEmoji, DiscordRoleChoice, DiscordRolePerson,
+        DiscordRolePersonCan, DiscordShopCatalog, DiscordShopCategory, DiscordShopItem,
+        DiscordShopProduct, DiscordSoundItem, DiscordUser, DiscordVoiceMember, GoLiveSource,
+    };
+
+    #[test]
+    fn dc_modal_size_clamps_to_1280x800_and_below_titlebar() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        let (w, h) = dc_modal_size(&s, 1500.0, 1100.0);
+        assert!(w <= 1280.0 - 2.0 * PAGE_GUTTER + 0.5);
+        assert!(h <= 800.0 - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER + 0.5);
+    }
+
+    #[test]
+    fn create_dm_friend_rows_toggle_and_busy_submit_drops_handler() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.friends = vec![
+            DiscordFriend {
+                id: "f1".into(),
+                name: "Kira".into(),
+                username: Some("kira".into()),
+                kind: "friend".into(),
+                ..Default::default()
+            },
+            DiscordFriend {
+                id: "f2".into(),
+                name: "Soren".into(),
+                username: Some("soren".into()),
+                kind: "friend".into(),
+                ..Default::default()
+            },
+        ];
+        s.discord.chat.create_dm = Some(CreateDmState {
+            query: TextEdit::default(),
+            picked: vec!["f1".into()],
+            busy: true,
+            error: None,
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().children(create_dm_overlay(st, 1.0)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (fx, fy) = rt.find("dc-cdm-f-f2").expect("friend row f2");
+        rt.pointer_down(fx, fy);
+        rt.pointer_up(fx, fy);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(
+            rt.state
+                .discord
+                .chat
+                .create_dm
+                .as_ref()
+                .expect("dlg")
+                .picked,
+            vec!["f1".to_string(), "f2".to_string()]
+        );
+
+        let (sx, sy) = rt.find("dc-cdm-submit").expect("submit btn");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.discord.chat.create_dm.as_ref().expect("dlg").busy);
+    }
+
+    #[test]
+    fn profile_escape_closes_role_picker_before_dialog() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.chat.profile_dialog = Some(ProfileDialogState {
+            user_id: "u2".into(),
+            guild_id: Some("g1".into()),
+            full: true,
+            tab: ProfileTab::About,
+            fallback_name: "Kira".into(),
+            fallback_username: "kira".into(),
+            fallback_avatar: None,
+            profile: None,
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: Some(DiscordRolePerson {
+                ok: true,
+                known: true,
+                roles: vec!["r1".into()],
+                choices: vec![DiscordRoleChoice {
+                    id: "r1".into(),
+                    name: "Raid Lead".into(),
+                    color: Some("#5865F2".into()),
+                    assignable: true,
+                }],
+                can: DiscordRolePersonCan { roles: true },
+            }),
+            role_picker_open: true,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                el().w_full()
+                    .h_full()
+                    .children(profile_dialog_overlay(st, 1.0))
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(2.0 / 60.0);
+        let dlg = rt
+            .state
+            .discord
+            .chat
+            .profile_dialog
+            .as_ref()
+            .expect("profile should stay open when role picker closes");
+        assert!(!dlg.role_picker_open);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.discord.chat.profile_dialog.is_none());
+    }
+
+    fn demo_discord_base() -> Box<AppState> {
+        let mut s = Box::new(AppState::with_demo_games());
+        s.room = Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.home.me = Some(DiscordMe {
+            id: "me-1".into(),
+            name: "Alex".into(),
+            status: Some("online".into()),
+            ..Default::default()
+        });
+        s.discord.place = DiscordPlace::Servers;
+        s.discord.active_guild_id = Some("g-demo".into());
+        s.discord.active_channel_id = Some("ch-general".into());
+        s.discord.home.guilds = vec![DiscordGuild {
+            id: "g-demo".into(),
+            name: "Exo Squad".into(),
+            ..Default::default()
+        }];
+        s.discord.home.dms = vec![DiscordDm {
+            id: "dm-1".into(),
+            name: "Kira".into(),
+            status: Some("online".into()),
+            ..Default::default()
+        }];
+        s.discord.friends = vec![
+            DiscordFriend {
+                id: "u-kira".into(),
+                name: "Kira".into(),
+                username: Some("kira".into()),
+                kind: "friend".into(),
+                status: "online".into(),
+                ..Default::default()
+            },
+            DiscordFriend {
+                id: "u-soren".into(),
+                name: "Soren".into(),
+                username: Some("soren".into()),
+                kind: "friend".into(),
+                status: "idle".into(),
+                ..Default::default()
+            },
+            DiscordFriend {
+                id: "u-nova".into(),
+                name: "Nova".into(),
+                username: Some("nova".into()),
+                kind: "friend".into(),
+                status: "dnd".into(),
+                ..Default::default()
+            },
+        ];
+        s.discord.channels_by_guild.insert(
+            "g-demo".into(),
+            DiscordChannels {
+                moderation: Some(DiscordModeration {
+                    owner: true,
+                    manage_guild: true,
+                    manage_channels: true,
+                    manage_roles: true,
+                    ..Default::default()
+                }),
+                channels: vec![
+                    DiscordChannel {
+                        id: "ch-general".into(),
+                        name: "general".into(),
+                        kind: "text".into(),
+                        channel_type: 0,
+                        topic: Some("Synthetic demo channel for UI layout verification.".into()),
+                        ..Default::default()
+                    },
+                    DiscordChannel {
+                        id: "ch-voice".into(),
+                        name: "Squad Voice".into(),
+                        kind: "voice".into(),
+                        channel_type: 2,
+                        members: Some(vec![
+                            DiscordVoiceMember {
+                                id: "me-1".into(),
+                                name: "Alex".into(),
+                                ..Default::default()
+                            },
+                            DiscordVoiceMember {
+                                id: "u-kira".into(),
+                                name: "Kira".into(),
+                                ..Default::default()
+                            },
+                            DiscordVoiceMember {
+                                id: "u-soren".into(),
+                                name: "Soren".into(),
+                                mute: true,
+                                ..Default::default()
+                            },
+                        ]),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        s.discord.chat.messages_by_channel.insert(
+            "ch-general".into(),
+            vec![DiscordMessage {
+                id: "m-1".into(),
+                channel_id: "ch-general".into(),
+                content: "Ready for tonight's co-op run? Join Squad Voice whenever you're set."
+                    .into(),
+                timestamp: "2026-11-28T18:10:00Z".into(),
+                author: DiscordUser {
+                    id: "u-kira".into(),
+                    username: "kira".into(),
+                    global_name: Some("Kira".into()),
+                    ..Default::default()
+                },
+                reactions: vec![DiscordReaction {
+                    emoji: DiscordReactionEmoji {
+                        id: None,
+                        name: Some("🔥".into()),
+                        animated: false,
+                    },
+                    count: 3,
+                    me: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        );
+        s
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_phase_b_proof() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: String, (w, h): (u32, u32), setup: &dyn Fn(&mut AppState)| {
+            let mut state = demo_discord_base();
+            setup(&mut state);
+            state.chrome.top_bar_width = w as f32;
+            state.chrome.window_height = h as f32;
+            let mut rt = rune::Runtime::new(
+                *state,
+                crate::shell::view,
+                (w as f32, h as f32),
+                rune::Env::new(true, 1.0),
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            rt.settle_all();
+            rt.frame(4.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        };
+
+        let setup_voice = |s: &mut AppState| {
+            s.discord.active_channel_id = Some("ch-voice".into());
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.guild_id = Some("g-demo".into());
+            s.discord.voice.channel_id = Some("ch-voice".into());
+            s.discord.speaking.insert("u-kira".into());
+            s.discord.voice_ui.show_voice_chat = true;
+        };
+
+        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+            capture(
+                format!("voice-stage-split-{}x{}.png", size.0, size.1),
+                size,
+                &setup_voice,
+            );
+            capture(
+                format!("golive-sources-{}x{}.png", size.0, size.1),
+                size,
+                &|gl| {
+                    setup_voice(gl);
+                    gl.discord.voice_ui.panel = VoicePanel::GoLive;
+                    gl.discord.voice_ui.golive_tab = GoLiveTab::Applications;
+                    gl.discord.voice_ui.golive_sources = vec![
+                        GoLiveSource {
+                            id: "win:1".into(),
+                            kind: "window".into(),
+                            title: "Starfield — Demo Window".into(),
+                            app: Some("Starfield".into()),
+                            ..Default::default()
+                        },
+                        GoLiveSource {
+                            id: "win:2".into(),
+                            kind: "window".into(),
+                            title: "Code Editor".into(),
+                            app: Some("Editor".into()),
+                            ..Default::default()
+                        },
+                        GoLiveSource {
+                            id: "scr:1".into(),
+                            kind: "screen".into(),
+                            title: "Primary Monitor".into(),
+                            width: 2560,
+                            height: 1440,
+                            hz: 144,
+                            primary: true,
+                            ..Default::default()
+                        },
+                    ];
+                },
+            );
+        }
+
+        let sz = (1280u32, 800u32);
+
+        capture("golive-step2-1280x800.png".into(), sz, &|gl2| {
+            setup_voice(gl2);
+            gl2.discord.voice_ui.panel = VoicePanel::GoLive;
+            gl2.discord.voice_ui.golive_step_chosen = Some(GoLiveSource {
+                id: "win:1".into(),
+                kind: "window".into(),
+                title: "Starfield — Demo Window".into(),
+                app: Some("Starfield".into()),
+                ..Default::default()
+            });
+        });
+
+        capture("soundboard-1280x800.png".into(), sz, &|sb| {
+            setup_voice(sb);
+            sb.discord.voice_ui.panel = VoicePanel::Soundboard;
+            sb.discord.voice_ui.soundboard_defaults = vec![
+                DiscordSoundItem {
+                    sound_id: "s1".into(),
+                    name: "Airhorn".into(),
+                    emoji_name: Some("📯".into()),
+                    available: Some(true),
+                    ..Default::default()
+                },
+                DiscordSoundItem {
+                    sound_id: "s2".into(),
+                    name: "Golf Clap".into(),
+                    emoji_name: Some("👏".into()),
+                    available: Some(true),
+                    ..Default::default()
+                },
+                DiscordSoundItem {
+                    sound_id: "s3".into(),
+                    name: "Locked Sound".into(),
+                    emoji_name: Some("🔒".into()),
+                    available: Some(false),
+                    ..Default::default()
+                },
+            ];
+        });
+
+        capture("audio-popover-1280x800.png".into(), sz, &|aud| {
+            setup_voice(aud);
+            aud.discord.voice_ui.panel = VoicePanel::Audio;
+            aud.discord.voice_ui.audio = Some(DiscordAudioReply {
+                inputs: vec![DiscordAudioDevice {
+                    id: "mic1".into(),
+                    name: "Studio USB Microphone".into(),
+                }],
+                outputs: vec![DiscordAudioDevice {
+                    id: "out1".into(),
+                    name: "Headphones (DAC)".into(),
+                }],
+                input: Some("mic1".into()),
+                output: Some("out1".into()),
+                input_volume: 100.0,
+                output_volume: 100.0,
+                soundboard_volume: 75.0,
+                ..Default::default()
+            });
+        });
+
+        capture("incoming-call-1280x800.png".into(), sz, &|ring| {
+            ring.discord.voice_ui.ringing_channel_id = Some("dm-1".into());
+        });
+
+        capture("create-dm-1280x800.png".into(), sz, &|cdm| {
+            cdm.discord.chat.create_dm = Some(CreateDmState {
+                query: TextEdit::default(),
+                picked: vec!["u-kira".into()],
+                busy: false,
+                error: None,
+            });
+        });
+
+        capture("poll-creator-1280x800.png".into(), sz, &|poll| {
+            poll.discord.chat.poll_creator = Some(PollCreatorState {
+                channel_id: "ch-general".into(),
+                question: TextEdit::new("Which map next?"),
+                answers: vec![TextEdit::new("Canyon"), TextEdit::new("Outpost")],
+                hours: 24,
+                allow_multiselect: false,
+                busy: false,
+                error: None,
+            });
+        });
+
+        capture("invite-dialog-1280x800.png".into(), sz, &|inv| {
+            inv.discord.chat.invite_dialog = Some(InviteDialogState {
+                guild_name: "Exo Squad".into(),
+                channel_id: "ch-general".into(),
+                channel_name: Some("general".into()),
+                url: Some("https://discord.gg/demo-invite".into()),
+                max_age: 604_800,
+                max_uses: 0,
+                temporary: false,
+                editing: false,
+                query: TextEdit::default(),
+                sent_to: Default::default(),
+                busy: false,
+                copied: false,
+                error: None,
+            });
+        });
+
+        capture("forward-dialog-1280x800.png".into(), sz, &|fwd| {
+            fwd.discord.chat.forward_dialog = Some(ForwardDialogState {
+                source_channel_id: "ch-general".into(),
+                source_message_id: "m-1".into(),
+                query: TextEdit::default(),
+                picked: vec!["dm-1".into()],
+                note: TextEdit::new("See you in voice!"),
+                busy: false,
+                error: None,
+            });
+        });
+
+        capture("profile-role-picker-1280x800.png".into(), sz, &|prof| {
+            prof.discord.chat.profile_dialog = Some(ProfileDialogState {
+                user_id: "u-kira".into(),
+                guild_id: Some("g-demo".into()),
+                full: true,
+                tab: ProfileTab::About,
+                fallback_name: "Kira".into(),
+                fallback_username: "kira".into(),
+                fallback_avatar: None,
+                profile: None,
+                extras: None,
+                note: TextEdit::new("Co-op teammate"),
+                saved_note: "Co-op teammate".into(),
+                note_error: None,
+                mutual_friends: None,
+                role_person: Some(DiscordRolePerson {
+                    ok: true,
+                    known: true,
+                    roles: vec!["r1".into()],
+                    choices: vec![
+                        DiscordRoleChoice {
+                            id: "r1".into(),
+                            name: "Squad Lead".into(),
+                            color: Some("#5865F2".into()),
+                            assignable: true,
+                        },
+                        DiscordRoleChoice {
+                            id: "r2".into(),
+                            name: "Navigator".into(),
+                            color: Some("#22C55E".into()),
+                            assignable: true,
+                        },
+                    ],
+                    can: DiscordRolePersonCan { roles: true },
+                }),
+                role_picker_open: true,
+                role_query: TextEdit::default(),
+                role_busy: false,
+                role_error: None,
+                loading: false,
+                error: None,
+            });
+        });
+
+        capture("expression-picker-1280x800.png".into(), sz, &|exp| {
+            exp.discord.chat.picker.open_for_composer = true;
+        });
+
+        capture("reactions-dialog-1280x800.png".into(), sz, &|react| {
+            react.discord.chat.reactors_dialog = Some(ReactorsDialogState {
+                channel_id: "ch-general".into(),
+                message_id: "m-1".into(),
+                selected_key: "🔥".into(),
+                selected_burst: false,
+                users: vec![
+                    DiscordUser {
+                        id: "u-kira".into(),
+                        username: "kira".into(),
+                        global_name: Some("Kira".into()),
+                        ..Default::default()
+                    },
+                    DiscordUser {
+                        id: "u-soren".into(),
+                        username: "soren".into(),
+                        global_name: Some("Soren".into()),
+                        ..Default::default()
+                    },
+                ],
+                can_remove: true,
+                loading: false,
+                has_more: false,
+                error: None,
+            });
+        });
+
+        capture("app-modal-1280x800.png".into(), sz, &|appm| {
+            let mut text_values = HashMap::new();
+            text_values.insert("summary".into(), TextEdit::new("Friday night raid"));
+            appm.discord.chat.apps.active_modal = Some(ActiveAppModal {
+                modal: DiscordAppModal {
+                    id: "m1".into(),
+                    channel_id: "ch-general".into(),
+                    custom_id: "event-modal".into(),
+                    title: "Create match lobby".into(),
+                    components: vec![DiscordAppComponent {
+                        kind: 1,
+                        components: vec![DiscordAppComponent {
+                            kind: 4,
+                            custom_id: Some("summary".into()),
+                            label: Some("Match title".into()),
+                            placeholder: Some("Enter title".into()),
+                            style: Some(1),
+                            required: Some(true),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                text_values,
+                choice_values: HashMap::new(),
+                bool_values: HashMap::new(),
+                busy: false,
+                error: None,
+            });
+        });
+
+        capture("search-drawer-1280x800.png".into(), sz, &|srch| {
+            srch.discord.chat.drawer = ChatDrawer::Search;
+            srch.discord.chat.search.show_filters = true;
+        });
+
+        capture("pins-drawer-1280x800.png".into(), sz, &|pins| {
+            pins.discord.chat.drawer = ChatDrawer::Pins;
+            pins.discord.chat.pins = pins
+                .discord
+                .chat
+                .messages_by_channel
+                .get("ch-general")
+                .cloned()
+                .unwrap_or_default();
+        });
+
+        capture("inbox-panel-1280x800.png".into(), sz, &|inbox| {
+            inbox.discord.inbox_open = true;
+            inbox.discord.chat.inbox.tab = InboxTab::ForYou;
+        });
+
+        capture("admin-channel-settings-1280x800.png".into(), sz, &|chset| {
+            chset.discord.admin.channel_settings_id = Some("ch-general".into());
+            chset.discord.admin.channel_settings_tab = ChannelSettingsTab::Overview;
+            chset.discord.admin.ch_name = TextEdit::new("general");
+            chset.discord.admin.ch_topic = TextEdit::new("Daily chat and squad planning.");
+            chset.discord.admin.ch_delete_confirm = true;
+        });
+
+        capture("admin-server-settings-1280x800.png".into(), sz, &|srvset| {
+            srvset.discord.admin.server_settings_guild_id = Some("g-demo".into());
+            srvset.discord.admin.server_settings_name = "Exo Squad".into();
+            srvset.discord.admin.server_settings_section = ServerSection::Profile;
+            srvset.discord.admin.srv_name = TextEdit::new("Exo Squad");
+            srvset.discord.admin.srv_desc = TextEdit::new("Co-op community server.");
+            srvset.discord.admin.srv_delete_confirm = true;
+        });
+
+        capture("admin-server-privacy-1280x800.png".into(), sz, &|privm| {
+            privm.discord.admin.server_privacy_guild = Some("g-demo".into());
+        });
+
+        capture("admin-events-1280x800.png".into(), sz, &|evs| {
+            evs.discord.admin.events_open = true;
+            evs.discord.admin.events_guild_id = Some("g-demo".into());
+            evs.discord.admin.events_list = vec![DiscordEventEntry {
+                event: DiscordEvent {
+                    id: "ev-1".into(),
+                    name: "Weekend Tournament".into(),
+                    description: Some("Friendly 4v4 bracket.".into()),
+                    scheduled_start_time: "2026-11-29T20:00:00Z".into(),
+                    status: 1,
+                    user_count: Some(12),
+                    ..Default::default()
+                },
+                interested: true,
+            }];
+        });
+
+        capture("admin-shop-product-1280x800.png".into(), sz, &|shop| {
+            shop.discord.admin.shop_selected = Some(DiscordShopProduct {
+                sku_id: "sku-demo".into(),
+                name: "Aurora Frame".into(),
+                summary: Some("A luminous animated avatar border.".into()),
+                items: vec![DiscordShopItem {
+                    kind: 0,
+                    sku_id: "item-demo".into(),
+                    asset: Some("a_demo".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            shop.discord.admin.shop_payments = vec![DiscordPaymentChoice {
+                id: "pay-1".into(),
+                label: "Card ending in 4242".into(),
+                ..Default::default()
+            }];
+            shop.discord.admin.shop_selected_payment = Some("pay-1".into());
+            shop.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+                categories: vec![DiscordShopCategory {
+                    sku_id: "cat-1".into(),
+                    name: "Featured".into(),
+                    summary: None,
+                    banner: None,
+                    logo: None,
+                    products: vec![],
+                }],
+            });
+        });
+
+        capture("admin-forum-new-post-1280x800.png".into(), sz, &|fnew| {
+            fnew.discord.admin.forum_new_post_open = true;
+            fnew.discord.admin.forum_post_title = TextEdit::new("Patch notes discussion");
+            fnew.discord.admin.forum_post_body =
+                TextEdit::new("Share your favorite balance changes here.");
+        });
+
+        capture("discord-settings-voice-1280x800.png".into(), sz, &|dset| {
+            dset.discord.settings_open = true;
+            dset.discord.settings_page = DiscordSettingsPage::Voice;
+            dset.discord.settings_ext.mic_test_active = true;
+            dset.discord.settings_ext.mic_meter_width = 240.0;
+            dset.handle_discord_mic_level(exo_rpc::DiscordMicLevel {
+                after: -18.0,
+                voiced: true,
+                ..Default::default()
+            });
+        });
+
+        capture("custom-status-1280x800.png".into(), sz, &|cstat| {
+            cstat.discord.custom_status_open = true;
+            cstat.discord.custom_status_input = TextEdit::new("In a co-op lobby");
+        });
+    }
 }

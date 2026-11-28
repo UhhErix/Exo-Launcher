@@ -1,12 +1,17 @@
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone, Room};
-use crate::store::{render_price, store_shelf_row};
+use crate::store::{
+    HERO_PROGRESS_W, STORE_SHELF_STRIDE, STORE_TILE_GAP, dedupe_tiles, render_price,
+    store_shelf_row,
+};
+use crate::store_engine::ExternalUrlDecision;
 use crate::store_media::{ShownMedia, media_viewer, media_wait};
 use exo_kit::{
-    ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, SPRING_QUICK, TRANSPARENT,
-    bad, fg_faint, fg_muted, float_line, glass_button, glass_control_fill, glass_rim_bottom,
-    glass_rim_top, good, hover_fill, icon_arrow_right, icon_bookmark, icon_check,
-    icon_chevron_left, icon_close, icon_external, pressed_fill, scaled, type_body, type_control,
-    type_small,
+    BG, BadgeTone, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE,
+    SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass, bad, divider, fg_faint, fg_muted, focus_ring_color,
+    good, hover_fill, icon_arrow_right, icon_bookmark, icon_check, icon_chevron_left, icon_close,
+    icon_external, page_card, pressed_fill, primary_hover_fill, primary_press_fill, scaled,
+    spinner, status_badge, subtle_fill, type_body, type_control, type_page, type_read, type_small,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -15,12 +20,12 @@ use exo_rpc::{
     StoreSearchReply, StoreWishlistReply,
 };
 use exo_rpc::{
-    Game, StoreArt, StoreGame, StoreMedia, StoreOffer, StoreOtherOffers, StoreRecentReviews,
-    StoreSaleEvent, StoreSpec, StoreTile, types::format_cents,
+    Game, StoreArt, StoreGame, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSaleEvent,
+    StoreTile, types::format_cents,
 };
 use rune::{
-    Cursor, El, ScrollPos, SpringPair, SurfaceFit, TextStyle, Transition, Tx, Waker, col, el, row,
-    text,
+    Cursor, El, Live, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Waker, col,
+    el, row, text,
 };
 #[cfg(windows)]
 use serde_json::json;
@@ -44,14 +49,15 @@ pub struct CachedStoreGame {
     pub at: f64,
     pub game: StoreGame,
 }
-const SPEC_PARTS: [&str; 7] = [
-    "OS",
-    "Processor",
-    "Graphics",
-    "Memory",
-    "Storage",
-    "DirectX",
-    "Network",
+
+const SPEC_PARTS: [(&str, &str); 7] = [
+    ("OS", "Operating system"),
+    ("Processor", "Processor"),
+    ("Graphics", "Graphics"),
+    ("Memory", "Memory"),
+    ("Storage", "Storage"),
+    ("DirectX", "DirectX"),
+    ("Network", "Network"),
 ];
 
 pub struct StoreExtraState {
@@ -62,19 +68,25 @@ pub struct StoreExtraState {
     pub game_loading: bool,
     pub recent_reviews: Option<StoreRecentReviews>,
     pub reviews_loading: bool,
+    pub reviews_failed: bool,
+    pub offers_failed: bool,
     pub shown_media: Option<ShownMedia>,
     pub trailer_player: Option<rune_media::Player>,
     pub trailer_mf: Option<Box<crate::native_media::NativeMediaSession>>,
-    pub trailer_url: Option<String>,
     pub trailer_playing: bool,
     pub trailer_muted: bool,
+    pub trailer_using_hls_fallback: bool,
+    pub trailer_seen_frame: bool,
+    pub trailer_retry_seq: u64,
     pub lightbox_index: Option<usize>,
+    pub lightbox_return_key: Option<String>,
+    pub screenshot_retry_seq: u64,
     pub wishlist: Vec<StoreTile>,
     pub wishlist_loaded: bool,
+    pub wishlist_busy: bool,
     pub wishlist_error: Option<String>,
     pub wishlist_checking: bool,
     pub wishlist_checked_until: f64,
-    pub wishlist_flash_until: f64,
     pub wishlist_seq: u64,
     pub home_error: Option<String>,
     pub home_refreshing: bool,
@@ -85,11 +97,16 @@ pub struct StoreExtraState {
     pub search_error: Option<String>,
     pub search_pending: bool,
     pub hero_hovered: bool,
+    pub hero_focused: bool,
     pub hero_timer_start: f64,
     pub hero_elapsed: f64,
+    pub hero_progress_live: Live<[f32; 2]>,
     pub offer_busy: HashSet<String>,
     pub offer_errors: HashMap<String, String>,
     pub gg_opening: bool,
+    pub gg_error: Option<String>,
+    pub viewport_width: f32,
+    pub last_scale: Cell<f32>,
     pub more_scroll: Rc<Cell<ScrollPos>>,
     pub more_scroll_x: f32,
     pub extra_shelf_scrolls: Vec<Rc<Cell<ScrollPos>>>,
@@ -115,19 +132,25 @@ impl Default for StoreExtraState {
             game_loading: false,
             recent_reviews: None,
             reviews_loading: false,
+            reviews_failed: false,
+            offers_failed: false,
             shown_media: None,
             trailer_player: None,
             trailer_mf: None,
-            trailer_url: None,
             trailer_playing: false,
             trailer_muted: true,
+            trailer_using_hls_fallback: false,
+            trailer_seen_frame: false,
+            trailer_retry_seq: 0,
             lightbox_index: None,
+            lightbox_return_key: None,
+            screenshot_retry_seq: 0,
             wishlist: Vec::new(),
             wishlist_loaded: false,
+            wishlist_busy: false,
             wishlist_error: None,
             wishlist_checking: false,
             wishlist_checked_until: 0.0,
-            wishlist_flash_until: 0.0,
             wishlist_seq: 0,
             home_error: None,
             home_refreshing: false,
@@ -138,11 +161,16 @@ impl Default for StoreExtraState {
             search_error: None,
             search_pending: false,
             hero_hovered: false,
+            hero_focused: false,
             hero_timer_start: 0.0,
             hero_elapsed: 0.0,
+            hero_progress_live: Live::new([-HERO_PROGRESS_W, 0.0]),
             offer_busy: HashSet::new(),
             offer_errors: HashMap::new(),
             gg_opening: false,
+            gg_error: None,
+            viewport_width: 0.0,
+            last_scale: Cell::new(1.0),
             more_scroll: Rc::new(Cell::new(ScrollPos::default())),
             more_scroll_x: 0.0,
             extra_shelf_scrolls: Vec::new(),
@@ -160,14 +188,138 @@ impl Default for StoreExtraState {
     }
 }
 
-pub fn title_identity(value: &str) -> String {
-    value
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+pub fn friendly_store_error(raw: Option<&str>, fallback: &'static str) -> String {
+    let Some(msg) = raw.map(str::trim).filter(|m| !m.is_empty()) else {
+        return fallback.to_string();
+    };
+    let lower = msg.to_ascii_lowercase();
+    let looks_technical = msg.len() > 140
+        || lower.contains("http")
+        || lower.contains("0x")
+        || lower.contains("json")
+        || lower.contains("rpc")
+        || lower.contains("pipe")
+        || lower.contains("exception")
+        || lower.contains("timeout")
+        || lower.contains("status ")
+        || lower.contains("error:")
+        || lower.contains("dns")
+        || lower.contains("socket")
+        || lower.contains("tls")
+        || lower.contains("ssl");
+    if looks_technical {
+        eprintln!("[exo-ui:store] {msg}");
+        fallback.to_string()
+    } else {
+        msg.replace('\'', "’")
+    }
 }
 
+fn normalize_roman_word(word: &str) -> &str {
+    match word {
+        "ii" => "2",
+        "iii" => "3",
+        "iv" => "4",
+        "vi" => "6",
+        "vii" => "7",
+        "viii" => "8",
+        "ix" => "9",
+        _ => word,
+    }
+}
+
+pub fn title_identity(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut word = String::new();
+    let flush = |w: &mut String, dest: &mut String| {
+        if !w.is_empty() {
+            dest.push_str(normalize_roman_word(w));
+            w.clear();
+        }
+    };
+    for c in value.chars() {
+        if c.is_alphanumeric() {
+            for lc in c.to_lowercase() {
+                word.push(lc);
+            }
+        } else {
+            flush(&mut word, &mut out);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+#[derive(Default)]
+pub struct OwnedGameLookup {
+    by_steam_id: HashMap<String, usize>,
+    by_title: HashMap<String, usize>,
+}
+
+impl OwnedGameLookup {
+    pub fn build(games: &[Game]) -> Self {
+        let mut by_steam_id = HashMap::with_capacity(games.len());
+        let mut by_title = HashMap::new();
+        for (idx, g) in games.iter().enumerate() {
+            if g.is_add_portable {
+                continue;
+            }
+            for inc in &g.includes {
+                if let Some(aid) = inc.app_id.as_deref().filter(|s| !s.is_empty()) {
+                    by_steam_id.entry(aid.to_string()).or_insert(idx);
+                }
+            }
+            if g.variants.is_empty() {
+                if !g.owned && !g.installed {
+                    continue;
+                }
+                if let Some(sid) = g.id.strip_prefix("steam:") {
+                    by_steam_id.entry(sid.to_string()).or_insert(idx);
+                } else {
+                    let key = title_identity(&g.title);
+                    if !key.is_empty() {
+                        by_title.insert(key, idx);
+                    }
+                }
+            } else {
+                for v in &g.variants {
+                    if !v.owned && !v.installed && !g.owned && !g.installed {
+                        continue;
+                    }
+                    if let Some(sid) = v.id.strip_prefix("steam:") {
+                        by_steam_id.entry(sid.to_string()).or_insert(idx);
+                    } else {
+                        let key = title_identity(&g.title);
+                        if !key.is_empty() {
+                            by_title.insert(key, idx);
+                        }
+                    }
+                }
+            }
+        }
+        Self {
+            by_steam_id,
+            by_title,
+        }
+    }
+
+    pub fn find<'a>(&self, games: &'a [Game], app_id: &str, title: &str) -> Option<&'a Game> {
+        if let Some(&idx) = self.by_steam_id.get(app_id) {
+            return games.get(idx);
+        }
+        if !self.by_title.is_empty() {
+            let want = title_identity(title);
+            if !want.is_empty()
+                && let Some(&idx) = self.by_title.get(&want)
+            {
+                return games.get(idx);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
 pub fn find_owned_game<'a>(games: &'a [Game], app_id: &str, title: &str) -> Option<&'a Game> {
     let want_title = title_identity(title);
     let mut title_match: Option<&'a Game> = None;
@@ -383,168 +535,112 @@ pub fn demo_store_game(
     app_id: &str,
     tile: Option<StoreTile>,
 ) -> (StoreGame, StoreOtherOffers, StoreRecentReviews) {
-    let name = tile
-        .as_ref()
-        .map(|t| t.name.clone())
-        .unwrap_or_else(|| "Cyberpunk 2077".into());
-    let price_text = tile.as_ref().map(StoreTile::display_price);
-    let discount = tile.as_ref().map_or(40, |t| t.discount);
+    let seed = tile.unwrap_or_else(|| StoreTile {
+        app_id: app_id.into(),
+        name: format!("Game {app_id}"),
+        ..Default::default()
+    });
+    let price_text = {
+        let p = seed.display_price();
+        (!p.is_empty()).then_some(p)
+    };
     let game = StoreGame {
         ok: true,
         app_id: app_id.into(),
-        name: name.clone(),
-        description: Some(
-            "An open-world, action-adventure RPG set in Night City, a megalopolis obsessed with power, glamour and body modification."
-                .into(),
-        ),
-        header: Some(StoreArt::steam_url(app_id, "header")),
-        released: Some("Dec 10, 2020".into()),
-        developers: vec!["CD PROJEKT RED".into()],
-        publishers: vec!["CD PROJEKT RED".into()],
-        genres: vec!["RPG".into(), "Action".into()],
-        metacritic: Some(86),
-        review_word: Some("Very Positive".into()),
-        review_percent: Some(85),
-        review_count: 712_450,
-        price_text: price_text.clone(),
-        was_text: Some("$59.99".into()),
-        discount,
-        tags: vec![
-            "Cyberpunk".into(),
-            "Open World".into(),
-            "RPG".into(),
-            "Sci-fi".into(),
-            "Singleplayer".into(),
-            "Story Rich".into(),
-        ],
-        controller: Some("full".into()),
-        play_station: true,
-        languages: vec![
-            "English".into(),
-            "French".into(),
-            "German".into(),
-            "Spanish".into(),
-            "Japanese".into(),
-        ],
-        offers: vec![StoreOffer {
-            store: "1".into(),
-            name: "Steam".into(),
-            final_cents: Some(3599),
-            initial: Some(5999),
-            discount,
-            currency: Some("USD".into()),
-            price_text,
-            was_text: Some("$59.99".into()),
-            url: format!("https://store.steampowered.com/app/{app_id}"),
-        }],
-        media: vec![StoreMedia {
-            thumb: StoreArt::steam_url(app_id, "header"),
-            hls: Some(format!(
-                "https://video.fastly.steamstatic.com/store_trailers/{app_id}/movie.m3u8"
-            )),
-            av1: None,
-        }],
+        name: seed.name.clone(),
+        description: None,
+        header: seed
+            .art
+            .as_ref()
+            .and_then(|a| a.header.clone())
+            .or_else(|| Some(StoreArt::steam_url(app_id, "header"))),
+        coming_soon: seed.soon,
+        released: seed.when.clone(),
+        review_word: seed.review.clone(),
+        review_percent: seed.review_percent,
+        review_count: 0,
+        price_text,
+        was_text: seed.was_text.clone(),
+        discount: seed.discount,
+        free: seed.free,
+        offers: vec![seed_offer(&seed)],
+        media: Vec::new(),
         screenshots: vec![
             StoreArt::steam_url(app_id, "hero"),
             StoreArt::steam_url(app_id, "header"),
-            StoreArt::steam_url(app_id, "capsule"),
         ],
-        specs: vec![
-            StoreSpec {
-                label: "OS".into(),
-                minimum: Some("Windows 10 64-bit".into()),
-                recommended: Some("Windows 10 64-bit".into()),
-                mine: Some("Windows 11".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "Processor".into(),
-                minimum: Some("Core i7-6700 or Ryzen 5 1600".into()),
-                recommended: Some("Core i7-12700 or Ryzen 7 7800X3D".into()),
-                mine: Some("Ryzen 7 9800X3D".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "Graphics".into(),
-                minimum: Some("RTX 2060 or RX 5700 XT".into()),
-                recommended: Some("RTX 3080 or RX 6800 XT".into()),
-                mine: Some("RTX 4080".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "Memory".into(),
-                minimum: Some("12 GB RAM".into()),
-                recommended: Some("16 GB RAM".into()),
-                mine: Some("32 GB".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "Storage".into(),
-                minimum: Some("70 GB SSD".into()),
-                recommended: Some("70 GB NVMe".into()),
-                mine: Some("420 GB free".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "DirectX".into(),
-                minimum: Some("Version 12".into()),
-                recommended: Some("Version 12".into()),
-                mine: Some("DirectX 12".into()),
-                meets: Some("recommended".into()),
-            },
-            StoreSpec {
-                label: "Network".into(),
-                minimum: None,
-                recommended: None,
-                mine: None,
-                meets: None,
-            },
-        ],
-        art: tile.and_then(|t| t.art),
-        fit: Some("recommended".into()),
+        art: seed.art.clone(),
         ..Default::default()
     };
-    let offers = StoreOtherOffers {
-        ok: true,
-        offers: vec![
-            StoreOffer {
-                store: "25".into(),
-                name: "Epic".into(),
-                final_cents: Some(3599),
-                initial: Some(5999),
-                discount: 40,
-                currency: Some("USD".into()),
-                price_text: Some("$35.99".into()),
-                was_text: None,
-                url: "https://store.epicgames.com/".into(),
-            },
-            StoreOffer {
-                store: "7".into(),
-                name: "GOG".into(),
-                final_cents: Some(3299),
-                initial: Some(5999),
-                discount: 45,
-                currency: Some("USD".into()),
-                price_text: Some("$32.99".into()),
-                was_text: None,
-                url: "https://www.gog.com/".into(),
-            },
-        ],
-        lowest: Some(exo_rpc::StoreLowest {
-            final_cents: 2999,
-            at: "2026-11-19T20:55:23.0000000+00:00".into(),
-        }),
+    (
+        game,
+        StoreOtherOffers {
+            ok: true,
+            ..Default::default()
+        },
+        StoreRecentReviews::default(),
+    )
+}
+
+fn shelf_can_page_from(
+    pos: ScrollPos,
+    fallback_x: f32,
+    count: usize,
+    fallback_vp: f32,
+) -> (bool, bool) {
+    let current = if pos.max[0] > 0.0 {
+        pos.offset[0]
+    } else {
+        fallback_x
     };
-    let reviews = StoreRecentReviews {
-        ok: true,
-        word: Some("Overwhelmingly Positive".into()),
-        percent: Some(95),
-        count: 8_420,
+    let can_prev = current > 2.0;
+    let can_next = if pos.max[0] > 0.0 {
+        current + 2.0 < pos.max[0]
+    } else {
+        let approx_track = (count as f32 * STORE_SHELF_STRIDE - STORE_TILE_GAP).max(0.0);
+        let approx_view = fallback_vp.max(320.0);
+        approx_track > approx_view + 2.0 && current + 2.0 < approx_track - approx_view
     };
-    (game, offers, reviews)
+    (can_prev, can_next)
+}
+
+fn shelf_next_offset(
+    pos: ScrollPos,
+    fallback_x: f32,
+    dir: f32,
+    count: usize,
+    fallback_vp: f32,
+) -> f32 {
+    let viewport = if pos.viewport[0] > 1.0 {
+        pos.viewport[0]
+    } else {
+        fallback_vp.max(320.0)
+    };
+    let max_x = if pos.max[0] > 0.0 {
+        pos.max[0]
+    } else {
+        ((count as f32 * STORE_SHELF_STRIDE - STORE_TILE_GAP) - viewport).max(0.0)
+    };
+    let cur = if pos.max[0] > 0.0 {
+        pos.offset[0]
+    } else {
+        fallback_x
+    };
+    let step = (viewport * 0.85).max(STORE_SHELF_STRIDE);
+    (cur + dir * step).clamp(0.0, max_x)
 }
 
 impl AppState {
+    pub fn store_viewport_width(&self) -> f32 {
+        if self.store_ext.viewport_width > 1.0 {
+            self.store_ext.viewport_width
+        } else if self.chrome.top_bar_width > 1.0 {
+            self.chrome.top_bar_width
+        } else {
+            1280.0
+        }
+    }
+
     pub fn store_is_wished(&self, app_id: &str, tile_wished: bool) -> bool {
         if self.store_ext.wishlist_loaded {
             self.store_ext.wishlist.iter().any(|w| w.app_id == app_id)
@@ -577,104 +673,83 @@ impl AppState {
         }
     }
 
+    fn store_shelf_fallback_viewport(&self) -> f32 {
+        (self.store_viewport_width() - PAGE_GUTTER * 2.0).max(320.0)
+    }
+
     pub fn store_any_shelf_can_page(&self, idx: usize, count: usize) -> (bool, bool) {
-        if idx < 4 {
-            return self.store_shelf_can_page(idx, count);
-        }
-        let pos = self
-            .store_ext
-            .extra_shelf_scrolls
-            .get(idx - 4)
-            .map(|c| c.get())
-            .unwrap_or_default();
-        let current = if pos.max[0] > 0.0 {
-            pos.offset[0]
+        let (pos, fallback_x) = if idx < self.store_shelf_scrolls.len() {
+            (self.store_shelf_scrolls[idx].get(), self.store_shelf_x[idx])
         } else {
-            self.store_ext
-                .extra_shelf_x
-                .get(idx - 4)
-                .copied()
-                .unwrap_or(0.0)
+            let extra = idx - 4;
+            (
+                self.store_ext
+                    .extra_shelf_scrolls
+                    .get(extra)
+                    .map(|c| c.get())
+                    .unwrap_or_default(),
+                self.store_ext
+                    .extra_shelf_x
+                    .get(extra)
+                    .copied()
+                    .unwrap_or(0.0),
+            )
         };
-        let can_prev = current > 2.0;
-        let can_next = if pos.max[0] > 0.0 {
-            current + 2.0 < pos.max[0]
-        } else {
-            let approx_track = (count as f32 * 194.0 - 14.0).max(0.0);
-            let approx_view = (1920.0_f32 - 104.0).max(360.0);
-            approx_track > approx_view + 2.0 && current + 2.0 < approx_track - approx_view
-        };
-        (can_prev, can_next)
+        shelf_can_page_from(pos, fallback_x, count, self.store_shelf_fallback_viewport())
     }
 
     pub fn store_page_any_shelf(&mut self, idx: usize, dir: f32, count: usize, tx: &mut Tx) {
-        if idx < 4 {
-            self.page_store_shelf(idx, dir, count, tx);
-            return;
+        let fallback_vp = self.store_shelf_fallback_viewport();
+        let next = if idx < self.store_shelf_scrolls.len() {
+            let pos = self.store_shelf_scrolls[idx].get();
+            let target = shelf_next_offset(pos, self.store_shelf_x[idx], dir, count, fallback_vp);
+            self.store_shelf_x[idx] = target;
+            target
+        } else {
+            self.store_ensure_shelf_slots(idx + 1);
+            let slot_idx = idx - 4;
+            let pos = self.store_ext.extra_shelf_scrolls[slot_idx].get();
+            let target = shelf_next_offset(
+                pos,
+                self.store_ext.extra_shelf_x[slot_idx],
+                dir,
+                count,
+                fallback_vp,
+            );
+            self.store_ext.extra_shelf_x[slot_idx] = target;
+            target
+        };
+        let key = format!("store-shelf-track-{idx}");
+        if self.settings.reduce_motion {
+            tx.scroll_to_instant(key, next, 0.0);
+        } else {
+            tx.scroll_to_with(key, next, 0.0, SPRING_MOVE);
         }
-        self.store_ensure_shelf_slots(idx + 1);
-        let slot_idx = idx - 4;
-        let pos = self.store_ext.extra_shelf_scrolls[slot_idx].get();
-        let viewport = if pos.viewport[0] > 1.0 {
-            pos.viewport[0]
-        } else {
-            (1920.0_f32 - 104.0).max(360.0)
-        };
-        let max_x = if pos.max[0] > 0.0 {
-            pos.max[0]
-        } else {
-            ((count as f32 * 194.0 - 14.0) - viewport).max(0.0)
-        };
-        let cur = if pos.max[0] > 0.0 {
-            pos.offset[0]
-        } else {
-            self.store_ext.extra_shelf_x[slot_idx]
-        };
-        let step = (viewport * 0.85).max(320.0);
-        let next = (cur + dir * step).clamp(0.0, max_x);
-        self.store_ext.extra_shelf_x[slot_idx] = next;
-        tx.scroll_to(format!("store-shelf-track-{idx}"), next, 0.0);
     }
 
     pub fn store_more_can_page(&self, count: usize) -> (bool, bool) {
-        let pos = self.store_ext.more_scroll.get();
-        let current = if pos.max[0] > 0.0 {
-            pos.offset[0]
-        } else {
-            self.store_ext.more_scroll_x
-        };
-        let can_prev = current > 2.0;
-        let can_next = if pos.max[0] > 0.0 {
-            current + 2.0 < pos.max[0]
-        } else {
-            let approx_track = (count as f32 * 194.0 - 14.0).max(0.0);
-            let approx_view = (1920.0_f32 - 104.0).max(360.0);
-            approx_track > approx_view + 2.0 && current + 2.0 < approx_track - approx_view
-        };
-        (can_prev, can_next)
+        shelf_can_page_from(
+            self.store_ext.more_scroll.get(),
+            self.store_ext.more_scroll_x,
+            count,
+            self.store_shelf_fallback_viewport(),
+        )
     }
 
     pub fn store_page_more(&mut self, dir: f32, count: usize, tx: &mut Tx) {
-        let pos = self.store_ext.more_scroll.get();
-        let viewport = if pos.viewport[0] > 1.0 {
-            pos.viewport[0]
-        } else {
-            (1920.0_f32 - 104.0).max(360.0)
-        };
-        let max_x = if pos.max[0] > 0.0 {
-            pos.max[0]
-        } else {
-            ((count as f32 * 194.0 - 14.0) - viewport).max(0.0)
-        };
-        let cur = if pos.max[0] > 0.0 {
-            pos.offset[0]
-        } else {
-            self.store_ext.more_scroll_x
-        };
-        let step = (viewport * 0.85).max(320.0);
-        let next = (cur + dir * step).clamp(0.0, max_x);
+        let next = shelf_next_offset(
+            self.store_ext.more_scroll.get(),
+            self.store_ext.more_scroll_x,
+            dir,
+            count,
+            self.store_shelf_fallback_viewport(),
+        );
         self.store_ext.more_scroll_x = next;
-        tx.scroll_to("store-shelf-track-more", next, 0.0);
+        if self.settings.reduce_motion {
+            tx.scroll_to_instant("store-shelf-track-more", next, 0.0);
+        } else {
+            tx.scroll_to_with("store-shelf-track-more", next, 0.0, SPRING_MOVE);
+        }
     }
 
     pub fn load_store_wishlist(&mut self) {
@@ -711,11 +786,14 @@ impl AppState {
                             s.store_ext.wishlist_error = None;
                         }
                         Ok(reply) => {
-                            s.store_ext.wishlist_error = reply.message;
+                            s.store_ext.wishlist_error = Some(friendly_store_error(
+                                reply.message.as_deref(),
+                                "Your wishlist couldn’t be loaded. Try again.",
+                            ));
                         }
                         Err(_) => {
                             s.store_ext.wishlist_error =
-                                Some("Your wishlist could not be read. Try again.".into());
+                                Some("Your wishlist couldn’t be loaded. Try again.".into());
                         }
                     });
                 },
@@ -724,11 +802,13 @@ impl AppState {
     }
 
     pub fn store_toggle_wishlist(&mut self, tile: StoreTile, on: bool) {
+        if self.store_ext.wishlist_busy {
+            return;
+        }
         self.store_ext.wishlist_seq = self.store_ext.wishlist_seq.wrapping_add(1);
         let mine = self.store_ext.wishlist_seq;
         let before = self.store_ext.wishlist.clone();
         if on {
-            self.store_ext.wishlist_flash_until = self.clock_now() + DONE_FLASH_SECS;
             let mut next = Vec::with_capacity(before.len() + 1);
             let mut added = tile.clone();
             added.wished = true;
@@ -750,6 +830,7 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.store_ext.wishlist_busy = true;
             let app_id = tile.app_id.clone();
             let name = tile.name.clone();
             let action = if on { "add" } else { "remove" };
@@ -758,6 +839,9 @@ impl AppState {
                 &json!({ "action": action, "appId": app_id, "name": name }),
                 move |res| {
                     handle.update(move |s, _| {
+                        if mine == s.store_ext.wishlist_seq {
+                            s.store_ext.wishlist_busy = false;
+                        }
                         let undo = |s: &mut AppState, msg: String| {
                             let was = before.iter().position(|w| w.app_id == tile.app_id);
                             s.store_ext.wishlist.retain(|w| w.app_id != tile.app_id);
@@ -770,7 +854,13 @@ impl AppState {
                         match res {
                             Ok(reply) => {
                                 if let Some(msg) = reply.message {
-                                    undo(s, msg);
+                                    undo(
+                                        s,
+                                        friendly_store_error(
+                                            Some(&msg),
+                                            "Your wishlist couldn’t be updated. Try again.",
+                                        ),
+                                    );
                                 } else if mine == s.store_ext.wishlist_seq {
                                     s.store_ext.wishlist = reply.items;
                                     s.store_ext.wishlist_loaded = true;
@@ -778,7 +868,7 @@ impl AppState {
                                 }
                             }
                             Err(_) => {
-                                undo(s, "The wishlist could not be changed. Try again.".into());
+                                undo(s, "Your wishlist couldn’t be updated. Try again.".into());
                             }
                         }
                     });
@@ -807,7 +897,10 @@ impl AppState {
                         match res {
                             Ok(reply) => {
                                 if let Some(msg) = reply.message {
-                                    s.store_ext.wishlist_error = Some(msg);
+                                    s.store_ext.wishlist_error = Some(friendly_store_error(
+                                        Some(&msg),
+                                        "Prices couldn’t be checked. Try again.",
+                                    ));
                                 } else {
                                     s.store_ext.wishlist = reply.items;
                                     s.store_ext.wishlist_loaded = true;
@@ -817,13 +910,13 @@ impl AppState {
                                             s.clock_now() + DONE_FLASH_SECS;
                                     } else {
                                         s.store_ext.wishlist_error =
-                                            Some("Prices could not be checked. Try again.".into());
+                                            Some("Prices couldn’t be checked. Try again.".into());
                                     }
                                 }
                             }
                             Err(_) => {
                                 s.store_ext.wishlist_error =
-                                    Some("Prices could not be checked. Try again.".into());
+                                    Some("Prices couldn’t be checked. Try again.".into());
                             }
                         }
                     });
@@ -848,6 +941,8 @@ impl AppState {
         self.store_ext.offer_busy.clear();
         self.store_ext.offer_errors.clear();
         self.store_ext.gg_opening = false;
+        self.store_ext.gg_error = None;
+        self.store_ext.wishlist_error = None;
         self.open_store_game(&tile.app_id);
         tx.scroll_to("room-store-scroll", 0.0, 0.0);
     }
@@ -857,18 +952,38 @@ impl AppState {
         self.store_offers = None;
         self.store_ext.recent_reviews = None;
         self.store_ext.game_error = None;
+        self.store_ext.reviews_failed = false;
+        self.store_ext.offers_failed = false;
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
+        self.store_ext.lightbox_return_key = None;
         self.store_ext.offer_busy.clear();
         self.store_ext.offer_errors.clear();
+        self.store_ext.gg_opening = false;
+        self.store_ext.gg_error = None;
         if self.store_ext.seed.as_ref().map(|t| t.app_id.as_str()) != Some(app_id) {
-            let found = self.store_home.as_ref().and_then(|h| {
-                h.hero
-                    .iter()
-                    .chain(h.shelves.iter().flat_map(|sh| sh.items.iter()))
-                    .find(|t| t.app_id == app_id)
-                    .cloned()
-            });
+            let found = self
+                .store_home
+                .as_ref()
+                .and_then(|h| {
+                    h.hero
+                        .iter()
+                        .chain(h.shelves.iter().flat_map(|sh| sh.items.iter()))
+                        .find(|t| t.app_id == app_id)
+                        .cloned()
+                })
+                .or_else(|| {
+                    self.store_ext
+                        .wishlist
+                        .iter()
+                        .find(|t| t.app_id == app_id)
+                        .cloned()
+                })
+                .or_else(|| {
+                    self.store_search_results
+                        .as_ref()
+                        .and_then(|list| list.iter().find(|t| t.app_id == app_id).cloned())
+                });
             self.store_ext.seed = found.or_else(|| {
                 Some(StoreTile {
                     app_id: app_id.into(),
@@ -918,15 +1033,16 @@ impl AppState {
                             }
                             Ok(g) => {
                                 s.store_game = None;
-                                s.store_ext.game_error =
-                                    Some(g.message.filter(|m| !m.is_empty()).unwrap_or_else(
-                                        || "Exo couldn't reach the store. Try again.".into(),
-                                    ));
+                                s.store_ext.game_error = Some(friendly_store_error(
+                                    g.message.as_deref(),
+                                    "Exo couldn’t reach the store. Try again.",
+                                ));
                             }
-                            Err(_) => {
+                            Err(err) => {
+                                eprintln!("[exo-ui:store.game] {err}");
                                 s.store_game = None;
                                 s.store_ext.game_error =
-                                    Some("The store could not be reached.".into());
+                                    Some("Exo couldn’t reach the store. Try again.".into());
                             }
                         }
                     },
@@ -941,8 +1057,10 @@ impl AppState {
                     if let Ok(offers) = res
                         && offers.ok
                     {
+                        s.store_ext.offers_failed = false;
                         s.store_offers = Some(offers);
                     } else {
+                        s.store_ext.offers_failed = true;
                         s.store_offers = Some(StoreOtherOffers::default());
                     }
                 },
@@ -957,8 +1075,10 @@ impl AppState {
                     if let Ok(rev) = res
                         && rev.ok
                     {
+                        s.store_ext.reviews_failed = false;
                         s.store_ext.recent_reviews = Some(rev);
                     } else {
+                        s.store_ext.reviews_failed = true;
                         s.store_ext.recent_reviews = None;
                     }
                 },
@@ -974,7 +1094,6 @@ impl AppState {
             self.cancel_inflight("store.gameReviews");
         }
         self.store_stop_trailer();
-        self.store_ext.native_engine.leave_store_room();
         self.store_game = None;
         self.store_offers = None;
         self.store_ext.seed = None;
@@ -983,48 +1102,77 @@ impl AppState {
         self.store_ext.game_loading = false;
         self.store_ext.recent_reviews = None;
         self.store_ext.reviews_loading = false;
+        self.store_ext.reviews_failed = false;
+        self.store_ext.offers_failed = false;
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
+        self.store_ext.lightbox_return_key = None;
         self.store_ext.offer_busy.clear();
         self.store_ext.offer_errors.clear();
         self.store_ext.gg_opening = false;
+        self.store_ext.gg_error = None;
     }
 
     pub fn store_open_offer(&mut self, store_key: String, store_name: String, url: String) {
         if self.store_ext.offer_busy.contains(&store_key) {
             return;
         }
-        if url.starts_with("https://") {
-            self.open_web_surface(crate::web_host::WebSurfaceKind::StorePage {
-                title: store_name,
-                url,
-            });
+        self.store_ext.offer_errors.remove(&store_key);
+        if url.trim().is_empty() {
             return;
         }
+        let failed = format!("{store_name}’s page couldn’t be opened.");
+        let decision = match self
+            .store_ext
+            .native_engine
+            .route_offer_url(&store_name, &url)
+        {
+            Ok(d) => d,
+            Err(reason) => {
+                eprintln!("[exo-ui:store_open_offer] refused: {reason}");
+                self.store_ext.offer_errors.insert(store_key, failed);
+                return;
+            }
+        };
         if self.status == HostStatus::Standalone {
-            self.notice = Some(format!("Open: {url}"));
+            self.notice = Some(format!("Opening {store_name}…"));
             return;
         }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.store_ext.offer_busy.insert(store_key.clone());
-            self.store_ext.offer_errors.remove(&store_key);
-            let failed = format!("{store_name}'s page could not be opened.");
-            rpc.call::<_, ActionResult>(METHOD_STORE_OPEN, &json!({ "url": url }), move |res| {
-                handle.update(move |s, _| {
-                    s.store_ext.offer_busy.remove(&store_key);
-                    match res {
-                        Ok(r) if r.ok => {}
-                        Ok(r) => {
-                            let msg = r.message.filter(|m| !m.is_empty()).unwrap_or(failed);
-                            s.store_ext.offer_errors.insert(store_key, msg);
-                        }
-                        Err(_) => {
-                            s.store_ext.offer_errors.insert(store_key, failed);
-                        }
-                    }
-                });
-            });
+        match decision {
+            ExternalUrlDecision::OpenWebSurface { title, url } => {
+                self.open_web_surface(crate::web_host::WebSurfaceKind::StorePage { title, url });
+            }
+            ExternalUrlDecision::OpenBrowser(target_url) => {
+                #[cfg(windows)]
+                if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+                    self.store_ext.offer_busy.insert(store_key.clone());
+                    rpc.call::<_, ActionResult>(
+                        METHOD_STORE_OPEN,
+                        &json!({ "url": target_url }),
+                        move |res| {
+                            handle.update(move |s, _| {
+                                s.store_ext.offer_busy.remove(&store_key);
+                                match res {
+                                    Ok(r) if r.ok => {}
+                                    Ok(r) => {
+                                        let msg = friendly_store_error(
+                                            r.message.as_deref(),
+                                            "That store page couldn’t be opened. Try again.",
+                                        );
+                                        s.store_ext.offer_errors.insert(store_key, msg);
+                                    }
+                                    Err(err) => {
+                                        eprintln!("[exo-ui:store.open] {err}");
+                                        s.store_ext.offer_errors.insert(store_key, failed);
+                                    }
+                                }
+                            });
+                        },
+                    );
+                }
+                #[cfg(not(windows))]
+                let _ = (target_url, failed);
+            }
         }
     }
 
@@ -1032,13 +1180,26 @@ impl AppState {
         if self.store_ext.gg_opening {
             return;
         }
-        let _ = self.store_ext.native_engine.route_store_page(
-            exo_stores::webview_fallback::StoreOperation::DrmCheckoutPage,
-            "Store",
-            Some(&url),
-        );
+        self.store_ext.gg_error = None;
+        let valid_url = match self.store_ext.native_engine.validate_external_url(&url) {
+            Ok(u) => u,
+            Err(reason) => {
+                eprintln!("[exo-ui:store_open_external_url] refused: {reason}");
+                let msg = "That link couldn’t be opened.".to_string();
+                self.store_ext.gg_error = Some(msg.clone());
+                self.notice = Some(msg);
+                return;
+            }
+        };
         if self.status == HostStatus::Standalone {
-            self.notice = Some(format!("Open: {url}"));
+            self.notice = Some(
+                if valid_url.contains("gg.deals") {
+                    "Opening GG.deals…"
+                } else {
+                    "Opening store page…"
+                }
+                .into(),
+            );
             return;
         }
         #[cfg(windows)]
@@ -1046,15 +1207,28 @@ impl AppState {
             self.store_ext.gg_opening = true;
             rpc.call::<_, ActionResult>(
                 METHOD_SHELL_OPEN_URL,
-                &json!({ "url": url }),
+                &json!({ "url": valid_url }),
                 move |res| {
                     handle.update(move |s, _| {
                         s.store_ext.gg_opening = false;
-                        if let Ok(r) = res
-                            && !r.ok
-                            && let Some(msg) = r.message
-                        {
-                            s.notice = Some(msg);
+                        match res {
+                            Ok(r) if r.ok => {
+                                s.store_ext.gg_error = None;
+                            }
+                            Ok(r) => {
+                                let msg = friendly_store_error(
+                                    r.message.as_deref(),
+                                    "Couldn’t open that page. Try again.",
+                                );
+                                s.store_ext.gg_error = Some(msg.clone());
+                                s.notice = Some(msg);
+                            }
+                            Err(err) => {
+                                eprintln!("[exo-ui:shell.openUrl] {err}");
+                                let msg = "Couldn’t open that page. Try again.".to_string();
+                                s.store_ext.gg_error = Some(msg.clone());
+                                s.notice = Some(msg);
+                            }
                         }
                     });
                 },
@@ -1079,6 +1253,7 @@ impl AppState {
             self.store_ext.search_pending = false;
             return;
         }
+        self.store_search_results = None;
         self.store_ext.search_pending_query = q;
         self.store_ext.search_due_at = Some(self.clock_now() + SEARCH_DEBOUNCE_SECS);
         self.store_ext.search_pending = true;
@@ -1102,6 +1277,7 @@ impl AppState {
             self.store_clear_search();
             return;
         }
+        self.store_search_results = None;
         self.store_ext.search_due_at = None;
         self.store_ext.search_pending_query = q.clone();
         self.store_ext.search_error = None;
@@ -1146,14 +1322,17 @@ impl AppState {
                                 s.store_ext.search_error = None;
                             }
                             Ok(reply) => {
-                                s.store_ext.search_error =
-                                    Some(reply.message.filter(|m| !m.is_empty()).unwrap_or_else(
-                                        || "Search didn't work. Try again.".into(),
-                                    ));
+                                s.store_search_results = None;
+                                s.store_ext.search_error = Some(friendly_store_error(
+                                    reply.message.as_deref(),
+                                    "Search didn’t work. Try again.",
+                                ));
                             }
-                            Err(_) => {
+                            Err(err) => {
+                                eprintln!("[exo-ui:store.search] {err}");
+                                s.store_search_results = None;
                                 s.store_ext.search_error =
-                                    Some("Search could not reach the store. Try again.".into());
+                                    Some("Search couldn’t reach the store. Try again.".into());
                             }
                         }
                     });
@@ -1171,6 +1350,9 @@ impl AppState {
         self.store_hero_index = idx;
         self.store_ext.hero_elapsed = 0.0;
         self.store_ext.hero_timer_start = self.clock_now();
+        self.store_ext
+            .hero_progress_live
+            .set([-HERO_PROGRESS_W, 0.0]);
     }
 
     pub fn store_wake(&self) {
@@ -1196,6 +1378,8 @@ impl AppState {
         self.store_stop_trailer();
         self.store_ext.room_visible_since = None;
         self.store_ext.hover_warm = None;
+        self.store_ext.hero_hovered = false;
+        self.store_ext.hero_focused = false;
     }
 
     pub fn store_hover_tile(&mut self, app_id: Option<String>) {
@@ -1329,10 +1513,11 @@ impl AppState {
             }
             #[cfg(windows)]
             if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+                let warm_scale = self.store_ext.last_scale.get().clamp(1.0, 3.0);
                 let hero_url = StoreArt::steam_url(&app_id, "hero");
                 let logo_url = StoreArt::steam_url(&app_id, "logo");
-                let _ = self.remote_image_sized(&hero_url, 1440.0, 1.0);
-                let _ = self.remote_image_sized(&logo_url, 480.0, 1.0);
+                let _ = self.remote_image_sized(&hero_url, 1440.0, warm_scale);
+                let _ = self.remote_image_sized(&logo_url, 480.0, warm_scale);
                 self.store_ext.warm_inflight.insert(app_id.clone());
                 let req_id = app_id.clone();
                 rpc.call::<_, StoreGame>(
@@ -1344,6 +1529,7 @@ impl AppState {
                             if let Ok(g) = res
                                 && g.ok
                             {
+                                let sc = s.store_ext.last_scale.get().clamp(1.0, 3.0);
                                 if let Some(first_thumb) = g
                                     .media
                                     .first()
@@ -1356,7 +1542,7 @@ impl AppState {
                                             .filter(|u| !u.is_empty())
                                     })
                                 {
-                                    let _ = s.remote_image_sized(first_thumb, 600.0, 1.0);
+                                    let _ = s.remote_image_sized(first_thumb, 600.0, sc);
                                 }
                                 let now = s.clock_now();
                                 s.store_keep_cached_game(g.clone(), now);
@@ -1380,41 +1566,61 @@ impl AppState {
         }
     }
 
+    #[cfg(test)]
     pub fn store_tick(&mut self, now: f64) -> bool {
-        let mut changed = false;
-        let running_class = self
-            .games
-            .iter()
-            .find(|g| g.is_running)
-            .map(|g| g.anti_cheat_class);
-        self.store_ext
-            .native_engine
-            .sync_running_game_throttle(running_class);
+        self.store_tick_with_tx(now, None)
+    }
 
-        let current_q = self.store_query.text.trim().to_string();
-        if current_q != self.store_ext.search_observed_query {
-            self.store_ext.search_observed_query = current_q;
+    pub fn store_tick_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
+        let mut changed = false;
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
+
+        self.store_ext.native_engine.sync_running_game_throttle(
+            self.games
+                .iter()
+                .filter(|g| g.is_running)
+                .map(|g| g.anti_cheat_class),
+        );
+
+        if (self.store_ext.trailer_player.is_some() || self.store_ext.trailer_mf.is_some())
+            && self.store_poll_trailer_state()
+        {
+            changed = true;
+        }
+
+        if let Some(t) = tx.as_deref() {
+            self.store_ext.hero_focused = t.focused().is_some_and(is_hero_focus_key);
+        }
+
+        if self.store_query.text.trim() != self.store_ext.search_observed_query.as_str() {
+            self.store_ext.search_observed_query = self.store_query.text.trim().to_string();
             self.store_on_query_edited();
             changed = true;
         }
 
-        if let Some(due) = self.store_ext.search_due_at
-            && now >= due
-        {
-            let q = self.store_ext.search_pending_query.clone();
-            self.store_run_search_now(q);
-            changed = true;
+        if let Some(due) = self.store_ext.search_due_at {
+            if now >= due {
+                let q = self.store_ext.search_pending_query.clone();
+                self.store_run_search_now(q);
+                changed = true;
+            } else {
+                schedule(due);
+            }
         }
 
-        if let Some((_, due)) = &self.store_ext.hover_warm {
-            if now >= *due {
+        if let Some((_, due)) = self.store_ext.hover_warm {
+            if now >= due {
                 if let Some((app_id, _)) = self.store_ext.hover_warm.take() {
                     self.store_enqueue_warm(app_id, now);
                     self.store_pump_warm();
                 }
-                changed = true;
             } else {
-                changed = true;
+                schedule(due);
             }
         }
 
@@ -1423,25 +1629,26 @@ impl AppState {
             && self.store_home.is_some()
             && let Some(since) = self.store_ext.room_visible_since
         {
-            if (now - since) >= WARM_DWELL_SECS {
+            let due = since + WARM_DWELL_SECS;
+            if now >= due {
                 self.store_ext.room_visible_since = None;
                 for app_id in self.store_collect_visible_warm_ids() {
                     self.store_enqueue_warm(app_id, now);
                 }
                 self.store_pump_warm();
-                changed = true;
             } else {
-                changed = true;
+                schedule(due);
             }
         }
 
-        let hero_count = self.store_home.as_ref().map_or(0, |h| h.hero.len().min(6));
+        let hero_count = self.store_home.as_ref().map_or(0, |h| h.hero.len());
         let searching = self.store_query.text.trim().len() >= 2;
         let can_rotate = self.room == Room::Store
             && self.store_tab == 0
             && !searching
             && !self.store_has_page_open()
             && !self.store_ext.hero_hovered
+            && !self.store_ext.hero_focused
             && !self.settings.reduce_motion
             && hero_count > 1;
 
@@ -1455,24 +1662,47 @@ impl AppState {
             if self.store_ext.hero_elapsed >= HERO_ROTATE_SECS {
                 self.store_ext.hero_elapsed = 0.0;
                 self.store_hero_index = (self.store_hero_index + 1) % hero_count;
+                changed = true;
             }
-            changed = true;
+            let progress = (self.store_ext.hero_elapsed / HERO_ROTATE_SECS).clamp(0.0, 1.0) as f32;
+            self.store_ext
+                .hero_progress_live
+                .set([-(1.0 - progress) * HERO_PROGRESS_W, 0.0]);
+            let remaining = (HERO_ROTATE_SECS - self.store_ext.hero_elapsed).max(0.01);
+            if hero_count >= 4 {
+                schedule(now + remaining.min(0.05));
+            } else {
+                schedule(now + remaining);
+            }
         } else {
             self.store_ext.hero_timer_start = now;
         }
 
-        if self.store_ext.wishlist_checked_until > 0.0
-            && now >= self.store_ext.wishlist_checked_until
-        {
-            self.store_ext.wishlist_checked_until = 0.0;
-            changed = true;
-        }
-        if self.store_ext.wishlist_flash_until > 0.0 && now >= self.store_ext.wishlist_flash_until {
-            self.store_ext.wishlist_flash_until = 0.0;
-            changed = true;
+        if self.store_ext.wishlist_checked_until > 0.0 {
+            if now >= self.store_ext.wishlist_checked_until {
+                self.store_ext.wishlist_checked_until = 0.0;
+                changed = true;
+            } else {
+                schedule(self.store_ext.wishlist_checked_until);
+            }
         }
 
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
+        }
         changed
+    }
+}
+
+fn is_hero_focus_key(key: &str) -> bool {
+    key == "store-hero-open" || key.starts_with("hero-dot-") || key.starts_with("hero-pip-")
+}
+
+fn focus_ring_style(gamepad: bool) -> (f32, f32, rune::Color) {
+    if gamepad {
+        (2.0, 3.0, FG)
+    } else {
+        (FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
     }
 }
 
@@ -1483,39 +1713,34 @@ fn hero_logo_slot(s: &AppState, app_id: &str, name: &str, scale: f32) -> El {
     if let Some(img) = logo_img {
         slot = slot.child(
             el().key(format!("sg-logo-{app_id}"))
-                .w(440.0)
+                .w_full()
+                .max_w(440.0)
                 .h(80.0)
                 .pixels_fit(img.pixels(), SurfaceFit::Fit),
         );
     } else {
         slot = slot.child(
             text(name.to_string())
-                .font(exo_kit::type_first_run())
+                .font(type_page())
                 .color(FG)
-                .w_full()
-                .wrap(),
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
         );
     }
     slot
 }
 
 fn tag_pills_row(tags: Option<&[String]>) -> El {
-    let mut bar = row().w_full().h(26.0).gap(8.0).clip_rounded(0.0).center_y();
+    let mut bar = row()
+        .w_full()
+        .min_h(scaled(26.0))
+        .gap(8.0)
+        .flex_wrap()
+        .center_y();
     if let Some(list) = tags {
         for tag in list.iter().take(8) {
-            bar = bar.child(
-                el().h(26.0)
-                    .px(11.0)
-                    .center()
-                    .radius(RADIUS_PILL)
-                    .fill(exo_kit::surface_elevated_hi().alpha(0.85))
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-                    .child(
-                        text(tag.clone())
-                            .font(TextStyle::new(scaled(12.0), 500.0))
-                            .color(FG.alpha(0.92)),
-                    ),
-            );
+            bar = bar.child(status_badge(tag.clone(), BadgeTone::Neutral));
         }
     }
     bar
@@ -1541,16 +1766,25 @@ fn offer_row_button(
         } else {
             format!("Get on {display_name}")
         }
+    } else if soon {
+        format!("Wishlist on {display_name}")
     } else {
         display_name.clone()
     };
     let busy = s.store_ext.offer_busy.contains(&store_key);
     let err = s.store_ext.offer_errors.get(&store_key).cloned();
     let url = offer.url.clone();
+    let disabled = busy || url.is_empty();
+    let interactive = !disabled;
     let key_for_click = store_key.clone();
     let name_for_click = display_name.clone();
+    let visible_label = if busy {
+        format!("Opening {display_name}…")
+    } else {
+        label.clone()
+    };
 
-    let price_el = if soon {
+    let price_el = if soon || busy {
         None
     } else if primary {
         render_price(
@@ -1562,6 +1796,7 @@ fn offer_row_button(
             offer.price_text.as_deref(),
             offer.was_text.as_deref(),
             true,
+            false,
         )
     } else {
         render_price(
@@ -1573,39 +1808,33 @@ fn offer_row_button(
             offer.price_text.as_deref(),
             None,
             false,
+            true,
         )
     };
 
     let fg = if primary { PRIMARY_FG } else { FG };
+    let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
     let mut btn = row()
         .key(format!("sg-offer-{store_key}"))
         .role("button")
-        .label(label.clone())
-        .focusable(true)
+        .label(visible_label.clone())
+        .disabled(disabled)
+        .focusable(interactive)
         .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
+        .cursor(if interactive {
+            Cursor::Pointer
+        } else {
+            Cursor::NotAllowed
+        })
         .min_w(0.0)
         .h(36.0)
         .px(16.0)
         .gap(12.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .fill(if primary { FG } else { glass_control_fill() })
-        .hover(if primary {
-            FG.alpha(0.92)
-        } else {
-            hover_fill()
-        })
-        .press(if primary {
-            FG.alpha(0.84)
-        } else {
-            pressed_fill()
-        })
         .motion(SPRING_QUICK)
         .child(
-            text(label)
+            text(visible_label)
                 .font(type_control())
                 .color(fg)
                 .grow(1.0)
@@ -1613,34 +1842,55 @@ fn offer_row_button(
                 .truncate(),
         )
         .children(price_el)
-        .child(icon_external(14.0, fg));
+        .child(if busy {
+            spinner(format!("sg-offer-spin-{store_key}"), 14.0, fg)
+        } else {
+            icon_external(14.0, fg)
+        });
 
     if busy {
-        btn = btn.opacity(0.7);
+        btn = btn.busy(true);
+    } else if disabled {
+        btn = btn.opacity(DISABLED_ALPHA);
     }
+
     if primary {
-        btn = btn.w_full();
+        btn = btn.w_full().fill(FG);
+        if interactive {
+            btn = btn
+                .hover(primary_hover_fill())
+                .press(primary_press_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE);
+        }
     } else {
+        btn = apply_glass(btn.grow(1.0), ExoGlass::Control);
+        if interactive {
+            btn = btn
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE);
+        }
+    }
+
+    if interactive {
         btn = btn
-            .grow(1.0)
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
-    }
-    if !busy && !url.is_empty() {
-        btn = btn.on_press(move |s: &mut AppState| {
-            s.store_open_offer(key_for_click.clone(), name_for_click.clone(), url.clone());
-        });
-    }
-    if gamepad {
-        btn = btn.focus_ring(2.0, 3.0, FG);
+            .press_on_down()
+            .press_scale(PRESS_SCALE)
+            .focus_ring(ring_w, ring_off, ring_col)
+            .on_press(move |s: &mut AppState| {
+                s.store_open_offer(key_for_click.clone(), name_for_click.clone(), url.clone());
+            });
     }
 
     if let Some(msg) = err {
-        col()
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
-            .child(btn)
-            .child(text(msg).font(type_small()).color(bad()).w_full().wrap())
+        col().w_full().min_w(0.0).gap(4.0).child(btn).child(
+            text(msg)
+                .role("alert")
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        )
     } else {
         btn
     }
@@ -1653,54 +1903,77 @@ fn buy_panel(
     owned: Option<&Game>,
     wished: bool,
     gamepad: bool,
+    panel_w: Option<f32>,
 ) -> El {
     let soon = game.map_or(seed.soon, |g| g.coming_soon);
     let loading = game.is_none() && s.store_ext.game_error.is_none();
     let tile_for_wish = seed.clone();
     let wish_next = !wished;
+    let wish_retry_tile = seed.clone();
 
-    let mut wish_btn = row()
-        .key("sg-wishlist")
-        .role("button")
-        .label(if wished { "On wishlist" } else { "Wishlist" })
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(14.0)
-        .gap(8.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .liquid_glass(exo_kit::exo_glass(ExoGlass::Control))
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .on_press(move |s: &mut AppState| {
-            s.store_toggle_wishlist(tile_for_wish.clone(), wish_next);
-        })
-        .child(if wished {
-            icon_check(14.0, good())
+    let wish_btn = Btn::secondary(
+        "sg-wishlist",
+        if wished {
+            "On your wishlist"
         } else {
-            icon_bookmark(14.0, FG)
-        })
-        .child(
-            text(if wished { "On wishlist" } else { "Wishlist" })
-                .font(type_control())
-                .color(FG),
-        );
-    if gamepad {
-        wish_btn = wish_btn.focus_ring(2.0, 3.0, FG);
-    }
+            "Wishlist"
+        },
+    )
+    .icon(if wished {
+        icon_check(14.0, good())
+    } else {
+        icon_bookmark(14.0, FG)
+    })
+    .glass(true)
+    .checked(wished)
+    .busy(s.store_ext.wishlist_busy)
+    .on_press(move |s: &mut AppState| {
+        s.store_toggle_wishlist(tile_for_wish.clone(), wish_next);
+    });
+
+    let wish_err_row = s.store_ext.wishlist_error.as_ref().map(|msg| {
+        let retry_tile = wish_retry_tile.clone();
+        row()
+            .key("sg-wishlist-error")
+            .role("alert")
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(
+                col().grow(1.0).min_w(0.0).child(
+                    text(msg.clone())
+                        .font(type_small())
+                        .color(bad())
+                        .w_full()
+                        .wrap(),
+                ),
+            )
+            .child(
+                Btn::secondary("sg-wishlist-retry", "Try again")
+                    .compact()
+                    .glass(true)
+                    .busy(s.store_ext.wishlist_busy)
+                    .on_press(move |s: &mut AppState| {
+                        s.store_toggle_wishlist(retry_tile.clone(), wish_next);
+                    }),
+            )
+    });
+
+    let mut panel = col().gap(8.0);
+    panel = match panel_w {
+        Some(w) => panel.w(w),
+        None => panel.w_full(),
+    };
 
     if let Some(lib_game) = owned {
         let gid = lib_game.id.clone();
-        let mut lib_btn = row()
+        let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
+        let lib_btn = row()
             .key("sg-open-library")
             .role("button")
-            .label("Library")
+            .label("In your library")
             .focusable(true)
+            .focus_ring(ring_w, ring_off, ring_col)
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1712,28 +1985,48 @@ fn buy_panel(
             .center_y()
             .radius(RADIUS_PILL)
             .fill(FG)
-            .hover(FG.alpha(0.92))
-            .press(FG.alpha(0.84))
+            .hover(primary_hover_fill())
+            .press(primary_press_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(move |s: &mut AppState, tx| {
                 s.store_open_owned_in_library(&gid, tx);
             })
             .child(
-                text("Library")
+                text("In your library")
                     .font(type_control())
                     .color(PRIMARY_FG)
                     .grow(1.0)
                     .min_w(0.0),
             )
             .child(icon_arrow_right(14.0, PRIMARY_FG));
-        if gamepad {
-            lib_btn = lib_btn.focus_ring(2.0, 3.0, FG);
-        }
-        let mut panel = col().w(360.0).gap(8.0).child(lib_btn);
+        panel = panel.child(lib_btn);
         if wished {
             panel = panel.child(row().mt(4.0).gap(8.0).child(wish_btn));
         }
-        return panel;
+        if !seed.similar_to.is_empty() {
+            let names = seed
+                .similar_to
+                .iter()
+                .filter(|n| !n.trim().is_empty())
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            if !names.is_empty() {
+                panel = panel.child(
+                    col().w_full().min_w(0.0).child(
+                        text(format!("Similar to {names}"))
+                            .key("sg-similar-to")
+                            .font(type_small())
+                            .color(fg_muted())
+                            .w_full()
+                            .wrap(),
+                    ),
+                );
+            }
+        }
+        return panel.children(wish_err_row);
     }
 
     let steam_offers: Vec<StoreOffer> = if let Some(g) = game {
@@ -1744,38 +2037,26 @@ fn buy_panel(
         Vec::new()
     };
     let free = game.is_some_and(|g| g.free) || (game.is_none() && seed.free);
+    let app_id = game.map_or(seed.app_id.as_str(), |g| g.app_id.as_str());
     let game_name = game.map_or(seed.name.as_str(), |g| g.name.as_str());
+    let gg_valid = !game_name.trim().is_empty() && !(game.is_none() && game_name.trim() == app_id);
     let gg_url = gg_deals_url(game_name);
+    let gg_retry_url = gg_url.clone();
 
-    let mut gg_btn = row()
-        .key("sg-ggdeals")
-        .role("button")
-        .label("GG.deals")
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(14.0)
-        .gap(8.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .liquid_glass(exo_kit::exo_glass(ExoGlass::Control))
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .on_press(move |s: &mut AppState| s.store_open_external_url(gg_url.clone()))
-        .child(icon_external(14.0, FG))
-        .child(text("GG.deals").font(type_control()).color(FG));
-    if s.store_ext.gg_opening {
-        gg_btn = gg_btn.opacity(0.65);
-    }
-    if gamepad {
-        gg_btn = gg_btn.focus_ring(2.0, 3.0, FG);
-    }
+    let gg_btn = Btn::secondary(
+        "sg-ggdeals",
+        if s.store_ext.gg_opening {
+            "Opening GG.deals…"
+        } else {
+            "GG.deals"
+        },
+    )
+    .icon(icon_external(14.0, FG))
+    .glass(true)
+    .busy(s.store_ext.gg_opening)
+    .disabled(!gg_valid)
+    .on_press(move |s: &mut AppState| s.store_open_external_url(gg_url.clone()));
 
-    let mut panel = col().w(360.0).gap(8.0);
     let others: Vec<&StoreOffer> = s
         .store_offers
         .as_ref()
@@ -1791,7 +2072,8 @@ fn buy_panel(
             .key("sg-other-offers")
             .w_full()
             .gap(8.0)
-            .transition(Transition::opacity());
+            .flex_wrap()
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
         for off in others {
             others_row = others_row.child(offer_row_button(s, off, false, false, soon, gamepad));
         }
@@ -1800,46 +2082,141 @@ fn buy_panel(
     for off in &steam_offers {
         panel = panel.child(offer_row_button(s, off, true, free, soon, gamepad));
     }
-    panel.child(
-        row()
-            .mt(4.0)
-            .gap(8.0)
-            .flex_wrap()
-            .child(wish_btn)
-            .child(gg_btn),
-    )
+
+    let lowest_currency = steam_offers
+        .first()
+        .and_then(|o| o.currency.as_deref())
+        .or(seed.currency.as_deref())
+        .or(Some("USD"));
+    let lowest_el = s
+        .store_offers
+        .as_ref()
+        .and_then(|o| o.lowest.as_ref())
+        .filter(|low| low.final_cents > 0)
+        .map(|low| {
+            let price = format_cents(low.final_cents, lowest_currency);
+            let label = match low.formatted_date() {
+                Some(date) => format!("Lowest ever {price} · {date}"),
+                None => format!("Lowest ever {price}"),
+            };
+            text(label)
+                .key("sg-lowest-ever")
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap()
+        });
+
+    let tools_row = row()
+        .w_full()
+        .mt(4.0)
+        .gap(8.0)
+        .center_y()
+        .flex_wrap()
+        .child(wish_btn)
+        .child(gg_btn);
+    panel = panel.child(tools_row);
+    if let Some(low_el) = lowest_el {
+        panel = panel.child(col().w_full().min_w(0.0).child(low_el));
+    }
+
+    if !seed.similar_to.is_empty() {
+        let names = seed
+            .similar_to
+            .iter()
+            .filter(|n| !n.trim().is_empty())
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !names.is_empty() {
+            panel = panel.child(
+                col().w_full().min_w(0.0).child(
+                    text(format!("Similar to {names}"))
+                        .key("sg-similar-to")
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap(),
+                ),
+            );
+        }
+    }
+
+    if let Some(ref msg) = s.store_ext.gg_error {
+        panel = panel.child(
+            row()
+                .key("sg-ggdeals-error")
+                .role("alert")
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    col().grow(1.0).min_w(0.0).child(
+                        text(msg.clone())
+                            .font(type_small())
+                            .color(bad())
+                            .w_full()
+                            .wrap(),
+                    ),
+                )
+                .child(
+                    Btn::secondary("sg-ggdeals-retry", "Try again")
+                        .compact()
+                        .glass(true)
+                        .busy(s.store_ext.gg_opening)
+                        .disabled(!gg_valid)
+                        .on_press(move |s: &mut AppState| {
+                            s.store_open_external_url(gg_retry_url.clone());
+                        }),
+                ),
+        );
+    }
+
+    panel.children(wish_err_row)
 }
 
 fn about_card(game: Option<&StoreGame>) -> El {
-    let mut card = exo_kit::amoled_card(RADIUS_CARD)
+    let mut card = page_card(Some("About"), None)
         .key("sg-about")
-        .w_full()
-        .px(20.0)
-        .py(18.0)
-        .gap(10.0)
-        .child(
-            text("About")
-                .font(TextStyle::new(scaled(13.0), 650.0).lh(scaled(18.0)))
-                .color(FG),
-        );
+        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
     match game {
         None => {
             card = card.child(
-                el().w_full()
-                    .h(48.0)
-                    .radius(RADIUS_CARD)
-                    .fill(glass_control_fill()),
+                el().role("status")
+                    .label("Loading description")
+                    .w_full()
+                    .h(56.0)
+                    .radius(RADIUS_SMALL)
+                    .fill(subtle_fill()),
             );
         }
         Some(g) => {
-            let desc = g.description.as_deref().unwrap_or("");
-            if !desc.is_empty() {
+            let desc = g.description.as_deref().unwrap_or("").trim();
+            if desc.is_empty() {
                 card = card.child(
-                    text(desc.to_string())
-                        .font(type_body().lh(scaled(20.0)))
-                        .color(FG)
+                    text("No description available.")
+                        .font(type_small())
+                        .color(fg_muted())
                         .w_full()
                         .wrap(),
+                );
+            } else {
+                card = card.child(
+                    col()
+                        .key("sg-about-scroll")
+                        .w_full()
+                        .max_h(260.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            text(desc.to_string())
+                                .font(type_body().lh(scaled(20.0)))
+                                .color(FG)
+                                .w_full()
+                                .wrap(),
+                        ),
                 );
             }
         }
@@ -1896,122 +2273,168 @@ fn facts_card(
             "Other account",
             fact(|g| g.account.clone().unwrap_or_default()),
         ),
-        ("DRM", fact(|g| g.drm.clone().unwrap_or_default())),
+        (
+            "Copy protection",
+            fact(|g| g.drm.clone().unwrap_or_default()),
+        ),
     ];
 
-    let visible_cells: Vec<(&str, Option<String>)> = cells
-        .into_iter()
-        .filter(|(_, v)| !matches!(v, Some(val) if val.is_empty()))
-        .collect();
-
-    let mut grid = col().w_full().gap(10.0);
-    for pair in visible_cells.chunks(2) {
+    let mut grid = col().w_full().gap(14.0);
+    for (row_idx, row_cells) in cells.chunks(5).enumerate() {
         let mut r = row().w_full().gap(16.0).items_start();
-        for (k, v) in pair {
-            let mut cell = col().grow(1.0).min_w(0.0).gap(2.0);
+        for (col_idx, (k, v)) in row_cells.iter().enumerate() {
+            let cell_idx = row_idx * 5 + col_idx;
+            let mut cell = col()
+                .key(format!("sg-fact-{cell_idx}"))
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(scaled(38.0))
+                .gap(4.0);
+            cell = cell.child(
+                text(*k)
+                    .font(type_small())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
             match v {
                 None => {
-                    cell = cell
-                        .child(text(*k).font(type_small()).color(fg_muted()))
-                        .child(el().w(96.0).h(14.0).radius(4.0).fill(glass_control_fill()));
+                    cell = cell.child(
+                        el().role("status")
+                            .label(format!("Loading {k}"))
+                            .w_full()
+                            .max_w(96.0)
+                            .h(scaled(14.0))
+                            .radius(RADIUS_SMALL)
+                            .fill(subtle_fill()),
+                    );
+                }
+                Some(val) if val.trim().is_empty() => {
+                    cell = cell.child(text("—").font(type_small()).color(fg_faint()));
                 }
                 Some(val) => {
-                    cell = cell
-                        .child(text(*k).font(type_small()).color(fg_muted()))
-                        .child(
-                            text(val.clone())
-                                .font(type_small())
-                                .color(FG)
-                                .w_full()
-                                .wrap(),
-                        );
+                    cell = cell.child(
+                        text(val.clone())
+                            .font(type_small())
+                            .color(FG)
+                            .w_full()
+                            .wrap(),
+                    );
                 }
             }
             r = r.child(cell);
         }
-        if pair.len() == 1 {
-            r = r.child(el().grow(1.0).min_w(0.0));
-        }
         grid = grid.child(r);
     }
 
-    exo_kit::amoled_card(RADIUS_CARD)
+    page_card(Some("Details"), None)
         .key("sg-facts")
-        .w_full()
-        .px(18.0)
-        .py(16.0)
+        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
         .child(grid)
 }
 
-fn specs_card(game: Option<&StoreGame>) -> El {
+fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     let specs = game.map(|g| g.specs.as_slice());
     let fit = game.and_then(|g| g.fit.as_deref());
     let both = specs.is_none_or(|list| list.iter().any(|s| s.recommended.is_some()));
 
-    let verdict = fit.and_then(|v| match v {
-        "recommended" => Some(("Runs at Recommended", good(), good().alpha(0.16))),
-        "minimum" => Some((
-            if both {
-                "Meets Minimum"
-            } else {
-                "Meets the requirements"
-            },
-            FG,
-            glass_control_fill(),
-        )),
-        "below" => Some(("Below Minimum", bad(), bad().alpha(0.16))),
+    let verdict_badge = fit.and_then(|v| match v {
+        "recommended" => Some(status_badge("Runs at Recommended".into(), BadgeTone::Good)),
+        "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
+        "below" => Some(status_badge("Below Minimum".into(), BadgeTone::Bad)),
         _ => None,
     });
 
-    let mut head = row().w_full().justify_between().center_y().gap(8.0).child(
-        text("System requirements")
-            .font(TextStyle::new(scaled(13.0), 650.0))
-            .color(FG),
-    );
-    if let Some((label, color, bg)) = verdict {
-        head = head.child(
-            el().px(10.0)
-                .py(2.0)
-                .radius(RADIUS_PILL)
-                .fill(bg)
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-                .child(
-                    text(label)
-                        .font(TextStyle::new(scaled(12.0), 650.0))
-                        .color(color),
-                ),
-        );
-    }
+    let part_w = if narrow { 64.0 } else { 88.0 };
+    let col_gap = if narrow { 8.0 } else { 10.0 };
 
-    let mut rows = col().w_full();
-    let mut rendered_any = false;
-    for part in SPEC_PARTS {
-        let found = specs.and_then(|list| list.iter().find(|s| s.label == part));
-        if specs.is_some()
-            && found.is_none_or(|s| {
-                s.minimum.as_deref().is_none_or(str::is_empty)
-                    && s.recommended.as_deref().is_none_or(str::is_empty)
-                    && s.mine.as_deref().is_none_or(str::is_empty)
-            })
-        {
-            continue;
-        }
-        rendered_any = true;
-        let mut item = col().w_full().py(7.0).gap(2.0).border(0.0, TRANSPARENT);
-        item = item.child(el().w_full().h(1.0).mb(5.0).fill(float_line()));
-
-        if specs.is_none() {
-            item = item.child(
-                row()
+    let header_row = row()
+        .w_full()
+        .gap(col_gap)
+        .pb(4.0)
+        .items_start()
+        .child(text("Part").font(type_small()).color(fg_faint()).w(part_w))
+        .child(
+            col().grow(1.0).min_w(0.0).child(
+                text("Minimum")
+                    .font(type_small())
+                    .color(fg_faint())
                     .w_full()
-                    .justify_between()
-                    .center_y()
-                    .child(text(part).font(type_body()).color(fg_muted()))
-                    .child(el().w(120.0).h(14.0).radius(4.0).fill(glass_control_fill())),
-            );
+                    .wrap(),
+            ),
+        )
+        .child(
+            col().grow(1.0).min_w(0.0).child(
+                text("Recommended")
+                    .font(type_small())
+                    .color(fg_faint())
+                    .w_full()
+                    .wrap(),
+            ),
+        )
+        .child(
+            col().grow(1.0).min_w(0.0).child(
+                text("This PC")
+                    .font(type_small())
+                    .color(fg_faint())
+                    .w_full()
+                    .wrap(),
+            ),
+        );
+
+    let mut rows = col().w_full().child(header_row);
+    for (row_idx, (raw_part, display_part)) in SPEC_PARTS.iter().enumerate() {
+        let found = specs.and_then(|list| {
+            list.iter().find(|s| {
+                s.label.eq_ignore_ascii_case(raw_part) || s.label.eq_ignore_ascii_case(display_part)
+            })
+        });
+
+        rows = rows.child(divider());
+
+        let row_el = if specs.is_none() {
+            let bone = |label: String| {
+                col().grow(1.0).min_w(0.0).child(
+                    el().role("status")
+                        .label(label)
+                        .w_full()
+                        .max_w(88.0)
+                        .h(scaled(14.0))
+                        .radius(RADIUS_SMALL)
+                        .fill(subtle_fill()),
+                )
+            };
+            row()
+                .key(format!("sg-spec-row-{row_idx}"))
+                .w_full()
+                .py(8.0)
+                .gap(col_gap)
+                .items_start()
+                .child(
+                    text(*display_part)
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w(part_w)
+                        .wrap(),
+                )
+                .child(bone(format!("Loading {display_part} minimum")))
+                .child(bone(format!("Loading {display_part} recommended")))
+                .child(bone(format!("Loading {display_part} on this PC")))
         } else {
-            let mine_text = found.and_then(|s| s.mine.as_deref());
+            let min_val = found
+                .and_then(|s| s.minimum.as_deref())
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let rec_val = found
+                .and_then(|s| s.recommended.as_deref())
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let mine_val = found
+                .and_then(|s| s.mine.as_deref())
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
             let meets = found.and_then(|s| s.meets.as_deref());
+
             let mine_color = match meets {
                 Some("recommended") => good(),
                 Some("minimum") if !both => good(),
@@ -2021,101 +2444,99 @@ fn specs_card(game: Option<&StoreGame>) -> El {
             };
             let mark = match meets {
                 Some("below") => Some(icon_close(12.0, bad())),
-                Some("recommended") | Some("minimum") => Some(icon_check(12.0, mine_color)),
+                Some("recommended") | Some("minimum") => Some(icon_check(12.0, good())),
                 _ => None,
             };
-            let mut top_line = row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(8.0)
-                .child(text(part).font(type_body()).color(fg_muted()));
-            if let Some(m) = mine_text {
-                top_line = top_line.child(
-                    row().gap(6.0).center_y().children(mark).child(
-                        text(m.to_string())
-                            .font(TextStyle::new(
-                                scaled(13.0),
-                                if meets.is_some() { 650.0 } else { 500.0 },
-                            ))
-                            .color(mine_color)
-                            .truncate(),
+
+            let cell_text = |val: Option<&str>| -> El {
+                col().grow(1.0).min_w(0.0).child(match val {
+                    Some(v) => text(v.to_string())
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap(),
+                    None => text("—").font(type_small()).color(fg_faint()),
+                })
+            };
+
+            let mine_cell = match mine_val {
+                Some(m) => row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(5.0)
+                    .items_start()
+                    .children(mark.map(|ic| el().pt(2.0).child(ic)))
+                    .child(
+                        col().grow(1.0).min_w(0.0).child(
+                            text(m.to_string())
+                                .font(if meets.is_some() {
+                                    type_control()
+                                } else {
+                                    type_small()
+                                })
+                                .color(mine_color)
+                                .w_full()
+                                .wrap(),
+                        ),
                     ),
-                );
-            }
-            let min_val = found
-                .and_then(|s| s.minimum.as_deref())
-                .filter(|v| !v.is_empty());
-            let rec_val = found
-                .and_then(|s| s.recommended.as_deref())
-                .filter(|v| !v.is_empty() && Some(*v) != min_val);
+                None => col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(text("—").font(type_small()).color(fg_faint())),
+            };
 
-            item = item.child(top_line);
-            if let Some(min_str) = min_val {
-                item = item.child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .items_start()
-                        .child(text("Minimum").font(type_small()).color(fg_faint()).w(92.0))
-                        .child(
-                            text(min_str.to_string())
-                                .font(type_small())
-                                .color(fg_muted())
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .wrap(),
-                        ),
-                );
-            }
-            if let Some(rec_str) = rec_val {
-                item = item.child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .items_start()
-                        .child(
-                            text("Recommended")
-                                .font(type_small())
-                                .color(fg_faint())
-                                .w(92.0),
-                        )
-                        .child(
-                            text(rec_str.to_string())
-                                .font(type_small())
-                                .color(fg_muted())
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .wrap(),
-                        ),
-                );
-            }
-        }
-        rows = rows.child(item);
-    }
-    if specs.is_some() && !rendered_any {
-        rows = rows.child(
-            text("System requirements haven’t been announced yet.")
-                .font(type_small())
-                .color(fg_muted())
-                .pt(4.0)
-                .wrap(),
-        );
+            row()
+                .key(format!("sg-spec-row-{row_idx}"))
+                .w_full()
+                .py(8.0)
+                .gap(col_gap)
+                .items_start()
+                .child(
+                    text(*display_part)
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w(part_w)
+                        .wrap(),
+                )
+                .child(cell_text(min_val))
+                .child(cell_text(rec_val))
+                .child(mine_cell)
+        };
+
+        rows = rows.child(row_el);
     }
 
-    exo_kit::amoled_card(RADIUS_CARD)
+    page_card(Some("System requirements"), verdict_badge)
         .key("sg-specs")
-        .w_full()
-        .px(20.0)
-        .py(18.0)
-        .gap(10.0)
-        .child(head)
+        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
         .child(rows)
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
+    s.store_ext.last_scale.set(scale);
     let gamepad = s.input_mode == InputMode::Gamepad;
+    let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
     let game = s.store_game.as_ref();
+
+    let find_similar = |id: &str| -> Vec<String> {
+        if let Some(ref seed) = s.store_ext.seed
+            && seed.app_id == id
+            && !seed.similar_to.is_empty()
+        {
+            return seed.similar_to.clone();
+        }
+        s.store_home
+            .as_ref()
+            .and_then(|h| {
+                h.hero
+                    .iter()
+                    .chain(h.shelves.iter().flat_map(|sh| sh.items.iter()))
+                    .find(|t| t.app_id == id && !t.similar_to.is_empty())
+                    .map(|t| t.similar_to.clone())
+            })
+            .unwrap_or_default()
+    };
+
     let fallback_seed = game.map(|g| StoreTile {
         app_id: g.app_id.clone(),
         name: g.name.clone(),
@@ -2124,31 +2545,43 @@ pub fn view(s: &AppState, scale: f32) -> El {
         discount: g.discount,
         free: g.free,
         soon: g.coming_soon,
+        similar_to: find_similar(&g.app_id),
         art: g.art.clone(),
         ..Default::default()
     });
-    let seed = s
+    let mut seed = s
         .store_ext
         .seed
         .as_ref()
         .or(fallback_seed.as_ref())
         .cloned()
         .unwrap_or_default();
+    if seed.similar_to.is_empty() && !seed.app_id.is_empty() {
+        seed.similar_to = find_similar(&seed.app_id);
+    }
 
     let app_id = game.map_or(seed.app_id.as_str(), |g| g.app_id.as_str());
     let name = game.map_or(seed.name.as_str(), |g| g.name.as_str());
-    let owned = find_owned_game(&s.games, app_id, name);
+    let owned_lookup = Rc::new(OwnedGameLookup::build(&s.games));
+    let owned = owned_lookup.find(&s.games, app_id, name);
     let wished = s.store_is_wished(app_id, seed.wished);
 
-    let mut back_btn = exo_kit::apply_glass(
+    let page_w = s.store_viewport_width();
+    let right_w = (page_w * 0.30).clamp(380.0, 520.0);
+    let stack_cols = page_w < 860.0;
+    let short_window = s.chrome.window_height > 0.0 && s.chrome.window_height < 900.0;
+
+    let back_btn = apply_glass(
         row()
             .key("sg-back")
             .role("button")
             .label("Store")
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .focus_ring(ring_w, ring_off, ring_col)
             .hit()
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .h(34.0)
             .pl(10.0)
             .pr(14.0)
@@ -2157,20 +2590,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press_tx(|s: &mut AppState, tx| {
-                s.input_mode = InputMode::Pointer;
                 s.close_store_game_tx(tx);
             })
             .child(icon_chevron_left(16.0, FG))
             .child(text("Store").font(type_control()).color(FG)),
         ExoGlass::ClearMedia,
     );
-    if gamepad {
-        back_btn = back_btn.focus_ring(2.0, 3.0, FG);
-    }
 
-    let hue = crate::state::title_hue(name);
     let hero_candidates = [
         game.and_then(|g| g.art.as_ref().and_then(StoreArt::best_hero))
             .map(ToString::to_string),
@@ -2187,19 +2616,13 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .flatten()
         .find_map(|u| s.remote_image_sized(&u, 1920.0, scale));
 
-    let mut hero_bg = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let mut hero_bg = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(BG);
     if let Some(ref img) = hero_img {
         hero_bg = hero_bg
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
             .surface_anchor_fraction(0.5, 0.22);
-    } else {
-        hero_bg = hero_bg.linear_gradient(
-            0.3,
-            [
-                (0.0, rune::oklch(0.32, 0.14, hue).alpha(0.68)),
-                (1.0, exo_kit::BG),
-            ],
-        );
     }
 
     let hero_fade_v = el()
@@ -2207,11 +2630,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .linear_gradient(
             std::f32::consts::PI,
             [
-                (0.0, exo_kit::BG.alpha(0.0)),
-                (0.36, exo_kit::BG.alpha(0.05)),
-                (0.68, exo_kit::BG.alpha(0.54)),
-                (0.90, exo_kit::BG.alpha(0.88)),
-                (1.0, exo_kit::BG),
+                (0.0, BG.alpha(0.0)),
+                (0.36, BG.alpha(0.05)),
+                (0.68, BG.alpha(0.54)),
+                (0.90, BG.alpha(0.88)),
+                (1.0, BG),
             ],
         );
 
@@ -2220,41 +2643,60 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .linear_gradient(
             std::f32::consts::FRAC_PI_2,
             [
-                (0.0, exo_kit::BG.alpha(0.46)),
-                (0.38, exo_kit::BG.alpha(0.14)),
-                (0.72, exo_kit::BG.alpha(0.0)),
+                (0.0, BG.alpha(0.46)),
+                (0.38, BG.alpha(0.14)),
+                (0.72, BG.alpha(0.0)),
             ],
         );
 
-    let header = row()
-        .w_full()
-        .gap(24.0)
-        .items_end()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(12.0)
-                .child(hero_logo_slot(s, app_id, name, scale))
-                .child(tag_pills_row(game.map(|g| g.tags.as_slice()))),
-        )
-        .child(buy_panel(s, &seed, game, owned, wished, gamepad));
+    let head_left = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(12.0)
+        .child(hero_logo_slot(s, app_id, name, scale))
+        .child(tag_pills_row(game.map(|g| g.tags.as_slice())));
 
-    let hero_h = (s.chrome.window_height * 0.5).clamp(360.0, 560.0);
+    let header = if stack_cols {
+        col()
+            .w_full()
+            .gap(16.0)
+            .child(head_left)
+            .child(buy_panel(s, &seed, game, owned, wished, gamepad, None))
+    } else {
+        row()
+            .w_full()
+            .gap(24.0)
+            .items_end()
+            .child(head_left)
+            .child(buy_panel(
+                s,
+                &seed,
+                game,
+                owned,
+                wished,
+                gamepad,
+                Some(right_w),
+            ))
+    };
+
+    let hero_h = (s.chrome.window_height * 0.48).clamp(340.0, 520.0);
     let hero_stage = el()
         .w_full()
         .min_h(hero_h)
-        .clip_rounded(0.0)
-        .fill(exo_kit::BG)
-        .child(hero_bg)
-        .child(hero_fade_v)
-        .child(hero_fade_h)
+        .fill(BG)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .clip_rounded(0.0)
+                .child(hero_bg)
+                .child(hero_fade_v)
+                .child(hero_fade_h),
+        )
         .child(
             col()
                 .w_full()
                 .min_h(hero_h)
-                .pt(exo_kit::TITLEBAR_HEIGHT + 10.0)
-                .px(20.0)
+                .pt(TITLEBAR_HEIGHT + 10.0)
+                .px(PAGE_GUTTER)
                 .pb(20.0)
                 .justify_between()
                 .gap(24.0)
@@ -2262,77 +2704,101 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .child(header),
         );
 
-    let media_block = if let Some(g) = game {
-        media_viewer(s, g, scale)
-    } else if let Some(ref err) = s.store_ext.game_error {
+    let body = if game.is_none()
+        && let Some(ref err) = s.store_ext.game_error
+    {
         let retry_id = app_id.to_string();
-        col()
-            .key("sg-error")
-            .w_full()
-            .h(360.0)
-            .center()
-            .gap(12.0)
-            .radius(RADIUS_CARD)
-            .fill(exo_kit::BG)
-            .border(1.0, float_line())
-            .child(
-                text("This page didn't load")
-                    .font(TextStyle::new(scaled(15.0), 650.0))
-                    .color(FG),
-            )
-            .child(
-                text("Exo could not load this game's page.")
-                    .font(type_body())
-                    .color(fg_muted()),
-            )
-            .child(text(err.clone()).font(type_small()).color(bad()))
-            .child(
-                glass_button("sg-retry", "Try again", None)
-                    .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
-            )
+        el().w_full().px(PAGE_GUTTER).child(
+            page_card(None, None)
+                .key("sg-error")
+                .role("alert")
+                .min_h(280.0)
+                .center()
+                .gap(12.0)
+                .child(text("This page didn’t load").font(type_read()).color(FG))
+                .child(
+                    text(err.clone())
+                        .font(type_body())
+                        .color(fg_muted())
+                        .max_w(480.0)
+                        .wrap(),
+                )
+                .child(
+                    Btn::secondary("sg-retry", "Try again")
+                        .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
+                ),
+        )
     } else {
-        media_wait()
+        let media_block = if let Some(g) = game {
+            media_viewer(s, g, scale)
+        } else {
+            media_wait()
+        };
+
+        let left_col = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(16.0)
+            .child(media_block)
+            .child(facts_card(
+                game,
+                s.store_ext.recent_reviews.as_ref(),
+                s.store_ext.reviews_loading,
+            ));
+
+        let mut right_col = col()
+            .key("sg-right-col")
+            .gap(16.0)
+            .child(about_card(game))
+            .child(specs_card(game, right_w < 430.0 && !stack_cols));
+
+        if stack_cols {
+            col()
+                .w_full()
+                .px(PAGE_GUTTER)
+                .gap(16.0)
+                .child(left_col)
+                .child(right_col.w_full())
+        } else {
+            right_col = right_col.w(right_w);
+            if short_window {
+                let max_col_h =
+                    (s.chrome.window_height - TITLEBAR_HEIGHT - 80.0).clamp(340.0, 700.0);
+                right_col = right_col
+                    .pb(12.0)
+                    .max_h(max_col_h)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .clip_fade_linear(0.0, 0.0, 0.0, 20.0);
+            }
+            row()
+                .w_full()
+                .px(PAGE_GUTTER)
+                .gap(20.0)
+                .items_start()
+                .child(left_col)
+                .child(right_col)
+        }
     };
-
-    let left_col = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(20.0)
-        .child(media_block)
-        .child(about_card(game));
-
-    let right_col = col()
-        .w(360.0)
-        .gap(16.0)
-        .child(facts_card(
-            game,
-            s.store_ext.recent_reviews.as_ref(),
-            s.store_ext.reviews_loading,
-        ))
-        .child(specs_card(game));
-
-    let body = row()
-        .w_full()
-        .px(20.0)
-        .gap(20.0)
-        .items_start()
-        .child(left_col)
-        .child(right_col);
 
     let mut page = col()
         .key(format!("store-game-page-{app_id}"))
         .w_full()
-        .fill(exo_kit::BG)
+        .fill(BG)
         .pb(34.0)
         .gap(16.0)
-        .transition(
-            Transition::opacity()
-                .springs(SpringPair::new(exo_kit::SPRING_MOVE, exo_kit::SPRING_MOVE)),
-        )
+        .on_layout_tx(|s: &mut AppState, rect, tx| {
+            if rect[2] > 1.0 && (s.store_ext.viewport_width - rect[2]).abs() > 0.5 {
+                s.store_ext.viewport_width = rect[2];
+            } else {
+                tx.live_only();
+            }
+        })
         .child(hero_stage)
         .child(body);
 
-    let more_items = more_like_this_items(s, app_id);
+    let more_items = dedupe_tiles(&more_like_this_items(s, app_id));
     if !more_items.is_empty() {
         let (can_prev, can_next) = s.store_more_can_page(more_items.len());
         let more_row = store_shelf_row(
@@ -2344,10 +2810,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
             can_prev,
             can_next,
             s.store_ext.more_scroll.clone(),
+            Rc::clone(&owned_lookup),
             scale,
             None,
         );
-        page = page.child(el().w_full().pt(12.0).child(more_row));
+        page = page.child(more_row);
     }
 
     page
@@ -2567,5 +3034,324 @@ mod tests {
         s.store_tick(due + 0.01);
         assert!(s.store_ext.warmed_ids.contains("999001"));
         assert!(s.store_peek_cached_game("999001", due + 1.0).is_some());
+    }
+
+    #[test]
+    fn owned_game_lookup_matches_steam_ids_and_roman_numerals() {
+        let games = vec![
+            Game {
+                id: "steam:1091500".into(),
+                title: "Cyberpunk 2077".into(),
+                store: "steam".into(),
+                owned: true,
+                ..Default::default()
+            },
+            Game {
+                id: "epic:Hades2".into(),
+                title: "Hades II".into(),
+                store: "epic".into(),
+                installed: true,
+                ..Default::default()
+            },
+            Game {
+                id: "steam:254700".into(),
+                title: "Resident Evil 4".into(),
+                store: "steam".into(),
+                owned: true,
+                ..Default::default()
+            },
+        ];
+        let lookup = OwnedGameLookup::build(&games);
+        assert!(lookup.find(&games, "1091500", "Cyberpunk 2077").is_some());
+        assert!(lookup.find(&games, "1145350", "Hades 2").is_some());
+        assert!(lookup.find(&games, "1145350", "Hades II").is_some());
+        assert!(lookup.find(&games, "2050650", "Resident Evil 4").is_none());
+    }
+
+    #[test]
+    fn demo_store_game_does_not_fabricate_cyberpunk_facts() {
+        let seed = StoreTile {
+            app_id: "1145350".into(),
+            name: "Hades II".into(),
+            price_text: Some("$29.99".into()),
+            ..Default::default()
+        };
+        let (game, offers, reviews) = demo_store_game("1145350", Some(seed));
+        assert_eq!(game.name, "Hades II");
+        assert!(game.description.is_none());
+        assert!(game.developers.is_empty());
+        assert!(game.publishers.is_empty());
+        assert!(game.tags.is_empty());
+        assert!(offers.offers.is_empty());
+        assert!(reviews.word.is_none());
+    }
+
+    #[test]
+    fn store_open_offer_and_external_url_validate_and_clear_stale_errors() {
+        let mut s = AppState::with_demo_games();
+        s.store_ext
+            .offer_errors
+            .insert("1".into(), "Old error".into());
+        s.store_open_offer("1".into(), "Steam".into(), String::new());
+        assert!(!s.store_ext.offer_errors.contains_key("1"));
+
+        s.store_open_offer("1".into(), "Steam".into(), "javascript:alert(1)".into());
+        assert!(s.store_ext.offer_errors.contains_key("1"));
+
+        s.store_open_offer(
+            "1".into(),
+            "Steam".into(),
+            "https://store.steampowered.com/app/1091500".into(),
+        );
+        assert!(!s.store_ext.offer_errors.contains_key("1"));
+        assert!(s.notice.as_deref().is_some_and(|n| !n.contains("https://")));
+
+        s.store_open_external_url("http://evil.example/phish".into());
+        assert!(s.store_ext.gg_error.is_some());
+        assert!(!s.store_ext.gg_opening);
+    }
+
+    #[test]
+    fn hero_rotation_pauses_on_focus_and_intermediate_ticks_return_false() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.settings.reduce_motion = false;
+        s.store_ext.room_visible_since = None;
+        s.store_hero_index = 0;
+        s.store_ext.hero_timer_start = 10.0;
+        s.store_ext.hero_elapsed = 0.0;
+
+        let changed_mid = s.store_tick(11.0);
+        assert!(
+            !changed_mid,
+            "intermediate hero progress tick must not rebuild UI"
+        );
+        assert_eq!(s.store_hero_index, 0);
+
+        s.store_ext.hero_focused = true;
+        let _ = s.store_tick(25.0);
+        assert_eq!(
+            s.store_hero_index, 0,
+            "focus inside hero must pause rotation"
+        );
+
+        s.store_ext.hero_focused = false;
+        let _ = s.store_tick(25.0);
+        let changed_rotate = s.store_tick(34.0);
+        assert!(changed_rotate);
+        assert_eq!(s.store_hero_index, 1);
+    }
+
+    #[test]
+    fn game_page_renders_lowest_ever_similar_to_five_col_facts_and_seven_row_specs() {
+        use crate::shell;
+        use exo_rpc::StoreSpec;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        let tile = StoreTile {
+            app_id: "555111".into(),
+            name: "Starfall Odyssey".into(),
+            price_text: Some("$39.99".into()),
+            similar_to: vec!["Hades".into(), "Hollow Knight".into()],
+            ..Default::default()
+        };
+        s.open_store_game("555111");
+        s.store_ext.seed = Some(tile);
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "555111".into(),
+            name: "Starfall Odyssey".into(),
+            description: Some("Explore an uncharted cluster.".into()),
+            released: Some("Oct 2026".into()),
+            developers: vec!["Nova Studio".into()],
+            publishers: vec!["Orbit Games".into()],
+            tags: vec!["Action".into(), "RPG".into()],
+            offers: vec![StoreOffer {
+                store: "1".into(),
+                name: "Steam".into(),
+                final_cents: Some(3999),
+                currency: Some("USD".into()),
+                price_text: Some("$39.99".into()),
+                url: "https://store.steampowered.com/app/555111".into(),
+                ..Default::default()
+            }],
+            screenshots: vec!["https://shared.fastly.steamstatic.com/s0.jpg".into()],
+            fit: Some("minimum".into()),
+            specs: vec![
+                StoreSpec {
+                    label: "OS".into(),
+                    minimum: Some("Windows 10 64-bit".into()),
+                    recommended: Some("Windows 11 64-bit".into()),
+                    mine: Some("Windows 11 Pro 24H2".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Processor".into(),
+                    minimum: Some("Core i5-8400".into()),
+                    recommended: Some("Core i7-12700K".into()),
+                    mine: Some("AMD Ryzen 7 9800X3D 8-Core Processor".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Graphics".into(),
+                    minimum: Some("GTX 1060".into()),
+                    recommended: Some("RTX 3070".into()),
+                    mine: Some("NVIDIA GeForce RTX 4080 SUPER Founders Edition".into()),
+                    meets: Some("below".into()),
+                },
+                StoreSpec {
+                    label: "Memory".into(),
+                    minimum: Some("8 GB".into()),
+                    recommended: Some("16 GB".into()),
+                    mine: Some("32 GB DDR5".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Storage".into(),
+                    minimum: Some("40 GB SSD".into()),
+                    recommended: Some("40 GB NVMe".into()),
+                    mine: Some("1.4 TB free NVMe".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "DirectX".into(),
+                    minimum: Some("Version 12".into()),
+                    recommended: Some("Version 12".into()),
+                    mine: None,
+                    meets: None,
+                },
+            ],
+            ..Default::default()
+        });
+        s.store_offers = Some(StoreOtherOffers {
+            ok: true,
+            lowest: Some(StoreLowest {
+                final_cents: 1999,
+                at: "2026-08-12T00:00:00Z".into(),
+            }),
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.presented("sg-lowest-ever").is_some());
+        assert!(rt.presented("sg-similar-to").is_some());
+        for i in 0..10 {
+            assert!(
+                rt.presented(&format!("sg-fact-{i}")).is_some(),
+                "fact cell {i} must always render in its fixed slot"
+            );
+        }
+        let (f0, _) = rt.presented("sg-fact-0").unwrap();
+        let (f4, _) = rt.presented("sg-fact-4").unwrap();
+        let (f5, _) = rt.presented("sg-fact-5").unwrap();
+        assert!(
+            (f0[1] - f4[1]).abs() <= 1.0,
+            "first 5 facts must share row 0: f0={f0:?} f4={f4:?}"
+        );
+        assert!(
+            f5[1] > f0[1] && (f5[0] - f0[0]).abs() <= 1.0,
+            "fact 5 must align in column 0 below fact 0: f0={f0:?} f5={f5:?}"
+        );
+        for i in 0..7 {
+            assert!(
+                rt.presented(&format!("sg-spec-row-{i}")).is_some(),
+                "spec row {i} must always render"
+            );
+        }
+        let (right_rect, _) = rt.presented("sg-right-col").expect("sg-right-col");
+        assert!(
+            right_rect[2] >= 379.0 && right_rect[2] <= 521.0,
+            "right column width must clamp to 380..520, got {}",
+            right_rect[2]
+        );
+
+        rt.update(|s, _| {
+            s.games.push(Game {
+                id: "steam:555111".into(),
+                title: "Starfall Odyssey".into(),
+                store: "steam".into(),
+                owned: true,
+                ..Default::default()
+            });
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("sg-open-library").is_some(),
+            "owned games must render the In your library button"
+        );
+        assert!(
+            rt.presented("sg-lowest-ever").is_none(),
+            "owned games must hide lowest-ever price"
+        );
+    }
+
+    #[test]
+    fn game_page_terminal_error_replaces_skeletons_and_busy_buttons_ignore_taps() {
+        use crate::shell;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.open_store_game("555222");
+        s.store_game = None;
+        s.store_ext.game_loading = false;
+        s.store_ext.game_error = Some("This store page couldn’t load.".into());
+        s.store_ext.wishlist_error = Some("Wishlist couldn’t update.".into());
+        s.store_ext.gg_error = Some("Couldn’t open GG.deals.".into());
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.presented("sg-error").is_some());
+        assert!(rt.presented("sg-retry").is_some());
+        assert!(rt.presented("sg-about").is_none());
+        assert!(rt.presented("sg-facts").is_none());
+        assert!(rt.presented("sg-specs").is_none());
+        assert!(rt.presented("sg-wishlist-error").is_some());
+        assert!(rt.presented("sg-wishlist-retry").is_some());
+        assert!(rt.presented("sg-ggdeals-error").is_some());
+        assert!(rt.presented("sg-ggdeals-retry").is_some());
+
+        rt.update(|s, _| {
+            s.store_ext.game_error = None;
+            s.store_game = Some(StoreGame {
+                ok: true,
+                app_id: "555222".into(),
+                name: "Busy Test".into(),
+                offers: vec![StoreOffer {
+                    store: "1".into(),
+                    name: "Steam".into(),
+                    url: "https://store.steampowered.com/app/555222".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            s.store_ext.offer_busy.insert("1".into());
+            s.store_ext.gg_opening = true;
+            s.notice = None;
+        });
+        rt.frame(2.0 / 60.0);
+
+        let (ox, oy) = rt.find("sg-offer-1").expect("busy offer");
+        rt.pointer_down(ox, oy);
+        rt.pointer_up(ox, oy);
+        let (gx, gy) = rt.find("sg-ggdeals").expect("busy ggdeals");
+        rt.pointer_down(gx, gy);
+        rt.pointer_up(gx, gy);
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.state.notice.is_none(),
+            "busy offer and GG.deals buttons must not fire handlers"
+        );
     }
 }

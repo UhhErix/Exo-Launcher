@@ -1480,6 +1480,36 @@ impl RpcClient {
         req_id
     }
 
+    pub fn call_quiet<P: Serialize>(&self, method: &str, params: &P) -> RequestId {
+        let num_id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = num_id.to_string();
+        let req_id = RequestId(id.clone());
+        if self.closed.load(Ordering::Acquire) {
+            return req_id;
+        }
+        let payload = match self.wire_mode {
+            ActiveWireMode::Binary {
+                use_schema_ids,
+                binary_hot_codecs,
+            } => match encode_binary_request(
+                num_id,
+                method,
+                params,
+                use_schema_ids,
+                binary_hot_codecs,
+            ) {
+                Ok(bytes) => bytes,
+                Err(_) => return req_id,
+            },
+            ActiveWireMode::Json => match serialize_request_line(&id, method, params) {
+                Ok(bytes) => bytes,
+                Err(_) => return req_id,
+            },
+        };
+        let _ = self.outbound.push_drop_oldest(payload);
+        req_id
+    }
+
     pub fn call_raw<P: Serialize>(
         &self,
         method: &str,
@@ -3559,5 +3589,111 @@ mod tests {
         assert_eq!(parsed["id"], "9");
         assert_eq!(parsed["method"], "game.get");
         assert_eq!(parsed["params"]["id"], "steam:730");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn call_quiet_sends_without_pending_callback_and_drops_reply() {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+        use windows_sys::Win32::System::Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT,
+        };
+
+        let pipe_name = format!(
+            "exo-quiet-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let full = format!(r"\\.\pipe\{pipe_name}");
+        let wide: Vec<u16> = OsStr::new(&full).encode_wide().chain(Some(0)).collect();
+        let server_handle = unsafe {
+            CreateNamedPipeW(
+                wide.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                1,
+                64 * 1024,
+                64 * 1024,
+                0,
+                null(),
+            )
+        };
+        assert_ne!(server_handle, INVALID_HANDLE_VALUE);
+        let handle_addr = server_handle as usize;
+
+        let server = std::thread::spawn(move || {
+            let h = handle_addr as windows_sys::Win32::Foundation::HANDLE;
+            unsafe {
+                ConnectNamedPipe(h, null_mut());
+            }
+            let mut buf = [0u8; 4096];
+            let mut acc = Vec::new();
+            let mut seen_methods = Vec::new();
+            while seen_methods.len() < 2 {
+                let mut read = 0u32;
+                let ok = unsafe {
+                    ReadFile(h, buf.as_mut_ptr(), buf.len() as u32, &mut read, null_mut())
+                };
+                if ok == 0 || read == 0 {
+                    break;
+                }
+                acc.extend_from_slice(&buf[..read as usize]);
+                while let Some(pos) = acc.iter().position(|&b| b == b'\n') {
+                    let line: Vec<u8> = acc.drain(..=pos).collect();
+                    let Ok(val) = serde_json::from_slice::<Value>(&line) else {
+                        continue;
+                    };
+                    let id = val["id"].as_str().unwrap_or("").to_string();
+                    let method = val["method"].as_str().unwrap_or("").to_string();
+                    seen_methods.push(method.clone());
+                    let resp = format!(
+                        "{{\"id\":\"{id}\",\"ok\":true,\"result\":{{\"echo\":\"{method}\"}}}}\n"
+                    );
+                    let mut written = 0u32;
+                    let _ = unsafe {
+                        WriteFile(
+                            h,
+                            resp.as_ptr(),
+                            resp.len() as u32,
+                            &mut written,
+                            null_mut(),
+                        )
+                    };
+                }
+            }
+            unsafe {
+                CloseHandle(h);
+            }
+            seen_methods
+        });
+
+        let client = RpcClient::connect_with_preference(
+            &pipe_name,
+            Duration::from_secs(3),
+            WirePreference::Json,
+            |_| {},
+        )
+        .expect("connect json");
+
+        let quiet_id = client.call_quiet("telemetry.track", &json!({ "room": "library" }));
+        assert!(!quiet_id.as_str().is_empty());
+        assert!(client.pending.lock().unwrap().is_empty());
+        assert!(!client.cancel(&quiet_id));
+
+        let reply: Value = client
+            .call_blocking("friends.badge", &json!({}), Duration::from_secs(3))
+            .expect("follow-up blocking call succeeds");
+        assert_eq!(reply["echo"], "friends.badge");
+
+        client.close();
+        let methods = server.join().expect("server thread");
+        assert_eq!(methods, vec!["telemetry.track", "friends.badge"]);
     }
 }

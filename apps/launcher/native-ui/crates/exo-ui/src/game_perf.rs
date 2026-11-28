@@ -4,18 +4,13 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    FG, PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_QUICK,
-    SelectTrigger, TRANSPARENT, bad, fg_faint, fg_muted, float_line, glass_rim_bottom,
-    glass_rim_top, glass_still_control_fill, good, hex, hover_fill, icon_chevron_right,
-    pressed_fill, select_trigger, switch_pill, switch_pill_keyed, type_control, type_section,
-    type_small, type_title,
+    Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_PANEL, RADIUS_SMALL,
+    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, SelectTrigger, Switch, TRANSPARENT, bad, fg_muted,
+    float_line, focus_ring_color, good, hover_fill, icon_chevron_right, pressed_fill,
+    select_trigger, type_section, type_small, type_title,
 };
 use exo_rpc::Game;
-use rune::{Cursor, El, Transition, col, el, row, text};
-
-fn panel_secondary() -> rune::Color {
-    hex(0xdcdcdc, 1.0)
-}
+use rune::{Cursor, El, SpringPair, Transition, col, el, row, text};
 
 fn game_glass_card() -> El {
     exo_kit::amoled_card(RADIUS_PANEL)
@@ -30,7 +25,7 @@ fn word_color(word: &LineWord) -> rune::Color {
     } else if word.good {
         good()
     } else {
-        panel_secondary()
+        fg_muted()
     }
 }
 
@@ -42,12 +37,18 @@ fn word_text(word: &LineWord) -> String {
     }
 }
 
+fn word_transition() -> Transition {
+    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+}
+
 fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El {
-    let mut copy = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(3.0)
-        .child(text(name.to_string()).font(type_section()).color(FG));
+    let mut copy = col().grow(1.0).min_w(0.0).gap(3.0).child(
+        text(name.to_string())
+            .font(type_section())
+            .color(FG)
+            .w_full()
+            .wrap(),
+    );
     if let Some(w) = word {
         let txt = word_text(&w);
         copy = copy.child(
@@ -55,8 +56,9 @@ fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El
                 .key(format!("{name}-word-{txt}"))
                 .font(type_small())
                 .color(word_color(&w))
-                .truncate()
-                .transition(Transition::opacity()),
+                .w_full()
+                .wrap()
+                .transition(word_transition()),
         );
     }
     el().w_full()
@@ -84,7 +86,6 @@ struct PerfActionSpec<'a> {
     armed_question: Option<&'a str>,
     trailing_icon: Option<El>,
     control: Option<El>,
-    gamepad_focus: bool,
 }
 
 fn perf_action_row(
@@ -99,21 +100,34 @@ fn perf_action_row(
         armed_question,
         trailing_icon,
         control,
-        gamepad_focus,
     } = spec;
-    let mut copy = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(3.0)
-        .child(text(name.to_string()).font(type_section()).color(FG));
+    let mut copy = col().grow(1.0).min_w(0.0).gap(3.0).child(
+        text(name.to_string())
+            .font(type_section())
+            .color(FG)
+            .w_full()
+            .wrap(),
+    );
     if let Some(q) = armed_question {
-        copy = copy.child(text(q.to_string()).font(type_small()).color(FG).truncate());
-    } else if let Some(w) = word {
         copy = copy.child(
-            text(word_text(&w))
+            text(q.to_string())
+                .key(format!("{key}-word-armed"))
+                .font(type_small())
+                .color(FG)
+                .w_full()
+                .wrap()
+                .transition(word_transition()),
+        );
+    } else if let Some(w) = word {
+        let txt = word_text(&w);
+        copy = copy.child(
+            text(txt.clone())
+                .key(format!("{key}-word-{txt}"))
                 .font(type_small())
                 .color(word_color(&w))
-                .truncate(),
+                .w_full()
+                .wrap()
+                .transition(word_transition()),
         );
     }
     let mut btn = row()
@@ -138,7 +152,7 @@ fn perf_action_row(
         .disabled(disabled)
         .focusable(!disabled)
         .cursor(if disabled {
-            Cursor::Default
+            Cursor::NotAllowed
         } else {
             Cursor::Pointer
         })
@@ -146,12 +160,14 @@ fn perf_action_row(
     if !disabled {
         btn = btn
             .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .on_press_tx(on_press);
-        if gamepad_focus {
-            btn = btn.focus_ring(2.0, 3.0, FG);
-        }
+    } else {
+        btn = btn.opacity(DISABLED_ALPHA);
     }
     btn = btn.child(copy).children(trailing_icon);
     el().w_full()
@@ -169,51 +185,6 @@ fn perf_action_row(
         )
 }
 
-fn compact_still_button(
-    key: &str,
-    label: &str,
-    disabled: bool,
-    gamepad_focus: bool,
-    on_press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let mut btn = row()
-        .key(key.to_string())
-        .role("button")
-        .label(label.to_string())
-        .h(30.0)
-        .px(12.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .hit()
-        .disabled(disabled)
-        .focusable(!disabled)
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .motion(SPRING_QUICK)
-        .child(
-            text(label.to_string())
-                .font(type_control())
-                .color(if disabled { fg_faint() } else { FG }),
-        );
-    if !disabled {
-        btn = btn
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .on_press(on_press);
-        if gamepad_focus {
-            btn = btn.focus_ring(2.0, 3.0, FG);
-        }
-    }
-    btn
-}
-
 pub fn performance_card(s: &AppState, game: &Game) -> El {
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let mut rows: Vec<El> = Vec::new();
@@ -228,7 +199,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 armed_question: None,
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
-                gamepad_focus,
             },
             |st, _| st.open_game_system_page("upscalers"),
         ));
@@ -237,7 +207,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         let scan_err = if failed {
             let trimmed = trim_stop(dlss.message.as_deref());
             Some(if trimmed.is_empty() {
-                "Could not check the files".to_string()
+                "Could not check the upscaler files. Reopen this game to try again.".to_string()
             } else {
                 trimmed
             })
@@ -255,7 +225,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 armed_question: None,
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
-                gamepad_focus,
             },
             |st, _| st.open_game_system_page("upscalers"),
         ));
@@ -277,7 +246,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 armed_question: None,
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
-                gamepad_focus,
             },
             |st, _| st.open_game_system_page("shaders"),
         ));
@@ -293,7 +261,9 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         if !fg.ok {
             rows.push(perf_reading_row(
                 "Frame generation",
-                Some(LineWord::bad("Could not check")),
+                Some(LineWord::bad(
+                    "Could not check frame generation. Reopen this game to try again.",
+                )),
                 None,
             ));
         } else if fg.state != "hidden" {
@@ -312,7 +282,9 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         if !hdr.ok {
             rows.push(perf_reading_row(
                 "HDR",
-                Some(LineWord::bad("Could not check")),
+                Some(LineWord::bad(
+                    "Could not check HDR. Reopen this game to try again.",
+                )),
                 None,
             ));
         } else {
@@ -331,13 +303,10 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 }
             });
             let right = if off {
-                compact_still_button(
-                    "gp-hdr-turn-on",
-                    "Turn on",
-                    s.game_page.hdr_busy,
-                    gamepad_focus,
-                    |st| st.turn_on_hdr_for_games(),
-                )
+                Btn::secondary("gp-hdr-turn-on", "Turn on")
+                    .compact()
+                    .disabled(s.game_page.hdr_busy)
+                    .on_press(|st: &mut AppState| st.turn_on_hdr_for_games())
             } else {
                 let mode_label = match mode {
                     "on" => "Always",
@@ -359,16 +328,14 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 let gid = game.id.clone();
                 let next_fix = !hdr.cursor_fix;
                 let busy = s.game_page.hdr_busy;
-                let toggle = switch_pill_keyed(
+                let toggle = Switch::new(
                     "gp-hdr-cursor-fix",
                     "Match HDR cursor brightness",
                     hdr.cursor_fix,
                 )
                 .disabled(busy)
                 .on_press(move |st: &mut AppState| {
-                    if !busy {
-                        st.set_game_hdr_cursor_fix(&gid, next_fix);
-                    }
+                    st.set_game_hdr_cursor_fix(&gid, next_fix);
                 });
                 rows.push(perf_reading_row(
                     "Match HDR cursor brightness",
@@ -383,7 +350,9 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         if !gs.ok {
             rows.push(perf_reading_row(
                 "Optimize",
-                Some(LineWord::bad("Could not check")),
+                Some(LineWord::bad(
+                    "Could not check optimization settings. Reopen this game to try again.",
+                )),
                 None,
             ));
         } else if gs.supported == Some(true) {
@@ -432,7 +401,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                     armed_question: armed.then_some("Put back your settings?"),
                     trailing_icon: None,
                     control: window_ctrl,
-                    gamepad_focus,
                 },
                 move |st, tx| {
                     if applied {
@@ -448,16 +416,15 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
             if let Some(sm) = gs.smooth_motion {
                 let gid_sm = game.id.clone();
                 let sm_word = if sm {
-                    LineWord::good("On (without in-game DLSS-G)")
+                    LineWord::good("On (without in-game DLSS frame generation)")
                 } else {
                     LineWord::plain("Off")
                 };
-                let mut sw = switch_pill("gp-smooth-motion-switch", "Smooth Motion", sm);
-                if !(s.game_page.settings_working || running) {
-                    sw = sw.on_press(move |st: &mut AppState| {
+                let sw = Switch::new("gp-smooth-motion-switch", "Smooth Motion", sm)
+                    .disabled(s.game_page.settings_working || running)
+                    .on_press(move |st: &mut AppState| {
                         st.toggle_game_smooth_motion(&gid_sm, !sm);
                     });
-                }
                 rows.push(perf_reading_row("Smooth Motion", Some(sm_word), Some(sw)));
             }
         }
@@ -473,7 +440,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
             } else if gg.amd_software == Some(true) {
                 LineWord::plain("On")
             } else {
-                LineWord::bad("AMD Software isn’t running")
+                LineWord::bad("AMD Software isn’t running. Open AMD Software, then try again.")
             };
             rows.push(perf_reading_row("Fluid Motion Frames", Some(word), None));
         } else {
@@ -519,15 +486,14 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         rows.push(perf_reading_row(msg, None, None));
     }
 
-    let _ = PRIMARY_FG;
     game_glass_card()
         .key("gp-perf-card")
         .child(
-            el().w_full().pt(18.0).px(20.0).pb(14.0).child(
-                text("Performance & graphics")
-                    .font(type_title().letter_spacing(-0.015))
-                    .color(FG),
-            ),
+            el().w_full()
+                .pt(18.0)
+                .px(20.0)
+                .pb(14.0)
+                .child(text("Performance & graphics").font(type_title()).color(FG)),
         )
         .children(rows)
 }

@@ -1,4 +1,4 @@
-use crate::state::{AppState, HostStatus};
+use crate::state::{AppState, HostStatus, Room};
 use crate::video_decoder::{
     VideoPacket, VideoStreamHandle, VideoStreamStats, make_demo_stream_pixels,
 };
@@ -472,7 +472,7 @@ impl AppState {
                     s.discord.voice_ui.golive_state = "off".into();
                     s.notice = rep
                         .message
-                        .or_else(|| Some("Could not start screen share".into()));
+                        .or_else(|| Some("Couldn’t start screen sharing. Try again.".into()));
                 }
             },
         );
@@ -548,11 +548,15 @@ impl AppState {
                         s.discord.voice_ui.soundboard_error = None;
                     }
                     Ok(rep) => {
-                        s.discord.voice_ui.soundboard_error = rep
-                            .message
-                            .or_else(|| Some("Discord didn't answer.".into()));
+                        s.discord.voice_ui.soundboard_error = rep.message.or_else(|| {
+                            Some("Couldn’t load sounds. Reopen the soundboard to try again.".into())
+                        });
                     }
-                    Err(e) => s.discord.voice_ui.soundboard_error = Some(e),
+                    Err(_) => {
+                        s.discord.voice_ui.soundboard_error = Some(
+                            "Couldn’t load sounds. Reopen the soundboard to try again.".into(),
+                        );
+                    }
                 }
             },
         );
@@ -922,7 +926,7 @@ impl AppState {
                 {
                     s.discord.voice_ui.stage_error = rep
                         .message
-                        .or_else(|| Some("Discord didn't update the stage.".into()));
+                        .or_else(|| Some("Couldn’t update this stage. Try again.".into()));
                 }
             },
         );
@@ -950,9 +954,12 @@ impl AppState {
                 Ok(rep) => {
                     s.discord.voice_ui.stage_error = rep
                         .message
-                        .or_else(|| Some("Discord didn't update the stage.".into()));
+                        .or_else(|| Some("Couldn’t update this stage. Try again.".into()));
                 }
-                Err(e) => s.discord.voice_ui.stage_error = Some(e),
+                Err(_) => {
+                    s.discord.voice_ui.stage_error =
+                        Some("Couldn’t update this stage. Try again.".into());
+                }
             },
         );
     }
@@ -968,5 +975,77 @@ impl AppState {
         } else {
             Some(format!("{m}:{s:02}"))
         }
+    }
+
+    pub fn has_visible_speaking_surface(&self) -> bool {
+        let in_call = !self.discord.voice.state.is_empty() && self.discord.voice.state != "off";
+        if self.room != Room::Discord {
+            return in_call;
+        }
+        if in_call {
+            return true;
+        }
+        if let Some(ref gid) = self.discord.active_guild_id {
+            return self
+                .discord
+                .channels_by_guild
+                .get(gid)
+                .is_some_and(|chans| {
+                    chans
+                        .channels
+                        .iter()
+                        .any(|ch| ch.members.as_ref().is_some_and(|m| !m.is_empty()))
+                });
+        }
+        self.discord
+            .home
+            .dms
+            .iter()
+            .any(|dm| dm.call.as_ref().is_some_and(|c| !c.is_empty()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Room;
+    use exo_rpc::{DiscordChannel, DiscordChannels, DiscordVoiceMember};
+
+    #[test]
+    fn has_visible_speaking_surface_gates_off_room_rebuilds() {
+        let mut s = AppState::default();
+        s.room = Room::Library;
+        s.discord.voice.state = "off".into();
+        assert!(!s.has_visible_speaking_surface());
+
+        s.discord.voice.state = "connected".into();
+        assert!(s.has_visible_speaking_surface());
+
+        s.discord.voice.state = "off".into();
+        s.discord.active_guild_id = None;
+        s.discord.home.dms.clear();
+        s.room = Room::Discord;
+        assert!(!s.has_visible_speaking_surface());
+
+        s.discord.active_guild_id = Some("g1".into());
+        s.discord.channels_by_guild.insert(
+            "g1".into(),
+            DiscordChannels {
+                channels: vec![DiscordChannel {
+                    id: "v1".into(),
+                    name: "Lobby".into(),
+                    kind: "voice".into(),
+                    channel_type: 2,
+                    members: Some(vec![DiscordVoiceMember {
+                        id: "u1".into(),
+                        name: "Nova".into(),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(s.has_visible_speaking_surface());
     }
 }

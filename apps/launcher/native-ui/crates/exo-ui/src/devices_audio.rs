@@ -1,11 +1,14 @@
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    BG, BadgeTone, FG, PRESS_SCALE, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_MOVE,
-    SPRING_QUICK, amoled_card, bad, fg_faint, fg_muted, glass_control_fill, glass_rim, good,
-    hairline, hover_fill, icon_chevron_down, icon_chevron_left, icon_heart, icon_search,
-    primary_button, scaled, slider_drag_fraction, slider_range, slider_track, status_badge,
-    track_fill, type_body, type_control, type_section, type_small, type_title,
+    BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
+    ListRow, MENU_ROW_MIN_H, MENU_ROW_PAD_X, PAGE_GAP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
+    ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT,
+    SPRING_QUICK, Switch, TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint,
+    fg_muted, focus_ring_color, glass_still_control_fill, hairline, hover_fill, icon_check,
+    icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart, icon_search, list_card,
+    page_frame, pressed_fill, selected_fill, slider_drag_fraction, slider_range, slider_track,
+    status_badge, type_body, type_read, type_small,
 };
 use exo_rpc::{
     ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
@@ -14,31 +17,10 @@ use exo_rpc::{
     METHOD_EQ, METHOD_EQ_HEADPHONES, PeripheralCard, PeripheralPort,
 };
 use rune::{
-    Color, Cursor, El, Key, Phase, ScrollSpec, SurfaceFit, TextEdit, TextStyle, col, edit_access,
-    el, row, text, text_input,
+    Cursor, El, Key, Phase, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text,
+    text_input,
 };
 use serde_json::{Map, Value, json};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wearing {
-    pub name: String,
-    pub look: String,
-    pub id: Option<String>,
-}
-
-impl Wearing {
-    pub fn from_eq_headphone(hp: &EqHeadphone) -> Self {
-        Self {
-            name: hp.name.clone(),
-            look: if hp.form == "over-ear" {
-                "headphones".into()
-            } else {
-                "iem".into()
-            },
-            id: Some(hp.id.clone()),
-        }
-    }
-}
 
 pub const SYSTEM_EQ_DRM_DISCLOSURE: &str = "Some protected audio playback (DRM streams) may not play while system-wide EQ is on. You can turn it off any time.";
 pub const SYSTEM_EQ_REENABLE_NOTICE_KEY: &str = "exo-eq-reenable";
@@ -57,7 +39,6 @@ pub struct AudioEqUiState {
     pub headphones_list: Option<Vec<EqHeadphone>>,
     pub headphones_loading: bool,
     pub headphones_failed: bool,
-    pub wearing: Option<Wearing>,
     pub output_formats: Option<AudioFormatsReply>,
     pub mic_formats: Option<AudioFormatsReply>,
     pub open_picker: Option<String>,
@@ -83,7 +64,6 @@ impl AudioEqUiState {
             form: "over-ear".into(),
         };
         Self {
-            wearing: Some(Wearing::from_eq_headphone(&hp)),
             eq: Some(EqStateReply {
                 ok: true,
                 message: None,
@@ -161,9 +141,9 @@ pub fn port_words(port: &PeripheralPort) -> String {
     match port.r#where.as_deref() {
         Some("cpu") => {
             if port.hubs > 0 {
-                format!("Processor's own USB, through {hubs}")
+                format!("Processor’s own USB, through {hubs}")
             } else {
-                "Processor's own USB".into()
+                "Processor’s own USB".into()
             }
         }
         Some("chipset") => {
@@ -189,12 +169,77 @@ pub fn port_words(port: &PeripheralPort) -> String {
 pub fn port_short(port: &PeripheralPort) -> Option<String> {
     let via = if port.hubs > 0 { " via hub" } else { "" };
     match port.r#where.as_deref() {
-        Some("cpu") => Some(format!("CPU USB{via}")),
-        Some("chipset") => Some(format!("Chipset USB{via}")),
-        Some("addin") => Some(format!("Add-in USB{via}")),
+        Some("cpu") => Some(format!("Processor USB{via}")),
+        Some("chipset") => Some(format!("Motherboard chipset USB{via}")),
+        Some("addin") => Some(format!("Add-in card USB{via}")),
         Some("dock") => Some("Dock".into()),
         _ => None,
     }
+}
+
+pub(crate) fn format_thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (idx, ch) in s.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+pub(crate) fn format_local_datetime_with_zone(
+    iso: &str,
+    zone: fn(i64) -> exo_rpc::local_time::LocalDate,
+) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    if let Some(secs) = exo_rpc::local_time::iso_to_epoch_secs(iso) {
+        let local = zone(secs);
+        if let Some(mon) = MONTHS.get(local.month.saturating_sub(1) as usize) {
+            return format!("{mon} {}, {}, {}", local.day, local.year, local.clock_12h());
+        }
+    }
+    format_local_date_with_zone(iso, zone)
+}
+
+pub(crate) fn format_local_date_with_zone(
+    iso: &str,
+    zone: fn(i64) -> exo_rpc::local_time::LocalDate,
+) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    if let Some(secs) = exo_rpc::local_time::iso_to_epoch_secs(iso) {
+        let local = zone(secs);
+        if let Some(mon) = MONTHS.get(local.month.saturating_sub(1) as usize) {
+            return format!("{mon} {}, {}", local.day, local.year);
+        }
+    }
+    let bytes = iso.as_bytes();
+    if bytes.len() >= 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && let (Ok(y), Ok(m), Ok(d)) = (
+            iso[0..4].parse::<i32>(),
+            iso[5..7].parse::<usize>(),
+            iso[8..10].parse::<u32>(),
+        )
+        && let Some(mon) = MONTHS.get(m.saturating_sub(1))
+    {
+        return format!("{mon} {d}, {y}");
+    }
+    iso.get(..10).unwrap_or(iso).to_string()
+}
+
+pub(crate) fn format_local_datetime(iso: &str) -> String {
+    format_local_datetime_with_zone(iso, exo_rpc::local_time::to_local_date)
+}
+
+pub(crate) fn format_local_date(iso: &str) -> String {
+    format_local_date_with_zone(iso, exo_rpc::local_time::to_local_date)
 }
 
 pub fn sound_label(sound: &str) -> &'static str {
@@ -261,79 +306,48 @@ pub fn filter_headphones<'a>(list: &'a [EqHeadphone], query: &str) -> Vec<&'a Eq
         .collect()
 }
 
+#[allow(dead_code)]
 pub fn device_switch(
     key: impl Into<String>,
     label: impl Into<String>,
     on: bool,
     disabled: bool,
 ) -> El {
-    let knob = el()
-        .size(20.0, 20.0)
-        .radius(10.0)
-        .fill(FG)
-        .shadow(1.0, 3.0, BG.alpha(0.35))
-        .absolute(if on { 18.0 } else { 2.0 }, 2.0)
-        .motion(SPRING_MOVE);
-
-    el().key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .disabled(disabled)
-        .focusable(!disabled)
-        .hit()
-        .cursor(if disabled {
-            Cursor::Default
-        } else {
-            Cursor::Pointer
-        })
-        .press_on_down()
-        .size(40.0, 24.0)
-        .radius(RADIUS_PILL)
-        .fill(if on { good() } else { track_fill() })
-        .motion(SPRING_QUICK)
-        .child(knob)
+    Switch::new(key, label, on).disabled(disabled).build()
 }
 
+pub(crate) fn device_switch_press(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on: bool,
+    disabled: bool,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    Switch::new(key, label, on)
+        .disabled(disabled)
+        .on_press(on_press)
+}
+
+#[allow(dead_code)]
 pub fn device_icon_btn(
     key: impl Into<String>,
     label: impl Into<String>,
     icon: Option<El>,
     disabled: bool,
 ) -> El {
-    let text_el = text(label)
-        .font(type_control())
-        .color(if disabled { fg_faint() } else { FG });
-    row()
-        .key(key)
-        .role("button")
+    let lbl = label.into();
+    if lbl.is_empty()
+        && let Some(ic) = icon
+    {
+        return IconBtn::secondary(key, "", ic).disabled(disabled).build();
+    }
+    Btn::secondary(key, lbl)
+        .icon_opt(icon)
         .disabled(disabled)
-        .focusable(!disabled)
-        .hit()
-        .press_on_down()
-        .press_scale(if disabled { 1.0 } else { PRESS_SCALE })
-        .cursor(if disabled {
-            Cursor::Default
-        } else {
-            Cursor::Pointer
-        })
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(glass_control_fill())
-        .border(1.0, glass_rim())
-        .hover(if disabled {
-            glass_control_fill()
-        } else {
-            hover_fill()
-        })
-        .motion(SPRING_QUICK)
-        .children(icon)
-        .child(text_el)
+        .build()
 }
 
+#[allow(dead_code)]
 pub fn device_btn(key: impl Into<String>, label: impl Into<String>, disabled: bool) -> El {
     device_icon_btn(key, label, None, disabled)
 }
@@ -342,21 +356,8 @@ pub fn device_panel(title: impl Into<String>, rows: Vec<El>) -> El {
     if rows.is_empty() {
         return el();
     }
-    let mut body = col().w_full();
-    for (idx, r) in rows.into_iter().enumerate() {
-        if idx > 0 {
-            body = body.child(el().w_full().h(1.0).fill(hairline()));
-        }
-        body = body.child(r);
-    }
-    amoled_card(RADIUS_PANEL)
-        .w_full()
-        .pt(16.0)
-        .px(24.0)
-        .pb(8.0)
-        .gap(10.0)
-        .child(text(title).font(type_section()).color(FG))
-        .child(body)
+    let heading = title.into();
+    list_card(Some(&heading), None, rows)
 }
 
 pub fn device_row(
@@ -365,7 +366,11 @@ pub fn device_row(
     error: Option<String>,
     control: Option<El>,
 ) -> El {
-    device_row_sized(label, detail, error, control, 15.0, Some(68.0))
+    let mut r = ListRow::new(label).detail(detail).error(error);
+    if let Some(c) = control {
+        r = r.control(c);
+    }
+    r.build()
 }
 
 pub fn device_row_compact(
@@ -374,46 +379,26 @@ pub fn device_row_compact(
     error: Option<String>,
     control: Option<El>,
 ) -> El {
-    device_row_sized(label, detail, error, control, 10.0, None)
+    device_row(label, detail, error, control)
 }
 
-fn device_row_sized(
-    label: impl Into<String>,
-    detail: Option<String>,
-    error: Option<String>,
-    control: Option<El>,
-    pad_y: f32,
-    min_h: Option<f32>,
+pub(crate) fn device_hero_media(
+    photo: Option<rune::Image>,
+    fallback: El,
+    flight_id: Option<String>,
 ) -> El {
-    let mut left = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(label).font(type_body()).color(FG).wrap());
-    if let Some(d) = detail
-        && !d.is_empty()
-    {
-        left = left.child(text(d).font(type_small()).color(fg_muted()).wrap());
+    let inner = if let Some(photo) = photo {
+        el().w_full()
+            .h_full()
+            .pixels_fit(photo.pixels(), SurfaceFit::Fit)
+    } else {
+        fallback
+    };
+    let mut box_el = el().w_full().max_w(320.0).h(220.0).center().child(inner);
+    if let Some(id) = flight_id {
+        box_el = box_el.matched(id).motion(SPRING_FLIGHT);
     }
-    if let Some(err) = error
-        && !err.is_empty()
-    {
-        left = left.child(text(err).font(type_small()).color(bad()).wrap());
-    }
-    let mut r = row()
-        .w_full()
-        .py(pad_y)
-        .gap(12.0)
-        .justify_between()
-        .center_y()
-        .child(left);
-    if let Some(mh) = min_h {
-        r = r.min_h(mh);
-    }
-    if let Some(c) = control {
-        r = r.child(c);
-    }
-    r
+    box_el
 }
 
 pub struct DevicePageHeader {
@@ -461,31 +446,24 @@ fn device_page_shell_inner(
         credit,
     } = header;
     let mut hero = amoled_card(RADIUS_PANEL)
-        .w(409.0)
-        .h_full()
-        .child(
-            el().w_full()
-                .grow(1.0)
-                .min_h(120.0)
-                .px(16.0)
-                .py(16.0)
-                .center()
-                .child(media),
-        )
+        .w_frac(0.26)
+        .min_w(272.0)
+        .max_w(360.0)
+        .clip_rounded(RADIUS_PANEL)
         .child(
             col()
                 .w_full()
-                .pt(16.0)
-                .px(24.0)
-                .gap(4.0)
-                .child(text(name).font(type_title()).color(FG))
-                .child(text(status).font(type_small()).color(fg_muted())),
+                .h(252.0)
+                .px(CARD_PAD_X)
+                .py(CARD_PAD_Y)
+                .center()
+                .child(media),
         );
 
     if !stats.is_empty() {
-        let mut dl = col().w_full().mt(16.0);
+        let mut dl = col().w_full();
         for pair in stats.chunks(2) {
-            dl = dl.child(el().w_full().h(1.0).fill(hairline()));
+            dl = dl.child(divider());
             let mut r = row().w_full();
             for (col_idx, (k, v)) in pair.iter().enumerate() {
                 if col_idx > 0 {
@@ -495,17 +473,11 @@ fn device_page_shell_inner(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .py(16.0)
-                        .px(24.0)
+                        .py(14.0)
+                        .px(CARD_PAD_X)
                         .gap(4.0)
                         .child(text(*k).font(type_small()).color(fg_muted()))
-                        .child(
-                            text(v.clone())
-                                .font(TextStyle::new(scaled(20.0), 400.0))
-                                .color(FG)
-                                .w_full()
-                                .wrap(),
-                        ),
+                        .child(text(v.clone()).font(type_read()).color(FG).w_full().wrap()),
                 );
             }
             if pair.len() == 1 {
@@ -519,67 +491,56 @@ fn device_page_shell_inner(
     }
 
     if let Some(cred) = credit {
-        hero = hero.child(el().w_full().h(1.0).fill(hairline())).child(
+        hero = hero.child(divider()).child(
             row()
                 .w_full()
                 .py(10.0)
-                .px(24.0)
+                .px(CARD_PAD_X)
                 .gap(6.0)
                 .center_y()
-                .child(text(cred).font(type_small()).color(fg_faint()))
+                .child(
+                    col().grow(1.0).min_w(0.0).child(
+                        text(cred)
+                            .font(type_small())
+                            .color(fg_faint())
+                            .w_full()
+                            .wrap(),
+                    ),
+                )
                 .child(icon_heart(12.0, bad())),
         );
     }
 
     let right = if col_b.is_empty() {
-        col().w_full().gap(12.0).children(col_a)
+        col().w_full().gap(PAGE_GAP).children(col_a)
     } else {
         row()
             .w_full()
-            .gap(12.0)
-            .child(col().grow(1.0).min_w(0.0).gap(12.0).children(col_a))
-            .child(col().grow(1.0).min_w(0.0).gap(12.0).children(col_b))
+            .gap(PAGE_GAP)
+            .items_start()
+            .child(col().grow(1.0).min_w(0.0).gap(PAGE_GAP).children(col_a))
+            .child(col().grow(1.0).min_w(0.0).gap(PAGE_GAP).children(col_b))
     };
 
-    let top_strip = row().w_full().justify_between().center_y().child(
-        device_icon_btn(
-            "dev-back",
-            "Devices",
-            Some(icon_chevron_left(14.0, FG)),
-            false,
-        )
-        .on_press(on_back),
+    let mut frame = page_frame(name).key(key).leading(
+        Btn::quiet("dev-back", "Devices")
+            .icon(icon_chevron_left(14.0, FG))
+            .on_press(on_back),
     );
+    if !status.is_empty() {
+        frame = frame.status(status_badge(status, BadgeTone::Neutral));
+    }
 
-    col()
-        .key(key)
-        .w_full()
-        .h_full()
-        .fill(BG)
-        .pt(66.0)
-        .px(10.0)
-        .pb(16.0)
-        .gap(12.0)
-        .child(top_strip)
+    frame
         .child(
             row()
-                .grow(1.0)
-                .min_h(0.0)
                 .w_full()
-                .gap(12.0)
+                .gap(PAGE_GAP)
+                .items_start()
                 .child(hero)
-                .child(
-                    col()
-                        .key(format!("{key}-scroll"))
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h_full()
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(right),
-                ),
+                .child(col().grow(1.0).min_w(0.0).child(right)),
         )
+        .build()
 }
 
 impl AppState {
@@ -731,9 +692,9 @@ impl AppState {
                                 }
                             }
                             Ok(r) => {
-                                let msg = r
-                                    .message
-                                    .unwrap_or_else(|| "Windows didn’t take that format.".into());
+                                let msg = r.message.unwrap_or_else(|| {
+                                    "Windows didn’t apply that format. Try again.".into()
+                                });
                                 if is_output {
                                     s.pc.audio_ui.output_format_error = Some(msg);
                                 } else {
@@ -741,7 +702,8 @@ impl AppState {
                                 }
                             }
                             Err(_) => {
-                                let msg = "Windows didn’t take that format.".to_string();
+                                let msg =
+                                    "Windows didn’t apply that format. Try again.".to_string();
                                 if is_output {
                                     s.pc.audio_ui.output_format_error = Some(msg);
                                 } else {
@@ -952,7 +914,7 @@ impl AppState {
                 }
                 Err(_) => {
                     handle.update(|s, _| {
-                        s.pc.audio_ui.eq_load_error = Some("Exo EQ didn't load. Try again.".into());
+                        s.pc.audio_ui.eq_load_error = Some("Exo EQ didn’t load. Try again.".into());
                     });
                 }
             });
@@ -989,7 +951,6 @@ impl AppState {
     pub fn apply_eq_state(&mut self, eq: EqStateReply) {
         if let Some(ref hp) = eq.headphone {
             self.pc.eq_headphone = Some(hp.clone());
-            self.pc.audio_ui.wearing = Some(Wearing::from_eq_headphone(hp));
         } else {
             self.pc.eq_headphone = None;
         }
@@ -1115,7 +1076,7 @@ impl AppState {
                             let err = if !next.ok {
                                 next.message
                                     .clone()
-                                    .or_else(|| Some("Exo EQ didn't answer. Try again.".into()))
+                                    .or_else(|| Some("Exo EQ didn’t answer. Try again.".into()))
                             } else {
                                 None
                             };
@@ -1128,7 +1089,7 @@ impl AppState {
                         }
                         Err(_) => {
                             s.pc.audio_ui.eq_row_error =
-                                Some((row.into(), "Exo EQ didn't answer. Try again.".into()));
+                                Some((row.into(), "Exo EQ didn’t answer. Try again.".into()));
                         }
                     }
                     if mine == s.pc.audio_ui.eq_seq {
@@ -1218,7 +1179,6 @@ impl AppState {
         self.pc.audio_ui.headphone_picker_open = false;
         self.pc.audio_ui.headphone_query = TextEdit::default();
         if let Some(ref h) = hp {
-            self.pc.audio_ui.wearing = Some(Wearing::from_eq_headphone(h));
             self.pc.eq_headphone = Some(h.clone());
         }
         let id_val = hp
@@ -1228,7 +1188,7 @@ impl AppState {
         self.eq_act("headphone", "headphone", json!({ "id": id_val }));
     }
 
-    pub fn tick_audio_eq_polling(&mut self, now: f64) {
+    pub fn tick_audio_eq_polling_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) {
         if self.room != crate::state::Room::Devices || self.status == HostStatus::Standalone {
             return;
         }
@@ -1246,12 +1206,20 @@ impl AppState {
         if !is_audio_open {
             return;
         }
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
         if self.pc.audio_ui.dragging_output_vol.is_none()
             && self.pc.audio_ui.dragging_mic_vol.is_none()
-            && now - self.pc.audio_ui.last_audio_poll >= 3.0
         {
-            self.pc.audio_ui.last_audio_poll = now;
-            self.refresh_audio_details();
+            if now - self.pc.audio_ui.last_audio_poll >= 3.0 {
+                self.pc.audio_ui.last_audio_poll = now;
+                self.refresh_audio_details();
+            }
+            schedule(self.pc.audio_ui.last_audio_poll + 3.0);
         }
         let eq_waiting = self
             .pc
@@ -1259,9 +1227,15 @@ impl AppState {
             .eq
             .as_ref()
             .is_some_and(|e| e.apo.installing || (e.apo.installed && !e.apo.on_output));
-        if eq_waiting && now - self.pc.audio_ui.last_eq_poll >= 4.0 {
-            self.pc.audio_ui.last_eq_poll = now;
-            self.refresh_eq_state();
+        if eq_waiting {
+            if now - self.pc.audio_ui.last_eq_poll >= 4.0 {
+                self.pc.audio_ui.last_eq_poll = now;
+                self.refresh_eq_state();
+            }
+            schedule(self.pc.audio_ui.last_eq_poll + 4.0);
+        }
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
         }
     }
 }
@@ -1277,13 +1251,13 @@ fn eq_error_for(s: &AppState, row_name: &str) -> Option<String> {
 fn reenable_reason_detail(reason: Option<&str>) -> &'static str {
     match reason {
         Some("protected-audiodg-reset") => {
-            "Windows reset the unsigned APO setting after an update. Re-enable to restore system-wide EQ."
+            "Windows reset Exo’s audio effect after an update. Re-enable system-wide EQ to restore it."
         }
         Some("audiodg-rejected") => {
-            "Windows Audio rejected Exo's EQ engine. Re-enable to reapply settings and restart Audio."
+            "Windows Audio rejected Exo’s equalizer. Re-enable it to reapply the settings and restart Audio."
         }
         Some("endpoint-reset") => {
-            "Windows reset the audio endpoint settings. Re-enable to reconnect system-wide EQ."
+            "Windows reset this output’s audio settings. Re-enable system-wide EQ to reconnect it."
         }
         Some("effects-off") => {
             "Windows turned audio enhancements off for this output. Re-enable system-wide EQ when ready."
@@ -1296,11 +1270,11 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
     let Some(eq) = s.pc.audio_ui.eq.as_ref() else {
         let err = s.pc.audio_ui.eq_load_error.clone()?;
         return Some(vec![device_row(
-            "Exo EQ couldn't load",
+            "Exo EQ couldn’t load",
             None,
             Some(err),
             Some(
-                device_btn("eq-retry", "Try again", false)
+                Btn::secondary("eq-retry", "Try again")
                     .on_press(|s: &mut AppState| s.refresh_eq_state()),
             ),
         )]);
@@ -1321,75 +1295,59 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                 "System-wide EQ needs re-enabling",
                 Some(reenable_reason_detail(apo.reenable_reason.as_deref()).into()),
                 eq_error_for(s, "system-eq"),
-                Some(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(
-                            primary_button("eq-reenable", "Re-enable system EQ", None).on_press(
-                                |s: &mut AppState| {
-                                    s.eq_act("system-eq", "reenable-system-eq", json!({}))
-                                },
-                            ),
-                        )
-                        .child(
-                            device_btn("eq-disable", "Turn off system EQ", busy).on_press(
-                                |s: &mut AppState| {
-                                    s.eq_act("system-eq", "disable-system-eq", json!({}))
-                                },
-                            ),
-                        ),
-                ),
+                Some(controls(vec![
+                    Btn::primary("eq-reenable", "Re-enable system EQ")
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| {
+                            s.eq_act("system-eq", "reenable-system-eq", json!({}))
+                        }),
+                    Btn::secondary("eq-disable", "Turn off system EQ")
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| {
+                            s.eq_act("system-eq", "disable-system-eq", json!({}))
+                        }),
+                ])),
             ));
         } else if apo.system_eq_enabled {
             rows.push(device_row(
                 "System-wide EQ",
                 Some(format!(
-                    "Exo's audio engine is active on {out_name}. Turning it off restores Windows' prior audio policy and restarts Audio."
+                    "Exo’s equalizer is active on {out_name}. Turning it off restores Windows’ previous audio settings and restarts Audio."
                 )),
                 eq_error_for(s, "system-eq"),
-                Some(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(status_badge("On".into(), BadgeTone::Good))
-                        .child(
-                            device_btn("eq-disable", "Turn off system EQ", busy).on_press(
-                                |s: &mut AppState| {
-                                    s.eq_act("system-eq", "disable-system-eq", json!({}))
-                                },
-                            ),
-                        ),
-                ),
+                Some(controls(vec![
+                    status_badge("On".into(), BadgeTone::Good),
+                    Btn::secondary("eq-disable", "Turn off system EQ")
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| {
+                            s.eq_act("system-eq", "disable-system-eq", json!({}))
+                        }),
+                ])),
             ));
         } else if s.pc.audio_ui.system_eq_disclosure_open {
             rows.push(device_row(
                 "Before turning on system-wide EQ",
                 Some(SYSTEM_EQ_DRM_DISCLOSURE.into()),
                 eq_error_for(s, "system-eq"),
-                Some(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(
-                            device_btn("eq-disclosure-cancel", "Cancel", busy)
-                                .on_press(|s: &mut AppState| s.cancel_system_eq_disclosure()),
-                        )
-                        .child(
-                            primary_button("eq-disclosure-confirm", "Confirm & enable", None)
-                                .on_press(|s: &mut AppState| s.confirm_enable_system_eq()),
-                        ),
-                ),
+                Some(controls(vec![
+                    Btn::secondary("eq-disclosure-cancel", "Cancel")
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| s.cancel_system_eq_disclosure()),
+                    Btn::primary("eq-disclosure-confirm", "Confirm and enable")
+                        .disabled(busy)
+                        .on_press(|s: &mut AppState| s.confirm_enable_system_eq()),
+                ])),
             ));
         } else {
             rows.push(device_row(
                 "System-wide EQ",
                 Some(format!(
-                    "Runs Exo's built-in audio engine on {out_name} with one-click rollback."
+                    "Uses Exo’s built-in equalizer on {out_name}, with one-click undo."
                 )),
                 eq_error_for(s, "system-eq"),
                 Some(
-                    primary_button("eq-enable-native", "Enable system EQ", None)
+                    Btn::primary("eq-enable-native", "Enable system EQ")
+                        .disabled(busy)
                         .on_press(|s: &mut AppState| s.open_system_eq_disclosure()),
                 ),
             ));
@@ -1403,16 +1361,22 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             "Install Equalizer APO"
         };
         let detail = if apo.installing {
-            "Say yes when Windows asks, then tick your headphones and speakers in its Device Selector."
+            "Say yes when Windows asks, then check your headphones and speakers in its Device Selector."
         } else {
-            "Exo EQ plays through Equalizer APO, a free audio engine. Exo downloads it from SourceForge (12 MB), Windows asks once for permission, then you pick your outputs and restart the PC."
+            "Exo EQ plays through Equalizer APO, a free audio tool. Exo downloads it from SourceForge (12 MB), Windows asks once for permission, then you pick your outputs and restart the PC."
         };
         let disabled = busy || apo.installing;
-        let btn = if disabled {
-            device_btn("eq-install", "Installing…", true)
+        let btn = if apo.installing {
+            Btn::secondary("eq-install", "Installing…")
+                .busy(true)
+                .build()
         } else {
-            primary_button("eq-install", "Install", None)
-                .on_press(|s: &mut AppState| s.eq_act("install", "install", json!({})))
+            Btn::primary(
+                "eq-install",
+                if disabled { "Installing…" } else { "Install" },
+            )
+            .disabled(disabled)
+            .on_press(|s: &mut AppState| s.eq_act("install", "install", json!({})))
         };
         return Some(vec![device_row(
             label,
@@ -1425,13 +1389,14 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
     if apo.installed && !apo.system_eq_enabled {
         if !apo.on_output {
             rows.push(device_row(
-                format!("Equalizer APO isn't on {out_name}"),
+                format!("Equalizer APO isn’t on {out_name}"),
                 Some(
-                    "Tick it in Equalizer APO's Device Selector, then restart the PC once.".into(),
+                    "Check it in Equalizer APO’s Device Selector, then restart the PC once.".into(),
                 ),
                 eq_error_for(s, "devices"),
                 Some(
-                    device_btn("eq-devices", "Choose outputs", busy)
+                    Btn::secondary("eq-devices", "Choose outputs")
+                        .disabled(busy)
                         .on_press(|s: &mut AppState| s.eq_act("devices", "devices", json!({}))),
                 ),
             ));
@@ -1450,23 +1415,28 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
         rows.push(device_row(
             "Audio enhancements are off",
             Some(format!(
-                "Windows keeps Equalizer APO out of {out_name} while they're off. Turn them on in its Properties, under Advanced."
+                "Windows keeps Equalizer APO out of {out_name} while they’re off. Turn them on in its Properties, under Advanced."
             )),
             eq_error_for(s, "sound-settings"),
             Some(
-                device_btn("eq-sound-settings", "Sound settings", busy).on_press(
-                    |s: &mut AppState| s.eq_act("sound-settings", "sound-settings", json!({})),
-                ),
+                Btn::secondary("eq-sound-settings", "Sound settings")
+                    .disabled(busy)
+                    .on_press(|s: &mut AppState| {
+                        s.eq_act("sound-settings", "sound-settings", json!({}))
+                    }),
             ),
         ));
     }
     if eq.lucid_plays {
         rows.push(device_row(
-            "Lucid's EQ plays too",
-            Some("Its block in Equalizer APO's config corrects the sound a second time.".into()),
+            "Lucid’s EQ plays too",
+            Some(
+                "Its section in Equalizer APO’s settings corrects the sound a second time.".into(),
+            ),
             eq_error_for(s, "lucid-off"),
             Some(
-                device_btn("eq-lucid-off", "Turn Lucid's off", busy)
+                Btn::secondary("eq-lucid-off", "Turn Lucid’s off")
+                    .disabled(busy)
                     .on_press(|s: &mut AppState| s.eq_act("lucid-off", "lucid-off", json!({}))),
             ),
         ));
@@ -1488,7 +1458,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
             None,
             None,
             Some(
-                device_btn("eq-use-guess", "Use it", busy_all)
+                Btn::secondary("eq-use-guess", "Use it")
+                    .disabled(busy_all)
                     .on_press(move |s: &mut AppState| s.pick_eq_headphone(Some(g.clone()))),
             ),
         ));
@@ -1504,11 +1475,11 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         };
         format!("{} · {} · {target}", hp.name, hp.source)
     } else {
-        "None: pick yours for its correction".to_string()
+        "No headphone chosen yet — pick yours to correct it.".to_string()
     };
 
     let err = if s.pc.audio_ui.headphones_failed && s.pc.audio_ui.headphone_picker_open {
-        Some("AutoEq's list didn't load. Check your connection, then try again.".into())
+        Some("AutoEq’s list didn’t load. Check your connection, then try again.".into())
     } else {
         eq_error_for(s, "headphone")
     };
@@ -1521,93 +1492,152 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
             .gap(6.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(glass_still_control_fill())
+            .border(1.0, card_border())
             .child(icon_search(13.0, fg_muted()))
             .child(
                 text_input(&s.pc.audio_ui.headphone_query, type_body())
                     .key("eq-hp-search")
                     .label("Search headphones")
+                    .autofocus()
                     .single_line()
                     .grow(1.0)
                     .min_w(0.0)
                     .color(FG)
-                    .placeholder("HD 600", fg_faint())
+                    .placeholder("Search models", fg_faint())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.pc.audio_ui.headphone_query
                     }))
-                    .on_input_key(|s: &mut AppState, ev, _| {
+                    .on_input_key(|s: &mut AppState, ev, tx| {
                         if ev.key == Key::Escape {
                             s.pc.audio_ui.headphone_picker_open = false;
+                            tx.focus("eq-hp-pick", true);
                             return true;
                         }
                         false
                     }),
             )
     } else {
-        let mut btns = row().gap(8.0).center_y();
+        let mut btns = Vec::new();
         if picked.is_some() {
-            btns = btns.child(
-                device_btn("eq-hp-none", "None", busy_hp)
+            btns.push(
+                Btn::secondary("eq-hp-none", "None")
+                    .disabled(busy_hp)
                     .on_press(|s: &mut AppState| s.pick_eq_headphone(None)),
             );
         }
-        btns = btns.child(
-            device_btn(
+        btns.push(
+            Btn::secondary(
                 "eq-hp-pick",
                 if picked.is_some() { "Change" } else { "Pick" },
-                busy_hp,
             )
-            .on_press(|s: &mut AppState| s.open_headphone_picker()),
+            .disabled(busy_hp)
+            .expanded(false)
+            .on_press_tx(|s: &mut AppState, tx| {
+                s.open_headphone_picker();
+                tx.focus("eq-hp-search", true);
+            }),
         );
-        btns
+        controls(btns)
     };
 
     rows.push(device_row("Correction", Some(detail), err, Some(control)));
 
     if s.pc.audio_ui.headphone_picker_open {
         let query = s.pc.audio_ui.headphone_query.text.as_str();
-        let mut results = col().w_full().gap(4.0).pt(4.0);
+        let mut results = col()
+            .key("eq-hp-results")
+            .w_full()
+            .px(ROW_PAD_X)
+            .py(ROW_PAD_Y)
+            .gap(4.0)
+            .on_key(|s: &mut AppState, ev, tx| {
+                if ev.key == Key::Escape {
+                    s.pc.audio_ui.headphone_picker_open = false;
+                    tx.focus("eq-hp-pick", true);
+                    true
+                } else {
+                    false
+                }
+            });
         if s.pc.audio_ui.headphones_loading || s.pc.audio_ui.headphones_list.is_none() {
             results = results.child(
-                text("Reading AutoEq's list…")
+                text("Reading AutoEq’s list…")
                     .font(type_small())
-                    .color(fg_muted()),
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
             );
         } else if let Some(list) = s.pc.audio_ui.headphones_list.as_ref() {
             if query.trim().is_empty() {
-                let msg = if list.is_empty() {
-                    "No list".to_string()
+                let msg = if s.pc.audio_ui.headphones_failed {
+                    "Couldn’t load the headphone list. Try again.".to_string()
+                } else if list.is_empty() {
+                    "No headphones available".to_string()
                 } else {
-                    format!("Type a model: {} to search", list.len())
+                    format!(
+                        "Type a model to search {} headphones",
+                        format_thousands(list.len())
+                    )
                 };
-                results = results.child(text(msg).font(type_small()).color(fg_muted()));
+                results = results.child(
+                    text(msg)
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap(),
+                );
             } else {
                 let hits = filter_headphones(list, query);
                 if hits.is_empty() {
-                    results = results.child(text("No match").font(type_small()).color(fg_muted()));
+                    results = results.child(
+                        text("No match")
+                            .font(type_small())
+                            .color(fg_muted())
+                            .w_full()
+                            .wrap(),
+                    );
                 } else {
                     for hp in hits {
                         let hp_clone = hp.clone();
+                        let aria = format!("{} ({})", hp.name, hp.source);
                         results = results.child(
                             row()
                                 .key(format!("eq-hp-opt-{}", hp.id))
                                 .role("button")
+                                .label(aria)
                                 .focusable(true)
+                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .hit()
                                 .press_on_down()
+                                .press_scale(ROW_PRESS_SCALE)
                                 .cursor(Cursor::Pointer)
                                 .w_full()
-                                .px(10.0)
-                                .py(8.0)
+                                .min_h(MENU_ROW_MIN_H)
+                                .px(MENU_ROW_PAD_X)
+                                .py(6.0)
+                                .gap(12.0)
                                 .radius(RADIUS_SMALL)
                                 .justify_between()
                                 .center_y()
+                                .fill(TRANSPARENT)
                                 .hover(hover_fill())
-                                .on_press(move |s: &mut AppState| {
+                                .press(pressed_fill())
+                                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                .motion(SPRING_QUICK)
+                                .on_press_tx(move |s: &mut AppState, tx| {
                                     s.pick_eq_headphone(Some(hp_clone.clone()));
+                                    tx.focus("eq-hp-pick", true);
                                 })
-                                .child(text(hp.name.clone()).font(type_body()).color(FG))
+                                .child(
+                                    col().grow(1.0).min_w(0.0).child(
+                                        text(hp.name.clone())
+                                            .font(type_body())
+                                            .color(FG)
+                                            .w_full()
+                                            .wrap(),
+                                    ),
+                                )
                                 .child(
                                     text(hp.source.clone()).font(type_small()).color(fg_muted()),
                                 ),
@@ -1650,8 +1680,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             format!("{active_label} for {}", playing.title)
         }
     } else {
-        "Automatic per-game profiles · Studio reference on desktop, switches live for every game."
-            .to_string()
+        "Studio reference on the desktop; per-game profiles switch live.".to_string()
     };
 
     let comparing = eq.comparing;
@@ -1660,33 +1689,28 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
         "Game profiles",
         Some(detail),
         eq_error_for(s, "compare"),
-        Some(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(status_badge(
-                    if comparing {
-                        "Bypassed".into()
-                    } else {
-                        active_label.into()
-                    },
-                    if comparing {
-                        BadgeTone::Neutral
-                    } else {
-                        BadgeTone::Good
-                    },
-                ))
-                .child(
-                    device_btn(
-                        "eq-compare",
-                        if comparing { "Back to EQ" } else { "Compare" },
-                        busy_compare,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.eq_act("compare", "compare", json!({ "on": !comparing }));
-                    }),
-                ),
-        ),
+        Some(controls(vec![
+            status_badge(
+                if comparing {
+                    "Bypassed".into()
+                } else {
+                    active_label.into()
+                },
+                if comparing {
+                    BadgeTone::Neutral
+                } else {
+                    BadgeTone::Good
+                },
+            ),
+            Btn::secondary(
+                "eq-compare",
+                if comparing { "Back to EQ" } else { "Compare" },
+            )
+            .disabled(busy_compare)
+            .on_press(move |s: &mut AppState| {
+                s.eq_act("compare", "compare", json!({ "on": !comparing }));
+            }),
+        ])),
     )];
 
     if eq.preamp < 0.0 {
@@ -1738,14 +1762,19 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
     let night = &eq.night;
     let on = night.on;
     let sync = night.sync;
+    let busy_night = s.pc.audio_ui.eq_busy_row.as_deref() == Some("night");
+    let busy_hours = s.pc.audio_ui.eq_busy_row.as_deref() == Some("hours");
     let mut rows = vec![device_row(
         "Softer highs at night",
         (night.on && night.now).then(|| "On now".into()),
         eq_error_for(s, "night"),
-        Some(
-            device_switch("eq-night-toggle", "Night Shift", on, false)
-                .on_press(move |s: &mut AppState| s.eq_act("night", "night", json!({ "on": !on }))),
-        ),
+        Some(device_switch_press(
+            "eq-night-toggle",
+            "Night Shift",
+            on,
+            busy_night,
+            move |s: &mut AppState| s.eq_act("night", "night", json!({ "on": !on })),
+        )),
     )];
 
     if on {
@@ -1753,98 +1782,160 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
             "Follow Windows Night light",
             None,
             None,
-            Some(
-                device_switch("eq-night-sync", "Follow Windows Night light", sync, false).on_press(
-                    move |s: &mut AppState| s.eq_act("night", "night", json!({ "sync": !sync })),
-                ),
-            ),
+            Some(device_switch_press(
+                "eq-night-sync",
+                "Follow Windows Night light",
+                sync,
+                busy_night,
+                move |s: &mut AppState| s.eq_act("night", "night", json!({ "sync": !sync })),
+            )),
         ));
         if !sync {
             let start_open = s.pc.audio_ui.open_picker.as_deref() == Some("night-start");
             let end_open = s.pc.audio_ui.open_picker.as_deref() == Some("night-end");
+            let start_target = format!("eq-time-s-{}", night.start);
+            let end_target = format!("eq-time-e-{}", night.end);
+            let mut start_btn = Btn::secondary("eq-night-start", format_time_slot(&night.start))
+                .disabled(busy_hours)
+                .expanded(start_open)
+                .on_press_tx(move |s: &mut AppState, tx| {
+                    if start_open {
+                        s.pc.audio_ui.open_picker = None;
+                    } else {
+                        s.pc.audio_ui.open_picker = Some("night-start".into());
+                        tx.focus(start_target.clone(), true);
+                    }
+                });
+            if start_open {
+                start_btn = start_btn.on_key(|s: &mut AppState, ev, _| {
+                    if ev.key == Key::Escape {
+                        s.pc.audio_ui.open_picker = None;
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
+            let mut end_btn = Btn::secondary("eq-night-end", format_time_slot(&night.end))
+                .disabled(busy_hours)
+                .expanded(end_open)
+                .on_press_tx(move |s: &mut AppState, tx| {
+                    if end_open {
+                        s.pc.audio_ui.open_picker = None;
+                    } else {
+                        s.pc.audio_ui.open_picker = Some("night-end".into());
+                        tx.focus(end_target.clone(), true);
+                    }
+                });
+            if end_open {
+                end_btn = end_btn.on_key(|s: &mut AppState, ev, _| {
+                    if ev.key == Key::Escape {
+                        s.pc.audio_ui.open_picker = None;
+                        true
+                    } else {
+                        false
+                    }
+                });
+            }
             rows.push(device_row(
                 "Hours",
                 None,
                 eq_error_for(s, "hours"),
                 Some(
                     row()
-                        .gap(8.0)
+                        .gap(ROW_CONTROL_GAP)
                         .center_y()
-                        .child(
-                            device_btn("eq-night-start", format_time_slot(&night.start), false)
-                                .on_press(move |s: &mut AppState| {
-                                    s.pc.audio_ui.open_picker = if start_open {
-                                        None
-                                    } else {
-                                        Some("night-start".into())
-                                    };
-                                }),
-                        )
+                        .child(start_btn)
                         .child(text("to").font(type_small()).color(fg_muted()))
-                        .child(
-                            device_btn("eq-night-end", format_time_slot(&night.end), false)
-                                .on_press(move |s: &mut AppState| {
-                                    s.pc.audio_ui.open_picker = if end_open {
-                                        None
-                                    } else {
-                                        Some("night-end".into())
-                                    };
-                                }),
-                        ),
+                        .child(end_btn),
                 ),
             ));
 
             if start_open || end_open {
                 let is_start = start_open;
+                let trigger_key = if is_start {
+                    "eq-night-start"
+                } else {
+                    "eq-night-end"
+                };
                 let current_val = if is_start {
                     night.start.as_str()
                 } else {
                     night.end.as_str()
                 };
                 let mut list = col()
+                    .key("eq-time-picker")
                     .w_full()
                     .max_h(180.0)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })
-                    .gap(2.0)
-                    .py(4.0);
+                    .gap(2.0);
                 for (val, lbl) in half_hour_slots() {
                     let selected = val == current_val;
                     let v_clone = val.clone();
-                    list = list.child(
-                        row()
-                            .key(format!(
-                                "eq-time-{}-{val}",
-                                if is_start { "s" } else { "e" }
-                            ))
-                            .role("button")
-                            .focusable(true)
-                            .hit()
-                            .press_on_down()
-                            .cursor(Cursor::Pointer)
-                            .w_full()
-                            .px(10.0)
-                            .py(6.0)
-                            .radius(RADIUS_SMALL)
-                            .fill(if selected {
-                                hover_fill()
+                    let aria = lbl.clone();
+                    let mut opt = row()
+                        .key(format!(
+                            "eq-time-{}-{val}",
+                            if is_start { "s" } else { "e" }
+                        ))
+                        .role("button")
+                        .label(aria)
+                        .checked(selected)
+                        .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
+                        .cursor(Cursor::Pointer)
+                        .w_full()
+                        .min_h(MENU_ROW_MIN_H)
+                        .px(MENU_ROW_PAD_X)
+                        .gap(8.0)
+                        .justify_between()
+                        .center_y()
+                        .radius(RADIUS_SMALL)
+                        .fill(if selected {
+                            selected_fill()
+                        } else {
+                            TRANSPARENT
+                        })
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            s.pc.audio_ui.open_picker = None;
+                            tx.focus(trigger_key, true);
+                            if is_start {
+                                s.eq_act("hours", "night", json!({ "start": v_clone }));
                             } else {
-                                Color::TRANSPARENT
-                            })
-                            .hover(hover_fill())
-                            .on_press(move |s: &mut AppState| {
-                                s.pc.audio_ui.open_picker = None;
-                                if is_start {
-                                    s.eq_act("hours", "night", json!({ "start": v_clone }));
-                                } else {
-                                    s.eq_act("hours", "night", json!({ "end": v_clone }));
-                                }
-                            })
-                            .child(text(lbl).font(type_small()).color(FG)),
-                    );
+                                s.eq_act("hours", "night", json!({ "end": v_clone }));
+                            }
+                        })
+                        .child(text(lbl).font(type_small()).color(FG));
+                    if selected {
+                        opt = opt.child(icon_check(13.0, FG));
+                    }
+                    list = list.child(opt);
                 }
-                rows.push(list);
+                rows.push(
+                    col()
+                        .w_full()
+                        .px(ROW_PAD_X)
+                        .py(ROW_PAD_Y)
+                        .on_key(move |s: &mut AppState, ev, tx| {
+                            if ev.key == Key::Escape {
+                                s.pc.audio_ui.open_picker = None;
+                                tx.focus(trigger_key, true);
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .child(list),
+                );
             }
         }
     }
@@ -1895,57 +1986,111 @@ fn endpoint_panel(
             .map(|f| f.display_words())
             .or_else(|| ep.format.as_ref().map(|f| f.display_words()))
             .unwrap_or_else(|| current_key.to_string());
+        let trigger_key = format!("aud-fmt-btn-{prefix}");
+        let focus_opt = offered
+            .formats
+            .iter()
+            .find(|f| f.key == current_key)
+            .or_else(|| offered.formats.first())
+            .map(|f| format!("aud-fmt-opt-{prefix}-{}", f.key));
         let pk = picker_key.clone();
-        rows.push(device_row(
-            "Format",
-            None,
-            fmt_err,
-            Some(
-                device_btn(format!("aud-fmt-btn-{prefix}"), current_label, false)
-                    .child(icon_chevron_down(12.0, fg_muted()))
-                    .on_press(move |s: &mut AppState| {
-                        s.pc.audio_ui.open_picker =
-                            if picker_open { None } else { Some(pk.clone()) };
-                    }),
-            ),
-        ));
+        let chevron = if picker_open {
+            icon_chevron_up(12.0, fg_muted())
+        } else {
+            icon_chevron_down(12.0, fg_muted())
+        };
+        let mut fmt_btn = Btn::secondary(trigger_key.clone(), current_label)
+            .icon(chevron)
+            .expanded(picker_open)
+            .on_press_tx(move |s: &mut AppState, tx| {
+                if picker_open {
+                    s.pc.audio_ui.open_picker = None;
+                } else {
+                    s.pc.audio_ui.open_picker = Some(pk.clone());
+                    if let Some(ref target) = focus_opt {
+                        tx.focus(target.clone(), true);
+                    }
+                }
+            });
+        if picker_open {
+            fmt_btn = fmt_btn.on_key(|s: &mut AppState, ev, _| {
+                if ev.key == Key::Escape {
+                    s.pc.audio_ui.open_picker = None;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        rows.push(device_row("Format", None, fmt_err, Some(fmt_btn)));
         if picker_open {
             let mut list = col()
+                .key(format!("aud-fmt-picker-{prefix}"))
                 .w_full()
                 .max_h(180.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .gap(2.0)
-                .py(4.0);
+                .gap(2.0);
             for opt in &offered.formats {
                 let selected = opt.key == current_key;
                 let k = opt.key.clone();
-                list = list.child(
-                    row()
-                        .key(format!("aud-fmt-opt-{prefix}-{}", opt.key))
-                        .role("button")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(10.0)
-                        .py(6.0)
-                        .radius(RADIUS_SMALL)
-                        .fill(if selected {
-                            hover_fill()
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| {
-                            s.set_audio_format(is_output, k.clone());
-                        })
-                        .child(text(opt.display_words()).font(type_small()).color(FG)),
-                );
+                let words = opt.display_words();
+                let trig = trigger_key.clone();
+                let mut item = row()
+                    .key(format!("aud-fmt-opt-{prefix}-{}", opt.key))
+                    .role("button")
+                    .label(words.clone())
+                    .checked(selected)
+                    .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                    .hit()
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
+                    .cursor(Cursor::Pointer)
+                    .w_full()
+                    .min_h(MENU_ROW_MIN_H)
+                    .px(MENU_ROW_PAD_X)
+                    .gap(8.0)
+                    .justify_between()
+                    .center_y()
+                    .radius(RADIUS_SMALL)
+                    .fill(if selected {
+                        selected_fill()
+                    } else {
+                        TRANSPARENT
+                    })
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .on_press_tx(move |s: &mut AppState, tx| {
+                        s.set_audio_format(is_output, k.clone());
+                        tx.focus(trig.clone(), true);
+                    })
+                    .child(text(words).font(type_small()).color(FG));
+                if selected {
+                    item = item.child(icon_check(13.0, FG));
+                }
+                list = list.child(item);
             }
-            rows.push(list);
+            let trig_esc = trigger_key.clone();
+            rows.push(
+                col()
+                    .w_full()
+                    .px(ROW_PAD_X)
+                    .py(ROW_PAD_Y)
+                    .on_key(move |s: &mut AppState, ev, tx| {
+                        if ev.key == Key::Escape {
+                            s.pc.audio_ui.open_picker = None;
+                            tx.focus(trig_esc.clone(), true);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .child(list),
+            );
         }
     } else if let Some(ref fmt) = ep.format {
         rows.push(device_row(
@@ -2024,15 +2169,13 @@ fn endpoint_panel(
             "Mute",
             None,
             mute_err,
-            Some(
-                device_switch(
-                    format!("aud-mute-{prefix}"),
-                    format!("Mute {title}"),
-                    muted,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.commit_audio_mute(is_output, !muted)),
-            ),
+            Some(device_switch_press(
+                format!("aud-mute-{prefix}"),
+                format!("Mute {title}"),
+                muted,
+                false,
+                move |s: &mut AppState| s.commit_audio_mute(is_output, !muted),
+            )),
         ));
     }
 
@@ -2118,13 +2261,12 @@ pub fn audio_page(
         s.pc.device_images
             .get("audio:worn")
             .or_else(|| output.and_then(|d| s.pc.device_images.get(&d.id)));
-    let media = if let Some(photo) = img_url.and_then(|u| s.device_image(u, scale)) {
-        el().w_full()
-            .h_full()
-            .pixels_fit(photo.pixels(), SurfaceFit::Fit)
-    } else {
-        exo_kit::icon_volume(64.0, fg_muted())
-    };
+    let flight_id = output.or(mic).map(|d| format!("device-media-{}", d.id));
+    let media = device_hero_media(
+        img_url.and_then(|u| s.device_image(u, scale)),
+        exo_kit::icon_volume(64.0, fg_muted()),
+        flight_id,
+    );
 
     let out_ep = s.pc.audio.as_ref().and_then(|a| a.output.as_ref());
     let mut stats = Vec::new();
@@ -2208,8 +2350,8 @@ mod tests {
             hubs: 0,
             ..Default::default()
         };
-        assert_eq!(port_words(&cpu), "Processor's own USB");
-        assert_eq!(port_short(&cpu).as_deref(), Some("CPU USB"));
+        assert_eq!(port_words(&cpu), "Processor’s own USB");
+        assert_eq!(port_short(&cpu).as_deref(), Some("Processor USB"));
 
         let hub = PeripheralPort {
             r#where: Some("chipset".into()),
@@ -2217,7 +2359,10 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(port_words(&hub), "Through 2 hubs and the chipset");
-        assert_eq!(port_short(&hub).as_deref(), Some("Chipset USB via hub"));
+        assert_eq!(
+            port_short(&hub).as_deref(),
+            Some("Motherboard chipset USB via hub")
+        );
     }
 
     #[test]
@@ -2304,6 +2449,177 @@ mod tests {
             !s.notices
                 .iter()
                 .any(|n| n.key_id.as_deref() == Some(SYSTEM_EQ_REENABLE_NOTICE_KEY))
+        );
+    }
+
+    #[test]
+    fn format_thousands_and_local_datetime_helpers_work() {
+        assert_eq!(format_thousands(0), "0");
+        assert_eq!(format_thousands(999), "999");
+        assert_eq!(format_thousands(9_412), "9,412");
+        assert_eq!(format_thousands(1_234_567), "1,234,567");
+        assert_eq!(
+            format_local_date_with_zone("2026-06-10T18:30:00Z", exo_rpc::local_time::to_utc_date),
+            "Jun 10, 2026"
+        );
+        assert_eq!(
+            format_local_datetime_with_zone(
+                "2026-06-10T18:30:00Z",
+                exo_rpc::local_time::to_utc_date
+            ),
+            "Jun 10, 2026, 6:30 PM"
+        );
+        assert_eq!(
+            format_local_date_with_zone("2026-06-10", exo_rpc::local_time::to_utc_date),
+            "Jun 10, 2026"
+        );
+    }
+
+    #[test]
+    fn disabled_audio_switch_and_buttons_drop_handlers() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        s.pc.audio_ui.eq_busy_row = Some("night".into());
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let before_night = rt.state.pc.audio_ui.eq.as_ref().unwrap().night.on;
+        let (sx, sy) = rt.find("eq-night-toggle").expect("eq-night-toggle switch");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.audio_ui.eq.as_ref().unwrap().night.on,
+            before_night,
+            "busy switch must not fire handler"
+        );
+
+        rt.update(|s, _| s.pc.audio_ui.eq_busy_row = Some("compare".into()));
+        rt.frame(2.0 / 60.0);
+        let before_cmp = rt.state.pc.audio_ui.eq.as_ref().unwrap().comparing;
+        let (bx, by) = rt.find("eq-compare").expect("eq-compare button");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        rt.frame(3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.audio_ui.eq.as_ref().unwrap().comparing,
+            before_cmp,
+            "busy compare button must not fire handler"
+        );
+    }
+
+    #[test]
+    fn audio_pickers_close_on_escape_before_closing_page() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        if let Some(ref mut eq) = s.pc.audio_ui.eq {
+            eq.night.on = true;
+            eq.night.sync = false;
+        }
+        s.pc.audio_ui.headphones_list = Some(vec![EqHeadphone {
+            id: "long-iem".into(),
+            name: "Sennheiser HD 600 Reference Studio Audiophile Open-Back Monitoring Headphones"
+                .into(),
+            source: "oratory1990".into(),
+            form: "over-ear".into(),
+        }]);
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let (hx, hy) = rt.find("eq-hp-pick").expect("headphone picker trigger");
+        rt.pointer_down(hx, hy);
+        rt.pointer_up(hx, hy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pc.audio_ui.headphone_picker_open);
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(2.0 / 60.0);
+        assert!(
+            !rt.state.pc.audio_ui.headphone_picker_open,
+            "Escape closes headphone picker"
+        );
+        assert_eq!(
+            rt.state.pc.selected_device_id.as_deref(),
+            Some("dev:out"),
+            "Escape on picker must keep Audio page open"
+        );
+
+        let (fx, fy) = rt.find("aud-fmt-btn-out").expect("format picker trigger");
+        rt.pointer_down(fx, fy);
+        rt.pointer_up(fx, fy);
+        rt.frame(3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.audio_ui.open_picker.as_deref(),
+            Some("audio-fmt-out")
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(
+            rt.state.pc.audio_ui.open_picker.is_none(),
+            "Escape closes format picker"
+        );
+        assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:out"));
+
+        let (tx, ty) = rt.find("eq-night-start").expect("night start time trigger");
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(5.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.audio_ui.open_picker.as_deref(),
+            Some("night-start")
+        );
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(6.0 / 60.0);
+        assert!(
+            rt.state.pc.audio_ui.open_picker.is_none(),
+            "Escape closes Night Shift time picker"
+        );
+        assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:out"));
+    }
+
+    #[test]
+    fn audio_long_description_does_not_overlap_controls() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        s.pc.audio_ui.system_eq_disclosure_open = true;
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let (sub_rect, _) = rt
+            .presented("set-sub-Before turning on system-wide EQ")
+            .expect("long DRM disclosure text");
+        let (btn_rect, _) = rt
+            .presented("eq-disclosure-cancel")
+            .expect("disclosure cancel button");
+        assert!(
+            sub_rect[0] + sub_rect[2] <= btn_rect[0] + 1.0,
+            "long row detail ({sub_rect:?}) must not run under control ({btn_rect:?})"
         );
     }
 }

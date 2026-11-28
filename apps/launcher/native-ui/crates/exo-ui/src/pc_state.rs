@@ -295,10 +295,10 @@ pub fn autopilot_active_summary(ap: &AutopilotState) -> String {
         && tg.needed_for_win11
     {
         if tg.enabled {
-            parts.push("GlobalTimerResolutionRequests is on for Windows 11 24H2+.".into());
+            parts.push("High-precision game timers are on for Windows 11 24H2+.".into());
         } else {
             parts.push(
-                "Enable Global timer resolution in System settings so 0.507 ms game timers apply on Windows 11 24H2+.".into(),
+                "Turn on high-precision game timers in System settings so low-latency game timers apply on Windows 11 24H2+.".into(),
             );
         }
     }
@@ -697,7 +697,8 @@ impl SettingsAndPcState {
                     TuningItem {
                         key: "timer".into(),
                         label: "High-precision frame pacing".into(),
-                        detail: "Locks Windows timer resolution during play for tighter 1% lows.".into(),
+                        detail: "Locks Windows timer resolution during play for tighter 1% lows."
+                            .into(),
                         on: true,
                         can_undo: true,
                         ..Default::default()
@@ -705,7 +706,8 @@ impl SettingsAndPcState {
                     TuningItem {
                         key: "power".into(),
                         label: "Exo Performance Power Plan".into(),
-                        detail: "Eliminates PCIe and USB suspend stalls without raising idle draw.".into(),
+                        detail: "Stops PCIe and USB power stalls without raising idle power draw."
+                            .into(),
                         on: true,
                         can_undo: true,
                         ..Default::default()
@@ -713,7 +715,7 @@ impl SettingsAndPcState {
                     TuningItem {
                         key: "gamebar".into(),
                         label: "Disable Game Bar capture hook".into(),
-                        detail: "Stops background DVR hooks from adding input latency.".into(),
+                        detail: "Stops background recording hooks from adding input lag.".into(),
                         on: true,
                         can_undo: true,
                         ..Default::default()
@@ -721,7 +723,8 @@ impl SettingsAndPcState {
                     TuningItem {
                         key: "hags".into(),
                         label: "Hardware-accelerated GPU scheduling".into(),
-                        detail: "Required for DLSS Frame Generation and lower render queue lag.".into(),
+                        detail: "Required for DLSS Frame Generation and lower render queue lag."
+                            .into(),
                         on: true,
                         can_undo: false,
                         ..Default::default()
@@ -900,7 +903,10 @@ impl SettingsAndPcState {
                         removable: true,
                         care: None,
                         kept: None,
-                        bloat: Some("Heavy background telemetry services; Exo replaces lighting & fan curves.".into()),
+                        bloat: Some(
+                            "Heavy background services; Exo replaces lighting and fan curves."
+                                .into(),
+                        ),
                         last_opened: Some("2026-07-04".into()),
                         uninstaller: true,
                         ..Default::default()
@@ -949,7 +955,9 @@ impl SettingsAndPcState {
                         name: "Steam Client Bootstrapper".into(),
                         publisher: Some("Valve".into()),
                         enabled: true,
-                        does: Some("Starts Steam in the tray; Exo can launch it only when needed.".into()),
+                        does: Some(
+                            "Starts Steam in the tray; Exo can launch it only when needed.".into(),
+                        ),
                         verdict: Some("unneeded".into()),
                         unneeded: true,
                         memory: 284 * 1024 * 1024,
@@ -976,7 +984,7 @@ impl SettingsAndPcState {
                         name: "Old RGB Updater".into(),
                         publisher: None,
                         enabled: true,
-                        does: Some("Target executable is missing on disk.".into()),
+                        does: Some("Program file is missing on disk.".into()),
                         missing: true,
                         unneeded: true,
                         ..Default::default()
@@ -1026,69 +1034,67 @@ impl SettingsAndPcState {
                         restart: false,
                     },
                 ],
-                drives: vec![
-                    DriveInfo {
-                        id: "0".into(),
-                        model: "Samsung SSD 990 PRO 2TB".into(),
-                        kind: "NVMe SSD".into(),
-                        link: Some(DriveLink {
-                            pcie_gen: 4,
-                            width: 4,
-                            max_gen: 4,
-                            max_width: 4,
-                        }),
-                        vendor: None,
-                        temperature: Some(DriveTemp {
-                            now: 39,
-                            warn: Some(70),
-                        }),
-                        health: Some(DriveHealth {
-                            life_used: Some(3),
-                            spare: Some(100),
-                            written_tb: Some(24.6),
-                            hours: Some(1840),
-                        }),
-                        volumes: vec![DriveVolume {
-                            letter: "C:".into(),
-                            total_gb: 1862.0,
-                            free_gb: 614.0,
-                        }],
-                        write_cache: Some(true),
-                        build: Some("TLC + DRAM".into()),
-                        space: Some(DriveSpaceBreakdown {
-                            total: 2_000_000_000_000,
-                            free: 660_000_000_000,
-                            games: 840_000_000_000,
-                            caches: 52_000_000_000,
-                            old_caches: 0,
-                            exo: 4_000_000_000,
-                            leftovers: 8_000_000_000,
-                            other: 436_000_000_000,
-                        }),
-                        games: vec![
-                            DriveGameEntry {
-                                id: "demo:bg3".into(),
-                                title: "Baldur's Gate 3".into(),
-                                bytes: 141 * 1024 * 1024 * 1024,
-                            },
-                            DriveGameEntry {
-                                id: "demo:cyberpunk".into(),
-                                title: "Cyberpunk 2077".into(),
-                                bytes: 68 * 1024 * 1024 * 1024,
-                            },
-                            DriveGameEntry {
-                                id: "demo:elden".into(),
-                                title: "Elden Ring".into(),
-                                bytes: 64 * 1024 * 1024 * 1024,
-                            },
-                        ],
-                        verdicts: vec![DriveVerdict {
-                            key: "ok".into(),
-                            text: "Running at full PCIe Gen4 ×4 with 33% free headroom.".into(),
-                            bad: false,
-                        }],
-                    },
-                ],
+                drives: vec![DriveInfo {
+                    id: "0".into(),
+                    model: "Samsung SSD 990 PRO 2TB".into(),
+                    kind: "NVMe SSD".into(),
+                    link: Some(DriveLink {
+                        pcie_gen: 4,
+                        width: 4,
+                        max_gen: 4,
+                        max_width: 4,
+                    }),
+                    vendor: None,
+                    temperature: Some(DriveTemp {
+                        now: 39,
+                        warn: Some(70),
+                    }),
+                    health: Some(DriveHealth {
+                        life_used: Some(3),
+                        spare: Some(100),
+                        written_tb: Some(24.6),
+                        hours: Some(1840),
+                    }),
+                    volumes: vec![DriveVolume {
+                        letter: "C:".into(),
+                        total_gb: 1862.0,
+                        free_gb: 614.0,
+                    }],
+                    write_cache: Some(true),
+                    build: Some("TLC + DRAM".into()),
+                    space: Some(DriveSpaceBreakdown {
+                        total: 2_000_000_000_000,
+                        free: 660_000_000_000,
+                        games: 840_000_000_000,
+                        caches: 52_000_000_000,
+                        old_caches: 0,
+                        exo: 4_000_000_000,
+                        leftovers: 8_000_000_000,
+                        other: 436_000_000_000,
+                    }),
+                    games: vec![
+                        DriveGameEntry {
+                            id: "demo:bg3".into(),
+                            title: "Baldur's Gate 3".into(),
+                            bytes: 141 * 1024 * 1024 * 1024,
+                        },
+                        DriveGameEntry {
+                            id: "demo:cyberpunk".into(),
+                            title: "Cyberpunk 2077".into(),
+                            bytes: 68 * 1024 * 1024 * 1024,
+                        },
+                        DriveGameEntry {
+                            id: "demo:elden".into(),
+                            title: "Elden Ring".into(),
+                            bytes: 64 * 1024 * 1024 * 1024,
+                        },
+                    ],
+                    verdicts: vec![DriveVerdict {
+                        key: "ok".into(),
+                        text: "Running at full PCIe Gen4 ×4 with 33% free headroom.".into(),
+                        bad: false,
+                    }],
+                }],
             }),
             drives_loading: false,
             devices: Some(DevicesListReply {
@@ -1203,10 +1209,22 @@ impl SettingsAndPcState {
                 layout_code: Some("ansi".into()),
                 active_profile: 0,
                 profiles: vec![
-                    KeyboardProfileSlot { index: 0, name: "Competitive FPS".into() },
-                    KeyboardProfileSlot { index: 1, name: "Typing".into() },
-                    KeyboardProfileSlot { index: 2, name: "Analog Racing".into() },
-                    KeyboardProfileSlot { index: 3, name: "Custom".into() },
+                    KeyboardProfileSlot {
+                        index: 0,
+                        name: "Competitive FPS".into(),
+                    },
+                    KeyboardProfileSlot {
+                        index: 1,
+                        name: "Typing".into(),
+                    },
+                    KeyboardProfileSlot {
+                        index: 2,
+                        name: "Analog Racing".into(),
+                    },
+                    KeyboardProfileSlot {
+                        index: 3,
+                        name: "Custom".into(),
+                    },
                 ],
                 actuation_mm: Some(0.4),
                 rapid_trigger: Some(true),
@@ -1693,11 +1711,11 @@ pub fn compute_initial_auto_tune_stages(
 
     let bloat_count = pc.bloat_apps.len();
     let bloat_summary = if bloat_count == 0 {
-        "No bloatware found".to_string()
+        "No unwanted preinstalled apps found".to_string()
     } else if bloat_count == 1 {
-        "Remove 1 preinstalled bloat app".to_string()
+        "Remove 1 preinstalled app".to_string()
     } else {
-        format!("Remove {bloat_count} preinstalled bloat apps")
+        format!("Remove {bloat_count} preinstalled apps")
     };
 
     let driver_version = pc
@@ -1756,7 +1774,7 @@ pub fn compute_initial_auto_tune_stages(
             id: AutoTuneStageId::Cleanup,
             label: AutoTuneStageId::Cleanup.label(),
             status: AutoTuneStageStatus::Idle,
-            detail: "Windows Update, browser, crash dump & launcher caches".to_string(),
+            detail: "Windows Update, browser, crash log, and launcher caches".to_string(),
         },
         AutoTuneStageState {
             id: AutoTuneStageId::Drivers,
@@ -1854,9 +1872,9 @@ pub fn leftover_said(left: &LeftoverSummary, sized: bool) -> String {
             "{} {}",
             left.registry,
             if left.registry == 1 {
-                "registry entry"
+                "Windows setting"
             } else {
-                "registry entries"
+                "Windows settings"
             }
         ));
     }
@@ -1979,7 +1997,7 @@ mod wp9_tests {
 
         let stages = compute_initial_auto_tune_stages(&s.pc, &s.settings);
         assert_eq!(stages.len(), 6);
-        assert_eq!(stages[3].detail, "Remove 1 preinstalled bloat app");
+        assert_eq!(stages[3].detail, "Remove 1 preinstalled app");
         assert_eq!(stages[5].detail, "Driver update ready (566.14)");
         assert_eq!(count_pending_auto_tune(&s.pc, &s.settings), Some(2));
     }
@@ -2001,7 +2019,8 @@ mod wp9_tests {
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("tune-pawnio-ryzen").is_some());
+        assert!(rt.find("tune-pawnio-ryzen").is_none());
+        assert!(rt.presented("tune-needs-driver-ryzen").is_some());
 
         rt.state.pc.auto_tune = Some(AutoTuneState {
             ok: true,
@@ -2013,7 +2032,7 @@ mod wp9_tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("exo-ai-tune-hw-wrap").is_none());
-        assert!(rt.find("tune-pawnio-ryzen").is_none());
+        assert!(rt.find("tune-needs-driver-ryzen").is_none());
     }
 
     #[test]
@@ -2264,11 +2283,11 @@ mod wp9_tests {
         };
         assert_eq!(
             leftover_said(&summary, true),
-            "2 folders, 3 files (114 MB), 5 registry entries and 1 shortcut"
+            "2 folders, 3 files (114 MB), 5 Windows settings and 1 shortcut"
         );
         assert_eq!(
             leftover_cleared_line(&summary),
-            "Cleared 2 folders, 3 files, 5 registry entries and 1 shortcut: 114 MB back."
+            "Cleared 2 folders, 3 files, 5 Windows settings and 1 shortcut: 114 MB back."
         );
 
         let old_app = InstalledAppItem {

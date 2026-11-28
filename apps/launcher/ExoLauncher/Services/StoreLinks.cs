@@ -56,7 +56,7 @@ internal static class StoreLinks
         catch { return false; }
     }
 
-    private static bool IsRedirect(Uri uri) => uri.Host.Equals("cheapshark.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".cheapshark.com", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsRedirect(Uri uri) => uri.Host.Equals("cheapshark.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".cheapshark.com", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Follows a CheapShark redirect to the store page it leads to. Must run on

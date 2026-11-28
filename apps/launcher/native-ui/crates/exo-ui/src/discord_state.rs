@@ -3,7 +3,10 @@ use crate::discord_chat_state::{ChatDrawer, DiscordChatState};
 use crate::discord_settings::DiscordSettingsState;
 use crate::discord_voice_state::DiscordVoiceUiState;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
-use exo_rpc::discord_types::{DISCORD_SNAPSHOT_VERSION, DiscordDiskSnapshot, DiscordRestricted};
+use exo_rpc::discord_types::{
+    DISCORD_SNAPSHOT_VERSION, DiscordDiskSnapshot, DiscordGuildRows, DiscordRestricted,
+    DiscordRoleBrief, DiscordThreadSummary,
+};
 use exo_rpc::{
     ActionResult, DiscordAccountItem, DiscordAccountsReply, DiscordChangedEvent, DiscordChannel,
     DiscordChannels, DiscordDm, DiscordDmMember, DiscordFriend, DiscordFriendActionReply,
@@ -27,8 +30,25 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const DISCORD_SNAPSHOT_FILENAME: &str = "rune-discord-snapshot.json";
+const DISCORD_SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_secs(30);
 const DISCORD_READY_BURST_SUPPRESS: Duration = Duration::from_millis(250);
 const DISCORD_PREFETCH_WORKERS: usize = 6;
+const DISCORD_MEMBERS_PAGE_THROTTLE: Duration = Duration::from_secs(4);
+
+pub(crate) fn members_page_bucket_to_request(
+    ml: &DiscordMemberList,
+    visible: std::ops::Range<usize>,
+) -> Option<usize> {
+    let total = ml.rows.unwrap_or(ml.items.len() as i32).max(0) as usize;
+    if total <= 100 {
+        return None;
+    }
+    let start = visible.start.min(total.saturating_sub(1));
+    let end = visible.end.saturating_add(20).min(total);
+    let missing =
+        (start..end).find(|&idx| ml.items.get(idx).and_then(|item| item.as_ref()).is_none())?;
+    Some((missing / 100) * 100)
+}
 
 pub(crate) fn read_discord_snapshot(path: &Path) -> Option<DiscordDiskSnapshot> {
     let bytes = std::fs::read(path).ok()?;
@@ -39,6 +59,7 @@ pub(crate) fn read_discord_snapshot(path: &Path) -> Option<DiscordDiskSnapshot> 
     Some(snap)
 }
 
+#[cfg(test)]
 pub(crate) fn write_discord_snapshot(
     snap: &DiscordDiskSnapshot,
     path: &Path,
@@ -218,6 +239,10 @@ pub struct DiscordState {
     pub prefetched_urls: HashSet<String>,
     pub prefetching_urls: HashSet<String>,
     pub warmed_image_urls: HashSet<String>,
+    pub(crate) channels_rev: u64,
+    pub(crate) members_requested_at: HashMap<String, (usize, Instant)>,
+    pub(crate) last_snapshot_saved_at: Option<Instant>,
+    pub(crate) last_snapshot_hash: Option<u64>,
 }
 
 impl DiscordState {
@@ -293,6 +318,10 @@ impl DiscordState {
             prefetched_urls: HashSet::new(),
             prefetching_urls: HashSet::new(),
             warmed_image_urls: HashSet::new(),
+            channels_rev: 0,
+            members_requested_at: HashMap::new(),
+            last_snapshot_saved_at: None,
+            last_snapshot_hash: None,
         }
     }
 
@@ -625,6 +654,14 @@ impl DiscordState {
                 dm_id: None,
             },
         ];
+        let mut demo_roles = HashMap::new();
+        demo_roles.insert(
+            "900001".into(),
+            DiscordRoleBrief {
+                name: "Squad".into(),
+                color: Some("#3dd68c".into()),
+            },
+        );
         s.channels_by_guild.insert(
             "g-exo".into(),
             DiscordChannels {
@@ -635,12 +672,24 @@ impl DiscordState {
                 events: 1,
                 can_manage: false,
                 can_manage_events: false,
-                rows: None,
-                threads: Vec::new(),
+                rows: Some(DiscordGuildRows {
+                    guide: true,
+                    events: true,
+                    browse: true,
+                    members: true,
+                }),
+                threads: vec![DiscordThreadSummary {
+                    id: "thr-strats".into(),
+                    name: "Mirage smoke lineup".into(),
+                    parent_id: "ch-general".into(),
+                    joined: true,
+                    unread: true,
+                    ..Default::default()
+                }],
                 features: Vec::new(),
                 opt_in: false,
                 moderation: None,
-                roles: HashMap::new(),
+                roles: demo_roles,
                 channels: vec![
                     DiscordChannel {
                         id: "cat-core".into(),
@@ -654,7 +703,7 @@ impl DiscordState {
                         name: "general".into(),
                         channel_type: 0,
                         kind: "text".into(),
-                        topic: Some("Daily builds, Rune DX12 progress, and game nights".into()),
+                        topic: Some("Squad chat, match plans, and game nights".into()),
                         unread: true,
                         mentions: 2,
                         can_read: Some(true),
@@ -663,10 +712,10 @@ impl DiscordState {
                     },
                     DiscordChannel {
                         id: "ch-builds".into(),
-                        name: "native-ui-builds".into(),
+                        name: "updates".into(),
                         channel_type: 0,
                         kind: "text".into(),
-                        topic: Some("Zero-bloat Rust + wgpu benchmarks and snapshots".into()),
+                        topic: Some("Patch notes, server news, and schedule updates".into()),
                         unread: true,
                         mentions: 1,
                         can_read: Some(true),
@@ -678,7 +727,7 @@ impl DiscordState {
                         name: "clips".into(),
                         channel_type: 15,
                         kind: "forum".into(),
-                        topic: Some("Instant Replay highlights and 10 MB Discord exports".into()),
+                        topic: Some("Highlights, funny plays, and clip shares".into()),
                         can_read: Some(true),
                         can_send: Some(true),
                         ..Default::default()
@@ -748,7 +797,7 @@ impl DiscordState {
                         name: "Erix".into(),
                         color: Some("#30d158".into()),
                         status: "online".into(),
-                        activity: Some("Building Exo Launcher".into()),
+                        activity: Some("Playing Counter-Strike 2".into()),
                         owner: true,
                         ..Default::default()
                     })),
@@ -784,12 +833,18 @@ impl DiscordState {
                     })),
                     Some(DiscordMemberItem::Group {
                         group: "Offline".into(),
-                        count: 3,
+                        count: 2,
                     }),
                     Some(DiscordMemberItem::Member(DiscordMember {
                         id: "200006".into(),
                         name: "Exo Bot".into(),
                         bot: true,
+                        status: "offline".into(),
+                        ..Default::default()
+                    })),
+                    Some(DiscordMemberItem::Member(DiscordMember {
+                        id: "200007".into(),
+                        name: "Kira".into(),
                         status: "offline".into(),
                         ..Default::default()
                     })),
@@ -908,8 +963,13 @@ impl AppState {
         true
     }
 
-    pub(crate) fn save_discord_snapshot(&self) {
+    pub(crate) fn save_discord_snapshot(&mut self) {
         if self.discord.home.me.is_none() || self.discord.from_snapshot {
+            return;
+        }
+        if let Some(last) = self.discord.last_snapshot_saved_at
+            && last.elapsed() < DISCORD_SNAPSHOT_MIN_INTERVAL
+        {
             return;
         }
         let Some(path) = self.discord_snapshot_path() else {
@@ -923,10 +983,29 @@ impl AppState {
             accounts: self.discord.accounts.clone(),
             unreads: self.discord.unreads.clone(),
         };
+        let Ok(data) = serde_json::to_vec(&snap) else {
+            return;
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&data, &mut hasher);
+        let digest = std::hash::Hasher::finish(&hasher);
+        if self.discord.last_snapshot_hash == Some(digest) {
+            self.discord.last_snapshot_saved_at = Some(Instant::now());
+            return;
+        }
+        self.discord.last_snapshot_hash = Some(digest);
+        self.discord.last_snapshot_saved_at = Some(Instant::now());
         std::thread::Builder::new()
             .name("exo-dc-snap".into())
             .spawn(move || {
-                let _ = write_discord_snapshot(&snap, &path);
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let tmp = path.with_extension("json.tmp");
+                if std::fs::write(&tmp, &data).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::rename(&tmp, &path);
+                }
             })
             .ok();
     }
@@ -942,7 +1021,11 @@ impl AppState {
         self.discord.active_guild_id = None;
         self.discord.active_channel_id = None;
         self.discord.channels_by_guild.clear();
+        self.discord.channels_rev = self.discord.channels_rev.wrapping_add(1);
         self.discord.members_by_guild.clear();
+        self.discord.members_requested_at.clear();
+        self.discord.last_snapshot_saved_at = None;
+        self.discord.last_snapshot_hash = None;
         if let Some(path) = self.discord_snapshot_path() {
             std::thread::Builder::new()
                 .name("exo-dc-snap-clear".into())
@@ -1796,6 +1879,7 @@ impl AppState {
                             .map(|c| c.id.clone());
                         s.sync_collapsed_categories(&chans);
                         s.discord.channels_by_guild.insert(gid.clone(), chans);
+                        s.discord.channels_rev = s.discord.channels_rev.wrapping_add(1);
                         if select_default
                             && s.discord.active_guild_id.as_deref() == Some(gid.as_str())
                         {
@@ -1816,33 +1900,12 @@ impl AppState {
                     }
                 },
             );
-            let open_ch = self.discord.active_channel_id.clone();
-            self.call_host_async(
-                METHOD_DISCORD_MEMBERS,
-                json!({ "guildId": gid_m, "channelId": open_ch }),
-                move |s, res: Result<DiscordMemberList, String>| {
-                    if let Ok(list) = res {
-                        let fonts: Vec<&'static str> = list
-                            .items
-                            .iter()
-                            .filter_map(|m| match m {
-                                Some(exo_rpc::DiscordMemberItem::Member(member)) => member
-                                    .look
-                                    .as_ref()
-                                    .and_then(|l| l.name_style.as_ref())
-                                    .and_then(|ns| {
-                                        crate::discord_settings::discord_font_family(ns.font)
-                                    }),
-                                _ => None,
-                            })
-                            .collect();
-                        for f in fonts {
-                            s.load_discord_font(f);
-                        }
-                        s.discord.members_by_guild.insert(gid_m, list);
-                    }
-                },
-            );
+            if self.discord.show_members
+                && self.discord.place == DiscordPlace::Servers
+                && self.discord.active_guild_id.as_deref() == Some(guild_id)
+            {
+                self.refresh_discord_members(&gid_m);
+            }
         }
     }
 
@@ -1863,7 +1926,10 @@ impl AppState {
             self.notify_discord_view(channel_id);
             self.load_discord_messages(channel_id, None);
         }
-        if let Some(gid) = self.discord.active_guild_id.clone() {
+        if self.discord.show_members
+            && let Some(gid) = self.discord.active_guild_id.clone()
+        {
+            self.discord.members_requested_at.remove(&gid);
             self.refresh_discord_members(&gid);
         }
     }
@@ -1884,20 +1950,83 @@ impl AppState {
         if self.status != HostStatus::Connected {
             return;
         }
+        let at = self
+            .discord
+            .members_requested_at
+            .get(guild_id)
+            .map(|(bucket, _)| *bucket)
+            .unwrap_or(0);
+        self.fetch_discord_members_at(guild_id, at);
+    }
+
+    pub fn request_discord_members_page(
+        &mut self,
+        guild_id: &str,
+        visible: std::ops::Range<usize>,
+    ) -> bool {
+        let Some(ml) = self.discord.members_by_guild.get(guild_id) else {
+            return false;
+        };
+        let Some(bucket) = members_page_bucket_to_request(ml, visible) else {
+            return false;
+        };
+        if let Some(&(last_bucket, at)) = self.discord.members_requested_at.get(guild_id)
+            && last_bucket == bucket
+            && at.elapsed() < DISCORD_MEMBERS_PAGE_THROTTLE
+        {
+            return false;
+        }
+        self.discord
+            .members_requested_at
+            .insert(guild_id.to_string(), (bucket, Instant::now()));
+        if self.status != HostStatus::Connected {
+            return false;
+        }
+        self.fetch_discord_members_at(guild_id, bucket);
+        true
+    }
+
+    fn fetch_discord_members_at(&mut self, guild_id: &str, at: usize) {
+        if self.status != HostStatus::Connected {
+            return;
+        }
         #[cfg(windows)]
         {
             let gid = guild_id.to_string();
             let cid = self.discord.active_channel_id.clone();
+            let mut params = json!({ "guildId": gid, "channelId": cid });
+            if at > 0 {
+                params["at"] = json!(at);
+            }
             self.call_host_async(
                 METHOD_DISCORD_MEMBERS,
-                json!({ "guildId": gid, "channelId": cid }),
+                params,
                 move |s, res: Result<DiscordMemberList, String>| {
                     if let Ok(list) = res {
+                        let fonts: Vec<&'static str> = list
+                            .items
+                            .iter()
+                            .filter_map(|m| match m {
+                                Some(exo_rpc::DiscordMemberItem::Member(member)) => member
+                                    .look
+                                    .as_ref()
+                                    .and_then(|l| l.name_style.as_ref())
+                                    .and_then(|ns| {
+                                        crate::discord_settings::discord_font_family(ns.font)
+                                    }),
+                                _ => None,
+                            })
+                            .collect();
+                        for f in fonts {
+                            s.load_discord_font(f);
+                        }
                         s.discord.members_by_guild.insert(gid, list);
                     }
                 },
             );
         }
+        #[cfg(not(windows))]
+        let _ = (guild_id, at);
     }
 
     pub fn join_discord_voice(&mut self, guild_id: Option<&str>, channel_id: &str) {
@@ -2098,9 +2227,9 @@ impl AppState {
                         s.notice = Some("Friend request sent".into());
                         s.refresh_discord_home();
                     } else {
-                        s.notice = rep
-                            .message
-                            .or_else(|| Some("Could not send request".into()));
+                        s.notice = rep.message.or_else(|| {
+                            Some("Couldn’t send this friend request. Try again.".into())
+                        });
                     }
                 }
             },
@@ -2177,7 +2306,7 @@ impl AppState {
         }
         if let Some(ref gid) = ev.guild_id {
             if self.discord.active_guild_id.as_deref() == Some(gid.as_str())
-                || self.discord.channels_by_guild.contains_key(gid)
+                || (ev.voice && self.discord.channels_by_guild.contains_key(gid))
             {
                 self.load_discord_guild(gid, false);
             }
@@ -2212,7 +2341,10 @@ impl AppState {
             self.discord_dirty_while_closed = true;
             return false;
         }
-        if self.discord.active_guild_id.as_deref() == Some(guild_id) {
+        if self.discord.show_members
+            && self.discord.place == DiscordPlace::Servers
+            && self.discord.active_guild_id.as_deref() == Some(guild_id)
+        {
             self.refresh_discord_members(guild_id);
             return true;
         }
@@ -2330,11 +2462,11 @@ impl AppState {
         true
     }
 
-    pub fn handle_discord_speaking(&mut self, user_id: &str, speaking: bool) {
+    pub fn handle_discord_speaking(&mut self, user_id: &str, speaking: bool) -> bool {
         if speaking {
-            self.discord.speaking.insert(user_id.to_string());
+            self.discord.speaking.insert(user_id.to_string())
         } else {
-            self.discord.speaking.remove(user_id);
+            self.discord.speaking.remove(user_id)
         }
     }
 
@@ -2484,27 +2616,27 @@ impl AppState {
                         done_batch.push((url, path));
                         if done_batch.len() >= 4 {
                             let batch = std::mem::take(&mut done_batch);
-                            handle.update(move |s, _| s.land_discord_prefetch(batch));
+                            handle.update_if(move |s, _| s.land_discord_prefetch(batch));
                         }
                     }
                     if !done_batch.is_empty() {
-                        handle.update(move |s, _| s.land_discord_prefetch(done_batch));
+                        handle.update_if(move |s, _| s.land_discord_prefetch(done_batch));
                     }
                 })
                 .ok();
         }
     }
 
-    fn land_discord_prefetch(&mut self, batch: Vec<(String, Option<PathBuf>)>) {
-        let room = self.current_cache_room();
+    fn land_discord_prefetch(&mut self, batch: Vec<(String, Option<PathBuf>)>) -> bool {
+        let mut warmed = false;
         for (u, path) in batch {
             self.discord.prefetching_urls.remove(&u);
-            if let Some(p) = path
-                && self.land_remote_image(&u, 360.0, 1.0, room, p).is_some()
-            {
+            if path.is_some() {
                 self.discord.warmed_image_urls.insert(u);
+                warmed = true;
             }
         }
+        warmed && self.room == Room::Discord
     }
 
     pub fn preload_discord_images_sync(&self, scale: f32) {
@@ -2819,5 +2951,79 @@ mod tests {
         assert!(first_view_us < 100_000);
 
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn members_page_bucket_requests_missing_slices_and_deduplicates() {
+        let mut items: Vec<Option<DiscordMemberItem>> = (0..100)
+            .map(|i| {
+                Some(DiscordMemberItem::Member(DiscordMember {
+                    id: format!("u-{i}"),
+                    name: format!("Member {i}"),
+                    status: "online".into(),
+                    ..Default::default()
+                }))
+            })
+            .collect();
+        items.resize(350, None);
+        let ml = DiscordMemberList {
+            online: 120,
+            total: 350,
+            rows: Some(350),
+            items,
+        };
+        assert_eq!(members_page_bucket_to_request(&ml, 0..20), None);
+        assert_eq!(members_page_bucket_to_request(&ml, 85..105), Some(100));
+        assert_eq!(members_page_bucket_to_request(&ml, 210..240), Some(200));
+
+        let mut app = AppState::for_host_pipe();
+        app.discord.members_by_guild.insert("g-big".into(), ml);
+        assert!(!app.request_discord_members_page("g-big", 210..240));
+        assert_eq!(
+            app.discord
+                .members_requested_at
+                .get("g-big")
+                .map(|(b, _)| *b),
+            Some(200)
+        );
+    }
+
+    #[test]
+    fn land_discord_prefetch_only_rebuilds_in_discord_room_and_skips_wrong_cache_keys() {
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Library;
+        let url = "https://cdn.discordapp.com/avatars/1/a.webp?size=64".to_string();
+        app.discord.prefetching_urls.insert(url.clone());
+
+        let should_rebuild =
+            app.land_discord_prefetch(vec![(url.clone(), Some(PathBuf::from("a.webp")))]);
+        assert!(!should_rebuild);
+        assert!(!app.discord.prefetching_urls.contains(&url));
+        assert!(app.discord.warmed_image_urls.contains(&url));
+
+        app.room = Room::Discord;
+        let url2 = "https://cdn.discordapp.com/avatars/2/b.webp?size=64".to_string();
+        app.discord.prefetching_urls.insert(url2.clone());
+        let should_rebuild_dc =
+            app.land_discord_prefetch(vec![(url2.clone(), Some(PathBuf::from("b.webp")))]);
+        assert!(should_rebuild_dc);
+        assert!(app.discord.warmed_image_urls.contains(&url2));
+    }
+
+    #[test]
+    fn handle_discord_members_respects_show_members_and_place() {
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.discord.place = DiscordPlace::Servers;
+        app.discord.active_guild_id = Some("g-exo".into());
+        app.discord.show_members = false;
+        assert!(!app.handle_discord_members("g-exo"));
+
+        app.discord.show_members = true;
+        app.discord.place = DiscordPlace::Messages;
+        assert!(!app.handle_discord_members("g-exo"));
+
+        app.discord.place = DiscordPlace::Servers;
+        assert!(app.handle_discord_members("g-exo"));
     }
 }

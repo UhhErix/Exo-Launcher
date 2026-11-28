@@ -1,10 +1,10 @@
 use crate::pc_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    ExoGlass, FG, GAP, RADIUS_PILL, RADIUS_SMALL, apply_glass, fg_muted, icon_gamepad,
-    selected_fill, type_small,
+    ExoGlass, FG, GAP, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, apply_glass, fg_muted,
+    icon_gamepad, selected_fill, type_small,
 };
-use rune::{El, el, row, text};
+use rune::{El, SpringPair, Transition, el, row, text};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -249,6 +249,10 @@ pub fn bar_view(s: &AppState) -> El {
         || s.whats_new.mode.is_some()
         || s.whats_new.sheet_open;
 
+    let bar_transition = Transition::offset(0.0, 8.0)
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+
     if s.chrome.gamepad_paused {
         return apply_glass(
             row()
@@ -261,6 +265,7 @@ pub fn bar_view(s: &AppState) -> El {
                 .gap(10.0)
                 .center_y()
                 .radius(RADIUS_PILL)
+                .transition(bar_transition)
                 .child(icon_gamepad(14.0, FG))
                 .child(
                     text("Controller Lab · navigation paused · Esc to exit")
@@ -298,6 +303,7 @@ pub fn bar_view(s: &AppState) -> El {
             .gap(12.0)
             .center_y()
             .radius(RADIUS_PILL)
+            .transition(bar_transition)
             .child(icon_gamepad(14.0, FG))
             .children(hints.into_iter().map(|(keys, label)| {
                 row()
@@ -396,6 +402,8 @@ pub fn start_polling(on_action: impl Fn(GamepadAction) + Send + 'static) {
             let get_state: XInputGetStateFn = unsafe { std::mem::transmute(raw_fn) };
 
             let mut connected = false;
+            let mut active_slot: u32 = 0;
+            let mut idle_probes: u32 = 0;
             let mut was_focused = is_window_focused();
             let mut prev_buttons: u16 = 0;
             let mut prev_lt = false;
@@ -407,6 +415,7 @@ pub fn start_polling(on_action: impl Fn(GamepadAction) + Send + 'static) {
             loop {
                 if !is_window_focused() {
                     was_focused = false;
+                    idle_probes = 0;
                     prev_buttons = 0;
                     prev_lt = false;
                     prev_rt = false;
@@ -417,15 +426,32 @@ pub fn start_polling(on_action: impl Fn(GamepadAction) + Send + 'static) {
 
                 let mut state = XInputState::default();
                 let mut found = false;
-                for slot in 0..4u32 {
-                    if unsafe { get_state(slot, &mut state) } == 0 {
+                if connected {
+                    if unsafe { get_state(active_slot, &mut state) } == 0 {
                         found = true;
-                        break;
+                    } else {
+                        for slot in 0..4u32 {
+                            if slot != active_slot && unsafe { get_state(slot, &mut state) } == 0 {
+                                active_slot = slot;
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    let (probe_slots, _) = disconnected_probe_plan(idle_probes);
+                    for slot in 0..probe_slots {
+                        if unsafe { get_state(slot, &mut state) } == 0 {
+                            active_slot = slot;
+                            found = true;
+                            break;
+                        }
                     }
                 }
 
                 if found != connected {
                     connected = found;
+                    idle_probes = 0;
                     prev_buttons = state.gamepad.buttons;
                     prev_lt = state.gamepad.left_trigger >= TRIGGER_THRESHOLD;
                     prev_rt = state.gamepad.right_trigger >= TRIGGER_THRESHOLD;
@@ -436,7 +462,9 @@ pub fn start_polling(on_action: impl Fn(GamepadAction) + Send + 'static) {
                 }
 
                 if !connected {
-                    std::thread::sleep(Duration::from_millis(500));
+                    let (_, sleep_ms) = disconnected_probe_plan(idle_probes);
+                    idle_probes = idle_probes.saturating_add(1);
+                    std::thread::sleep(Duration::from_millis(sleep_ms));
                     continue;
                 }
 
@@ -529,12 +557,39 @@ pub fn start_polling(on_action: impl Fn(GamepadAction) + Send + 'static) {
         .ok();
 }
 
+pub(crate) fn disconnected_probe_plan(idle_probes: u32) -> (u32, u64) {
+    let slots = if idle_probes < 4 || idle_probes.is_multiple_of(4) {
+        4
+    } else {
+        1
+    };
+    let sleep_ms = match idle_probes {
+        0..=3 => 500,
+        4..=11 => 1000,
+        _ => 2000,
+    };
+    (slots, sleep_ms)
+}
+
 #[cfg(not(windows))]
 pub fn start_polling(_on_action: impl Fn(GamepadAction) + Send + 'static) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnected_probe_plan_backs_off_empty_slots_and_interval() {
+        assert_eq!(disconnected_probe_plan(0), (4, 500));
+        assert_eq!(disconnected_probe_plan(3), (4, 500));
+        assert_eq!(disconnected_probe_plan(4), (4, 1000));
+        assert_eq!(disconnected_probe_plan(5), (1, 1000));
+        assert_eq!(disconnected_probe_plan(8), (4, 1000));
+        assert_eq!(disconnected_probe_plan(12), (4, 2000));
+        assert_eq!(disconnected_probe_plan(13), (1, 2000));
+        assert_eq!(disconnected_probe_plan(15), (1, 2000));
+        assert_eq!(disconnected_probe_plan(16), (4, 2000));
+    }
 
     #[test]
     fn gamepad_kind_and_hints_match_react() {

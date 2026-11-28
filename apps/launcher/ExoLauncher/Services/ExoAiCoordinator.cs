@@ -150,20 +150,27 @@ internal sealed class ExoAiCoordinator : IDisposable
             RunSafeCheck(applySafe: true);
     }
 
-    internal ExoAiSnapshot RunNow()
+    internal ExoAiSnapshot RunNow(bool includeGpuAnswer = true)
     {
         RunSafeCheck(applySafe: true);
-        return Snapshot();
+        return Snapshot(includeGpuAnswer);
     }
 
-    internal ExoAiSnapshot Snapshot()
+    internal ExoAiSnapshot Snapshot(bool includeGpuAnswer = true)
     {
         var current = ReadSettings();
         var gaming = _autopilotSnapshot();
         var fanStatus = Fans.ReadStatus();
         GpuUsageAnswer? gpuAnswer = null;
-        try { gpuAnswer = _readGpuAnswer(); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("ExoAI: GPU process read skipped: " + ex.GetType().Name); }
+        if (includeGpuAnswer)
+        {
+            try { gpuAnswer = _readGpuAnswer(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("ExoAI: GPU process read skipped: " + ex.GetType().Name); }
+        }
+        else
+        {
+            gpuAnswer = new GpuUsageAnswer("", null, null, []);
+        }
         string? capSuggestion = null;
         lock (_gate)
         {

@@ -1,11 +1,10 @@
 use crate::events::EventRegistry;
-use crate::settings::set_btn;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    FG, PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_QUICK, TRANSPARENT,
-    bad, fg_faint, fg_muted, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good,
-    hover_fill, modal_card_transition, pressed_fill, primary_button_dyn, scrim_fill, store_logo,
-    subtle_fill, type_body, type_control, type_section, type_small,
+    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER, RADIUS_PANEL,
+    RADIUS_PILL, SPRING_BASE, TITLEBAR_HEIGHT, bad, chip_row, exo_glass, fg_muted,
+    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good,
+    modal_card_transition, scaled, scrim_fill, store_logo, type_body, type_section, type_small,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
 use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
@@ -63,7 +62,10 @@ pub fn register_events(reg: &mut EventRegistry) {
             state.open_game_page(&gid);
         } else {
             state.push_notice(
-                message.unwrap_or_else(|| "No new game was confirmed.".into()),
+                message.unwrap_or_else(|| {
+                    "No new game was confirmed. Check your Library before trying the key again."
+                        .into()
+                }),
                 NoticeTone::Bad,
             );
         }
@@ -156,12 +158,9 @@ impl AppState {
                                     }),
                             );
                         }
-                        Err(e) => {
-                            s.key_modal.note = Some(if e.trim().is_empty() {
-                                "Exo couldn’t open the redeem page. Try again.".into()
-                            } else {
-                                e
-                            });
+                        Err(_) => {
+                            s.key_modal.note =
+                                Some("Exo couldn’t open the redeem page. Try again.".into());
                         }
                     }
                 },
@@ -177,6 +176,15 @@ impl AppState {
             self.close_key_modal();
         }
     }
+}
+
+fn key_modal_width(s: &AppState) -> f32 {
+    let w_room = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+    } else {
+        f32::MAX
+    };
+    scaled(420.0).min(w_room)
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
@@ -198,6 +206,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
     let input = text_input(&s.key_input, type_body())
         .key("activate-key-input")
         .label("Product key")
+        .autofocus()
         .w_full()
         .single_line()
         .color(FG)
@@ -217,56 +226,27 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let input_box = row()
         .w_full()
-        .h(32.0)
+        .h(34.0)
         .px(12.0)
         .center_y()
         .cursor(Cursor::Text)
         .radius(RADIUS_PILL)
         .fill(glass_still_control_fill())
         .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(input);
 
-    let mut chips = row().gap(6.0).center_y();
-    for (id, label) in KEY_STORES {
+    let disabled = s.key_submitting;
+    let chips = chip_row(KEY_STORES.into_iter().map(|(id, label)| {
         let active = s.key_modal.store == id;
-        let disabled = s.key_submitting;
-        let mut chip = el()
-            .key(format!("key-store-{id}"))
+        Chip::new(format!("key-store-{id}"), label, active)
             .role("button")
-            .label(label)
-            .checked(active)
-            .focusable(!disabled)
             .disabled(disabled)
-            .hit()
-            .cursor(if disabled {
-                Cursor::NotAllowed
-            } else {
-                Cursor::Pointer
-            })
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(30.0)
-            .px(12.0)
-            .radius(RADIUS_PILL)
-            .center()
-            .fill(if active { FG } else { TRANSPARENT })
-            .hover(if active { FG } else { hover_fill() })
-            .press(if active { FG } else { pressed_fill() })
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-            .motion(SPRING_QUICK)
-            .child(
-                text(label)
-                    .font(type_section())
-                    .color(if active { PRIMARY_FG } else { FG }),
-            );
-        if !disabled {
-            chip = chip.on_press(move |s: &mut AppState| {
+            .on_press(move |s: &mut AppState| {
                 s.key_modal.edited = true;
                 s.key_modal.store = id.to_string();
-            });
-        }
-        chips = chips.child(chip);
-    }
+            })
+    }));
 
     let mut content = col()
         .w_full()
@@ -281,7 +261,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         if let Some(logo) = store_id.and_then(|id| store_logo(id, 16.0)) {
             badge = badge.child(logo);
         } else {
-            badge = badge.child(el().size(7.0, 7.0).radius(3.5).fill(good()));
+            badge = badge.child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
         }
         content = content.child(badge.child(text(note).font(type_small()).color(FG)));
     }
@@ -302,45 +282,22 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .key_modal
         .copied_until
         .is_some_and(|until| s.clock_secs() < until);
-    let mut copy_btn = set_btn(
+    let copy_btn = Btn::secondary(
         "key-copy",
         if copied_active { "Copied" } else { "Copy key" },
-        None,
     )
     .disabled(!can_submit)
-    .cursor(if can_submit {
-        Cursor::Pointer
-    } else {
-        Cursor::Default
-    })
-    .opacity(if can_submit { 1.0 } else { 0.4 });
-    if can_submit {
-        copy_btn = copy_btn.on_press_tx(|s: &mut AppState, tx| s.copy_key_to_clipboard(tx));
-    }
+    .on_press_tx(|s: &mut AppState, tx| s.copy_key_to_clipboard(tx));
 
     let open_label = if s.key_submitting {
         "Opening…".to_string()
     } else {
         format!("Open {}", store_label_for_key(&s.key_modal.store))
     };
-    let submit_btn = if can_submit {
-        primary_button_dyn("key-submit", open_label, None)
-            .on_press_tx(|s: &mut AppState, tx| s.activate_key_with_store(tx))
-    } else {
-        row()
-            .key("key-submit")
-            .role("button")
-            .label(open_label.clone())
-            .disabled(true)
-            .hit()
-            .cursor(Cursor::NotAllowed)
-            .h(32.0)
-            .px(14.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(subtle_fill())
-            .child(text(open_label).font(type_control()).color(fg_faint()))
-    };
+    let submit_btn = Btn::primary("key-submit", open_label)
+        .disabled(!trimmed_nonempty)
+        .busy(s.key_submitting)
+        .on_press_tx(|s: &mut AppState, tx| s.activate_key_with_store(tx));
 
     let footer = row()
         .w_full()
@@ -348,7 +305,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .gap(8.0)
         .child(copy_btn)
         .child(
-            set_btn("key-cancel", "Cancel", None).on_press(|s: &mut AppState| s.close_key_modal()),
+            Btn::secondary("key-cancel", "Cancel").on_press(|s: &mut AppState| s.close_key_modal()),
         )
         .child(submit_btn);
 
@@ -356,7 +313,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let card = col()
         .key("activate-key-modal")
-        .w(420.0)
+        .w(key_modal_width(s))
         .role("dialog")
         .label("Activate key")
         .radius(RADIUS_PANEL)
@@ -364,16 +321,18 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .clip_rounded(RADIUS_PANEL)
         .hit()
         .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Panel))
+        .liquid_glass(exo_glass(ExoGlass::Panel))
         .motion(SPRING_BASE)
         .transition(modal_card_transition())
         .modal(true, |s: &mut AppState| s.close_key_modal())
+        .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
         .child(content);
 
     let host = col()
         .key("key-modal-host")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .padding(PAGE_GUTTER)
         .center()
         .transition(Transition::none())
         .child(card);
@@ -414,6 +373,9 @@ mod tests {
         }));
         let n = s.notices.back().expect("failure notice");
         assert_eq!(n.tone, NoticeTone::Bad);
-        assert_eq!(n.text, "No new game was confirmed.");
+        assert_eq!(
+            n.text,
+            "No new game was confirmed. Check your Library before trying the key again."
+        );
     }
 }

@@ -1,20 +1,22 @@
 use crate::discord::{avatar_box, status_color, status_label};
 use crate::discord_state::DiscordSettingsPage;
+use crate::discord_threads::{
+    dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
+};
 use crate::settings_shell::{
     Choice, Group, Level, Page, SearchHit, SetRow, Sheet, card_block, card_note, card_of, chips,
     choice_row, choice_values, controls, group, header_button, level_row, nav_item, nav_list,
     search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card, sheet,
     stack, step_row, text_field, toggle_row, value_row,
 };
-use crate::state::{AppState, HostStatus, InputMode};
+use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    BG, ExoGlass, FG, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK, SelectMenuSpec,
-    SelectOption, SelectTrigger, apply_glass, bad, fg_muted, filter_pill, glass_button_opt, good,
-    hairline, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit, icon_keyboard,
-    icon_link, icon_mic, icon_shield, icon_user, modal_card_transition, primary_button, scaled,
-    scrim_fill, select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body,
-    type_control, type_label, type_section, type_small, warn,
+    BG, Btn, Chip, ExoGlass, FG, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
+    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK, SelectMenuSpec, SelectOption,
+    SelectTrigger, bad, fg_muted, good, hairline, icon_bell, icon_chat, icon_check, icon_close,
+    icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host, scaled,
+    select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body, type_control,
+    type_label, type_small, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -25,10 +27,11 @@ use exo_rpc::{
     METHOD_DISCORD_MIC_MONITOR, METHOD_DISCORD_MIC_TEST, METHOD_DISCORD_MY_VOICE,
     METHOD_DISCORD_SET_STATUS, METHOD_DISCORD_SOUND, METHOD_DISCORD_USER_SETTINGS,
 };
-use rune::{Align, Cursor, El, TextEdit, Tx, col, edit_access, el, row, text, text_input};
+use rune::{Align, Color, El, Live, TextEdit, Tx, col, edit_access, el, row, text, text_input};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const FONT_SIZES: [i32; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const ZOOM_LEVELS: [i32; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -74,7 +77,7 @@ pub const CLEAR_AFTER_OPTIONS: [(Option<i64>, &str); 5] = [
     (Some(14_400_000), "4 hours"),
     (Some(3_600_000), "1 hour"),
     (Some(1_800_000), "30 minutes"),
-    (None, "Don't clear"),
+    (None, "Don’t clear"),
 ];
 
 pub fn key_name(vk: u32) -> String {
@@ -278,6 +281,10 @@ pub struct DiscordSettingsState {
     pub custom_status_clear_ms: Option<i64>,
     pub mic_level: Option<DiscordMicLevel>,
     pub mic_test_active: bool,
+    pub mic_test_renewed_at: Option<Instant>,
+    pub mic_meter_width: f32,
+    pub mic_meter_rect: Live<[f32; 4]>,
+    pub mic_meter_fill: Live<Color>,
     pub mic_monitor_on: bool,
     pub mic_monitor_speakers_warn: bool,
     pub recording_keybind: Option<KeybindRecordTarget>,
@@ -323,6 +330,10 @@ impl DiscordSettingsState {
             custom_status_clear_ms: Some(86_400_000),
             mic_level: None,
             mic_test_active: false,
+            mic_test_renewed_at: None,
+            mic_meter_width: 0.0,
+            mic_meter_rect: Live::new([0.0, 0.0, 0.0, 6.0]),
+            mic_meter_fill: Live::new(fg_muted()),
             mic_monitor_on: false,
             mic_monitor_speakers_warn: false,
             recording_keybind: None,
@@ -390,8 +401,9 @@ impl AppState {
                         .my_voice_learned
                         .unwrap_or(false);
                 }
-                Err(e) => {
-                    s.discord.settings_ext.client_error = Some(e);
+                Err(_) => {
+                    s.discord.settings_ext.client_error =
+                        Some("Couldn’t load settings. Reopen settings to try again.".into());
                 }
             },
         );
@@ -421,8 +433,9 @@ impl AppState {
                     s.discord.settings_ext.client_loaded = true;
                     s.discord.settings_ext.client_error = None;
                 }
-                Err(e) => {
-                    s.discord.settings_ext.error_note = Some(e);
+                Err(_) => {
+                    s.discord.settings_ext.error_note =
+                        Some("Couldn’t save that change. Try again.".into());
                 }
             },
         );
@@ -518,12 +531,17 @@ impl AppState {
                             }
                         }
                         Ok(rep) => {
-                            s.discord.settings_ext.account_error = rep
-                                .message
-                                .or_else(|| Some("Discord didn't send your account.".into()));
+                            s.discord.settings_ext.account_error = rep.message.or_else(|| {
+                                Some(
+                                    "Couldn’t load your account. Reopen settings to try again."
+                                        .into(),
+                                )
+                            });
                         }
-                        Err(e) => {
-                            s.discord.settings_ext.account_error = Some(e);
+                        Err(_) => {
+                            s.discord.settings_ext.account_error = Some(
+                                "Couldn’t load your account. Reopen settings to try again.".into(),
+                            );
                         }
                     }
                 },
@@ -761,8 +779,14 @@ impl AppState {
             return;
         }
         self.discord.settings_ext.mic_test_active = on;
+        self.discord.settings_ext.mic_test_renewed_at = on.then(Instant::now);
         if !on {
             self.discord.settings_ext.mic_level = None;
+            self.discord
+                .settings_ext
+                .mic_meter_rect
+                .set([0.0, 0.0, 0.0, 6.0]);
+            self.discord.settings_ext.mic_meter_fill.set(fg_muted());
         }
         if self.status != HostStatus::Connected {
             return;
@@ -871,8 +895,63 @@ impl AppState {
     }
 
     pub fn handle_discord_mic_level(&mut self, level: DiscordMicLevel) -> bool {
+        let visible = self.room == Room::Discord
+            && self.discord.settings_open
+            && self.discord.settings_page == DiscordSettingsPage::Voice;
+        if !visible {
+            if self.discord.settings_ext.mic_test_active {
+                self.set_discord_mic_test(false);
+                self.set_discord_mic_monitor(false);
+            }
+            self.discord.settings_ext.mic_level = Some(level);
+            return false;
+        }
+        if self.status == HostStatus::Connected
+            && self.discord.settings_ext.mic_test_active
+            && self
+                .discord
+                .settings_ext
+                .mic_test_renewed_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
+        {
+            self.discord.settings_ext.mic_test_renewed_at = Some(Instant::now());
+            #[cfg(windows)]
+            self.call_host_async(
+                METHOD_DISCORD_MIC_TEST,
+                json!({ "on": true }),
+                |_s, _res: Result<ActionResult, String>| {},
+            );
+        }
+        let fill = db_fill_ratio(level.after).clamp(0.0, 1.0);
+        let track_w = self.discord.settings_ext.mic_meter_width;
+        if track_w > 0.0 {
+            self.discord.settings_ext.mic_meter_rect.set([
+                0.0,
+                0.0,
+                (track_w * fill).clamp(0.0, track_w),
+                6.0,
+            ]);
+        }
+        self.discord
+            .settings_ext
+            .mic_meter_fill
+            .set(if level.voiced { good() } else { fg_muted() });
+        let prev_text = self.discord.settings_ext.mic_level.as_ref().map(|p| {
+            (
+                p.after.clamp(-100.0, 0.0).round() as i32,
+                p.voiced,
+                mic_advice(p),
+                suppression_detail(&p.stages.suppression),
+            )
+        });
+        let next_text = Some((
+            level.after.clamp(-100.0, 0.0).round() as i32,
+            level.voiced,
+            mic_advice(&level),
+            suppression_detail(&level.stages.suppression),
+        ));
         self.discord.settings_ext.mic_level = Some(level);
-        self.discord.settings_open && self.discord.settings_page == DiscordSettingsPage::Voice
+        prev_text != next_text
     }
 
     pub fn handle_discord_keybind(&mut self, action: &str) -> bool {
@@ -1169,7 +1248,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
             username,
             Some(
                 set_btn("dc-set-edit-uname", "Edit", None)
-                    .label("Edit: Username")
+                    .label("Edit username")
                     .on_press(|s: &mut AppState| {
                         s.open_external_url("https://discord.com/settings")
                     }),
@@ -1184,7 +1263,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
                     if email != "None" { "Edit" } else { "Add" },
                     None,
                 )
-                .label("Edit: Email")
+                .label("Edit email")
                 .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
             ),
         ),
@@ -1197,7 +1276,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
                     if phone != "None" { "Edit" } else { "Add" },
                     None,
                 )
-                .label("Edit: Phone number")
+                .label("Edit phone number")
                 .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
             ),
         ),
@@ -1264,7 +1343,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
             SetRow::new("Password")
                 .control(
                     set_btn("dc-set-edit-pass", "Edit", None)
-                        .label("Edit: Password")
+                        .label("Edit password")
                         .on_press(|s: &mut AppState| {
                             s.open_external_url("https://discord.com/settings")
                         }),
@@ -1407,6 +1486,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             SetRow::new("Server nickname").build_stacked(profile_input(
                 text_input(&ext.profile_nick_input, type_body())
                     .key("dc-prof-nick")
+                    .label("Server nickname")
                     .placeholder("Nickname in this server", fg_muted())
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
@@ -1419,6 +1499,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             SetRow::new("Display name").build_stacked(profile_input(
                 text_input(&ext.profile_name_input, type_body())
                     .key("dc-prof-dname")
+                    .label("Display name")
                     .placeholder("Display name", fg_muted())
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
@@ -1432,6 +1513,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         SetRow::new("Pronouns").build_stacked(profile_input(
             text_input(&ext.profile_pronouns_input, type_body())
                 .key("dc-prof-pronouns")
+                .label("Pronouns")
                 .placeholder("Add your pronouns", fg_muted())
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
@@ -1444,6 +1526,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             text_field(
                 text_input(&ext.profile_bio_input, type_body())
                     .key("dc-prof-bio")
+                    .label("About me")
                     .placeholder("Tell people about yourself", fg_muted())
                     .min_h(56.0)
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -1735,11 +1818,6 @@ fn voice_page(s: &AppState) -> Vec<Group> {
         ));
     }
 
-    let meter_fill = ext
-        .mic_level
-        .as_ref()
-        .map(|l| db_fill_ratio(l.after))
-        .unwrap_or(0.0);
     let meter_voiced = ext.mic_level.as_ref().is_some_and(|l| l.voiced);
     let meter_db = ext
         .mic_level
@@ -1779,12 +1857,31 @@ fn voice_page(s: &AppState) -> Vec<Group> {
                 .radius(RADIUS_PILL)
                 .fill(selected_fill())
                 .clip_rounded(3.0)
+                .on_layout(|s: &mut AppState, r| {
+                    if r[2] > 0.0 && (s.discord.settings_ext.mic_meter_width - r[2]).abs() > 1.0 {
+                        s.discord.settings_ext.mic_meter_width = r[2];
+                        let fill = s
+                            .discord
+                            .settings_ext
+                            .mic_level
+                            .as_ref()
+                            .map(|l| db_fill_ratio(l.after).clamp(0.0, 1.0))
+                            .unwrap_or(0.0);
+                        s.discord.settings_ext.mic_meter_rect.set([
+                            0.0,
+                            0.0,
+                            (r[2] * fill).clamp(0.0, r[2]),
+                            6.0,
+                        ]);
+                    }
+                })
                 .child(
-                    el().h_full()
-                        .w_frac(meter_fill.clamp(0.0, 1.0))
+                    el().w(0.0)
+                        .h(6.0)
                         .radius(RADIUS_PILL)
                         .fill(if meter_voiced { good() } else { fg_muted() })
-                        .motion(SPRING_QUICK),
+                        .live_rect(ext.mic_meter_rect.smooth(SPRING_QUICK))
+                        .live_fill(&ext.mic_meter_fill),
                 ),
         );
 
@@ -2187,7 +2284,7 @@ fn chat_page(s: &AppState) -> Vec<Group> {
             vec![choice(
                 "dc-set-layout",
                 "Discord layout",
-                Some("Switch between Exo's top server bar and classic Discord's left server rail."),
+                Some("Switch between Exo’s top server bar and classic Discord’s left server rail."),
                 layout_val,
                 vec![("exo".into(), "Exo"), ("classic".into(), "Classic Discord")],
                 |s, v: String| s.set_discord_layout(&v),
@@ -2436,13 +2533,13 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
     ];
     let sel_on = sel_sound && !mute_all;
     sound_rows.push(
-        SetRow::new("New message in the channel I'm reading")
+        SetRow::new("New message in the channel I’m reading")
             .control(controls(vec![
                 set_btn("dc-snd-prev-message3", "Preview", None)
                     .on_press(|s: &mut AppState| s.play_discord_ui_sound("message3", true)),
                 switch_pill_keyed(
                     "dc-snd-sel-ch",
-                    "New message in the channel I'm reading",
+                    "New message in the channel I’m reading",
                     sel_on,
                 )
                 .on_press(move |s: &mut AppState| {
@@ -2526,7 +2623,7 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
                 ),
                 toggle(
                     "dc-set-n-prof",
-                    "Friends' profile updates",
+                    "Friends’ profile updates",
                     None,
                     prof_notif,
                     move |s: &mut AppState| {
@@ -2982,7 +3079,7 @@ const SEARCH_INDEX: &[(&str, DiscordSettingsPage)] = &[
     ),
     ("Friends coming online", DiscordSettingsPage::Notifications),
     (
-        "Friends' profile updates",
+        "Friends’ profile updates",
         DiscordSettingsPage::Notifications,
     ),
     (
@@ -3077,14 +3174,16 @@ fn settings_modal(s: &AppState) -> El {
             DiscordSettingsPage::ALL
                 .into_iter()
                 .map(|p| {
-                    nav_item(
+                    let active = p == page;
+                    let item = nav_item(
                         "dc-set",
                         p.key(),
                         p.label(),
                         page_icon(p),
-                        p == page,
+                        active,
                         move |s: &mut AppState| s.select_discord_settings_page(p),
-                    )
+                    );
+                    if active { item.autofocus() } else { item }
                 })
                 .collect(),
         )
@@ -3153,15 +3252,12 @@ fn settings_modal(s: &AppState) -> El {
                         .grow(1.0)
                         .min_w(0.0),
                 )
-                .child(
-                    header_button(
-                        "dc-set-err-x",
-                        "Dismiss error",
-                        icon_close(12.0, FG),
-                        |s: &mut AppState| s.discord.settings_ext.error_note = None,
-                    )
-                    .size(22.0, 22.0),
-                ),
+                .child(header_button(
+                    "dc-set-err-x",
+                    "Dismiss error",
+                    icon_close(12.0, FG),
+                    |s: &mut AppState| s.discord.settings_ext.error_note = None,
+                )),
         );
     }
     body = body.child(stack(groups));
@@ -3199,53 +3295,34 @@ fn settings_modal(s: &AppState) -> El {
 
 pub fn custom_status_modal(s: &AppState) -> El {
     let cur_clear = s.discord.settings_ext.custom_status_clear_ms;
-    let mut clear_pills = row().gap(6.0).wrap();
-    for (idx, (ms, lbl)) in CLEAR_AFTER_OPTIONS.into_iter().enumerate() {
-        let active = cur_clear == ms;
-        clear_pills = clear_pills.child(
-            filter_pill(format!("dc-cstatus-clear-{idx}"), lbl, active).on_press(
-                move |s: &mut AppState| s.discord.settings_ext.custom_status_clear_ms = ms,
-            ),
+    let clear_pills = row()
+        .role("radiogroup")
+        .focus_group()
+        .w_full()
+        .gap(6.0)
+        .flex_wrap()
+        .children(
+            CLEAR_AFTER_OPTIONS
+                .into_iter()
+                .enumerate()
+                .map(|(idx, (ms, lbl))| {
+                    Chip::new(format!("dc-cstatus-clear-{idx}"), lbl, cur_clear == ms)
+                        .role("radio")
+                        .on_press(move |s: &mut AppState| {
+                            s.discord.settings_ext.custom_status_clear_ms = ms;
+                        })
+                }),
         );
-    }
 
-    let panel = col()
-        .key("dc-cstatus-modal")
-        .w(420.0)
-        .padding(20.0)
+    let body = col()
+        .w_full()
         .gap(14.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| {
-            s.discord.custom_status_open = false
-        })
-        .modal_scrim(scrim_fill())
-        .hit()
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .child(text("Set your status").font(type_section()).color(FG))
-                .child(
-                    el().key("dc-cstatus-x")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .size(28.0, 28.0)
-                        .radius(RADIUS_PILL)
-                        .hover(hover_fill())
-                        .center()
-                        .on_press(|s: &mut AppState| s.discord.custom_status_open = false)
-                        .child(icon_close(14.0, FG)),
-                ),
-        )
         .child(
             text_input(&s.discord.custom_status_input, type_body())
                 .key("dc-cstatus-input")
-                .placeholder("What's going on?", fg_muted())
+                .label("Custom status")
+                .autofocus()
+                .placeholder("What’s going on?", fg_muted())
                 .w_full()
                 .h(38.0)
                 .px(12.0)
@@ -3261,38 +3338,47 @@ pub fn custom_status_modal(s: &AppState) -> El {
         )
         .child(
             col()
+                .w_full()
                 .gap(6.0)
                 .child(text("Clear after").font(type_label()).color(fg_muted()))
                 .child(clear_pills),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .children(s.discord.custom_status.is_some().then(|| {
-                    glass_button_opt("dc-cstatus-clear", "Clear", None, false)
-                        .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(true))
-                }))
-                .child(
-                    glass_button_opt("dc-cstatus-cancel", "Cancel", None, false)
-                        .on_press(|s: &mut AppState| s.discord.custom_status_open = false),
-                )
-                .child(
-                    primary_button(
-                        "dc-cstatus-save",
-                        "Save",
-                        Some(icon_check(14.0, PRIMARY_FG)),
-                    )
-                    .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(false)),
-                ),
         );
-    let panel = apply_glass(panel, ExoGlass::Sheet);
 
-    el().key("dc-cstatus-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(panel)
+    let mut actions = Vec::new();
+    if s.discord.custom_status.is_some() {
+        actions.push(
+            Btn::secondary("dc-cstatus-clear", "Clear")
+                .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(true)),
+        );
+    }
+    actions.push(
+        Btn::secondary("dc-cstatus-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.custom_status_open = false),
+    );
+    actions.push(
+        Btn::primary("dc-cstatus-save", "Save")
+            .icon(icon_check(14.0, PRIMARY_FG))
+            .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(false)),
+    );
+
+    let (w, max_h) = dc_modal_size(s, 420.0, 380.0);
+    dc_finish_modal(
+        modal_host("dc-cstatus-modal", |s: &mut AppState| {
+            s.discord.custom_status_open = false;
+        })
+        .label("Set your status")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar(
+            "Set your status",
+            "dc-cstatus-x",
+            |s| s.discord.custom_status_open = false,
+        ))
+        .child(body)
+        .footer(dc_modal_footer(actions))
+        .build(),
+    )
 }
 
 #[cfg(test)]
@@ -3384,5 +3470,79 @@ mod tests {
         assert!(app.discord.settings_ext.client.even_voices);
         assert_eq!(app.discord.settings_ext.client.voice_target_lufs, -16);
         assert!(app.discord.settings_ext.client.mic_auto_gain);
+    }
+
+    #[test]
+    fn discord_settings_opens_with_focus_on_active_nav_item_not_close() {
+        let mut s = AppState::default();
+        s.room = crate::state::Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.settings_open = true;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.2);
+        assert!(rt.state.discord.settings_open);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.3);
+        assert!(rt.state.discord.settings_open);
+    }
+
+    #[test]
+    fn handle_discord_mic_level_stops_mic_test_when_hidden_and_skips_redundant_rebuilds() {
+        let mut s = AppState::default();
+        s.room = Room::Library;
+        s.discord.settings_ext.mic_test_active = true;
+        s.discord.settings_ext.mic_monitor_on = true;
+        let sample = DiscordMicLevel {
+            after: -24.0,
+            voiced: false,
+            heard: None,
+            ..Default::default()
+        };
+        assert!(!s.handle_discord_mic_level(sample.clone()));
+        assert!(!s.discord.settings_ext.mic_test_active);
+        assert!(!s.discord.settings_ext.mic_monitor_on);
+
+        s.room = Room::Discord;
+        s.discord.settings_open = true;
+        s.discord.settings_page = DiscordSettingsPage::Voice;
+        s.discord.settings_ext.mic_test_active = true;
+        s.discord.settings_ext.mic_meter_width = 200.0;
+        s.discord.settings_ext.mic_level = None;
+
+        assert!(s.handle_discord_mic_level(sample));
+        assert!(s.discord.settings_ext.mic_meter_rect.get()[2] > 0.0);
+
+        let same_text = DiscordMicLevel {
+            after: -24.2,
+            voiced: false,
+            heard: None,
+            ..Default::default()
+        };
+        assert!(!s.handle_discord_mic_level(same_text));
+
+        let speaking = DiscordMicLevel {
+            after: -18.0,
+            voiced: true,
+            heard: None,
+            ..Default::default()
+        };
+        assert!(s.handle_discord_mic_level(speaking));
     }
 }

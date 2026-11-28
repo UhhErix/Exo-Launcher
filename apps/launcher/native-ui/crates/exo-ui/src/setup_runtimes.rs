@@ -1,8 +1,7 @@
-use exo_kit::{FG, RADIUS_CARD, amoled_card, bad, fg_muted, type_body, type_small};
+use exo_kit::{Btn, FG, RADIUS_CARD, amoled_card, bad, fg_muted, type_body, type_small};
 use rune::{El, col, row, text};
 use serde_json::Value;
 
-use crate::settings::set_primary_btn;
 use crate::state::AppState;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -204,29 +203,30 @@ pub(crate) fn card_view(s: &AppState) -> Option<El> {
             .map(|item| item.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+        let n = state.missing.len();
         left = left.child(
-            text(format!("{} missing: {names}", state.missing.len()))
-                .key("setup-runtimes-missing")
-                .font(type_small())
-                .color(fg_muted())
-                .wrap(),
+            text(format!(
+                "{n} missing runtime{}: {names}",
+                if n == 1 { "" } else { "s" }
+            ))
+            .key("setup-runtimes-missing")
+            .font(type_small())
+            .color(fg_muted())
+            .wrap(),
         );
     }
     head = head.child(left);
     if !state.missing.is_empty() {
-        let mut install = set_primary_btn(
+        let install = Btn::primary(
             "setup-runtimes-install",
             if state.busy {
                 "Installing…"
             } else {
                 "Install"
             },
-            None,
         )
-        .disabled(state.busy);
-        if !state.busy {
-            install = install.on_press(|s: &mut AppState| s.setup_install_runtimes());
-        }
+        .disabled(state.busy)
+        .on_press(|s: &mut AppState| s.setup_install_runtimes());
         head = head.child(install);
     }
     card = card.child(head);

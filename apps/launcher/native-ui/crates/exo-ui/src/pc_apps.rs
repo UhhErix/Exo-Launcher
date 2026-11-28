@@ -5,104 +5,55 @@ use crate::pc_state::{
 use crate::pc_wp9_actions::UndoTarget;
 use crate::state::AppState;
 use exo_kit::{
-    BG, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE,
-    SPRING_QUICK, TRANSPARENT, bad, fg_muted, float_line, glass_rim_bottom, glass_rim_top, good,
-    hex, hover_fill, icon_check, icon_chevron_down, icon_chevron_up, icon_search, pressed_fill,
-    scaled, switch_pill_keyed, type_body, type_control, type_section, type_small, warn,
+    BG, BadgeTone, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow, PAGE_GAP,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H,
+    ROW_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    SearchField, Switch, amoled_card, bad, card_border, chip_row, divider, fg_muted,
+    focus_ring_color, good, hover_fill, icon_check, icon_chevron_down, list_card, page_card,
+    page_frame, pressed_fill, scaled, status_badge, subtle_fill, type_body, type_control,
+    type_section, type_small, warn,
 };
 use exo_rpc::{
     AppFind, AppLeftover, InstalledAppItem, LeftoverSummary, StartupItem, StartupRemovedItem,
 };
-use rune::{
-    Color, Cursor, El, Key, ScrollSpec, SurfaceFit, TextStyle, Transition, col, edit_access, el,
-    row, text, text_input,
-};
+use rune::{Cursor, El, Key, SpringPair, SurfaceFit, Transition, col, edit_access, el, row, text};
 
 const JUNK_WORTH: u64 = 100_000_000;
 const CACHE_WORTH: u64 = 50_000_000;
 
-fn apps_secondary() -> Color {
-    hex(0xdcdcdc, 1.0)
-}
-
-fn apps_danger_fg() -> Color {
-    hex(0xff7979, 1.0)
-}
-
-fn apps_pill(key: &'static str, label: &'static str, active: bool) -> El {
+fn checkbox_btn(
+    key: String,
+    label: String,
+    checked: bool,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
     el().key(key)
-        .role("tab")
+        .role("checkbox")
         .label(label)
+        .checked(checked)
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .h(28.0)
-        .px(12.0)
+        .size(28.0, 28.0)
+        .radius(RADIUS_SMALL)
         .center()
-        .radius(RADIUS_PILL)
-        .fill(if active { FG } else { TRANSPARENT })
-        .hover(if active { FG } else { hover_fill() })
-        .press(if active { FG } else { pressed_fill() })
+        .hover(hover_fill())
+        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
-        .child(text(label).font(type_control()).color(if active {
-            PRIMARY_FG
-        } else {
-            apps_secondary()
-        }))
-}
-
-fn flat_btn(
-    key: String,
-    label: impl Into<String>,
-    primary: bool,
-    danger: bool,
-    disabled: bool,
-) -> El {
-    let lbl = label.into();
-    let (fill, hover_bg, press_bg, fg) = if danger {
-        (
-            FG.alpha(0.03),
-            hover_fill(),
-            pressed_fill(),
-            apps_danger_fg(),
+        .on_press(on_press)
+        .child(
+            el().size(18.0, 18.0)
+                .radius(4.0)
+                .center()
+                .fill(if checked { FG } else { BG })
+                .border(1.0, if checked { FG } else { card_border() })
+                .motion(SPRING_QUICK)
+                .children(checked.then(|| icon_check(11.0, PRIMARY_FG))),
         )
-    } else if primary {
-        (FG, FG.alpha(0.90), FG.alpha(0.82), PRIMARY_FG)
-    } else {
-        (FG.alpha(0.03), hover_fill(), pressed_fill(), FG)
-    };
-    let btn = el()
-        .key(key)
-        .role("button")
-        .label(lbl.clone())
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .focusable(!disabled)
-        .disabled(disabled)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(26.0)
-        .px(10.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(fill)
-        .hover(hover_bg)
-        .press(press_bg)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
-        .child(text(lbl).font(type_control()).color(fg));
-    if primary {
-        btn.border(1.0, FG)
-    } else {
-        btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-    }
 }
 
 fn names_summary(list: &[String]) -> String {
@@ -202,37 +153,44 @@ fn ready_row(
     error: Option<String>,
     actions: El,
 ) -> El {
-    col()
-        .w_full()
-        .child(el().w_full().h(1.0).fill(float_line()))
+    if !done {
+        return ListRow::new(title)
+            .detail(detail)
+            .error(error)
+            .control(actions)
+            .build();
+    }
+    let left = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
         .child(
-            row()
+            text(title)
+                .font(type_control())
+                .color(good())
                 .w_full()
-                .min_h(60.0)
-                .pt(11.0)
-                .pb(9.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(5.0)
-                        .child(
-                            text(title)
-                                .font(type_control())
-                                .color(if done { good() } else { FG })
-                                .wrap(),
-                        )
-                        .children(
-                            detail
-                                .map(|d| text(d).font(type_small()).color(apps_secondary()).wrap()),
-                        )
-                        .children(error.map(|e| text(e).font(type_small()).color(bad()).wrap())),
-                )
-                .child(actions),
+                .wrap(),
         )
+        .children(
+            detail
+                .filter(|d| !d.is_empty())
+                .map(|d| text(d).font(type_small()).color(fg_muted()).w_full().wrap()),
+        )
+        .children(
+            error
+                .filter(|e| !e.is_empty())
+                .map(|e| text(e).font(type_small()).color(bad()).w_full().wrap()),
+        );
+    col().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(
+        row()
+            .w_full()
+            .min_h(ROW_INNER_MIN_H)
+            .gap(ROW_GAP)
+            .justify_between()
+            .center_y()
+            .child(left)
+            .child(row().justify_end().center_y().child(actions)),
+    )
 }
 
 fn defaults_row(name: &str, types: &[String], key_prefix: &str) -> Option<El> {
@@ -258,19 +216,14 @@ fn defaults_row(name: &str, types: &[String], key_prefix: &str) -> Option<El> {
         Some(detail),
         false,
         None,
-        flat_btn(
-            format!("apps-defaults-{key_prefix}"),
-            "Default apps",
-            false,
-            false,
-            false,
-        )
-        .on_press(|s: &mut AppState| s.open_default_apps()),
+        Btn::secondary(format!("apps-defaults-{key_prefix}"), "Default apps")
+            .compact()
+            .on_press(|s: &mut AppState| s.open_default_apps()),
     ))
 }
 
-fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
-    let mut wrap = col().w_full();
+fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     let entry_id_opt = (!is_tidy).then(|| entry.id.clone());
     let key_pfx = if is_tidy {
         "tidy".to_string()
@@ -279,11 +232,12 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
     };
 
     if entry.undone {
-        return wrap.child(ready_row("Put back".into(), None, true, None, row()));
+        rows.push(ready_row("Put back".into(), None, true, None, row()));
+        return rows;
     }
 
     if let Some(ref line) = entry.cleared_line {
-        let mut acts = row().gap(8.0).center_y();
+        let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
         if let Some(ref tok) = entry.undo_token {
             let tok_c = tok.clone();
             let tgt = if is_tidy {
@@ -292,17 +246,14 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
                 UndoTarget::Removed(entry.id.clone())
             };
             acts = acts.child(
-                flat_btn(
-                    format!("apps-undo-{key_pfx}"),
-                    "Put back",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.undo_app_cleanup(tgt.clone(), tok_c.clone())),
+                Btn::secondary(format!("apps-undo-{key_pfx}"), "Put back")
+                    .compact()
+                    .on_press(move |s: &mut AppState| {
+                        s.undo_app_cleanup(tgt.clone(), tok_c.clone())
+                    }),
             );
         }
-        wrap = wrap.child(ready_row(
+        rows.push(ready_row(
             line.clone(),
             None,
             true,
@@ -320,9 +271,9 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
                 &key_pfx,
             )
         {
-            wrap = wrap.child(def);
+            rows.push(def);
         }
-        return wrap;
+        return rows;
     }
 
     let Some(ref find) = entry.find else {
@@ -330,7 +281,8 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
             .message
             .clone()
             .unwrap_or_else(|| format!("{} is gone", entry.name));
-        return wrap.child(ready_row(title, None, true, entry.error.clone(), row()));
+        rows.push(ready_row(title, None, true, entry.error.clone(), row()));
+        return rows;
     };
 
     if !is_tidy && find.auto {
@@ -345,29 +297,24 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
         } else {
             format!("{} is gone, and left nothing behind.", entry.name)
         };
-        let mut acts = row().gap(8.0).center_y();
+        let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
         if let Some(ref tok) = find.undo {
             let tok_c = tok.clone();
             let rid = entry.id.clone();
             acts = acts.child(
-                flat_btn(
-                    format!("apps-undo-{key_pfx}"),
-                    "Put back",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| {
-                    s.undo_app_cleanup(UndoTarget::Removed(rid.clone()), tok_c.clone())
-                }),
+                Btn::secondary(format!("apps-undo-{key_pfx}"), "Put back")
+                    .compact()
+                    .on_press(move |s: &mut AppState| {
+                        s.undo_app_cleanup(UndoTarget::Removed(rid.clone()), tok_c.clone())
+                    }),
             );
         }
-        wrap = wrap.child(ready_row(line, None, true, entry.error.clone(), acts));
+        rows.push(ready_row(line, None, true, entry.error.clone(), acts));
         if find.items.is_empty() {
             if let Some(def) = defaults_row(&entry.name, &find.defaults, &key_pfx) {
-                wrap = wrap.child(def);
+                rows.push(def);
             }
-            return wrap;
+            return rows;
         }
     }
 
@@ -375,7 +322,7 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
         "Left by programs that are gone".into()
     } else if find.auto {
         if find.declined {
-            "Windows’ permission was declined".into()
+            "Windows blocked this cleanup. Approve the prompt and try again.".into()
         } else {
             "Remaining files".into()
         }
@@ -384,11 +331,11 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
     };
 
     if find.items.is_empty() {
-        wrap = wrap.child(ready_row(title, None, true, entry.error.clone(), row()));
+        rows.push(ready_row(title, None, true, entry.error.clone(), row()));
         if let Some(def) = defaults_row(&entry.name, &find.defaults, &key_pfx) {
-            wrap = wrap.child(def);
+            rows.push(def);
         }
-        return wrap;
+        return rows;
     }
 
     let chosen_count = find
@@ -396,29 +343,27 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
         .iter()
         .filter(|i| entry.picks.contains(&i.id))
         .count();
-    let mut acts = row().gap(6.0).center_y();
+    let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
     if chosen_count > 0 {
         let eid = entry_id_opt.clone();
         acts = acts.child(
-            flat_btn(
+            Btn::primary(
                 format!("apps-clean-{key_pfx}"),
                 format!("Clean up {chosen_count}"),
-                true,
-                false,
-                busy,
             )
+            .compact()
+            .disabled(busy)
             .on_press(move |s: &mut AppState| s.clean_app_leftovers(eid.clone())),
         );
     }
     let eid_rev = entry_id_opt.clone();
     acts = acts.child(
-        flat_btn(
+        Btn::secondary(
             format!("apps-review-{key_pfx}"),
             if entry.review_open { "Hide" } else { "Review" },
-            false,
-            false,
-            false,
         )
+        .compact()
+        .expanded(entry.review_open)
         .on_press(move |s: &mut AppState| {
             let target = match eid_rev.as_deref() {
                 None => s.pc.apps_tidy.as_mut(),
@@ -431,26 +376,28 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
     );
     let eid_lv = entry_id_opt.clone();
     acts = acts.child(
-        flat_btn(
-            format!("apps-leave-{key_pfx}"),
-            "Leave",
-            false,
-            false,
-            false,
-        )
-        .on_press(move |s: &mut AppState| s.leave_app_leftovers(eid_lv.clone())),
+        Btn::secondary(format!("apps-leave-{key_pfx}"), "Skip cleanup")
+            .compact()
+            .on_press(move |s: &mut AppState| s.leave_app_leftovers(eid_lv.clone())),
     );
 
-    wrap = wrap.child(ready_row(
+    let main_row = ready_row(
         title,
         Some(find_detail(find, is_tidy, is_tidy)),
         false,
         entry.error.clone(),
         acts,
-    ));
+    );
 
     if entry.review_open {
-        let mut items_col = col().w_full().pl(16.0).pb(8.0).gap(4.0);
+        let mut items_col = col()
+            .key(format!("apps-review-list-{key_pfx}"))
+            .w_full()
+            .pl(ROW_PAD_X + 12.0)
+            .pr(ROW_PAD_X)
+            .pb(ROW_PAD_Y)
+            .gap(4.0)
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
         for item in &find.items {
             let picked = entry.picks.contains(&item.id);
             let item_id = item.id;
@@ -460,7 +407,7 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
                 note_parts.push(&item.because);
             }
             if item.store {
-                note_parts.push("With its driver store package, saved first");
+                note_parts.push("Driver backup saved first");
             }
             if let Some(ref n) = item.note
                 && !n.is_empty()
@@ -470,35 +417,25 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
             items_col = items_col.child(
                 row()
                     .w_full()
-                    .py(6.0)
+                    .py(4.0)
                     .gap(10.0)
                     .center_y()
-                    .child(
-                        el().key(format!("apps-pick-{key_pfx}-{}", item.id))
-                            .role("checkbox")
-                            .label(format!("Clear {}", item.path))
-                            .checked(picked)
-                            .cursor(Cursor::Pointer)
-                            .focusable(true)
-                            .hit()
-                            .size(18.0, 18.0)
-                            .radius(4.0)
-                            .center()
-                            .fill(if picked { FG } else { BG })
-                            .border(1.0, if picked { FG } else { float_line() })
-                            .on_press(move |s: &mut AppState| {
-                                let target = match eid_pick.as_deref() {
-                                    None => s.pc.apps_tidy.as_mut(),
-                                    Some(id) => s.pc.apps_removed.iter_mut().find(|r| r.id == id),
-                                };
-                                if let Some(e) = target
-                                    && !e.picks.remove(&item_id)
-                                {
-                                    e.picks.insert(item_id);
-                                }
-                            })
-                            .children(picked.then(|| icon_check(11.0, PRIMARY_FG))),
-                    )
+                    .child(checkbox_btn(
+                        format!("apps-pick-{key_pfx}-{}", item.id),
+                        format!("Clear {}", item.path),
+                        picked,
+                        move |s: &mut AppState| {
+                            let target = match eid_pick.as_deref() {
+                                None => s.pc.apps_tidy.as_mut(),
+                                Some(id) => s.pc.apps_removed.iter_mut().find(|r| r.id == id),
+                            };
+                            if let Some(e) = target
+                                && !e.picks.remove(&item_id)
+                            {
+                                e.picks.insert(item_id);
+                            }
+                        },
+                    ))
                     .child(
                         col()
                             .grow(1.0)
@@ -508,13 +445,15 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
                                 text(item.path.clone())
                                     .font(type_small())
                                     .color(FG)
-                                    .truncate(),
+                                    .w_full()
+                                    .wrap(),
                             )
                             .children((!note_parts.is_empty()).then(|| {
                                 text(note_parts.join(" · "))
                                     .font(type_small())
                                     .color(fg_muted())
-                                    .truncate()
+                                    .w_full()
+                                    .wrap()
                             })),
                     )
                     .children((item.bytes > 0).then(|| {
@@ -524,7 +463,9 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
                     })),
             );
         }
-        wrap = wrap.child(items_col);
+        rows.push(col().w_full().child(main_row).child(items_col));
+    } else {
+        rows.push(main_row);
     }
 
     if let Some(def) = defaults_row(
@@ -536,41 +477,36 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> El {
         &find.defaults,
         &key_pfx,
     ) {
-        wrap = wrap.child(def);
+        rows.push(def);
     }
-    wrap
+    rows
 }
 
-fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
+fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> Option<El> {
     let busy = s.pc.apps_busy_id.is_some() || s.pc.apps_run.is_some();
     let armed = s.pc.armed_confirm.as_deref();
     let today = today_epoch_days();
 
-    let mut sec = col().key("apps-ready-section").w_full();
+    let mut rows: Vec<El> = Vec::new();
 
     for entry in &s.pc.apps_removed {
-        sec = sec.child(find_entry_rows(entry, false, busy));
+        rows.extend(find_entry_rows(entry, false, busy));
     }
 
     for ac in &s.pc.apps_auto_cleared {
-        let mut acts = row().gap(8.0).center_y();
+        let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
         if !ac.undone {
             let id_c = ac.id.clone();
             let id_u = ac.id.clone();
             acts = acts.child(
-                flat_btn(
-                    format!("apps-ac-undo-{}", ac.id),
-                    "Put back",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| {
-                    s.undo_app_cleanup(UndoTarget::AutoCleared(id_c.clone()), id_u.clone())
-                }),
+                Btn::secondary(format!("apps-ac-undo-{}", ac.id), "Put back")
+                    .compact()
+                    .on_press(move |s: &mut AppState| {
+                        s.undo_app_cleanup(UndoTarget::AutoCleared(id_c.clone()), id_u.clone())
+                    }),
             );
         }
-        sec = sec.child(ready_row(
+        rows.push(ready_row(
             if ac.undone {
                 "Put back".into()
             } else {
@@ -584,7 +520,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
     }
 
     if let Some(ref tidy) = s.pc.apps_tidy {
-        sec = sec.child(find_entry_rows(tidy, true, busy));
+        rows.extend(find_entry_rows(tidy, true, busy));
     }
 
     let replaced: Vec<&InstalledAppItem> = programs
@@ -601,20 +537,22 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
         } else {
             format!("Remove {}", replaced.len())
         };
-        sec = sec.child(ready_row(
+        rows.push(ready_row(
             format!("Exo does the job of {}", names_summary(&rep_names)),
             (rep_bytes > 0).then(|| format_bytes(rep_bytes)),
             false,
             None,
-            flat_btn("apps-remove-replaced".into(), btn_lbl, false, true, busy).on_press(
-                move |s: &mut AppState| {
+            Btn::danger("apps-remove-replaced", btn_lbl)
+                .compact()
+                .armed(is_armed)
+                .disabled(busy)
+                .on_press(move |s: &mut AppState| {
                     if s.pc.armed_confirm.as_deref() == Some("apps-replaced") {
                         s.uninstall_many_apps(rep_ids.clone());
                     } else {
                         s.pc.armed_confirm = Some("apps-replaced".into());
                     }
-                },
-            ),
+                }),
         ));
     }
 
@@ -623,7 +561,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
         if let Some((Some(ref done_line), ref err)) = s.pc.junk_cleaned
             && total < JUNK_WORTH
         {
-            sec = sec.child(ready_row(done_line.clone(), None, true, err.clone(), row()));
+            rows.push(ready_row(done_line.clone(), None, true, err.clone(), row()));
         } else if total >= JUNK_WORTH {
             let j_names: Vec<String> = junk
                 .iter()
@@ -642,39 +580,42 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
             let lbl = if is_armed {
                 format!("Delete {}?", format_bytes(total))
             } else {
-                "Clean".into()
+                "Clean up junk".into()
             };
-            sec = sec.child(ready_row(
+            let btn = if is_armed {
+                Btn::danger("apps-junk-clean", lbl).armed(true)
+            } else {
+                Btn::secondary("apps-junk-clean", lbl)
+            };
+            rows.push(ready_row(
                 format!("{} of junk", format_bytes(total)),
                 junk_detail,
                 false,
                 s.pc.junk_cleaned.as_ref().and_then(|(_, e)| e.clone()),
-                flat_btn("apps-junk-clean".into(), lbl, false, is_armed, busy).on_press(
-                    |s: &mut AppState| {
-                        if s.pc.armed_confirm.as_deref() == Some("junk-clean") {
-                            s.clean_apps_junk();
-                        } else {
-                            s.pc.armed_confirm = Some("junk-clean".into());
-                        }
-                    },
-                ),
+                btn.compact().disabled(busy).on_press(|s: &mut AppState| {
+                    if s.pc.armed_confirm.as_deref() == Some("junk-clean") {
+                        s.clean_apps_junk();
+                    } else {
+                        s.pc.armed_confirm = Some("junk-clean".into());
+                    }
+                }),
             ));
         }
     }
 
     if let Some((ref line, ref undo_tok, undone)) = s.pc.installer_cache_done {
-        let mut acts = row().gap(8.0).center_y();
+        let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
         if !undone && let Some(tok) = undo_tok {
             let tok_c = tok.clone();
             acts = acts.child(
-                flat_btn("apps-ic-undo".into(), "Put back", false, false, false).on_press(
-                    move |s: &mut AppState| {
+                Btn::secondary("apps-ic-undo", "Put back")
+                    .compact()
+                    .on_press(move |s: &mut AppState| {
                         s.undo_app_cleanup(UndoTarget::InstallerCache, tok_c.clone())
-                    },
-                ),
+                    }),
             );
         }
-        sec = sec.child(ready_row(
+        rows.push(ready_row(
             if undone {
                 "Put back".into()
             } else {
@@ -694,7 +635,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
         } else {
             "Clear".into()
         };
-        sec = sec.child(ready_row(
+        rows.push(ready_row(
             format!(
                 "{} of Windows Installer files no app needs",
                 format_bytes(cache.bytes)
@@ -706,15 +647,17 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
             )),
             false,
             s.pc.installer_cache_error.clone(),
-            flat_btn("apps-inst-cache-clean".into(), lbl, false, true, busy).on_press(
-                |s: &mut AppState| {
+            Btn::danger("apps-inst-cache-clean", lbl)
+                .compact()
+                .armed(is_armed)
+                .disabled(busy)
+                .on_press(|s: &mut AppState| {
                     if s.pc.armed_confirm.as_deref() == Some("inst-cache") {
                         s.clean_installer_cache();
                     } else {
                         s.pc.armed_confirm = Some("inst-cache".into());
                     }
-                },
-            ),
+                }),
         ));
     }
 
@@ -725,7 +668,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
     if !idle.is_empty() {
         let idle_bytes: u64 = idle.iter().filter_map(|a| a.bytes).sum();
         let idle_names: Vec<String> = idle.iter().map(|a| a.name.clone()).collect();
-        sec = sec.child(ready_row(
+        rows.push(ready_row(
             format!(
                 "{} {} not opened in three months",
                 idle.len(),
@@ -738,17 +681,17 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> El {
             )),
             false,
             None,
-            flat_btn("apps-show-unused".into(), "Show", false, false, false).on_press(
-                |s: &mut AppState| {
+            Btn::secondary("apps-show-unused", "Show")
+                .compact()
+                .on_press(|s: &mut AppState| {
                     s.pc.apps_only_unused = true;
                     s.pc.apps_sort_by = AppsSortBy::Size;
                     s.pc.apps_sort_back = false;
-                },
-            ),
+                }),
         ));
     }
 
-    sec
+    (!rows.is_empty()).then(|| list_card(None, None, rows).key("apps-ready-section"))
 }
 
 fn last_used_label(app: &InstalledAppItem) -> Option<String> {
@@ -778,33 +721,21 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
 
     let leading = if select_mode && pickable {
         let id_pick = app.id.clone();
-        el().key(format!("app-pick-{}", app.id))
-            .role("checkbox")
-            .label(format!("Select {}", app.name))
-            .checked(picked)
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .hit()
-            .size(28.0, 28.0)
-            .center()
-            .on_press(move |s: &mut AppState| {
+        checkbox_btn(
+            format!("app-pick-{}", app.id),
+            format!("Select {}", app.name),
+            picked,
+            move |s: &mut AppState| {
                 if !s.pc.apps_picked.remove(&id_pick) {
                     s.pc.apps_picked.insert(id_pick.clone());
                 }
-            })
-            .child(
-                el().size(18.0, 18.0)
-                    .radius(4.0)
-                    .center()
-                    .fill(if picked { FG } else { BG })
-                    .border(1.0, if picked { FG } else { float_line() })
-                    .children(picked.then(|| icon_check(11.0, PRIMARY_FG))),
-            )
+            },
+        )
     } else if let Some(img) = s.app_icon_image(&app.id) {
         el().size(28.0, 28.0)
             .radius(RADIUS_SMALL)
             .center()
-            .fill(FG.alpha(0.06))
+            .fill(subtle_fill())
             .child(
                 el().size(20.0, 20.0)
                     .pixels_fit(img.pixels(), SurfaceFit::Fit),
@@ -819,12 +750,8 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
         el().size(28.0, 28.0)
             .radius(RADIUS_SMALL)
             .center()
-            .fill(FG.alpha(0.06))
-            .child(
-                text(initial)
-                    .font(TextStyle::new(scaled(12.0), 600.0))
-                    .color(fg_muted()),
-            )
+            .fill(subtle_fill())
+            .child(text(initial).font(type_section()).color(fg_muted()))
     };
 
     let sub = app
@@ -855,23 +782,10 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
             .center_y()
             .child(text("Removing…").font(type_small()).color(fg_muted()))
     } else if is_armed {
-        let confirm_btn = el()
-            .key(format!("app-confirm-{}", app.id))
-            .role("button")
-            .label(format!("Confirm uninstall {}", app.name))
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .hit()
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(26.0)
-            .px(10.0)
-            .center()
-            .radius(RADIUS_PILL)
-            .fill(bad())
-            .border(1.0, bad())
-            .hover(bad().alpha(0.90))
-            .press(bad().alpha(0.80))
+        let confirm_btn = Btn::danger(format!("app-confirm-{}", app.id), "Confirm uninstall")
+            .compact()
+            .armed(true)
+            .aria_label(format!("Confirm uninstall {}", app.name))
             .on_press(move |s: &mut AppState| s.arm_or_confirm_uninstall(&id))
             .on_key(|s: &mut AppState, ev, _| {
                 if ev.key == Key::Escape && s.pc.armed_uninstall.is_some() {
@@ -880,87 +794,65 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
                 } else {
                     false
                 }
-            })
-            .child(
-                text("Confirm uninstall")
-                    .font(type_control())
-                    .color(PRIMARY_FG),
-            );
+            });
         row()
             .key(format!("app-confirm-slot-{}", app.id))
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .pr(1.0)
             .justify_end()
             .center_y()
-            .transition(Transition::opacity())
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
             .child(confirm_btn)
     } else {
-        let uninstall_btn = el()
-            .key(format!("app-uninst-{}", app.id))
-            .role("button")
-            .label(format!("{action_word} {}", app.name))
-            .cursor(if disabled {
-                Cursor::NotAllowed
-            } else {
-                Cursor::Pointer
-            })
-            .focusable(!disabled)
+        let uninstall_btn = Btn::secondary(format!("app-uninst-{}", app.id), action_word)
+            .compact()
+            .aria_label(format!("{action_word} {}", app.name))
             .disabled(disabled)
-            .hit()
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(26.0)
-            .px(10.0)
-            .center()
-            .radius(RADIUS_PILL)
-            .fill(FG.alpha(0.03))
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .on_press(move |s: &mut AppState| s.arm_or_confirm_uninstall(&id))
-            .child(text(action_word).font(type_control()).color(FG));
+            .on_press(move |s: &mut AppState| s.arm_or_confirm_uninstall(&id));
         row()
             .key(format!("app-uninst-slot-{}", app.id))
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .pr(1.0)
             .justify_end()
             .center_y()
-            .transition(Transition::opacity())
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
             .child(uninstall_btn)
     };
 
     let mut content_row = row()
         .w_full()
-        .min_h(51.5)
-        .py(6.0)
-        .gap(12.0)
+        .min_h(ROW_INNER_MIN_H)
+        .gap(ROW_GAP)
         .center_y()
-        .hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_QUICK)
         .child(leading)
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .pt(1.0)
-                .gap(6.0)
+                .gap(2.0)
                 .child(
                     text(app.name.clone())
                         .font(type_control())
                         .color(FG)
-                        .truncate(),
+                        .w_full()
+                        .wrap(),
                 )
                 .children((!sub.is_empty()).then(|| {
                     text(sub)
                         .font(type_small())
-                        .color(apps_secondary())
-                        .truncate()
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap()
                 }))
-                .children(row_err.map(|e| text(e.clone()).font(type_small()).color(bad()).wrap())),
+                .children(row_err.map(|e| {
+                    text(e.clone())
+                        .font(type_small())
+                        .color(bad())
+                        .w_full()
+                        .wrap()
+                })),
         );
     if show_last_used {
         content_row = content_row.child(
@@ -968,7 +860,7 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
                 text(last_used)
                     .key(format!("app-used-{}", app.id))
                     .font(type_small())
-                    .color(apps_secondary())
+                    .color(fg_muted())
                     .truncate(),
             ),
         );
@@ -977,40 +869,61 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
         .child(
             row()
                 .w(scaled(72.0))
-                .pt(1.0)
                 .justify_end()
-                .child(text(size_txt).font(type_small()).color(apps_secondary())),
+                .child(text(size_txt).font(type_small()).color(fg_muted())),
         )
-        .child(el().w(scaled(108.0)).h(28.0).pt(2.0).child(action_slot));
+        .child(el().w(scaled(140.0)).h(28.0).child(action_slot));
 
     col()
         .key(format!("app-row-{}", app.id))
         .w_full()
-        .min_h(52.5)
-        .child(el().w_full().h(1.0).fill(float_line()))
+        .min_h(ROW_MIN_H)
+        .px(ROW_PAD_X)
+        .py(ROW_PAD_Y)
+        .justify_center()
         .child(content_row)
 }
 
 fn sort_head_btn(key: &'static str, label: &'static str, by: AppsSortBy, s: &AppState) -> El {
     let active = s.pc.apps_sort_by == by;
-    let mut inner = row().gap(4.0).center_y().child(
-        text(label)
-            .font(TextStyle::new(scaled(12.0), 500.0))
-            .color(if active { FG } else { apps_secondary() }),
-    );
+    let mut inner =
+        row()
+            .gap(4.0)
+            .center_y()
+            .child(
+                text(label)
+                    .font(type_control())
+                    .color(if active { FG } else { fg_muted() }),
+            );
     if active {
-        inner = inner.child(if s.pc.apps_sort_back {
-            icon_chevron_up(12.0, FG)
-        } else {
-            icon_chevron_down(12.0, FG)
-        });
+        inner = inner.child(
+            el().center()
+                .rotate(if s.pc.apps_sort_back {
+                    std::f32::consts::PI
+                } else {
+                    0.0
+                })
+                .motion(SPRING_MOVE)
+                .child(icon_chevron_down(12.0, FG)),
+        );
     }
     el().key(key)
         .role("button")
         .label(format!("Sort by {label}"))
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .min_h(28.0)
+        .px(6.0)
+        .radius(RADIUS_SMALL)
+        .center_y()
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
         .on_press(move |s: &mut AppState| {
             if s.pc.apps_sort_by == by {
                 s.pc.apps_sort_back = !s.pc.apps_sort_back;
@@ -1026,9 +939,22 @@ fn startup_off_locked(item: &StartupItem) -> bool {
     item.read_only || (item.locked && item.lock_kind.as_deref() != Some("updater"))
 }
 
+fn plain_startup_copy(raw: &str) -> String {
+    match raw.trim() {
+        "Blocked by policy" => {
+            "Windows policy blocks this change. Check Windows Settings or contact your administrator."
+                .into()
+        }
+        "Exo needs this one to keep WebView2 up to date." => {
+            "Exo needs this updater to keep its web pages working.".into()
+        }
+        other => other.to_string(),
+    }
+}
+
 fn startup_off_detail(item: &StartupItem) -> String {
     if item.read_only && item.status.as_deref().is_none_or(|st| st.trim().is_empty()) {
-        return "Exo can't turn this one on".into();
+        return "Exo can’t enable this startup app. Check Windows Settings, then try again.".into();
     }
     startup_detail(item)
 }
@@ -1037,7 +963,7 @@ fn startup_detail(item: &StartupItem) -> String {
     if let Some(ref st) = item.status
         && !st.is_empty()
     {
-        return st.clone();
+        return plain_startup_copy(st);
     }
     if item.missing {
         return "Its program is gone: safe to turn off".into();
@@ -1053,12 +979,12 @@ fn startup_detail(item: &StartupItem) -> String {
     if let Some(ref without) = item.without
         && !without.is_empty()
     {
-        return without.clone();
+        return plain_startup_copy(without);
     }
     if let Some(ref does) = item.does
         && !does.is_empty()
     {
-        return does.clone();
+        return plain_startup_copy(does);
     }
     if let Some(w) = word {
         return w.into();
@@ -1103,24 +1029,6 @@ fn format_turned_off_day(iso: &str) -> String {
     format!("Turned off {month} {day}, {y}")
 }
 
-fn startup_tag_pill(label: &str, tone: Option<&str>) -> El {
-    let color = match tone {
-        Some("good") => good(),
-        Some("warn") => warn(),
-        _ => fg_muted(),
-    };
-    el().px(8.0)
-        .py(2.0)
-        .radius(RADIUS_PILL)
-        .fill(FG.alpha(0.06))
-        .center()
-        .child(
-            text(label.to_string())
-                .font(TextStyle::new(scaled(12.0), 500.0))
-                .color(color),
-        )
-}
-
 fn startup_icon_box(s: &AppState, name: &str, icon_key: Option<&str>) -> El {
     if let Some(key) = icon_key
         && let Some(img) = s.app_icon_image(key)
@@ -1129,7 +1037,7 @@ fn startup_icon_box(s: &AppState, name: &str, icon_key: Option<&str>) -> El {
             .size(28.0, 28.0)
             .radius(RADIUS_SMALL)
             .center()
-            .fill(FG.alpha(0.06))
+            .fill(subtle_fill())
             .child(
                 el().size(20.0, 20.0)
                     .pixels_fit(img.pixels(), SurfaceFit::Fit),
@@ -1143,12 +1051,8 @@ fn startup_icon_box(s: &AppState, name: &str, icon_key: Option<&str>) -> El {
     el().size(28.0, 28.0)
         .radius(RADIUS_SMALL)
         .center()
-        .fill(FG.alpha(0.06))
-        .child(
-            text(initial)
-                .font(TextStyle::new(scaled(12.0), 600.0))
-                .color(apps_secondary()),
-        )
+        .fill(subtle_fill())
+        .child(text(initial).font(type_section()).color(fg_muted()))
 }
 
 struct GroupedStartupItem<'a> {
@@ -1218,7 +1122,7 @@ fn startup_line_row(
     name: &str,
     icon_key: Option<&str>,
     tag_label: &str,
-    tag_tone: Option<&str>,
+    tag_tone: BadgeTone,
     detail: String,
     amount: String,
     error: Option<String>,
@@ -1229,66 +1133,46 @@ fn startup_line_row(
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(
-            text(name.to_string())
-                .font(type_control())
-                .color(FG)
-                .truncate(),
-        )
-        .children((!tag_label.is_empty()).then(|| startup_tag_pill(tag_label, tag_tone)));
+        .flex_wrap()
+        .child(text(name.to_string()).font(type_control()).color(FG))
+        .children((!tag_label.is_empty()).then(|| status_badge(tag_label.to_string(), tag_tone)));
     let copy = col()
         .grow(1.0)
         .min_w(0.0)
-        .gap(5.0)
+        .gap(2.0)
         .child(title_row)
         .children((!detail.is_empty()).then(|| {
             text(detail)
                 .font(type_small())
-                .color(apps_secondary())
-                .truncate()
+                .color(fg_muted())
+                .w_full()
+                .wrap()
         }))
-        .children(error.map(|e| text(e).font(type_small()).color(bad()).wrap()));
+        .children(error.map(|e| text(e).font(type_small()).color(bad()).w_full().wrap()));
 
     col()
         .key(key)
         .w_full()
-        .min_h(55.0)
-        .child(el().w_full().h(1.0).fill(float_line()))
+        .min_h(ROW_MIN_H)
+        .px(ROW_PAD_X)
+        .py(ROW_PAD_Y)
+        .justify_center()
         .child(
             row()
                 .w_full()
-                .min_h(54.0)
-                .py(6.0)
-                .gap(12.0)
+                .min_h(ROW_INNER_MIN_H)
+                .gap(ROW_GAP)
                 .center_y()
-                .hover(hover_fill())
-                .radius(RADIUS_SMALL)
                 .child(leading)
                 .child(copy)
-                .child(
+                .children((!amount.is_empty()).then(|| {
                     row()
                         .w(scaled(72.0))
                         .justify_end()
-                        .child(text(amount).font(type_small()).color(apps_secondary())),
-                )
-                .child(
-                    row()
-                        .w(scaled(108.0))
-                        .justify_end()
-                        .center_y()
-                        .child(control),
-                ),
+                        .child(text(amount).font(type_small()).color(fg_muted()))
+                }))
+                .child(row().justify_end().center_y().child(control)),
         )
-}
-
-fn startup_group_heading(title: String) -> El {
-    row()
-        .w_full()
-        .h(26.0)
-        .px(8.0)
-        .pb(6.0)
-        .center_y()
-        .child(text(title).font(type_section()).color(FG))
 }
 
 fn startup_tab_body(s: &AppState, q: &str) -> El {
@@ -1391,35 +1275,16 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
 
     let bg_count = bg_on_items.len() + bg_off_rows.len();
 
-    let mut list_col = col()
-        .key("pc-startup-scroll")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(17.0)
-        .pb(20.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .chain_scroll_offset(crate::shell::bar_scroll_watch);
+    let mut list_col = col().key("pc-startup-scroll").w_full().gap(PAGE_GAP);
 
     if broken.is_empty() && on_items.is_empty() && off_rows.is_empty() && bg_count == 0 {
         let empty = if searching {
-            "Nothing matches"
+            "Nothing matches."
         } else {
-            "Nothing starts with Windows"
+            "Nothing starts with Windows."
         };
-        return list_col.child(
-            col()
-                .w_full()
-                .child(el().w_full().h(1.0).fill(float_line()))
-                .child(
-                    el().w_full()
-                        .py(16.0)
-                        .px(8.0)
-                        .child(text(empty).font(type_body()).color(fg_muted())),
-                ),
-        );
+        return list_col
+            .child(page_card(None, None).child(text(empty).font(type_body()).color(fg_muted())));
     }
 
     let render_on_row = |g: &GroupedStartupItem| -> El {
@@ -1435,9 +1300,9 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             String::new()
         };
         let ctrl = if required {
-            startup_tag_pill("Required", None)
+            status_badge("Required".into(), BadgeTone::Neutral)
         } else {
-            switch_pill_keyed(
+            Switch::new(
                 format!("startup-sw-{}", g.item.id),
                 format!("Turn off {}", g.item.name),
                 true,
@@ -1450,7 +1315,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             &g.item.name,
             g.item.icon.as_deref(),
             "",
-            None,
+            BadgeTone::Neutral,
             startup_detail(g.item),
             amount,
             err,
@@ -1467,7 +1332,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
         let ctrl = if r.locked {
             row()
         } else {
-            switch_pill_keyed(
+            Switch::new(
                 format!("startup-sw-{}", r.id),
                 format!("Turn on {}", r.name),
                 false,
@@ -1480,7 +1345,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             &r.name,
             r.icon.as_deref(),
             "",
-            None,
+            BadgeTone::Neutral,
             r.detail.clone(),
             r.amount.clone(),
             err,
@@ -1489,127 +1354,107 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
     };
 
     if !broken.is_empty() {
-        let mut head = row()
-            .w_full()
-            .px(8.0)
-            .pb(6.0)
-            .justify_between()
-            .center_y()
-            .child(
-                text(format!("Broken ({})", broken.len()))
-                    .font(type_section())
-                    .color(FG),
-            );
-        if broken.len() > 1 {
+        let title = format!("Broken ({})", broken.len());
+        let action = (broken.len() > 1).then(|| {
             let all_ids: Vec<String> = broken.iter().flat_map(|g| g.ids.clone()).collect();
-            head = head.child(
-                flat_btn(
-                    "startup-clean-broken".into(),
-                    "Clean up broken",
-                    false,
-                    false,
-                    false,
+            Btn::secondary("startup-clean-broken", "Clean up broken apps")
+                .compact()
+                .on_press(move |s: &mut AppState| s.toggle_startup_ids(all_ids.clone(), false))
+        });
+        let rows: Vec<El> = broken
+            .iter()
+            .map(|g| {
+                let ids = g.ids.clone();
+                let err = g
+                    .ids
+                    .iter()
+                    .find_map(|id| s.pc.startup_errors.get(id).cloned());
+                startup_line_row(
+                    s,
+                    format!("startup-row-{}", g.item.id),
+                    &g.item.name,
+                    g.item.icon.as_deref(),
+                    "App removed",
+                    BadgeTone::Warn,
+                    "Its app was uninstalled · safe to remove".into(),
+                    String::new(),
+                    err,
+                    Btn::secondary(format!("startup-rm-{}", g.item.id), "Remove")
+                        .compact()
+                        .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false)),
                 )
-                .on_press(move |s: &mut AppState| s.toggle_startup_ids(all_ids.clone(), false)),
-            );
-        }
-        let mut sec = col().w_full().child(head);
-        for g in &broken {
-            let ids = g.ids.clone();
-            let err = g
-                .ids
-                .iter()
-                .find_map(|id| s.pc.startup_errors.get(id).cloned());
-            sec = sec.child(startup_line_row(
-                s,
-                format!("startup-row-{}", g.item.id),
-                &g.item.name,
-                g.item.icon.as_deref(),
-                "App removed",
-                Some("warn"),
-                "Its app was uninstalled · safe to remove".into(),
-                String::new(),
-                err,
-                flat_btn(
-                    format!("startup-rm-{}", g.item.id),
-                    "Remove",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false)),
-            ));
-        }
-        list_col = list_col.child(sec);
+            })
+            .collect();
+        list_col = list_col.child(list_card(Some(&title), action, rows));
     }
 
     if !on_items.is_empty() {
-        let mut sec = col().w_full().child(startup_group_heading(format!(
-            "Starts with Windows ({})",
-            on_items.len()
-        )));
-        for g in &on_items {
-            sec = sec.child(render_on_row(g));
-        }
-        list_col = list_col.child(sec);
+        let title = format!("Starts with Windows ({})", on_items.len());
+        let rows: Vec<El> = on_items.iter().map(|g| render_on_row(g)).collect();
+        list_col = list_col.child(list_card(Some(&title), None, rows));
     }
 
     if !off_rows.is_empty() {
-        let mut sec = col().w_full().child(startup_group_heading(format!(
-            "Turned off ({})",
-            off_rows.len()
-        )));
-        for r in &off_rows {
-            sec = sec.child(render_off_row(r));
-        }
-        list_col = list_col.child(sec);
+        let title = format!("Turned off ({})", off_rows.len());
+        let rows: Vec<El> = off_rows.iter().map(render_off_row).collect();
+        list_col = list_col.child(list_card(Some(&title), None, rows));
     }
 
     if bg_count > 0 {
-        let mut sec = col().w_full();
+        let title = format!("Background tasks & services ({bg_count})");
         if searching {
-            sec = sec.child(startup_group_heading(format!(
-                "Background tasks & services ({bg_count})"
-            )));
+            let mut rows: Vec<El> = bg_on_items.iter().map(|g| render_on_row(g)).collect();
+            rows.extend(bg_off_rows.iter().map(render_off_row));
+            list_col = list_col.child(list_card(Some(&title), None, rows));
         } else {
             let open = s.pc.startup_bg_open;
-            sec = sec.child(el().w_full().h(1.0).fill(float_line())).child(
-                row()
-                    .key("startup-bg-toggle")
-                    .role("button")
-                    .label(format!("Background tasks & services ({bg_count})"))
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hit()
-                    .w_full()
-                    .min_h(44.0)
-                    .px(8.0)
-                    .justify_between()
-                    .center_y()
-                    .radius(RADIUS_SMALL)
-                    .hover(hover_fill())
-                    .on_press(|s: &mut AppState| s.pc.startup_bg_open = !s.pc.startup_bg_open)
-                    .child(
-                        text(format!("Background tasks & services ({bg_count})"))
-                            .font(type_control())
-                            .color(apps_secondary()),
-                    )
-                    .child(if open {
-                        icon_chevron_up(14.0, apps_secondary())
-                    } else {
-                        icon_chevron_down(14.0, apps_secondary())
-                    }),
-            );
-        }
-        if s.pc.startup_bg_open || searching {
-            for g in &bg_on_items {
-                sec = sec.child(render_on_row(g));
+            let mut card = amoled_card(RADIUS_PANEL)
+                .w_full()
+                .clip_rounded(RADIUS_PANEL)
+                .child(
+                    row()
+                        .key("startup-bg-toggle")
+                        .role("button")
+                        .label(title.clone())
+                        .expanded(open)
+                        .cursor(Cursor::Pointer)
+                        .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
+                        .w_full()
+                        .min_h(48.0)
+                        .px(ROW_PAD_X)
+                        .justify_between()
+                        .center_y()
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
+                        .on_press(|s: &mut AppState| s.pc.startup_bg_open = !s.pc.startup_bg_open)
+                        .child(text(title).font(type_section()).color(fg_muted()))
+                        .child(
+                            el().center()
+                                .rotate(if open { std::f32::consts::PI } else { 0.0 })
+                                .motion(SPRING_MOVE)
+                                .child(icon_chevron_down(14.0, fg_muted())),
+                        ),
+                );
+            if open {
+                let mut rows_wrap = col().key("startup-bg-rows").w_full().transition(
+                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                );
+                for g in &bg_on_items {
+                    rows_wrap = rows_wrap.child(divider()).child(render_on_row(g));
+                }
+                for r in &bg_off_rows {
+                    rows_wrap = rows_wrap.child(divider()).child(render_off_row(r));
+                }
+                card = card.child(rows_wrap);
             }
-            for r in &bg_off_rows {
-                sec = sec.child(render_off_row(r));
-            }
+            list_col = list_col.child(card);
         }
-        list_col = list_col.child(sec);
     }
 
     list_col
@@ -1631,74 +1476,56 @@ pub(crate) fn apps_room(s: &AppState) -> El {
         .sum();
     let today = today_epoch_days();
 
-    let header = row()
-        .w_full()
-        .h(32.0)
-        .justify_between()
-        .center_y()
-        .gap(16.0)
-        .child(
-            row()
-                .gap(16.0)
-                .center_y()
-                .child(
-                    row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(text("Apps").font(exo_kit::type_page()).color(FG))
-                        .child(
-                            text(format!("{main_count} apps · {}", format_bytes(total_bytes)))
-                                .font(type_body())
-                                .color(apps_secondary()),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(4.0)
-                        .center_y()
-                        .child(
-                            apps_pill(
-                                "apps-sub-installed",
-                                "Apps",
-                                s.pc.apps_sub_tab == AppsSubTab::Installed,
-                            )
-                            .on_press(|s: &mut AppState| s.pc.apps_sub_tab = AppsSubTab::Installed),
-                        )
-                        .child(
-                            apps_pill(
-                                "apps-sub-startup",
-                                "Startup",
-                                s.pc.apps_sub_tab == AppsSubTab::Startup,
-                            )
-                            .on_press(|s: &mut AppState| s.pc.apps_sub_tab = AppsSubTab::Startup),
-                        ),
-                ),
+    let count_word = if s.pc.apps_sub_tab == AppsSubTab::Startup {
+        let items =
+            s.pc.startup_list
+                .as_ref()
+                .map(|l| l.items.as_slice())
+                .unwrap_or(&[]);
+        let removed =
+            s.pc.startup_list
+                .as_ref()
+                .map(|l| l.removed.as_slice())
+                .unwrap_or(&[]);
+        let active = group_startup_items(
+            items
+                .iter()
+                .filter(|i| !i.missing && i.source != "task" && i.enabled),
         )
-        .child(
-            row()
-                .hit()
-                .cursor(Cursor::Text)
-                .w(240.0)
-                .h(32.0)
-                .pl(10.0)
-                .pr(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(TRANSPARENT)
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-                .child(icon_search(14.0, fg_muted()))
-                .child(
-                    text_input(&s.pc.apps_query, type_body())
-                        .key("apps-search-input")
-                        .label("Search apps")
-                        .grow(1.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Search", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| &mut s.pc.apps_query)),
-                ),
-        );
+        .len();
+        let off = group_startup_items(
+            items
+                .iter()
+                .filter(|i| !i.missing && i.source != "task" && !i.enabled),
+        )
+        .len()
+            + group_startup_removed(removed.iter().filter(|r| is_windows_startup_id(&r.id))).len();
+        format!("{active} active · {off} turned off")
+    } else {
+        format!(
+            "{main_count} app{} · {}",
+            if main_count == 1 { "" } else { "s" },
+            format_bytes(total_bytes)
+        )
+    };
+    let tabs = chip_row([
+        Chip::new(
+            "apps-sub-installed",
+            "Apps",
+            s.pc.apps_sub_tab == AppsSubTab::Installed,
+        )
+        .on_press(|s: &mut AppState| s.pc.apps_sub_tab = AppsSubTab::Installed),
+        Chip::new(
+            "apps-sub-startup",
+            "Startup",
+            s.pc.apps_sub_tab == AppsSubTab::Startup,
+        )
+        .on_press(|s: &mut AppState| s.pc.apps_sub_tab = AppsSubTab::Startup),
+    ]);
+    let search = SearchField::new("apps-search-input", &s.pc.apps_query, "Search apps")
+        .placeholder("Search")
+        .width(240.0)
+        .on_edit(edit_access(|s: &mut AppState| &mut s.pc.apps_query));
 
     let body = if s.pc.apps_sub_tab == AppsSubTab::Startup {
         startup_tab_body(s, &q)
@@ -1764,7 +1591,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
             .any(|a| last_used_label(a).is_some());
         let wide_select = s.pc.apps_run.is_some() || !s.pc.apps_picked.is_empty();
 
-        let mut select_controls = row().gap(8.0).center_y().justify_end();
+        let mut select_controls = row().gap(ROW_CONTROL_GAP).center_y().justify_end();
         if let Some((at, of)) = s.pc.apps_run {
             let status_txt = if at == 0 {
                 "Preparing…".to_string()
@@ -1788,34 +1615,29 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                     format!("Uninstall {count}")
                 };
                 select_controls = select_controls.child(
-                    flat_btn(
-                        "apps-uninstall-picked".into(),
-                        lbl,
-                        false,
-                        true,
-                        s.pc.apps_busy_id.is_some(),
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        if s.pc.armed_confirm.as_deref() == Some("apps-many") {
-                            s.uninstall_many_apps(picked_ids.clone());
-                        } else {
-                            s.pc.armed_confirm = Some("apps-many".into());
-                        }
-                    }),
+                    Btn::danger("apps-uninstall-picked", lbl)
+                        .compact()
+                        .armed(is_armed)
+                        .disabled(s.pc.apps_busy_id.is_some())
+                        .on_press(move |s: &mut AppState| {
+                            if s.pc.armed_confirm.as_deref() == Some("apps-many") {
+                                s.uninstall_many_apps(picked_ids.clone());
+                            } else {
+                                s.pc.armed_confirm = Some("apps-many".into());
+                            }
+                        }),
                 );
             }
             select_controls = select_controls.child(
-                flat_btn(
-                    "apps-select-toggle".into(),
+                Btn::secondary(
+                    "apps-select-toggle",
                     if s.pc.apps_select_mode {
                         "Cancel"
                     } else {
                         "Select"
                     },
-                    false,
-                    false,
-                    false,
                 )
+                .compact()
                 .on_press(|s: &mut AppState| {
                     s.pc.apps_select_mode = !s.pc.apps_select_mode;
                     if !s.pc.apps_select_mode {
@@ -1826,11 +1648,13 @@ pub(crate) fn apps_room(s: &AppState) -> El {
             );
         }
 
-        let mut table_head = row()
+        let mut table_head_row = row()
             .key("apps-table-head")
             .w_full()
-            .h(32.0)
-            .gap(12.0)
+            .min_h(36.0)
+            .px(ROW_PAD_X)
+            .py(4.0)
+            .gap(ROW_GAP)
             .center_y()
             .child(el().w(28.0))
             .child(el().grow(1.0).min_w(0.0).child(sort_head_btn(
@@ -1840,104 +1664,167 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                 s,
             )));
         if show_last_used && !wide_select {
-            table_head = table_head.child(el().key("apps-head-last-used").w(scaled(112.0)).child(
-                sort_head_btn("apps-sort-used", "Last used", AppsSortBy::Used, s),
-            ));
+            table_head_row =
+                table_head_row.child(el().key("apps-head-last-used").w(scaled(112.0)).child(
+                    sort_head_btn("apps-sort-used", "Last used", AppsSortBy::Used, s),
+                ));
         }
         if !wide_select {
-            table_head =
-                table_head.child(row().w(scaled(72.0)).justify_end().child(sort_head_btn(
+            table_head_row =
+                table_head_row.child(row().w(scaled(72.0)).justify_end().child(sort_head_btn(
                     "apps-sort-size",
                     "Size",
                     AppsSortBy::Size,
                     s,
                 )));
         }
-        table_head = table_head.child(
+        table_head_row = table_head_row.child(
             row()
-                .min_w(scaled(108.0))
+                .min_w(scaled(140.0))
                 .justify_end()
                 .child(select_controls),
         );
 
-        let mut list_col = col()
-            .key("pc-apps-scroll")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(14.0)
-            .pb(20.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .chain_scroll_offset(crate::shell::bar_scroll_watch);
+        let mut list_col = col().key("pc-apps-scroll").w_full().gap(PAGE_GAP);
+
+        if !searching
+            && !s.pc.apps_only_unused
+            && let Some(ready) = ready_section(s, programs)
+        {
+            list_col = list_col.child(ready);
+        }
+
+        if let Some(err) = s.pc.apps_errors.get("many") {
+            list_col = list_col.child(
+                col().w_full().py(6.0).child(
+                    text(err.clone())
+                        .font(type_small())
+                        .color(bad())
+                        .w_full()
+                        .wrap(),
+                ),
+            );
+        }
 
         if s.pc.apps_only_unused {
             list_col = list_col.child(
-                row()
-                    .key("apps-unused-banner")
-                    .w_full()
-                    .py(10.0)
-                    .justify_between()
-                    .center_y()
-                    .child(
-                        text("Not opened in three months")
-                            .font(type_control())
-                            .color(FG),
-                    )
-                    .child(
-                        flat_btn("apps-show-all".into(), "Show all", false, false, false)
-                            .on_press(|s: &mut AppState| s.pc.apps_only_unused = false),
-                    ),
+                page_card(None, None).key("apps-unused-banner").child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .gap(ROW_GAP)
+                        .child(
+                            text("Not opened in three months")
+                                .font(type_control())
+                                .color(FG),
+                        )
+                        .child(
+                            Btn::secondary("apps-show-all", "Show all")
+                                .compact()
+                                .on_press(|s: &mut AppState| s.pc.apps_only_unused = false),
+                        ),
+                ),
             );
         }
 
-        let mut rows_col = col().w_full();
-        for app in visible_main {
-            rows_col = rows_col.child(app_table_row(app, s, show_last_used));
-        }
         if visible_main.is_empty() && visible_parts.is_empty() {
-            rows_col = rows_col.child(
-                el().w_full()
-                    .py(24.0)
-                    .child(text("No apps match").font(type_body()).color(fg_muted())),
-            );
-        }
-        list_col = list_col.child(rows_col);
-        if !visible_parts.is_empty() || s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed) {
-            let mut parts_sec = col().w_full().child(
-                row()
-                    .key("apps-parts-toggle")
-                    .role("button")
-                    .label("Needed by Windows, games or Exo")
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hit()
+            list_col = list_col.child(
+                amoled_card(RADIUS_PANEL)
                     .w_full()
-                    .h(40.0)
-                    .pt(12.0)
-                    .gap(6.0)
-                    .center_y()
-                    .on_press(|s: &mut AppState| s.pc.apps_parts_open = !s.pc.apps_parts_open)
-                    .child(icon_chevron_down(12.0, apps_secondary()))
+                    .clip_rounded(RADIUS_PANEL)
+                    .child(table_head_row)
+                    .child(divider())
                     .child(
-                        text(format!("Needed by Windows, games or Exo ({})", parts.len()))
-                            .font(TextStyle::new(scaled(12.0), 500.0))
-                            .color(apps_secondary()),
+                        col()
+                            .w_full()
+                            .px(ROW_PAD_X)
+                            .py(16.0)
+                            .child(text("No apps match.").font(type_body()).color(fg_muted())),
                     ),
             );
+        } else if !visible_main.is_empty() {
+            let mut apps_card = amoled_card(RADIUS_PANEL)
+                .w_full()
+                .clip_rounded(RADIUS_PANEL)
+                .child(table_head_row);
+            for app in visible_main {
+                apps_card = apps_card
+                    .child(divider())
+                    .child(app_table_row(app, s, show_last_used));
+            }
+            list_col = list_col.child(apps_card);
+        } else {
+            list_col = list_col.child(
+                amoled_card(RADIUS_PANEL)
+                    .w_full()
+                    .clip_rounded(RADIUS_PANEL)
+                    .child(table_head_row),
+            );
+        }
+
+        if !visible_parts.is_empty() || s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed) {
+            let mut parts_card = amoled_card(RADIUS_PANEL)
+                .w_full()
+                .clip_rounded(RADIUS_PANEL)
+                .child(
+                    row()
+                        .key("apps-parts-toggle")
+                        .role("button")
+                        .label("Needed by Windows, games or Exo")
+                        .expanded(show_parts)
+                        .cursor(Cursor::Pointer)
+                        .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
+                        .w_full()
+                        .min_h(48.0)
+                        .px(ROW_PAD_X)
+                        .justify_between()
+                        .center_y()
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
+                        .on_press(|s: &mut AppState| s.pc.apps_parts_open = !s.pc.apps_parts_open)
+                        .child(
+                            text(format!("Needed by Windows, games or Exo ({})", parts.len()))
+                                .font(type_section())
+                                .color(fg_muted()),
+                        )
+                        .child(
+                            el().center()
+                                .rotate(if show_parts {
+                                    std::f32::consts::PI
+                                } else {
+                                    0.0
+                                })
+                                .motion(SPRING_MOVE)
+                                .child(icon_chevron_down(14.0, fg_muted())),
+                        ),
+                );
             if show_parts {
+                let mut parts_rows = col().key("apps-parts-rows").w_full().transition(
+                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                );
                 for app in visible_parts {
-                    parts_sec = parts_sec.child(app_table_row(app, s, show_last_used));
+                    parts_rows =
+                        parts_rows
+                            .child(divider())
+                            .child(app_table_row(app, s, show_last_used));
                 }
                 if s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed) {
                     let busy = s.pc.apps_busy_id.is_some();
-                    parts_sec = parts_sec.child(ready_row(
+                    parts_rows = parts_rows.child(divider()).child(ready_row(
                         "Microsoft Edge is blocked from returning".into(),
                         Some("Allow Windows to install Microsoft Edge again.".into()),
                         false,
                         None,
-                        flat_btn("apps-allow-edge".into(), "Allow Edge", false, false, busy)
+                        Btn::secondary("apps-allow-edge", "Allow Edge")
+                            .compact()
+                            .disabled(busy)
                             .on_press(|s: &mut AppState| s.allow_edge_browser()),
                     ));
                 }
@@ -1949,63 +1836,32 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                 for pkg in add_back {
                     let pid = pkg.id.clone();
                     let busy = s.pc.apps_busy_id.is_some();
-                    parts_sec = parts_sec.child(ready_row(
+                    parts_rows = parts_rows.child(divider()).child(ready_row(
                         format!("{} (removed)", pkg.name),
                         pkg.publisher.clone(),
                         false,
                         s.pc.apps_packages_error.clone(),
-                        flat_btn(
-                            format!("apps-pkg-addback-{}", pkg.id),
-                            "Add back",
-                            false,
-                            false,
-                            busy,
-                        )
-                        .on_press(move |s: &mut AppState| s.add_back_windows_package(&pid)),
+                        Btn::secondary(format!("apps-pkg-addback-{}", pkg.id), "Add back")
+                            .compact()
+                            .disabled(busy)
+                            .on_press(move |s: &mut AppState| s.add_back_windows_package(&pid)),
                     ));
                 }
+                parts_card = parts_card.child(parts_rows);
             }
-            list_col = list_col.child(parts_sec);
+            list_col = list_col.child(parts_card);
         }
 
-        let mut table_block = col().w_full().grow(1.0).min_h(0.0).gap(12.0);
-        if !searching && !s.pc.apps_only_unused {
-            table_block = table_block.child(ready_section(s, programs));
-        }
-        table_block
-            .child(table_head)
-            .children(s.pc.apps_errors.get("many").map(|err| {
-                el().w_full()
-                    .py(6.0)
-                    .child(text(err.clone()).font(type_small()).color(bad()).wrap())
-            }))
-            .child(list_col)
+        list_col
     };
 
-    let surface = col()
-        .key("apps-surface")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pt(20.0)
-        .px(24.0)
-        .pb(8.0)
-        .gap(14.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .fill(exo_kit::surface_card())
-        .border(1.0, exo_kit::card_border())
-        .child(header)
-        .child(body);
-
-    col()
+    page_frame("Apps")
         .key("apps-room")
-        .w_full()
-        .h_full()
-        .pt(64.0)
-        .px(24.0)
-        .pb(20.0)
-        .fill(BG)
+        .status(text(count_word).font(type_body()).color(fg_muted()))
+        .action(tabs)
+        .action(search)
+        .child(body)
+        .build()
         .on_key(|s: &mut AppState, ev, _| {
             if ev.key == Key::Escape {
                 if s.pc.armed_uninstall.is_some() {
@@ -2019,7 +1875,6 @@ pub(crate) fn apps_room(s: &AppState) -> El {
             }
             false
         })
-        .child(surface)
 }
 
 #[cfg(test)]
@@ -2231,7 +2086,7 @@ mod tests {
         item.without = Some("Exo needs this one to keep WebView2 up to date.".into());
         assert_eq!(
             super::startup_detail(&item),
-            "Exo needs this one to keep WebView2 up to date."
+            "Exo needs this updater to keep its web pages working."
         );
         item.verdict = Some("remove".into());
         assert_eq!(super::startup_detail(&item), "Safe to turn off");
@@ -2241,7 +2096,10 @@ mod tests {
             "Its program is gone: safe to turn off"
         );
         item.status = Some("Blocked by policy".into());
-        assert_eq!(super::startup_detail(&item), "Blocked by policy");
+        assert_eq!(
+            super::startup_detail(&item),
+            "Windows policy blocks this change. Check Windows Settings or contact your administrator."
+        );
     }
 
     #[test]
@@ -2261,7 +2119,7 @@ mod tests {
                     enabled: false,
                     locked: true,
                     lock_kind: Some("updater".into()),
-                    status: Some("Exo needs this one to keep WebView2 up to date.".into()),
+                    status: Some("Exo needs this updater to keep its web pages working.".into()),
                     ..Default::default()
                 },
                 exo_rpc::StartupItem {
@@ -2312,7 +2170,7 @@ mod tests {
         };
         assert_eq!(
             super::startup_off_detail(&policy),
-            "Exo can't turn this one on"
+            "Exo can’t enable this startup app. Check Windows Settings, then try again."
         );
     }
 
@@ -2410,5 +2268,400 @@ mod tests {
             "startup icon key present in pc.app_icons should decode to an Image"
         );
         let _el = super::startup_icon_box(&state, "Demo App", Some("startup:demo"));
+    }
+
+    #[test]
+    fn apps_scroll_fits_viewport_and_disabled_buttons_ignore_clicks() {
+        let mut state = AppState::default();
+        state.switch_room(Room::Apps);
+        state.pc.apps_busy_id = Some("app:obs".into());
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (room_rect, _) = rt.presented("apps-room").expect("apps-room rect");
+        assert!(
+            room_rect[1] + room_rect[3] <= 801.0,
+            "apps-room must fit inside 800px viewport: {room_rect:?}"
+        );
+        let (scroll_rect, _) = rt.presented("pc-apps-scroll").expect("pc-apps-scroll rect");
+        assert!(
+            scroll_rect[3] > 150.0,
+            "pc-apps-scroll must not collapse inside page_frame: {scroll_rect:?}"
+        );
+
+        let (rect, _) = rt
+            .presented("app-uninst-app:armoury")
+            .expect("app-uninst-app:armoury rect");
+        let cx = rect[0] + rect[2] * 0.5;
+        let cy = rect[1] + rect[3] * 0.5;
+        rt.pointer_move(cx, cy);
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(2.0 / 60.0);
+        assert!(
+            rt.state.pc.armed_uninstall.is_none(),
+            "disabled uninstall button must ignore clicks while another app is busy"
+        );
+
+        rt.state.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        rt.frame(4.0 / 60.0);
+        let (st_rect, _) = rt
+            .presented("pc-startup-scroll")
+            .expect("pc-startup-scroll rect");
+        assert!(
+            st_rect[3] > 100.0,
+            "pc-startup-scroll must not collapse inside page_frame: {st_rect:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_apps_storage_gpu_driver_proof() {
+        use crate::gpu_tuning::GpuManualTuningUiState;
+        use crate::pc_state::PcPartMenu;
+        use exo_rpc::{
+            CompressList, CompressListGame, CompressSettings, CompressState, DriveFix, DriveHealth,
+            DriveInfo, DriveSpaceBreakdown, DriveTemp, DriveVolume, DriverLatest, DriverState,
+            DrivesReply, JunkItem, StartupItem, StartupListReply, StartupRemovedItem,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+
+        let out_dir =
+            std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+                r"C:\Users\Erix\AppData\Local\Temp\exo-ui-review\proof-phase-b-apps".into()
+            }));
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture =
+            |name: String, state: AppState, (w, h): (u32, u32), scroll_part_y: f32| {
+                let mut rt = Runtime::new(
+                    state,
+                    shell::view,
+                    (w as f32, h as f32),
+                    Env::new(true, 1.0),
+                );
+                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                rt.frame(0.0);
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(2.0 / 60.0);
+                if scroll_part_y > 0.0
+                    && let Some((rect, _)) = rt.presented("pc-part-menu-scroll")
+                {
+                    let cx = rect[0] + rect[2] * 0.5;
+                    let cy = rect[1] + rect[3] * 0.5;
+                    rt.pointer_move(cx, cy);
+                    rt.wheel(cx, cy, -scroll_part_y);
+                    rt.pointer_move(0.0, 0.0);
+                    rt.frame(2.5 / 60.0);
+                }
+                rt.settle_all();
+                rt.frame(3.0 / 60.0);
+                rt.settle_all();
+                rt.frame(4.0 / 60.0);
+                renderer.set_srgb_blend(rt.srgb_blend());
+                renderer.set_fade_stops(rt.fade_stops());
+                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+                renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.prepare(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut rt.text.atlas,
+                    &rt.instances,
+                    (w, h),
+                );
+                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                renderer.draw(&mut enc, &target.view, rt.clear_color());
+                target.copy(&mut enc);
+                gpu.queue.submit([enc.finish()]);
+                let pixels = target.read(&gpu.device);
+                image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                    .expect("save proof png");
+            };
+
+        let make_apps_installed = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Apps);
+            s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Installed;
+            s.pc.junk_items = Some(vec![
+                JunkItem {
+                    id: "temp".into(),
+                    name: "Temporary files".into(),
+                    bytes: 482_000_000,
+                    ..Default::default()
+                },
+                JunkItem {
+                    id: "shader".into(),
+                    name: "Old browser caches".into(),
+                    bytes: 215_000_000,
+                    ..Default::default()
+                },
+            ]);
+            s
+        };
+
+        let make_apps_startup = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Apps);
+            s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+            s.pc.startup_list = Some(StartupListReply {
+                ok: true,
+                message: None,
+                items: vec![
+                    StartupItem {
+                        id: "run:gone".into(),
+                        name: "Old Updater Helper".into(),
+                        command: r"C:\Program Files\OldApp\updater.exe".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        missing: true,
+                        ..Default::default()
+                    },
+                    StartupItem {
+                        id: "run:discord".into(),
+                        name: "Discord".into(),
+                        command: r"C:\Users\Erix\AppData\Local\Discord\Update.exe".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        does: Some("Opens Discord in the background at sign-in".into()),
+                        memory: 148_000_000,
+                        ..Default::default()
+                    },
+                    StartupItem {
+                        id: "run:wooting".into(),
+                        name: "Wooting Background Service".into(),
+                        command: "wooting-bg.exe".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        does: Some("Keeps keyboard lighting and profiles ready".into()),
+                        memory: 12_000_000,
+                        ..Default::default()
+                    },
+                    StartupItem {
+                        id: "run:security".into(),
+                        name: "Windows Security notification icon".into(),
+                        command: "SecurityHealthSystray.exe".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        locked: true,
+                        lock_kind: Some("security".into()),
+                        ..Default::default()
+                    },
+                    StartupItem {
+                        id: "task:edge".into(),
+                        name: "Microsoft Edge Update".into(),
+                        command: "MicrosoftEdgeUpdate.exe".into(),
+                        source: "task".into(),
+                        enabled: true,
+                        ..Default::default()
+                    },
+                ],
+                removed: vec![StartupRemovedItem {
+                    id: "run:epic".into(),
+                    name: "Epic Games Launcher".into(),
+                    at: "2026-11-19T14:22:00Z".into(),
+                    icon: None,
+                    locked: false,
+                }],
+                extras: 1,
+            });
+            s
+        };
+
+        let make_storage = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::ExoAi);
+            s.pc.exo_ai_storage_open = true;
+            s.pc.drives = Some(DrivesReply {
+                ok: true,
+                message: None,
+                drives: vec![
+                    DriveInfo {
+                        id: "disk0".into(),
+                        model: "Samsung SSD 990 PRO 2TB".into(),
+                        kind: "NVMe SSD".into(),
+                        temperature: Some(DriveTemp {
+                            now: 42,
+                            warn: None,
+                        }),
+                        health: Some(DriveHealth {
+                            life_used: Some(3),
+                            ..Default::default()
+                        }),
+                        volumes: vec![DriveVolume {
+                            letter: "C".into(),
+                            total_gb: 1863.0,
+                            free_gb: 612.0,
+                        }],
+                        space: Some(DriveSpaceBreakdown {
+                            total: 2_000_000_000_000,
+                            free: 657_000_000_000,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    DriveInfo {
+                        id: "disk1".into(),
+                        model: "WD Black SN850X 4TB".into(),
+                        kind: "NVMe SSD".into(),
+                        temperature: Some(DriveTemp {
+                            now: 38,
+                            warn: None,
+                        }),
+                        health: Some(DriveHealth {
+                            life_used: Some(1),
+                            ..Default::default()
+                        }),
+                        volumes: vec![DriveVolume {
+                            letter: "D".into(),
+                            total_gb: 3726.0,
+                            free_gb: 1420.0,
+                        }],
+                        space: Some(DriveSpaceBreakdown {
+                            total: 4_000_000_000_000,
+                            free: 1_524_000_000_000,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                ],
+                fixes: vec![
+                    DriveFix {
+                        key: "trim".into(),
+                        label: "Automatic TRIM".into(),
+                        detail: "Keeps SSD write speeds steady".into(),
+                        applied: true,
+                        restart: false,
+                    },
+                    DriveFix {
+                        key: "directstorage".into(),
+                        label: "NVMe power-saving delay".into(),
+                        detail: "Prevents tiny hitching when loading game worlds".into(),
+                        applied: false,
+                        restart: false,
+                    },
+                ],
+            });
+            s.pc.compress_list = Some(CompressList {
+                ok: true,
+                saved: 42_800_000_000,
+                potential: 31_400_000_000,
+                settings: CompressSettings {
+                    while_idle: true,
+                    after_updates: true,
+                },
+                games: vec![
+                    CompressListGame {
+                        id: "demo:elden".into(),
+                        title: "Elden Ring".into(),
+                        eligible: false,
+                        compress: CompressState {
+                            state: "done".into(),
+                            saved: 18_400_000_000,
+                            size: Some(66_000_000_000),
+                            ..Default::default()
+                        },
+                    },
+                    CompressListGame {
+                        id: "demo:cyber".into(),
+                        title: "Cyberpunk 2077".into(),
+                        eligible: true,
+                        compress: CompressState {
+                            state: "ready".into(),
+                            size: Some(84_000_000_000),
+                            ..Default::default()
+                        },
+                    },
+                    CompressListGame {
+                        id: "demo:cs2".into(),
+                        title: "Counter-Strike 2".into(),
+                        eligible: false,
+                        compress: CompressState {
+                            state: "needsConsent".into(),
+                            anti_cheat: Some("VAC".into()),
+                            size: Some(46_000_000_000),
+                            ..Default::default()
+                        },
+                    },
+                ],
+            });
+            s
+        };
+
+        let make_gpu_tuning = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::ExoAi);
+            s.pc.part_menu = Some(PcPartMenu::Graphics);
+            s.pc.gpu_tuning_ui = GpuManualTuningUiState::demo();
+            s.pc.gpu_driver = Some(DriverState {
+                ok: true,
+                vendor: Some("nvidia".into()),
+                installed: Some("566.14".into()),
+                update: true,
+                latest: Some(DriverLatest {
+                    version: "566.36".into(),
+                    released: Some("2026-11-18".into()),
+                    size: 742_000_000,
+                    kind: "Game Ready".into(),
+                    page: None,
+                }),
+                ..Default::default()
+            });
+            s
+        };
+
+        let make_driver_consent = || {
+            let mut s = make_gpu_tuning();
+            s.pc.gpu_driver_consent_open = true;
+            s
+        };
+
+        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+            capture(
+                format!("apps-installed-{}x{}.png", size.0, size.1),
+                make_apps_installed(),
+                size,
+                0.0,
+            );
+            capture(
+                format!("apps-startup-{}x{}.png", size.0, size.1),
+                make_apps_startup(),
+                size,
+                0.0,
+            );
+            capture(
+                format!("storage-{}x{}.png", size.0, size.1),
+                make_storage(),
+                size,
+                0.0,
+            );
+            capture(
+                format!("driver-menu-{}x{}.png", size.0, size.1),
+                make_gpu_tuning(),
+                size,
+                0.0,
+            );
+            capture(
+                format!("gpu-tuning-{}x{}.png", size.0, size.1),
+                make_gpu_tuning(),
+                size,
+                520.0,
+            );
+            capture(
+                format!("driver-consent-{}x{}.png", size.0, size.1),
+                make_driver_consent(),
+                size,
+                0.0,
+            );
+        }
     }
 }

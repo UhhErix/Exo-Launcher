@@ -1,10 +1,13 @@
 use crate::settings_shell::{
-    Group, SetRow, card_block, card_note, controls, divider, set_btn, set_danger_btn, settings_card,
+    Group, SetRow, card_block, card_note, controls, divider, settings_card,
 };
 use crate::settings_state::{BackupOp, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
-use exo_kit::{BG, FG, RADIUS_SMALL, fg_muted, glass_rim_bottom, glass_rim_top, type_small};
-use rune::{Cursor, ScrollSpec, col, el, text};
+use exo_kit::{
+    BG, Btn, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, fg_muted, glass_rim_bottom, glass_rim_top,
+    type_small,
+};
+use rune::{ScrollFade, ScrollSpec, col, text};
 
 pub fn backup_section(s: &AppState) -> Group {
     let today = today_utc_ymd();
@@ -28,63 +31,51 @@ pub fn backup_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
 
     let now_disabled = held.is_some() || busy.is_some_and(|b| b != BackupOp::Now);
-    let mut now_btn = set_btn(
+    let now_btn = Btn::secondary(
         "set-backup-now",
         if busy == Some(BackupOp::Now) {
             "Backing up…"
         } else {
             "Back up now"
         },
-        None,
     )
     .disabled(now_disabled)
-    .opacity(if now_disabled { 0.45 } else { 1.0 });
-    if !now_disabled {
-        now_btn = now_btn.on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Now));
-    }
+    .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Now));
 
-    let mut export_btn = set_btn(
+    let export_btn = Btn::secondary(
         "set-backup-export",
         if busy == Some(BackupOp::Export) {
             "Exporting…"
         } else {
             "Export"
         },
-        None,
     )
     .disabled(locked)
-    .opacity(if locked { 0.45 } else { 1.0 });
-    if !locked {
-        export_btn = export_btn.on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Export));
-    }
+    .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Export));
 
     let import_ctrl = if s.wp4.backup_confirm_import {
         controls(vec![
-            set_btn("set-backup-import-cancel", "Cancel", None)
+            Btn::secondary("set-backup-import-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
-            set_danger_btn(
+            Btn::danger(
                 "set-backup-import-confirm",
-                "Replace what's here and restart?",
-                None,
+                "Replace what’s here and restart?",
             )
+            .armed(true)
+            .disabled(locked)
             .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
         ])
     } else {
-        let mut btn = set_btn(
+        Btn::secondary(
             "set-backup-import",
             if busy == Some(BackupOp::Import) {
                 "Importing…"
             } else {
                 "Import"
             },
-            None,
         )
         .disabled(locked)
-        .opacity(if locked { 0.45 } else { 1.0 });
-        if !locked {
-            btn = btn.on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true);
-        }
-        btn
+        .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true)
     };
 
     let mut card = settings_card()
@@ -144,19 +135,15 @@ pub fn privacy_section(s: &AppState) -> Group {
             .key("about-privacy-sent")
             .highlight(hi("about-privacy-sent"))
             .control(
-                set_btn(
-                    "set-privacy-view",
-                    if viewing { "Hide" } else { "View" },
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
+                Btn::secondary("set-privacy-view", if viewing { "Hide" } else { "View" })
+                    .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
             )
             .build(),
     );
 
     if viewing {
         let body = if s.wp4.privacy_failed {
-            text("What was sent could not be read.")
+            text("Exo couldn’t read what was sent. Try again.")
                 .font(type_small())
                 .color(fg_muted())
                 .wrap()
@@ -169,30 +156,38 @@ pub fn privacy_section(s: &AppState) -> Group {
                     .font(type_small())
                     .color(fg_muted()),
                 Some(list) => {
-                    let mut items = col().w_full().gap(8.0);
+                    let mut items = col().w_full().min_w(0.0).gap(8.0);
                     for (idx, payload) in list.iter().enumerate() {
                         items = items.child(
-                            el().key(format!("privacy-payload-{idx}"))
+                            col()
+                                .key(format!("privacy-payload-{idx}"))
                                 .w_full()
+                                .min_w(0.0)
                                 .padding(10.0)
                                 .radius(RADIUS_SMALL)
                                 .fill(BG)
                                 .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
                                 .child(
                                     text(payload.clone())
+                                        .w_full()
                                         .font(type_small())
                                         .color(fg_muted())
-                                        .wrap(),
+                                        .wrap_anywhere(),
                                 ),
                         );
                     }
                     col()
                         .key("privacy-payloads-scroll")
                         .w_full()
+                        .min_w(0.0)
                         .max_h(240.0)
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })
+                        .scroll_fade(
+                            ScrollFade::strength(0.0)
+                                .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+                        )
                         .child(items)
                 }
             }
@@ -202,14 +197,14 @@ pub fn privacy_section(s: &AppState) -> Group {
 
     let delete_ctrl = if s.wp4.privacy_confirming {
         controls(vec![
-            set_btn("set-privacy-cancel", "Cancel", None)
+            Btn::secondary("set-privacy-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
-            set_danger_btn("set-privacy-delete-go", "Delete", None)
+            Btn::danger("set-privacy-delete-go", "Delete")
+                .armed(true)
                 .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
         ])
     } else {
-        set_btn("set-privacy-delete", "Delete", None)
-            .cursor(Cursor::Pointer)
+        Btn::secondary("set-privacy-delete", "Delete")
             .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true)
     };
 

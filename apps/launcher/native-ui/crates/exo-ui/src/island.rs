@@ -1,14 +1,16 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, SPRING_MOVE,
-    SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_muted, good, hairline, hover_fill,
-    icon_headphones, icon_headphones_off, icon_mic, icon_mic_off, icon_phone, icon_phone_off,
-    popover_transition_from, pressed_fill, selected_fill, slider_drag_fraction, slider_range,
-    slider_track, type_body, type_section, type_small,
+    ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_MIN_H, PRESS_SCALE,
+    RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
+    SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_muted, focus_ring_color, glass_enter, good,
+    hairline, hover_fill, icon_headphones, icon_headphones_off, icon_mic, icon_mic_off, icon_phone,
+    icon_phone_off, popover_transition_from, pressed_fill, scaled, selected_fill,
+    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
+    type_small,
 };
 use exo_rpc::{DiscordChannels, DiscordHome, DiscordVoiceMember, HostEvent};
-use rune::{Cursor, El, Phase, SpringPair, SurfaceFit, Transition, col, el, row, text};
+use rune::{Cursor, El, Phase, SpringPair, SurfaceFit, Transition, Vec2, col, el, row, text};
 use serde_json::json;
 
 const MAX_FACES: usize = 4;
@@ -20,11 +22,13 @@ pub struct IslandPersonMenu {
     pub is_me: bool,
     pub x: f32,
     pub y: f32,
+    pub anchor_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct IslandState {
     pub call_started_at: Option<f64>,
+    pub last_shown_sec: Option<u64>,
     pub place_channel: Option<String>,
     pub place_server: Option<String>,
     pub place_icon: Option<String>,
@@ -56,9 +60,11 @@ pub fn register_events(reg: &mut EventRegistry) {
         if connected {
             if state.island.call_started_at.is_none() {
                 state.island.call_started_at = Some(state.clock_secs());
+                state.island.last_shown_sec = None;
             }
         } else {
             state.island.call_started_at = None;
+            state.island.last_shown_sec = None;
         }
         if in_call {
             state.refresh_island_call_place();
@@ -211,7 +217,7 @@ impl AppState {
         }
     }
 
-    pub fn island_answer_ring(&mut self, video: bool) {
+    pub fn island_answer_ring(&mut self) {
         let Some(cid) = self.island.ringing_channel_id.take() else {
             return;
         };
@@ -221,11 +227,9 @@ impl AppState {
         #[cfg(windows)]
         self.call_host_async(
             "discord.voice",
-            json!({ "action": "join", "guildId": Value::Null, "channelId": cid, "video": video }),
+            json!({ "action": "join", "guildId": Value::Null, "channelId": cid, "video": false }),
             |_, _: Result<Value, String>| {},
         );
-        #[cfg(not(windows))]
-        let _ = video;
     }
 
     pub fn island_decline_ring(&mut self) {
@@ -242,6 +246,17 @@ impl AppState {
     }
 
     pub fn island_open_person_menu(&mut self, user_id: String, name: String, x: f32, y: f32) {
+        self.island_open_person_menu_anchored(user_id, name, x, y, None);
+    }
+
+    pub fn island_open_person_menu_anchored(
+        &mut self,
+        user_id: String,
+        name: String,
+        x: f32,
+        y: f32,
+        anchor_key: Option<String>,
+    ) {
         let is_me = self
             .discord
             .home
@@ -254,6 +269,7 @@ impl AppState {
             is_me,
             x,
             y,
+            anchor_key,
         });
     }
 
@@ -264,16 +280,17 @@ impl AppState {
 
     pub fn tick_island_timer(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
         if self.discord.voice.state == "connected" {
-            if self.island.call_started_at.is_none() {
-                self.island.call_started_at = Some(now);
-            }
+            let started = *self.island.call_started_at.get_or_insert(now);
             if self.room != Room::Discord {
-                let elapsed = (now - self.island.call_started_at.unwrap_or(now)).max(0.0);
-                let next_sec = elapsed.floor() + 1.0;
-                let due = self.island.call_started_at.unwrap_or(now) + next_sec;
+                let elapsed_sec = (now - started).max(0.0).floor() as u64;
+                let due = started + (elapsed_sec + 1) as f64;
                 tx.wake_at(due.max(now + 0.05));
-                return true;
+                let changed = self.island.last_shown_sec != Some(elapsed_sec);
+                self.island.last_shown_sec = Some(elapsed_sec);
+                return changed;
             }
+        } else {
+            self.island.last_shown_sec = None;
         }
         false
     }
@@ -282,8 +299,8 @@ impl AppState {
 use serde_json::Value;
 
 fn island_transition() -> Transition {
-    let enter = Transition::offset(0.0, -8.0).combined(Transition::opacity());
-    let exit = Transition::offset(0.0, -6.0).combined(Transition::opacity());
+    let enter = Transition::offset(0.0, -8.0).combined(glass_enter(0.96, Vec2::new(0.5, 0.5)));
+    let exit = Transition::offset(0.0, -6.0).combined(Transition::scale(0.98));
     Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
 }
 
@@ -293,31 +310,18 @@ fn island_btn(
     icon: El,
     is_off: bool,
     is_leave: bool,
+    checked: Option<bool>,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(28.0, 28.0)
-        .radius(RADIUS_PILL)
-        .center()
-        .fill(TRANSPARENT)
-        .hover(if is_leave {
-            bad().alpha(0.18)
-        } else if is_off {
-            bad().alpha(0.14)
-        } else {
-            hover_fill()
-        })
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .on_press(on_press)
-        .child(icon)
+    let mut btn = if is_leave || is_off {
+        IconBtn::danger(key, label, icon).compact()
+    } else {
+        IconBtn::quiet(key, label, icon).compact()
+    };
+    if let Some(on) = checked {
+        btn = btn.checked(on);
+    }
+    btn.on_press(on_press)
 }
 
 pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
@@ -333,12 +337,12 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             .center_y()
             .radius(RADIUS_PILL)
             .transition(island_transition())
-            .child(el().size(7.0, 7.0).radius(3.5).fill(good()))
+            .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()))
             .child(
                 text(caller.clone())
                     .font(type_small())
                     .color(FG)
-                    .max_w(120.0)
+                    .max_w(scaled(120.0))
                     .truncate(),
             )
             .child(island_btn(
@@ -347,7 +351,8 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 icon_phone(14.0, good()),
                 false,
                 false,
-                |s| s.island_answer_ring(false),
+                None,
+                |s| s.island_answer_ring(),
             ))
             .child(island_btn(
                 "island-ring-decline",
@@ -355,9 +360,10 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 icon_phone_off(14.0, bad()),
                 false,
                 true,
+                None,
                 |s| s.island_decline_ring(),
             ));
-        ring = apply_glass(ring, ExoGlass::Tinted(good().alpha(0.32)));
+        ring = apply_glass(ring, ExoGlass::Bar);
         return Some(ring);
     }
 
@@ -379,11 +385,19 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             .unwrap_or_else(|| "In a call".into())
     };
 
-    let dot = el().size(7.0, 7.0).radius(3.5).fill(good()).outline(
-        if speaking { 3.0 } else { 0.0 },
-        0.0,
-        good().alpha(0.30),
-    );
+    let dot = el()
+        .size(18.0, 18.0)
+        .center()
+        .child(
+            el().key("island-speaking-halo")
+                .pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0))
+                .radius(RADIUS_PILL)
+                .fill(good())
+                .opacity(if speaking { 0.30 } else { 0.0 })
+                .opacity_motion(SPRING_QUICK)
+                .inert(),
+        )
+        .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
 
     let leading = if let Some(ref icon_url) = s.island.place_icon
         && let Some(img) = s.discord_remote_image_sized(icon_url, 22.0, scale)
@@ -393,22 +407,22 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             .clip_rounded(RADIUS_PILL)
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
     } else {
-        el().size(18.0, 18.0).center().child(dot)
+        dot
     };
 
     let mut label_col = col().gap(0.0).min_w(0.0).child(
         text(channel_label)
             .font(type_small())
             .color(FG)
-            .max_w(116.0)
+            .max_w(scaled(116.0))
             .truncate(),
     );
     if let Some(ref server) = s.island.place_server {
         label_col = label_col.child(
             text(server.clone())
-                .font(rune::TextStyle::new(10.5, 450.0))
+                .font(type_label())
                 .color(fg_muted())
-                .max_w(116.0)
+                .max_w(scaled(116.0))
                 .truncate(),
         );
     }
@@ -418,6 +432,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
         .role("button")
         .label("Open Discord call")
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -431,6 +446,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
         .fill(TRANSPARENT)
         .hover(hover_fill())
         .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.island_open_call())
         .child(leading)
@@ -465,9 +481,13 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 .next()
                 .map(|c| c.to_uppercase().to_string())
                 .unwrap_or_else(|| "?".into());
+            let face_key = format!("island-face-{}", member.id);
             let uid = member.id.clone();
             let uname = member.name.clone();
-            let mut face = if let Some(ref url) = member.avatar
+            let uid_kb = member.id.clone();
+            let uname_kb = member.name.clone();
+            let anchor_kb = face_key.clone();
+            let art = if let Some(ref url) = member.avatar
                 && let Some(img) = s.discord_remote_image_sized(url, 22.0, scale)
             {
                 el().size(22.0, 22.0)
@@ -479,22 +499,48 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                     .radius(RADIUS_PILL)
                     .fill(selected_fill())
                     .center()
-                    .child(
-                        text(initial)
-                            .font(rune::TextStyle::new(10.5, 600.0))
-                            .color(FG),
-                    )
+                    .child(text(initial).font(type_label()).color(FG))
             };
-            if is_speaking {
-                face = face.outline(2.0, 1.0, good());
-            }
-            face = face
-                .key(format!("island-face-{}", member.id))
+            let speaking_ring = el()
+                .key(format!("island-face-ring-{}", member.id))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_PILL)
+                .border(2.0, good())
+                .opacity(if is_speaking { 1.0 } else { 0.0 })
+                .opacity_motion(SPRING_QUICK)
+                .inert();
+            let face = el()
+                .key(face_key)
+                .role("button")
+                .label(format!("{} options", member.name))
+                .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
                 .cursor(Cursor::Pointer)
+                .press_on_down()
+                .press_scale(PRESS_SCALE)
+                .size(26.0, 26.0)
+                .radius(RADIUS_PILL)
+                .fill(TRANSPARENT)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .center()
+                .on_press(move |s: &mut AppState| {
+                    s.island_open_person_menu_anchored(
+                        uid_kb.clone(),
+                        uname_kb.clone(),
+                        0.0,
+                        0.0,
+                        Some(anchor_kb.clone()),
+                    );
+                })
                 .on_secondary_press(move |s: &mut AppState, p, _| {
                     s.island_open_person_menu(uid.clone(), uname.clone(), p.x, p.y);
-                });
+                })
+                .child(art)
+                .child(speaking_ring);
             faces = faces.child(face);
         }
         if s.island.place_members.len() > MAX_FACES {
@@ -507,7 +553,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                     .center()
                     .child(
                         text(format!("+{extra}"))
-                            .font(rune::TextStyle::new(10.5, 600.0))
+                            .font(type_label())
                             .color(fg_muted()),
                     ),
             );
@@ -519,7 +565,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
         cap = cap.child(
             el().px(6.0)
                 .py(2.0)
-                .radius(6.0)
+                .radius(RADIUS_PILL)
                 .fill(bad())
                 .child(text("Live").font(type_small()).color(FG)),
         );
@@ -547,6 +593,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             },
             voice.muted,
             false,
+            Some(voice.muted),
             |s| s.toggle_discord_mute(),
         ))
         .child(island_btn(
@@ -559,14 +606,16 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             },
             voice.deafened,
             false,
+            Some(voice.deafened),
             |s| s.toggle_discord_deafen(),
         ))
         .child(island_btn(
             "island-leave",
             "Leave call",
-            icon_phone_off(15.0, fg_muted()),
+            icon_phone_off(15.0, bad()),
             false,
             true,
+            None,
             |s| s.leave_discord_voice(),
         ));
 
@@ -603,18 +652,29 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         let mute_row = row()
             .key("island-person-mute")
             .role("menuitem")
-            .label(if user_audio.muted { "Unmute" } else { "Mute" })
+            .label(if user_audio.muted {
+                "Unmute user"
+            } else {
+                "Mute user"
+            })
+            .autofocus()
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
             .w_full()
-            .h(32.0)
+            .min_h(MENU_ROW_MIN_H)
             .px(8.0)
             .center_y()
             .justify_between()
             .radius(RADIUS_SMALL)
+            .fill(TRANSPARENT)
             .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
             .on_press(move |s: &mut AppState| {
                 s.set_discord_user_mix(&uid_mute, None, Some(next_muted), None);
             })
@@ -631,7 +691,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         let vol_slider = slider_track(
             "island-person-vol",
             "User volume",
-            176.0,
+            scaled(176.0),
             vol_frac,
             s.island.dragging_user_volume,
             false,
@@ -684,15 +744,26 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
             .child(mute_row);
     }
 
-    let pt_key = format!(
-        "island-person-pt-{}-{}",
-        menu.x.round() as i32,
-        menu.y.round() as i32
-    );
+    let return_key = format!("island-face-{}", menu.user_id);
+    let (anchor_key, point_el) = if let Some(ref k) = menu.anchor_key {
+        (k.clone(), None)
+    } else {
+        let pt_key = format!(
+            "island-person-pt-{}-{}",
+            menu.x.round() as i32,
+            menu.y.round() as i32
+        );
+        let pt = el()
+            .key(pt_key.clone())
+            .absolute(menu.x, menu.y)
+            .size(0.0, 0.0);
+        (pt_key, Some(pt))
+    };
+
     let card = apply_glass(
         col()
             .key("island-person-menu")
-            .w(204.0)
+            .w(scaled(204.0))
             .radius(RADIUS_CARD)
             .continuous_corners()
             .clip_rounded(RADIUS_CARD)
@@ -703,22 +774,19 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
     .role("menu")
     .label(menu.name.clone())
     .focus_group()
-    .anchored_fit(pt_key.clone(), rune::Side::Bottom, rune::Align::Start, 4.0)
-    .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0)))
+    .modal(true, |s: &mut AppState| s.island_close_person_menu())
+    .modal_live(["top-bar"])
+    .focus_return(return_key)
+    .anchored_fit(anchor_key, rune::Side::Bottom, rune::Align::Start, 6.0)
+    .transition(popover_transition_from(Vec2::new(0.0, 0.0)))
     .child(body);
 
-    let scrim = el()
-        .key("island-person-scrim")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG.alpha(0.01))
-        .hit()
-        .on_press(|s: &mut AppState| s.island_close_person_menu());
-
-    vec![
-        scrim,
-        el().key(pt_key).absolute(menu.x, menu.y).size(0.0, 0.0),
-        card,
-    ]
+    let mut out = Vec::with_capacity(2);
+    if let Some(pt) = point_el {
+        out.push(pt);
+    }
+    out.push(card);
+    out
 }
 
 #[cfg(test)]
@@ -771,5 +839,20 @@ mod tests {
         });
         assert!(s.island.ringing_channel_id.is_none());
         assert!(capsule(&s, 1.0).is_none());
+    }
+
+    #[test]
+    fn tick_island_timer_only_dirty_when_displayed_second_changes() {
+        let mut s = AppState::default();
+        s.room = Room::Library;
+        s.discord.voice.state = "connected".into();
+        s.island.call_started_at = Some(10.0);
+        let mut tx = rune::Tx::default();
+
+        assert!(s.tick_island_timer(10.1, &mut tx));
+        assert!(!s.tick_island_timer(10.5, &mut tx));
+        assert!(!s.tick_island_timer(10.95, &mut tx));
+        assert!(s.tick_island_timer(11.0, &mut tx));
+        assert!(!s.tick_island_timer(11.4, &mut tx));
     }
 }

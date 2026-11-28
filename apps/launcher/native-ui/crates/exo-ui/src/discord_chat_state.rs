@@ -652,7 +652,9 @@ impl DiscordChatState {
             id: "1309000000000000001".into(),
             channel_id: "ch-general".into(),
             author: erix.clone(),
-            content: "Just landed **Phase 5b** — virtualized `El::virtual_rows` chat timeline + native GPU Discord Markdown with zero extra crates.".into(),
+            content:
+                "Squad night is **on for 8 PM** — warm up in `aim_botz` before we queue Premier."
+                    .into(),
             timestamp: "2026-11-22T18:10:00.000Z".into(),
             reactions: vec![
                 DiscordReaction {
@@ -663,7 +665,10 @@ impl DiscordChatState {
                         name: Some("🔥".into()),
                         animated: false,
                     },
-                    count_details: Some(DiscordReactionCountDetails { normal: 4, burst: 0 }),
+                    count_details: Some(DiscordReactionCountDetails {
+                        normal: 4,
+                        burst: 0,
+                    }),
                     me_burst: false,
                     burst_colors: Vec::new(),
                 },
@@ -675,7 +680,10 @@ impl DiscordChatState {
                         name: Some("🚀".into()),
                         animated: false,
                     },
-                    count_details: Some(DiscordReactionCountDetails { normal: 2, burst: 0 }),
+                    count_details: Some(DiscordReactionCountDetails {
+                        normal: 2,
+                        burst: 0,
+                    }),
                     me_burst: false,
                     burst_colors: Vec::new(),
                 },
@@ -692,7 +700,7 @@ impl DiscordChatState {
                     id: "1309000000000000002".into(),
                     channel_id: "ch-general".into(),
                     author: erix.clone(),
-                    content: "```rust\ncol().growth(GrowthSpec::default())\n    .virtual_rows(msgs.len(), 68.0, key_fn, build_fn)\n```".into(),
+                    content: "```cfg\ncl_crosshairsize 2\ncl_crosshairgap -3\ncl_crosshaircolor 4\n```".into(),
                     timestamp: "2026-11-22T18:11:10.000Z".into(),
                     ..Default::default()
                 },
@@ -700,7 +708,7 @@ impl DiscordChatState {
                     id: "1309000000000000003".into(),
                     channel_id: "ch-general".into(),
                     author: ada.clone(),
-                    content: "> Zero WebView2 overhead on scrolling channels\n<@100001> that scroll smoothness at 120Hz is unreal! Also testing ~~old parser~~ ||secret benchmark: 0.4ms frame CPU||".into(),
+                    content: "> Warm up in aim_botz before we queue Premier\n<@100001> <@&900001> I’m in! Switching from ~~Inferno~~ to Mirage — ||calling the mid smoke strat round 1||".into(),
                     timestamp: "2026-11-22T18:12:45.000Z".into(),
                     mentions: vec![erix.clone()],
                     referenced_message: Some(Box::new(first_general.clone())),
@@ -722,35 +730,35 @@ impl DiscordChatState {
                     id: "1309000000000000004".into(),
                     channel_id: "ch-general".into(),
                     author: kai.clone(),
-                    content: "Build telemetry from tonight's DX12 pass:".into(),
+                    content: "Switching to DX12 mode fixed my stutter on Mirage — ready to queue?".into(),
                     timestamp: "2026-11-22T18:14:20.000Z".into(),
                     embeds: vec![DiscordEmbed {
-                        title: Some("Exo Native UI · DX12 Run".into()),
-                        description: Some("All 6 rooms live in Rust + wgpu with contract-verified host RPC.".into()),
+                        title: Some("Friday Premier Lobby".into()),
+                        description: Some("Five-stack queue for Counter-Strike 2. Mic check in Main Lounge five minutes before launch.".into()),
                         color: Some(0x3dd68c),
                         author: Some(DiscordEmbedAuthor {
-                            name: Some("Exo CI".into()),
+                            name: Some("Match Bot".into()),
                             url: None,
                         }),
                         fields: vec![
                             DiscordEmbedField {
-                                name: "Frame CPU".into(),
-                                value: "0.42 ms".into(),
+                                name: "Maps".into(),
+                                value: "Mirage · Ancient".into(),
                                 inline: true,
                             },
                             DiscordEmbedField {
-                                name: "Memory".into(),
-                                value: "68 MB RSS".into(),
+                                name: "Slots".into(),
+                                value: "4 of 5 ready".into(),
                                 inline: true,
                             },
                             DiscordEmbedField {
-                                name: "Contract".into(),
-                                value: "host-v1 · 100% checked".into(),
+                                name: "Region".into(),
+                                value: "NA East".into(),
                                 inline: true,
                             },
                         ],
                         footer: Some(DiscordEmbedFooter {
-                            text: Some("wgpu DX12 · Geist Variable".into()),
+                            text: Some("Exo HQ · Season 2".into()),
                             ..Default::default()
                         }),
                         ..Default::default()
@@ -767,7 +775,7 @@ impl DiscordChatState {
                     id: "1309000000000001001".into(),
                     channel_id: "dm-ada".into(),
                     author: ada.clone(),
-                    content: "Down for ranked once your build finishes?".into(),
+                    content: "Down for ranked once you wrap up?".into(),
                     timestamp: "2026-11-22T18:02:00.000Z".into(),
                     ..Default::default()
                 },
@@ -775,7 +783,7 @@ impl DiscordChatState {
                     id: "1309000000000001002".into(),
                     channel_id: "dm-ada".into(),
                     author: erix,
-                    content: "Yep — 2 minutes, just checking the chat composer & file drop.".into(),
+                    content: "Yep — 2 minutes, grabbing water and hopping in voice.".into(),
                     timestamp: "2026-11-22T18:03:15.000Z".into(),
                     ..Default::default()
                 },
@@ -844,6 +852,20 @@ pub fn parse_date_range_ms(raw: &str, now_ms: i64) -> Option<(i64, i64)> {
         }
         _ => None,
     }
+}
+
+fn now_utc_iso8601() -> String {
+    let dur = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = dur.as_secs() as i64;
+    let millis = dur.subsec_millis();
+    let d = exo_rpc::local_time::to_utc_date(secs);
+    let sec = secs.rem_euclid(60);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        d.year, d.month, d.day, d.hour, d.min, sec, millis
+    )
 }
 
 fn civil_ymd_ms(year: i32, month: u32, day: u32) -> Option<i64> {
@@ -1340,6 +1362,10 @@ impl AppState {
             self.discord.chat.links.image_menu = None;
             return true;
         }
+        if self.discord.chat.apps.open_select_id.is_some() {
+            self.discord.chat.apps.open_select_id = None;
+            return true;
+        }
         if self.discord.chat.links.lightbox.is_open() {
             if self.discord.chat.links.lightbox.handle_escape() {
                 self.discord.chat.links.lightbox_slides.clear();
@@ -1366,7 +1392,11 @@ impl AppState {
             self.discord.chat.forward_dialog = None;
             return true;
         }
-        if self.discord.chat.invite_dialog.is_some() {
+        if let Some(ref mut dlg) = self.discord.chat.invite_dialog {
+            if dlg.editing {
+                dlg.editing = false;
+                return true;
+            }
             self.discord.chat.invite_dialog = None;
             return true;
         }
@@ -1382,12 +1412,17 @@ impl AppState {
             self.discord.chat.reactors_dialog = None;
             return true;
         }
-        if self.discord.chat.profile_dialog.is_some() {
+        if let Some(ref mut dlg) = self.discord.chat.profile_dialog {
+            if dlg.role_picker_open {
+                dlg.role_picker_open = false;
+                return true;
+            }
             self.discord.chat.profile_dialog = None;
             return true;
         }
         if self.discord.chat.picker.open_for_composer
             || self.discord.chat.picker.open_for_reaction.is_some()
+            || self.discord.chat.emoji_picker_for.is_some()
         {
             self.discord.chat.picker.open_for_composer = false;
             self.discord.chat.composer_emoji_open = false;
@@ -1403,6 +1438,11 @@ impl AppState {
             self.discord.chat.apps.active_command = None;
             return true;
         }
+        if self.has_open_composer_autocomplete() {
+            self.discord.chat.autocomplete.dismissed_token =
+                Some(self.discord.chat.composer.text.clone());
+            return true;
+        }
         if self.discord.chat.editing.is_some() {
             self.discord.chat.editing = None;
             return true;
@@ -1411,7 +1451,29 @@ impl AppState {
             self.discord.chat.reply_to = None;
             return true;
         }
+        if self.discord.dm_search_open {
+            self.discord.dm_search_open = false;
+            self.discord.dm_search_query = TextEdit::default();
+            return true;
+        }
         false
+    }
+
+    pub fn has_open_composer_autocomplete(&self) -> bool {
+        if self.discord.chat.apps.active_command.is_some() {
+            return false;
+        }
+        let raw = self.discord.chat.composer.text.as_str();
+        if self.discord.chat.autocomplete.dismissed_token.as_deref() == Some(raw) {
+            return false;
+        }
+        if raw
+            .strip_prefix('/')
+            .is_some_and(|rest| !rest.contains(' '))
+        {
+            return true;
+        }
+        active_mention_token(raw).is_some()
     }
 
     pub fn active_chat_channel_id(&self) -> Option<String> {
@@ -1819,7 +1881,7 @@ impl AppState {
 
     pub fn join_invite_code(&mut self, code: &str) {
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Joined invite {code}"));
+            self.notice = Some("Joined invite.".into());
             return;
         }
         #[cfg(windows)]
@@ -1908,10 +1970,12 @@ impl AppState {
                     Ok(rep) => {
                         s.notice = Some(
                             rep.message
-                                .unwrap_or_else(|| "Could not claim this gift.".into()),
+                                .unwrap_or_else(|| "Couldn’t claim this gift. Try again.".into()),
                         );
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t claim this gift. Try again.".into());
+                    }
                 },
             );
         }
@@ -2010,12 +2074,14 @@ impl AppState {
                         });
                     }
                     Ok(rep) => {
-                        s.notice = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Exo couldn't process that image.".into()),
-                        );
+                        s.notice =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t process that image. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t process that image. Try again.".into());
+                    }
                 },
             );
         }
@@ -2269,11 +2335,14 @@ impl AppState {
                                 }
                             }
                             Ok(rep) => {
-                                error = rep.message.or_else(|| Some("Upload failed".into()));
+                                error = rep.message.or_else(|| {
+                                    Some("Upload failed. Remove the file and try again.".into())
+                                });
                                 break;
                             }
-                            Err(e) => {
-                                error = Some(e.to_string());
+                            Err(_) => {
+                                error =
+                                    Some("Upload failed. Remove the file and try again.".into());
                                 break;
                             }
                         }
@@ -2474,7 +2543,7 @@ impl AppState {
                 bot: false,
             },
             content: content.clone(),
-            timestamp: "2026-11-22T18:15:00.000Z".into(),
+            timestamp: now_utc_iso8601(),
             pending: self.status == HostStatus::Connected,
             ..Default::default()
         };
@@ -2540,13 +2609,15 @@ impl AppState {
                         Ok(rep) => {
                             if let Some(m) = list.iter_mut().find(|m| m.id == lid_c) {
                                 m.pending = false;
-                                m.failed = rep.message.or_else(|| Some("Send failed".into()));
+                                m.failed = rep
+                                    .message
+                                    .or_else(|| Some("Message wasn’t sent. Try again.".into()));
                             }
                         }
-                        Err(err) => {
+                        Err(_) => {
                             if let Some(m) = list.iter_mut().find(|m| m.id == lid_c) {
                                 m.pending = false;
-                                m.failed = Some(err);
+                                m.failed = Some("Message wasn’t sent. Try again.".into());
                             }
                         }
                     }
@@ -2581,7 +2652,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't send that sticker.".into()),
+                            .unwrap_or_else(|| "Couldn’t send that sticker. Try again.".into()),
                     );
                 }
             },
@@ -2995,12 +3066,14 @@ impl AppState {
                             dlg.error = None;
                         }
                         Ok(rep) => {
-                            dlg.error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't send who reacted.".into()),
-                            );
+                            dlg.error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t load reactions. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.error = Some(e),
+                        Err(_) => {
+                            dlg.error = Some("Couldn’t load reactions. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3158,14 +3231,14 @@ impl AppState {
                         pc.busy = false;
                         pc.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't post the poll.".into()),
+                                .unwrap_or_else(|| "Couldn’t post the poll. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut pc) = s.discord.chat.poll_creator {
                         pc.busy = false;
-                        pc.error = Some(e);
+                        pc.error = Some("Couldn’t post the poll. Try again.".into());
                     }
                 }
             },
@@ -3227,7 +3300,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't take that vote.".into()),
+                            .unwrap_or_else(|| "Couldn’t record your vote. Try again.".into()),
                     );
                 }
             },
@@ -3260,7 +3333,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't end that poll.".into()),
+                            .unwrap_or_else(|| "Couldn’t end that poll. Try again.".into()),
                     );
                 }
             },
@@ -3319,10 +3392,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.for_you_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send your notifications.".into()
+                                    "Couldn’t load your notifications. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.for_you_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.for_you_error =
+                                Some("Couldn’t load your notifications. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3448,10 +3524,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.mentions_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send your mentions.".into()
+                                    "Couldn’t load your mentions. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.mentions_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.mentions_error =
+                                Some("Couldn’t load your mentions. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3498,12 +3577,14 @@ impl AppState {
                         s.discord.chat.inbox.saved_places.extend(rep.places);
                     }
                     Ok(rep) => {
-                        s.discord.chat.inbox.saved_error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't send what you saved.".into()),
-                        );
+                        s.discord.chat.inbox.saved_error = Some(rep.message.unwrap_or_else(|| {
+                            "Couldn’t load your saved items. Try again.".into()
+                        }));
                     }
-                    Err(e) => s.discord.chat.inbox.saved_error = Some(e),
+                    Err(_) => {
+                        s.discord.chat.inbox.saved_error =
+                            Some("Couldn’t load your saved items. Try again.".into());
+                    }
                 }
             },
         );
@@ -3547,10 +3628,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.saved_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send what you saved.".into()
+                                    "Couldn’t load your saved items. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.saved_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.saved_error =
+                                Some("Couldn’t load your saved items. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3601,12 +3685,14 @@ impl AppState {
                         });
                     }
                     Ok(rep) => {
-                        s.notice = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't save that message.".into()),
-                        );
+                        s.notice =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t save that message. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t save that message. Try again.".into());
+                    }
                 },
             );
         }
@@ -3639,10 +3725,9 @@ impl AppState {
                 if let Ok(rep) = res
                     && !rep.ok
                 {
-                    s.notice = Some(
-                        rep.message
-                            .unwrap_or_else(|| "Discord didn't remove that saved message.".into()),
-                    );
+                    s.notice = Some(rep.message.unwrap_or_else(|| {
+                        "Couldn’t remove that saved message. Try again.".into()
+                    }));
                 }
             },
         );
@@ -3718,22 +3803,22 @@ impl AppState {
                             s.open_discord_dm(&cid);
                         } else if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some("Discord didn't make that DM.".into());
+                            dlg.error = Some("Couldn’t create this DM. Try again.".into());
                         }
                     }
                     Ok(rep) => {
                         if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't make that DM.".into()),
-                            );
+                            dlg.error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t create this DM. Try again.".into()
+                                }));
                         }
                     }
-                    Err(e) => {
+                    Err(_) => {
                         if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some(e);
+                            dlg.error = Some("Couldn’t create this DM. Try again.".into());
                         }
                     }
                 },
@@ -3819,10 +3904,12 @@ impl AppState {
                     Ok(rep) => {
                         dlg.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't make an invite.".into()),
+                                .unwrap_or_else(|| "Couldn’t create an invite. Try again.".into()),
                         );
                     }
-                    Err(e) => dlg.error = Some(e),
+                    Err(_) => {
+                        dlg.error = Some("Couldn’t create an invite. Try again.".into());
+                    }
                 }
             },
         );
@@ -3946,16 +4033,16 @@ impl AppState {
                         Ok(rep) => {
                             if let Some(ref mut dlg) = s.discord.chat.forward_dialog {
                                 dlg.busy = false;
-                                dlg.error = Some(
-                                    rep.message
-                                        .unwrap_or_else(|| "Discord didn't forward that.".into()),
-                                );
+                                dlg.error = Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t forward that message. Try again.".into()
+                                }));
                             }
                         }
-                        Err(e) => {
+                        Err(_) => {
                             if let Some(ref mut dlg) = s.discord.chat.forward_dialog {
                                 dlg.busy = false;
-                                dlg.error = Some(e);
+                                dlg.error =
+                                    Some("Couldn’t forward that message. Try again.".into());
                             }
                         }
                     },
@@ -4021,7 +4108,7 @@ impl AppState {
                         s.open_discord_channel(&thread.id);
                     } else if let Some(ref mut dlg) = s.discord.chat.new_thread_dialog {
                         dlg.busy = false;
-                        dlg.error = Some("Discord didn't start the thread.".into());
+                        dlg.error = Some("Couldn’t start the thread. Try again.".into());
                     }
                 }
                 Ok(rep) => {
@@ -4029,14 +4116,14 @@ impl AppState {
                         dlg.busy = false;
                         dlg.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't start the thread.".into()),
+                                .unwrap_or_else(|| "Couldn’t start the thread. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut dlg) = s.discord.chat.new_thread_dialog {
                         dlg.busy = false;
-                        dlg.error = Some(e);
+                        dlg.error = Some("Couldn’t start the thread. Try again.".into());
                     }
                 }
             },
@@ -4117,12 +4204,14 @@ impl AppState {
                         dlg.error = None;
                     }
                     Ok(rep) => {
-                        dlg.error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't submit that report.".into()),
-                        );
+                        dlg.error =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t submit that report. Try again.".into()
+                            }));
                     }
-                    Err(e) => dlg.error = Some(e),
+                    Err(_) => {
+                        dlg.error = Some("Couldn’t submit that report. Try again.".into());
+                    }
                 }
             },
         );
@@ -4209,20 +4298,19 @@ impl AppState {
                         {
                             dlg.loading = false;
                             if dlg.profile.is_none() {
-                                dlg.error =
-                                    Some(rep.message.unwrap_or_else(|| {
-                                        "Discord didn't send this profile.".into()
-                                    }));
+                                dlg.error = Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t load this profile. Try again.".into()
+                                }));
                             }
                         }
                     }
-                    Err(e) => {
+                    Err(_) => {
                         if let Some(ref mut dlg) = s.discord.chat.profile_dialog
                             && dlg.user_id == uid
                         {
                             dlg.loading = false;
                             if dlg.profile.is_none() {
-                                dlg.error = Some(e);
+                                dlg.error = Some("Couldn’t load this profile. Try again.".into());
                             }
                         }
                     }
@@ -4279,12 +4367,14 @@ impl AppState {
                             dlg.note_error = None;
                         }
                         Ok(rep) => {
-                            dlg.note_error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't save your note.".into()),
-                            );
+                            dlg.note_error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t save your note. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.note_error = Some(e),
+                        Err(_) => {
+                            dlg.note_error = Some("Couldn’t save your note. Try again.".into());
+                        }
                     }
                 }
             },
@@ -4378,12 +4468,14 @@ impl AppState {
                             dlg.role_error = None;
                         }
                         Ok(rep) => {
-                            dlg.role_error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't change that role.".into()),
-                            );
+                            dlg.role_error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t update that role. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.role_error = Some(e),
+                        Err(_) => {
+                            dlg.role_error = Some("Couldn’t update that role. Try again.".into());
+                        }
                     }
                 },
             );
@@ -4551,15 +4643,15 @@ impl AppState {
                         c.busy = false;
                         c.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "The application did not respond.".into()),
+                                .unwrap_or_else(|| "The app didn’t respond. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     s.discord.chat.apps.app_status = None;
                     if let Some(ref mut c) = s.discord.chat.apps.active_command {
                         c.busy = false;
-                        c.error = Some(e);
+                        c.error = Some("The app didn’t respond. Try again.".into());
                     }
                 }
             },
@@ -4573,7 +4665,7 @@ impl AppState {
         self.discord.chat.apps.open_select_id = None;
         self.discord.chat.apps.component_error = None;
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Pressed component {}", req.custom_id));
+            self.notice = Some("Button pressed.".into());
             return;
         }
         self.discord.chat.apps.component_busy = Some(req.custom_id.to_string());
@@ -4610,12 +4702,13 @@ impl AppState {
                         s.discord.chat.apps.component_busy = None;
                         s.discord.chat.apps.component_error = Some(
                             rep.message
-                                .unwrap_or_else(|| "This interaction failed".into()),
+                                .unwrap_or_else(|| "This action failed. Try again.".into()),
                         );
                     }
-                    Err(e) => {
+                    Err(_) => {
                         s.discord.chat.apps.component_busy = None;
-                        s.discord.chat.apps.component_error = Some(e);
+                        s.discord.chat.apps.component_error =
+                            Some("This action failed. Try again.".into());
                     }
                 },
             );
@@ -4695,14 +4788,14 @@ impl AppState {
                         m.busy = false;
                         m.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't send the form.".into()),
+                                .unwrap_or_else(|| "Couldn’t submit that form. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut m) = s.discord.chat.apps.active_modal {
                         m.busy = false;
-                        m.error = Some(e);
+                        m.error = Some("Couldn’t submit that form. Try again.".into());
                     }
                 }
             },
@@ -4811,7 +4904,7 @@ impl AppState {
         flags: u32,
     ) {
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Action {action} applied"));
+            self.notice = Some("Action applied.".into());
             return;
         }
         #[cfg(windows)]
@@ -4830,7 +4923,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't take that action.".into()),
+                            .unwrap_or_else(|| "Couldn’t complete that action. Try again.".into()),
                     );
                 }
             },
@@ -5142,12 +5235,15 @@ impl AppState {
                         s.discord.chat.search.error = None;
                     }
                     Ok(rep) => {
-                        s.discord.chat.search.error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't finish that search.".into()),
-                        );
+                        s.discord.chat.search.error =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t finish that search. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.discord.chat.search.error = Some(e),
+                    Err(_) => {
+                        s.discord.chat.search.error =
+                            Some("Couldn’t finish that search. Try again.".into());
+                    }
                 }
             },
         );
@@ -5398,6 +5494,32 @@ impl AppState {
         is_active
     }
 
+    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        if self.discord.chat.typing_by_channel.is_empty() {
+            return false;
+        }
+        let active_cid = self.active_chat_channel_id();
+        let had_active = active_cid
+            .as_deref()
+            .is_some_and(|cid| self.discord.chat.typing_by_channel.contains_key(cid));
+        self.discord
+            .chat
+            .typing_by_channel
+            .retain(|_, (_, at)| at.elapsed() < Duration::from_secs(10));
+        let has_active = active_cid
+            .as_deref()
+            .and_then(|cid| self.discord.chat.typing_by_channel.get(cid));
+        if self.room == Room::Discord
+            && let Some((_, at)) = has_active
+        {
+            let rem = Duration::from_secs(10).saturating_sub(at.elapsed());
+            if !rem.is_zero() {
+                tx.wake_at(now + rem.as_secs_f64());
+            }
+        }
+        self.room == Room::Discord && had_active && has_active.is_none()
+    }
+
     pub fn handle_discord_poll_vote(&mut self, ev: DiscordPollVoteEvent) -> bool {
         let is_active = self.room == Room::Discord
             && self.active_chat_channel_id().as_deref() == Some(ev.channel_id.as_str());
@@ -5480,9 +5602,10 @@ impl AppState {
             }
             "failure" => {
                 let msg = if ev.activity {
-                    "This app opens an Activity, which Exo does not run.".to_string()
+                    "This app opens a Discord Activity that Exo can’t run. Open it in Discord instead."
+                        .to_string()
                 } else {
-                    "This interaction failed".to_string()
+                    "This action failed. Try again.".to_string()
                 };
                 let kind = ev
                     .nonce
@@ -6068,5 +6191,144 @@ mod tests {
             morning.day_label_in(exo_rpc::local_time::to_utc_date),
             "November 14, 2026"
         );
+    }
+
+    #[test]
+    fn optimistic_discord_send_uses_current_utc_timestamp() {
+        let mut s = AppState::default();
+        let ch = "ch-live-ts".to_string();
+        s.discord.place = crate::discord_state::DiscordPlace::Messages;
+        s.discord.active_dm_id = Some(ch.clone());
+        s.discord.chat.composer = rune::TextEdit::new("hello now");
+        let before = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        s.send_discord_message();
+        let after = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get(&ch)
+            .and_then(|v| v.last())
+            .expect("optimistic message");
+        assert_ne!(msg.timestamp, "2026-11-22T18:15:00.000Z");
+        let parsed = crate::state::parse_iso_utc_ms(&msg.timestamp)
+            .unwrap_or_else(|| panic!("invalid iso timestamp: {}", msg.timestamp))
+            / 1000;
+        assert!(
+            parsed >= before - 2 && parsed <= after + 2,
+            "optimistic timestamp {} ({parsed}) not within [{before}, {after}]",
+            msg.timestamp
+        );
+    }
+
+    #[test]
+    fn dismiss_discord_chat_layer_closes_select_quick_emoji_and_dm_search() {
+        let mut s = AppState::default();
+        s.discord.chat.apps.open_select_id = Some("m1:0".into());
+        s.discord.chat.emoji_picker_for = Some("m1".into());
+        s.discord.dm_search_open = true;
+        s.discord.dm_search_query = TextEdit::new("ada");
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(s.discord.chat.apps.open_select_id, None);
+        assert_eq!(s.discord.chat.emoji_picker_for.as_deref(), Some("m1"));
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(s.discord.chat.emoji_picker_for, None);
+        assert!(s.discord.dm_search_open);
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(!s.discord.dm_search_open);
+        assert!(s.discord.dm_search_query.text.is_empty());
+        assert!(!s.dismiss_discord_chat_layer());
+    }
+
+    #[test]
+    fn dismiss_discord_chat_layer_closes_nested_pickers_and_autocomplete() {
+        let mut s = AppState::default();
+        s.discord.chat.invite_dialog = Some(InviteDialogState {
+            guild_name: "Exo HQ".into(),
+            channel_id: "ch-1".into(),
+            channel_name: Some("general".into()),
+            url: Some("https://discord.gg/exo".into()),
+            max_age: 86400,
+            max_uses: 0,
+            temporary: false,
+            editing: true,
+            query: TextEdit::default(),
+            sent_to: HashSet::new(),
+            busy: false,
+            copied: false,
+            error: None,
+        });
+        s.discord.chat.profile_dialog = Some(ProfileDialogState {
+            user_id: "u1".into(),
+            guild_id: Some("g1".into()),
+            full: true,
+            tab: ProfileTab::About,
+            fallback_name: "Ada".into(),
+            fallback_username: "ada".into(),
+            fallback_avatar: None,
+            profile: None,
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: None,
+            role_picker_open: true,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        });
+        s.discord.chat.composer = TextEdit::new("hello @ada");
+        s.discord.chat.reply_to = Some(("m1".into(), "Ada".into()));
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(!s.discord.chat.invite_dialog.as_ref().unwrap().editing);
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.invite_dialog.is_none());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(
+            !s.discord
+                .chat
+                .profile_dialog
+                .as_ref()
+                .unwrap()
+                .role_picker_open
+        );
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.profile_dialog.is_none());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(
+            s.discord.chat.autocomplete.dismissed_token.as_deref(),
+            Some("hello @ada")
+        );
+        assert!(s.discord.chat.reply_to.is_some());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.reply_to.is_none());
+        assert!(!s.dismiss_discord_chat_layer());
+
+        s.discord.chat.composer = TextEdit::new("/play");
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(
+            s.discord.chat.autocomplete.dismissed_token.as_deref(),
+            Some("/play")
+        );
+        assert!(!s.dismiss_discord_chat_layer());
+
+        s.discord.chat.composer = TextEdit::new("/play song");
+        assert!(!s.dismiss_discord_chat_layer());
     }
 }

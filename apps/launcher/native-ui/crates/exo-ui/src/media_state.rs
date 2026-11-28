@@ -16,8 +16,9 @@ use exo_rpc::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
-use rune::{Image, Player, TextEdit};
+use rune::{Image, Live, LiveText, Player, TextEdit};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -110,9 +111,7 @@ impl MusicService {
 
     pub fn liked_name(self) -> &'static str {
         match self {
-            Self::Apple => "Favorites",
-            Self::YouTube => "Liked Music",
-            Self::Spotify => "Liked Songs",
+            Self::Apple | Self::YouTube | Self::Spotify => "Liked songs",
         }
     }
 
@@ -125,7 +124,7 @@ impl MusicService {
 
     pub fn new_playlist_name(self, count: usize) -> Option<String> {
         match self {
-            Self::Spotify => Some(format!("My Playlist #{}", count + 1)),
+            Self::Spotify => Some(format!("My playlist #{}", count + 1)),
             _ => None,
         }
     }
@@ -434,7 +433,7 @@ impl MusicPanel {
         match self {
             Self::NowPlaying => "Now playing",
             Self::Queue => "Queue",
-            Self::Devices => "Devices",
+            Self::Devices => "Play on",
             Self::Friends => "Friend activity",
             Self::Jam => "Jam",
             Self::Sound => "Sound",
@@ -504,6 +503,7 @@ pub struct PlaylistSheetState {
     pub cover_preview: Option<Image>,
     pub track_uri: Option<String>,
     pub folder_uri: Option<String>,
+    pub return_focus: Option<String>,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -602,9 +602,16 @@ pub struct MediaStateInner {
     pub music_history: Vec<MusicNav>,
     pub music_panel: Option<MusicPanel>,
     pub music_immersion: bool,
+    pub music_immersion_return_focus: Option<String>,
     pub playback: Option<MusicPlayback>,
     pub music_playback_anchor_s: f64,
     pub music_clock_s: f64,
+    pub music_live_pos_text: LiveText,
+    pub music_live_bar_fill: Live<[f32; 4]>,
+    pub music_live_bar_thumb: Live<[f32; 2]>,
+    pub music_live_imm_fill: Live<[f32; 4]>,
+    pub music_live_imm_thumb: Live<[f32; 2]>,
+    pub music_live_imm_width: Cell<f32>,
     pub current_art_key: Option<String>,
     pub current_art: Option<Image>,
     pub music_volume: f64,
@@ -691,6 +698,7 @@ pub struct MediaStateInner {
     pub music_lyrics_synced: bool,
     pub music_lyrics_loading: bool,
     pub music_lyrics_error: Option<String>,
+    pub music_lyrics_active_idx: Option<usize>,
     pub music_lyrics_scrolled_idx: Option<usize>,
     pub music_last_play_request: Option<String>,
     pub music_related_uri: String,
@@ -730,6 +738,7 @@ pub struct MediaStateInner {
     pub music_sound_error: Option<String>,
     pub music_sound_failed: Option<String>,
     pub music_sleep_deadline_ms: Option<i64>,
+    pub music_sleep_minutes: Option<i64>,
 
     pub music_user_playlists: Vec<PlayerCard>,
     pub music_user_playlists_rev: u64,
@@ -787,9 +796,22 @@ impl MediaState {
                 music_history: Vec::new(),
                 music_panel: None,
                 music_immersion: false,
+                music_immersion_return_focus: None,
                 playback: None,
                 music_playback_anchor_s: 0.0,
                 music_clock_s: 0.0,
+                music_live_pos_text: LiveText::new("0:00"),
+                music_live_bar_fill: Live::new([0.0, 0.0, 0.0, exo_kit::SLIDER_TRACK]),
+                music_live_bar_thumb: Live::new([
+                    0.0,
+                    (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
+                ]),
+                music_live_imm_fill: Live::new([0.0, 0.0, 0.0, exo_kit::SLIDER_TRACK]),
+                music_live_imm_thumb: Live::new([
+                    0.0,
+                    (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
+                ]),
+                music_live_imm_width: Cell::new(264.0),
                 current_art_key: None,
                 current_art: None,
                 music_volume: 0.75,
@@ -870,6 +892,7 @@ impl MediaState {
                 music_lyrics_synced: false,
                 music_lyrics_loading: false,
                 music_lyrics_error: None,
+                music_lyrics_active_idx: None,
                 music_lyrics_scrolled_idx: None,
                 music_last_play_request: None,
                 music_related_uri: String::new(),
@@ -904,6 +927,7 @@ impl MediaState {
                 music_sound_error: None,
                 music_sound_failed: None,
                 music_sleep_deadline_ms: None,
+                music_sleep_minutes: None,
                 music_user_playlists: Vec::new(),
                 music_user_playlists_rev: 0,
                 music_playlist_sheet: None,
@@ -978,7 +1002,7 @@ impl MediaState {
             PlayerCard {
                 uri: "am:liked".into(),
                 kind: "collection".into(),
-                title: "Favorites".into(),
+                title: "Liked songs".into(),
                 subtitle: String::new(),
                 image: String::new(),
                 url: None,
@@ -1040,7 +1064,7 @@ impl MediaState {
             PlayerCard {
                 uri: "am:album:r3".into(),
                 kind: "album".into(),
-                title: "Favorites".into(),
+                title: "Liked songs".into(),
                 ..Default::default()
             },
             PlayerCard {
@@ -1075,7 +1099,7 @@ impl MediaState {
             },
         ];
         s.music_home_sections = vec![PlayerSection {
-            title: "Best New Songs".into(),
+            title: "Best new songs".into(),
             more: None,
             items: vec![
                 PlayerCard {
@@ -1253,6 +1277,46 @@ impl MediaState {
         }
         Some(((deadline - now) as f64 / 60_000.0).round().max(1.0) as i64)
     }
+
+    pub fn sync_live_music_progress(&self) {
+        let pos_ms = self.current_position_ms();
+        let dur_ms = self
+            .playback
+            .as_ref()
+            .filter(|p| p.has_track())
+            .and_then(|p| p.duration_ms);
+        let frac = match (pos_ms, dur_ms) {
+            (Some(p), Some(d)) if d > 0 => (p as f32 / d as f32).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        self.music_live_pos_text.set(format_time_clock(pos_ms));
+        let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
+        self.music_live_bar_fill.set(bar_fill);
+        self.music_live_bar_thumb.set(bar_thumb);
+        let imm_w = self.music_live_imm_width.get().max(160.0);
+        let (imm_fill, imm_thumb) = slider_live_geometry(imm_w, frac);
+        self.music_live_imm_fill.set(imm_fill);
+        self.music_live_imm_thumb.set(imm_thumb);
+    }
+}
+
+pub const MUSIC_BAR_SEEK_W: f32 = 240.0;
+
+pub fn slider_live_geometry(width: f32, fraction: f32) -> ([f32; 4], [f32; 2]) {
+    let frac = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let len = width.max(exo_kit::SLIDER_THUMB);
+    let filled = len * frac;
+    let r = exo_kit::SLIDER_THUMB * 0.5;
+    let thumb_at = filled.clamp(r, (len - r).max(r)) - r;
+    let thumb_side = (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5;
+    (
+        [0.0, 0.0, filled, exo_kit::SLIDER_TRACK],
+        [thumb_at, thumb_side],
+    )
 }
 
 pub fn now_epoch_ms() -> i64 {
@@ -1935,6 +1999,7 @@ impl AppState {
             .unwrap_or(0.0)
             / 1000.0;
         self.media.music_playback_anchor_s = (now - age_s).max(0.0);
+        self.media.sync_live_music_progress();
 
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             self.listen_along_on_playback();
@@ -1957,95 +2022,140 @@ impl AppState {
         let prev_sec = self.media.music_clock_s.floor() as i64;
         self.media.music_clock_s = now_s;
         let mut redraw = false;
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now_s && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
 
-        if let Some(deadline) = self.media.music_sleep_deadline_ms
-            && now_epoch_ms() >= deadline
-        {
-            self.media.music_sleep_deadline_ms = None;
-            self.music_control("pause");
-            redraw = true;
+        if let Some(deadline) = self.media.music_sleep_deadline_ms {
+            let wall = now_epoch_ms();
+            if wall >= deadline {
+                self.media.music_sleep_deadline_ms = None;
+                self.media.music_sleep_minutes = None;
+                self.music_control("pause");
+                redraw = true;
+            } else {
+                let remaining_s = (deadline - wall) as f64 / 1000.0;
+                schedule(now_s + remaining_s);
+                if self.room == Room::Music && self.media.music_panel == Some(MusicPanel::Sound) {
+                    let cur_sec = now_s.floor() as i64;
+                    if cur_sec / 60 != prev_sec / 60 {
+                        redraw = true;
+                    }
+                    let rem_mod_s = ((deadline - wall) % 60_000) as f64 / 1000.0;
+                    schedule(now_s + rem_mod_s.max(1.0));
+                }
+            }
         }
 
-        if let Some((_, until)) = self.media.music_bar_failed
-            && now_s >= until
-        {
-            self.media.music_bar_failed = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_bar_failed {
+            if now_s >= until {
+                self.media.music_bar_failed = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, _, _, until)) = self.media.music_track_feedback
-            && now_s >= until
-        {
-            self.media.music_track_feedback = None;
-            redraw = true;
+        if let Some((_, _, _, until)) = self.media.music_track_feedback {
+            if now_s >= until {
+                self.media.music_track_feedback = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, until)) = self.media.music_library_said
-            && now_s >= until
-        {
-            self.media.music_library_said = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_library_said {
+            if now_s >= until {
+                self.media.music_library_said = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, until)) = self.media.music_page_status
-            && now_s >= until
-        {
-            self.media.music_page_status = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_page_status {
+            if now_s >= until {
+                self.media.music_page_status = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if self.media.music_jam_copied_until_s > 0.0 && now_s >= self.media.music_jam_copied_until_s
-        {
-            self.media.music_jam_copied_until_s = 0.0;
-            redraw = true;
+        if self.media.music_jam_copied_until_s > 0.0 {
+            if now_s >= self.media.music_jam_copied_until_s {
+                self.media.music_jam_copied_until_s = 0.0;
+                redraw = true;
+            } else {
+                schedule(self.media.music_jam_copied_until_s);
+            }
         }
 
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             let wall = now_epoch_ms();
-            if let Some(away) = self.media.music_listen_along.away_deadline_ms
-                && wall >= away
-            {
-                self.media.music_listen_along.away_deadline_ms = None;
-                self.media.music_listen_along.paused = true;
-                self.media.music_listen_along.status = ListenAlongStatus::Paused;
-                self.music_control("pause");
-                redraw = true;
+            if let Some(away) = self.media.music_listen_along.away_deadline_ms {
+                if wall >= away {
+                    self.media.music_listen_along.away_deadline_ms = None;
+                    self.media.music_listen_along.paused = true;
+                    self.media.music_listen_along.status = ListenAlongStatus::Paused;
+                    self.music_control("pause");
+                    redraw = true;
+                } else {
+                    schedule(now_s + (away - wall) as f64 / 1000.0);
+                }
             }
-            if let Some(end) = self.media.music_listen_along.end_deadline_ms
-                && wall >= end
-            {
-                let name = self
-                    .media
-                    .music_listen_along
-                    .friend
-                    .as_ref()
-                    .map(|f| f.name.clone())
-                    .unwrap_or_default();
-                self.stop_listen_along(Some(format!("{name} stopped listening.")));
-                redraw = true;
+            if let Some(end) = self.media.music_listen_along.end_deadline_ms {
+                if wall >= end {
+                    let name = self
+                        .media
+                        .music_listen_along
+                        .friend
+                        .as_ref()
+                        .map(|f| f.name.clone())
+                        .unwrap_or_default();
+                    self.stop_listen_along(Some(format!("{name} stopped listening.")));
+                    redraw = true;
+                } else {
+                    schedule(now_s + (end - wall) as f64 / 1000.0);
+                }
             }
         }
 
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
-            let cur_sec = now_s.floor() as i64;
             let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
-            if playing && self.media.music_immersion {
-                if !self.settings.reduce_motion {
-                    redraw = true;
-                    if let Some(ref mut t) = tx {
-                        t.wake_after(std::time::Duration::from_millis(16));
-                    }
-                } else if self.media.music_lyrics_synced || cur_sec != prev_sec {
-                    redraw = true;
-                }
+            let focused = self.chrome.window_focused;
+            if playing && focused {
+                self.media.sync_live_music_progress();
+                schedule(now_s.floor() + 1.0);
+            }
+            if playing && focused && self.media.music_immersion {
                 if self.media.music_lyrics_synced && !self.media.music_lyrics_lines.is_empty() {
-                    let active = lyrics_active_index(
-                        &self.media.music_lyrics_lines,
-                        true,
-                        self.media.current_position_ms(),
-                    );
+                    let pos_ms = self.media.current_position_ms();
+                    let active = lyrics_active_index(&self.media.music_lyrics_lines, true, pos_ms);
                     if active != self.media.music_lyrics_scrolled_idx {
                         self.media.music_lyrics_scrolled_idx = active;
-                        if let (Some(idx), Some(t)) = (active, tx) {
+                        if let (Some(idx), Some(ref mut t)) = (active, tx.as_deref_mut()) {
                             t.scroll_into_view(format!("music-lyric-{idx}"));
                         }
                         redraw = true;
+                    }
+                    if let Some(pos_ms) = pos_ms {
+                        let active_has_words = !self.settings.reduce_motion
+                            && active
+                                .and_then(|i| self.media.music_lyrics_lines.get(i))
+                                .is_some_and(|l| !l.words.is_empty());
+                        if active_has_words {
+                            redraw = true;
+                            schedule(now_s + 1.0 / 30.0);
+                        } else if let Some(next_ms) = self
+                            .media
+                            .music_lyrics_lines
+                            .iter()
+                            .map(|l| l.start)
+                            .find(|&ms| ms > pos_ms)
+                        {
+                            schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                        }
                     }
                 }
             } else {
@@ -2053,17 +2163,35 @@ impl AppState {
                     self.media.music_lyrics_scrolled_idx = None;
                 }
                 if playing
+                    && focused
                     && self.media.music_panel == Some(MusicPanel::NowPlaying)
-                    && (self.media.music_lyrics_synced || cur_sec != prev_sec)
+                    && self.media.music_lyrics_synced
+                    && !self.media.music_lyrics_lines.is_empty()
                 {
-                    redraw = true;
+                    let pos_ms = self.media.current_position_ms();
+                    let active = lyrics_active_index(&self.media.music_lyrics_lines, true, pos_ms);
+                    if active != self.media.music_lyrics_active_idx {
+                        self.media.music_lyrics_active_idx = active;
+                        redraw = true;
+                    }
+                    if let Some(pos_ms) = pos_ms
+                        && let Some(next_ms) = self
+                            .media
+                            .music_lyrics_lines
+                            .iter()
+                            .map(|l| l.start)
+                            .find(|&ms| ms > pos_ms)
+                    {
+                        schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                    }
                 }
             }
-            if self.media.music_panel == Some(MusicPanel::Friends)
-                && now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S
-            {
-                self.media.music_friends_last_poll_s = now_s;
-                self.load_music_friends();
+            if self.media.music_panel == Some(MusicPanel::Friends) {
+                if now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S {
+                    self.media.music_friends_last_poll_s = now_s;
+                    self.load_music_friends();
+                }
+                schedule(self.media.music_friends_last_poll_s + FRIENDS_POLL_S);
             }
             if self.media.music_panel == Some(MusicPanel::Jam) && self.media.music_service.has_jam()
             {
@@ -2076,7 +2204,11 @@ impl AppState {
                     self.media.music_jam_last_poll_s = now_s;
                     self.load_music_jam();
                 }
+                schedule(self.media.music_jam_last_poll_s + interval);
             }
+        }
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
         }
         redraw
     }
@@ -2327,11 +2459,18 @@ impl AppState {
                         Ok(reply) => {
                             s.media.music_library_error =
                                 Some(reply.message.unwrap_or_else(|| {
-                                    format!("{} could not load your library.", service.label())
+                                    format!(
+                                        "{} couldn’t load your library. Try again.",
+                                        service.label()
+                                    )
                                 }));
                         }
                         Err(e) => {
-                            s.media.music_library_error = Some(e.to_string());
+                            eprintln!("music library load failed: {e}");
+                            s.media.music_library_error = Some(format!(
+                                "{} couldn’t load your library. Try again.",
+                                service.label()
+                            ));
                         }
                     }
                 });
@@ -2463,7 +2602,7 @@ impl AppState {
     pub fn music_start_create_folder(&mut self) {
         self.media.music_menu = None;
         self.media.music_folder_naming = Some("new".into());
-        self.media.music_folder_name_edit = TextEdit::new("New Folder");
+        self.media.music_folder_name_edit = TextEdit::new("New folder");
     }
 
     pub fn music_start_rename_folder(&mut self, uri: String, current_name: String) {
@@ -2508,8 +2647,10 @@ impl AppState {
                     {
                         s.music_bump_revision();
                     } else {
-                        s.media.music_library_failed =
-                            Some(format!("{} did not take that. Try again.", service.label()));
+                        s.media.music_library_failed = Some(format!(
+                            "{} couldn’t update your library. Try again.",
+                            service.label()
+                        ));
                     }
                 });
             });
@@ -2519,6 +2660,13 @@ impl AppState {
     }
 
     pub fn music_start_new_playlist(&mut self, track_uri: Option<String>) {
+        let return_focus = match &self.media.music_menu {
+            Some(MusicMenu::LibraryCreate) => Some("music-lib-create".to_string()),
+            Some(MusicMenu::TrackMore { anchor_key, .. }) => Some(anchor_key.clone()),
+            Some(MusicMenu::LibraryRow { anchor_key, .. }) => Some(anchor_key.clone()),
+            Some(MusicMenu::PageMore { anchor_key }) => Some(anchor_key.clone()),
+            _ => Some("music-lib-create".to_string()),
+        };
         self.media.music_menu = None;
         let folder = self.media.music_folder_stack.last().map(|f| f.uri.clone());
         let owned_count = self
@@ -2559,7 +2707,7 @@ impl AppState {
                             }
                         } else {
                             s.media.music_library_failed = Some(format!(
-                                "{} could not make a playlist. Try again.",
+                                "{} couldn’t create a playlist. Try again.",
                                 service.label()
                             ));
                         }
@@ -2584,6 +2732,7 @@ impl AppState {
                 cover_preview: None,
                 track_uri,
                 folder_uri: folder,
+                return_focus,
                 busy: false,
                 error: None,
             });
@@ -2598,6 +2747,11 @@ impl AppState {
         privacy: Option<String>,
         image_url: String,
     ) {
+        let return_focus = match &self.media.music_menu {
+            Some(MusicMenu::PageMore { anchor_key }) => Some(anchor_key.clone()),
+            Some(MusicMenu::LibraryRow { anchor_key, .. }) => Some(anchor_key.clone()),
+            _ => Some("music-page-more-btn".to_string()),
+        };
         self.media.music_menu = None;
         self.media.music_playlist_sheet = Some(PlaylistSheetState {
             uri: Some(uri),
@@ -2612,6 +2766,7 @@ impl AppState {
             cover_preview: None,
             track_uri: None,
             folder_uri: None,
+            return_focus,
             busy: false,
             error: None,
         });
@@ -2690,7 +2845,10 @@ impl AppState {
                                 sh.busy = false;
                                 sh.error =
                                     Some(res.ok().and_then(|r| r.message).unwrap_or_else(|| {
-                                        format!("{} did not take that. Try again.", service.label())
+                                        format!(
+                                            "{} couldn’t update the playlist picture. Try again.",
+                                            service.label()
+                                        )
                                     }));
                             }
                         });
@@ -2736,7 +2894,10 @@ impl AppState {
                 }
                 other => {
                     let msg = other.ok().and_then(|r| r.message).unwrap_or_else(|| {
-                        format!("{} did not take that. Try again.", service.label())
+                        format!(
+                            "{} couldn’t save playlist changes. Try again.",
+                            service.label()
+                        )
                     });
                     handle.update(move |s, _| {
                         if let Some(ref mut sh) = s.media.music_playlist_sheet {
@@ -2840,7 +3001,6 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let q_sent = query.clone();
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "songs", "query": query, "offset": offset }),
@@ -2882,14 +3042,20 @@ impl AppState {
                             Ok(reply) => {
                                 s.media.music_songs_error =
                                     Some(reply.message.unwrap_or_else(|| {
-                                        format!("{} could not load your songs.", service.label())
+                                        format!(
+                                            "{} couldn’t load your songs. Try again.",
+                                            service.label()
+                                        )
                                     }));
                             }
                             Err(e) => {
-                                s.media.music_songs_error = Some(e.to_string());
+                                eprintln!("music songs load failed: {e}");
+                                s.media.music_songs_error = Some(format!(
+                                    "{} couldn’t load your songs. Try again.",
+                                    service.label()
+                                ));
                             }
                         }
-                        let _ = q_sent;
                     });
                 },
             );
@@ -2998,11 +3164,18 @@ impl AppState {
                     }
                     Ok(reply) => {
                         s.media.music_page_error = Some(reply.message.unwrap_or_else(|| {
-                            format!("{} could not load this page.", service.label())
+                            format!(
+                                "{} couldn’t load this page. Go back and try again.",
+                                service.label()
+                            )
                         }));
                     }
                     Err(e) => {
-                        s.media.music_page_error = Some(e);
+                        eprintln!("music page load failed: {e}");
+                        s.media.music_page_error = Some(format!(
+                            "{} couldn’t load this page. Go back and try again.",
+                            service.label()
+                        ));
                     }
                 }
             },
@@ -3107,7 +3280,8 @@ impl AppState {
                                 }
                             }
                         } else {
-                            s.media.music_page_failed = Some("Didn't work. Try again.".into());
+                            s.media.music_page_failed =
+                                Some("Couldn’t load more items. Try again.".into());
                         }
                     });
                 },
@@ -3169,7 +3343,7 @@ impl AppState {
                         s.load_music_playback();
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not start playback. Try again.", service.label()),
+                            format!("{} couldn’t start playback. Try again.", service.label()),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3228,7 +3402,7 @@ impl AppState {
                         s.load_music_playback();
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not start playback. Try again.", service.label()),
+                            format!("{} couldn’t start playback. Try again.", service.label()),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3277,7 +3451,10 @@ impl AppState {
                         }
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not take that. Try again.", service.label()),
+                            format!(
+                                "{} couldn’t complete that action. Try again.",
+                                service.label()
+                            ),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3315,7 +3492,8 @@ impl AppState {
                                 edit: false,
                             });
                         } else {
-                            s.media.music_page_failed = Some("Didn't work. Try again.".into());
+                            s.media.music_page_failed =
+                                Some("Couldn’t start radio. Try again.".into());
                         }
                     });
                 },
@@ -3497,11 +3675,18 @@ impl AppState {
                         }
                         Ok(reply) => {
                             s.media.music_queue_error = Some(reply.message.unwrap_or_else(|| {
-                                format!("{} could not load the queue.", service.label())
+                                format!(
+                                    "{} couldn’t load the queue. Close and reopen it to try again.",
+                                    service.label()
+                                )
                             }));
                         }
                         Err(e) => {
-                            s.media.music_queue_error = Some(e.to_string());
+                            eprintln!("music queue load failed: {e}");
+                            s.media.music_queue_error = Some(format!(
+                                "{} couldn’t load the queue. Close and reopen it to try again.",
+                                service.label()
+                            ));
                         }
                     }
                 });
@@ -3567,6 +3752,9 @@ impl AppState {
         self.media.music_lyrics_loading = true;
         self.media.music_lyrics_error = None;
         self.media.music_lyrics_lines.clear();
+        self.media.music_lyrics_synced = false;
+        self.media.music_lyrics_active_idx = None;
+        self.media.music_lyrics_scrolled_idx = None;
         let target_uri = uri.to_string();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -3589,10 +3777,15 @@ impl AppState {
                                 }
                             }
                             Ok(reply) => {
-                                s.media.music_lyrics_error = reply.message;
+                                s.media.music_lyrics_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load lyrics. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_lyrics_error = Some(e.to_string());
+                                eprintln!("music lyrics load failed: {e}");
+                                s.media.music_lyrics_error =
+                                    Some("Couldn’t load lyrics. Try again.".into());
                             }
                         }
                     });
@@ -3639,10 +3832,15 @@ impl AppState {
                                 }
                             }
                             Ok(reply) => {
-                                s.media.music_related_error = reply.message;
+                                s.media.music_related_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load related music. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_related_error = Some(e.to_string());
+                                eprintln!("music related load failed: {e}");
+                                s.media.music_related_error =
+                                    Some("Couldn’t load related music. Try again.".into());
                             }
                         }
                     });
@@ -3679,10 +3877,16 @@ impl AppState {
                                     reply.data.map(|d| d.devices).unwrap_or_default();
                             }
                             Ok(reply) => {
-                                s.media.music_devices_error = reply.message;
+                                s.media.music_devices_error = Some(reply.message.unwrap_or_else(
+                                    || "Couldn’t load devices. Close and reopen Play on to try again.".into(),
+                                ));
                             }
                             Err(e) => {
-                                s.media.music_devices_error = Some(e.to_string());
+                                eprintln!("music devices load failed: {e}");
+                                s.media.music_devices_error = Some(
+                                    "Couldn’t load devices. Close and reopen Play on to try again."
+                                        .into(),
+                                );
                             }
                         }
                     });
@@ -3709,7 +3913,8 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_devices_error = Some("Didn't work. Try again.".into());
+                            s.media.music_devices_error =
+                                Some("Couldn’t switch playback device. Try again.".into());
                         }
                         s.load_music_devices();
                         s.load_music_player_state();
@@ -3748,10 +3953,16 @@ impl AppState {
                                 s.media.music_friends = list;
                             }
                             Ok(reply) => {
-                                s.media.music_friends_error = reply.message;
+                                s.media.music_friends_error = Some(reply.message.unwrap_or_else(
+                                    || "Couldn’t load friend activity. Close and reopen it to try again.".into(),
+                                ));
                             }
                             Err(e) => {
-                                s.media.music_friends_error = Some(e.to_string());
+                                eprintln!("music friends load failed: {e}");
+                                s.media.music_friends_error = Some(
+                                    "Couldn’t load friend activity. Close and reopen it to try again."
+                                        .into(),
+                                );
                             }
                         }
                     });
@@ -3785,10 +3996,14 @@ impl AppState {
                             }
                         }
                         Ok(reply) => {
-                            s.media.music_jam_error = reply.message;
+                            s.media.music_jam_error = Some(reply.message.unwrap_or_else(|| {
+                                "Couldn’t load Jam. Close and reopen it to try again.".into()
+                            }));
                         }
                         Err(e) => {
-                            s.media.music_jam_error = Some(e.to_string());
+                            eprintln!("music jam load failed: {e}");
+                            s.media.music_jam_error =
+                                Some("Couldn’t load Jam. Close and reopen it to try again.".into());
                         }
                     }
                 });
@@ -3816,9 +4031,12 @@ impl AppState {
                     s.media.music_jam_busy = false;
                     if !res.ok().is_some_and(|r| r.ok) {
                         s.media.music_jam_error = Some(match action_owned.as_str() {
-                            "jamStart" => "Spotify could not start a Jam. Try again.".into(),
-                            "jamJoin" => "Spotify could not join that Jam. Check the link.".into(),
-                            _ => "Spotify did not take that. Try again.".into(),
+                            "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
+                            "jamJoin" => {
+                                "Spotify couldn’t join that Jam. Check the link and try again."
+                                    .into()
+                            }
+                            _ => "Spotify couldn’t update the Jam. Try again.".into(),
                         });
                     }
                     s.load_music_jam();
@@ -3890,10 +4108,15 @@ impl AppState {
                                 s.media.music_credits_data = reply.data;
                             }
                             Ok(reply) => {
-                                s.media.music_credits_error = reply.message;
+                                s.media.music_credits_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load credits. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_credits_error = Some(e.to_string());
+                                eprintln!("music credits load failed: {e}");
+                                s.media.music_credits_error =
+                                    Some("Couldn’t load credits. Try again.".into());
                             }
                         }
                     });
@@ -3931,10 +4154,16 @@ impl AppState {
                                     s.media.music_sound_spotify = reply.data;
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = reply.message;
+                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                        || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
+                                    ));
                                 }
                                 Err(e) => {
-                                    s.media.music_sound_error = Some(e.to_string());
+                                    eprintln!("music sound load failed: {e}");
+                                    s.media.music_sound_error = Some(
+                                        "Couldn’t load sound settings. Close and reopen Sound to try again."
+                                            .into(),
+                                    );
                                 }
                             }
                         });
@@ -3959,10 +4188,16 @@ impl AppState {
                                     }
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = reply.message;
+                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                        || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
+                                    ));
                                 }
                                 Err(e) => {
-                                    s.media.music_sound_error = Some(e.to_string());
+                                    eprintln!("music sound load failed: {e}");
+                                    s.media.music_sound_error = Some(
+                                        "Couldn’t load sound settings. Close and reopen Sound to try again."
+                                            .into(),
+                                    );
                                 }
                             }
                         });
@@ -3994,7 +4229,7 @@ impl AppState {
                 handle.update(move |s, _| {
                     if !res.ok().is_some_and(|r| r.ok) {
                         s.media.music_sound_failed =
-                            Some("Spotify did not take that. Try again.".into());
+                            Some("Spotify couldn’t update sound settings. Try again.".into());
                     }
                     s.load_music_sound();
                 });
@@ -4021,8 +4256,10 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed =
-                                Some(format!("{} did not take that. Try again.", service.label()));
+                            s.media.music_sound_failed = Some(format!(
+                                "{} couldn’t update audio quality. Try again.",
+                                service.label()
+                            ));
                         }
                         s.load_music_sound();
                     });
@@ -4049,8 +4286,10 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed =
-                                Some(format!("{} did not take that. Try again.", service.label()));
+                            s.media.music_sound_failed = Some(format!(
+                                "{} couldn’t change playback speed. Try again.",
+                                service.label()
+                            ));
                             s.load_music_player_state();
                         }
                     });
@@ -4063,6 +4302,7 @@ impl AppState {
 
     pub fn music_set_sleep_minutes(&mut self, minutes: Option<i64>) {
         self.media.music_menu = None;
+        self.media.music_sleep_minutes = minutes;
         self.media.music_sleep_deadline_ms = minutes.map(|m| now_epoch_ms() + m * 60_000);
     }
 
@@ -4555,6 +4795,7 @@ impl AppState {
             self.media.music_playback_anchor_s = self.media.music_clock_s;
         }
         self.media.music_seek_preview_ms = None;
+        self.media.sync_live_music_progress();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let sent_ms = now_epoch_ms();
@@ -4765,12 +5006,20 @@ impl AppState {
         self.pc.settings_section = crate::pc_state::SettingsSection::Capture;
     }
 
+    fn clear_capture_viewer_popups(&mut self) {
+        self.media.captures_ui.viewer_more_open = false;
+        self.media.captures_ui.viewer_share_open = false;
+        self.media.captures_ui.viewer_info_open = false;
+        self.media.viewer_note = None;
+    }
+
     pub fn open_captures(&mut self, game_id: Option<String>) {
         self.media.captures_open = true;
         self.media.capture_popover_open = false;
         self.media.capture_game_filter = game_id;
         self.media.open_capture_id = None;
         self.media.clip_player = None;
+        self.clear_capture_viewer_popups();
         self.load_captures();
         self.sync_mouse_panel_visibility();
     }
@@ -4782,6 +5031,7 @@ impl AppState {
         self.media.snip_editor = None;
         self.media.captures_ui.send_dialog.open = false;
         self.media.captures_ui.selection = None;
+        self.clear_capture_viewer_popups();
         self.media.lightbox.close();
         self.media.lightbox_urls.clear();
         self.media.clip_player = None;
@@ -4829,6 +5079,9 @@ impl AppState {
         self.media.trim_end_pct = 1.0;
         self.media.clip_player = None;
         self.media.clip_playing = false;
+        self.media.captures_ui.clip_speed = 1.0;
+        self.media.captures_ui.clip_loop = false;
+        self.clear_capture_viewer_popups();
 
         let Some(url) = self
             .media
@@ -4864,7 +5117,13 @@ impl AppState {
         }
         let player = Player::file(path);
         player.set_muted(self.media.clip_muted);
-        player.set_looping(true);
+        player.set_looping(self.media.captures_ui.clip_loop);
+        let speed = if self.media.captures_ui.clip_speed > 0.1 {
+            self.media.captures_ui.clip_speed
+        } else {
+            1.0
+        };
+        player.set_rate(speed);
         player.play();
         self.media.clip_player = Some(player);
         self.media.clip_playing = true;
@@ -4878,6 +5137,11 @@ impl AppState {
         self.media.clip_player = None;
         self.media.clip_playing = false;
         self.media.open_capture_id = None;
+        self.media.clip_editor_open = false;
+        self.media.snip_editor = None;
+        self.media.captures_ui.clip_speed = 1.0;
+        self.media.captures_ui.clip_loop = false;
+        self.clear_capture_viewer_popups();
     }
 
     pub fn toggle_clip_play(&mut self) {
@@ -4958,7 +5222,7 @@ pub fn apply_music_start_reply(
             }
             if attempt >= MUSIC_START_MAX_ATTEMPTS {
                 if media.music_room_state != MusicRoomState::Running {
-                    let msg = format!("{} did not open. Try again.", media.music_service.label());
+                    let msg = format!("{} didn’t open. Try again.", media.music_service.label());
                     media.music_room_message = Some(msg.clone());
                     media.music_room_state = MusicRoomState::Error(msg);
                 }
@@ -5004,15 +5268,17 @@ pub fn apply_music_start_reply(
             media.music_sign_in_pending = false;
             let msg = reply
                 .message
-                .unwrap_or_else(|| "Unable to start music engine.".into());
+                .unwrap_or_else(|| "Exo couldn’t start the music player. Try again.".into());
             media.music_room_message = Some(msg.clone());
             media.music_room_state = MusicRoomState::Error(msg);
             MusicStartAction::Stop
         }
         Err(err) => {
+            eprintln!("music start failed: {err}");
             media.music_sign_in_pending = false;
-            media.music_room_message = Some(err.clone());
-            media.music_room_state = MusicRoomState::Error(err);
+            let msg = "Exo couldn’t start the music player. Try again.".to_string();
+            media.music_room_message = Some(msg.clone());
+            media.music_room_state = MusicRoomState::Error(msg);
             MusicStartAction::Stop
         }
     }

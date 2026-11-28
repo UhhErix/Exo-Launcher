@@ -163,7 +163,12 @@ impl AppState {
         true
     }
 
+    #[cfg(test)]
     pub fn tick_power_guard(&mut self, now: f64) -> bool {
+        self.tick_power_guard_with_tx(now, None)
+    }
+
+    pub fn tick_power_guard_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
         let mut changed = self.recover_power_guard_journal_if_needed();
         let any_game_running = self.games.iter().any(|g| g.is_running);
 
@@ -192,10 +197,17 @@ impl AppState {
             return changed;
         }
 
-        if now - self.pc.power_guard_ui.last_poll_at < 0.9 {
+        let next_due = self.pc.power_guard_ui.last_poll_at + 0.9;
+        if now < next_due {
+            if let Some(t) = tx {
+                t.wake_at(next_due);
+            }
             return changed;
         }
         self.pc.power_guard_ui.last_poll_at = now;
+        if let Some(t) = tx {
+            t.wake_at(now + 0.9);
+        }
 
         let started = self.pc.power_guard_ui.controller.ensure_started(1_000);
         self.pc.power_guard_ui.live.sidecar_running = started;
@@ -280,14 +292,14 @@ impl AppState {
             return;
         }
         self.pc.power_guard_ui.live.shutdown_countdown_secs = None;
-        let msg = "Stage 3 shutdown countdown cancelled by user".to_string();
+        let msg = "Shutdown canceled.".to_string();
         self.pc.power_guard_ui.live.last_action_note = Some(msg.clone());
         self.record_power_guard_event("shutdown-cancelled", msg.clone());
         self.dismiss_notice_by_key("power-guard-stage3");
         self.push_rich_notice(RichNoticeSpec {
             key_id: Some("power-guard-stage3-cancelled".into()),
             title: Some("Power guard".into()),
-            where_label: Some("PC".into()),
+            where_label: Some("Exo AI".into()),
             text: msg,
             tone: NoticeTone::Neutral,
             sticky: Some(false),
@@ -304,7 +316,7 @@ impl AppState {
         let first_msg = alerts
             .first()
             .map(|a| a.message.clone())
-            .unwrap_or_else(|| "Sustained GPU power or thermal fault".into());
+            .unwrap_or_else(|| "Sustained GPU power or heat issue.".into());
 
         match action {
             GuardAction::AlertSustained => {
@@ -317,7 +329,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-fault".into()),
                     title: Some("Power guard".into()),
-                    where_label: Some("PC".into()),
+                    where_label: Some("Exo AI".into()),
                     text: first_msg,
                     tone,
                     sticky: Some(severity == Severity::Critical),
@@ -365,12 +377,16 @@ impl AppState {
                         Ok(applied) => (
                             true,
                             format!(
-                                "Lowered GPU power limit to {applied:.0} W (original {original_w:.0} W journaled)"
+                                "Lowered GPU power limit to {applied:.0} W (saved original {original_w:.0} W)."
                             ),
                         ),
                         Err(err) => {
+                            eprintln!("exo-ui: power guard failed to lower GPU power limit: {err}");
                             let _ = self.pc.power_guard_ui.journal.clear();
-                            (false, format!("Could not lower GPU power limit: {err}"))
+                            (
+                                false,
+                                "Couldn’t lower the GPU power limit. Try again.".into(),
+                            )
                         }
                     }
                 };
@@ -380,8 +396,8 @@ impl AppState {
                 self.pc.power_guard_ui.live.last_action_note = Some(msg.clone());
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage1".into()),
-                    title: Some("Power guard · Stage 1".into()),
-                    where_label: Some("PC".into()),
+                    title: Some("Power guard · Power limit lowered".into()),
+                    where_label: Some("Exo AI".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -406,11 +422,19 @@ impl AppState {
                         Ok(applied) => (
                             true,
                             format!(
-                                "Restored original GPU power limit to {applied:.0} W ({})",
+                                "Restored GPU power limit to {applied:.0} W ({}).",
                                 reason.as_str()
                             ),
                         ),
-                        Err(err) => (false, format!("Could not restore GPU power limit: {err}")),
+                        Err(err) => {
+                            eprintln!(
+                                "exo-ui: power guard failed to restore GPU power limit: {err}"
+                            );
+                            (
+                                false,
+                                "Couldn’t restore the GPU power limit. Try again.".into(),
+                            )
+                        }
                     }
                 };
                 if ok {
@@ -422,7 +446,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-restore".into()),
                     title: Some("Power guard · Restored".into()),
-                    where_label: Some("PC".into()),
+                    where_label: Some("Exo AI".into()),
                     text: msg,
                     tone: if ok {
                         NoticeTone::Good
@@ -450,16 +474,16 @@ impl AppState {
                     }
                 } else if let Some((gid, name)) = running_id {
                     self.stop_game_held(&gid);
-                    format!("Closing {name} after sustained GPU fault")
+                    format!("Closing {name} to protect your GPU.")
                 } else {
-                    "No running game to close".into()
+                    "No running game to close.".into()
                 };
                 self.record_power_guard_event("game-closed", msg.clone());
                 self.pc.power_guard_ui.live.last_action_note = Some(msg.clone());
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage2".into()),
-                    title: Some("Power guard · Stage 2".into()),
-                    where_label: Some("PC".into()),
+                    title: Some("Power guard · Closing game".into()),
+                    where_label: Some("Exo AI".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -475,9 +499,8 @@ impl AppState {
                     return;
                 }
                 self.pc.power_guard_ui.live.shutdown_countdown_secs = Some(*remaining_secs);
-                let msg = format!(
-                    "Shutting down PC in {remaining_secs} s due to sustained critical GPU fault."
-                );
+                let msg =
+                    format!("Shutting down this PC in {remaining_secs} s to protect your GPU.");
                 if *first_tick {
                     self.play_power_guard_alert_sound();
                     self.record_power_guard_event(
@@ -489,7 +512,7 @@ impl AppState {
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage3".into()),
                     title: Some(format!("Power guard · Shutdown in {remaining_secs} s")),
-                    where_label: Some("PC".into()),
+                    where_label: Some("Exo AI".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -521,22 +544,22 @@ impl AppState {
                             "/d",
                             "p:0:0",
                             "/c",
-                            "Exo Power Guard: sustained critical GPU power or connector fault",
+                            "Exo Power Guard: sustained GPU power or connector issue",
                         ])
                         .status()
                         .is_ok_and(|s| s.success());
                     if ok {
-                        "Initiated graceful Windows shutdown after 30 s countdown".into()
+                        "Shutting down Windows after the 30 s countdown.".into()
                     } else {
-                        "Windows rejected shutdown request".into()
+                        "Windows couldn’t start shutdown.".into()
                     }
                 };
                 self.record_power_guard_event("shutdown-executed", msg.clone());
                 self.pc.power_guard_ui.live.last_action_note = Some(msg.clone());
                 self.push_rich_notice(RichNoticeSpec {
                     key_id: Some("power-guard-stage3".into()),
-                    title: Some("Power guard · Stage 3".into()),
-                    where_label: Some("PC".into()),
+                    title: Some("Power guard · Shutting down".into()),
+                    where_label: Some("Exo AI".into()),
                     text: msg,
                     tone: NoticeTone::Bad,
                     sticky: Some(true),
@@ -558,7 +581,7 @@ fn format_headline_metrics(snap: &GpuSnapshot) -> String {
         (Some(w), None) => parts.push(format!("{w:.0} W")),
         (None, _) => {
             if let Some(pct) = snap.power_pct {
-                parts.push(format!("{pct:.0}% TDP"));
+                parts.push(format!("{pct:.0}% power"));
             }
         }
     }
@@ -566,7 +589,7 @@ fn format_headline_metrics(snap: &GpuSnapshot) -> String {
         parts.push(format!("{c:.0} °C"));
     }
     if let Some(hs) = snap.hotspot_temp_c {
-        parts.push(format!("hotspot {hs:.0} °C"));
+        parts.push(format!("peak {hs:.0} °C"));
     }
     if let Some(rpm) = snap.fan_rpm {
         parts.push(format!("{rpm} RPM"));
@@ -603,7 +626,7 @@ fn power_guard_status(pg: &PowerGuardUiState) -> (&'static str, BadgeTone) {
     }
 }
 
-const POWER_GUARD_PROMISE: &str = "Watches your graphics card's power, heat and power connector, and warns you if one stays dangerously high.";
+const POWER_GUARD_PROMISE: &str = "Watches your graphics card’s power, heat, and power connector, and warns you if one stays dangerously high.";
 
 struct Reading {
     key: &'static str,
@@ -692,9 +715,9 @@ fn readings(pg: &PowerGuardUiState) -> Vec<Reading> {
         let s = series(|p| p.pin_a);
         out.push(Reading {
             key: "pin",
-            label: "Busiest pin",
+            label: "Highest connector pin",
             value: format!("{a:.1} A"),
-            note: Some(format!("spread {:.1} A", conn.imbalance_spread_a())),
+            note: Some(format!("difference {:.1} A", conn.imbalance_spread_a())),
             range: span_of(&s, 0.0, 2.0, Some(9.5)),
             series: s,
             marks: Vec::new(),
@@ -704,7 +727,7 @@ fn readings(pg: &PowerGuardUiState) -> Vec<Reading> {
         let s = series(|p| p.hotspot_c);
         out.push(Reading {
             key: "hotspot",
-            label: "Hotspot",
+            label: "Peak temperature",
             value: format!("{h:.0} °C"),
             note: None,
             range: span_of(&s, 0.0, 10.0, None),

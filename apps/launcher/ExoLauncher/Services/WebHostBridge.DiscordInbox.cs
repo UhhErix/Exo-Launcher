@@ -209,17 +209,20 @@ public sealed partial class WebHostBridge
     /// Copy Image (the picture on the clipboard as a bitmap) or Save Image (into Downloads; only the file's name
     /// comes back), for a picture on Discord's own servers. Continues on the UI thread, which owns the clipboard.
     /// </summary>
-    private static async Task<object> DiscordImageAsync(JsonElement p, bool hasParams, CancellationToken ct)
+    private async Task<object> DiscordImageAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
         var action = ReadString(p, hasParams, "action");
         if (DiscordSession.Current is not { } session || action is not ("copy" or "save")
             || ReadString(p, hasParams, "url") is not { } raw || !Uri.TryCreate(raw, UriKind.Absolute, out var url))
             return new { ok = false };
-        var (bytes, type, error) = await session.Rest.ImageAsync(url, ct).ConfigureAwait(true);
+        var (bytes, type, error) = await session.Rest.ImageAsync(url, ct).ConfigureAwait(false);
         if (bytes is null) return new { ok = false, message = error };
-        if (action == "copy") return await DiscordImages.CopyAsync(bytes).ConfigureAwait(true) ? new { ok = true } : new { ok = false, message = "Unable to copy image" };
+        if (action == "copy")
+            return await RunOnUiAsync(() => DiscordImages.CopyAsync(bytes), whenUnavailable: false, ct).ConfigureAwait(false)
+                ? new { ok = true }
+                : new { ok = false, message = "Unable to copy image" };
         if (!DiscordImages.IsImageType(type)) return new { ok = false, message = "That isn't a picture." };
-        var name = await Task.Run(() => DiscordImages.Save(bytes, url, type), ct).ConfigureAwait(true);
+        var name = await Task.Run(() => DiscordImages.Save(bytes, url, type), ct).ConfigureAwait(false);
         return name is null ? new { ok = false, message = "Unable to save image" } : new { ok = true, name };
     }
 

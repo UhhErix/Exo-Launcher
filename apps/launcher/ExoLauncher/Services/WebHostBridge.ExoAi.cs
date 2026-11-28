@@ -9,7 +9,12 @@ namespace ExoLauncher.Services;
 /// </summary>
 public sealed partial class WebHostBridge
 {
-    private static object ExoAiState() => ToDto(ExoAiCoordinator.Shared.Snapshot());
+    internal static bool ShouldSampleExoAiGpu(IHostTransport? transport) =>
+        transport is not NamedPipeHostTransport;
+
+    private bool SampleExoAiGpu => ShouldSampleExoAiGpu(Volatile.Read(ref _transport));
+
+    private object ExoAiState() => BuildExoAiDto(ExoAiCoordinator.Shared.Snapshot(includeGpuAnswer: SampleExoAiGpu));
 
     private object ExoAiSet(JsonElement p, bool hasParams)
     {
@@ -37,11 +42,14 @@ public sealed partial class WebHostBridge
             if (saved is not null) ExoAiCoordinator.Shared.NotifySettings(saved);
         }
 
-        var snapshot = runNow ? ExoAiCoordinator.Shared.RunNow() : ExoAiCoordinator.Shared.Snapshot();
-        return ToDto(snapshot, ok: true, message: null);
+        var includeGpuAnswer = SampleExoAiGpu;
+        var snapshot = runNow
+            ? ExoAiCoordinator.Shared.RunNow(includeGpuAnswer)
+            : ExoAiCoordinator.Shared.Snapshot(includeGpuAnswer);
+        return BuildExoAiDto(snapshot, ok: true, message: null);
     }
 
-    private static object ToDto(ExoAiSnapshot snap, bool ok = true, string? message = null) => new
+    internal static object BuildExoAiDto(ExoAiSnapshot snap, bool ok = true, string? message = null) => new
     {
         ok,
         message,

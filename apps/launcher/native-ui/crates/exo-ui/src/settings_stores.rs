@@ -1,18 +1,17 @@
-use crate::settings_shell::{
-    Group, SetRow, card_note, controls, divider, set_btn, set_danger_btn, set_primary_btn,
-    settings_card,
-};
+use crate::pc_state::SettingsSection;
+use crate::settings_shell::{Group, SetRow, card_note, controls, divider, settings_card};
 use crate::settings_state::{
     RIOT_PRIVACY_URL, SteamSignInMode, StoreActionKind, account_name, available_store_rows,
     baseline_summary_parts, can_connect_store, can_open_store_client, is_valid_riot_id,
     parse_hours_input, settings_store_rows, signs_in_in_own_app, store_client_download_url,
     store_layout_note, store_state,
 };
-use crate::state::AppState;
+use crate::state::{AppState, InputMode};
 use exo_kit::{
-    BG, FG, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, bad, fg_muted, glass_rim_bottom,
-    glass_rim_top, glass_still_control_fill, good, hover_fill, icon_check, icon_chevron_down,
-    scaled, store_logo_or_fallback, switch_pill, type_body, type_section, type_small,
+    BG, Btn, ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_SMALL,
+    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, fg_muted,
+    glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, icon_chevron_down, scaled,
+    store_logo_or_fallback, type_body, type_section, type_small,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -20,10 +19,11 @@ use exo_rpc::{
     METHOD_ACCOUNTS_SWITCH, StoreAccounts, StoreStatus,
 };
 use rune::{
-    Cursor, El, OtpInput, PasswordInput, QrCode, QrView, TextEdit, TextStyle, col, edit_access, el,
-    row, text, text_input,
+    Align, Cursor, El, OtpInput, PasswordInput, QrCode, QrView, Side, TextEdit, TextStyle, col,
+    edit_access, el, row, text, text_input,
 };
 use serde_json::{Value, json};
+use std::rc::Rc;
 
 fn field_box(input: El, w: Option<f32>) -> El {
     let mut r = row()
@@ -147,15 +147,15 @@ fn build_account_menu_items(
                 for acc in st.accounts.iter().filter(|a| !a.current) {
                     items.push(AccountMenuEntry {
                         id: format!("forget:{}", acc.key),
-                        label: format!("Forget {}", acc.name),
+                        label: format!("Remove {}", acc.name),
                         checked: false,
                         danger: true,
-                        confirm: Some(format!("Forget {}?", acc.name)),
+                        confirm: Some(format!("Remove {}?", acc.name)),
                         action: AccountMenuAction::Rpc {
                             store: "steam".into(),
                             method: METHOD_ACCOUNTS_REMOVE,
                             params: json!({ "store": "steam", "key": acc.key }),
-                            line: Some(format!("Forgetting {}", acc.name)),
+                            line: Some(format!("Removing {}", acc.name)),
                         },
                     });
                 }
@@ -201,15 +201,15 @@ fn build_account_menu_items(
                 for acc in rt.accounts.iter().filter(|a| !a.current && a.saved) {
                     items.push(AccountMenuEntry {
                         id: format!("forget:{}", acc.key),
-                        label: format!("Forget {}", acc.name),
+                        label: format!("Remove {}", acc.name),
                         checked: false,
                         danger: true,
-                        confirm: Some(format!("Forget {}?", acc.name)),
+                        confirm: Some(format!("Remove {}?", acc.name)),
                         action: AccountMenuAction::Rpc {
                             store: "riot".into(),
                             method: METHOD_ACCOUNTS_REMOVE,
                             params: json!({ "store": "riot", "key": acc.key }),
-                            line: Some(format!("Forgetting {}", acc.name)),
+                            line: Some(format!("Removing {}", acc.name)),
                         },
                     });
                 }
@@ -237,10 +237,10 @@ fn build_account_menu_items(
             if store == "epic" && accounts.epic.can_import {
                 items.push(AccountMenuEntry {
                     id: "import".into(),
-                    label: "Use the Epic Games Launcher's account".into(),
+                    label: "Use the Epic Games Launcher’s account".into(),
                     checked: false,
                     danger: false,
-                    confirm: Some("Sign the launcher out?".into()),
+                    confirm: Some("Sign out of the Epic Games Launcher?".into()),
                     action: AccountMenuAction::Rpc {
                         store: "epic".into(),
                         method: METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -307,97 +307,94 @@ fn build_account_menu_items(
     items
 }
 
-fn account_menu_panel(s: &AppState, store: &str, accounts: &StoreAccounts) -> El {
+pub fn account_menu_layers(s: &AppState) -> Vec<El> {
+    if !s.settings_open || s.pc.settings_section.tab() != SettingsSection::Library {
+        return Vec::new();
+    }
+    let Some(store) = s.wp4.account_menu_store.as_deref() else {
+        return Vec::new();
+    };
+    let Some(accounts) = s.wp4.store_accounts.as_ref() else {
+        return Vec::new();
+    };
     let entries = build_account_menu_items(s, store, accounts);
-    let mut panel = col()
-        .key(format!("acct-menu-panel-{store}"))
-        .w_full()
-        .px(SETTINGS_ROW_PAD_X)
-        .pb(SETTINGS_ROW_PAD_Y)
-        .gap(4.0);
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    let mut menu_entries = Vec::with_capacity(entries.len() + 2);
+    let mut danger_sep_added = false;
     for entry in entries {
-        let confirm_id = entry.id.clone();
+        if entry.danger && !danger_sep_added && !menu_entries.is_empty() {
+            menu_entries.push(MenuEntry::Separator);
+            danger_sep_added = true;
+        }
         let is_confirming = s.wp4.account_menu_confirm_id.as_deref() == Some(entry.id.as_str());
         if is_confirming && let Some(ref q) = entry.confirm {
             let action = entry.action;
-            panel = panel.child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-                    .justify_between()
-                    .center_y()
-                    .gap(10.0)
-                    .child(text(q.clone()).font(type_small()).color(FG))
-                    .child(
-                        row()
-                            .gap(8.0)
-                            .center_y()
-                            .child(
-                                set_btn(
-                                    format!("acct-cancel-{store}-{}", entry.id),
-                                    "Cancel",
-                                    None,
-                                )
-                                .on_press(|s: &mut AppState| s.wp4.account_menu_confirm_id = None),
-                            )
-                            .child(
-                                if entry.danger {
-                                    set_danger_btn(
-                                        format!("acct-go-{store}-{}", entry.id),
-                                        "Confirm",
-                                        None,
-                                    )
-                                } else {
-                                    set_primary_btn(
-                                        format!("acct-go-{store}-{}", entry.id),
-                                        "Confirm",
-                                        None,
-                                    )
-                                }
-                                .on_press(
-                                    move |s: &mut AppState| run_account_menu_action(s, &action),
-                                ),
-                            ),
-                    ),
-            );
+            let go_key = format!("acct-go-{store}-{}", entry.id);
+            let mut go_item = MenuItem::new(go_key, q.clone())
+                .on_select(move |s: &mut AppState, _| run_account_menu_action(s, &action));
+            if entry.danger {
+                go_item = go_item.danger();
+            }
+            let st_cancel = store.to_string();
+            let back_key = format!("acct-item-{store}-{}", entry.id);
+            let cancel_item = MenuItem::new(format!("acct-cancel-{store}-{}", entry.id), "Cancel")
+                .on_select(move |s: &mut AppState, tx| {
+                    s.wp4.account_menu_store = Some(st_cancel.clone());
+                    s.wp4.account_menu_confirm_id = None;
+                    tx.focus(back_key.clone(), true);
+                });
+            menu_entries.push(MenuEntry::item(go_item));
+            menu_entries.push(MenuEntry::item(cancel_item));
             continue;
         }
         let action = entry.action;
         let has_confirm = entry.confirm.is_some();
-        let label_color = if entry.danger { bad() } else { FG };
-        let mut r = row()
-            .key(format!("acct-item-{store}-{}", entry.id))
-            .role("menuitem")
-            .label(entry.label.clone())
-            .focusable(true)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .w_full()
-            .min_h(32.0)
-            .px(12.0)
-            .py(6.0)
-            .radius(RADIUS_SMALL)
-            .justify_between()
-            .center_y()
-            .hover(hover_fill())
-            .child(text(entry.label).font(type_small()).color(label_color));
+        let confirm_id = entry.id.clone();
+        let confirm_focus = format!("acct-go-{store}-{}", entry.id);
+        let st_reopen = store.to_string();
+        let mut item = MenuItem::new(format!("acct-item-{store}-{}", entry.id), entry.label);
         if entry.checked {
-            r = r.child(icon_check(14.0, good()));
+            item = item.checked(true);
         }
-        r = r.on_press(move |s: &mut AppState| {
+        if entry.danger {
+            item = item.danger();
+        }
+        item = item.on_select(move |s: &mut AppState, tx| {
             if has_confirm {
+                s.wp4.account_menu_store = Some(st_reopen.clone());
                 s.wp4.account_menu_confirm_id = Some(confirm_id.clone());
+                tx.focus(confirm_focus.clone(), true);
             } else {
                 run_account_menu_action(s, &action);
             }
         });
-        panel = panel.child(r);
+        menu_entries.push(MenuEntry::item(item));
     }
-    panel
+    let trigger_key = format!("set-store-acct-{store}");
+    context_menu_layers_live(
+        ContextMenuSpec {
+            id: format!("acct-menu-panel-{store}"),
+            anchor: MenuAnchor::Element {
+                key: trigger_key.clone(),
+                side: Side::Bottom,
+                align: Align::End,
+                gap: 6.0,
+            },
+            width: 240.0,
+            open_submenu: None,
+            return_focus: Some(trigger_key.clone()),
+            gamepad_focus: s.input_mode == InputMode::Gamepad,
+            entries: menu_entries,
+            on_dismiss: Rc::new(|s: &mut AppState, _| {
+                s.wp4.account_menu_store = None;
+                s.wp4.account_menu_confirm_id = None;
+            }),
+            on_submenu: Rc::new(|_, _, _| {}),
+        },
+        &["top-bar", &trigger_key],
+    )
 }
 
 fn run_account_menu_action(s: &mut AppState, action: &AccountMenuAction) {
@@ -453,7 +450,7 @@ fn steam_library_panel(s: &AppState) -> El {
                     .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
                     .center()
                     .child(
-                        set_primary_btn("steam-qr-new", "New code", None)
+                        Btn::primary("steam-qr-new", "New code")
                             .disabled(busy)
                             .on_press(|s: &mut AppState| s.wp4_steam_start_qr()),
                     )
@@ -507,12 +504,9 @@ fn steam_library_panel(s: &AppState) -> El {
         SteamSignInMode::Password => {
             if step.is_some_and(|st| st.state == "guard") {
                 let can = !s.wp4.steam_guard.is_empty() && !busy;
-                let mut btn = set_primary_btn("steam-guard-submit", "Continue", None)
+                let btn = Btn::primary("steam-guard-submit", "Continue")
                     .disabled(!can)
-                    .opacity(if can { 1.0 } else { 0.45 });
-                if can {
-                    btn = btn.on_press(|s: &mut AppState| s.wp4_steam_submit_guard());
-                }
+                    .on_press(|s: &mut AppState| s.wp4_steam_submit_guard());
                 col()
                     .w_full()
                     .gap(10.0)
@@ -551,12 +545,9 @@ fn steam_library_panel(s: &AppState) -> El {
                 let can = !s.wp4.steam_user.text.trim().is_empty()
                     && !s.wp4.steam_pass.text.is_empty()
                     && !busy;
-                let mut btn = set_primary_btn("steam-pass-submit", "Sign in", None)
+                let btn = Btn::primary("steam-pass-submit", "Sign in")
                     .disabled(!can)
-                    .opacity(if can { 1.0 } else { 0.45 });
-                if can {
-                    btn = btn.on_press(|s: &mut AppState| s.wp4_steam_submit_password());
-                }
+                    .on_press(|s: &mut AppState| s.wp4_steam_submit_password());
                 let mut form = col().w_full().gap(10.0).child(
                     row()
                         .w_full()
@@ -618,10 +609,10 @@ fn steam_library_panel(s: &AppState) -> El {
     };
 
     let mode_switch = if mode == SteamSignInMode::Qr {
-        set_btn("steam-use-pass", "Use a password instead", None)
+        Btn::secondary("steam-use-pass", "Use a password instead")
             .on_press(|s: &mut AppState| s.wp4_steam_switch_mode(SteamSignInMode::Password))
     } else {
-        set_btn("steam-use-qr", "Scan a code instead", None)
+        Btn::secondary("steam-use-qr", "Scan a code instead")
             .on_press(|s: &mut AppState| s.wp4_steam_switch_mode(SteamSignInMode::Qr))
     };
 
@@ -635,7 +626,7 @@ fn steam_library_panel(s: &AppState) -> El {
         .child(body)
         .child(
             row().gap(8.0).center_y().child(mode_switch).child(
-                set_btn("steam-panel-cancel", "Cancel", None)
+                Btn::secondary("steam-panel-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.wp4_steam_close_panel()),
             ),
         )
@@ -669,14 +660,11 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
     let control = if editing {
         let next_save = draft.clone();
         let saved_cancel = saved_id.clone();
-        let mut save_btn = set_btn("set-riot-save", "Save", None)
+        let save_btn = Btn::secondary("set-riot-save", "Save")
             .disabled(!ready || busy)
-            .opacity(if ready && !busy { 1.0 } else { 0.45 });
-        if ready && !busy {
-            save_btn = save_btn.on_press(move |s: &mut AppState| {
+            .on_press(move |s: &mut AppState| {
                 s.wp4_save_riot_id(next_save.clone());
             });
-        }
         let mut r = row()
             .gap(8.0)
             .center_y()
@@ -693,7 +681,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
             ))
             .child(save_btn);
         if !saved_id.is_empty() {
-            r = r.child(set_btn("set-riot-cancel", "Cancel", None).on_press(
+            r = r.child(Btn::secondary("set-riot-cancel", "Cancel").on_press(
                 move |s: &mut AppState| {
                     s.wp4.riot_draft = TextEdit::new(&saved_cancel);
                     s.wp4.riot_editing = false;
@@ -707,7 +695,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
             .center_y()
             .child(text(saved_id.clone()).font(type_small()).color(good()))
             .child(
-                set_btn("set-riot-replace", "Replace", None)
+                Btn::secondary("set-riot-replace", "Replace")
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
                         s.wp4.riot_draft = TextEdit::new(&saved_id);
@@ -715,7 +703,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
                     }),
             )
             .child(
-                set_btn("set-riot-remove", "Remove", None)
+                Btn::secondary("set-riot-remove", "Remove")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_save_riot_id(String::new())),
             )
@@ -752,12 +740,9 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
         let t = parse_hours_input(&s.wp4.riot_tft_input.text);
         let ready =
             matches!((v, l, t), (Ok(a), Ok(b), Ok(c)) if a.is_some() || b.is_some() || c.is_some());
-        let mut save_btn = set_btn("set-riot-base-save", "Save", None)
+        let save_btn = Btn::secondary("set-riot-base-save", "Save")
             .disabled(!ready || busy)
-            .opacity(if ready && !busy { 1.0 } else { 0.45 });
-        if ready && !busy {
-            save_btn = save_btn.on_press(|s: &mut AppState| s.wp4_save_riot_baseline());
-        }
+            .on_press(|s: &mut AppState| s.wp4_save_riot_baseline());
         row()
             .gap(6.0)
             .center_y()
@@ -796,11 +781,11 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
             ))
             .child(save_btn)
             .child(
-                set_btn("set-riot-base-privacy", "Request export", None)
+                Btn::secondary("set-riot-base-privacy", "Request export")
                     .on_press(|s: &mut AppState| s.wp4_open_url(RIOT_PRIVACY_URL)),
             )
             .child(
-                set_btn("set-riot-base-cancel", "Cancel", None)
+                Btn::secondary("set-riot-base-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.wp4.riot_hours_editing = false),
             )
     } else {
@@ -808,17 +793,17 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
             .gap(8.0)
             .center_y()
             .child(
-                set_btn("set-riot-sync-hours", "Sync hours", None)
+                Btn::secondary("set-riot-sync-hours", "Sync hours")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_sync_riot_hours()),
             )
             .child(
-                set_btn("set-riot-import-export", "Import export", None)
+                Btn::secondary("set-riot-import-export", "Import export")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_import_riot_export()),
             )
             .child(
-                set_btn("set-riot-edit-hours", "Edit", None)
+                Btn::secondary("set-riot-edit-hours", "Edit")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_begin_riot_hours_edit()),
             )
@@ -852,14 +837,13 @@ pub fn stores_section(s: &AppState) -> Group {
     let accounts = s.wp4.store_accounts.as_ref();
     let check_busy = s.wp4.store_check_busy;
 
-    let check_btn = set_btn(
+    let check_btn = Btn::secondary(
         "set-stores-check",
         if check_busy {
             "Checking…"
         } else {
             "Check again"
         },
-        None,
     )
     .disabled(check_busy)
     .on_press(|s: &mut AppState| s.wp4_check_stores());
@@ -871,7 +855,7 @@ pub fn stores_section(s: &AppState) -> Group {
             SetRow::new(if check_busy {
                 "Looking for stores…"
             } else {
-                "No store apps found on this PC"
+                "No supported stores found on this PC"
             })
             .key("library-stores")
             .error(s.wp4.store_check_copy.clone())
@@ -913,14 +897,15 @@ pub fn stores_section(s: &AppState) -> Group {
                 .map(|(_, m)| m.clone());
             let ctrl = if confirming {
                 controls(vec![
-                    set_btn(format!("epic-rem-cancel-{key}"), "Cancel", None)
+                    Btn::secondary(format!("epic-rem-cancel-{key}"), "Cancel")
                         .on_press(|s: &mut AppState| s.wp4.epic_confirm_remove = None),
-                    set_danger_btn(format!("epic-rem-go-{key}"), "Remove?", None)
+                    Btn::danger(format!("epic-rem-go-{key}"), "Remove account?")
+                        .armed(true)
                         .disabled(removing)
                         .on_press(move |s: &mut AppState| s.wp4_epic_remove_added(key.clone())),
                 ])
             } else {
-                set_btn(format!("epic-rem-{key}"), "Remove", None)
+                Btn::secondary(format!("epic-rem-{key}"), "Remove account")
                     .disabled(removing)
                     .on_press(move |s: &mut AppState| s.wp4.epic_confirm_remove = Some(key.clone()))
             };
@@ -950,11 +935,11 @@ pub fn stores_section(s: &AppState) -> Group {
         for store in missing {
             if let Some(url) = store_client_download_url(&store.store) {
                 chips = chips.child(
-                    set_btn(
+                    Btn::secondary(
                         format!("set-get-store-{}", store.store),
                         &store.display_name,
-                        Some(store_logo_or_fallback(&store.store, 14.0)),
                     )
+                    .icon(store_logo_or_fallback(&store.store, 14.0))
                     .on_press(move |s: &mut AppState| s.wp4_open_url(url)),
                 );
             }
@@ -1040,14 +1025,13 @@ fn render_installed_store(
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            set_btn(
+            Btn::secondary(
                 format!("set-store-connect-{id}"),
                 if busy == Some(StoreActionKind::Connect) {
                     "Signing in…"
                 } else {
                     "Sign in"
                 },
-                None,
             )
             .disabled(busy.is_some())
             .on_press(move |s: &mut AppState| s.wp4_connect_store(st_id.clone(), dn.clone())),
@@ -1057,10 +1041,9 @@ fn render_installed_store(
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            set_btn(
+            Btn::secondary(
                 format!("set-store-handoff-{id}"),
                 format!("Open {}", store.display_name),
-                None,
             )
             .disabled(busy.is_some())
             .on_press(move |s: &mut AppState| s.wp4_connect_store(st_id.clone(), dn.clone())),
@@ -1070,14 +1053,13 @@ fn render_installed_store(
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            set_btn(
+            Btn::secondary(
                 format!("set-store-open-{id}"),
                 if busy == Some(StoreActionKind::Open) {
                     "Opening…"
                 } else {
                     "Open"
                 },
-                None,
             )
             .disabled(busy.is_some())
             .on_press(move |s: &mut AppState| s.wp4_open_store(st_id.clone(), dn.clone())),
@@ -1086,18 +1068,30 @@ fn render_installed_store(
     if show_account {
         let st_id = id.clone();
         let menu_open = s.wp4.account_menu_store.as_deref() == Some(id.as_str());
+        let first_key = accounts.and_then(|accts| {
+            build_account_menu_items(s, id, accts)
+                .first()
+                .map(|entry| format!("acct-item-{id}-{}", entry.id))
+        });
         controls = controls.child(
-            set_btn(
+            Btn::secondary(
                 format!("set-store-acct-{id}"),
                 if acct_busy { "Working…" } else { "Account" },
-                None,
             )
-            .child(icon_chevron_down(12.0, fg_muted()))
+            .expanded(menu_open)
             .disabled(busy.is_some() || acct_busy)
-            .on_press(move |s: &mut AppState| {
+            .on_press_tx(move |s: &mut AppState, tx| {
                 s.wp4.account_menu_confirm_id = None;
-                s.wp4.account_menu_store = if menu_open { None } else { Some(st_id.clone()) };
-            }),
+                if menu_open {
+                    s.wp4.account_menu_store = None;
+                } else {
+                    s.wp4.account_menu_store = Some(st_id.clone());
+                    if let Some(ref fk) = first_key {
+                        tx.focus(fk.clone(), true);
+                    }
+                }
+            })
+            .child(icon_chevron_down(12.0, fg_muted())),
         );
     }
 
@@ -1111,13 +1105,6 @@ fn render_installed_store(
             .control(controls)
             .build(),
     );
-
-    if show_account
-        && s.wp4.account_menu_store.as_deref() == Some(id.as_str())
-        && let Some(accts) = accounts
-    {
-        card = card.child(account_menu_panel(s, id, accts));
-    }
 
     if id == "steam" && s.wp4.steam_panel_open {
         card = card.child(divider()).child(steam_library_panel(s));
@@ -1141,7 +1128,7 @@ fn render_installed_store(
                 .error(s.wp4.steam_offline_error.clone())
                 .highlight(offline_hi)
                 .control(
-                    switch_pill("set-steam-offline", "Steam offline mode", checked)
+                    Switch::new("set-steam-offline", "Steam offline mode", checked)
                         .disabled(pending.is_some())
                         .on_press(move |s: &mut AppState| s.wp4_steam_set_offline(!checked)),
                 )
@@ -1165,12 +1152,12 @@ pub fn shaders_section(s: &AppState) -> Option<Group> {
         SetRow::new("Improve shader pre-compiling")
             .key("library-shaders")
             .detail(Some(
-                "Adds a small d3d12.dll to supported games to cut shader stutter",
+                "Adds a small support file to supported games to reduce shader stutter.",
             ))
             .error(s.wp4.shaders_error.clone())
             .highlight(hi)
             .control(
-                switch_pill("set-shaders-auto", "Improve shader pre-compiling", on)
+                Switch::new("set-shaders-auto", "Improve shader pre-compiling", on)
                     .on_press(move |s: &mut AppState| s.wp4_set_shaders_auto(!on)),
             )
             .build(),
@@ -1220,5 +1207,108 @@ mod native_auth_fallback_tests {
         let visible = visible_native_auth_providers(&mixed);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].provider, "spotify");
+    }
+
+    #[test]
+    fn store_account_menu_is_kit_context_menu_and_disabled_controls_ignore_clicks() {
+        use crate::pc_state::SettingsSection;
+        use crate::settings_shell::tests::{app_settings, settled};
+
+        let mut s = app_settings(SettingsSection::Library);
+        s.wp4.stores = vec![exo_rpc::StoreStatus {
+            store: "steam".into(),
+            display_name: "Steam".into(),
+            client_present: Some(true),
+            signed_in: true,
+            ..Default::default()
+        }];
+        s.wp4.store_accounts = Some(exo_rpc::StoreAccounts {
+            ok: true,
+            steam: Some(exo_rpc::SteamAccountsInfo {
+                current: Some("player_one".into()),
+                can_offline: true,
+                offline: false,
+                accounts: vec![
+                    exo_rpc::SteamAccountEntry {
+                        key: "u1".into(),
+                        name: "player_one".into(),
+                        current: true,
+                        remembered: true,
+                    },
+                    exo_rpc::SteamAccountEntry {
+                        key: "u2".into(),
+                        name: "alt_demo".into(),
+                        current: false,
+                        remembered: true,
+                    },
+                ],
+            }),
+            ..Default::default()
+        });
+        let mut rt = settled(s, (1280.0, 800.0));
+
+        let (x, y) = rt.find("set-store-acct-steam").expect("account button");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        rt.settle_all();
+        rt.frame(0.2);
+
+        assert_eq!(rt.state.wp4.account_menu_store.as_deref(), Some("steam"));
+        assert!(rt.presented("acct-menu-panel-steam-menu").is_some());
+        assert!(rt.presented("acct-item-steam-switch:u1").is_some());
+        let focused = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.focused)
+            .and_then(|el| el.key);
+        assert_eq!(
+            focused.as_deref(),
+            Some("acct-item-steam-switch:u1"),
+            "opening store account menu must focus the first item"
+        );
+        let has_menu_role = rt
+            .elements()
+            .into_iter()
+            .any(|el| el.key.as_deref() == Some("acct-menu-panel-steam-menu") && el.role == "menu");
+        assert!(has_menu_role, "store account menu must expose role menu");
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("\"o\":\"menuitem\""),
+            "store account menu rows must expose role menuitem: {a11y}"
+        );
+        assert!(
+            a11y.contains("acct-item-steam-switch:u1") && a11y.contains("\"c\":\"true\""),
+            "active store account row must expose checked state: {a11y}"
+        );
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.3);
+        assert!(
+            rt.state.wp4.account_menu_store.is_none(),
+            "Escape must close the store account menu"
+        );
+
+        rt.update(|s, _| {
+            s.wp4.steam_offline_pending = Some(true);
+            s.wp4.store_check_busy = true;
+        });
+        rt.frame(0.4);
+        rt.settle_all();
+        rt.frame(0.5);
+        let (ox, oy) = rt.find("set-steam-offline").expect("offline switch");
+        rt.pointer_move(ox, oy);
+        rt.pointer_down(ox, oy);
+        rt.pointer_up(ox, oy);
+        rt.frame(0.6);
+        assert_eq!(
+            rt.state.wp4.steam_offline_pending,
+            Some(true),
+            "busy offline switch must ignore clicks"
+        );
     }
 }

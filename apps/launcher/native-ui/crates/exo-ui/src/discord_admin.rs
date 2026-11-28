@@ -1,13 +1,17 @@
 use crate::discord::avatar_box;
 use crate::discord_chat;
+use crate::discord_threads::{
+    dc_finish_modal, dc_modal_footer, dc_modal_footer_row, dc_modal_header_bar, dc_modal_size,
+    dc_scroll_fade,
+};
 use crate::state::{AppState, ContextMenuTarget, HostStatus};
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_faint, fg_muted, filter_pill,
-    glass_button, glass_button_opt, glass_still_control_fill, good, hairline, hover_fill,
-    icon_check, icon_chevron_right, icon_close, icon_plus, icon_search, icon_settings,
-    modal_card_transition, modal_scrim_transition, pressed_fill, primary_button, scrim_fill,
-    selected_fill, type_body, type_control, type_label, type_section, type_small, type_title,
+    BG, Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRIMARY_FG,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, TRANSPARENT, bad, chip_row, fg_muted, focus_ring_color, glass_still_control_fill,
+    good, hairline, hover_fill, icon_check, icon_chevron_right, icon_close, icon_plus, icon_search,
+    icon_settings, modal_host, pressed_fill, selected_fill, switch_pill_keyed, type_body,
+    type_control, type_label, type_section, type_small, type_title,
 };
 use exo_rpc::{
     ActionResult, DiscordAdminReply, DiscordChannel, DiscordChannels, DiscordEventEntry,
@@ -19,7 +23,9 @@ use exo_rpc::{
     METHOD_DISCORD_SERVER, METHOD_DISCORD_SHOP, METHOD_DISCORD_THREAD, METHOD_DISCORD_THREADS,
     METHOD_DISCORD_USER_SETTINGS,
 };
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
+use rune::{
+    Cursor, El, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text, text_input,
+};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -82,14 +88,6 @@ pub enum ShopTab {
 }
 
 impl ShopTab {
-    pub const ALL: [Self; 5] = [
-        Self::Featured,
-        Self::Decoration,
-        Self::Effect,
-        Self::Nameplate,
-        Self::Collection,
-    ];
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Featured => "Featured",
@@ -463,6 +461,71 @@ pub fn product_kind(p: &DiscordShopProduct) -> Option<ShopTab> {
     }
 }
 
+pub fn shop_product_art_url(p: &DiscordShopProduct) -> Option<String> {
+    for item in product_items(p) {
+        if let Some(src) = item
+            .thumbnail_preview_src
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+        {
+            return Some(src.to_string());
+        }
+        if let Some(src) = item
+            .static_frame_src
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+        {
+            return Some(src.to_string());
+        }
+        if let Some(asset) = item.asset.as_deref().filter(|a| !a.trim().is_empty()) {
+            if item.kind == 0 {
+                return Some(format!(
+                    "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size=96&passthrough=false"
+                ));
+            }
+            if item.kind == 2 {
+                return Some(format!(
+                    "https://cdn.discordapp.com/assets/collectibles/{asset}static.png"
+                ));
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn visible_shop_tabs(ad: &DiscordAdminState) -> Vec<ShopTab> {
+    let mut tabs = Vec::new();
+    let has_cat_art = |pred: &dyn Fn(&DiscordShopProduct) -> bool| -> bool {
+        ad.shop_catalog.as_ref().is_some_and(|cat| {
+            cat.categories.iter().any(|c| {
+                c.products
+                    .iter()
+                    .any(|p| pred(p) && shop_product_art_url(p).is_some())
+            })
+        })
+    };
+    if has_cat_art(&|p| product_kind(p).is_some()) {
+        tabs.push(ShopTab::Featured);
+    }
+    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Decoration)) {
+        tabs.push(ShopTab::Decoration);
+    }
+    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Effect)) {
+        tabs.push(ShopTab::Effect);
+    }
+    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Nameplate)) {
+        tabs.push(ShopTab::Nameplate);
+    }
+    if ad
+        .shop_owned
+        .iter()
+        .any(|p| shop_product_art_url(p).is_some())
+    {
+        tabs.push(ShopTab::Collection);
+    }
+    tabs
+}
+
 pub struct DiscordAdminState {
     pub forum_channel_id: Option<String>,
     pub forum_threads: Vec<DiscordThread>,
@@ -689,7 +752,18 @@ impl DiscordAdminState {
             return true;
         }
         if self.events_open {
-            self.events_open = false;
+            if self.events_create_open {
+                self.events_create_open = false;
+            } else {
+                self.events_open = false;
+            }
+            return true;
+        }
+        if self.forum_new_post_open {
+            self.forum_new_post_open = false;
+            return true;
+        }
+        if self.guide_open_resource.take().is_some() {
             return true;
         }
         if self.channel_settings_id.take().is_some() {
@@ -771,10 +845,11 @@ impl AppState {
                     Ok(rep) => {
                         s.discord.admin.forum_error = rep
                             .message
-                            .or_else(|| Some("Discord didn't send the posts.".into()));
+                            .or_else(|| Some("Couldn’t load posts. Try again.".into()));
                     }
-                    Err(e) => {
-                        s.discord.admin.forum_error = Some(e);
+                    Err(_) => {
+                        s.discord.admin.forum_error =
+                            Some("Couldn’t load posts. Try again.".into());
                     }
                 }
             },
@@ -816,10 +891,11 @@ impl AppState {
                     Ok(rep) => {
                         s.discord.admin.forum_error = rep
                             .message
-                            .or_else(|| Some("Discord didn't take the post.".into()));
+                            .or_else(|| Some("Couldn’t create this post. Try again.".into()));
                     }
-                    Err(e) => {
-                        s.discord.admin.forum_error = Some(e);
+                    Err(_) => {
+                        s.discord.admin.forum_error =
+                            Some("Couldn’t create this post. Try again.".into());
                     }
                 }
             },
@@ -874,8 +950,15 @@ impl AppState {
                 s.discord.admin.guide_loading = false;
                 match res {
                     Ok(rep) if rep.ok => s.discord.admin.guide_reply = Some(rep),
-                    Ok(rep) => s.discord.admin.guide_error = rep.message,
-                    Err(e) => s.discord.admin.guide_error = Some(e),
+                    Ok(rep) => {
+                        s.discord.admin.guide_error = rep
+                            .message
+                            .or_else(|| Some("Couldn’t load Server Guide. Try again.".into()));
+                    }
+                    Err(_) => {
+                        s.discord.admin.guide_error =
+                            Some("Couldn’t load Server Guide. Try again.".into());
+                    }
                 }
             },
         );
@@ -1038,9 +1121,10 @@ impl AppState {
                 {
                     s.discord.admin.prune_count = rep.pruned;
                     if !count_only {
+                        let count = rep.pruned.unwrap_or(0);
                         s.notice = Some(format!(
-                            "Pruned {} inactive members",
-                            rep.pruned.unwrap_or(0)
+                            "Pruned {count} inactive {}",
+                            if count == 1 { "member" } else { "members" }
                         ));
                         s.load_discord_server_members(&gid);
                     }
@@ -1156,10 +1240,14 @@ impl AppState {
                     s.notice = Some("Updated member".into());
                 }
                 Ok(rep) => {
-                    s.discord.admin.member_error =
-                        rep.message.or_else(|| Some("Discord didn't take that.".into()));
+                    s.discord.admin.member_error = rep
+                        .message
+                        .or_else(|| Some("Couldn’t update this member. Try again.".into()));
                 }
-                Err(e) => s.discord.admin.member_error = Some(e),
+                Err(_) => {
+                    s.discord.admin.member_error =
+                        Some("Couldn’t update this member. Try again.".into());
+                }
             },
         );
     }
@@ -1263,12 +1351,12 @@ impl AppState {
                     if let Some(ref mut d) = s.discord.admin.create_channel {
                         d.error = rep
                             .message
-                            .or_else(|| Some("Discord didn't create that.".into()));
+                            .or_else(|| Some("Couldn’t create this channel. Try again.".into()));
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut d) = s.discord.admin.create_channel {
-                        d.error = Some(e);
+                        d.error = Some("Couldn’t create this channel. Try again.".into());
                     }
                 }
             },
@@ -1343,9 +1431,11 @@ impl AppState {
                                 .get("message")
                                 .and_then(|x| x.as_str())
                                 .map(str::to_string)
-                                .or_else(|| Some("Couldn't create invite.".into()));
+                                .or_else(|| Some("Couldn’t create an invite. Try again.".into()));
                         }
-                        Err(e) => d.error = Some(e),
+                        Err(_) => {
+                            d.error = Some("Couldn’t create an invite. Try again.".into());
+                        }
                     }
                 }
             },
@@ -1481,8 +1571,15 @@ impl AppState {
                             s.discord.admin.channel_settings_data = Some(data);
                         }
                     }
-                    Ok(rep) => s.discord.admin.channel_settings_error = rep.message,
-                    Err(e) => s.discord.admin.channel_settings_error = Some(e),
+                    Ok(rep) => {
+                        s.discord.admin.channel_settings_error = rep
+                            .message
+                            .or_else(|| Some("Couldn’t load channel settings. Try again.".into()));
+                    }
+                    Err(_) => {
+                        s.discord.admin.channel_settings_error =
+                            Some("Couldn’t load channel settings. Try again.".into());
+                    }
                 }
             },
         );
@@ -1513,8 +1610,15 @@ impl AppState {
                     s.discord.admin.ch_dirty = false;
                     s.open_channel_settings(&cid);
                 }
-                Ok(rep) => s.discord.admin.channel_settings_error = rep.message,
-                Err(e) => s.discord.admin.channel_settings_error = Some(e),
+                Ok(rep) => {
+                    s.discord.admin.channel_settings_error = rep
+                        .message
+                        .or_else(|| Some("Couldn’t save channel settings. Try again.".into()));
+                }
+                Err(_) => {
+                    s.discord.admin.channel_settings_error =
+                        Some("Couldn’t save channel settings. Try again.".into());
+                }
             },
         );
     }
@@ -1595,8 +1699,15 @@ impl AppState {
                             s.discord.admin.server_settings_guild = Some(data);
                         }
                     }
-                    Ok(rep) => s.discord.admin.server_settings_error = rep.message,
-                    Err(e) => s.discord.admin.server_settings_error = Some(e),
+                    Ok(rep) => {
+                        s.discord.admin.server_settings_error = rep
+                            .message
+                            .or_else(|| Some("Couldn’t load server settings. Try again.".into()));
+                    }
+                    Err(_) => {
+                        s.discord.admin.server_settings_error =
+                            Some("Couldn’t load server settings. Try again.".into());
+                    }
                 }
             },
         );
@@ -1688,8 +1799,15 @@ impl AppState {
                     let sec = s.discord.admin.server_settings_section;
                     s.open_server_settings(&gid, &nm, sec);
                 }
-                Ok(rep) => s.discord.admin.server_settings_error = rep.message,
-                Err(e) => s.discord.admin.server_settings_error = Some(e),
+                Ok(rep) => {
+                    s.discord.admin.server_settings_error = rep
+                        .message
+                        .or_else(|| Some("Couldn’t save server settings. Try again.".into()));
+                }
+                Err(_) => {
+                    s.discord.admin.server_settings_error =
+                        Some("Couldn’t save server settings. Try again.".into());
+                }
             },
         );
     }
@@ -1714,8 +1832,15 @@ impl AppState {
             payload,
             move |s, res: Result<DiscordAdminReply, String>| match res {
                 Ok(rep) if rep.ok => s.load_server_section_data(&gid, sec),
-                Ok(rep) => s.discord.admin.server_settings_error = rep.message,
-                Err(e) => s.discord.admin.server_settings_error = Some(e),
+                Ok(rep) => {
+                    s.discord.admin.server_settings_error = rep
+                        .message
+                        .or_else(|| Some("Couldn’t save server settings. Try again.".into()));
+                }
+                Err(_) => {
+                    s.discord.admin.server_settings_error =
+                        Some("Couldn’t save server settings. Try again.".into());
+                }
             },
         );
     }
@@ -1743,9 +1868,12 @@ impl AppState {
                     Ok(rep) => {
                         s.discord.admin.shop_error = rep
                             .message
-                            .or_else(|| Some("Discord didn't send the Shop.".into()));
+                            .or_else(|| Some("Couldn’t load the Shop. Try again.".into()));
                     }
-                    Err(e) => s.discord.admin.shop_error = Some(e),
+                    Err(_) => {
+                        s.discord.admin.shop_error =
+                            Some("Couldn’t load the Shop. Try again.".into());
+                    }
                 }
             },
         );
@@ -1818,18 +1946,29 @@ impl AppState {
             json!({ "action": "equip", "kind": kind, "skuId": sku_id }),
             |s, res: Result<DiscordShopReply, String>| match res {
                 Ok(rep) if rep.ok => s.discord.admin.shop_status = Some("Saved".into()),
-                Ok(rep) => s.discord.admin.shop_status = rep.message,
-                Err(e) => s.discord.admin.shop_status = Some(e),
+                Ok(rep) => {
+                    s.discord.admin.shop_status = rep
+                        .message
+                        .or_else(|| Some("Couldn’t update that collectible. Try again.".into()));
+                }
+                Err(_) => {
+                    s.discord.admin.shop_status =
+                        Some("Couldn’t update that collectible. Try again.".into());
+                }
             },
         );
     }
 
     pub fn buy_shop_selected(&mut self) {
+        if self.discord.admin.shop_buy_busy {
+            return;
+        }
         let Some(prod) = self.discord.admin.shop_selected.clone() else {
             return;
         };
         let Some(pay_id) = self.discord.admin.shop_selected_payment.clone() else {
-            self.discord.admin.shop_status = Some("No usable payment method on file.".into());
+            self.discord.admin.shop_status =
+                Some("Add a payment method in Discord to buy this.".into());
             return;
         };
         if self.status != HostStatus::Connected {
@@ -1855,10 +1994,14 @@ impl AppState {
                     }
                     Ok(rep) if rep.declined => {}
                     Ok(rep) => {
-                        s.discord.admin.shop_status =
-                            rep.message.or_else(|| Some("Purchase did not complete.".into()));
+                        s.discord.admin.shop_status = rep
+                            .message
+                            .or_else(|| Some("Purchase didn’t complete. Try again.".into()));
                     }
-                    Err(e) => s.discord.admin.shop_status = Some(e),
+                    Err(_) => {
+                        s.discord.admin.shop_status =
+                            Some("Purchase didn’t complete. Try again.".into());
+                    }
                 }
             },
         );
@@ -1892,15 +2035,17 @@ impl AppState {
                                 st.path = vec![(root, None)];
                                 st.menu = Some(menu);
                             } else {
-                                st.error = Some("Discord didn't send its report questions.".into());
+                                st.error = Some("Couldn’t load the report form. Try again.".into());
                             }
                         }
                         Ok(rep) => {
                             st.error = rep.message.or_else(|| {
-                                Some("Discord didn't send its report questions.".into())
+                                Some("Couldn’t load the report form. Try again.".into())
                             });
                         }
-                        Err(e) => st.error = Some(e),
+                        Err(_) => {
+                            st.error = Some("Couldn’t load the report form. Try again.".into());
+                        }
                     }
                 }
             },
@@ -2007,7 +2152,7 @@ impl AppState {
                         st.error = res
                             .ok()
                             .and_then(|r| r.message)
-                            .or_else(|| Some("Discord didn't take the report.".into()));
+                            .or_else(|| Some("Couldn’t send your report. Try again.".into()));
                     }
                     st.result_ok = Some(ok);
                     if let Some(ref menu) = st.menu {
@@ -2077,6 +2222,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         .child(
                             text_input(&ad.forum_query, type_body())
                                 .key("dc-forum-search")
+                                .label("Search posts")
                                 .placeholder("Search posts", fg_muted())
                                 .grow(1.0)
                                 .color(FG)
@@ -2087,21 +2233,19 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         ),
                 )
                 .children((ch.can_send != Some(false)).then(|| {
-                    primary_button(
-                        "dc-forum-new-btn",
-                        "New post",
-                        Some(icon_plus(13.0, PRIMARY_FG)),
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.discord.admin.forum_new_post_open = !s.discord.admin.forum_new_post_open;
-                    })
+                    Btn::primary("dc-forum-new-btn", "New post")
+                        .icon(icon_plus(13.0, PRIMARY_FG))
+                        .on_press(|s: &mut AppState| {
+                            s.discord.admin.forum_new_post_open =
+                                !s.discord.admin.forum_new_post_open;
+                        })
                 })),
         );
 
     let mut body = col().w_full().padding(16.0).gap(10.0);
 
     if !ad.forum_tags.is_empty() {
-        let mut tag_row = row().gap(6.0).wrap();
+        let mut tag_row = row().w_full().gap(6.0).flex_wrap();
         for tag in &ad.forum_tags {
             let selected = active_tag == Some(tag.id.as_str());
             let tid = tag.id.clone();
@@ -2110,95 +2254,28 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 _ => tag.name.clone(),
             };
             tag_row = tag_row.child(
-                filter_pill(format!("dc-ftag-{}", tag.id), label, selected).on_press(
-                    move |s: &mut AppState| {
+                Chip::new(format!("dc-ftag-{}", tag.id), label, selected)
+                    .role("checkbox")
+                    .on_press(move |s: &mut AppState| {
                         if s.discord.admin.forum_selected_tag.as_deref() == Some(tid.as_str()) {
                             s.discord.admin.forum_selected_tag = None;
                         } else {
                             s.discord.admin.forum_selected_tag = Some(tid.clone());
                         }
-                    },
-                ),
+                    }),
             );
         }
         body = body.child(tag_row);
     }
 
-    if ad.forum_new_post_open {
-        let mut post_tags = row().gap(6.0).wrap();
-        for tag in &ad.forum_tags {
-            let picked = ad.forum_post_tags.contains(&tag.id);
-            let tid = tag.id.clone();
-            post_tags = post_tags.child(
-                filter_pill(format!("dc-fnew-tag-{}", tag.id), tag.name.clone(), picked).on_press(
-                    move |s: &mut AppState| {
-                        if !s.discord.admin.forum_post_tags.remove(&tid) {
-                            s.discord.admin.forum_post_tags.insert(tid.clone());
-                        }
-                    },
-                ),
-            );
-        }
-        body = body.child(
-            col()
-                .key("dc-forum-new-box")
-                .w_full()
-                .padding(14.0)
-                .gap(10.0)
-                .radius(RADIUS_CARD)
-                .fill(glass_still_control_fill())
-                .border(1.0, hairline())
-                .child(
-                    text_input(&ad.forum_post_title, type_body())
-                        .key("dc-fnew-title")
-                        .placeholder("Post title", fg_muted())
-                        .w_full()
-                        .h(36.0)
-                        .px(12.0)
-                        .radius(RADIUS_SMALL)
-                        .fill(BG)
-                        .border(1.0, hairline())
-                        .color(FG)
-                        .single_line()
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            &mut s.discord.admin.forum_post_title
-                        })),
-                )
-                .child(
-                    text_input(&ad.forum_post_body, type_body())
-                        .key("dc-fnew-body")
-                        .placeholder("Write the first message", fg_muted())
-                        .w_full()
-                        .min_h(72.0)
-                        .px(12.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .fill(BG)
-                        .border(1.0, hairline())
-                        .color(FG)
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            &mut s.discord.admin.forum_post_body
-                        })),
-                )
-                .children((!ad.forum_tags.is_empty()).then_some(post_tags))
-                .child(
-                    row()
-                        .w_full()
-                        .justify_end()
-                        .gap(8.0)
-                        .child(glass_button("dc-fnew-cancel", "Cancel", None).on_press(
-                            |s: &mut AppState| s.discord.admin.forum_new_post_open = false,
-                        ))
-                        .child(
-                            primary_button("dc-fnew-submit", "Post", None)
-                                .on_press(|s: &mut AppState| s.create_discord_forum_post()),
-                        ),
-                ),
-        );
-    }
-
     if let Some(ref err) = ad.forum_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     if shown.is_empty() && !ad.forum_loading {
@@ -2236,8 +2313,11 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .role("button")
                 .label(th.name.clone())
                 .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
+                .press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
                 .w_full()
                 .padding(14.0)
                 .gap(6.0)
@@ -2245,6 +2325,8 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .fill(BG)
                 .border(1.0, hairline())
                 .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .motion(SPRING_QUICK)
                 .on_press(move |s: &mut AppState| s.open_discord_thread(&tid, &tname, locked))
                 .child(text(th.name.clone()).font(type_section()).color(FG));
@@ -2264,11 +2346,14 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 row()
                     .gap(10.0)
                     .child(
-                        text(format!("{count} replies"))
-                            .font(type_label())
-                            .color(fg_faint()),
+                        text(format!(
+                            "{count} {}",
+                            if count == 1 { "reply" } else { "replies" }
+                        ))
+                        .font(type_label())
+                        .color(fg_muted()),
                     )
-                    .children(locked.then(|| text("Locked").font(type_label()).color(fg_faint()))),
+                    .children(locked.then(|| text("Locked").font(type_label()).color(fg_muted()))),
             );
             body = body.child(card);
         }
@@ -2277,7 +2362,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
     if ad.forum_has_more && !ad.forum_loading {
         let cid = ch.id.clone();
         body = body.child(
-            glass_button("dc-forum-more", "Load older posts", None)
+            Btn::secondary("dc-forum-more", "Load older posts")
                 .on_press(move |s: &mut AppState| s.load_discord_forum(&cid, true)),
         );
     }
@@ -2301,6 +2386,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(dc_scroll_fade())
                 .child(body),
         )
 }
@@ -2402,8 +2488,11 @@ fn server_guide_body(
                         .role("button")
                         .label(act.title.clone())
                         .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
                         .w_full()
                         .padding(12.0)
                         .gap(4.0)
@@ -2411,6 +2500,9 @@ fn server_guide_body(
                         .fill(glass_still_control_fill())
                         .border(1.0, hairline())
                         .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
                         .on_press(move |s: &mut AppState| {
                             s.discord.admin.active_server_page = None;
                             s.open_discord_channel(&cid);
@@ -2442,8 +2534,11 @@ fn server_guide_body(
                             .role("button")
                             .label(title.clone())
                             .focusable(true)
+                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                             .cursor(Cursor::Pointer)
                             .hit()
+                            .press_on_down()
+                            .press_scale(ROW_PRESS_SCALE)
                             .w_full()
                             .padding(12.0)
                             .gap(4.0)
@@ -2451,6 +2546,9 @@ fn server_guide_body(
                             .fill(glass_still_control_fill())
                             .border(1.0, hairline())
                             .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .motion(SPRING_QUICK)
                             .on_press(move |s: &mut AppState| {
                                 s.discord.admin.guide_open_resource = Some(cid.clone());
                                 s.load_discord_messages(&cid, None);
@@ -2469,72 +2567,31 @@ fn server_guide_body(
                 .pt(8.0)
                 .gap(16.0)
                 .child(
-                    text(format!("{online} Online"))
+                    text(format!("{online} online"))
                         .font(type_small())
                         .color(good()),
                 )
                 .child(
-                    text(format!("{total} Members"))
-                        .font(type_small())
-                        .color(fg_muted()),
+                    text(format!(
+                        "{total} {}",
+                        if total == 1 { "member" } else { "members" }
+                    ))
+                    .font(type_small())
+                    .color(fg_muted()),
                 ),
         );
     }
 
-    let left = col()
+    let _ = (guild_id, scale);
+    col()
         .grow(1.0)
         .h_full()
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(main_col);
-
-    if let Some(ref res_cid) = ad.guide_open_resource
-        && let Some(ch) = chans.and_then(|c| c.channels.iter().find(|x| x.id == *res_cid))
-    {
-        let side = col()
-            .w(420.0)
-            .h_full()
-            .min_h(0.0)
-            .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
-            .child(
-                row()
-                    .w_full()
-                    .h(44.0)
-                    .px(14.0)
-                    .justify_between()
-                    .center_y()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                    .child(text(ch.name.clone()).font(type_control()).color(FG))
-                    .child(
-                        el().key("dc-guide-res-close")
-                            .role("button")
-                            .label_static("Close")
-                            .focusable(true)
-                            .cursor(Cursor::Pointer)
-                            .hit()
-                            .size(26.0, 26.0)
-                            .center()
-                            .on_press(|s: &mut AppState| {
-                                s.discord.admin.guide_open_resource = None;
-                            })
-                            .child(icon_close(13.0, fg_muted())),
-                    ),
-            )
-            .child(discord_chat::timeline_and_composer(
-                s,
-                &ch.id,
-                format!("Message #{}", ch.name),
-                format!("#{}", ch.name),
-                ch.topic.clone().unwrap_or_default(),
-                ch.can_send != Some(false),
-                scale,
-            ));
-        return row().grow(1.0).w_full().min_h(0.0).child(left).child(side);
-    }
-    let _ = guild_id;
-    left
+        .scroll_fade(dc_scroll_fade())
+        .child(main_col)
 }
 
 fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
@@ -2573,7 +2630,7 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
                 .child(
                     col()
                         .gap(2.0)
-                        .child(text(format!("# {}", ch.name)).font(type_body()).color(FG))
+                        .child(text(format!("#{}", ch.name)).font(type_body()).color(FG))
                         .children(ch.topic.as_ref().filter(|t| !t.is_empty()).map(|t| {
                             text(t.clone())
                                 .font(type_label())
@@ -2582,11 +2639,12 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
                         })),
                 )
                 .child(
-                    filter_pill(
+                    Chip::new(
                         format!("dc-browse-opt-{}", ch.id),
                         if opted { "Following" } else { "Follow" },
                         opted,
                     )
+                    .role("checkbox")
                     .on_press(move |s: &mut AppState| {
                         s.discord_channel_optin(&cid, !opted);
                         s.load_discord_guild(&gid, false);
@@ -2601,6 +2659,7 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(dc_scroll_fade())
         .child(list)
 }
 
@@ -2636,6 +2695,7 @@ fn server_members_body(
                     .child(
                         text_input(&ad.members_query, type_body())
                             .key("dc-srvmem-search")
+                            .label("Search members")
                             .placeholder("Search members", fg_muted())
                             .grow(1.0)
                             .color(FG)
@@ -2660,11 +2720,13 @@ fn server_members_body(
                             .color(fg_muted())
                     }))
                     .child(
-                        glass_button("dc-srvmem-prune-chk", "Check prune", None)
+                        Btn::secondary("dc-srvmem-prune-chk", "Check prune")
+                            .compact()
                             .on_press(move |s: &mut AppState| s.discord_prune_members(&g1, true)),
                     )
                     .child(
-                        glass_button("dc-srvmem-prune-go", "Prune", None)
+                        Btn::danger("dc-srvmem-prune-go", "Prune")
+                            .compact()
                             .on_press(move |s: &mut AppState| s.discord_prune_members(&g2, false)),
                     )
             })),
@@ -2698,9 +2760,14 @@ fn server_members_body(
                 username: Some(u.username.clone()),
                 in_voice: false,
             };
+            let ctx_press = ctx.clone();
             wrap = wrap.child(
                 row()
                     .key(format!("dc-srvmem-{}", u.id))
+                    .role("button")
+                    .label(name.clone())
+                    .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .w_full()
                     .py(8.0)
                     .px(12.0)
@@ -2710,8 +2777,16 @@ fn server_members_body(
                     .radius(RADIUS_SMALL)
                     .border(1.0, hairline())
                     .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .hit()
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
                     .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut AppState| {
+                        s.open_context_menu(ctx_press.clone(), 0.0, 0.0);
+                    })
                     .on_secondary_press(move |s: &mut AppState, p, _| {
                         s.open_context_menu(ctx.clone(), p.x, p.y);
                     })
@@ -2756,6 +2831,7 @@ fn server_members_body(
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(dc_scroll_fade())
         .child(wrap)
 }
 
@@ -2777,17 +2853,23 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         .collect();
     let q = ad.shop_query.text.trim().to_lowercase();
 
-    let mut tabs = row().gap(6.0).center_y();
-    for t in ShopTab::ALL {
-        tabs = tabs.child(
-            filter_pill(
+    let visible_tabs = visible_shop_tabs(ad);
+    let active_tab = if visible_tabs.contains(&ad.shop_tab) {
+        Some(ad.shop_tab)
+    } else {
+        visible_tabs.first().copied()
+    };
+
+    let tabs_el = (!visible_tabs.is_empty()).then(|| {
+        chip_row(visible_tabs.iter().map(|&t| {
+            Chip::new(
                 format!("dc-shop-tab-{}", t.label()),
                 t.label(),
-                ad.shop_tab == t,
+                active_tab == Some(t),
             )
-            .on_press(move |s: &mut AppState| s.discord.admin.shop_tab = t),
-        );
-    }
+            .on_press(move |s: &mut AppState| s.discord.admin.shop_tab = t)
+        }))
+    });
 
     let head = row()
         .w_full()
@@ -2802,7 +2884,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(text("Shop").font(type_section()).color(FG))
-                .child(tabs),
+                .children(tabs_el),
         )
         .child(
             row()
@@ -2818,6 +2900,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .child(
                     text_input(&ad.shop_query, type_body())
                         .key("dc-shop-search")
+                        .label("Search the shop")
                         .placeholder("Search the shop", fg_muted())
                         .grow(1.0)
                         .color(FG)
@@ -2842,15 +2925,32 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .unwrap_or_else(|| "—".into())
         };
         let p_clone = prod.clone();
+        let mut art_box = el()
+            .w_full()
+            .h(96.0)
+            .radius(RADIUS_SMALL)
+            .clip_rounded(RADIUS_SMALL)
+            .fill(BG)
+            .border(1.0, hairline())
+            .center();
+        if let Some(url) = shop_product_art_url(prod)
+            && let Some(img) = s.remote_image_sized(&url, 88.0, scale)
+        {
+            art_box = art_box.child(
+                el().size(80.0, 80.0)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
+            );
+        }
         col()
             .key(format!("dc-shop-card-{}", prod.sku_id))
             .role("button")
             .label(prod.name.clone())
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
-            .press_scale(PRESS_SCALE)
+            .press_scale(ROW_PRESS_SCALE)
             .w(210.0)
             .padding(14.0)
             .gap(8.0)
@@ -2858,29 +2958,16 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
             .fill(glass_still_control_fill())
             .border(1.0, hairline())
             .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(move |s: &mut AppState| s.open_shop_product(p_clone.clone()))
-            .child(
-                el().w_full()
-                    .h(96.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .border(1.0, hairline())
-                    .center()
-                    .child(
-                        text(
-                            product_kind(prod)
-                                .map(|k| k.label())
-                                .unwrap_or("Collectible"),
-                        )
-                        .font(type_label())
-                        .color(fg_muted()),
-                    ),
-            )
+            .child(art_box)
             .child(
                 text(prod.name.clone())
                     .font(type_control())
                     .color(FG)
+                    .w_full()
                     .truncate(),
             )
             .child(text(price_str).font(type_small()).color(if is_owned {
@@ -2898,7 +2985,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .center_y()
                 .child(text(err.clone()).font(type_body()).color(bad()))
                 .child(
-                    glass_button("dc-shop-retry", "Try again", None)
+                    Btn::secondary("dc-shop-retry", "Try again")
                         .on_press(|s: &mut AppState| s.load_discord_shop(true)),
                 ),
         );
@@ -2908,11 +2995,20 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .font(type_body())
                 .color(fg_muted()),
         );
-    } else if ad.shop_tab == ShopTab::Collection {
+    } else if active_tab.is_none() {
+        body = body.child(
+            text("Shop previews aren’t available yet.")
+                .font(type_body())
+                .color(fg_muted()),
+        );
+    } else if active_tab == Some(ShopTab::Collection) {
         let items: Vec<&DiscordShopProduct> = ad
             .shop_owned
             .iter()
-            .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q))
+            .filter(|p| {
+                shop_product_art_url(p).is_some()
+                    && (q.is_empty() || p.name.to_lowercase().contains(&q))
+            })
             .collect();
         if items.is_empty() {
             body = body.child(
@@ -2921,27 +3017,28 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                     .color(fg_muted()),
             );
         } else {
-            let mut grid = row().w_full().gap(12.0).wrap();
+            let mut grid = row().w_full().gap(12.0).flex_wrap();
             for p in items {
                 grid = grid.child(product_card(p));
             }
             body = body.child(grid);
         }
     } else if let Some(ref cat) = ad.shop_catalog {
-        if ad.shop_tab == ShopTab::Featured {
+        if active_tab == Some(ShopTab::Featured) {
             for category in &cat.categories {
                 let prods: Vec<&DiscordShopProduct> = category
                     .products
                     .iter()
                     .filter(|p| {
                         product_kind(p).is_some()
+                            && shop_product_art_url(p).is_some()
                             && (q.is_empty() || p.name.to_lowercase().contains(&q))
                     })
                     .collect();
                 if prods.is_empty() {
                     continue;
                 }
-                let mut grid = row().w_full().gap(12.0).wrap();
+                let mut grid = row().w_full().gap(12.0).flex_wrap();
                 for p in prods {
                     grid = grid.child(product_card(p));
                 }
@@ -2955,10 +3052,11 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
             }
         } else {
             let mut seen = HashSet::new();
-            let mut grid = row().w_full().gap(12.0).wrap();
+            let mut grid = row().w_full().gap(12.0).flex_wrap();
             for category in &cat.categories {
                 for p in &category.products {
-                    if product_kind(p) == Some(ad.shop_tab)
+                    if product_kind(p) == active_tab
+                        && shop_product_art_url(p).is_some()
                         && (q.is_empty() || p.name.to_lowercase().contains(&q))
                         && seen.insert(p.sku_id.as_str())
                     {
@@ -2970,7 +3068,6 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         }
     }
 
-    let _ = scale;
     col()
         .key("dc-shop-view")
         .grow(1.0)
@@ -2989,6 +3086,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(dc_scroll_fade())
                 .child(body),
         )
 }
@@ -2996,6 +3094,14 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
 pub fn overlay_layers(s: &AppState) -> Vec<El> {
     let ad = &s.discord.admin;
     let mut out = Vec::new();
+    if ad.guide_open_resource.is_some()
+        && let Some(modal) = guide_resource_modal(s)
+    {
+        out.push(modal);
+    }
+    if ad.forum_new_post_open {
+        out.push(forum_new_post_modal(s));
+    }
     if ad.events_open {
         out.push(events_modal(s));
     }
@@ -3026,43 +3132,197 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
     if ad.report.is_some() {
         out.push(report_modal(s));
     }
-    out
+    out.into_iter().map(dc_finish_modal).collect()
 }
 
-fn glass_dialog_frame(key: &str, w: f32) -> El {
-    apply_glass(
-        col()
-            .key(key)
-            .w(w)
-            .padding(20.0)
-            .gap(12.0)
-            .radius(RADIUS_PANEL)
-            .transition(modal_card_transition())
-            .hit(),
-        ExoGlass::Sheet,
+fn forum_new_post_modal(s: &AppState) -> El {
+    let ad = &s.discord.admin;
+    let mut body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text_input(&ad.forum_post_title, type_body())
+                .key("dc-fnew-title")
+                .label("Post title")
+                .autofocus()
+                .placeholder("Post title", fg_muted())
+                .w_full()
+                .h(36.0)
+                .px(12.0)
+                .radius(RADIUS_SMALL)
+                .fill(BG)
+                .border(1.0, hairline())
+                .color(FG)
+                .single_line()
+                .on_edit(edit_access(|s: &mut AppState| {
+                    &mut s.discord.admin.forum_post_title
+                })),
+        )
+        .child(
+            text_input(&ad.forum_post_body, type_body())
+                .key("dc-fnew-body")
+                .label("First message")
+                .placeholder("Write the first message", fg_muted())
+                .w_full()
+                .min_h(88.0)
+                .px(12.0)
+                .py(8.0)
+                .radius(RADIUS_SMALL)
+                .fill(BG)
+                .border(1.0, hairline())
+                .color(FG)
+                .on_edit(edit_access(|s: &mut AppState| {
+                    &mut s.discord.admin.forum_post_body
+                })),
+        );
+
+    if !ad.forum_tags.is_empty() {
+        let mut post_tags = row().w_full().gap(6.0).flex_wrap();
+        for tag in &ad.forum_tags {
+            let picked = ad.forum_post_tags.contains(&tag.id);
+            let tid = tag.id.clone();
+            post_tags = post_tags.child(
+                Chip::new(format!("dc-fnew-tag-{}", tag.id), tag.name.clone(), picked)
+                    .role("checkbox")
+                    .on_press(move |s: &mut AppState| {
+                        if !s.discord.admin.forum_post_tags.remove(&tid) {
+                            s.discord.admin.forum_post_tags.insert(tid.clone());
+                        }
+                    }),
+            );
+        }
+        body = body.child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Tags").font(type_label()).color(fg_muted()))
+                .child(post_tags),
+        );
+    }
+
+    if let Some(ref err) = ad.forum_error {
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
+    }
+
+    let can_post =
+        !ad.forum_post_title.text.trim().is_empty() && !ad.forum_post_body.text.trim().is_empty();
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-fnew-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.admin.forum_new_post_open = false),
+        Btn::primary(
+            "dc-fnew-submit",
+            if ad.forum_post_busy {
+                "Posting…"
+            } else {
+                "Post"
+            },
+        )
+        .busy(ad.forum_post_busy)
+        .disabled(!can_post)
+        .on_press(|s: &mut AppState| s.create_discord_forum_post()),
+    ]);
+
+    let (w, max_h) = dc_modal_size(s, 520.0, 480.0);
+    modal_host("dc-forum-new-box", |s: &mut AppState| {
+        s.discord.admin.forum_new_post_open = false;
+    })
+    .label("New forum post")
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar("New post", "dc-fnew-close", |s| {
+        s.discord.admin.forum_new_post_open = false;
+    }))
+    .child(body)
+    .footer(footer)
+    .build()
+}
+
+fn guide_resource_modal(s: &AppState) -> Option<El> {
+    let ad = &s.discord.admin;
+    let res_cid = ad.guide_open_resource.as_deref()?;
+    let gid = ad
+        .guide_guild_id
+        .as_deref()
+        .or(s.discord.active_guild_id.as_deref())?;
+    let ch = s
+        .discord
+        .channels_by_guild
+        .get(gid)?
+        .channels
+        .iter()
+        .find(|x| x.id == res_cid)?;
+
+    let (w, max_h) = dc_modal_size(s, 620.0, 620.0);
+    let body_h = (max_h - 68.0).max(260.0);
+    let header = col()
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .px(20.0)
+                .py(14.0)
+                .justify_between()
+                .center_y()
+                .child(
+                    text(format!("#{}", ch.name))
+                        .font(type_title())
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(
+                    IconBtn::quiet("dc-guide-res-close", "Close", icon_close(14.0, fg_muted()))
+                        .compact()
+                        .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
+                        .autofocus(),
+                ),
+        )
+        .child(el().w_full().h(1.0).fill(hairline()));
+
+    Some(
+        modal_host("dc-guide-res-modal", |s: &mut AppState| {
+            s.discord.admin.guide_open_resource = None;
+        })
+        .label(format!("Resource: {}", ch.name))
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(header)
+        .body_padding(0.0, 0.0)
+        .body_gap(0.0)
+        .child(
+            col()
+                .w_full()
+                .h(body_h)
+                .min_h(0.0)
+                .child(discord_chat::timeline_and_composer(
+                    s,
+                    &ch.id,
+                    format!("Message #{}", ch.name),
+                    format!("#{}", ch.name),
+                    ch.topic.clone().unwrap_or_default(),
+                    ch.can_send != Some(false),
+                    1.0,
+                )),
+        )
+        .build(),
     )
 }
 
-fn modal_header(title: &str, close_key: &str, on_close: impl Fn(&mut AppState) + 'static) -> El {
-    row()
-        .w_full()
-        .justify_between()
-        .center_y()
-        .child(text(title).font(type_section()).color(FG))
-        .child(
-            el().key(close_key)
-                .role("button")
-                .label("Close")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .size(28.0, 28.0)
-                .radius(RADIUS_PILL)
-                .hover(hover_fill())
-                .center()
-                .on_press(on_close)
-                .child(icon_close(14.0, FG)),
-        )
+fn close_events_modal(s: &mut AppState) {
+    if s.discord.admin.events_create_open {
+        s.discord.admin.events_create_open = false;
+    } else {
+        s.discord.admin.events_open = false;
+    }
 }
 
 fn events_modal(s: &AppState) -> El {
@@ -3074,21 +3334,26 @@ fn events_modal(s: &AppState) -> El {
         .get(&gid)
         .is_some_and(|c| c.can_manage_events);
 
-    let mut panel = glass_dialog_frame("dc-events-modal", 560.0).child(modal_header(
-        "Events",
-        "dc-events-x",
-        |s: &mut AppState| s.discord.admin.events_open = false,
-    ));
+    let (w, max_h) = dc_modal_size(s, 560.0, 560.0);
+    let mut body = col().w_full().gap(10.0);
 
     if let Some(ref err) = ad.event_error {
-        panel = panel.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     if ad.events_create_open {
-        panel = panel
+        body = body
             .child(
                 text_input(&ad.event_name, type_body())
                     .key("dc-ev-name")
+                    .label("Event topic")
+                    .autofocus()
                     .placeholder("Event topic", fg_muted())
                     .w_full()
                     .h(36.0)
@@ -3105,6 +3370,7 @@ fn events_modal(s: &AppState) -> El {
             .child(
                 text_input(&ad.event_location, type_body())
                     .key("dc-ev-loc")
+                    .label("Location")
                     .placeholder("Location", fg_muted())
                     .w_full()
                     .h(36.0)
@@ -3121,6 +3387,7 @@ fn events_modal(s: &AppState) -> El {
             .child(
                 text_input(&ad.event_desc, type_body())
                     .key("dc-ev-desc")
+                    .label("Description")
                     .placeholder("Description (optional)", fg_muted())
                     .w_full()
                     .min_h(64.0)
@@ -3133,143 +3400,139 @@ fn events_modal(s: &AppState) -> El {
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.admin.event_desc
                     })),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .justify_end()
-                    .gap(8.0)
-                    .child(
-                        glass_button_opt("dc-ev-cancel", "Back", None, false).on_press(
-                            |s: &mut AppState| {
-                                s.discord.admin.events_create_open = false;
-                            },
-                        ),
-                    )
-                    .child(
-                        primary_button("dc-ev-create-go", "Create event", None)
-                            .on_press(|s: &mut AppState| s.create_discord_event()),
-                    ),
             );
-    } else {
-        if can_manage {
-            panel = panel.child(
-                row().justify_end().child(
-                    primary_button(
-                        "dc-ev-new",
-                        "Create event",
-                        Some(icon_plus(13.0, PRIMARY_FG)),
-                    )
-                    .on_press(|s: &mut AppState| s.discord.admin.events_create_open = true),
-                ),
-            );
-        }
-        let mut list = col().w_full().max_h(380.0).gap(8.0).scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-        if ad.events_loading && ad.events_list.is_empty() {
-            list = list.child(text("Loading events…").font(type_body()).color(fg_muted()));
-        } else if ad.events_list.is_empty() {
-            list = list.child(
-                text("No upcoming events.")
-                    .font(type_body())
-                    .color(fg_muted()),
-            );
-        } else {
-            for entry in &ad.events_list {
-                let ev = &entry.event;
-                let eid = ev.id.clone();
-                let eid_start = ev.id.clone();
-                let eid_end = ev.id.clone();
-                let interested = entry.interested;
-                let live = ev.status == 2;
-                list = list.child(
-                    col()
-                        .key(format!("dc-ev-card-{}", ev.id))
-                        .w_full()
-                        .padding(12.0)
-                        .gap(6.0)
-                        .radius(RADIUS_CARD)
-                        .fill(BG)
-                        .border(1.0, hairline())
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_between()
-                                .center_y()
-                                .child(text(ev.name.clone()).font(type_control()).color(FG))
-                                .child(
-                                    text(if live { "Live" } else { "Scheduled" })
-                                        .font(type_label())
-                                        .color(if live { good() } else { fg_muted() }),
-                                ),
-                        )
-                        .children(
-                            ev.description
-                                .as_ref()
-                                .filter(|d| !d.is_empty())
-                                .map(|d| text(d.clone()).font(type_small()).color(fg_muted())),
-                        )
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .center_y()
-                                .child(
-                                    filter_pill(
-                                        format!("dc-ev-rsvp-{}", ev.id),
-                                        if interested { "Interested" } else { "Interest" },
-                                        interested,
-                                    )
-                                    .on_press(
-                                        move |s: &mut AppState| {
-                                            s.toggle_discord_event_rsvp(&eid, !interested);
-                                        },
-                                    ),
-                                )
-                                .children((can_manage && !live).then(|| {
-                                    glass_button_opt("dc-ev-start", "Start", None, false)
-                                        .key(format!("dc-ev-start-{}", ev.id))
-                                        .on_press(move |s: &mut AppState| {
-                                            s.set_discord_event_status(&eid_start, 2);
-                                        })
-                                }))
-                                .children(can_manage.then(|| {
-                                    glass_button_opt(
-                                        "dc-ev-end",
-                                        if live { "End" } else { "Cancel" },
-                                        None,
-                                        false,
-                                    )
-                                    .key(format!("dc-ev-end-{}", ev.id))
-                                    .on_press(
-                                        move |s: &mut AppState| {
-                                            s.set_discord_event_status(
-                                                &eid_end,
-                                                if live { 3 } else { 4 },
-                                            );
-                                        },
-                                    )
-                                })),
-                        ),
-                );
-            }
-        }
-        panel = panel.child(list);
+        let footer = dc_modal_footer([
+            Btn::secondary("dc-ev-cancel", "Back").on_press(|s: &mut AppState| {
+                s.discord.admin.events_create_open = false;
+            }),
+            Btn::primary("dc-ev-create-go", "Create event")
+                .disabled(ad.event_name.text.trim().is_empty())
+                .on_press(|s: &mut AppState| s.create_discord_event()),
+        ]);
+        return modal_host("dc-events-modal", close_events_modal)
+            .label("Create event")
+            .surface(ExoGlass::Sheet)
+            .width(w)
+            .max_h(max_h)
+            .header(dc_modal_header_bar("Create event", "dc-events-x", |s| {
+                s.discord.admin.events_open = false;
+            }))
+            .child(body)
+            .footer(footer)
+            .build();
     }
 
-    el().key("dc-events-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-events-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.events_open = false),
-        )
-        .child(panel)
+    if can_manage {
+        body = body.child(
+            row().w_full().justify_end().child(
+                Btn::primary("dc-ev-new", "Create event")
+                    .icon(icon_plus(13.0, PRIMARY_FG))
+                    .on_press(|s: &mut AppState| s.discord.admin.events_create_open = true),
+            ),
+        );
+    }
+
+    if ad.events_loading && ad.events_list.is_empty() {
+        body = body.child(text("Loading events…").font(type_body()).color(fg_muted()));
+    } else if ad.events_list.is_empty() {
+        body = body.child(
+            text("No upcoming events.")
+                .font(type_body())
+                .color(fg_muted()),
+        );
+    } else {
+        for entry in &ad.events_list {
+            let ev = &entry.event;
+            let eid = ev.id.clone();
+            let eid_start = ev.id.clone();
+            let eid_end = ev.id.clone();
+            let interested = entry.interested;
+            let live = ev.status == 2;
+            body = body.child(
+                col()
+                    .key(format!("dc-ev-card-{}", ev.id))
+                    .w_full()
+                    .padding(12.0)
+                    .gap(6.0)
+                    .radius(RADIUS_CARD)
+                    .fill(BG)
+                    .border(1.0, hairline())
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_between()
+                            .center_y()
+                            .child(text(ev.name.clone()).font(type_control()).color(FG))
+                            .child(
+                                text(if live { "Live" } else { "Scheduled" })
+                                    .font(type_label())
+                                    .color(if live { good() } else { fg_muted() }),
+                            ),
+                    )
+                    .children(
+                        ev.description
+                            .as_ref()
+                            .filter(|d| !d.is_empty())
+                            .map(|d| text(d.clone()).font(type_small()).color(fg_muted())),
+                    )
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .center_y()
+                            .child(
+                                Chip::new(
+                                    format!("dc-ev-rsvp-{}", ev.id),
+                                    if interested {
+                                        "Interested"
+                                    } else {
+                                        "Mark interested"
+                                    },
+                                    interested,
+                                )
+                                .role("checkbox")
+                                .on_press(
+                                    move |s: &mut AppState| {
+                                        s.toggle_discord_event_rsvp(&eid, !interested);
+                                    },
+                                ),
+                            )
+                            .children((can_manage && !live).then(|| {
+                                Btn::secondary(format!("dc-ev-start-{}", ev.id), "Start")
+                                    .compact()
+                                    .on_press(move |s: &mut AppState| {
+                                        s.set_discord_event_status(&eid_start, 2);
+                                    })
+                            }))
+                            .children(can_manage.then(|| {
+                                Btn::danger(
+                                    format!("dc-ev-end-{}", ev.id),
+                                    if live { "End" } else { "Cancel" },
+                                )
+                                .compact()
+                                .on_press(
+                                    move |s: &mut AppState| {
+                                        s.set_discord_event_status(
+                                            &eid_end,
+                                            if live { 3 } else { 4 },
+                                        );
+                                    },
+                                )
+                            })),
+                    ),
+            );
+        }
+    }
+
+    modal_host("dc-events-modal", close_events_modal)
+        .label("Events")
+        .surface(ExoGlass::Sheet)
+        .width(w)
+        .max_h(max_h)
+        .header(dc_modal_header_bar("Events", "dc-events-x", |s| {
+            s.discord.admin.events_open = false;
+        }))
+        .child(body)
+        .build()
 }
 
 fn create_channel_modal(s: &AppState) -> El {
@@ -3281,44 +3544,50 @@ fn create_channel_modal(s: &AppState) -> El {
     } else {
         "Create channel"
     };
-    let mut panel = glass_dialog_frame("dc-create-ch-modal", 420.0).child(modal_header(
-        title,
-        "dc-create-ch-x",
-        |s: &mut AppState| s.discord.admin.create_channel = None,
-    ));
+    let mut body = col().w_full().gap(12.0);
     if !dlg.as_category {
-        panel = panel.child(
+        body = body.child(
             row()
+                .role("radiogroup")
+                .focus_group()
+                .w_full()
                 .gap(8.0)
                 .child(
-                    filter_pill("dc-cch-text", "Text", dlg.kind == "text").on_press(
-                        |s: &mut AppState| {
+                    Chip::new("dc-cch-text", "Text", dlg.kind == "text")
+                        .role("radio")
+                        .on_press(|s: &mut AppState| {
                             if let Some(ref mut d) = s.discord.admin.create_channel {
                                 d.kind = "text".into();
                             }
-                        },
-                    ),
+                        }),
                 )
                 .child(
-                    filter_pill("dc-cch-voice", "Voice", dlg.kind == "voice").on_press(
-                        |s: &mut AppState| {
+                    Chip::new("dc-cch-voice", "Voice", dlg.kind == "voice")
+                        .role("radio")
+                        .on_press(|s: &mut AppState| {
                             if let Some(ref mut d) = s.discord.admin.create_channel {
                                 d.kind = "voice".into();
                             }
-                        },
-                    ),
+                        }),
                 ),
         );
     }
-    panel = panel
+    let name_label = if dlg.as_category {
+        "Category name"
+    } else {
+        "Channel name"
+    };
+    body = body
         .child(
             text_input(&s.discord.admin.create_channel_name, type_body())
                 .key("dc-cch-name")
+                .label(name_label)
+                .autofocus()
                 .placeholder(
                     if dlg.as_category {
                         "Category name"
                     } else {
-                        "new-channel"
+                        "New channel"
                     },
                     fg_muted(),
                 )
@@ -3335,39 +3604,36 @@ fn create_channel_modal(s: &AppState) -> El {
                 }))
                 .on_submit(|s: &mut AppState, _| s.submit_create_channel()),
         )
-        .children(
-            dlg.error
-                .as_ref()
-                .map(|e| text(e.clone()).font(type_small()).color(bad())),
-        )
-        .child(
-            row()
+        .children(dlg.error.as_ref().map(|e| {
+            text(e.clone())
+                .font(type_small())
+                .color(bad())
                 .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(
-                    glass_button_opt("dc-cch-cancel", "Cancel", None, false)
-                        .on_press(|s: &mut AppState| s.discord.admin.create_channel = None),
-                )
-                .child(
-                    primary_button("dc-cch-go", "Create", None)
-                        .on_press(|s: &mut AppState| s.submit_create_channel()),
-                ),
-        );
+                .wrap()
+        }));
 
-    el().key("dc-cch-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-cch-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.create_channel = None),
-        )
-        .child(panel)
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-cch-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.admin.create_channel = None),
+        Btn::primary("dc-cch-go", "Create")
+            .disabled(s.discord.admin.create_channel_name.text.trim().is_empty())
+            .on_press(|s: &mut AppState| s.submit_create_channel()),
+    ]);
+
+    let (w, max_h) = dc_modal_size(s, 420.0, 360.0);
+    modal_host("dc-create-ch-modal", |s: &mut AppState| {
+        s.discord.admin.create_channel = None;
+    })
+    .label(title)
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(title, "dc-create-ch-x", |s| {
+        s.discord.admin.create_channel = None;
+    }))
+    .child(body)
+    .footer(footer)
+    .build()
 }
 
 fn invite_modal(s: &AppState) -> El {
@@ -3383,13 +3649,12 @@ fn invite_modal(s: &AppState) -> El {
     } else {
         link.clone()
     };
+    let copy_url = link.clone();
+    let title = format!("Invite people to {}", dlg.guild_name);
 
-    let panel = glass_dialog_frame("dc-invite-modal", 440.0)
-        .child(modal_header(
-            &format!("Invite people to {}", dlg.guild_name),
-            "dc-invite-x",
-            |s: &mut AppState| s.discord.admin.invite_dialog = None,
-        ))
+    let body = col()
+        .w_full()
+        .gap(12.0)
         .child(
             text(format!("Channel: #{}", dlg.channel_name))
                 .font(type_label())
@@ -3399,55 +3664,69 @@ fn invite_modal(s: &AppState) -> El {
             row()
                 .w_full()
                 .padding(10.0)
+                .gap(8.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
                 .border(1.0, hairline())
                 .justify_between()
                 .center_y()
-                .child(text(shown_link).font(type_body()).color(FG).truncate())
-                .children((!link.is_empty()).then(|| {
-                    let copy_url = link.clone();
-                    primary_button("dc-invite-copy", "Copy", None).on_press_tx(
-                        move |s: &mut AppState, tx| {
-                            tx.copy(copy_url.clone());
-                            s.notice = Some("Invite link copied".into());
-                        },
-                    )
-                })),
-        )
-        .children(
-            dlg.error
-                .as_ref()
-                .map(|e| text(e.clone()).font(type_small()).color(bad())),
-        )
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
                 .child(
-                    glass_button_opt("dc-invite-new", "New link", None, false)
-                        .on_press(|s: &mut AppState| s.generate_discord_invite()),
+                    text(shown_link)
+                        .font(type_body())
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
                 )
                 .child(
-                    glass_button_opt("dc-invite-done", "Done", None, false)
-                        .on_press(|s: &mut AppState| s.discord.admin.invite_dialog = None),
+                    Btn::primary("dc-invite-copy", "Copy")
+                        .compact()
+                        .busy(dlg.loading)
+                        .disabled(link.is_empty())
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            tx.copy(copy_url.clone());
+                            s.notice = Some("Invite link copied".into());
+                        }),
                 ),
-        );
-
-    el().key("dc-invite-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-invite-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.invite_dialog = None),
         )
-        .child(panel)
+        .children(dlg.error.as_ref().map(|e| {
+            text(e.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap()
+        }));
+
+    let footer = dc_modal_footer_row(
+        row()
+            .w_full()
+            .justify_between()
+            .center_y()
+            .child(
+                Btn::secondary("dc-invite-new", "New link")
+                    .busy(dlg.loading)
+                    .on_press(|s: &mut AppState| s.generate_discord_invite()),
+            )
+            .child(
+                Btn::secondary("dc-invite-done", "Done")
+                    .on_press(|s: &mut AppState| s.discord.admin.invite_dialog = None),
+            ),
+    );
+
+    let (w, max_h) = dc_modal_size(s, 440.0, 360.0);
+    modal_host("dc-invite-modal", |s: &mut AppState| {
+        s.discord.admin.invite_dialog = None;
+    })
+    .label(title.clone())
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(title, "dc-invite-x", |s| {
+        s.discord.admin.invite_dialog = None;
+    }))
+    .child(body)
+    .footer(footer)
+    .build()
 }
 
 fn server_privacy_modal(s: &AppState) -> El {
@@ -3481,12 +3760,9 @@ fn server_privacy_modal(s: &AppState) -> El {
     let g3 = gid.clone();
     let g4 = gid.clone();
 
-    let panel = glass_dialog_frame("dc-srvpriv-modal", 460.0)
-        .child(modal_header(
-            "Privacy settings",
-            "dc-srvpriv-x",
-            |s: &mut AppState| s.discord.admin.server_privacy_guild = None,
-        ))
+    let body = col()
+        .w_full()
+        .gap(4.0)
         .child(simple_switch_row(
             "dc-sp-dm",
             "Direct messages",
@@ -3554,27 +3830,29 @@ fn server_privacy_modal(s: &AppState) -> El {
                 );
                 s.save_discord_user_settings(v);
             },
-        ))
-        .child(
-            row().justify_end().child(
-                primary_button("dc-sp-done", "Done", None)
-                    .on_press(|s: &mut AppState| s.discord.admin.server_privacy_guild = None),
-            ),
-        );
+        ));
 
-    el().key("dc-srvpriv-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-srvpriv-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.server_privacy_guild = None),
-        )
-        .child(panel)
+    let footer = dc_modal_footer([Btn::primary("dc-sp-done", "Done")
+        .on_press(|s: &mut AppState| s.discord.admin.server_privacy_guild = None)]);
+
+    let (w, max_h) = dc_modal_size(s, 460.0, 420.0);
+    modal_host("dc-srvpriv-modal", |s: &mut AppState| {
+        s.discord.admin.server_privacy_guild = None;
+    })
+    .label("Privacy settings")
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(
+        "Privacy settings",
+        "dc-srvpriv-x",
+        |s| {
+            s.discord.admin.server_privacy_guild = None;
+        },
+    ))
+    .child(body)
+    .footer(footer)
+    .build()
 }
 
 fn simple_switch_row(
@@ -3584,25 +3862,15 @@ fn simple_switch_row(
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
     row()
-        .key(key)
-        .role("switch")
-        .label(label)
-        .focusable(true)
-        .checked(on)
-        .cursor(Cursor::Pointer)
-        .hit()
         .w_full()
+        .min_h(40.0)
         .py(8.0)
+        .gap(12.0)
         .justify_between()
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .on_press(on_press)
         .child(text(label).font(type_body()).color(FG))
-        .child(
-            text(if on { "On" } else { "Off" })
-                .font(type_control())
-                .color(if on { good() } else { fg_muted() }),
-        )
+        .child(switch_pill_keyed(key, label, on).on_press(on_press))
 }
 
 fn voice_status_modal(s: &AppState) -> El {
@@ -3611,16 +3879,17 @@ fn voice_status_modal(s: &AppState) -> El {
     };
     let cid = dlg.channel_id.clone();
     let cid_clear = dlg.channel_id.clone();
-    let panel = glass_dialog_frame("dc-vstatus-modal", 420.0)
-        .child(modal_header(
-            "Set channel status",
-            "dc-vstatus-x",
-            |s: &mut AppState| s.discord.admin.voice_status_dialog = None,
-        ))
+    let cid_sub = dlg.channel_id.clone();
+
+    let body = col()
+        .w_full()
+        .gap(10.0)
         .child(
             text_input(&s.discord.admin.voice_status_input, type_body())
                 .key("dc-vstatus-input")
-                .placeholder("What's happening in this channel?", fg_muted())
+                .label("Channel status")
+                .autofocus()
+                .placeholder("What’s happening in this channel?", fg_muted())
                 .w_full()
                 .h(36.0)
                 .px(12.0)
@@ -3631,46 +3900,48 @@ fn voice_status_modal(s: &AppState) -> El {
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
                     &mut s.discord.admin.voice_status_input
-                })),
+                }))
+                .on_submit(move |s: &mut AppState, _| {
+                    let txt = s.discord.admin.voice_status_input.text.to_string();
+                    s.save_discord_voice_status(&cid_sub, &txt);
+                }),
         )
-        .children(
-            dlg.error
-                .as_ref()
-                .map(|e| text(e.clone()).font(type_small()).color(bad())),
-        )
-        .child(
-            row()
+        .children(dlg.error.as_ref().map(|e| {
+            text(e.clone())
+                .font(type_small())
+                .color(bad())
                 .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(
-                    glass_button_opt("dc-vstatus-clear", "Clear", None, false).on_press(
-                        move |s: &mut AppState| {
-                            s.save_discord_voice_status(&cid_clear, "");
-                        },
-                    ),
-                )
-                .child(primary_button("dc-vstatus-save", "Save", None).on_press(
-                    move |s: &mut AppState| {
-                        let txt = s.discord.admin.voice_status_input.text.to_string();
-                        s.save_discord_voice_status(&cid, &txt);
-                    },
-                )),
-        );
+                .wrap()
+        }));
 
-    el().key("dc-vstatus-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-vstatus-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.voice_status_dialog = None),
-        )
-        .child(panel)
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-vstatus-clear", "Clear").on_press(move |s: &mut AppState| {
+            s.save_discord_voice_status(&cid_clear, "");
+        }),
+        Btn::primary("dc-vstatus-save", "Save").on_press(move |s: &mut AppState| {
+            let txt = s.discord.admin.voice_status_input.text.to_string();
+            s.save_discord_voice_status(&cid, &txt);
+        }),
+    ]);
+
+    let (w, max_h) = dc_modal_size(s, 420.0, 320.0);
+    modal_host("dc-vstatus-modal", |s: &mut AppState| {
+        s.discord.admin.voice_status_dialog = None;
+    })
+    .label("Set channel status")
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(
+        "Set channel status",
+        "dc-vstatus-x",
+        |s| {
+            s.discord.admin.voice_status_dialog = None;
+        },
+    ))
+    .child(body)
+    .footer(footer)
+    .build()
 }
 
 fn member_dialog_modal(s: &AppState) -> El {
@@ -3684,17 +3955,15 @@ fn member_dialog_modal(s: &AppState) -> El {
         MemberDialogKind::Ban => format!("Ban {}", dlg.name),
         MemberDialogKind::Transfer => format!("Transfer ownership to {}", dlg.name),
     };
-    let mut panel = glass_dialog_frame("dc-memdlg-modal", 440.0).child(modal_header(
-        &title,
-        "dc-memdlg-x",
-        |s: &mut AppState| s.discord.admin.member_dialog = None,
-    ));
+    let mut body = col().w_full().gap(10.0);
 
     match dlg.kind {
         MemberDialogKind::Nick => {
-            panel = panel.child(
+            body = body.child(
                 text_input(&ad.member_input, type_body())
                     .key("dc-memdlg-nick")
+                    .label("Nickname")
+                    .autofocus()
                     .placeholder("Nickname (leave blank to reset)", fg_muted())
                     .w_full()
                     .h(36.0)
@@ -3711,9 +3980,11 @@ fn member_dialog_modal(s: &AppState) -> El {
             );
         }
         MemberDialogKind::Kick | MemberDialogKind::Ban => {
-            panel = panel.child(
+            body = body.child(
                 text_input(&ad.member_reason, type_body())
                     .key("dc-memdlg-reason")
+                    .label("Reason")
+                    .autofocus()
                     .placeholder("Reason (optional)", fg_muted())
                     .w_full()
                     .h(36.0)
@@ -3728,25 +3999,33 @@ fn member_dialog_modal(s: &AppState) -> El {
                     })),
             );
             if dlg.kind == MemberDialogKind::Ban {
-                let mut del_row = row().gap(6.0).wrap();
-                for (secs, lbl) in [
-                    (0, "Don't delete"),
-                    (3600, "Previous hour"),
-                    (86400, "Previous 24h"),
-                    (604800, "Previous 7d"),
-                ] {
-                    del_row = del_row.child(
-                        filter_pill(
-                            format!("dc-ban-del-{secs}"),
-                            lbl,
-                            ad.member_ban_delete_secs == secs,
-                        )
-                        .on_press(move |s: &mut AppState| {
-                            s.discord.admin.member_ban_delete_secs = secs;
+                let del_row = row()
+                    .role("radiogroup")
+                    .focus_group()
+                    .w_full()
+                    .gap(6.0)
+                    .flex_wrap()
+                    .children(
+                        [
+                            (0, "Don’t delete"),
+                            (3600, "Previous hour"),
+                            (86400, "Previous 24h"),
+                            (604800, "Previous 7d"),
+                        ]
+                        .into_iter()
+                        .map(|(secs, lbl)| {
+                            Chip::new(
+                                format!("dc-ban-del-{secs}"),
+                                lbl,
+                                ad.member_ban_delete_secs == secs,
+                            )
+                            .role("radio")
+                            .on_press(move |s: &mut AppState| {
+                                s.discord.admin.member_ban_delete_secs = secs;
+                            })
                         }),
                     );
-                }
-                panel = panel
+                body = body
                     .child(
                         text("Delete message history")
                             .font(type_label())
@@ -3756,16 +4035,24 @@ fn member_dialog_modal(s: &AppState) -> El {
             }
         }
         MemberDialogKind::Transfer => {
-            panel = panel.child(
+            body = body.child(
                 text("This transfers server ownership permanently.")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
             );
         }
     }
 
     if let Some(ref err) = ad.member_error {
-        panel = panel.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     let action_label = match dlg.kind {
@@ -3774,35 +4061,35 @@ fn member_dialog_modal(s: &AppState) -> El {
         MemberDialogKind::Ban => "Ban",
         MemberDialogKind::Transfer => "Transfer",
     };
+    let ok_btn = match dlg.kind {
+        MemberDialogKind::Nick => Btn::primary("dc-memdlg-ok", action_label)
+            .on_press(|s: &mut AppState| s.submit_member_admin_dialog()),
+        MemberDialogKind::Kick | MemberDialogKind::Ban | MemberDialogKind::Transfer => {
+            Btn::danger("dc-memdlg-ok", action_label)
+                .on_press(|s: &mut AppState| s.submit_member_admin_dialog())
+        }
+    };
 
-    panel = panel.child(
-        row()
-            .w_full()
-            .justify_end()
-            .gap(8.0)
-            .child(
-                glass_button_opt("dc-memdlg-cancel", "Cancel", None, false)
-                    .on_press(|s: &mut AppState| s.discord.admin.member_dialog = None),
-            )
-            .child(
-                primary_button("dc-memdlg-ok", action_label, None)
-                    .on_press(|s: &mut AppState| s.submit_member_admin_dialog()),
-            ),
-    );
+    let footer = dc_modal_footer([
+        Btn::secondary("dc-memdlg-cancel", "Cancel")
+            .on_press(|s: &mut AppState| s.discord.admin.member_dialog = None),
+        ok_btn,
+    ]);
 
-    el().key("dc-memdlg-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-memdlg-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.member_dialog = None),
-        )
-        .child(panel)
+    let (w, max_h) = dc_modal_size(s, 440.0, 440.0);
+    modal_host("dc-memdlg-modal", |s: &mut AppState| {
+        s.discord.admin.member_dialog = None;
+    })
+    .label(title.clone())
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(title, "dc-memdlg-x", |s| {
+        s.discord.admin.member_dialog = None;
+    }))
+    .child(body)
+    .footer(footer)
+    .build()
 }
 
 fn channel_settings_modal(s: &AppState) -> El {
@@ -3822,84 +4109,91 @@ fn channel_settings_modal(s: &AppState) -> El {
         .unwrap_or(true);
 
     let mut nav = col()
+        .role("tablist")
+        .focus_group()
         .w(196.0)
         .h_full()
-        .py(18.0)
+        .py(16.0)
         .px(12.0)
         .gap(4.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
-        .child(
-            text("Edit channel")
-                .font(type_section())
-                .color(FG)
-                .px(10.0)
-                .pb(8.0),
-        );
+        .border_sides([0.0, 1.0, 0.0, 0.0], hairline());
     if can_manage {
         let active = ad.channel_settings_tab == ChannelSettingsTab::Overview;
-        nav = nav.child(
-            row()
-                .key("dc-chset-tab-ov")
-                .role("tab")
-                .label_static("Overview")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .w_full()
-                .h(32.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(if active { selected_fill() } else { TRANSPARENT })
-                .hover(hover_fill())
-                .on_press(|s: &mut AppState| {
-                    s.discord.admin.channel_settings_tab = ChannelSettingsTab::Overview;
-                })
-                .child(text("Overview").font(type_control()).color(FG)),
-        );
+        let tab = row()
+            .key("dc-chset-tab-ov")
+            .role("tab")
+            .label_static("Overview")
+            .checked(active)
+            .focus_selected(active)
+            .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .cursor(Cursor::Pointer)
+            .hit()
+            .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
+            .w_full()
+            .h(32.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .on_press(|s: &mut AppState| {
+                s.discord.admin.channel_settings_tab = ChannelSettingsTab::Overview;
+            })
+            .child(text("Overview").font(type_control()).color(FG));
+        nav = nav.child(if active { tab.autofocus() } else { tab });
     }
     if can_perms {
         let active = ad.channel_settings_tab == ChannelSettingsTab::Permissions;
-        nav = nav.child(
-            row()
-                .key("dc-chset-tab-perm")
-                .role("tab")
-                .label_static("Permissions")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .w_full()
-                .h(32.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(if active { selected_fill() } else { TRANSPARENT })
-                .hover(hover_fill())
-                .on_press(|s: &mut AppState| {
-                    s.discord.admin.channel_settings_tab = ChannelSettingsTab::Permissions;
-                })
-                .child(text("Permissions").font(type_control()).color(FG)),
-        );
+        let tab = row()
+            .key("dc-chset-tab-perm")
+            .role("tab")
+            .label_static("Permissions")
+            .checked(active)
+            .focus_selected(active)
+            .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .cursor(Cursor::Pointer)
+            .hit()
+            .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
+            .w_full()
+            .h(32.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .on_press(|s: &mut AppState| {
+                s.discord.admin.channel_settings_tab = ChannelSettingsTab::Permissions;
+            })
+            .child(text("Permissions").font(type_control()).color(FG));
+        nav = nav.child(if active { tab.autofocus() } else { tab });
     }
 
     let mut body = col().w_full().gap(10.0);
     if ad.channel_settings_loading && data.is_none() {
         body = body.child(text("Loading channel…").font(type_body()).color(fg_muted()));
     } else if ad.channel_settings_tab == ChannelSettingsTab::Overview {
+        let name_label = if is_cat {
+            "Category name"
+        } else {
+            "Channel name"
+        };
         body = body
             .child(text("Overview").font(type_title()).color(FG))
-            .child(
-                text(if is_cat {
-                    "Category name"
-                } else {
-                    "Channel name"
-                })
-                .font(type_label())
-                .color(fg_muted()),
-            )
+            .child(text(name_label).font(type_label()).color(fg_muted()))
             .child(
                 text_input(&ad.ch_name, type_body())
                     .key("dc-chset-name")
+                    .label(name_label)
                     .w_full()
                     .h(36.0)
                     .px(12.0)
@@ -3920,6 +4214,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                     .child(
                         text_input(&ad.ch_topic, type_body())
                             .key("dc-chset-topic")
+                            .label("Channel topic")
                             .w_full()
                             .min_h(64.0)
                             .px(12.0)
@@ -3934,16 +4229,20 @@ fn channel_settings_modal(s: &AppState) -> El {
                             })),
                     );
             }
-            let mut slow_row = row().gap(6.0).wrap();
-            for (secs, lbl) in SLOWMODE_STOPS {
-                slow_row = slow_row.child(
-                    filter_pill(format!("dc-ch-slow-{secs}"), lbl, ad.ch_slowmode == secs)
+            let slow_row = row()
+                .role("radiogroup")
+                .focus_group()
+                .w_full()
+                .gap(6.0)
+                .flex_wrap()
+                .children(SLOWMODE_STOPS.into_iter().map(|(secs, lbl)| {
+                    Chip::new(format!("dc-ch-slow-{secs}"), lbl, ad.ch_slowmode == secs)
+                        .role("radio")
                         .on_press(move |s: &mut AppState| {
                             s.discord.admin.ch_slowmode = secs;
                             s.discord.admin.ch_dirty = true;
-                        }),
-                );
-            }
+                        })
+                }));
             body = body
                 .child(text("Slowmode").font(type_label()).color(fg_muted()))
                 .child(slow_row)
@@ -3977,7 +4276,9 @@ fn channel_settings_modal(s: &AppState) -> El {
                                 row()
                                     .gap(6.0)
                                     .child(
-                                        glass_button_opt("dc-ch-br-dn", "−8k", None, false)
+                                        Btn::secondary("dc-ch-br-dn", "−8k")
+                                            .compact()
+                                            .disabled(ad.ch_bitrate <= 8000)
                                             .on_press(|s: &mut AppState| {
                                                 s.discord.admin.ch_bitrate =
                                                     (s.discord.admin.ch_bitrate - 8000).max(8000);
@@ -3985,7 +4286,9 @@ fn channel_settings_modal(s: &AppState) -> El {
                                             }),
                                     )
                                     .child(
-                                        glass_button_opt("dc-ch-br-up", "+8k", None, false)
+                                        Btn::secondary("dc-ch-br-up", "+8k")
+                                            .compact()
+                                            .disabled(ad.ch_bitrate >= max_br)
                                             .on_press(move |s: &mut AppState| {
                                                 s.discord.admin.ch_bitrate =
                                                     (s.discord.admin.ch_bitrate + 8000).min(max_br);
@@ -4012,7 +4315,9 @@ fn channel_settings_modal(s: &AppState) -> El {
                                 row()
                                     .gap(6.0)
                                     .child(
-                                        glass_button_opt("dc-ch-ul-dn", "−1", None, false)
+                                        Btn::secondary("dc-ch-ul-dn", "−1")
+                                            .compact()
+                                            .disabled(ulim <= 0)
                                             .on_press(|s: &mut AppState| {
                                                 s.discord.admin.ch_user_limit =
                                                     (s.discord.admin.ch_user_limit - 1).max(0);
@@ -4020,7 +4325,9 @@ fn channel_settings_modal(s: &AppState) -> El {
                                             }),
                                     )
                                     .child(
-                                        glass_button_opt("dc-ch-ul-up", "+1", None, false)
+                                        Btn::secondary("dc-ch-ul-up", "+1")
+                                            .compact()
+                                            .disabled(ulim >= 99)
                                             .on_press(|s: &mut AppState| {
                                                 s.discord.admin.ch_user_limit =
                                                     (s.discord.admin.ch_user_limit + 1).min(99);
@@ -4034,7 +4341,7 @@ fn channel_settings_modal(s: &AppState) -> El {
         if ad.ch_dirty {
             body = body.child(
                 row().pt(6.0).gap(8.0).justify_end().child(
-                    primary_button("dc-chset-save", "Save changes", None)
+                    Btn::primary("dc-chset-save", "Save changes")
                         .on_press(|s: &mut AppState| s.save_channel_settings_overview()),
                 ),
             );
@@ -4051,22 +4358,21 @@ fn channel_settings_modal(s: &AppState) -> El {
                 .child(if ad.ch_delete_confirm {
                     row()
                         .gap(6.0)
-                        .child(
-                            glass_button_opt("dc-chdel-no", "Cancel", None, false).on_press(
-                                |s: &mut AppState| s.discord.admin.ch_delete_confirm = false,
-                            ),
-                        )
-                        .child(
-                            primary_button("dc-chdel-yes", "Confirm delete", None).on_press(
-                                move |s: &mut AppState| {
-                                    s.discord_channel_action(&cid_del, "delete");
-                                    s.discord.admin.channel_settings_id = None;
-                                },
-                            ),
-                        )
+                        .child(Btn::secondary("dc-chdel-no", "Cancel").on_press(
+                            |s: &mut AppState| {
+                                s.discord.admin.ch_delete_confirm = false;
+                            },
+                        ))
+                        .child(Btn::danger("dc-chdel-yes", "Confirm delete").on_press(
+                            move |s: &mut AppState| {
+                                s.discord_channel_action(&cid_del, "delete");
+                                s.discord.admin.channel_settings_id = None;
+                            },
+                        ))
                 } else {
-                    glass_button_opt("dc-chdel-ask", "Delete channel", None, false)
-                        .on_press(|s: &mut AppState| s.discord.admin.ch_delete_confirm = true)
+                    Btn::danger("dc-chdel-ask", "Delete channel").on_press(|s: &mut AppState| {
+                        s.discord.admin.ch_delete_confirm = true;
+                    })
                 }),
         );
     } else if let Some(d) = data {
@@ -4078,28 +4384,31 @@ fn channel_settings_modal(s: &AppState) -> El {
             .unwrap_or(guild_id)
             .to_string();
         if let Some(roles) = d.get("roles").and_then(|x| x.as_array()) {
-            let mut target_row = row().gap(6.0).wrap();
-            for r in roles.iter().take(12) {
-                let rid = r
-                    .get("id")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let rname = r
-                    .get("name")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("Role")
-                    .to_string();
-                let active = rid == picked_id;
-                let rid_c = rid.clone();
-                target_row = target_row.child(
-                    filter_pill(format!("dc-chp-role-{rid}"), rname, active).on_press(
-                        move |s: &mut AppState| {
+            let target_row = row()
+                .role("radiogroup")
+                .focus_group()
+                .w_full()
+                .gap(6.0)
+                .flex_wrap()
+                .children(roles.iter().take(12).map(|r| {
+                    let rid = r
+                        .get("id")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let rname = r
+                        .get("name")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("Role")
+                        .to_string();
+                    let active = rid == picked_id;
+                    let rid_c = rid.clone();
+                    Chip::new(format!("dc-chp-role-{rid}"), rname, active)
+                        .role("radio")
+                        .on_press(move |s: &mut AppState| {
                             s.discord.admin.ch_perm_target_id = Some(rid_c.clone());
-                        },
-                    ),
-                );
-            }
+                        })
+                }));
             body = body.child(target_row);
         }
         let (allow, deny) = if let Some((_, a, dn)) = ad.ch_perm_edits.get(&picked_id) {
@@ -4140,41 +4449,47 @@ fn channel_settings_modal(s: &AppState) -> El {
                     .child(text(lbl).font(type_body()).color(FG))
                     .child(
                         row()
+                            .role("radiogroup")
+                            .focus_group()
                             .gap(4.0)
                             .child(
-                                filter_pill(format!("dc-p-{bit}-d"), "Deny", tri < 0).on_press({
-                                    let (t, a, dn) = (tid_c.clone(), a_c.clone(), d_c.clone());
-                                    move |s: &mut AppState| {
-                                        let (na, nd) = with_perm_bit_tri(&a, &dn, bit, -1);
-                                        s.discord
-                                            .admin
-                                            .ch_perm_edits
-                                            .insert(t.clone(), (0, na, nd));
-                                    }
-                                }),
+                                Chip::new(format!("dc-p-{bit}-d"), "Deny", tri < 0)
+                                    .role("radio")
+                                    .on_press({
+                                        let (t, a, dn) = (tid_c.clone(), a_c.clone(), d_c.clone());
+                                        move |s: &mut AppState| {
+                                            let (na, nd) = with_perm_bit_tri(&a, &dn, bit, -1);
+                                            s.discord
+                                                .admin
+                                                .ch_perm_edits
+                                                .insert(t.clone(), (0, na, nd));
+                                        }
+                                    }),
                             )
                             .child(
-                                filter_pill(format!("dc-p-{bit}-i"), "/", tri == 0).on_press({
-                                    let (t, a, dn) = (tid_c.clone(), a_c.clone(), d_c.clone());
-                                    move |s: &mut AppState| {
-                                        let (na, nd) = with_perm_bit_tri(&a, &dn, bit, 0);
-                                        s.discord
-                                            .admin
-                                            .ch_perm_edits
-                                            .insert(t.clone(), (0, na, nd));
-                                    }
-                                }),
+                                Chip::new(format!("dc-p-{bit}-i"), "Inherit", tri == 0)
+                                    .role("radio")
+                                    .on_press({
+                                        let (t, a, dn) = (tid_c.clone(), a_c.clone(), d_c.clone());
+                                        move |s: &mut AppState| {
+                                            let (na, nd) = with_perm_bit_tri(&a, &dn, bit, 0);
+                                            s.discord
+                                                .admin
+                                                .ch_perm_edits
+                                                .insert(t.clone(), (0, na, nd));
+                                        }
+                                    }),
                             )
                             .child(
-                                filter_pill(format!("dc-p-{bit}-a"), "Allow", tri > 0).on_press(
-                                    move |s: &mut AppState| {
+                                Chip::new(format!("dc-p-{bit}-a"), "Allow", tri > 0)
+                                    .role("radio")
+                                    .on_press(move |s: &mut AppState| {
                                         let (na, nd) = with_perm_bit_tri(&a_c, &d_c, bit, 1);
                                         s.discord
                                             .admin
                                             .ch_perm_edits
                                             .insert(tid_c.clone(), (0, na, nd));
-                                    },
-                                ),
+                                    }),
                             ),
                     ),
             );
@@ -4182,7 +4497,7 @@ fn channel_settings_modal(s: &AppState) -> El {
         if !ad.ch_perm_edits.is_empty() {
             body = body.child(
                 row().pt(8.0).justify_end().child(
-                    primary_button("dc-chperm-save", "Save permissions", None)
+                    Btn::primary("dc-chperm-save", "Save permissions")
                         .on_press(|s: &mut AppState| s.save_channel_permission_edits()),
                 ),
             );
@@ -4190,58 +4505,45 @@ fn channel_settings_modal(s: &AppState) -> El {
     }
 
     if let Some(ref err) = ad.channel_settings_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
-    let mut sheet = row()
-        .key("dc-chset-modal")
-        .w(820.0)
-        .h(600.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| {
-            s.discord.admin.channel_settings_id = None
-        })
-        .modal_scrim(scrim_fill())
-        .hit()
-        .child(nav)
-        .child(
-            el().grow(1.0)
-                .h_full()
-                .min_w(0.0)
-                .min_h(0.0)
-                .child(
-                    col()
-                        .w_full()
-                        .h_full()
-                        .padding(22.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(body),
-                )
-                .child(
-                    el().key("dc-chset-x")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .pin(None, Some(14.0), Some(14.0), None)
-                        .size(28.0, 28.0)
-                        .radius(RADIUS_PILL)
-                        .hover(hover_fill())
-                        .center()
-                        .on_press(|s: &mut AppState| s.discord.admin.channel_settings_id = None)
-                        .child(icon_close(14.0, FG)),
-                ),
-        );
-    sheet = apply_glass(sheet, ExoGlass::Sheet);
+    let (w, max_h) = dc_modal_size(s, 820.0, 600.0);
+    let body_h = (max_h - 68.0).max(260.0);
+    let split = row().w_full().h(body_h).min_h(0.0).child(nav).child(
+        col()
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .padding(22.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(dc_scroll_fade())
+            .child(body),
+    );
 
-    el().key("dc-chset-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(sheet)
+    modal_host("dc-chset-modal", |s: &mut AppState| {
+        s.discord.admin.channel_settings_id = None;
+    })
+    .label("Edit channel")
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar("Edit channel", "dc-chset-x", |s| {
+        s.discord.admin.channel_settings_id = None;
+    }))
+    .body_padding(0.0, 0.0)
+    .body_gap(0.0)
+    .child(split)
+    .build()
 }
 
 fn server_settings_modal(s: &AppState) -> El {
@@ -4252,62 +4554,57 @@ fn server_settings_modal(s: &AppState) -> El {
     let features = chans.map(|c| c.features.as_slice()).unwrap_or(&[]);
 
     let mut nav = col()
+        .role("tablist")
+        .focus_group()
         .w(212.0)
         .h_full()
-        .py(18.0)
+        .py(14.0)
         .px(12.0)
         .gap(3.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], hairline())
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(
-            row()
-                .px(10.0)
-                .pb(8.0)
-                .gap(8.0)
-                .center_y()
-                .child(icon_settings(15.0, FG))
-                .child(
-                    text(ad.server_settings_name.clone())
-                        .font(type_section())
-                        .color(FG)
-                        .truncate(),
-                ),
-        );
+        .scroll_fade(dc_scroll_fade());
 
     for sec in ServerSection::ALL {
         if !sec.shown(&mod_flags, features) {
             continue;
         }
         let active = ad.server_settings_section == sec;
-        nav = nav.child(
-            row()
-                .key(format!("dc-srvset-nav-{}", sec.id()))
-                .role("tab")
-                .label(sec.label())
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .w_full()
-                .h(30.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_SMALL)
-                .fill(if active { selected_fill() } else { TRANSPARENT })
-                .hover(if active {
-                    selected_fill()
-                } else {
-                    hover_fill()
-                })
-                .press(pressed_fill())
-                .on_press(move |s: &mut AppState| s.select_server_settings_section(sec))
-                .child(text(sec.label()).font(type_control()).color(if active {
-                    FG
-                } else {
-                    fg_muted()
-                })),
-        );
+        let tab = row()
+            .key(format!("dc-srvset-nav-{}", sec.id()))
+            .role("tab")
+            .label(sec.label())
+            .checked(active)
+            .focus_selected(active)
+            .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .cursor(Cursor::Pointer)
+            .hit()
+            .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
+            .w_full()
+            .h(30.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .fill(if active { selected_fill() } else { TRANSPARENT })
+            .hover(if active {
+                selected_fill()
+            } else {
+                hover_fill()
+            })
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .on_press(move |s: &mut AppState| s.select_server_settings_section(sec))
+            .child(text(sec.label()).font(type_control()).color(if active {
+                FG
+            } else {
+                fg_muted()
+            }));
+        nav = nav.child(if active { tab.autofocus() } else { tab });
     }
 
     let sec = ad.server_settings_section;
@@ -4317,7 +4614,13 @@ fn server_settings_modal(s: &AppState) -> El {
         .child(text(sec.label()).font(type_title()).color(FG));
 
     if let Some(ref err) = ad.server_settings_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()));
+        body = body.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     match sec {
@@ -4327,6 +4630,7 @@ fn server_settings_modal(s: &AppState) -> El {
                 .child(
                     text_input(&ad.srv_name, type_body())
                         .key("dc-srv-name")
+                        .label("Server name")
                         .w_full()
                         .h(36.0)
                         .px(12.0)
@@ -4344,6 +4648,7 @@ fn server_settings_modal(s: &AppState) -> El {
                 .child(
                     text_input(&ad.srv_desc, type_body())
                         .key("dc-srv-desc")
+                        .label("Server description")
                         .w_full()
                         .min_h(64.0)
                         .px(12.0)
@@ -4363,23 +4668,30 @@ fn server_settings_modal(s: &AppState) -> El {
                         .color(fg_muted()),
                 )
                 .child(
-                    row().gap(6.0).wrap().children(
-                        [
-                            (0, "None"),
-                            (1, "Low"),
-                            (2, "Medium"),
-                            (3, "High"),
-                            (4, "Highest"),
-                        ]
-                        .into_iter()
-                        .map(|(v, lbl)| {
-                            filter_pill(format!("dc-srv-ver-{v}"), lbl, ad.srv_verification == v)
-                                .on_press(move |s: &mut AppState| {
-                                    s.discord.admin.srv_verification = v;
-                                    s.discord.admin.srv_dirty = true;
-                                })
-                        }),
-                    ),
+                    row()
+                        .role("radiogroup")
+                        .focus_group()
+                        .w_full()
+                        .gap(6.0)
+                        .flex_wrap()
+                        .children(
+                            [
+                                (0, "None"),
+                                (1, "Low"),
+                                (2, "Medium"),
+                                (3, "High"),
+                                (4, "Highest"),
+                            ]
+                            .into_iter()
+                            .map(|(v, lbl)| {
+                                Chip::new(format!("dc-srv-ver-{v}"), lbl, ad.srv_verification == v)
+                                    .role("radio")
+                                    .on_press(move |s: &mut AppState| {
+                                        s.discord.admin.srv_verification = v;
+                                        s.discord.admin.srv_dirty = true;
+                                    })
+                            }),
+                        ),
                 )
                 .child(
                     text("Default notification settings")
@@ -4388,16 +4700,22 @@ fn server_settings_modal(s: &AppState) -> El {
                 )
                 .child(
                     row()
+                        .role("radiogroup")
+                        .focus_group()
+                        .w_full()
                         .gap(6.0)
+                        .flex_wrap()
                         .child(
-                            filter_pill("dc-srv-not-0", "All messages", ad.srv_notify == 0)
+                            Chip::new("dc-srv-not-0", "All messages", ad.srv_notify == 0)
+                                .role("radio")
                                 .on_press(|s: &mut AppState| {
                                     s.discord.admin.srv_notify = 0;
                                     s.discord.admin.srv_dirty = true;
                                 }),
                         )
                         .child(
-                            filter_pill("dc-srv-not-1", "Only @mentions", ad.srv_notify == 1)
+                            Chip::new("dc-srv-not-1", "Only @mentions", ad.srv_notify == 1)
+                                .role("radio")
                                 .on_press(|s: &mut AppState| {
                                     s.discord.admin.srv_notify = 1;
                                     s.discord.admin.srv_dirty = true;
@@ -4407,7 +4725,7 @@ fn server_settings_modal(s: &AppState) -> El {
             if ad.srv_dirty {
                 body = body.child(
                     row().pt(8.0).justify_end().child(
-                        primary_button("dc-srv-save", "Save changes", None)
+                        Btn::primary("dc-srv-save", "Save changes")
                             .on_press(|s: &mut AppState| s.save_server_overview()),
                     ),
                 );
@@ -4422,24 +4740,23 @@ fn server_settings_modal(s: &AppState) -> El {
                         .child(if ad.srv_delete_confirm {
                             row()
                                 .gap(8.0)
-                                .child(
-                                    glass_button_opt("dc-srv-del-no", "Cancel", None, false)
-                                        .on_press(|s: &mut AppState| {
-                                            s.discord.admin.srv_delete_confirm = false
-                                        }),
-                                )
-                                .child(
-                                    primary_button("dc-srv-del-yes", "Confirm delete", None)
-                                        .on_press(|s: &mut AppState| {
-                                            s.run_server_admin_action("deleteGuild", json!({}));
-                                            s.discord.admin.server_settings_guild_id = None;
-                                        }),
-                                )
+                                .child(Btn::secondary("dc-srv-del-no", "Cancel").on_press(
+                                    |s: &mut AppState| {
+                                        s.discord.admin.srv_delete_confirm = false;
+                                    },
+                                ))
+                                .child(Btn::danger("dc-srv-del-yes", "Confirm delete").on_press(
+                                    |s: &mut AppState| {
+                                        s.run_server_admin_action("deleteGuild", json!({}));
+                                        s.discord.admin.server_settings_guild_id = None;
+                                    },
+                                ))
                         } else {
-                            glass_button_opt("dc-srv-del-ask", "Delete server", None, false)
-                                .on_press(|s: &mut AppState| {
-                                    s.discord.admin.srv_delete_confirm = true
-                                })
+                            Btn::danger("dc-srv-del-ask", "Delete server").on_press(
+                                |s: &mut AppState| {
+                                    s.discord.admin.srv_delete_confirm = true;
+                                },
+                            )
                         }),
                 );
             }
@@ -4451,6 +4768,7 @@ fn server_settings_modal(s: &AppState) -> El {
                     .child(
                         text_input(&ad.srv_new_role_name, type_body())
                             .key("dc-srv-new-role")
+                            .label("New role name")
                             .placeholder("New role name", fg_muted())
                             .grow(1.0)
                             .h(34.0)
@@ -4465,15 +4783,15 @@ fn server_settings_modal(s: &AppState) -> El {
                             })),
                     )
                     .child(
-                        primary_button("dc-srv-role-add", "Create role", None).on_press(
-                            |s: &mut AppState| {
+                        Btn::primary("dc-srv-role-add", "Create role")
+                            .disabled(ad.srv_new_role_name.text.trim().is_empty())
+                            .on_press(|s: &mut AppState| {
                                 let nm = s.discord.admin.srv_new_role_name.text.trim().to_string();
                                 if !nm.is_empty() {
                                     s.discord.admin.srv_new_role_name = TextEdit::default();
                                     s.run_server_admin_action("roleCreate", json!({ "name": nm }));
                                 }
-                            },
-                        ),
+                            }),
                     ),
             );
             if let Some(arr) = ad
@@ -4504,8 +4822,8 @@ fn server_settings_modal(s: &AppState) -> El {
                             .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
                             .child(text(rname).font(type_body()).color(FG))
                             .children((!is_ev).then(|| {
-                                glass_button_opt("dc-role-del", "Delete", None, false)
-                                    .key(format!("dc-role-del-{rid}"))
+                                Btn::danger(format!("dc-role-del-{rid}"), "Delete")
+                                    .compact()
                                     .on_press(move |s: &mut AppState| {
                                         s.run_server_admin_action(
                                             "roleDelete",
@@ -4566,17 +4884,15 @@ fn server_settings_modal(s: &AppState) -> El {
                                     .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
                                     .child(text(label).font(type_body()).color(FG))
                                     .children(del_action.zip(id).map(|((act, field), val_id)| {
-                                        glass_button_opt(
-                                            "dc-sec-del",
+                                        Btn::danger(
+                                            format!("dc-sec-del-{idx}"),
                                             if sec == ServerSection::Bans {
                                                 "Unban"
                                             } else {
                                                 "Delete"
                                             },
-                                            None,
-                                            false,
                                         )
-                                        .key(format!("dc-sec-del-{idx}"))
+                                        .compact()
                                         .on_press(
                                             move |s: &mut AppState| {
                                                 s.run_server_admin_action(
@@ -4600,57 +4916,68 @@ fn server_settings_modal(s: &AppState) -> El {
         }
     }
 
-    let mut sheet = row()
-        .key("dc-srvset-modal")
-        .w(880.0)
-        .h(640.0)
-        .radius(RADIUS_PANEL)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| {
-            s.discord.admin.server_settings_guild_id = None
-        })
-        .modal_scrim(scrim_fill())
-        .hit()
-        .child(nav)
+    let (w, max_h) = dc_modal_size(s, 880.0, 640.0);
+    let body_h = (max_h - 68.0).max(260.0);
+    let header = col()
+        .w_full()
         .child(
-            el().grow(1.0)
-                .h_full()
-                .min_w(0.0)
-                .min_h(0.0)
+            row()
+                .w_full()
+                .px(20.0)
+                .py(14.0)
+                .gap(10.0)
+                .justify_between()
+                .center_y()
                 .child(
-                    col()
-                        .w_full()
-                        .h_full()
-                        .padding(22.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(body),
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(icon_settings(16.0, FG))
+                        .child(
+                            text(ad.server_settings_name.clone())
+                                .font(type_title())
+                                .color(FG)
+                                .truncate(),
+                        ),
                 )
                 .child(
-                    el().key("dc-srvset-x")
-                        .role("button")
-                        .label_static("Close")
-                        .focusable(true)
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .pin(None, Some(14.0), Some(14.0), None)
-                        .size(28.0, 28.0)
-                        .radius(RADIUS_PILL)
-                        .hover(hover_fill())
-                        .center()
+                    IconBtn::quiet("dc-srvset-x", "Close", icon_close(14.0, fg_muted()))
+                        .compact()
                         .on_press(|s: &mut AppState| {
-                            s.discord.admin.server_settings_guild_id = None
-                        })
-                        .child(icon_close(14.0, FG)),
+                            s.discord.admin.server_settings_guild_id = None;
+                        }),
                 ),
-        );
-    sheet = apply_glass(sheet, ExoGlass::Sheet);
+        )
+        .child(el().w_full().h(1.0).fill(hairline()));
 
-    el().key("dc-srvset-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(sheet)
+    let split = row().w_full().h(body_h).min_h(0.0).child(nav).child(
+        col()
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .padding(22.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(dc_scroll_fade())
+            .child(body),
+    );
+
+    modal_host("dc-srvset-modal", |s: &mut AppState| {
+        s.discord.admin.server_settings_guild_id = None;
+    })
+    .label(format!("Server settings: {}", ad.server_settings_name))
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(header)
+    .body_padding(0.0, 0.0)
+    .body_gap(0.0)
+    .child(split)
+    .build()
 }
 
 fn shop_product_modal(s: &AppState) -> El {
@@ -4668,99 +4995,124 @@ fn shop_product_modal(s: &AppState) -> El {
     });
     let item_sku = first_item.map(|i| i.sku_id.clone());
 
-    let mut panel = glass_dialog_frame("dc-shop-dlg", 460.0)
-        .child(modal_header(
-            &prod.name,
-            "dc-shop-dlg-x",
-            |s: &mut AppState| s.discord.admin.shop_selected = None,
-        ))
-        .children(
-            prod.summary
-                .as_ref()
-                .filter(|x| !x.is_empty())
-                .map(|x| text(x.clone()).font(type_body()).color(fg_muted())),
+    let mut body = col().w_full().gap(12.0);
+    if let Some(url) = shop_product_art_url(prod)
+        && let Some(img) = s.remote_image_sized(&url, 128.0, 1.0)
+    {
+        body = body.child(
+            el().w_full()
+                .h(120.0)
+                .radius(RADIUS_CARD)
+                .fill(BG)
+                .border(1.0, hairline())
+                .center()
+                .child(
+                    el().size(96.0, 96.0)
+                        .pixels_fit(img.pixels(), SurfaceFit::Fit),
+                ),
         );
+    }
+    if let Some(ref summary) = prod.summary
+        && !summary.is_empty()
+    {
+        body = body.child(
+            text(summary.clone())
+                .font(type_body())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
+    }
 
+    let mut footer_actions: Vec<El> = Vec::new();
     if is_owned {
         if let (Some(k), Some(sku)) = (kind_str, item_sku) {
             let sku_eq = sku.clone();
-            panel = panel.child(
-                row()
-                    .gap(8.0)
-                    .child(
-                        primary_button(
-                            "dc-shop-equip",
-                            "Use now",
-                            Some(icon_check(14.0, PRIMARY_FG)),
-                        )
-                        .on_press(move |s: &mut AppState| {
-                            s.equip_shop_item(k, Some(sku_eq.clone()))
-                        }),
-                    )
-                    .child(
-                        glass_button_opt("dc-shop-unequip", "Remove", None, false)
-                            .on_press(move |s: &mut AppState| s.equip_shop_item(k, None)),
-                    ),
+            footer_actions.push(
+                Btn::secondary("dc-shop-unequip", "Remove")
+                    .on_press(move |s: &mut AppState| s.equip_shop_item(k, None)),
+            );
+            footer_actions.push(
+                Btn::primary("dc-shop-equip", "Use now")
+                    .icon(icon_check(14.0, PRIMARY_FG))
+                    .on_press(move |s: &mut AppState| {
+                        s.equip_shop_item(k, Some(sku_eq.clone()));
+                    }),
             );
         }
     } else {
         if !ad.shop_payments.is_empty() {
-            let mut pay_row = row().gap(6.0).wrap();
-            for p in &ad.shop_payments {
-                let active = ad.shop_selected_payment.as_deref() == Some(p.id.as_str());
-                let pid = p.id.clone();
-                let psku = prod.sku_id.clone();
-                pay_row = pay_row.child(
-                    filter_pill(format!("dc-pay-{}", p.id), p.label.clone(), active).on_press(
-                        move |s: &mut AppState| {
+            let pay_row = row()
+                .role("radiogroup")
+                .focus_group()
+                .w_full()
+                .gap(6.0)
+                .flex_wrap()
+                .children(ad.shop_payments.iter().map(|p| {
+                    let active = ad.shop_selected_payment.as_deref() == Some(p.id.as_str());
+                    let pid = p.id.clone();
+                    let psku = prod.sku_id.clone();
+                    Chip::new(format!("dc-pay-{}", p.id), p.label.clone(), active)
+                        .role("radio")
+                        .on_press(move |s: &mut AppState| {
                             s.discord.admin.shop_selected_payment = Some(pid.clone());
                             s.preview_shop_price(&psku, &pid);
-                        },
-                    ),
-                );
-            }
-            panel = panel
+                        })
+                }));
+            body = body
                 .child(text("Payment method").font(type_label()).color(fg_muted()))
                 .child(pay_row);
         }
         if let Some(ref price) = ad.shop_price
             && let (Some(amt), Some(cur)) = (price.amount, price.currency.as_deref())
         {
-            panel = panel.child(
+            body = body.child(
                 text(format!("Total: {}", format_shop_price(amt, cur, 2)))
                     .font(type_section())
                     .color(FG),
             );
         }
-        panel = panel.child(
-            row().justify_end().child(
-                primary_button(
-                    "dc-shop-buy",
-                    if ad.shop_buy_busy { "Buying…" } else { "Buy" },
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.buy_shop_selected()),
-            ),
+        footer_actions.push(
+            Btn::primary(
+                "dc-shop-buy",
+                if ad.shop_buy_busy { "Buying…" } else { "Buy" },
+            )
+            .busy(ad.shop_buy_busy)
+            .disabled(ad.shop_selected_payment.is_none())
+            .on_press(|s: &mut AppState| s.buy_shop_selected()),
         );
     }
 
     if let Some(ref st) = ad.shop_status {
-        panel = panel.child(text(st.clone()).font(type_small()).color(fg_muted()));
+        body = body.child(
+            text(st.clone())
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
     }
 
-    el().key("dc-shop-dlg-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-shop-dlg-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.shop_selected = None),
-        )
-        .child(panel)
+    let (w, max_h) = dc_modal_size(s, 460.0, 500.0);
+    let mut host = modal_host("dc-shop-dlg", |s: &mut AppState| {
+        s.discord.admin.shop_selected = None;
+    })
+    .label(prod.name.clone())
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(
+        prod.name.clone(),
+        "dc-shop-dlg-x",
+        |s| {
+            s.discord.admin.shop_selected = None;
+        },
+    ))
+    .child(body);
+    if !footer_actions.is_empty() {
+        host = host.footer(dc_modal_footer(footer_actions));
+    }
+    host.build()
 }
 
 fn report_modal(s: &AppState) -> El {
@@ -4774,19 +5126,21 @@ fn report_modal(s: &AppState) -> El {
     });
 
     let header_title = current_node.map(|n| n.header.as_str()).unwrap_or("Report");
-
-    let mut panel = glass_dialog_frame("dc-report-modal", 480.0).child(modal_header(
-        header_title,
-        "dc-report-x",
-        |s: &mut AppState| s.discord.admin.report = None,
-    ));
+    let mut body = col().w_full().gap(12.0);
+    let mut footer: Option<El> = None;
 
     if st.menu.is_none() {
         if let Some(ref err) = st.error {
-            panel = panel.child(text(err.clone()).font(type_body()).color(bad()));
+            body = body.child(
+                text(err.clone())
+                    .font(type_body())
+                    .color(bad())
+                    .w_full()
+                    .wrap(),
+            );
         } else {
-            panel = panel.child(
-                text("Loading Discord's report questions…")
+            body = body.child(
+                text("Loading report options…")
                     .font(type_body())
                     .color(fg_muted()),
             );
@@ -4795,15 +5149,27 @@ fn report_modal(s: &AppState) -> El {
         if let Some(ref sub) = node.subheader
             && !sub.is_empty()
         {
-            panel = panel.child(text(sub.clone()).font(type_small()).color(fg_muted()));
+            body = body.child(
+                text(sub.clone())
+                    .font(type_small())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
         }
         if let Some(ref info) = node.info
             && !info.is_empty()
         {
-            panel = panel.child(text(info.clone()).font(type_body()).color(fg_muted()));
+            body = body.child(
+                text(info.clone())
+                    .font(type_body())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
         }
 
-        panel = panel.child(
+        body = body.child(
             col()
                 .w_full()
                 .padding(10.0)
@@ -4833,9 +5199,10 @@ fn report_modal(s: &AppState) -> El {
         for elem in &node.elements {
             match elem.kind.as_str() {
                 "free_text" => {
-                    panel = panel.child(
+                    body = body.child(
                         text_input(&s.discord.admin.report_free_text, type_body())
                             .key("dc-report-free")
+                            .label("Additional details")
                             .placeholder("Tell Discord more", fg_muted())
                             .w_full()
                             .min_h(64.0)
@@ -4852,29 +5219,28 @@ fn report_modal(s: &AppState) -> El {
                 }
                 "block_users" => {
                     if let Some(uid) = st.target.user_id.clone() {
-                        panel = panel.child(
-                            glass_button_opt("dc-report-block", "Block user", None, false)
-                                .on_press(move |s: &mut AppState| {
-                                    if s.status == HostStatus::Connected {
-                                        #[cfg(windows)]
-                                        s.call_host_async(
-                                            METHOD_DISCORD_FRIEND,
-                                            json!({ "action": "block", "userId": uid }),
-                                            |_s, _r: Result<ActionResult, String>| {},
-                                        );
-                                    }
-                                }),
-                        );
+                        body = body.child(Btn::danger("dc-report-block", "Block user").on_press(
+                            move |s: &mut AppState| {
+                                if s.status == HostStatus::Connected {
+                                    #[cfg(windows)]
+                                    s.call_host_async(
+                                        METHOD_DISCORD_FRIEND,
+                                        json!({ "action": "block", "userId": uid }),
+                                        |_s, _r: Result<ActionResult, String>| {},
+                                    );
+                                }
+                            },
+                        ));
                     }
                 }
                 "ignore_users" => {
                     if let Some(uid) = st.target.user_id.clone() {
-                        panel = panel.child(
-                            glass_button_opt("dc-report-ignore", "Ignore user", None, false)
-                                .on_press(move |s: &mut AppState| {
+                        body =
+                            body.child(Btn::secondary("dc-report-ignore", "Ignore user").on_press(
+                                move |s: &mut AppState| {
                                     s.toggle_ignore_user(&uid);
-                                }),
-                        );
+                                },
+                            ));
                     }
                 }
                 "delete_message" => {
@@ -4884,12 +5250,12 @@ fn report_modal(s: &AppState) -> El {
                             st.target.ids.get("messageId").cloned(),
                         )
                     {
-                        panel = panel.child(
-                            glass_button_opt("dc-report-delmsg", "Delete message", None, false)
-                                .on_press(move |s: &mut AppState| {
+                        body =
+                            body.child(Btn::danger("dc-report-delmsg", "Delete message").on_press(
+                                move |s: &mut AppState| {
                                     s.delete_discord_message(&cid, &mid);
-                                }),
-                        );
+                                },
+                            ));
                     }
                 }
                 _ => {}
@@ -4907,8 +5273,11 @@ fn report_modal(s: &AppState) -> El {
                         .role("button")
                         .label(lbl.clone())
                         .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
                         .w_full()
                         .h(38.0)
                         .px(12.0)
@@ -4918,77 +5287,87 @@ fn report_modal(s: &AppState) -> El {
                         .fill(BG)
                         .border(1.0, hairline())
                         .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .motion(SPRING_QUICK)
                         .on_press(move |s: &mut AppState| s.report_advance(to, Some(lbl.clone())))
                         .child(text(label.clone()).font(type_body()).color(FG))
                         .child(icon_chevron_right(14.0, fg_muted())),
                 );
             }
-            panel = panel.child(choices);
+            body = body.child(choices);
         }
 
         if let Some(ref err) = st.error {
-            panel = panel.child(text(err.clone()).font(type_small()).color(bad()));
+            body = body.child(
+                text(err.clone())
+                    .font(type_small())
+                    .color(bad())
+                    .w_full()
+                    .wrap(),
+            );
         }
 
         let ended = st.result_ok.is_some();
         let can_back = st.path.len() > 1 && !ended && !st.sending;
         let btn_kind = node.button.as_ref().map(|b| b.kind.as_str());
         let btn_target = node.button.as_ref().and_then(|b| b.target);
-        panel = panel.child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .children(can_back.then(|| {
-                    glass_button_opt("dc-rep-back", "Back", None, false)
-                        .on_press(|s: &mut AppState| s.report_go_back())
-                }))
-                .child(
-                    glass_button_opt(
-                        "dc-rep-close",
-                        if ended || btn_kind == Some("done") {
-                            "Done"
-                        } else {
-                            "Cancel"
-                        },
-                        None,
-                        false,
-                    )
-                    .on_press(|s: &mut AppState| s.discord.admin.report = None),
-                )
-                .children(
-                    (!ended && btn_kind == Some("next"))
-                        .then_some(btn_target)
-                        .flatten()
-                        .map(|to| {
-                            primary_button("dc-rep-next", "Next", None)
-                                .on_press(move |s: &mut AppState| s.report_advance(to, None))
-                        }),
-                )
-                .children((!ended && btn_kind == Some("submit")).then(|| {
-                    primary_button(
-                        "dc-rep-submit",
-                        if st.sending { "Sending…" } else { "Report" },
-                        None,
-                    )
-                    .on_press(|s: &mut AppState| s.submit_discord_report())
-                })),
+        let mut actions = Vec::new();
+        if can_back {
+            actions.push(
+                Btn::secondary("dc-rep-back", "Back")
+                    .on_press(|s: &mut AppState| s.report_go_back()),
+            );
+        }
+        actions.push(
+            Btn::secondary(
+                "dc-rep-close",
+                if ended || btn_kind == Some("done") {
+                    "Done"
+                } else {
+                    "Cancel"
+                },
+            )
+            .on_press(|s: &mut AppState| s.discord.admin.report = None),
         );
+        if !ended
+            && btn_kind == Some("next")
+            && let Some(to) = btn_target
+        {
+            actions.push(
+                Btn::primary("dc-rep-next", "Next")
+                    .on_press(move |s: &mut AppState| s.report_advance(to, None)),
+            );
+        }
+        if !ended && btn_kind == Some("submit") {
+            actions.push(
+                Btn::danger(
+                    "dc-rep-submit",
+                    if st.sending { "Sending…" } else { "Report" },
+                )
+                .busy(st.sending)
+                .on_press(|s: &mut AppState| s.submit_discord_report()),
+            );
+        }
+        footer = Some(dc_modal_footer(actions));
     }
 
-    el().key("dc-report-layer")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .child(
-            el().key("dc-report-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .hit()
-                .press_on_down()
-                .transition(modal_scrim_transition())
-                .on_press(|s: &mut AppState| s.discord.admin.report = None),
-        )
-        .child(panel)
+    let (w, max_h) = dc_modal_size(s, 480.0, 560.0);
+    let mut host = modal_host("dc-report-modal", |s: &mut AppState| {
+        s.discord.admin.report = None;
+    })
+    .label(header_title)
+    .surface(ExoGlass::Sheet)
+    .width(w)
+    .max_h(max_h)
+    .header(dc_modal_header_bar(header_title, "dc-report-x", |s| {
+        s.discord.admin.report = None;
+    }))
+    .child(body);
+    if let Some(f) = footer {
+        host = host.footer(f);
+    }
+    host.build()
 }
 
 #[cfg(test)]
@@ -5052,5 +5431,131 @@ mod tests {
     fn format_shop_price_formats_currency_and_exponent() {
         assert_eq!(format_shop_price(499, "usd", 2), "$4.99");
         assert_eq!(format_shop_price(999, "eur", 2), "€9.99");
+    }
+
+    #[test]
+    fn buy_shop_selected_ignores_second_call_while_busy() {
+        let mut s = AppState::default();
+        s.discord.admin.shop_selected = Some(DiscordShopProduct {
+            sku_id: "sku-1".into(),
+            name: "Aurora Ring".into(),
+            ..Default::default()
+        });
+        s.discord.admin.shop_selected_payment = None;
+        s.discord.admin.shop_buy_busy = true;
+        s.discord.admin.shop_status = Some("Processing…".into());
+
+        s.buy_shop_selected();
+        assert!(s.discord.admin.shop_buy_busy);
+        assert_eq!(s.discord.admin.shop_status.as_deref(), Some("Processing…"));
+
+        s.discord.admin.shop_buy_busy = false;
+        s.buy_shop_selected();
+        assert_eq!(
+            s.discord.admin.shop_status.as_deref(),
+            Some("Add a payment method in Discord to buy this.")
+        );
+    }
+
+    #[test]
+    fn dismiss_top_closes_innermost_admin_layers_first() {
+        let mut ad = DiscordAdminState::empty();
+        ad.events_open = true;
+        ad.events_create_open = true;
+        assert!(ad.dismiss_top());
+        assert!(!ad.events_create_open);
+        assert!(ad.events_open);
+        assert!(ad.dismiss_top());
+        assert!(!ad.events_open);
+
+        ad.forum_new_post_open = true;
+        ad.guide_open_resource = Some("res-1".into());
+        assert!(ad.dismiss_top());
+        assert!(!ad.forum_new_post_open);
+        assert_eq!(ad.guide_open_resource.as_deref(), Some("res-1"));
+        assert!(ad.dismiss_top());
+        assert!(ad.guide_open_resource.is_none());
+    }
+
+    #[test]
+    fn visible_shop_tabs_hides_placeholder_only_tabs() {
+        let mut ad = DiscordAdminState::empty();
+        assert!(visible_shop_tabs(&ad).is_empty());
+
+        ad.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![exo_rpc::DiscordShopCategory {
+                sku_id: "cat-1".into(),
+                name: "Featured".into(),
+                summary: None,
+                banner: None,
+                logo: None,
+                products: vec![DiscordShopProduct {
+                    sku_id: "sku-dec".into(),
+                    name: "Prism Ring".into(),
+                    kind: 0,
+                    items: vec![DiscordShopItem {
+                        kind: 0,
+                        sku_id: "item-1".into(),
+                        asset: Some("a_123456".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            }],
+        });
+        assert_eq!(
+            visible_shop_tabs(&ad),
+            vec![ShopTab::Featured, ShopTab::Decoration]
+        );
+    }
+
+    #[test]
+    fn delete_confirmations_mount_danger_buttons() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.admin.channel_settings_id = Some("ch-1".into());
+        s.discord.admin.ch_name = TextEdit::new("general");
+        s.discord.admin.ch_delete_confirm = true;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(channel_settings_modal(st)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-chdel-yes").is_some());
+
+        let mut s2 = AppState::default();
+        s2.chrome.top_bar_width = 1280.0;
+        s2.chrome.window_height = 800.0;
+        s2.discord.admin.server_settings_guild_id = Some("g-1".into());
+        s2.discord.admin.server_settings_name = "Demo Guild".into();
+        s2.discord.admin.server_settings_section = ServerSection::Profile;
+        s2.discord.admin.srv_delete_confirm = true;
+        s2.discord.channels_by_guild.insert(
+            "g-1".into(),
+            DiscordChannels {
+                moderation: Some(DiscordModeration {
+                    owner: true,
+                    manage_guild: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        let mut rt2 = rune::Runtime::new(
+            s2,
+            |st: &AppState, _cx| el().w_full().h_full().child(server_settings_modal(st)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt2.frame(0.0);
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+        assert!(rt2.find("dc-srv-del-yes").is_some());
     }
 }

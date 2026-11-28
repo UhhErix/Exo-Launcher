@@ -1,21 +1,21 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
-use crate::settings::set_btn;
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
-    FG, RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, bad, fg_muted, glass_button_opt, glass_panel,
-    icon_app_window, icon_chat, icon_download, icon_folder, icon_gamepad, icon_hard_drive,
-    icon_key, icon_library, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes, icon_play,
-    icon_refresh, icon_scissors, icon_search, icon_server, icon_settings, icon_shield,
-    icon_sparkles, icon_store, icon_trash, icon_volume, icon_zap, modal_card_transition,
-    primary_button, primary_button_dyn, progress_bar, scaled, scrim_fill, selected_fill, type_body,
-    type_small, type_title,
+    Btn, ExoGlass, FG, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, activity_bar, bad, exo_glass, fg_muted, glass_panel, icon_app_window,
+    icon_chat, icon_download, icon_folder, icon_gamepad, icon_hard_drive, icon_key, icon_library,
+    icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes, icon_play, icon_refresh,
+    icon_scissors, icon_search, icon_server, icon_settings, icon_shield, icon_sparkles, icon_store,
+    icon_trash, icon_volume, icon_zap, modal_card_transition, scaled, scrim_fill, selected_fill,
+    type_body, type_section, type_small, type_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
-use rune::{Cursor, El, ScrollSpec, TextStyle, Transition, col, el, row, text};
+use rune::{Cursor, El, GrowthSpec, ScrollSpec, SpringPair, Transition, col, el, row, text};
 use serde_json::{Value, json};
-use std::sync::OnceLock;
+use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const WHATS_NEW_JSON: &str = include_str!("../../../../ui/src/lib/whatsNew.json");
 
@@ -29,14 +29,30 @@ fn read_gzip_changelog(path: &std::path::Path) -> Option<String> {
 }
 
 static CHANGELOG_MD: OnceLock<String> = OnceLock::new();
+static PARSED_CHANGELOG: OnceLock<Vec<WhatsNewRelease>> = OnceLock::new();
 static CHANGELOG_WARMING: AtomicBool = AtomicBool::new(false);
+
+type CachedChangelog = (String, bool, Arc<Vec<WhatsNewRelease>>);
+static FULL_CHANGELOG_CACHE: OnceLock<Mutex<Option<CachedChangelog>>> = OnceLock::new();
 
 fn loaded_changelog_md() -> Option<&'static str> {
     CHANGELOG_MD.get().map(String::as_str)
 }
 
+fn loaded_parsed_changelog() -> Option<&'static [WhatsNewRelease]> {
+    if let Some(parsed) = PARSED_CHANGELOG.get() {
+        return Some(parsed.as_slice());
+    }
+    let md = loaded_changelog_md()?;
+    Some(
+        PARSED_CHANGELOG
+            .get_or_init(|| parse_changelog_md(md))
+            .as_slice(),
+    )
+}
+
 pub fn load_changelog_md() -> &'static str {
-    CHANGELOG_MD.get_or_init(|| {
+    let md = CHANGELOG_MD.get_or_init(|| {
         if let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent()
         {
@@ -70,7 +86,9 @@ pub fn load_changelog_md() -> &'static str {
             }
         }
         String::new()
-    })
+    });
+    let _ = PARSED_CHANGELOG.get_or_init(|| parse_changelog_md(md));
+    md
 }
 
 pub const BOOT_HOLD_SECS: f64 = 0.8;
@@ -542,11 +560,7 @@ pub fn missed_releases(version: &str, seen: Option<&str>) -> Vec<WhatsNewRelease
     }
 }
 
-pub fn full_changelog(version: &str) -> Vec<WhatsNewRelease> {
-    full_changelog_with(version, loaded_changelog_md())
-}
-
-fn full_changelog_with(version: &str, changelog_md: Option<&str>) -> Vec<WhatsNewRelease> {
+fn merge_changelog(version: &str, older: &[WhatsNewRelease]) -> Vec<WhatsNewRelease> {
     let mut told: Vec<WhatsNewRelease> = bundled_releases()
         .iter()
         .filter(|r| compare_versions(&r.version, version) != std::cmp::Ordering::Greater)
@@ -555,15 +569,46 @@ fn full_changelog_with(version: &str, changelog_md: Option<&str>) -> Vec<WhatsNe
     if told.is_empty() {
         told = bundled_releases().to_vec();
     }
-    let known: std::collections::HashSet<String> = told.iter().map(|r| r.version.clone()).collect();
-    let older = parse_changelog_md(changelog_md.unwrap_or(""))
-        .into_iter()
+    let known: std::collections::HashSet<&str> = told.iter().map(|r| r.version.as_str()).collect();
+    let extra: Vec<WhatsNewRelease> = older
+        .iter()
         .filter(|r| {
-            !known.contains(&r.version)
+            !known.contains(r.version.as_str())
                 && compare_versions(&r.version, version) != std::cmp::Ordering::Greater
-        });
-    told.extend(older);
+        })
+        .cloned()
+        .collect();
+    told.extend(extra);
     told
+}
+
+fn full_changelog_cached(version: &str) -> Arc<Vec<WhatsNewRelease>> {
+    let parsed = loaded_parsed_changelog();
+    let has_older = parsed.is_some();
+    let lock = FULL_CHANGELOG_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock()
+        && let Some((ref ver, cached_older, ref list)) = *guard
+        && ver == version
+        && cached_older == has_older
+    {
+        return Arc::clone(list);
+    }
+    let built = Arc::new(merge_changelog(version, parsed.unwrap_or(&[])));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((version.to_string(), has_older, Arc::clone(&built)));
+    }
+    built
+}
+
+#[cfg(test)]
+pub fn full_changelog(version: &str) -> Vec<WhatsNewRelease> {
+    (*full_changelog_cached(version)).clone()
+}
+
+#[cfg(test)]
+fn full_changelog_with(version: &str, changelog_md: Option<&str>) -> Vec<WhatsNewRelease> {
+    let parsed = changelog_md.map(parse_changelog_md).unwrap_or_default();
+    merge_changelog(version, &parsed)
 }
 
 pub fn register_events(reg: &mut EventRegistry) {
@@ -737,7 +782,7 @@ impl AppState {
                     } else {
                         s.whats_new.message = None;
                         s.whats_new.latest = None;
-                        let msg = r.message.unwrap_or_else(|| "You're up to date.".into());
+                        let msg = r.message.unwrap_or_else(|| "You’re up to date.".into());
                         s.push_notice(msg, NoticeTone::Good);
                     }
                 }
@@ -802,14 +847,11 @@ impl AppState {
                             );
                         }
                     }
-                    Err(e) => {
+                    Err(_) => {
                         s.whats_new.not_now = true;
                         s.whats_new.host_state = "failed".into();
-                        s.whats_new.message = Some(if e.trim().is_empty() {
-                            "The update didn’t install. Try again.".into()
-                        } else {
-                            e
-                        });
+                        s.whats_new.message =
+                            Some("The update didn’t install. Try again.".into());
                     }
                 }
                 s.sync_update_notices();
@@ -826,7 +868,7 @@ impl AppState {
         if let Some(problem) = self.whats_new.problem.clone() {
             self.push_rich_notice(RichNoticeSpec {
                 key_id: Some("app-update-problem".into()),
-                title: Some("Update didn’t install".into()),
+                title: Some("Update failed".into()),
                 text: problem,
                 tone: NoticeTone::Bad,
                 sticky: Some(true),
@@ -893,7 +935,7 @@ impl AppState {
                 text: "Update available.".into(),
                 sticky: Some(true),
                 action: Some(NoticeActionSpec {
-                    label: "Install".into(),
+                    label: "Install update".into(),
                     primary: true,
                     danger: false,
                     busy: false,
@@ -974,20 +1016,20 @@ impl AppState {
         }
     }
 
-    pub fn whats_new_releases(&self) -> Vec<WhatsNewRelease> {
-        let Some(mode) = self.whats_new.mode else {
-            return Vec::new();
-        };
+    fn whats_new_releases_shared(&self) -> Option<Arc<Vec<WhatsNewRelease>>> {
+        let mode = self.whats_new.mode?;
         let ver = self
             .whats_new
             .current_version
             .as_deref()
             .or_else(|| bundled_releases().first().map(|r| r.version.as_str()))
             .unwrap_or("3.29.0");
-        match mode {
-            WhatsNewMode::Missed => missed_releases(ver, self.whats_new.seen_version.as_deref()),
-            WhatsNewMode::All => full_changelog(ver),
-        }
+        Some(match mode {
+            WhatsNewMode::Missed => {
+                Arc::new(missed_releases(ver, self.whats_new.seen_version.as_deref()))
+            }
+            WhatsNewMode::All => full_changelog_cached(ver),
+        })
     }
 
     pub fn hydrate_version_from_settings_json(&mut self) {
@@ -1042,44 +1084,25 @@ fn whats_new_icon(name: &str) -> El {
     }
 }
 
-pub fn whats_new_layers(s: &AppState) -> Vec<El> {
-    if s.whats_new.mode.is_none() {
-        return Vec::new();
-    }
-    let releases = s.whats_new_releases();
-    let upcoming = if s.whats_new.available() || s.whats_new.busy() {
-        s.whats_new.upcoming.clone()
-    } else {
-        None
-    };
-    if releases.is_empty() && upcoming.is_none() {
-        return Vec::new();
-    }
+#[derive(Clone)]
+enum WhatsNewRow {
+    Heading { label: String, first: bool },
+    Item(WhatsNewItemWire),
+}
 
-    let heading = match upcoming.as_ref() {
-        Some(up) => format!("Coming in Exo {}", version_label(&up.version)),
-        None => "Changelog".into(),
-    };
-
-    let mut sections: Vec<WhatsNewRelease> = Vec::new();
-    if let Some(ref up) = upcoming {
-        sections.push(up.clone());
-    }
-    sections.extend(releases);
-
-    let mut list_col = col().w_full().gap(28.0).px(4.0);
-    for (idx, release) in sections.iter().enumerate() {
-        let line_h = scaled(13.0) * 1.35;
-        let mut sec = col().w_full().gap(14.0);
-        if idx > 0 || upcoming.is_none() {
-            sec = sec.child(
-                text(version_label(&release.version))
-                    .font(TextStyle::new(scaled(13.0), 600.0).lh(line_h))
-                    .color(fg_muted()),
-            );
-        }
-        let mut items_col = col().w_full().gap(18.0);
-        for item in &release.items {
+fn render_whats_new_row(entry: &WhatsNewRow) -> El {
+    let line_h = scaled(13.0) * 1.35;
+    match entry {
+        WhatsNewRow::Heading { label, first } => el()
+            .w_full()
+            .pt(if *first { 0.0 } else { 14.0 })
+            .pb(4.0)
+            .child(
+                text(label.clone())
+                    .font(type_section().lh(line_h))
+                    .color(FG.alpha(0.75)),
+            ),
+        WhatsNewRow::Item(item) => {
             let icon_circle = el()
                 .size(40.0, 40.0)
                 .radius(RADIUS_PILL)
@@ -1088,67 +1111,148 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                 .child(whats_new_icon(&item.icon));
             let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(
                 text(item.title.clone())
-                    .font(TextStyle::new(scaled(13.0), 600.0).lh(line_h))
+                    .font(type_section().lh(line_h))
                     .color(FG)
                     .wrap(),
             );
             if !item.detail.is_empty() {
                 words = words.child(
                     text(item.detail.clone())
-                        .font(TextStyle::new(scaled(13.0), 400.0).lh(line_h))
+                        .font(type_body().lh(line_h))
                         .color(FG)
                         .wrap(),
                 );
             }
-            items_col = items_col.child(
-                row()
-                    .w_full()
-                    .gap(14.0)
-                    .center_y()
-                    .child(icon_circle)
-                    .child(words),
-            );
+            row()
+                .w_full()
+                .py(6.0)
+                .gap(14.0)
+                .center_y()
+                .child(icon_circle)
+                .child(words)
         }
-        sec = sec.child(items_col);
-        list_col = list_col.child(sec);
     }
+}
+
+fn overlay_room(s: &AppState) -> (f32, f32) {
+    let w_room = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+    } else {
+        f32::MAX
+    };
+    let h_room = if s.chrome.window_height > 0.0 {
+        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(260.0)
+    } else {
+        f32::MAX
+    };
+    (w_room, h_room)
+}
+
+pub fn whats_new_layers(s: &AppState) -> Vec<El> {
+    let Some(releases) = s.whats_new_releases_shared() else {
+        return Vec::new();
+    };
+    let upcoming = if s.whats_new.available() || s.whats_new.busy() {
+        s.whats_new.upcoming.as_ref()
+    } else {
+        None
+    };
+    if releases.is_empty() && upcoming.is_none() {
+        return Vec::new();
+    }
+
+    let heading = match upcoming {
+        Some(up) => format!("Coming in Exo {}", version_label(&up.version)),
+        None => "Changelog".into(),
+    };
+
+    let mut flat_rows: Vec<WhatsNewRow> = Vec::new();
+    let mut section_idx = 0usize;
+    let mut push_release = |rel: &WhatsNewRelease| {
+        if section_idx > 0 || upcoming.is_none() {
+            flat_rows.push(WhatsNewRow::Heading {
+                label: version_label(&rel.version),
+                first: flat_rows.is_empty(),
+            });
+        }
+        for item in &rel.items {
+            flat_rows.push(WhatsNewRow::Item(item.clone()));
+        }
+        section_idx += 1;
+    };
+    if let Some(up) = upcoming {
+        push_release(up);
+    }
+    for rel in releases.iter() {
+        push_release(rel);
+    }
+
+    let rows_arc = Arc::new(flat_rows);
+    let row_count = rows_arc.len();
+    let list_col = if row_count > 30 {
+        let rows_build = Arc::clone(&rows_arc);
+        col()
+            .key("whats-new-rows")
+            .w_full()
+            .px(4.0)
+            .gap(4.0)
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                row_count,
+                scaled(58.0),
+                |_s: &AppState, i| Cow::Owned(format!("wn-row-{i}")),
+                move |_s: &AppState, i| {
+                    rows_build
+                        .get(i)
+                        .map(render_whats_new_row)
+                        .unwrap_or_else(el)
+                },
+            )
+    } else {
+        let mut c = col().key("whats-new-rows").w_full().px(4.0).gap(4.0);
+        for (i, entry) in rows_arc.iter().enumerate() {
+            c = c.child(render_whats_new_row(entry).key(format!("wn-row-{i}")));
+        }
+        c
+    };
 
     let mut foot = row().w_full().gap(10.0);
     if upcoming.is_some() {
         let busy = s.whats_new.busy();
-        let cont = set_btn("whats-new-continue", "Continue", None)
+        let cont = Btn::secondary("whats-new-continue", "Continue")
+            .on_press(|s: &mut AppState| s.close_whats_new())
             .grow(1.0)
-            .justify_center()
-            .on_press(|s: &mut AppState| s.close_whats_new());
+            .autofocus();
         let install_label = if busy {
             s.whats_new.status.clone()
         } else {
             "Install update".into()
         };
-        let mut install = primary_button_dyn("whats-new-install", install_label, None)
-            .grow(1.0)
-            .justify_center()
-            .disabled(busy)
-            .opacity(if busy { 0.55 } else { 1.0 });
-        if !busy {
-            install = install.on_press(|s: &mut AppState| s.start_app_update_install());
-        }
+        let install = Btn::primary("whats-new-install", install_label)
+            .busy(busy)
+            .on_press(|s: &mut AppState| s.start_app_update_install())
+            .grow(1.0);
         foot = foot.child(cont).child(install);
     } else {
         foot = foot.child(
-            primary_button("whats-new-continue", "Continue", None)
+            Btn::primary("whats-new-continue", "Continue")
+                .on_press(|s: &mut AppState| s.close_whats_new())
                 .grow(1.0)
-                .justify_center()
-                .on_press(|s: &mut AppState| s.close_whats_new()),
+                .autofocus(),
         );
     }
+
+    let (w_room, h_room) = overlay_room(s);
+    let sheet_w = scaled(540.0).min(w_room);
+    let sheet_max_h = scaled(760.0).min(h_room);
+    let list_max_h = (sheet_max_h - scaled(184.0)).clamp(scaled(140.0), scaled(588.0));
 
     let mut card_inner = col()
         .w_full()
         .px(36.0)
-        .pt(36.0)
+        .pt(32.0)
         .pb(28.0)
-        .gap(24.0)
+        .gap(20.0)
         .child(
             row()
                 .w_full()
@@ -1159,7 +1263,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
             col()
                 .key("whats-new-list")
                 .w_full()
-                .max_h(scaled(588.0))
+                .max_h(list_max_h)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
@@ -1182,26 +1286,27 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
 
     let card = col()
         .key("whats-new-sheet")
-        .w(scaled(540.0))
+        .w(sheet_w)
+        .max_h(sheet_max_h)
         .role("dialog")
         .label("Changelog")
-        .max_h(scaled(760.0))
         .radius(RADIUS_SHEET)
         .continuous_corners()
         .clip_rounded(RADIUS_SHEET)
         .hit()
         .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
+        .liquid_glass(exo_glass(ExoGlass::Sheet))
         .motion(SPRING_BASE)
         .transition(modal_card_transition())
-        .modal(false, |s: &mut AppState| s.close_whats_new())
+        .modal(true, |s: &mut AppState| s.close_whats_new())
+        .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
         .child(card_inner);
 
     let host = col()
         .key("whats-new-host")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pt(52.0)
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .padding(PAGE_GUTTER)
         .center()
         .transition(Transition::none())
         .child(card);
@@ -1213,6 +1318,8 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
     if !s.whats_new.sheet_open {
         return Vec::new();
     }
+    let (w_room, h_room) = overlay_room(s);
+    let card_w = scaled(420.0).min(w_room);
     let version = s
         .whats_new
         .latest
@@ -1220,6 +1327,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         .map(|v| format!("Exo Launcher {}", version_label(v)))
         .unwrap_or_else(|| "Exo Launcher".into());
     let busy = s.whats_new.busy();
+    let dismissible = s.whats_new.not_now && !busy;
     let failed_err = (!busy).then(|| s.whats_new.error_text()).flatten();
 
     let head = col()
@@ -1248,56 +1356,74 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
 
     if busy {
         let (words, share) = update_words(&s.whats_new.status, s.whats_new.percent);
-        let bar_frac = share.unwrap_or(0.35);
         inner = inner.child(
             col()
+                .key("update-sheet-progress")
                 .w_full()
                 .gap(8.0)
                 .items_center()
+                .transition(
+                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                )
                 .child(text(words).font(type_small()).color(fg_muted()))
-                .child(progress_bar(scaled(348.0), bar_frac)),
+                .child(activity_bar(share)),
         );
     } else {
-        let mut foot = row().w_full().gap(10.0);
+        let mut foot = row()
+            .key("update-sheet-actions")
+            .w_full()
+            .gap(10.0)
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
         if s.whats_new.not_now {
             foot = foot.child(
-                glass_button_opt("update-not-now", "Not now", None, false)
-                    .grow(1.0)
-                    .justify_center()
-                    .on_press(|s: &mut AppState| s.set_aside_update_sheet()),
+                Btn::secondary("update-not-now", "Not now")
+                    .on_press(|s: &mut AppState| s.set_aside_update_sheet())
+                    .grow(1.0),
             );
         }
         foot = foot.child(
-            primary_button(
+            Btn::primary(
                 "update-now",
                 if failed_err.is_some() {
                     "Try again"
                 } else {
-                    "Update now"
+                    "Install update"
                 },
-                None,
             )
+            .on_press(|s: &mut AppState| s.start_app_update_install())
             .grow(1.0)
-            .justify_center()
-            .on_press(|s: &mut AppState| s.start_app_update_install()),
+            .autofocus(),
         );
         inner = inner.child(foot);
     }
 
-    let card = glass_panel("update-sheet", scaled(420.0))
+    let base_card = glass_panel("update-sheet", card_w)
+        .max_h(h_room)
         .role("alertdialog")
         .label("Update available")
         .radius(RADIUS_SHEET)
         .clip_rounded(RADIUS_SHEET)
         .motion(SPRING_BASE)
         .transition(modal_card_transition())
-        .modal(false, |s: &mut AppState| s.set_aside_update_sheet())
-        .modal_scrim(scrim_fill())
         .child(inner);
+
+    let card = if dismissible {
+        base_card
+            .modal(true, |s: &mut AppState| s.set_aside_update_sheet())
+            .modal_live(["top-bar"])
+            .modal_scrim(scrim_fill())
+    } else {
+        base_card
+            .focusable(true)
+            .modal_trap()
+            .modal_live(["top-bar"])
+            .modal_scrim(scrim_fill())
+    };
 
     let host = col()
         .key("update-sheet-host")
-        .pin(Some(0.0), Some(52.0), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .padding(PAGE_GUTTER)
         .center()
         .transition(Transition::none())
         .child(card);
@@ -1446,5 +1572,53 @@ mod tests {
         let parsed = parse_changelog_md(&decoded);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].version, "2.0.0");
+    }
+
+    #[test]
+    fn mandatory_update_sheet_refuses_escape_and_optional_sheet_dismisses() {
+        let mut s = AppState::default();
+        s.whats_new.sheet_open = true;
+        s.whats_new.latest = Some("4.1.0".into());
+        s.whats_new.not_now = false;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(2.0 / 60.0);
+        assert!(
+            rt.state.whats_new.sheet_open,
+            "mandatory update sheet must not dismiss on Escape"
+        );
+
+        rt.update(|st, _| st.whats_new.not_now = true);
+        rt.frame(3.0 / 60.0);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(
+            !rt.state.whats_new.sheet_open,
+            "optional update sheet should dismiss on Escape"
+        );
+    }
+
+    #[test]
+    fn full_changelog_cache_reuses_arc_between_calls() {
+        load_changelog_md();
+        let a = full_changelog_cached("3.30.2");
+        let b = full_changelog_cached("3.30.2");
+        assert!(Arc::ptr_eq(&a, &b));
     }
 }

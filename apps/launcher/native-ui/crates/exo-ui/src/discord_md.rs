@@ -1,10 +1,13 @@
 use crate::state::AppState;
 use exo_kit::{
-    FG, RADIUS_SMALL, fg_faint, fg_muted, glass_rim, hex, subtle_fill, type_body, type_label,
-    type_section, type_small, type_title,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, fg_faint, fg_muted, focus_ring_color, glass_rim, hover_fill, md_code_bg,
+    md_mention_bg, md_mention_fg, md_quote_bar, md_spoiler_hidden_bg, pressed_fill, subtle_fill,
+    type_body, type_label, type_section, type_small, type_title,
 };
+pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
 use exo_rpc::DiscordUser;
-use rune::{Color, El, Link, LinkPaint, Span, TextStyle, col, el, row, text};
+use rune::{Color, Cursor, El, Link, LinkPaint, Span, TextStyle, col, el, row, text};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -16,24 +19,25 @@ pub struct ParsedInline {
     pub has_spoiler: bool,
 }
 
-fn code_bg() -> Color {
-    hex(0x1b1b20, 1.0)
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResolvedRole<'a> {
+    pub name: &'a str,
+    pub color: Option<Color>,
 }
 
-fn mention_bg() -> Color {
-    hex(0x1f3344, 0.9)
-}
-
-fn mention_fg() -> Color {
-    hex(0x7dd3fc, 1.0)
-}
-
-pub(crate) fn link_fg() -> Color {
-    hex(0x64d2ff, 1.0)
-}
-
-fn spoiler_hidden_bg() -> Color {
-    hex(0x28282f, 1.0)
+pub(crate) fn lift_accent_color(c: Color) -> Color {
+    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let min_luma = 0.48;
+    if luma >= min_luma {
+        return Color { a: 1.0, ..c };
+    }
+    let t = ((min_luma - luma) / (1.0 - luma).max(0.001)).clamp(0.0, 1.0);
+    Color {
+        r: c.r + (1.0 - c.r) * t,
+        g: c.g + (1.0 - c.g) * t,
+        b: c.b + (1.0 - c.b) * t,
+        a: 1.0,
+    }
 }
 
 fn format_discord_timestamp(
@@ -78,10 +82,28 @@ pub fn parse_inline(input: &str, mentions: &[DiscordUser], reveal_spoilers: bool
     parse_inline_with_channels(input, mentions, &empty, reveal_spoilers)
 }
 
+#[allow(dead_code)]
 pub fn parse_inline_with_channels(
     input: &str,
     mentions: &[DiscordUser],
     channels: &HashMap<String, String>,
+    reveal_spoilers: bool,
+) -> ParsedInline {
+    let ch_fn = |id: &str| channels.get(id).map(String::as_str);
+    let role_fn = |id: &str| {
+        channels.get(&format!("&{id}")).map(|name| ResolvedRole {
+            name: name.as_str(),
+            color: None,
+        })
+    };
+    parse_inline_with_lookup(input, mentions, &ch_fn, &role_fn, reveal_spoilers)
+}
+
+pub(crate) fn parse_inline_with_lookup<'a>(
+    input: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
     reveal_spoilers: bool,
 ) -> ParsedInline {
     let mut out = ParsedInline {
@@ -93,22 +115,24 @@ pub fn parse_inline_with_channels(
     };
     let cx = InlineCx {
         mentions,
-        channels,
+        channel_lookup,
+        role_lookup,
         reveal_spoilers,
     };
     parse_into(input, &cx, &mut out);
     out
 }
 
-struct InlineCx<'a> {
-    mentions: &'a [DiscordUser],
-    channels: &'a HashMap<String, String>,
+struct InlineCx<'m, 'a, 'b> {
+    mentions: &'m [DiscordUser],
+    channel_lookup: &'b dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &'b dyn Fn(&str) -> Option<ResolvedRole<'a>>,
     reveal_spoilers: bool,
 }
 
 fn parse_styled(
     inner: &str,
-    cx: &InlineCx,
+    cx: &InlineCx<'_, '_, '_>,
     out: &mut ParsedInline,
     style: impl FnOnce(&mut Span),
 ) -> (usize, usize) {
@@ -122,7 +146,7 @@ fn parse_styled(
     (start, end)
 }
 
-fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
+fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
@@ -138,10 +162,10 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
             out.plain.push_str(inner);
             out.plain.push(' ');
             let end = out.plain.len();
-            let mut sp = Span::new(start, end).bg(code_bg(), 2.0);
+            let mut sp = Span::new(start, end).bg(md_code_bg(), 2.0);
             sp.mono = true;
-            sp.size = Some(12.5);
-            sp.color = Some(hex(0xe5e5ea, 1.0));
+            sp.size = Some(type_small().size);
+            sp.color = Some(md_code_fg());
             out.spans.push(sp);
             i = i + 2 + end_rel;
             continue;
@@ -163,7 +187,7 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
                 let start = out.plain.len();
                 out.plain.push_str(" spoiler ");
                 let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(spoiler_hidden_bg(), 2.0);
+                let mut sp = Span::new(start, end).bg(md_spoiler_hidden_bg(), 2.0);
                 sp.color = Some(fg_faint());
                 out.spans.push(sp);
             }
@@ -249,8 +273,8 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
                 let start = out.plain.len();
                 out.plain.push_str(&format!(" @{label} "));
                 let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(mention_bg(), 2.0);
-                sp.color = Some(mention_fg());
+                let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
+                sp.color = Some(md_mention_fg());
                 sp.weight = Some(560.0);
                 out.spans.push(sp);
                 i = i + 2 + close_rel;
@@ -260,16 +284,19 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
                 && rid.chars().all(|c| c.is_ascii_digit())
             {
                 let start = out.plain.len();
-                let label = cx
-                    .channels
-                    .get(&format!("&{rid}"))
-                    .filter(|name| !name.is_empty())
-                    .map(|name| format!(" @{} ", name.trim_start_matches('@')))
+                let resolved = (cx.role_lookup)(rid);
+                let label = resolved
+                    .filter(|r| !r.name.is_empty())
+                    .map(|r| format!(" @{} ", r.name.trim_start_matches('@')))
                     .unwrap_or_else(|| " @role ".into());
+                let (bg, fg) = match resolved.and_then(|r| r.color) {
+                    Some(c) => (c.alpha(0.14), lift_accent_color(c)),
+                    None => (md_mention_bg(), md_mention_fg()),
+                };
                 out.plain.push_str(&label);
                 let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(mention_bg(), 2.0);
-                sp.color = Some(mention_fg());
+                let mut sp = Span::new(start, end).bg(bg, 2.0);
+                sp.color = Some(fg);
                 sp.weight = Some(560.0);
                 out.spans.push(sp);
                 i = i + 2 + close_rel;
@@ -279,9 +306,8 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
                 && cid.chars().all(|c| c.is_ascii_digit())
             {
                 let start = out.plain.len();
-                let label = cx
-                    .channels
-                    .get(cid)
+                let label = (cx.channel_lookup)(cid)
+                    .filter(|name| !name.is_empty())
                     .map(|name| format!(" #{name} "))
                     .unwrap_or_else(|| " #channel ".into());
                 out.plain.push_str(&label);
@@ -339,8 +365,8 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
             let start = out.plain.len();
             out.plain.push_str(&format!(" {word} "));
             let end = out.plain.len();
-            let mut sp = Span::new(start, end).bg(mention_bg(), 2.0);
-            sp.color = Some(mention_fg());
+            let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
+            sp.color = Some(md_mention_fg());
             sp.weight = Some(600.0);
             out.spans.push(sp);
             i += word.len();
@@ -405,16 +431,19 @@ fn push_url(out: &mut ParsedInline, url: &str) {
     out.links.push((start, end, url.to_string()));
 }
 
-fn render_inline_text(
+#[allow(clippy::too_many_arguments)]
+fn render_inline_text<'a>(
     line: &str,
     mentions: &[DiscordUser],
-    channels: &HashMap<String, String>,
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
     style: TextStyle,
     color: Color,
     msg_id: &str,
     reveal_spoilers: bool,
 ) -> El {
-    let parsed = parse_inline_with_channels(line, mentions, channels, reveal_spoilers);
+    let parsed =
+        parse_inline_with_lookup(line, mentions, channel_lookup, role_lookup, reveal_spoilers);
     let mut t = text(parsed.plain)
         .font(style)
         .color(color)
@@ -441,6 +470,15 @@ fn render_inline_text(
             .label_static("Reveal spoiler")
             .focusable(true)
             .w_full()
+            .min_h(24.0)
+            .radius(RADIUS_SMALL)
+            .cursor(Cursor::Pointer)
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .press_scale(ROW_PRESS_SCALE)
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .press_on_down()
             .on_press(move |s: &mut AppState| {
@@ -457,14 +495,34 @@ pub fn render_markdown(
     msg_id: &str,
     reveal_spoilers: bool,
 ) -> El {
-    let empty = HashMap::new();
-    render_markdown_with_channels(content, mentions, &empty, msg_id, reveal_spoilers)
+    let no_ch = |_: &str| None;
+    let no_role = |_: &str| None;
+    render_markdown_with_lookup(content, mentions, &no_ch, &no_role, msg_id, reveal_spoilers)
 }
 
+#[allow(dead_code)]
 pub fn render_markdown_with_channels(
     content: &str,
     mentions: &[DiscordUser],
     channels: &HashMap<String, String>,
+    msg_id: &str,
+    reveal_spoilers: bool,
+) -> El {
+    let ch_fn = |id: &str| channels.get(id).map(String::as_str);
+    let role_fn = |id: &str| {
+        channels.get(&format!("&{id}")).map(|name| ResolvedRole {
+            name: name.as_str(),
+            color: None,
+        })
+    };
+    render_markdown_with_lookup(content, mentions, &ch_fn, &role_fn, msg_id, reveal_spoilers)
+}
+
+pub(crate) fn render_markdown_with_lookup<'a>(
+    content: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
     msg_id: &str,
     reveal_spoilers: bool,
 ) -> El {
@@ -495,19 +553,19 @@ pub fn render_markdown_with_channels(
                 .py(10.0)
                 .gap(6.0)
                 .radius(RADIUS_SMALL)
-                .fill(hex(0x0c0c10, 1.0))
+                .fill(md_code_block_bg())
                 .border(1.0, glass_rim());
             if !lang.is_empty() {
                 slab = slab.child(text(lang).font(type_label()).color(fg_faint()));
             }
             let mut mono_sp = Span::new(0, code_body.len());
             mono_sp.mono = true;
-            mono_sp.size = Some(12.5);
-            mono_sp.color = Some(hex(0xe4e4eb, 1.0));
+            mono_sp.size = Some(type_small().size);
+            mono_sp.color = Some(md_code_fg());
             slab = slab.child(
                 text(code_body)
                     .font(type_small())
-                    .color(hex(0xe4e4eb, 1.0))
+                    .color(md_code_fg())
                     .spans(vec![mono_sp])
                     .w_full()
                     .wrap()
@@ -528,11 +586,12 @@ pub fn render_markdown_with_channels(
                 row()
                     .w_full()
                     .gap(10.0)
-                    .child(el().w(3.0).radius(2.0).fill(fg_faint()))
+                    .child(el().w(3.0).radius(2.0).fill(md_quote_bar()))
                     .child(col().grow(1.0).min_w(0.0).child(render_inline_text(
                         &joined,
                         mentions,
-                        channels,
+                        channel_lookup,
+                        role_lookup,
                         type_body(),
                         fg_muted(),
                         msg_id,
@@ -546,7 +605,8 @@ pub fn render_markdown_with_channels(
             blocks = blocks.child(render_inline_text(
                 sub,
                 mentions,
-                channels,
+                channel_lookup,
+                role_lookup,
                 type_label(),
                 fg_faint(),
                 msg_id,
@@ -559,7 +619,8 @@ pub fn render_markdown_with_channels(
             blocks = blocks.child(render_inline_text(
                 h,
                 mentions,
-                channels,
+                channel_lookup,
+                role_lookup,
                 type_section(),
                 FG,
                 msg_id,
@@ -572,7 +633,8 @@ pub fn render_markdown_with_channels(
             blocks = blocks.child(render_inline_text(
                 h,
                 mentions,
-                channels,
+                channel_lookup,
+                role_lookup,
                 type_title(),
                 FG,
                 msg_id,
@@ -585,7 +647,8 @@ pub fn render_markdown_with_channels(
             blocks = blocks.child(render_inline_text(
                 h,
                 mentions,
-                channels,
+                channel_lookup,
+                role_lookup,
                 type_title(),
                 FG,
                 msg_id,
@@ -616,7 +679,8 @@ pub fn render_markdown_with_channels(
             blocks = blocks.child(render_inline_text(
                 &joined,
                 mentions,
-                channels,
+                channel_lookup,
+                role_lookup,
                 type_body(),
                 FG,
                 msg_id,
@@ -631,6 +695,7 @@ pub fn render_markdown_with_channels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use exo_kit::hex;
 
     #[test]
     fn parses_bold_code_strike_spoiler_and_mentions() {
@@ -659,7 +724,13 @@ mod tests {
 
         let role_ts = parse_inline("Ping <@&999> at <t:1700000000:d>", &mentions, false);
         assert!(role_ts.plain.contains("@role"));
-        assert!(role_ts.plain.contains("2023-11-14"));
+        let expected_local =
+            format_discord_timestamp(1700000000, "d", exo_rpc::local_time::to_local_date);
+        assert!(role_ts.plain.contains(&expected_local));
+        assert_eq!(
+            format_discord_timestamp(1700000000, "d", exo_rpc::local_time::to_utc_date),
+            "2023-11-14"
+        );
 
         let mut ch_map = HashMap::new();
         ch_map.insert("12345".into(), "rules".into());
@@ -786,5 +857,45 @@ mod tests {
                 .links
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn role_mentions_resolve_name_and_lifted_color() {
+        let role_color = hex(0x1a2b5c, 1.0);
+        let no_ch = |_: &str| None;
+        let role_fn = |id: &str| {
+            (id == "900001").then_some(ResolvedRole {
+                name: "Squad",
+                color: Some(role_color),
+            })
+        };
+        let parsed = parse_inline_with_lookup(
+            "Queue up <@&900001> and <@&999999>",
+            &[],
+            &no_ch,
+            &role_fn,
+            false,
+        );
+        assert!(parsed.plain.contains("@Squad"));
+        assert!(parsed.plain.contains("@role"));
+        let squad_start = parsed.plain.find(" @Squad ").unwrap();
+        let squad_span = parsed
+            .spans
+            .iter()
+            .find(|sp| sp.start as usize == squad_start)
+            .expect("squad role span");
+        let fg = squad_span.color.expect("role fg");
+        let luma = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
+        assert!(luma >= 0.47, "lifted role mention luminance was {luma}");
+        assert_eq!(squad_span.bg, Some(role_color.alpha(0.14)));
+
+        let fallback_start = parsed.plain.find(" @role ").unwrap();
+        let fallback_span = parsed
+            .spans
+            .iter()
+            .find(|sp| sp.start as usize == fallback_start)
+            .expect("fallback role span");
+        assert_eq!(fallback_span.color, Some(md_mention_fg()));
+        assert_eq!(fallback_span.bg, Some(md_mention_bg()));
     }
 }

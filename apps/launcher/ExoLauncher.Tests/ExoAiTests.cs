@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
 
@@ -255,5 +256,60 @@ public sealed class ExoAiTests
 
         fans.ResetCache();
         Assert.Equal([(0, 72), (1, 72)], backend.Applied);
+    }
+
+    [Fact]
+    public void SnapshotSkippingGpuAnswerSkipsSamplingAndPreservesJsonShape()
+    {
+        var gpuSamples = 0;
+        var fanBackend = new FakeFanBackend { TempC = 58 };
+        var timestamp = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+
+        using var coordinator = new ExoAiCoordinator(
+            new ExoAiFans(() => fanBackend),
+            () => false,
+            () => ["Exo power plan active"],
+            () => [],
+            () => new ExoAiAutopilotSnapshot(false, null, null, 0, false, false),
+            () => timestamp,
+            readGpuAnswer: () =>
+            {
+                gpuSamples++;
+                return new GpuUsageAnswer("Live summary", null, null, []);
+            });
+
+        var skipped = coordinator.Snapshot(includeGpuAnswer: false);
+        Assert.Equal(0, gpuSamples);
+        Assert.NotNull(skipped.GpuAnswer);
+        Assert.Equal("", skipped.GpuAnswer.Summary);
+        Assert.Null(skipped.GpuAnswer.TopGpu);
+        Assert.Null(skipped.GpuAnswer.TopVram);
+        Assert.Empty(skipped.GpuAnswer.Hogs);
+
+        var runNowSkipped = coordinator.RunNow(includeGpuAnswer: false);
+        Assert.Equal(0, gpuSamples);
+        Assert.NotNull(runNowSkipped.GpuAnswer);
+        Assert.Equal("", runNowSkipped.GpuAnswer.Summary);
+        Assert.Empty(runNowSkipped.GpuAnswer.Hogs);
+
+        var json = JsonSerializer.Serialize(WebHostBridge.BuildExoAiDto(skipped), ExoBridgeProtocol.JsonOptions);
+        using var doc = JsonDocument.Parse(json);
+        Assert.True(doc.RootElement.TryGetProperty("gpuAnswer", out var gpuAnswer));
+        Assert.Equal(JsonValueKind.Object, gpuAnswer.ValueKind);
+        Assert.Equal("", gpuAnswer.GetProperty("summary").GetString());
+        Assert.Equal(JsonValueKind.Array, gpuAnswer.GetProperty("hogs").ValueKind);
+        Assert.Equal(0, gpuAnswer.GetProperty("hogs").GetArrayLength());
+
+        var sampled = coordinator.Snapshot(includeGpuAnswer: true);
+        Assert.Equal(1, gpuSamples);
+        Assert.Equal("Live summary", sampled.GpuAnswer?.Summary);
+    }
+
+    [Fact]
+    public void ShouldSampleExoAiGpuIsFalseForNamedPipeAndTrueOtherwise()
+    {
+        using var pipe = new NamedPipeHostTransport("exo-test-exoai-skip");
+        Assert.False(WebHostBridge.ShouldSampleExoAiGpu(pipe));
+        Assert.True(WebHostBridge.ShouldSampleExoAiGpu(null));
     }
 }

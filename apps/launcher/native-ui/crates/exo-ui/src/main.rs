@@ -249,15 +249,18 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.driver_install_overlay_visible() {
         if ev.key == Key::Escape {
-            return s.dismiss_top_layer();
+            return s.dismiss_top_layer_tx(tx);
         }
         return true;
     }
     if s.whats_new.sheet_open || s.whats_new.mode.is_some() {
         if ev.key == Key::Escape {
-            return s.dismiss_top_layer();
+            return s.dismiss_top_layer_tx(tx);
         }
         return true;
+    }
+    if s.should_show_boot_gate() {
+        return false;
     }
     if ev.is_command('k') && !ev.mods.alt && !ev.mods.shift {
         tx.instant();
@@ -296,7 +299,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             state::Room::Discord => {
                 s.discord.chat.drawer = discord_chat_state::ChatDrawer::Search;
-                tx.focus("dc-search-input", false);
+                tx.focus("dc-chat-search-input", false);
                 return true;
             }
             _ => {}
@@ -423,7 +426,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if s.room == state::Room::Discord && s.dismiss_discord_chat_layer() {
             return true;
         }
-        return s.dismiss_top_layer();
+        return s.dismiss_top_layer_tx(tx);
     }
     if ev.key == Key::Up
         && s.room == state::Room::Discord
@@ -439,7 +442,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn setup_state(s: &mut AppState, waker: Waker) {
     s.install_waker(waker);
-    if s.status != state::HostStatus::Standalone {
+    if s.status == state::HostStatus::Connecting {
         s.boot.intro = boot::BootIntro::Waiting(0);
     }
     s.notify_shell_painted_once();
@@ -450,6 +453,7 @@ fn setup_state(s: &mut AppState, waker: Waker) {
 }
 
 fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
+    s.sync_any_game_running();
     let mut focus_changed = false;
     if s.palette_open && s.palette_needs_focus {
         s.palette_needs_focus = false;
@@ -459,17 +463,19 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let notices = s.sync_and_tick_notices(now, tx);
     let setup = s.setup_tick(now);
     let island = s.tick_island_timer(now, tx);
-    let lib = s.tick_library(now);
+    let lib = s.tick_library_with_tx(now, Some(tx));
+    let deck_hover = s.tick_deck_hover_handoff(now, tx);
     let intro = s.tick_boot_intro(now, tx);
     let art = s.tick_art(now, tx);
-    s.tick_audio_eq_polling(now);
-    s.tick_controller_watch(now);
-    let store = s.store_tick(now);
-    let wp4 = s.wp4_tick(now);
+    s.tick_audio_eq_polling_with_tx(now, Some(tx));
+    s.tick_controller_watch_with_tx(now, Some(tx));
+    let store = s.store_tick_with_tx(now, Some(tx));
+    let wp4 = s.wp4_tick_with_tx(now, Some(tx));
     let hb = s.tick_shell_heartbeat(now, tx);
     let music = s.music_tick_with_tx(now, Some(tx));
-    let pg = s.tick_power_guard(now);
-    let hw = s.tick_hw_sensors(now);
+    let pg = s.tick_power_guard_with_tx(now, Some(tx));
+    let hw = s.tick_hw_sensors_with_tx(now, Some(tx));
+    let typing = s.tick_discord_typing(now, tx);
     let web = s.poll_web_host();
     let bench = s.tick_web_lifecycle_bench(now, tx);
     focus_changed
@@ -477,6 +483,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || setup
         || island
         || lib
+        || deck_hover
         || intro
         || art
         || store
@@ -485,6 +492,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || music
         || pg
         || hw
+        || typing
         || web
         || bench
 }
@@ -3757,8 +3765,206 @@ fn install_panic_hook() {
     }));
 }
 
+#[cfg(windows)]
+fn set_process_app_user_model_id() {
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    use windows_core::w;
+
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(w!("ImAvgErix.ExoLauncher"));
+    }
+}
+
+fn resolve_window_icon_path(exe_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let direct = exe_dir.join("Assets").join("ExoLauncher.ico");
+    if direct.is_file() {
+        return Some(direct);
+    }
+    for ancestor in exe_dir.ancestors().take(8) {
+        let dev = ancestor
+            .join("ExoLauncher")
+            .join("Assets")
+            .join("ExoLauncher.ico");
+        if dev.is_file() {
+            return Some(dev);
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct WindowIconHandles {
+    hwnd: u64,
+    big: isize,
+    small: isize,
+}
+
+#[cfg(windows)]
+impl Drop for WindowIconHandles {
+    fn drop(&mut self) {
+        use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+
+        unsafe {
+            if self.big != 0 {
+                let _ = DestroyIcon(HICON(self.big as *mut core::ffi::c_void));
+            }
+            if self.small != 0 {
+                let _ = DestroyIcon(HICON(self.small as *mut core::ffi::c_void));
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn apply_window_icon(hwnd_raw: u64, state: &std::sync::Mutex<WindowIconHandles>) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, LoadImageW,
+        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SendMessageW, USER_DEFAULT_SCREEN_DPI,
+        WM_SETICON,
+    };
+    use windows_core::PCWSTR;
+
+    if hwnd_raw == 0 {
+        return;
+    }
+    {
+        let Ok(guard) = state.lock() else {
+            return;
+        };
+        if guard.hwnd == hwnd_raw {
+            return;
+        }
+    }
+
+    let icon_path = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().and_then(resolve_window_icon_path));
+
+    let Some(icon_path) = icon_path else {
+        if let Ok(mut guard) = state.lock() {
+            let old_big = std::mem::take(&mut guard.big);
+            let old_small = std::mem::take(&mut guard.small);
+            guard.hwnd = hwnd_raw;
+            unsafe {
+                if old_big != 0 {
+                    let _ = DestroyIcon(HICON(old_big as *mut core::ffi::c_void));
+                }
+                if old_small != 0 {
+                    let _ = DestroyIcon(HICON(old_small as *mut core::ffi::c_void));
+                }
+            }
+        }
+        return;
+    };
+
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    let dpi = unsafe {
+        let d = GetDpiForWindow(hwnd);
+        if d == 0 { USER_DEFAULT_SCREEN_DPI } else { d }
+    };
+    let metric = |idx, fallback| {
+        let v = unsafe { GetSystemMetricsForDpi(idx, dpi) };
+        if v > 0 { v } else { fallback }
+    };
+    let big_w = metric(SM_CXICON, 32);
+    let big_h = metric(SM_CYICON, 32);
+    let small_w = metric(SM_CXSMICON, 16);
+    let small_h = metric(SM_CYSMICON, 16);
+
+    let wide: Vec<u16> = icon_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let load_icon = |w: i32, h: i32| -> isize {
+        unsafe {
+            LoadImageW(
+                None,
+                PCWSTR(wide.as_ptr()),
+                IMAGE_ICON,
+                w,
+                h,
+                LR_LOADFROMFILE,
+            )
+        }
+        .map(|h| h.0 as isize)
+        .unwrap_or(0)
+    };
+    let big = load_icon(big_w, big_h);
+    let small = load_icon(small_w, small_h);
+
+    let Ok(mut guard) = state.lock() else {
+        unsafe {
+            if big != 0 {
+                let _ = DestroyIcon(HICON(big as *mut core::ffi::c_void));
+            }
+            if small != 0 {
+                let _ = DestroyIcon(HICON(small as *mut core::ffi::c_void));
+            }
+        }
+        return;
+    };
+
+    let old_big = guard.big;
+    let old_small = guard.small;
+
+    if big != 0 {
+        let prev = unsafe {
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(big)),
+            )
+        }
+        .0;
+        if prev != 0 && prev != big && prev != old_big {
+            unsafe {
+                let _ = DestroyIcon(HICON(prev as *mut core::ffi::c_void));
+            }
+        }
+    }
+    if small != 0 {
+        let prev = unsafe {
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                Some(LPARAM(small)),
+            )
+        }
+        .0;
+        if prev != 0 && prev != small && prev != old_small {
+            unsafe {
+                let _ = DestroyIcon(HICON(prev as *mut core::ffi::c_void));
+            }
+        }
+    }
+
+    if old_big != 0 && old_big != big {
+        unsafe {
+            let _ = DestroyIcon(HICON(old_big as *mut core::ffi::c_void));
+        }
+    }
+    if old_small != 0 && old_small != small {
+        unsafe {
+            let _ = DestroyIcon(HICON(old_small as *mut core::ffi::c_void));
+        }
+    }
+
+    guard.hwnd = hwnd_raw;
+    guard.big = big;
+    guard.small = small;
+}
+
 fn main() {
     install_panic_hook();
+    #[cfg(windows)]
+    set_process_app_user_model_id();
     let cli = split_cli_args();
     let pipe_name = cli.pipe;
     let rune_args = cli.passthrough;
@@ -3842,6 +4048,8 @@ fn main() {
     static WINDOW_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
     let handle = app.handle();
     let win_handle = handle.clone();
+    #[cfg(windows)]
+    let icon_state = std::sync::Mutex::new(WindowIconHandles::default());
     app = app
         .on_window(move |w| {
             let hwnd = w
@@ -3851,7 +4059,12 @@ fn main() {
                 })
                 .unwrap_or(0);
             if hwnd != 0 {
-                win_handle.update(move |s, _| s.set_owner_hwnd(hwnd));
+                #[cfg(windows)]
+                apply_window_icon(hwnd, &icon_state);
+                win_handle.update_if(move |s, _| {
+                    s.set_owner_hwnd(hwnd);
+                    false
+                });
             }
         })
         .on_close(|s, _| {
@@ -3872,7 +4085,7 @@ fn main() {
     if !headless_flag {
         let gp_handle = handle.clone();
         gamepad::start_polling(move |action| {
-            gp_handle.update(move |s, tx| s.apply_gamepad_action(action, tx));
+            gp_handle.update_if(move |s, tx| s.apply_gamepad_action_if(action, tx));
         });
     }
 
@@ -3926,10 +4139,9 @@ fn main() {
                                     }
                                     let visible =
                                         WINDOW_VISIBLE.load(std::sync::atomic::Ordering::Relaxed);
-                                    let _ = rpc.call_raw(
+                                    let _ = rpc.call_quiet(
                                         "shell.heartbeat",
                                         &serde_json::json!({ "visible": visible }),
-                                        |_| {},
                                     );
                                     drop(rpc);
                                     std::thread::sleep(Duration::from_secs(1));
@@ -5343,6 +5555,10 @@ mod tests {
 
         rt.pointer_move(10.0, 10.0);
         rt.frame(1.0 / 60.0);
+        assert_eq!(rt.cursor(), Cursor::Pointer);
+
+        rt.pointer_move(10.0, 100.0);
+        rt.frame(1.0 / 60.0);
         assert_eq!(rt.cursor(), Cursor::Default);
 
         rt.update(|s, _| s.close_key_modal());
@@ -5404,13 +5620,11 @@ mod tests {
         assert!(rt.presented("exo-ctx-menu").is_some());
         assert!(rt.presented("ctx-nav-rooms").is_some());
 
-        for _ in 0..2 {
-            rt.key(KeyEvent {
-                key: Key::Down,
-                mods: Mods::default(),
-            });
-            rt.frame(1.0 / 60.0);
-        }
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: Mods::default(),
+        });
+        rt.frame(1.0 / 60.0);
         rt.key(KeyEvent {
             key: Key::Right,
             mods: Mods::default(),
@@ -5461,7 +5675,7 @@ mod tests {
         let (rx, ry) = rt.find("ctx-cap-replay").expect("ctx-cap-replay");
         rt.pointer_move(rx, ry);
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.cursor(), Cursor::Default);
+        assert_eq!(rt.cursor(), Cursor::NotAllowed);
         rt.key(KeyEvent {
             key: Key::Escape,
             mods: Mods::default(),
@@ -6146,12 +6360,41 @@ mod motion_audit {
         rt.pointer_down(rx, ry);
         rt.pointer_up(rx, ry);
         rt.frame(6.0 / 60.0);
+        assert_eq!(
+            rt.state
+                .pc
+                .mouse_ui
+                .active_device()
+                .expect("active Razer")
+                .config
+                .sensor_rotation_deg,
+            -4
+        );
+        let writes_before_rot = rt.state.pc.mouse_ui.total_writes;
         let (rotx, roty) = rt
             .find("mouse-rot-plus")
             .expect("Razer sensor rotation +1 button");
         rt.pointer_down(rotx, roty);
         rt.pointer_up(rotx, roty);
         rt.frame(7.0 / 60.0);
+        assert_eq!(rt.state.pc.mouse_ui.total_writes, writes_before_rot + 1);
+        assert_eq!(
+            rt.state
+                .pc
+                .mouse_ui
+                .active_device()
+                .expect("active Razer")
+                .config
+                .sensor_rotation_deg,
+            -3
+        );
+        let (mrotx, mroty) = rt
+            .find("mouse-rot-minus")
+            .expect("Razer sensor rotation -1 button");
+        rt.pointer_down(mrotx, mroty);
+        rt.pointer_up(mrotx, mroty);
+        rt.frame(7.5 / 60.0);
+        assert_eq!(rt.state.pc.mouse_ui.total_writes, writes_before_rot + 2);
         assert_eq!(
             rt.state
                 .pc
@@ -6916,5 +7159,162 @@ mod motion_audit {
         rt.update(|s, _| s.pc.devices = None);
         rt.frame(6.0 / 60.0);
         assert!(rt.find("devices-retry").is_some());
+    }
+
+    #[test]
+    fn setup_state_starts_boot_intro_only_when_connecting() {
+        let waker: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {});
+
+        let mut connecting = AppState::for_host_pipe();
+        assert_eq!(connecting.status, state::HostStatus::Connecting);
+        setup_state(&mut connecting, waker.clone());
+        assert!(matches!(connecting.boot.intro, boot::BootIntro::Waiting(0)));
+
+        let mut connected = AppState::for_host_pipe();
+        connected.status = state::HostStatus::Connected;
+        setup_state(&mut connected, waker.clone());
+        assert!(matches!(connected.boot.intro, boot::BootIntro::Done));
+
+        let mut standalone = AppState::default();
+        assert_eq!(standalone.status, state::HostStatus::Standalone);
+        setup_state(&mut standalone, waker);
+        assert!(matches!(standalone.boot.intro, boot::BootIntro::Done));
+    }
+
+    #[test]
+    fn discord_ctrl_f_focuses_dc_chat_search_input_and_gamepad_if_skips_ignored() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Discord;
+        s.discord.place = discord_state::DiscordPlace::Servers;
+        s.discord.active_guild_id = Some("g-exo".into());
+        s.discord.active_channel_id = Some("ch-general".into());
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.on_key = Some(on_key);
+        rt.frame(1.0);
+        rt.settle_all();
+
+        rt.key(KeyEvent {
+            key: Key::Command('f'),
+            mods: rune::Mods {
+                ctrl: true,
+                ..rune::Mods::default()
+            },
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.discord.chat.drawer,
+            discord_chat_state::ChatDrawer::Search
+        );
+        rt.key(KeyEvent {
+            key: Key::Text("h".into()),
+            mods: rune::Mods::default(),
+        });
+        rt.key(KeyEvent {
+            key: Key::Text("i".into()),
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.discord.chat.search_input.text, "hi");
+
+        let mut s_gp = AppState::with_demo_games();
+        let mut tx = Tx::default();
+        s_gp.chrome.window_focused = false;
+        assert!(!s_gp.apply_gamepad_action_if(gamepad::GamepadAction::Right, &mut tx));
+        s_gp.chrome.window_focused = true;
+        s_gp.chrome.gamepad_paused = true;
+        assert!(!s_gp.apply_gamepad_action_if(gamepad::GamepadAction::Right, &mut tx));
+        s_gp.chrome.gamepad_paused = false;
+        assert!(s_gp.apply_gamepad_action_if(gamepad::GamepadAction::Right, &mut tx));
+        assert!(!s_gp.apply_gamepad_action_if(gamepad::GamepadAction::Connected(false), &mut tx));
+        assert!(s_gp.apply_gamepad_action_if(gamepad::GamepadAction::Connected(true), &mut tx));
+    }
+
+    #[test]
+    fn boot_gate_blocks_global_navigation_and_overlay_shortcuts() {
+        let mut s = AppState::for_host_pipe();
+        assert!(s.should_show_boot_gate());
+        let mut tx = Tx::default();
+        let cmd = rune::Mods {
+            ctrl: true,
+            ..rune::Mods::default()
+        };
+        for key in [
+            Key::Command('k'),
+            Key::Command(','),
+            Key::Command('2'),
+            Key::Command('f'),
+            Key::Command('a'),
+        ] {
+            let ev = KeyEvent { key, mods: cmd };
+            assert!(!on_key(&mut s, &ev, &mut tx));
+        }
+        assert_eq!(s.room, Room::Library);
+        assert!(!s.palette_open);
+        assert!(!s.settings_open);
+        assert!(!s.library_search_open);
+        assert!(!s.library_all_games);
+
+        s.status = state::HostStatus::Connected;
+        s.boot.intro = boot::BootIntro::Waiting(0);
+        assert!(s.should_show_boot_gate());
+        assert!(!on_key(
+            &mut s,
+            &KeyEvent {
+                key: Key::Command('2'),
+                mods: cmd,
+            },
+            &mut tx,
+        ));
+        assert_eq!(s.room, Room::Library);
+    }
+
+    #[test]
+    fn window_icon_path_prefers_shipped_asset_falls_back_to_dev_and_handles_missing() {
+        let base =
+            std::env::temp_dir().join(format!("exo-ui-icon-path-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+
+        let exe_dir = base.join("native-ui").join("target").join("debug");
+        let dev_ico = base
+            .join("ExoLauncher")
+            .join("Assets")
+            .join("ExoLauncher.ico");
+        let shipped_ico = exe_dir.join("Assets").join("ExoLauncher.ico");
+
+        std::fs::create_dir_all(&exe_dir).expect("create exe_dir");
+        assert_eq!(resolve_window_icon_path(&exe_dir), None);
+
+        std::fs::create_dir_all(&shipped_ico).expect("create dir named like ico");
+        assert_eq!(resolve_window_icon_path(&exe_dir), None);
+        std::fs::remove_dir_all(exe_dir.join("Assets")).expect("remove fake ico dir");
+
+        std::fs::create_dir_all(dev_ico.parent().unwrap()).expect("create dev assets dir");
+        std::fs::write(&dev_ico, b"ico").expect("write dev ico");
+        assert_eq!(resolve_window_icon_path(&exe_dir), Some(dev_ico.clone()));
+
+        std::fs::create_dir_all(shipped_ico.parent().unwrap()).expect("create shipped assets dir");
+        std::fs::write(&shipped_ico, b"ico").expect("write shipped ico");
+        assert_eq!(
+            resolve_window_icon_path(&exe_dir),
+            Some(shipped_ico.clone())
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+
+        let repo_target_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("debug");
+        let resolved_repo =
+            resolve_window_icon_path(&repo_target_dir).expect("dev repo icon resolves");
+        assert!(
+            resolved_repo.ends_with(
+                std::path::Path::new("ExoLauncher")
+                    .join("Assets")
+                    .join("ExoLauncher.ico")
+            )
+        );
+        assert!(resolved_repo.is_file());
     }
 }

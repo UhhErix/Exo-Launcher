@@ -5,19 +5,40 @@ use crate::pc_state::{
 use crate::shell::release_slider;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, BadgeTone, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    SPRING_MOVE, SPRING_QUICK, bad, fg_muted, float_line, glass_panel, good, hover_fill,
-    icon_check, icon_chevron_down, icon_close, icon_cpu, icon_hard_drive, icon_monitor,
-    modal_card_transition, modal_scrim_transition, popover_transition_for, popover_transition_from,
-    pressed_fill, progress_bar, scaled, slider_range, status_badge, subtle_fill, track_fill,
-    type_body, type_control, type_page, type_section, type_small, type_title, warn,
+    BG, BadgeTone, Btn, BtnKind, ExoGlass, FG, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
+    RADIUS_CARD, RADIUS_PANEL, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, SPRING_QUICK,
+    Switch, TITLEBAR_HEIGHT, apply_glass, bad, card_border, divider, fg_muted,
+    glass_still_panel_fill, good, icon_check, icon_chevron_down, icon_close, icon_cpu,
+    icon_hard_drive, icon_monitor, modal_card_transition, popover_transition_for, progress_bar,
+    progress_bar_fill, scaled, scrim_fill, slider_range, status_badge, type_body, type_control,
+    type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{AutopilotLive, AutopilotReport, DriverProgress, DriverState, OutputColor};
-use rune::{Align, Cursor, El, Key, ScrollSpec, Side, TextStyle, col, el, row, text};
+use rune::{
+    Align, Cursor, El, Key, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el, row,
+    text,
+};
 use serde_json::json;
 
 const NVIDIA_LICENSE: &str = "https://www.nvidia.com/en-us/drivers/nvidia-license/";
 const AMD_LICENSE: &str = "https://www.amd.com/en/legal/eula.html";
+
+pub(crate) fn menu_btn_builder(
+    key: String,
+    label: impl Into<String>,
+    primary: bool,
+    danger: bool,
+    disabled: bool,
+) -> Btn {
+    let kind = if danger {
+        BtnKind::Danger
+    } else if primary {
+        BtnKind::Primary
+    } else {
+        BtnKind::Secondary
+    };
+    Btn::new(kind, key, label).compact().disabled(disabled)
+}
 
 pub(crate) fn menu_btn(
     key: String,
@@ -26,76 +47,32 @@ pub(crate) fn menu_btn(
     danger: bool,
     disabled: bool,
 ) -> El {
-    let lbl = label.into();
-    let (fill, hover_bg, press_bg, fg, border_col) = if danger {
-        (
-            bad(),
-            bad().alpha(0.90),
-            bad().alpha(0.80),
-            PRIMARY_FG,
-            bad(),
-        )
-    } else if primary {
-        (FG, FG.alpha(0.90), FG.alpha(0.82), PRIMARY_FG, FG)
-    } else {
-        (
-            subtle_fill(),
-            hover_fill(),
-            pressed_fill(),
-            FG,
-            float_line(),
-        )
-    };
-    el().key(key)
-        .role("button")
-        .label(lbl.clone())
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .focusable(!disabled)
-        .disabled(disabled)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(28.0)
-        .px(12.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(fill)
-        .hover(hover_bg)
-        .press(press_bg)
-        .border(1.0, border_col)
-        .motion(SPRING_QUICK)
-        .child(text(lbl).font(type_small()).color(fg))
+    menu_btn_builder(key, label, primary, danger, disabled).build()
 }
 
-pub(crate) fn menu_switch(key: String, label: impl Into<String>, on: bool, disabled: bool) -> El {
-    let knob = el()
-        .size(18.0, 18.0)
-        .radius(9.0)
-        .fill(FG)
-        .absolute(if on { 18.0 } else { 2.0 }, 2.0)
-        .motion(SPRING_MOVE);
-    el().key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .focusable(!disabled)
+fn menu_select_btn(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    disabled: bool,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    let mut node = Btn::secondary(key, label)
+        .compact()
         .disabled(disabled)
-        .hit()
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .press_on_down()
-        .size(38.0, 22.0)
-        .radius(RADIUS_PILL)
-        .fill(if on { good() } else { track_fill() })
-        .motion(SPRING_QUICK)
-        .child(knob)
+        .build()
+        .child(icon_chevron_down(12.0, fg_muted()));
+    if !disabled {
+        node = node.on_press(on_press);
+    }
+    node
+}
+
+#[allow(dead_code)]
+pub(crate) fn menu_switch(key: String, label: impl Into<String>, on: bool, disabled: bool) -> El {
+    Switch::new(key, label, on)
+        .compact()
+        .disabled(disabled)
+        .build()
 }
 
 pub(crate) fn menu_row(
@@ -104,38 +81,43 @@ pub(crate) fn menu_row(
     error: Option<String>,
     right: El,
 ) -> El {
-    col()
-        .w_full()
-        .child(el().w_full().h(1.0).fill(float_line()))
-        .child(
-            row()
-                .w_full()
-                .min_h(56.0)
-                .py(10.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(label.into()).font(type_control()).color(FG))
-                        .children(
-                            detail.map(|d| text(d).font(type_small()).color(fg_muted()).wrap()),
-                        )
-                        .children(error.map(|e| text(e).font(type_small()).color(bad()).wrap())),
-                )
-                .child(right),
-        )
+    col().w_full().child(divider()).child(
+        row()
+            .w_full()
+            .min_h(ROW_MIN_H)
+            .py(ROW_PAD_Y)
+            .gap(ROW_GAP)
+            .justify_between()
+            .center_y()
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(label.into())
+                            .font(type_control())
+                            .color(FG)
+                            .w_full()
+                            .wrap(),
+                    )
+                    .children(
+                        detail
+                            .map(|d| text(d).font(type_small()).color(fg_muted()).w_full().wrap()),
+                    )
+                    .children(
+                        error.map(|e| text(e).font(type_small()).color(bad()).w_full().wrap()),
+                    ),
+            )
+            .child(row().justify_end().center_y().child(right)),
+    )
 }
 
 pub(crate) fn group_head(title: &'static str) -> El {
-    el().w_full().pt(14.0).pb(6.0).child(
-        text(title)
-            .font(TextStyle::new(scaled(12.0), 600.0))
-            .color(fg_muted()),
-    )
+    el().w_full()
+        .pt(14.0)
+        .pb(6.0)
+        .child(text(title).font(type_section()).color(fg_muted()))
 }
 
 fn format_driver_size(bytes: u64) -> String {
@@ -234,12 +216,9 @@ fn driver_detail_text(
     }
     if state.latest.is_none() && state.skipped.is_none() {
         let who = if vendor == "nvidia" {
-            "NVIDIA's driver list couldn't be reached".to_string()
+            "Couldn’t check for NVIDIA drivers. Check your connection and try again."
         } else {
-            format!(
-                "{}'s newest driver for this card couldn't be found",
-                driver_vendor_name(vendor)
-            )
+            "No newer driver was found for this graphics card. Check again later."
         };
         return format!("{installed} · {who}");
     }
@@ -285,41 +264,18 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
             None
         };
 
-    let mut right = row().gap(6.0).center_y();
+    let mut right = row().gap(ROW_CONTROL_GAP).center_y();
     if vendor == "nvidia" && !state.workstation {
         let is_studio = s.pc.gpu_driver_branch == "studio";
         let branch_lbl = if is_studio { "Studio" } else { "Game Ready" };
-        right = right.child(
-            row()
-                .key("gpu-driver-branch")
-                .role("button")
-                .label(branch_lbl)
-                .cursor(if working {
-                    Cursor::NotAllowed
-                } else {
-                    Cursor::Pointer
-                })
-                .focusable(!working)
-                .disabled(working)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .h(28.0)
-                .px(12.0)
-                .gap(5.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(subtle_fill())
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .border(1.0, float_line())
-                .motion(SPRING_QUICK)
-                .on_press(move |s: &mut AppState| {
-                    s.set_gpu_driver_branch(if is_studio { "game" } else { "studio" });
-                })
-                .child(text(branch_lbl).font(type_small()).color(FG))
-                .child(icon_chevron_down(12.0, fg_muted())),
-        );
+        right = right.child(menu_select_btn(
+            "gpu-driver-branch",
+            branch_lbl,
+            working,
+            move |s: &mut AppState| {
+                s.set_gpu_driver_branch(if is_studio { "game" } else { "studio" });
+            },
+        ));
     }
     if working
         && let Some(p) = prog
@@ -330,7 +286,7 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
     if let Some((word, primary)) = goal_word {
         let blocked = state.blocked.is_some();
         right = right.child(
-            menu_btn(
+            menu_btn_builder(
                 "gpu-driver-action".into(),
                 if working {
                     "Updating…"
@@ -339,8 +295,9 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
                 },
                 primary,
                 false,
-                working || blocked,
+                blocked,
             )
+            .busy(working)
             .on_press(|s: &mut AppState| {
                 s.pc.gpu_driver_consent_open = true;
             }),
@@ -458,27 +415,24 @@ fn graphics_menu_body(s: &AppState) -> El {
                     _ => "On",
                 };
                 acts = acts.child(
-                    menu_btn(
-                        "gpu-profile-ll".into(),
-                        format!("Low latency: {ll_label}"),
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.pc.gpu_low_latency_choice = Some(next_ll.into());
-                    }),
+                    Btn::secondary("gpu-profile-ll", format!("Low latency: {ll_label}"))
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.pc.gpu_low_latency_choice = Some(next_ll.into());
+                        }),
                 );
             }
             if let Some(word) = apply_word {
                 acts = acts.child(
-                    menu_btn("gpu-profile-apply".into(), word, true, false, false)
+                    Btn::primary("gpu-profile-apply", word)
+                        .compact()
                         .on_press(|s: &mut AppState| s.run_gpu_profile_action("apply")),
                 );
             }
             if prof.can_undo {
                 acts = acts.child(
-                    menu_btn("gpu-profile-undo".into(), "Undo", false, false, false)
+                    Btn::secondary("gpu-profile-undo", "Undo")
+                        .compact()
                         .on_press(|s: &mut AppState| s.run_gpu_profile_action("undo")),
                 );
             }
@@ -535,13 +489,10 @@ fn graphics_menu_body(s: &AppState) -> El {
                         "AMD’s unreleased preview: nobody outside AMD knows all it changes".into(),
                     ),
                     s.pc.afmf3_error.clone().or_else(|| afmf.note.clone()),
-                    menu_switch(
-                        "gpu-afmf3-switch".into(),
-                        "Fluid Motion Frames 3 preview",
-                        afmf.on,
-                        s.pc.afmf3_busy,
-                    )
-                    .on_press(move |s: &mut AppState| s.toggle_gpu_afmf3(next_on)),
+                    Switch::new("gpu-afmf3-switch", "Fluid Motion Frames 3 preview", afmf.on)
+                        .compact()
+                        .disabled(s.pc.afmf3_busy)
+                        .on_press(move |s: &mut AppState| s.toggle_gpu_afmf3(next_on)),
                 ));
             }
         }
@@ -554,9 +505,10 @@ fn graphics_menu_body(s: &AppState) -> El {
             };
             body = body.child(menu_row(
                 panel_name,
-                Some("Open your GPU maker's own control panel".into()),
+                Some("Open your GPU maker’s own control panel".into()),
                 None,
-                menu_btn("gpu-open-panel".into(), "Open", false, false, false)
+                Btn::secondary("gpu-open-panel", "Open")
+                    .compact()
                     .on_press(|s: &mut AppState| s.open_gpu_control_panel()),
             ));
         }
@@ -574,7 +526,7 @@ fn graphics_menu_body(s: &AppState) -> El {
         .child(crate::gpu_tuning::view(s))
         .child(group_head("Power guard"))
         .child(crate::power_guard::view(s))
-        .child(group_head("Hardware telemetry & DRS"))
+        .child(group_head("Graphics driver settings"))
         .child(crate::hw_sensors::graphics_drs_view(s));
 
     if s.settings.frame_gen_everywhere_card {
@@ -583,12 +535,12 @@ fn graphics_menu_body(s: &AppState) -> El {
             "Frame generation in games without anti-cheat",
             None,
             None,
-            menu_switch(
-                "set-frame-gen-everywhere".into(),
+            Switch::new(
+                "set-frame-gen-everywhere",
                 "Frame generation in games without anti-cheat",
                 on,
-                false,
             )
+            .compact()
             .on_press(move |s: &mut AppState| {
                 s.set_bool_setting("frameGenEverywhere", !on);
             }),
@@ -643,19 +595,15 @@ fn display_menu_body(s: &AppState) -> El {
                 lbl,
                 Some(line),
                 err_for("best"),
-                menu_btn(
-                    format!("disp-best-{}", screen.id),
-                    "Use best settings",
-                    true,
-                    false,
-                    busy,
-                )
-                .on_press(move |s: &mut AppState| {
-                    let mut m = serde_json::Map::new();
-                    m.insert("display".into(), json!(sid));
-                    m.insert("best".into(), json!(true));
-                    s.run_gpu_display_change("set", "best", m);
-                }),
+                Btn::primary(format!("disp-best-{}", screen.id), "Use best settings")
+                    .compact()
+                    .disabled(busy)
+                    .on_press(move |s: &mut AppState| {
+                        let mut m = serde_json::Map::new();
+                        m.insert("display".into(), json!(sid));
+                        m.insert("best".into(), json!(true));
+                        s.run_gpu_display_change("set", "best", m);
+                    }),
             ));
         }
 
@@ -679,18 +627,15 @@ fn display_menu_body(s: &AppState) -> El {
                 "Screen",
                 None,
                 None,
-                menu_btn(
+                menu_select_btn(
                     format!("disp-pick-{}", screen.id),
                     screen.name.clone(),
                     false,
-                    false,
-                    false,
-                )
-                .child(icon_chevron_down(12.0, fg_muted()))
-                .on_press(move |s: &mut AppState| {
-                    s.pc.selected_display_id = Some(next_id.clone());
-                    s.pc.display_error = None;
-                }),
+                    move |s: &mut AppState| {
+                        s.pc.selected_display_id = Some(next_id.clone());
+                        s.pc.display_error = None;
+                    },
+                ),
             ));
         }
 
@@ -710,14 +655,12 @@ fn display_menu_body(s: &AppState) -> El {
                 "Refresh rate",
                 None,
                 err_for("refresh"),
-                menu_btn("disp-refresh".into(), cur_lbl, false, false, busy)
-                    .child(icon_chevron_down(12.0, fg_muted()))
-                    .on_press(move |s: &mut AppState| {
-                        let mut m = serde_json::Map::new();
-                        m.insert("display".into(), json!(sid));
-                        m.insert("refresh".into(), json!(next_hz));
-                        s.run_gpu_display_change("set", "refresh", m);
-                    }),
+                menu_select_btn("disp-refresh", cur_lbl, busy, move |s: &mut AppState| {
+                    let mut m = serde_json::Map::new();
+                    m.insert("display".into(), json!(sid));
+                    m.insert("refresh".into(), json!(next_hz));
+                    s.run_gpu_display_change("set", "refresh", m);
+                }),
             ));
         }
 
@@ -761,16 +704,14 @@ fn display_menu_body(s: &AppState) -> El {
                     "Color format",
                     None,
                     err_for("format"),
-                    menu_btn("disp-format".into(), cur_label, false, false, busy)
-                        .child(icon_chevron_down(12.0, fg_muted()))
-                        .on_press(move |s: &mut AppState| {
-                            let mut m = serde_json::Map::new();
-                            m.insert("display".into(), json!(sid));
-                            m.insert("format".into(), json!(next_fmt));
-                            m.insert("bpc".into(), json!(bpc));
-                            m.insert("full".into(), json!(full));
-                            s.run_gpu_display_change("set", "format", m);
-                        }),
+                    menu_select_btn("disp-format", cur_label, busy, move |s: &mut AppState| {
+                        let mut m = serde_json::Map::new();
+                        m.insert("display".into(), json!(sid));
+                        m.insert("format".into(), json!(next_fmt));
+                        m.insert("bpc".into(), json!(bpc));
+                        m.insert("full".into(), json!(full));
+                        s.run_gpu_display_change("set", "format", m);
+                    }),
                 ));
             }
 
@@ -801,22 +742,19 @@ fn display_menu_body(s: &AppState) -> El {
                     "Color depth",
                     None,
                     err_for("bpc"),
-                    menu_btn(
-                        "disp-bpc".into(),
+                    menu_select_btn(
+                        "disp-bpc",
                         format!("{}-bit", color.bpc),
-                        false,
-                        false,
                         busy,
-                    )
-                    .child(icon_chevron_down(12.0, fg_muted()))
-                    .on_press(move |s: &mut AppState| {
-                        let mut m = serde_json::Map::new();
-                        m.insert("display".into(), json!(sid));
-                        m.insert("format".into(), json!(fmt));
-                        m.insert("bpc".into(), json!(next_bpc));
-                        m.insert("full".into(), json!(full));
-                        s.run_gpu_display_change("set", "bpc", m);
-                    }),
+                        move |s: &mut AppState| {
+                            let mut m = serde_json::Map::new();
+                            m.insert("display".into(), json!(sid));
+                            m.insert("format".into(), json!(fmt));
+                            m.insert("bpc".into(), json!(next_bpc));
+                            m.insert("full".into(), json!(full));
+                            s.run_gpu_display_change("set", "bpc", m);
+                        },
+                    ),
                 ));
             }
 
@@ -837,22 +775,19 @@ fn display_menu_body(s: &AppState) -> El {
                         "Dynamic range",
                         None,
                         err_for("range"),
-                        menu_btn(
-                            "disp-range".into(),
+                        menu_select_btn(
+                            "disp-range",
                             if color.full { "Full" } else { "Limited" },
-                            false,
-                            false,
                             busy,
-                        )
-                        .child(icon_chevron_down(12.0, fg_muted()))
-                        .on_press(move |s: &mut AppState| {
-                            let mut m = serde_json::Map::new();
-                            m.insert("display".into(), json!(sid));
-                            m.insert("format".into(), json!("rgb"));
-                            m.insert("bpc".into(), json!(bpc));
-                            m.insert("full".into(), json!(next_full));
-                            s.run_gpu_display_change("set", "range", m);
-                        }),
+                            move |s: &mut AppState| {
+                                let mut m = serde_json::Map::new();
+                                m.insert("display".into(), json!(sid));
+                                m.insert("format".into(), json!("rgb"));
+                                m.insert("bpc".into(), json!(bpc));
+                                m.insert("full".into(), json!(next_full));
+                                s.run_gpu_display_change("set", "range", m);
+                            },
+                        ),
                     ));
                 }
             }
@@ -865,18 +800,15 @@ fn display_menu_body(s: &AppState) -> El {
                 "HDR",
                 None,
                 err_for("hdr"),
-                menu_switch(
-                    format!("display-hdr-{}", screen.id),
-                    "HDR",
-                    screen.hdr,
-                    busy,
-                )
-                .on_press(move |s: &mut AppState| {
-                    let mut m = serde_json::Map::new();
-                    m.insert("display".into(), json!(sid));
-                    m.insert("hdr".into(), json!(next_hdr));
-                    s.run_gpu_display_change("set", "hdr", m);
-                }),
+                Switch::new(format!("display-hdr-{}", screen.id), "HDR", screen.hdr)
+                    .compact()
+                    .disabled(busy)
+                    .on_press(move |s: &mut AppState| {
+                        let mut m = serde_json::Map::new();
+                        m.insert("display".into(), json!(sid));
+                        m.insert("hdr".into(), json!(next_hdr));
+                        s.run_gpu_display_change("set", "hdr", m);
+                    }),
             ));
         }
 
@@ -1051,8 +983,10 @@ fn display_menu_body(s: &AppState) -> El {
                     "Default color",
                     None,
                     err_for("reset"),
-                    menu_btn("disp-color-reset".into(), "Restore", false, false, busy).on_press(
-                        move |s: &mut AppState| {
+                    Btn::secondary("disp-color-reset", "Restore")
+                        .compact()
+                        .disabled(busy)
+                        .on_press(move |s: &mut AppState| {
                             let mut m = serde_json::Map::new();
                             m.insert("display".into(), json!(sid));
                             if is_amd {
@@ -1061,8 +995,7 @@ fn display_menu_body(s: &AppState) -> El {
                                 m.insert("nvidia".into(), json!(false));
                             }
                             s.run_gpu_display_change("adjust", "reset", m);
-                        },
-                    ),
+                        }),
                 ));
             }
         }
@@ -1111,7 +1044,7 @@ fn live_detail_line(live: &AutopilotLive) -> String {
         parts.push(format!("Free {fr:.1} GB"));
     }
     if let Some(dpc) = live.dpc {
-        parts.push(format!("DPC {dpc:.1}%"));
+        parts.push(format!("Driver delay {dpc:.1}%"));
     }
     parts.join(" · ")
 }
@@ -1134,13 +1067,12 @@ fn autopilot_report_view(item: &AutopilotReport, expanded: bool) -> El {
             item.low01.round() as i64
         )),
         None,
-        menu_btn(
+        Btn::secondary(
             format!("ap-rep-{}", item.id),
             if expanded { "Less" } else { "Details" },
-            false,
-            false,
-            false,
         )
+        .compact()
+        .expanded(expanded)
         .on_press(move |s: &mut AppState| {
             if s.pc.autopilot_expanded_report.as_deref() == Some(id.as_str()) {
                 s.pc.autopilot_expanded_report = None;
@@ -1154,7 +1086,13 @@ fn autopilot_report_view(item: &AutopilotReport, expanded: bool) -> El {
         return head;
     }
 
-    let mut det = col().w_full().pl(12.0).pb(8.0).gap(4.0);
+    let mut det = col()
+        .key(format!("ap-rep-det-{}", item.id))
+        .w_full()
+        .pl(12.0)
+        .pb(8.0)
+        .gap(4.0)
+        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
     if !item.findings.is_empty() {
         det = det.child(text("What Autopilot found").font(type_small()).color(FG));
         for f in &item.findings {
@@ -1232,7 +1170,7 @@ fn board_menu_body(s: &AppState) -> El {
             .as_ref()
             .filter(|(k, _)| k == "bios")
             .map(|(_, e)| e.clone()),
-        menu_btn(
+        menu_btn_builder(
             "board-restart-bios".into(),
             if bios_armed {
                 "Restart now?"
@@ -1260,7 +1198,7 @@ fn board_menu_body(s: &AppState) -> El {
             .as_ref()
             .filter(|(k, _)| k == "recovery")
             .map(|(_, e)| e.clone()),
-        menu_btn(
+        menu_btn_builder(
             "board-restart-recovery".into(),
             if rec_armed { "Restart now?" } else { "Restart" },
             rec_armed,
@@ -1386,12 +1324,12 @@ fn board_menu_body(s: &AppState) -> El {
             let detail = if sp.available {
                 "Clears cached standby memory during play if free memory drops under 1 GB.".into()
             } else {
-                sp.reason
-                    .clone()
-                    .unwrap_or_else(|| "Unavailable without administrator permission.".into())
+                sp.reason.clone().unwrap_or_else(|| {
+                    "This setting needs administrator permission. Close Exo, reopen it as administrator, and try again.".into()
+                })
             };
             body = body.child(menu_row(
-                "Standby memory purge",
+                "Clear unused memory",
                 Some(detail),
                 None,
                 status_badge(
@@ -1414,12 +1352,13 @@ fn board_menu_body(s: &AppState) -> El {
             let mi_ctrl = match mi.status.as_str() {
                 "off" => {
                     let mut r = row()
-                        .gap(6.0)
+                        .gap(ROW_CONTROL_GAP)
                         .center_y()
                         .child(status_badge("Off".into(), BadgeTone::Good));
                     if mi.can_undo {
                         r = r.child(
-                            menu_btn("ap-mi-restore".into(), "Restore", false, false, false)
+                            Btn::secondary("ap-mi-restore", "Restore")
+                                .compact()
                                 .on_press(|s: &mut AppState| {
                                     s.autopilot_toggle_memory_integrity(false)
                                 }),
@@ -1429,17 +1368,15 @@ fn board_menu_body(s: &AppState) -> El {
                 }
                 "unlocked" => {
                     let is_armed = armed == Some("ap-mi-on");
-                    menu_btn(
-                        "ap-mi-opt".into(),
+                    Btn::primary(
+                        "ap-mi-opt",
                         if is_armed {
                             "Turn off Memory Integrity?"
                         } else {
                             "Optimize"
                         },
-                        true,
-                        false,
-                        false,
                     )
+                    .compact()
                     .on_press(|s: &mut AppState| {
                         if s.pc.armed_confirm.as_deref() == Some("ap-mi-on") {
                             s.autopilot_toggle_memory_integrity(true);
@@ -1453,17 +1390,15 @@ fn board_menu_body(s: &AppState) -> El {
                 "conflict" => {
                     if mi.can_undo {
                         let is_armed = armed == Some("ap-mi-back");
-                        menu_btn(
-                            "ap-mi-back".into(),
+                        Btn::primary(
+                            "ap-mi-back",
                             if is_armed {
                                 "Turn Memory Integrity back on?"
                             } else {
                                 "Turn back on"
                             },
-                            true,
-                            false,
-                            false,
                         )
+                        .compact()
                         .on_press(|s: &mut AppState| {
                             if s.pc.armed_confirm.as_deref() == Some("ap-mi-back") {
                                 s.autopilot_toggle_memory_integrity(false);
@@ -1486,20 +1421,15 @@ fn board_menu_body(s: &AppState) -> El {
         }
 
         if !ap.always_demote.is_empty() {
-            let mut chips = row().gap(6.0).center_y();
+            let mut chips = row().gap(6.0).center_y().flex_wrap();
             for name in &ap.always_demote {
                 let nm = name.clone();
                 chips = chips.child(
-                    menu_btn(
-                        format!("ap-demote-{name}"),
-                        format!("{name} ×"),
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.autopilot_remove_rule("alwaysDemote", &nm);
-                    }),
+                    Btn::secondary(format!("ap-demote-{name}"), format!("{name} ×"))
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.autopilot_remove_rule("alwaysDemote", &nm);
+                        }),
                 );
             }
             body = body.child(menu_row(
@@ -1510,20 +1440,15 @@ fn board_menu_body(s: &AppState) -> El {
             ));
         }
         if !ap.suspend.is_empty() {
-            let mut chips = row().gap(6.0).center_y();
+            let mut chips = row().gap(6.0).center_y().flex_wrap();
             for name in &ap.suspend {
                 let nm = name.clone();
                 chips = chips.child(
-                    menu_btn(
-                        format!("ap-susp-{name}"),
-                        format!("{name} ×"),
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.autopilot_remove_rule("suspend", &nm);
-                    }),
+                    Btn::secondary(format!("ap-susp-{name}"), format!("{name} ×"))
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.autopilot_remove_rule("suspend", &nm);
+                        }),
                 );
             }
             body = body.child(menu_row("Paused while playing", None, None, chips));
@@ -1556,7 +1481,7 @@ fn board_menu_body(s: &AppState) -> El {
         } else if ap.reports.is_empty() {
             body = body.child(menu_row(
                 "No sessions yet",
-                Some("Play a game and what Autopilot saw shows here afterwards.".into()),
+                Some("Play a game and what Autopilot saw shows here afterward.".into()),
                 None,
                 row(),
             ));
@@ -1584,17 +1509,16 @@ fn board_menu_body(s: &AppState) -> El {
             if pending_steps.is_empty() {
                 row()
             } else {
-                menu_btn(
-                    "board-best-setup".into(),
+                Btn::primary(
+                    "board-best-setup",
                     if running {
                         "Applying…"
                     } else {
                         "Use best settings"
                     },
-                    true,
-                    false,
-                    running,
                 )
+                .compact()
+                .busy(running)
                 .on_press(|s: &mut AppState| s.run_best_setup_all())
             },
         ));
@@ -1610,10 +1534,12 @@ fn board_menu_body(s: &AppState) -> El {
             let ctrl = match item.key.as_str() {
                 "gpupref" => {
                     if item.applied && item.can_undo {
-                        menu_btn("hp-gpupref-undo".into(), "Undo", false, false, false)
+                        Btn::secondary("hp-gpupref-undo", "Undo")
+                            .compact()
                             .on_press(|s: &mut AppState| s.run_health_action("gpupref-undo"))
                     } else if !item.applied {
-                        menu_btn("hp-gpupref".into(), "Use the fast card", true, false, false)
+                        Btn::primary("hp-gpupref", "Use the fast card")
+                            .compact()
                             .on_press(|s: &mut AppState| s.run_health_action("gpupref"))
                     } else {
                         row()
@@ -1621,17 +1547,18 @@ fn board_menu_body(s: &AppState) -> El {
                 }
                 "cpumicrocode" => {
                     if let Some(url) = item.url.clone() {
-                        menu_btn("hp-cpumicrocode".into(), "BIOS page", false, false, false)
+                        Btn::secondary("hp-cpumicrocode", "BIOS page")
+                            .compact()
                             .on_press(move |s: &mut AppState| s.open_external_url(&url))
                     } else {
                         row()
                     }
                 }
-                "ryzenbranch" => {
-                    menu_btn("hp-winupdate".into(), "Windows Update", false, false, false)
-                        .on_press(|s: &mut AppState| s.run_health_action("winupdate"))
-                }
-                "gpusched" => menu_btn("hp-gpusched".into(), "Open Settings", false, false, false)
+                "ryzenbranch" => Btn::secondary("hp-winupdate", "Windows Update")
+                    .compact()
+                    .on_press(|s: &mut AppState| s.run_health_action("winupdate")),
+                "gpusched" => Btn::secondary("hp-gpusched", "Open Settings")
+                    .compact()
                     .on_press(|s: &mut AppState| s.run_health_action("gpusched")),
                 _ => row(),
             };
@@ -1652,7 +1579,8 @@ fn board_menu_body(s: &AppState) -> El {
                 "A driver update reset your interrupts",
                 None,
                 s.pc.interrupts_error.clone(),
-                menu_btn("ir-reapply".into(), "Switch back", true, false, false)
+                Btn::primary("ir-reapply", "Switch back")
+                    .compact()
                     .on_press(|s: &mut AppState| s.run_interrupts_action("reapply", None)),
             ));
         } else {
@@ -1676,34 +1604,32 @@ fn board_menu_body(s: &AppState) -> El {
                         })
                     })
                 };
-                let mut acts = row().gap(6.0).center_y();
+                let mut acts = row().gap(ROW_CONTROL_GAP).center_y();
                 if ir.restart {
                     acts = acts.child(status_badge("Restart to finish".into(), BadgeTone::Warn));
                 }
                 if needs {
                     acts = acts.child(
-                        menu_btn("ir-apply".into(), "Optimize", true, false, false)
+                        Btn::primary("ir-apply", "Optimize")
+                            .compact()
                             .on_press(|s: &mut AppState| s.run_interrupts_action("apply", None)),
                     );
                 }
                 if ir.can_undo {
                     acts = acts.child(
-                        menu_btn("ir-undo".into(), "Undo", false, false, false)
+                        Btn::secondary("ir-undo", "Undo")
+                            .compact()
                             .on_press(|s: &mut AppState| s.run_interrupts_action("undo", None)),
                     );
                 }
                 let open = s.pc.interrupts_devices_open;
                 acts = acts.child(
-                    menu_btn(
-                        "ir-devices-toggle".into(),
-                        if open { "Hide" } else { "Devices" },
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.pc.interrupts_devices_open = !s.pc.interrupts_devices_open
-                    }),
+                    Btn::secondary("ir-devices-toggle", if open { "Hide" } else { "Devices" })
+                        .compact()
+                        .expanded(open)
+                        .on_press(|s: &mut AppState| {
+                            s.pc.interrupts_devices_open = !s.pc.interrupts_devices_open
+                        }),
                 );
                 body = body.child(menu_row(
                     "Hardware interrupts",
@@ -1729,7 +1655,8 @@ fn board_menu_body(s: &AppState) -> El {
                         };
                         let dev_id = dev.id.clone();
                         let ctrl = if dev.changed {
-                            menu_btn(format!("ir-rev-{}", dev.id), "Undo", false, false, false)
+                            Btn::secondary(format!("ir-rev-{}", dev.id), "Undo")
+                                .compact()
                                 .on_press(move |s: &mut AppState| {
                                     s.run_interrupts_action("revert", Some(&dev_id))
                                 })
@@ -1807,7 +1734,9 @@ fn board_menu_body(s: &AppState) -> El {
                     .as_ref()
                     .filter(|(k, _)| k == "check")
                     .map(|(_, e)| e.clone()),
-                menu_btn("net-check-btn".into(), "Check", false, false, net_busy)
+                Btn::secondary("net-check-btn", "Check")
+                    .compact()
+                    .disabled(net_busy)
                     .on_press(|s: &mut AppState| s.run_health_action("netcheck")),
             ));
         }
@@ -1819,12 +1748,19 @@ fn board_menu_body(s: &AppState) -> El {
         let on = qos.games.iter().filter(|g| g.enabled).count();
         let total = qos.games.len();
         let err = s.pc.qos_error.as_ref().map(|(_, e)| e.clone());
+        let qos_detail = if total == 1 {
+            format!(
+                "{on} of 1 game sends its network traffic with priority. Routers with game priority put it first."
+            )
+        } else {
+            format!(
+                "{on} of {total} games send their network traffic with priority. Routers with game priority put it first."
+            )
+        };
         body = body.child(group_head("Game network priority"));
         body = body.child(menu_row(
             "Every game first on your network",
-            Some(format!(
-                "{on} of {total} games tag their traffic for priority (DSCP 46). Routers with QoS or Wi-Fi WMM put it first."
-            )),
+            Some(qos_detail),
             err,
             auto_badge(on == total),
         ));
@@ -1835,7 +1771,7 @@ fn board_menu_body(s: &AppState) -> El {
     {
         body = body.child(group_head("Overlays"));
         body = body.child(menu_row(
-            "Exo's overlay",
+            "Exo’s overlay",
             Some("The only overlay over your games: FPS, captures and achievements.".into()),
             None,
             status_badge("On".into(), BadgeTone::Good),
@@ -1885,29 +1821,31 @@ fn board_menu_body(s: &AppState) -> El {
                         .as_ref()
                         .filter(|(k, _)| k == "migrate")
                         .map(|(_, e)| e.clone());
+                let migrating = s.pc.tuning_busy.as_deref() == Some("migrate");
                 body = body.child(menu_row(
-                    "Retired playbook tweaks",
+                    "Retired performance settings",
                     (!mig.summary.is_empty()).then(|| mig.summary.clone()),
                     err,
-                    menu_btn(
-                        "sys-tuning-migrate".into(),
-                        if s.pc.tuning_busy.as_deref() == Some("migrate") {
+                    Btn::primary(
+                        "sys-tuning-migrate",
+                        if migrating {
                             "Reverting…"
                         } else {
                             "Revert now"
                         },
-                        true,
-                        false,
-                        busy,
                     )
+                    .compact()
+                    .busy(migrating)
+                    .disabled(busy && !migrating)
                     .on_press(|s: &mut AppState| s.run_system_tuning_migrate()),
                 ));
             } else if !mig.reverted.is_empty() && !mig.summary.is_empty() {
                 body = body.child(
-                    el().w_full().py(6.0).child(
+                    col().w_full().py(6.0).child(
                         text(mig.summary.clone())
                             .font(type_small())
                             .color(fg_muted())
+                            .w_full()
                             .wrap(),
                     ),
                 );
@@ -1927,14 +1865,10 @@ fn board_menu_body(s: &AppState) -> El {
                 auto_badge(item.on)
             } else {
                 let k_undo = item.key.clone();
-                menu_btn(
-                    format!("tune-undo-{}", item.key),
-                    "Put back",
-                    false,
-                    false,
-                    busy,
-                )
-                .on_press(move |s: &mut AppState| s.run_system_tuning_item(&k_undo, false))
+                Btn::secondary(format!("tune-undo-{}", item.key), "Put back")
+                    .compact()
+                    .disabled(busy)
+                    .on_press(move |s: &mut AppState| s.run_system_tuning_item(&k_undo, false))
             };
             body = body.child(menu_row(
                 item.label.clone(),
@@ -1947,7 +1881,7 @@ fn board_menu_body(s: &AppState) -> El {
         let lat_detail = match tuning.latency.as_ref().and_then(|l| l.after.as_ref()) {
             Some(after) => {
                 let dpc = format!(
-                    "Longest DPC {} µs{}",
+                    "Longest driver delay {} µs{}",
                     after.dpc_us.round() as i64,
                     after
                         .dpc_driver
@@ -1987,26 +1921,28 @@ fn board_menu_body(s: &AppState) -> El {
             "Latency check",
             Some(lat_detail),
             None,
-            menu_btn(
-                "sys-latency-btn".into(),
+            Btn::secondary(
+                "sys-latency-btn",
                 if s.pc.latency_running {
                     "Measuring…"
                 } else {
                     "Check"
                 },
-                false,
-                false,
-                busy || s.pc.latency_running,
             )
+            .compact()
+            .busy(s.pc.latency_running)
+            .disabled(busy && !s.pc.latency_running)
             .on_press(|s: &mut AppState| s.run_latency_check()),
         ));
 
         if tuning.restart {
             body = body.child(
-                el().w_full().pt(8.0).child(
+                col().w_full().pt(8.0).child(
                     text("Restart Windows to finish.")
                         .font(type_small())
-                        .color(warn()),
+                        .color(warn())
+                        .w_full()
+                        .wrap(),
                 ),
             );
         }
@@ -2060,11 +1996,11 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
     let detail = if running {
         active_stage
             .map(|st| st.detail.as_str())
-            .unwrap_or("Applying performance playbook...")
+            .unwrap_or("Applying performance settings…")
     } else if needs_restart {
-        "Deep kernel and system tweaks are staged. Restart to finish."
+        "Windows changes are ready. Restart to finish."
     } else {
-        "All stages applied and verified."
+        "All changes applied and checked."
     };
 
     let progress_val = if running {
@@ -2073,7 +2009,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         1.0
     };
 
-    let mut milestones = row().gap(10.0).center_y();
+    let mut milestones = row().gap(10.0).center_y().justify_center().flex_wrap();
     for st in stages {
         let dot_color = match st.status {
             AutoTuneStageStatus::Done => good(),
@@ -2117,7 +2053,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
             .radius(32.0)
             .center()
             .fill(FG.alpha(0.08))
-            .border(1.5, float_line())
+            .border(1.5, card_border())
             .child(icon)
     };
 
@@ -2130,8 +2066,15 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         .child(hero_icon)
         .child(text(stage_counter).font(type_small()).color(fg_muted()))
         .child(text(headline).font(type_page()).color(FG))
-        .child(text(detail).font(type_body()).color(fg_muted()))
-        .child(progress_bar(480.0, progress_val))
+        .child(
+            text(detail)
+                .font(type_body())
+                .color(fg_muted())
+                .align(Align::Center)
+                .w_full()
+                .wrap(),
+        )
+        .child(progress_bar_fill(progress_val))
         .child(milestones);
 
     if finished {
@@ -2143,7 +2086,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
             .py(14.0)
             .radius(RADIUS_CARD)
             .fill(BG.alpha(0.5))
-            .border(1.0, float_line());
+            .border(1.0, card_border());
         for st in stages {
             let is_warn = st.status == AutoTuneStageStatus::Warn;
             summary = summary.child(
@@ -2157,11 +2100,18 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
                             .grow(1.0)
                             .min_w(0.0)
                             .gap(1.0)
-                            .child(text(st.label).font(type_control()).color(FG))
+                            .child(
+                                text(st.label)
+                                    .font(type_control())
+                                    .color(FG)
+                                    .w_full()
+                                    .wrap(),
+                            )
                             .child(
                                 text(st.detail.clone())
                                     .font(type_small())
                                     .color(if is_warn { warn() } else { fg_muted() })
+                                    .w_full()
                                     .wrap(),
                             ),
                     ),
@@ -2170,89 +2120,115 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         card_body = card_body.child(summary);
 
         if let Some(ref err) = s.pc.auto_tune_cinema_error {
-            card_body = card_body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+            card_body = card_body.child(
+                text(err.clone())
+                    .font(type_small())
+                    .color(bad())
+                    .w_full()
+                    .wrap(),
+            );
         }
 
         let foot = if needs_restart {
+            let restarting = s.pc.auto_tune_restarting;
             row()
                 .gap(10.0)
                 .center_y()
                 .child(
-                    menu_btn(
-                        "cine-not-now".into(),
-                        "Not now",
-                        false,
-                        false,
-                        s.pc.auto_tune_restarting,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.pc.auto_tune_finished = false;
-                        s.pc.auto_tune_cinema_error = None;
-                    }),
+                    Btn::secondary("cine-not-now", "Not now")
+                        .compact()
+                        .disabled(restarting)
+                        .on_press(|s: &mut AppState| {
+                            s.pc.auto_tune_finished = false;
+                            s.pc.auto_tune_cinema_error = None;
+                        }),
                 )
                 .child(
-                    menu_btn(
-                        "cine-restart-now".into(),
-                        if s.pc.auto_tune_restarting {
-                            "Restarting..."
+                    Btn::primary(
+                        "cine-restart-now",
+                        if restarting {
+                            "Restarting…"
                         } else {
                             "Restart now"
                         },
-                        true,
-                        false,
-                        s.pc.auto_tune_restarting,
                     )
-                    .on_press(|s: &mut AppState| s.run_bios_update("windows")),
+                    .compact()
+                    .busy(restarting)
+                    .on_press(|s: &mut AppState| s.run_bios_update("windows"))
+                    .autofocus(),
                 )
         } else {
             row()
                 .gap(10.0)
                 .center_y()
                 .child(
-                    menu_btn("cine-run-again".into(), "Run again", false, false, false)
+                    Btn::secondary("cine-run-again", "Run again")
+                        .compact()
                         .on_press(|s: &mut AppState| s.run_auto_tune_pipeline()),
                 )
                 .child(
-                    menu_btn("cine-done".into(), "Done", true, false, false).on_press(
-                        |s: &mut AppState| {
+                    Btn::primary("cine-done", "Done")
+                        .compact()
+                        .on_press(|s: &mut AppState| {
                             s.pc.auto_tune_finished = false;
                             s.pc.auto_tune_cinema_error = None;
-                        },
-                    ),
+                        })
+                        .autofocus(),
                 )
         };
         card_body = card_body.child(foot);
     }
 
-    let card = glass_panel("exo-at-cinema-card", 620.0)
-        .role("alertdialog")
-        .label(headline)
-        .transition(modal_card_transition())
+    let scroll_body = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(
+            ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+        )
         .child(card_body);
 
-    let scrim = el()
-        .key("exo-at-cinema-scrim")
-        .w_full()
-        .h_full()
-        .center()
-        .fill(BG.alpha(0.76))
-        .transition(modal_scrim_transition())
-        .modal(true, move |s: &mut AppState| {
-            if !s.pc.auto_tune_running {
-                s.pc.auto_tune_finished = false;
-            }
-        })
-        .on_key(|s: &mut AppState, ev, _| {
-            if ev.key == Key::Escape && !s.pc.auto_tune_running {
-                s.pc.auto_tune_finished = false;
-                true
-            } else {
-                false
-            }
-        })
-        .child(card);
+    let mut card = apply_glass(
+        col()
+            .key("exo-at-cinema-card")
+            .w_full()
+            .max_w(620.0)
+            .shrink()
+            .min_h(0.0)
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default)
+            .role("alertdialog")
+            .label(headline)
+            .transition(modal_card_transition())
+            .child(scroll_body),
+        ExoGlass::Panel,
+    );
 
-    Some(scrim)
+    card = if running {
+        card.focusable(true).autofocus().modal_trap()
+    } else {
+        card.modal(true, |s: &mut AppState| {
+            s.pc.auto_tune_finished = false;
+            s.pc.auto_tune_cinema_error = None;
+        })
+    }
+    .modal_scrim(scrim_fill())
+    .modal_live(["top-bar"]);
+
+    Some(
+        col()
+            .key("exo-at-cinema-scrim")
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .padding(PAGE_GUTTER)
+            .center()
+            .child(card),
+    )
 }
 
 fn driver_consent_layer(s: &AppState) -> Option<El> {
@@ -2324,11 +2300,19 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
         .px(24.0)
         .py(24.0)
         .gap(12.0)
-        .child(text(title.clone()).font(type_title()).color(FG))
+        .child(
+            text(title.clone())
+                .font(type_title())
+                .color(FG)
+                .w_full()
+                .wrap(),
+        )
         .child(
             text(format!("{name} {kind} {version}"))
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
         )
         .child(menu_row(
             format!("Downloads from {name}"),
@@ -2341,7 +2325,7 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
 
     if restores {
         content = content.child(menu_row(
-            "Afterwards",
+            "Afterward",
             Some("Exo puts your GPU profile back".into()),
             None,
             row(),
@@ -2353,71 +2337,78 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
             .w_full()
             .justify_between()
             .center_y()
+            .flex_wrap()
+            .gap(ROW_CONTROL_GAP)
             .pt(6.0)
             .child(
-                menu_btn(
-                    "driver-consent-license".into(),
-                    "View vendor license",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.open_external_url(&license_url)),
+                Btn::secondary("driver-consent-license", "View graphics maker’s license")
+                    .compact()
+                    .on_press(move |s: &mut AppState| s.open_external_url(&license_url)),
             )
             .child(
                 row()
-                    .gap(8.0)
+                    .gap(ROW_CONTROL_GAP)
                     .child(
-                        menu_btn(
-                            "driver-consent-cancel".into(),
-                            "Cancel",
-                            false,
-                            false,
-                            false,
-                        )
-                        .on_press(|s: &mut AppState| {
-                            s.pc.gpu_driver_consent_open = false;
-                        }),
+                        Btn::secondary("driver-consent-cancel", "Cancel")
+                            .compact()
+                            .on_press(|s: &mut AppState| {
+                                s.pc.gpu_driver_consent_open = false;
+                            })
+                            .autofocus(),
                     )
                     .child(
-                        menu_btn(
-                            "driver-consent-install".into(),
-                            "Install",
-                            true,
-                            false,
-                            false,
-                        )
-                        .on_press(move |s: &mut AppState| {
-                            s.start_gpu_driver_install(is_go_back);
-                        }),
+                        Btn::primary("driver-consent-install", "Install")
+                            .compact()
+                            .on_press(move |s: &mut AppState| {
+                                s.start_gpu_driver_install(is_go_back);
+                            }),
                     ),
             ),
     );
 
-    let card = glass_panel("gpu-driver-consent-dialog", 540.0)
-        .role("dialog")
-        .label(title)
-        .transition(modal_card_transition())
+    let scroll_body = col()
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(
+            ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+        )
         .child(content);
 
-    Some(
-        el().key("gpu-driver-consent-scrim")
+    let card = apply_glass(
+        col()
+            .key("gpu-driver-consent-dialog")
             .w_full()
-            .h_full()
-            .center()
-            .fill(BG.alpha(0.70))
-            .transition(modal_scrim_transition())
+            .max_w(540.0)
+            .shrink()
+            .min_h(0.0)
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default)
+            .role("dialog")
+            .label(title)
+            .transition(modal_card_transition())
             .modal(true, |s: &mut AppState| {
                 s.pc.gpu_driver_consent_open = false
             })
-            .on_key(|s: &mut AppState, ev, _| {
-                if ev.key == Key::Escape {
-                    s.pc.gpu_driver_consent_open = false;
-                    true
-                } else {
-                    false
-                }
-            })
+            .modal_scrim(scrim_fill())
+            .modal_live(["top-bar"])
+            .focus_return("gpu-driver-action")
+            .child(scroll_body),
+        ExoGlass::Panel,
+    );
+
+    Some(
+        col()
+            .key("gpu-driver-consent-scrim")
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .padding(PAGE_GUTTER)
+            .center()
             .child(card),
     )
 }
@@ -2447,67 +2438,90 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
                 "Downloading the driver".into()
             }
         }
-        "unpacking" => "Unpacking the driver".into(),
+        "unpacking" => "Preparing the driver".into(),
         "waiting" => "Waiting to install".into(),
         "installing" => "Installing the driver".into(),
-        "reloading" => "Reloading the graphics driver".into(),
+        "reloading" => "Restarting the graphics driver".into(),
         "restoring" => "Putting your settings back".into(),
         "done" => "Driver updated".into(),
-        "failed" => install
-            .message
-            .clone()
-            .unwrap_or_else(|| "Driver update did not finish.".into()),
+        "failed" => install.message.clone().unwrap_or_else(|| {
+            "The driver update didn’t finish. Try again from Exo AI › Updates.".into()
+        }),
         other => other.into(),
     };
-    let mut panel = glass_panel("driver-install-overlay", 480.0)
+    let mut panel = col()
+        .key("driver-install-overlay")
+        .w_full()
+        .max_w(480.0)
+        .shrink()
+        .min_h(0.0)
+        .radius(RADIUS_PANEL)
+        .continuous_corners()
+        .clip_rounded(RADIUS_PANEL)
+        .hit()
+        .cursor(Cursor::Default)
         .role("dialog")
         .label(title.clone())
         .px(24.0)
         .py(22.0)
         .gap(14.0)
         .transition(modal_card_transition())
-        .child(text(title).font(type_title()).color(FG))
+        .child(text(title).font(type_title()).color(FG).w_full().wrap())
         .child(
             text(status_text)
                 .font(type_body())
                 .color(if failed { bad() } else { fg_muted() })
+                .w_full()
                 .wrap(),
         );
     if !done && !failed {
         let share = install.share.unwrap_or(0.5) as f32;
-        panel = panel.child(progress_bar(432.0, share));
+        panel = panel.child(progress_bar_fill(share));
     }
     if done && !install.restored.is_empty() {
         panel = panel.child(
             text(format!("Restored: {}", install.restored.join(", ")))
                 .font(type_small())
                 .color(good())
+                .w_full()
                 .wrap(),
         );
     }
     if done && !install.not_restored.is_empty() {
         panel = panel.child(
-            text(format!("Not restored: {}", install.not_restored.join(", ")))
-                .font(type_small())
-                .color(warn())
-                .wrap(),
+            text(format!(
+                "These settings were not restored: {}. Restore them manually.",
+                install.not_restored.join(", ")
+            ))
+            .font(type_small())
+            .color(warn())
+            .w_full()
+            .wrap(),
         );
     }
     if done || failed {
         panel = panel.child(
             row().w_full().justify_end().child(
-                menu_btn("driver-install-dismiss".into(), "Done", true, false, false)
-                    .on_press(|s: &mut AppState| s.dismiss_driver_install_overlay()),
+                Btn::primary("driver-install-dismiss", "Done")
+                    .compact()
+                    .on_press(|s: &mut AppState| s.dismiss_driver_install_overlay())
+                    .autofocus(),
             ),
         );
+        panel = panel.modal(true, |s: &mut AppState| s.dismiss_driver_install_overlay());
+    } else {
+        panel = panel.focusable(true).autofocus().modal_trap();
     }
+    let panel = apply_glass(
+        panel.modal_scrim(scrim_fill()).modal_live(["top-bar"]),
+        ExoGlass::Panel,
+    );
     Some(
-        el().key("driver-install-scrim")
-            .w_full()
-            .h_full()
+        col()
+            .key("driver-install-scrim")
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .padding(PAGE_GUTTER)
             .center()
-            .fill(BG.alpha(0.72))
-            .transition(modal_scrim_transition())
             .child(panel),
     )
 }
@@ -2517,15 +2531,16 @@ fn facts_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
     let mut list = col().w_full().gap(0.0);
     if facts.rows.is_empty() {
         list = list.child(
-            text("Exo hasn't read this part yet.")
+            text("Exo hasn’t read this part yet.")
                 .font(type_small())
                 .color(fg_muted())
+                .w_full()
                 .wrap(),
         );
     }
     for (i, (label, value)) in facts.rows.into_iter().enumerate() {
         if i > 0 {
-            list = list.child(el().w_full().h(1.0).fill(float_line()));
+            list = list.child(divider());
         }
         list = list.child(
             row()
@@ -2545,6 +2560,39 @@ fn facts_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
                 ),
         );
     }
+    let head = col()
+        .w_full()
+        .fill(glass_still_panel_fill())
+        .child(
+            el().w_full()
+                .pt(12.0)
+                .px(16.0)
+                .pb(10.0)
+                .child(text(facts.title).font(type_section()).color(FG)),
+        )
+        .child(divider());
+    let body = col()
+        .w_full()
+        .max_h(360.0)
+        .px(16.0)
+        .pt(4.0)
+        .pb(12.0)
+        .gap(6.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(
+            ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+        )
+        .child(list)
+        .children(facts.note.map(|n| {
+            text(n)
+                .font(type_small())
+                .color(warn())
+                .w_full()
+                .wrap()
+                .pb(4.0)
+        }));
     let panel = col()
         .key("pc-facts-pop")
         .w(scaled(320.0))
@@ -2553,23 +2601,16 @@ fn facts_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
         .clip_rounded(RADIUS_PANEL)
         .hit()
         .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Popover))
+        .liquid_glass(exo_kit::exo_glass(ExoGlass::Popover))
         .transition(popover_transition_for(Side::Bottom, Align::Start))
         .role("dialog")
         .label(facts.title)
+        .focusable(true)
+        .autofocus()
         .focus_return(anchor)
         .anchored_fit(anchor, Side::Bottom, Align::Start, 6.0)
-        .pt(14.0)
-        .px(16.0)
-        .pb(10.0)
-        .gap(6.0)
-        .child(text(facts.title).font(type_section()).color(FG))
-        .child(list)
-        .children(
-            facts
-                .note
-                .map(|n| text(n).font(type_small()).color(warn()).wrap().pb(4.0)),
-        );
+        .child(head)
+        .child(body);
     el().key("pc-facts-root")
         .absolute(0.0, 0.0)
         .size(0.0, 0.0)
@@ -2607,69 +2648,86 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     };
 
     if let Some(which) = sheet {
-        let (title, close_label, body_inner) = match which {
-            PcPartMenu::Display => ("Display", "Close Display", display_menu_body(s)),
-            PcPartMenu::Board => ("Motherboard", "Close Motherboard", board_menu_body(s)),
-            _ => ("Graphics", "Close Graphics", graphics_menu_body(s)),
+        let (title, close_label, anchor, body_inner) = match which {
+            PcPartMenu::Display => (
+                "Display",
+                "Close display",
+                "pc-cell-display",
+                display_menu_body(s),
+            ),
+            PcPartMenu::Board => (
+                "Motherboard",
+                "Close motherboard",
+                "pc-cell-board",
+                board_menu_body(s),
+            ),
+            _ => (
+                "Graphics",
+                "Close graphics",
+                "pc-cell-graphics",
+                graphics_menu_body(s),
+            ),
         };
-        let head = row()
+        let head = col()
             .w_full()
-            .pt(14.0)
-            .px(20.0)
-            .pb(10.0)
-            .justify_between()
-            .center_y()
-            .child(text(title).font(type_section()).color(FG))
+            .fill(glass_still_panel_fill())
             .child(
-                el().key("pc-part-menu-close")
-                    .role("button")
-                    .label(close_label)
-                    .focusable(true)
-                    .hit()
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .cursor(Cursor::Pointer)
-                    .size(28.0, 28.0)
-                    .radius(14.0)
-                    .center()
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .motion(SPRING_QUICK)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.part_menu = None;
-                        s.pc.armed_confirm = None;
-                    })
-                    .child(icon_close(15.0, FG)),
-            );
+                row()
+                    .w_full()
+                    .pt(14.0)
+                    .px(20.0)
+                    .pb(10.0)
+                    .justify_between()
+                    .center_y()
+                    .child(text(title).font(type_section()).color(FG))
+                    .child(
+                        IconBtn::quiet("pc-part-menu-close", close_label, icon_close(15.0, FG))
+                            .compact()
+                            .on_press(|s: &mut AppState| {
+                                s.pc.part_menu = None;
+                                s.pc.armed_confirm = None;
+                            })
+                            .autofocus(),
+                    ),
+            )
+            .child(divider());
         let body = col()
             .key("pc-part-menu-scroll")
             .w_full()
+            .shrink()
+            .min_h(0.0)
             .max_h(620.0)
             .px(20.0)
             .pb(20.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .clip_fade_linear(0.0, 0.0, 0.0, 24.0)
+            .scroll_fade(
+                ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+            )
             .child(body_inner);
         let card = col()
             .key("pc-part-menu")
-            .w(580.0)
+            .w_full()
+            .max_w(580.0)
+            .shrink()
+            .min_h(0.0)
             .radius(RADIUS_PANEL)
             .continuous_corners()
             .clip_rounded(RADIUS_PANEL)
             .hit()
             .cursor(Cursor::Default)
-            .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
+            .liquid_glass(exo_kit::exo_glass(ExoGlass::Sheet))
             .role("dialog")
             .label(title)
-            .transition(popover_transition_from(rune::Vec2::new(0.5, 1.0)))
+            .transition(modal_card_transition())
             .modal(true, |s: &mut AppState| {
                 s.pc.part_menu = None;
                 s.pc.armed_confirm = None;
             })
-            .modal_scrim(exo_kit::scrim_fill())
+            .modal_scrim(scrim_fill())
             .modal_live(["top-bar"])
+            .focus_return(anchor)
             .on_key(|s: &mut AppState, ev, _| {
                 if ev.key == Key::Escape {
                     if s.pc.armed_confirm.is_some() {
@@ -2687,13 +2745,8 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
         layers.push(
             col()
                 .key("pc-part-menu-host")
-                .pin(
-                    Some(0.0),
-                    Some(exo_kit::TITLEBAR_HEIGHT + 16.0),
-                    Some(0.0),
-                    Some(20.0),
-                )
-                .px(24.0)
+                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .padding(PAGE_GUTTER)
                 .center()
                 .child(card),
         );
@@ -2710,4 +2763,207 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     }
 
     layers
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::pc_state::{DriverInstallOverlayState, PcPartMenu};
+    use crate::shell;
+    use crate::state::{AppState, Room};
+    use exo_rpc::{Afmf3State, DriverLatest, DriverState};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    fn focused_key(rt: &Runtime<AppState>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|el| el.focused)
+            .and_then(|el| el.key)
+    }
+
+    fn demo_driver_state() -> DriverState {
+        DriverState {
+            ok: true,
+            vendor: Some("nvidia".into()),
+            installed: Some("566.14".into()),
+            update: true,
+            latest: Some(DriverLatest {
+                version: "566.36".into(),
+                released: Some("2026-11-18".into()),
+                size: 742_000_000,
+                kind: "Game Ready".into(),
+                page: None,
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn overlays_take_focus_and_driver_install_modal_traps_until_terminal() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::ExoAi);
+        s.pc.part_menu = Some(PcPartMenu::Graphics);
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(focused_key(&rt).as_deref(), Some("pc-part-menu-close"));
+
+        rt.state.pc.gpu_driver = Some(demo_driver_state());
+        rt.state.pc.gpu_driver_consent_open = true;
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert_eq!(focused_key(&rt).as_deref(), Some("driver-consent-cancel"));
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(!rt.state.pc.gpu_driver_consent_open);
+
+        rt.state.pc.part_menu = None;
+        rt.frame(4.5 / 60.0);
+        rt.settle_all();
+        rt.frame(4.75 / 60.0);
+        assert_eq!(focused_key(&rt).as_deref(), Some("pc-cell-graphics"));
+
+        let mut ov_s = AppState::with_demo_games();
+        ov_s.switch_room(Room::ExoAi);
+        ov_s.pc.auto_tune_running = true;
+        let mut ov_rt = Runtime::new(
+            ov_s,
+            |st: &AppState, _| {
+                rune::el()
+                    .w_full()
+                    .h_full()
+                    .child(
+                        exo_kit::Btn::secondary("bg-behind", "Behind")
+                            .on_press(|s: &mut AppState| s.notice = Some("bg-clicked".into())),
+                    )
+                    .children(super::part_menu_layers(st))
+            },
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        ov_rt.frame(0.0);
+        ov_rt.settle_all();
+        ov_rt.frame(1.0 / 60.0);
+        assert_eq!(focused_key(&ov_rt).as_deref(), Some("exo-at-cinema-card"));
+        ov_rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        ov_rt.frame(2.0 / 60.0);
+        assert!(ov_rt.state.pc.auto_tune_running);
+
+        ov_rt.update(|st, _| {
+            st.pc.auto_tune_running = false;
+            st.pc.driver_install_overlay = Some(DriverInstallOverlayState {
+                kind: "gpu".into(),
+                phase: "installing".into(),
+                name: Some("NVIDIA".into()),
+                version: Some("566.36".into()),
+                share: Some(0.45),
+                size: Some(742_000_000),
+                ..Default::default()
+            });
+        });
+        ov_rt.frame(3.0 / 60.0);
+        ov_rt.settle_all();
+        ov_rt.frame(4.0 / 60.0);
+        assert_eq!(
+            focused_key(&ov_rt).as_deref(),
+            Some("driver-install-overlay")
+        );
+        if let Some((bg, _)) = ov_rt.presented("bg-behind") {
+            let bx = bg[0] + bg[2] * 0.5;
+            let by = bg[1] + bg[3] * 0.5;
+            ov_rt.pointer_move(bx, by);
+            ov_rt.pointer_down(bx, by);
+            ov_rt.pointer_up(bx, by);
+            ov_rt.frame(4.5 / 60.0);
+        }
+        assert!(
+            ov_rt.state.notice.is_none(),
+            "running driver install overlay must block background clicks"
+        );
+        ov_rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        ov_rt.frame(4.75 / 60.0);
+        assert_eq!(
+            focused_key(&ov_rt).as_deref(),
+            Some("driver-install-overlay"),
+            "running driver install overlay must trap Tab"
+        );
+        ov_rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        ov_rt.frame(5.0 / 60.0);
+        assert!(
+            ov_rt.state.pc.driver_install_overlay.is_some(),
+            "running driver install overlay must trap Escape"
+        );
+
+        ov_rt.update(|st, _| {
+            st.pc.driver_install_overlay.as_mut().unwrap().phase = "done".into();
+        });
+        ov_rt.frame(6.0 / 60.0);
+        ov_rt.settle_all();
+        ov_rt.frame(7.0 / 60.0);
+        assert_eq!(
+            focused_key(&ov_rt).as_deref(),
+            Some("driver-install-dismiss")
+        );
+        ov_rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        ov_rt.frame(8.0 / 60.0);
+        assert!(
+            ov_rt.state.pc.driver_install_overlay.is_none(),
+            "completed driver install overlay must dismiss on Escape"
+        );
+    }
+
+    #[test]
+    fn disabled_menu_controls_ignore_clicks() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::ExoAi);
+        s.pc.part_menu = Some(PcPartMenu::Graphics);
+        s.pc.gpu_driver = Some(demo_driver_state());
+        s.pc.gpu_driver_starting = true;
+        s.pc.afmf3 = Some(Afmf3State {
+            ok: true,
+            offer: true,
+            on: false,
+            ..Default::default()
+        });
+        s.pc.afmf3_busy = true;
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        for key in ["gpu-driver-action", "gpu-afmf3-switch"] {
+            if let Some((rect, _)) = rt.presented(key) {
+                let cx = rect[0] + rect[2] * 0.5;
+                let cy = rect[1] + rect[3] * 0.5;
+                rt.pointer_move(cx, cy);
+                rt.pointer_down(cx, cy);
+                rt.pointer_up(cx, cy);
+                rt.frame(2.0 / 60.0);
+            }
+        }
+        assert!(
+            !rt.state.pc.gpu_driver_consent_open,
+            "disabled gpu-driver-action must not open consent dialog"
+        );
+        assert!(
+            !rt.state.pc.afmf3.as_ref().unwrap().on,
+            "disabled gpu-afmf3-switch must not toggle"
+        );
+    }
 }

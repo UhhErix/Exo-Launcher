@@ -1,10 +1,11 @@
 use crate::state::AppState;
 use exo_kit::{
-    FG, RADIUS_PILL, bad, fg_muted, float_line, glass_still_panel_fill, good, icon_check,
-    type_control, type_section, type_small,
+    FG, RADIUS_PILL, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, SPRING_QUICK, bad,
+    card_border, fg_muted, glass_still_panel_fill, good, hairline, icon_check, type_control,
+    type_section, type_small,
 };
 use exo_rpc::{FrameGenRoute, Game, GameFrameGen};
-use rune::{El, col, row, text};
+use rune::{El, SpringPair, Transition, col, row, text};
 
 fn curly(text: &str) -> String {
     text.replace('\'', "\u{2019}")
@@ -15,18 +16,18 @@ pub fn route_short_label(route: Option<&FrameGenRoute>) -> String {
         return "Not available".into();
     };
     match route.kind.as_str() {
-        "native_dlss" => "Built in · DLSS".into(),
-        "native_fsr" => "Built in · FSR 3".into(),
-        "native_xess" => "Built in · XeSS".into(),
+        "native_dlss" => "Built into the game · DLSS".into(),
+        "native_fsr" => "Built into the game · FSR 3".into(),
+        "native_xess" => "Built into the game · XeSS".into(),
         "mod_optiscaler" => {
             if route.label.contains("OptiScaler FG") {
-                "OptiScaler FG".into()
+                "OptiScaler frame generation".into()
             } else {
                 "OptiScaler".into()
             }
         }
-        "mod_exo_fg_bridge" => "Exo FG Bridge".into(),
-        "mod_dlssg" => "DLSSG SM86".into(),
+        "mod_exo_fg_bridge" => "Exo frame generation".into(),
+        "mod_dlssg" => "NVIDIA DLSS frame generation".into(),
         "mod_mfg" => "MFG Unlocker".into(),
         "mod_other" => curly(&route.label),
         "driver_smooth_motion" => {
@@ -38,9 +39,9 @@ pub fn route_short_label(route: Option<&FrameGenRoute>) -> String {
         }
         "driver_afmf" => {
             if route.active {
-                "AFMF".into()
+                "AMD Fluid Motion Frames".into()
             } else {
-                "AFMF · Off".into()
+                "AMD Fluid Motion Frames · off".into()
             }
         }
         "driver_xess_override" => match route.choice_value.as_deref() {
@@ -60,14 +61,14 @@ pub fn route_short_label(route: Option<&FrameGenRoute>) -> String {
 
 pub fn summary_for(state: Option<&GameFrameGen>) -> (String, rune::Color) {
     let Some(fg) = state else {
-        return ("Checking frame generation...".into(), fg_muted());
+        return ("Checking frame generation…".into(), fg_muted());
     };
     if !fg.ok && fg.routes.is_empty() {
         let msg = fg
             .message
             .as_deref()
             .filter(|m| !m.is_empty())
-            .unwrap_or("Could not check");
+            .unwrap_or("Could not check frame generation. Reopen this game to try again.");
         return (curly(msg), bad());
     }
     let selected = fg
@@ -124,13 +125,23 @@ pub fn view(s: &AppState, _game: &Game) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(3.0)
-        .child(text("Frame generation").font(type_section()).color(FG))
+        .child(
+            text("Frame generation")
+                .font(type_section())
+                .color(FG)
+                .w_full()
+                .wrap(),
+        )
         .child(
             text(sub_text)
                 .key("gp-fg-word")
                 .font(type_small())
                 .color(sub_color)
-                .truncate(),
+                .w_full()
+                .wrap()
+                .transition(
+                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                ),
         );
 
     let right = tag.map(|label| {
@@ -142,7 +153,8 @@ pub fn view(s: &AppState, _game: &Game) -> El {
             .center_y()
             .radius(RADIUS_PILL)
             .fill(glass_still_panel_fill())
-            .border(1.0, float_line())
+            .border(1.0, card_border())
+            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
             .child(icon_check(12.0, good()))
             .child(text(label).font(type_control()).color(FG))
     });
@@ -150,15 +162,14 @@ pub fn view(s: &AppState, _game: &Game) -> El {
     col()
         .key("gp-fg-row")
         .w_full()
-        .py(6.0)
-        .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+        .py(ROW_PAD_Y)
+        .px(ROW_PAD_X)
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .child(
             row()
                 .w_full()
-                .min_h(44.0)
-                .py(6.0)
-                .gap(12.0)
+                .min_h(ROW_INNER_MIN_H)
+                .gap(ROW_GAP)
                 .justify_between()
                 .center_y()
                 .child(left)
@@ -239,7 +250,7 @@ mod tests {
                     "native_dlss",
                     "native",
                     "native_dlss",
-                    "Built into the game (DLSS)",
+                    "Built into the game · DLSS",
                     "Built into the game · DLSS",
                 ),
                 sample_route(
@@ -306,7 +317,10 @@ mod tests {
             "OptiScaler FG",
             "OptiScaler FG",
         );
-        assert_eq!(route_short_label(Some(&optifg)), "OptiScaler FG");
+        assert_eq!(
+            route_short_label(Some(&optifg)),
+            "OptiScaler frame generation"
+        );
     }
 
     #[test]

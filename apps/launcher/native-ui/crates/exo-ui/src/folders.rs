@@ -5,20 +5,20 @@ use crate::library_state::{
 };
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort};
 use exo_kit::{
-    BG, ExoGlass, FG, FOLDER_COLOR_IDS, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
-    RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, SelectOption,
-    SelectTrigger, TRANSPARENT, bad, danger_button, fg_faint, fg_muted, folder_color_label,
-    folder_color_mix_black, folder_color_swatch, glass_button_opt, glass_control_fill,
-    glass_icon_circle_opt, glass_panel_fill, glass_rim, hover_fill, icon_check, icon_edit,
-    icon_image_upload, icon_search, icon_zoom_in, icon_zoom_out, modal_card_transition,
-    modal_scrim_transition, primary_button, scrim_fill, select_menu_layers, select_trigger,
-    slider_drag_fraction, slider_range, slider_track, subtle_fill, type_body, type_control,
-    type_section, type_small, type_title,
+    BG, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, FOLDER_COLOR_IDS, IconBtn,
+    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
+    RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, SelectOption,
+    SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, bad, card_border, fg_muted, focus_ring_color,
+    folder_color_label, folder_color_mix_black, folder_color_swatch, glass_control_fill,
+    glass_panel_fill, glass_rim, hover_fill, icon_check, icon_edit, icon_image_upload,
+    icon_zoom_in, icon_zoom_out, modal_card_transition, modal_scrim_transition, pressed_fill,
+    scrim_fill, search_field, select_menu_layers, select_trigger, slider_drag_fraction,
+    slider_range, slider_track, status_dot_color, type_body, type_section, type_small, type_title,
 };
 use exo_rpc::Game;
 use rune::{
-    Align, Cursor, El, FileDialogOptions, Phase, ScrollSpec, SurfaceFit, TextEdit, TextStyle, col,
-    edit_access, el, row, text, text_input,
+    Align, Cursor, El, FileDialogOptions, Key, Phase, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
+    Transition, col, edit_access, el, row, text, text_input,
 };
 use std::rc::Rc;
 
@@ -46,7 +46,7 @@ fn folder_art_el(
         art = art.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .linear_gradient(std::f32::consts::PI, [(0.0, top), (1.0, bot)])
-                .border(1.0, FG.alpha(0.14)),
+                .border(1.0, card_border()),
         );
 
         let papers: Vec<&Game> = folder.games.iter().take(3).collect();
@@ -55,17 +55,17 @@ fn folder_art_el(
         let paper_h = paper_w * 1.5;
         for (idx, game) in papers.iter().enumerate() {
             let n = idx as f32 - (count.saturating_sub(1) as f32) * 0.5;
-            let spread = if hovered { 0.44 } else { 0.38 };
-            let lift = if hovered { -14.0 } else { 0.0 };
-            let left = (w - paper_w) * 0.5 + n * (paper_w * spread);
-            let bottom = h * 0.40 - lift;
+            let base_left = (w - paper_w) * 0.5 + n * (paper_w * 0.38);
+            let base_bottom = h * 0.40;
+            let dx = if hovered { n * (paper_w * 0.06) } else { 0.0 };
+            let dy = if hovered { -20.0 } else { 0.0 };
             let paper = cover_surface(game, s, scale, [paper_w, paper_h], false, true, false)
-                .radius(RADIUS_CARD * 0.6)
-                .clip_rounded(RADIUS_CARD * 0.6)
+                .radius(RADIUS_SMALL)
+                .clip_rounded(RADIUS_SMALL)
                 .shadow(4.0, 14.0, BG.alpha(0.45));
             art = art.child(
-                el().pin(Some(left), None, None, Some(bottom))
-                    .offset(0.0, if hovered { -6.0 } else { 0.0 })
+                el().pin(Some(base_left), None, None, Some(base_bottom))
+                    .offset(dx, dy)
                     .offset_motion(SPRING_MOVE)
                     .child(paper),
             );
@@ -80,9 +80,9 @@ fn folder_art_el(
         .pb(12.0)
         .justify_end()
         .gap(2.0)
-        .radius(RADIUS_CARD * 0.85)
+        .radius(RADIUS_CARD)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD * 0.85)
+        .clip_rounded(RADIUS_CARD)
         .liquid_glass(exo_kit::exo_glass(ExoGlass::Control))
         .border_gradient(1.0, FG.alpha(0.22), TRANSPARENT);
 
@@ -101,7 +101,7 @@ fn folder_art_el(
 
     flap = flap.child(
         text(folder.name.clone())
-            .font(TextStyle::new(type_control().size, 650.0))
+            .font(type_section())
             .color(FG)
             .truncate(),
     );
@@ -156,7 +156,11 @@ pub fn folder_card(
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
+        .press_on_down()
         .press_scale(PRESS_SCALE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .size(card_w, card_h)
         .radius(RADIUS_CARD)
         .continuous_corners()
@@ -310,6 +314,17 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     };
     let cols = folder.games.len().clamp(3, 5);
     let panel_w = (cols as f32 * ALL_CARD_W) + ((cols.saturating_sub(1)) as f32 * 12.0) + 64.0;
+    let max_panel_w = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - PAGE_GUTTER * 2.0).max(320.0)
+    } else {
+        1040.0
+    };
+    let max_panel_h = if s.chrome.window_height > 0.0 {
+        (s.chrome.window_height - TITLEBAR_HEIGHT - PAGE_GUTTER * 2.0).max(320.0)
+    } else {
+        700.0
+    };
+    let clamped_panel_h = 700.0_f32.min(max_panel_h);
     let folder_id_edit = folder.id.clone();
     let folder_id_sort = folder.id.clone();
     let sort_label = if folder.sort == "folder" {
@@ -326,6 +341,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .radius(RADIUS_PILL)
             .fill(glass_control_fill())
             .border(1.0, glass_rim())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(
                 text_input(&s.lib.folder_rename_input, type_title())
                     .key("folder-panel-rename-input")
@@ -345,13 +361,19 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .label(folder.name.clone())
             .cursor(Cursor::Text)
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
+            .press_on_down()
+            .press_scale(PRESS_SCALE)
             .px(14.0)
             .py(4.0)
             .gap(10.0)
             .center_y()
             .radius(RADIUS_PILL)
             .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.lib.folder_renaming = true;
                 if let Some(f) = s.open_folder_view() {
@@ -360,11 +382,11 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
                 tx.focus("folder-panel-rename-input", false);
             });
         if folder.color != "gray" {
-            btn = btn.child(
-                el().size(10.0, 10.0)
-                    .radius(5.0)
-                    .fill(folder_color_swatch(folder.color, 1.0)),
-            );
+            btn = btn.child(status_dot_color(
+                folder_color_swatch(folder.color, 1.0),
+                10.0,
+                None,
+            ));
         }
         btn.child(text(folder.name.clone()).font(type_title()).color(FG))
     };
@@ -372,18 +394,13 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let sort_trigger = select_trigger(
         SelectTrigger::new("folder-panel-sort", "Sort folder", sort_label)
             .open(s.lib.folder_sort_open)
+            .gamepad_focus(s.input_mode == InputMode::Gamepad)
             .flat(true),
         |s: &mut AppState, _| s.lib.folder_sort_open = !s.lib.folder_sort_open,
     );
 
-    let edit_btn = glass_icon_circle_opt(
-        "folder-panel-edit",
-        "Edit folder",
-        32.0,
-        icon_edit(15.0, fg_muted()),
-        false,
-    )
-    .on_press(move |s: &mut AppState| s.open_edit_folder_sheet(&folder_id_edit));
+    let edit_btn = IconBtn::secondary("folder-panel-edit", "Edit folder", icon_edit(15.0, FG))
+        .on_press(move |s: &mut AppState| s.open_edit_folder_sheet(&folder_id_edit));
 
     let head = row()
         .w_full()
@@ -420,8 +437,9 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .collect();
 
     let row_count = folder.games.len().div_ceil(cols).max(1);
+    let max_grid_h = (clamped_panel_h - 140.0).clamp(200.0, 560.0);
     let grid_h = (row_count as f32 * ALL_CARD_H + row_count.saturating_sub(1) as f32 * 12.0 + 16.0)
-        .min(560.0);
+        .min(max_grid_h);
     let grid = col()
         .w_full()
         .h(grid_h)
@@ -434,8 +452,10 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     let panel = col()
         .key("folder-panel")
-        .w(panel_w.min(1040.0))
-        .max_h(720.0)
+        .role("dialog")
+        .label(folder.name.clone())
+        .w(panel_w.min(1040.0).min(max_panel_w))
+        .max_h(clamped_panel_h)
         .px(32.0)
         .pt(26.0)
         .pb(32.0)
@@ -452,7 +472,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     let mut layers = vec![
         el().key("folder-panel-scrim")
-            .pin(Some(0.0), Some(52.0), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
             .fill(scrim_fill())
             .center()
             .transition(modal_scrim_transition())
@@ -513,8 +533,13 @@ fn folder_panel_game_tile(
         .label(game.title.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(2.0, 3.0, FG)
         .hit()
+        .press_on_down()
         .press_scale(PRESS_SCALE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .size(ALL_CARD_W, ALL_CARD_H)
         .radius(RADIUS_CARD)
         .continuous_corners()
@@ -608,10 +633,27 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
         folder_color_swatch(sheet.color, 1.0)
     };
 
+    let body_transition =
+        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK));
     let body = if let Some(crop) = s.lib.folder_cropper.as_ref() {
         folder_cropper_body(s, crop, sheet.name.text.trim())
+            .key("folder-sheet-cropper-body")
+            .transition(body_transition)
     } else {
         folder_sheet_body(s, sheet, accent, scale)
+            .key("folder-sheet-edit-body")
+            .transition(body_transition)
+    };
+
+    let max_w = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - PAGE_GUTTER * 2.0).max(320.0)
+    } else {
+        860.0
+    };
+    let max_h = if s.chrome.window_height > 0.0 {
+        (s.chrome.window_height - TITLEBAR_HEIGHT - PAGE_GUTTER * 2.0).max(320.0)
+    } else {
+        700.0
     };
 
     let mut panel = el()
@@ -624,8 +666,8 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
         } else {
             "Edit folder"
         })
-        .w(860.0)
-        .h(760.0)
+        .w(860.0_f32.min(max_w))
+        .h(700.0_f32.min(max_h))
         .px(32.0)
         .pt(26.0)
         .pb(24.0)
@@ -637,8 +679,10 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Panel))
         .transition(modal_card_transition())
         .modal_tx(true, |s: &mut AppState, tx| {
-            if s.lib.folder_cropper.is_some() {
-                s.lib.folder_cropper = None;
+            if let Some(ref c) = s.lib.folder_cropper {
+                if !c.busy {
+                    s.lib.folder_cropper = None;
+                }
             } else {
                 s.request_close_folder_sheet(tx);
             }
@@ -676,7 +720,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     vec![
         el().key("folder-sheet-host")
-            .pin(Some(0.0), Some(52.0), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
             .center()
             .child(panel),
     ]
@@ -717,14 +761,20 @@ fn folder_sheet_body(
                 .key(format!("folder-swatch-{cid}"))
                 .role("radio")
                 .label(folder_color_label(cid))
+                .checked(selected)
+                .focus_selected(selected)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
                 .size(24.0, 24.0)
-                .radius(12.0)
+                .radius(RADIUS_PILL)
                 .fill(folder_color_swatch(cid, 1.0))
+                .hover(folder_color_swatch(cid, 0.88))
+                .press(folder_color_swatch(cid, 0.76))
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .motion(SPRING_BASE)
                 .on_press(move |s: &mut AppState| {
                     if let Some(sh) = s.lib.folder_sheet.as_mut() {
@@ -747,6 +797,7 @@ fn folder_sheet_body(
         .radius(RADIUS_PILL)
         .fill(glass_control_fill())
         .border(1.0, glass_rim())
+        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(
             text_input(&sheet.name, type_body())
                 .key("folder-sheet-name-input")
@@ -768,10 +819,19 @@ fn folder_sheet_body(
         .w_full()
         .gap(16.0)
         .center_y()
+        .flex_wrap()
         .child(name_field)
-        .child(row().gap(8.0).center_y().children(swatches));
+        .child(
+            row()
+                .role("radiogroup")
+                .label("Folder color")
+                .focus_group()
+                .gap(8.0)
+                .center_y()
+                .children(swatches),
+        );
 
-    let mut pic_row = row().w_full().gap(8.0).center_y();
+    let mut pic_row = row().w_full().gap(8.0).center_y().flex_wrap();
     if let Some(art_url) = sheet.art.as_deref()
         && let Some(img) = s.folder_art_image(art_url, scale)
     {
@@ -788,85 +848,64 @@ fn folder_sheet_body(
         "Add picture"
     };
     pic_row = pic_row.child(
-        glass_button_opt(
-            "folder-sheet-pick-pic",
-            pic_btn_label,
-            Some(icon_image_upload(15.0, FG)),
-            false,
-        )
-        .border(1.0, glass_rim())
-        .on_press_tx(|_: &mut AppState, tx| {
-            let opts =
-                FileDialogOptions::default().filter("Pictures", &["png", "jpg", "jpeg", "webp"]);
-            tx.open_file(opts, |s: &mut AppState, res, _| match res {
-                Ok(Some(path)) => s.open_folder_cropper_from_path(&path),
-                Ok(None) => {}
-                Err(_) => {
-                    if let Some(sh) = s.lib.folder_sheet.as_mut() {
-                        sh.picture_error = Some("The file picker didn't open. Try again.".into());
+        Btn::secondary("folder-sheet-pick-pic", pic_btn_label)
+            .icon(icon_image_upload(15.0, FG))
+            .on_press_tx(|_: &mut AppState, tx| {
+                let opts = FileDialogOptions::default()
+                    .filter("Pictures", &["png", "jpg", "jpeg", "webp"]);
+                tx.open_file(opts, |s: &mut AppState, res, _| match res {
+                    Ok(Some(path)) => s.open_folder_cropper_from_path(&path),
+                    Ok(None) => {}
+                    Err(_) => {
+                        if let Some(sh) = s.lib.folder_sheet.as_mut() {
+                            sh.picture_error =
+                                Some("The file picker didn’t open. Try again.".into());
+                        }
                     }
-                }
-            });
-        }),
+                });
+            }),
     );
     if sheet.art.is_some() {
         pic_row = pic_row.child(
-            glass_button_opt("folder-sheet-remove-pic", "Remove picture", None, false)
-                .border(1.0, glass_rim())
-                .on_press(|s: &mut AppState| {
+            Btn::secondary("folder-sheet-remove-pic", "Remove picture").on_press(
+                |s: &mut AppState| {
                     if let Some(sh) = s.lib.folder_sheet.as_mut() {
                         sh.art = None;
                     }
-                }),
+                },
+            ),
         );
     }
     if let Some(err) = sheet.picture_error.as_deref() {
         pic_row = pic_row.child(text(err.to_string()).font(type_small()).color(bad()));
     }
 
-    let search_field = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .h(34.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(glass_control_fill())
-        .border(1.0, glass_rim())
-        .child(icon_search(15.0, fg_muted()))
-        .child(
-            text_input(&sheet.search, type_body())
-                .key("folder-sheet-search-input")
-                .label("Search your games")
-                .grow(1.0)
-                .single_line()
-                .color(FG)
-                .placeholder("Search your games", fg_muted())
-                .on_edit(edit_access(|s: &mut AppState| {
-                    match s.lib.folder_sheet.as_mut() {
-                        Some(sheet) => &mut sheet.search,
-                        None => &mut s.ui_discard_edit,
-                    }
-                })),
-        );
+    let search_bar = el().grow(1.0).min_w(0.0).child(
+        search_field(
+            "folder-sheet-search-input",
+            &sheet.search,
+            "Search your games",
+        )
+        .placeholder("Search your games")
+        .on_edit(|s: &mut AppState| match s.lib.folder_sheet.as_mut() {
+            Some(sheet) => &mut sheet.search,
+            None => &mut s.ui_discard_edit,
+        }),
+    );
 
-    let mut tools_row = row().w_full().gap(8.0).center_y().child(search_field);
+    let mut tools_row = row().w_full().gap(8.0).center_y().child(search_bar);
     if !not_installed.is_empty() {
         let toggle_ids = not_installed;
         let remove = all_not_installed;
         tools_row = tools_row.child(
-            glass_button_opt(
+            Btn::secondary(
                 "folder-sheet-toggle-not-installed",
                 if remove {
-                    "Remove not installed"
+                    "Deselect uninstalled games"
                 } else {
-                    "Add all not installed"
+                    "Select all uninstalled games"
                 },
-                None,
-                false,
             )
-            .border(1.0, glass_rim())
             .on_press(move |s: &mut AppState| {
                 if let Some(sh) = s.lib.folder_sheet.as_mut() {
                     if remove {
@@ -891,7 +930,7 @@ fn folder_sheet_body(
             .w_full()
             .py(32.0)
             .center()
-            .child(text("No games match.").font(type_body()).color(fg_muted()))
+            .child(text("No games match").font(type_body()).color(fg_muted()))
     } else {
         let rows: Vec<El> = shown
             .chunks(pick_cols)
@@ -905,12 +944,18 @@ fn folder_sheet_body(
                             .key(format!("folder-pick-{}", game.id))
                             .role("option")
                             .label(game.title.clone())
+                            .checked(on)
                             .cursor(Cursor::Pointer)
                             .focusable(true)
+                            .focus_ring(2.0, 3.0, FG)
                             .hit()
+                            .press_on_down()
                             .press_scale(PRESS_SCALE)
+                            .hover(hover_fill())
+                            .press(pressed_fill())
+                            .hover_motion(SPRING_QUICK, SPRING_BASE)
                             .size(pick_w, pick_h)
-                            .radius(10.0)
+                            .radius(RADIUS_SMALL)
                             .continuous_corners()
                             .motion(SPRING_QUICK)
                             .on_press(move |s: &mut AppState| {
@@ -924,14 +969,14 @@ fn folder_sheet_body(
                             })
                             .child(
                                 cover_surface(game, s, scale, [pick_w, pick_h], false, true, false)
-                                    .radius(10.0)
-                                    .clip_rounded(10.0),
+                                    .radius(RADIUS_SMALL)
+                                    .clip_rounded(RADIUS_SMALL),
                             );
                         if on {
                             tile = tile.outline(2.0, 2.0, accent).child(
                                 el().pin(None, Some(6.0), Some(6.0), None)
                                     .size(22.0, 22.0)
-                                    .radius(11.0)
+                                    .radius(RADIUS_PILL)
                                     .center()
                                     .fill(FG)
                                     .child(icon_check(14.0, PRIMARY_FG)),
@@ -963,32 +1008,17 @@ fn folder_sheet_body(
     };
     let cancel_armed = s.is_confirm_armed("folder-sheet-discard");
     let cancel_btn = if cancel_armed {
-        danger_button("folder-sheet-cancel", "Discard changes?", None)
+        Btn::danger("folder-sheet-cancel", "Discard changes?").armed(true)
     } else {
-        glass_button_opt("folder-sheet-cancel", "Cancel", None, false).border(1.0, glass_rim())
+        Btn::secondary("folder-sheet-cancel", "Cancel")
     }
     .on_press_tx(|s: &mut AppState, tx| s.request_close_folder_sheet(tx));
 
     let ready = sheet.is_ready();
     let save_label = if sheet.is_new { "Create" } else { "Save" };
-    let save_btn = if ready {
-        primary_button("folder-sheet-save", save_label, None)
-            .on_press(|s: &mut AppState| s.save_folder_sheet())
-    } else {
-        row()
-            .key("folder-sheet-save")
-            .role("button")
-            .label(save_label)
-            .disabled(true)
-            .hit()
-            .cursor(Cursor::NotAllowed)
-            .h(32.0)
-            .px(14.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(subtle_fill())
-            .child(text(save_label).font(type_control()).color(fg_faint()))
-    };
+    let save_btn = Btn::primary("folder-sheet-save", save_label)
+        .disabled(!ready)
+        .on_press(|s: &mut AppState| s.save_folder_sheet());
 
     let footer = row()
         .w_full()
@@ -1049,13 +1079,13 @@ fn folder_cropper_body(
         .px(14.0)
         .pb(14.0)
         .justify_end()
-        .radius(RADIUS_CARD * 0.85)
+        .radius(RADIUS_CARD)
         .fill(glass_control_fill())
         .border_gradient(1.0, FG.alpha(0.22), TRANSPARENT)
         .inert()
         .child(
             text(label.to_string())
-                .font(TextStyle::new(type_control().size, 650.0))
+                .font(type_section())
                 .color(FG)
                 .truncate(),
         );
@@ -1074,101 +1104,156 @@ fn folder_cropper_body(
         )
         .child(flap_preview);
 
-    let stage = el()
+    let mut stage = el()
         .key("folder-crop-stage")
+        .role("region")
+        .label("Crop area")
+        .focusable(!crop.busy)
+        .disabled(crop.busy)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .radius(12.0)
-        .clip_rounded(12.0)
+        .radius(RADIUS_CARD)
+        .clip_rounded(RADIUS_CARD)
         .fill(BG.alpha(0.60))
         .center()
-        .cursor(Cursor::Grab)
-        .hit()
-        .on_drag(move |s: &mut AppState, drag, _| {
-            let Some(c) = s.lib.folder_cropper.as_mut() else {
-                return;
-            };
-            let (cw, _) = crop_size(c.raw_width as f32, c.raw_height as f32, c.zoom);
-            let sc = frame_w / cw.max(1.0);
-            match drag.phase {
-                Phase::Down => {
-                    c.drag_origin = Some((drag.start_x, drag.start_y, c.crop_x, c.crop_y));
+        .cursor(if crop.busy {
+            Cursor::NotAllowed
+        } else {
+            Cursor::Grab
+        })
+        .hit();
+    if !crop.busy {
+        stage = stage
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .on_drag(move |s: &mut AppState, drag, _| {
+                let Some(c) = s.lib.folder_cropper.as_mut() else {
+                    return;
+                };
+                if c.busy {
+                    return;
                 }
-                Phase::Move => {
-                    if let Some((_, _, ox, oy)) = c.drag_origin {
+                let (cw, _) = crop_size(c.raw_width as f32, c.raw_height as f32, c.zoom);
+                let sc = frame_w / cw.max(1.0);
+                match drag.phase {
+                    Phase::Down => {
+                        c.drag_origin = Some((drag.start_x, drag.start_y, c.crop_x, c.crop_y));
+                    }
+                    Phase::Move => {
+                        if let Some((_, _, ox, oy)) = c.drag_origin {
+                            let (z, x, y) = fit_crop(
+                                c.raw_width as f32,
+                                c.raw_height as f32,
+                                c.zoom,
+                                ox - drag.dx / sc,
+                                oy - drag.dy / sc,
+                            );
+                            c.zoom = z;
+                            c.crop_x = x;
+                            c.crop_y = y;
+                        }
+                    }
+                    Phase::Up => {
+                        c.drag_origin = None;
+                    }
+                }
+            })
+            .on_wheel(move |s: &mut AppState, ev, _| {
+                let Some(c) = s.lib.folder_cropper.as_mut() else {
+                    return false;
+                };
+                if c.busy {
+                    return false;
+                }
+                let factor = (-ev.dy * 0.0025).exp();
+                let (old_w, old_h) = crop_size(c.raw_width as f32, c.raw_height as f32, c.zoom);
+                let next_z = (c.zoom * factor).clamp(1.0, CROP_MAX_ZOOM);
+                let (new_w, new_h) = crop_size(c.raw_width as f32, c.raw_height as f32, next_z);
+                let cx = c.crop_x + old_w * 0.5;
+                let cy = c.crop_y + old_h * 0.5;
+                let (z, x, y) = fit_crop(
+                    c.raw_width as f32,
+                    c.raw_height as f32,
+                    next_z,
+                    cx - new_w * 0.5,
+                    cy - new_h * 0.5,
+                );
+                c.zoom = z;
+                c.crop_x = x;
+                c.crop_y = y;
+                true
+            })
+            .on_key(|s: &mut AppState, ev, _| {
+                let Some(c) = s.lib.folder_cropper.as_mut() else {
+                    return false;
+                };
+                if c.busy {
+                    return false;
+                }
+                match &ev.key {
+                    Key::Left | Key::Right | Key::Up | Key::Down => {
+                        let (cw, _) = crop_size(c.raw_width as f32, c.raw_height as f32, c.zoom);
+                        let step = cw * if ev.mods.shift { 0.1 } else { 0.02 };
+                        let (dx, dy) = match ev.key {
+                            Key::Left => (step, 0.0),
+                            Key::Right => (-step, 0.0),
+                            Key::Up => (0.0, step),
+                            Key::Down => (0.0, -step),
+                            _ => (0.0, 0.0),
+                        };
                         let (z, x, y) = fit_crop(
                             c.raw_width as f32,
                             c.raw_height as f32,
                             c.zoom,
-                            ox - drag.dx / sc,
-                            oy - drag.dy / sc,
+                            c.crop_x + dx,
+                            c.crop_y + dy,
                         );
                         c.zoom = z;
                         c.crop_x = x;
                         c.crop_y = y;
+                        true
                     }
+                    Key::Text(t) if t == "+" || t == "=" || t == "-" || t == "_" => {
+                        let factor = if t == "+" || t == "=" { 1.1 } else { 1.0 / 1.1 };
+                        adjust_crop_zoom(s, factor);
+                        true
+                    }
+                    _ => false,
                 }
-                Phase::Up => {
-                    c.drag_origin = None;
-                }
-            }
-        })
-        .on_wheel(move |s: &mut AppState, ev, _| {
-            let Some(c) = s.lib.folder_cropper.as_mut() else {
-                return false;
-            };
-            let factor = (-ev.dy * 0.0025).exp();
-            let (old_w, old_h) = crop_size(c.raw_width as f32, c.raw_height as f32, c.zoom);
-            let next_z = (c.zoom * factor).clamp(1.0, CROP_MAX_ZOOM);
-            let (new_w, new_h) = crop_size(c.raw_width as f32, c.raw_height as f32, next_z);
-            let cx = c.crop_x + old_w * 0.5;
-            let cy = c.crop_y + old_h * 0.5;
-            let (z, x, y) = fit_crop(
-                c.raw_width as f32,
-                c.raw_height as f32,
-                next_z,
-                cx - new_w * 0.5,
-                cy - new_h * 0.5,
-            );
-            c.zoom = z;
-            c.crop_x = x;
-            c.crop_y = y;
-            true
-        })
-        .child(crop_frame);
+            });
+    }
+    stage = stage.child(crop_frame);
 
     let zoom_frac = ((crop.zoom - 1.0) / (CROP_MAX_ZOOM - 1.0)).clamp(0.0, 1.0);
+    let mut zoom_track = slider_track(
+        ZOOM_SLIDER,
+        "Zoom",
+        300.0,
+        zoom_frac,
+        s.chrome.slider_held(ZOOM_SLIDER).is_some(),
+        crop.busy,
+    );
+    if !crop.busy {
+        zoom_track = zoom_track.on_drag(move |s: &mut AppState, drag, _| {
+            let frac = slider_drag_fraction(drag, zoom_frac);
+            s.chrome.hold_slider(ZOOM_SLIDER, drag.phase, frac);
+            let target_zoom = 1.0 + frac * (CROP_MAX_ZOOM - 1.0);
+            set_crop_zoom(s, target_zoom);
+        });
+    }
     let zoom_bar = row()
         .w_full()
         .justify_center()
         .center_y()
         .gap(12.0)
         .child(
-            glass_icon_circle_opt(
-                "folder-crop-zoom-out",
-                "Zoom out",
-                28.0,
-                icon_zoom_out(14.0, fg_muted()),
-                false,
-            )
-            .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.0 / 1.15)),
+            IconBtn::secondary("folder-crop-zoom-out", "Zoom out", icon_zoom_out(14.0, FG))
+                .compact()
+                .disabled(crop.busy)
+                .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.0 / 1.15)),
         )
         .child(slider_range(
-            slider_track(
-                ZOOM_SLIDER,
-                "Zoom",
-                300.0,
-                zoom_frac,
-                s.chrome.slider_held(ZOOM_SLIDER).is_some(),
-                crop.busy,
-            )
-            .on_drag(move |s: &mut AppState, drag, _| {
-                let frac = slider_drag_fraction(drag, zoom_frac);
-                s.chrome.hold_slider(ZOOM_SLIDER, drag.phase, frac);
-                let target_zoom = 1.0 + frac * (CROP_MAX_ZOOM - 1.0);
-                set_crop_zoom(s, target_zoom);
-            }),
+            zoom_track,
             f64::from(crop.zoom),
             1.0,
             f64::from(CROP_MAX_ZOOM),
@@ -1177,14 +1262,10 @@ fn folder_cropper_body(
             |s: &mut AppState, v| set_crop_zoom(s, v as f32),
         ))
         .child(
-            glass_icon_circle_opt(
-                "folder-crop-zoom-in",
-                "Zoom in",
-                28.0,
-                icon_zoom_in(16.0, fg_muted()),
-                false,
-            )
-            .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.15)),
+            IconBtn::secondary("folder-crop-zoom-in", "Zoom in", icon_zoom_in(16.0, FG))
+                .compact()
+                .disabled(crop.busy)
+                .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.15)),
         );
 
     let mut foot = row().w_full().center_y().gap(8.0);
@@ -1198,16 +1279,16 @@ fn folder_cropper_body(
     }
     foot = foot
         .child(
-            glass_button_opt("folder-crop-cancel", "Cancel", None, false)
+            Btn::secondary("folder-crop-cancel", "Cancel")
+                .disabled(crop.busy)
                 .on_press(|s: &mut AppState| s.lib.folder_cropper = None),
         )
         .child(
-            primary_button(
+            Btn::primary(
                 "folder-crop-done",
                 if crop.busy { "Saving…" } else { "Done" },
-                None,
             )
-            .disabled(crop.busy)
+            .busy(crop.busy)
             .on_press(|s: &mut AppState| s.save_folder_cropper()),
         );
 

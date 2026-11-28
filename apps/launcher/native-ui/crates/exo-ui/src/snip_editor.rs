@@ -1,35 +1,38 @@
-use crate::devices_audio::device_btn;
 use crate::image_cache::bucket_dim;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, FG, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, bad, fg_faint, fg_muted,
-    filter_pill, float_line, glass_control_fill, glass_rim, good, hairline, hover_fill, icon_close,
-    icon_notes, icon_scissors, icon_sliders, icon_sparkles, primary_button, scaled, srgb,
-    type_body, type_control, type_section, type_small,
+    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_SMALL, ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, bad,
+    card_border, chip_row, fg_muted, focus_ring_color, folder_color_swatch, glass_rim_top,
+    glass_still_panel_fill, good, hairline, hover_fill, icon_notes, icon_scissors, icon_sliders,
+    icon_sparkles, pressed_fill, scaled, scrim_fill, selected_fill, spinner, type_body, type_small,
 };
 use exo_rpc::{
     ArtBase, CaptureItem, CaptureSaveImageReply, CaptureTextReply, METHOD_CAPTURE_SAVE_IMAGE,
     METHOD_CAPTURE_TEXT,
 };
 use rune::{
-    CanvasAnnotation, CanvasTool, Color, CropRect, Cursor, El, ImageCanvas, ImageCanvasState, Key,
-    KeyEvent, Pixels, TextStyle, Tx, col, el, row, text,
+    CanvasAnnotation, CanvasTool, ClipboardContent, ClipboardImage, Color, CropRect, Cursor, El,
+    ImageCanvas, ImageCanvasState, Key, KeyEvent, Pixels, ScrollSpec, Tx, col, el, row, text,
 };
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
 
 fn annotate_red() -> Color {
-    srgb(255, 92, 92, 1.0)
+    bad()
 }
+
 fn highlight_yellow() -> Color {
-    srgb(255, 214, 10, 0.45)
+    folder_color_swatch("yellow", 0.45)
 }
+
 fn blur_tint() -> Color {
-    srgb(36, 36, 41, 0.92)
+    glass_still_panel_fill()
 }
+
 fn crop_scrim() -> Color {
-    Color::BLACK.alpha(0.6)
+    scrim_fill()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -158,6 +161,51 @@ pub fn apply_cell_blur(
     }
 }
 
+fn export_png_parts(canvas: &ImageCanvasState, src_pixels: &Pixels) -> Result<Vec<u8>, String> {
+    let has_blur = canvas
+        .annotations()
+        .iter()
+        .any(|a| matches!(a, CanvasAnnotation::Rect { fill: Some(c), .. } if *c == blur_tint()));
+    if !has_blur {
+        return canvas
+            .export_png(src_pixels)
+            .map_err(|_| "Exo couldn’t save the snip. Try again.".into());
+    }
+    let (src_w, src_h, mut rgba) = src_pixels.to_rgba8();
+    let mut clean_canvas = ImageCanvasState::new(src_w, src_h);
+    if let Some(crop) = canvas.crop() {
+        clean_canvas.set_crop(Some(crop));
+    }
+    for ann in canvas.annotations() {
+        match ann {
+            CanvasAnnotation::Rect {
+                x,
+                y,
+                w,
+                h,
+                fill: Some(c),
+                ..
+            } if *c == blur_tint() => {
+                apply_cell_blur(
+                    &mut rgba,
+                    src_w,
+                    src_h,
+                    x.round().max(0.0) as u32,
+                    y.round().max(0.0) as u32,
+                    w.round().max(1.0) as u32,
+                    h.round().max(1.0) as u32,
+                );
+            }
+            other => clean_canvas.push_annotation(other.clone()),
+        }
+    }
+    let blurred_pixels = Pixels::new();
+    blurred_pixels.set(src_w, src_h, rgba);
+    clean_canvas
+        .export_png(&blurred_pixels)
+        .map_err(|_| "Exo couldn’t save the snip. Try again.".into())
+}
+
 pub struct SnipEditorState {
     pub item_id: String,
     pub tab: SnipTab,
@@ -165,9 +213,12 @@ pub struct SnipEditorState {
     pub crop_shape: CropShape,
     pub pixels: Option<Pixels>,
     pub canvas: ImageCanvasState,
+    pub loading: bool,
     pub busy: bool,
     pub reading_text: bool,
     pub vectorizing: bool,
+    pub confirm_delete: bool,
+    pub stage_size: Option<[f32; 2]>,
     pub said: Option<String>,
     pub error: Option<String>,
 }
@@ -192,9 +243,12 @@ impl SnipEditorState {
             crop_shape: CropShape::Free,
             pixels,
             canvas,
+            loading: false,
             busy: false,
             reading_text: false,
             vectorizing: false,
+            confirm_delete: false,
+            stage_size: None,
             said: None,
             error: None,
         }
@@ -232,7 +286,7 @@ impl SnipEditorState {
                 }
                 SnipMarkupTool::Highlight => {
                     self.canvas.set_tool(CanvasTool::Rect);
-                    self.canvas.set_color(Color::TRANSPARENT);
+                    self.canvas.set_color(TRANSPARENT);
                     self.canvas.set_stroke_width(0.0);
                     self.canvas.set_rect_fill(Some(highlight_yellow()));
                 }
@@ -250,56 +304,17 @@ impl SnipEditorState {
         self.canvas.clear_annotations();
         self.canvas.reset_crop();
         self.crop_shape = CropShape::Free;
+        self.confirm_delete = false;
         self.said = None;
         self.error = None;
     }
 
+    #[cfg(test)]
     pub fn export_png_bytes(&self) -> Result<Vec<u8>, String> {
         let Some(ref src_pixels) = self.pixels else {
-            return Err("Exo couldn’t open the snip. Cancel and open it again.".into());
+            return Err("Exo couldn’t open the snip. Close and open it again.".into());
         };
-        let has_blur = self.canvas.annotations().iter().any(
-            |a| matches!(a, CanvasAnnotation::Rect { fill: Some(c), .. } if *c == blur_tint()),
-        );
-        if !has_blur {
-            return self
-                .canvas
-                .export_png(src_pixels)
-                .map_err(|e| format!("Exo couldn’t save the snip: {e:?}"));
-        }
-        let (src_w, src_h, mut rgba) = src_pixels.to_rgba8();
-        let mut clean_canvas = ImageCanvasState::new(src_w, src_h);
-        if let Some(crop) = self.canvas.crop() {
-            clean_canvas.set_crop(Some(crop));
-        }
-        for ann in self.canvas.annotations() {
-            match ann {
-                CanvasAnnotation::Rect {
-                    x,
-                    y,
-                    w,
-                    h,
-                    fill: Some(c),
-                    ..
-                } if *c == blur_tint() => {
-                    apply_cell_blur(
-                        &mut rgba,
-                        src_w,
-                        src_h,
-                        x.round().max(0.0) as u32,
-                        y.round().max(0.0) as u32,
-                        w.round().max(1.0) as u32,
-                        h.round().max(1.0) as u32,
-                    );
-                }
-                other => clean_canvas.push_annotation(other.clone()),
-            }
-        }
-        let blurred_pixels = Pixels::new();
-        blurred_pixels.set(src_w, src_h, rgba);
-        clean_canvas
-            .export_png(&blurred_pixels)
-            .map_err(|e| format!("Exo couldn’t save the snip: {e:?}"))
+        export_png_parts(&self.canvas, src_pixels)
     }
 }
 
@@ -319,6 +334,14 @@ fn read_snip_source(art: &ArtBase, url: &str) -> Option<SnipSource> {
         return Some(SnipSource::Full(px));
     }
     art.resolve_capture_thumb(url).map(SnipSource::Thumb)
+}
+
+fn copy_png_to_clipboard(png_bytes: Vec<u8>, tx: &mut Tx) -> bool {
+    let Some(img) = ClipboardImage::from_png(png_bytes) else {
+        return false;
+    };
+    tx.copy_rich(ClipboardContent::new("").with_image(img));
+    true
 }
 
 impl AppState {
@@ -342,14 +365,18 @@ impl AppState {
             px
         });
         let mut ed = SnipEditorState::new(item_id.to_string(), pixels);
-        if ed.pixels.is_none() {
-            ed.error = Some("Loading snip image…".into());
-            self.spawn_snip_load(item_id);
+        let needs_load = ed.pixels.is_none();
+        if needs_load {
+            ed.loading = true;
+            ed.error = None;
         }
         self.media.snip_editor = Some(ed);
+        if needs_load {
+            self.spawn_snip_load(item_id);
+        }
     }
 
-    fn spawn_snip_load(&self, item_id: &str) {
+    fn spawn_snip_load(&mut self, item_id: &str) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
@@ -360,11 +387,12 @@ impl AppState {
             .find(|c| c.id == item_id)
             .map(|c| c.url.clone())
         else {
+            self.fail_snip_load(item_id);
             return;
         };
         let art = self.art_base.clone();
-        let item_id = item_id.to_string();
-        std::thread::Builder::new()
+        let item_id_owned = item_id.to_string();
+        let spawned = std::thread::Builder::new()
             .name("exo-snip-load".into())
             .spawn(move || {
                 let loaded = (0..SNIP_LOAD_ATTEMPTS).find_map(|attempt| {
@@ -374,10 +402,39 @@ impl AppState {
                     read_snip_source(&art, &url)
                 });
                 if let Some(source) = loaded {
-                    handle.update_if(move |s, _| s.land_snip_source(&item_id, source));
+                    handle.update_if(move |s, _| s.land_snip_source(&item_id_owned, source));
+                } else {
+                    handle.update_if(move |s, _| s.fail_snip_load(&item_id_owned));
                 }
-            })
-            .ok();
+            });
+        if spawned.is_err() {
+            self.fail_snip_load(item_id);
+        }
+    }
+
+    pub fn retry_snip_load(&mut self) {
+        let Some(ref mut ed) = self.media.snip_editor else {
+            return;
+        };
+        if ed.loading || ed.pixels.is_some() {
+            return;
+        }
+        ed.loading = true;
+        ed.error = None;
+        let id = ed.item_id.clone();
+        self.spawn_snip_load(&id);
+    }
+
+    pub fn fail_snip_load(&mut self, item_id: &str) -> bool {
+        let Some(ref mut ed) = self.media.snip_editor else {
+            return false;
+        };
+        if ed.item_id != item_id || ed.pixels.is_some() {
+            return false;
+        }
+        ed.loading = false;
+        ed.error = Some("Exo couldn’t open the snip.".into());
+        true
     }
 
     pub fn land_snip_source(&mut self, item_id: &str, source: SnipSource) -> bool {
@@ -403,12 +460,18 @@ impl AppState {
         next.tab = old.tab;
         next.markup = old.markup;
         next.crop_shape = old.crop_shape;
+        next.stage_size = old.stage_size;
+        next.loading = false;
+        next.error = None;
         next.sync_tool();
         self.media.snip_editor = Some(next);
         true
     }
 
     pub fn close_snip_editor(&mut self) {
+        if self.media.snip_editor.as_ref().is_some_and(|ed| ed.busy) {
+            return;
+        }
         self.media.snip_editor = None;
     }
 
@@ -419,21 +482,19 @@ impl AppState {
         if ed.busy || ed.vectorizing || ed.pixels.is_none() {
             return;
         }
-        let png_bytes = match ed.export_png_bytes() {
-            Ok(b) => b,
-            Err(msg) => {
-                ed.error = Some(msg);
-                return;
-            }
-        };
         let item_id = ed.item_id.clone();
+        let canvas_snap = ed.canvas.clone();
+        let Some(pixels_snap) = ed.pixels.clone() else {
+            return;
+        };
         ed.vectorizing = true;
+        ed.confirm_delete = false;
         ed.error = None;
-        ed.said = Some("Tracing clean SVG with OpenVector…".into());
+        ed.said = Some("Finding shapes…".into());
 
         if self.status == HostStatus::Standalone {
             ed.vectorizing = false;
-            ed.said = Some("Exported clean SVG (standalone preview).".into());
+            ed.said = Some("Clean SVG preview ready.".into());
             return;
         }
 
@@ -451,25 +512,27 @@ impl AppState {
                 use std::os::windows::process::CommandExt;
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-                let target_svg = capture_url
-                    .as_deref()
-                    .and_then(|url| art.resolve_capture_file(url))
-                    .map(|p| p.with_extension("svg"))
-                    .unwrap_or_else(|| {
-                        std::env::temp_dir()
-                            .join(format!("exo-snip-{}.svg", item_id.replace(':', "-")))
-                    });
-
-                let tmp_in = std::env::temp_dir().join(format!(
-                    "exo-ov-in-{}.png",
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0)
-                ));
                 let result: Result<(String, String), String> = (|| {
-                    std::fs::write(&tmp_in, &png_bytes)
-                        .map_err(|e| format!("Could not write temporary PNG: {e}"))?;
+                    let png_bytes = export_png_parts(&canvas_snap, &pixels_snap)?;
+                    let target_svg = capture_url
+                        .as_deref()
+                        .and_then(|url| art.resolve_capture_file(url))
+                        .map(|p| p.with_extension("svg"))
+                        .unwrap_or_else(|| {
+                            std::env::temp_dir()
+                                .join(format!("exo-snip-{}.svg", item_id.replace(':', "-")))
+                        });
+
+                    let tmp_in = std::env::temp_dir().join(format!(
+                        "exo-ov-in-{}.png",
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_nanos())
+                            .unwrap_or(0)
+                    ));
+                    std::fs::write(&tmp_in, &png_bytes).map_err(|_| {
+                        "Exo couldn’t prepare the snip for SVG export. Try again.".to_string()
+                    })?;
                     if let Some(parent) = target_svg.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
@@ -500,19 +563,16 @@ impl AppState {
                     };
                     let _ = std::fs::remove_file(&tmp_in);
                     if !ok {
-                        return Err(
-                            "Install OpenVector (`npm i -g openvector`) to trace snips to SVG locally."
-                                .into(),
-                        );
+                        return Err("SVG export isn’t available on this PC.".into());
                     }
                     let svg = std::fs::read_to_string(&target_svg)
-                        .map_err(|e| format!("SVG output could not be read: {e}"))?;
+                        .map_err(|_| "Exo couldn’t read the SVG file. Try again.".to_string())?;
                     let kb = (svg.len() as f32) / 1024.0;
                     let name = target_svg
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("snip.svg");
-                    Ok((svg, format!("Saved {name} ({kb:.1} KB) & copied SVG.")))
+                    Ok((svg, format!("Saved {name} ({kb:.1} KB) and copied SVG.")))
                 })();
 
                 handle.update(move |s, tx| {
@@ -534,10 +594,10 @@ impl AppState {
             });
         }
         #[cfg(not(windows))]
-        let _ = (png_bytes, capture_url, art, item_id);
+        let _ = (canvas_snap, pixels_snap, capture_url, art, item_id);
     }
 
-    pub fn snip_save(&mut self) {
+    pub fn snip_save(&mut self, tx: Option<&mut Tx>) {
         let Some(ref mut ed) = self.media.snip_editor else {
             return;
         };
@@ -545,82 +605,194 @@ impl AppState {
             return;
         }
         let item_id = ed.item_id.clone();
-        let png_bytes = match ed.export_png_bytes() {
-            Ok(b) => b,
-            Err(msg) => {
-                ed.error = Some(msg);
-                return;
-            }
+        let canvas_snap = ed.canvas.clone();
+        let Some(pixels_snap) = ed.pixels.clone() else {
+            return;
         };
-        let b64 = exo_rpc::base64::encode(&png_bytes);
         ed.busy = true;
+        ed.confirm_delete = false;
         ed.error = None;
         if self.status == HostStatus::Standalone {
+            let png_bytes = match export_png_parts(&canvas_snap, &pixels_snap) {
+                Ok(b) => b,
+                Err(msg) => {
+                    ed.busy = false;
+                    ed.error = Some(msg);
+                    return;
+                }
+            };
+            let copied = tx.is_some_and(|t| copy_png_to_clipboard(png_bytes, t));
             ed.busy = false;
             self.media.snip_editor = None;
-            self.media.viewer_note = Some(("Saved and copied.".into(), false));
+            self.media.viewer_note = Some((
+                if copied {
+                    "Saved and copied."
+                } else {
+                    "Saved."
+                }
+                .into(),
+                false,
+            ));
             return;
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, CaptureSaveImageReply>(
-                METHOD_CAPTURE_SAVE_IMAGE,
-                &json!({ "id": item_id, "png": b64 }),
-                move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(reply) if reply.ok => {
-                            if let Some(saved) = reply.item
-                                && let Some(slot) =
-                                    s.media.capture_items.iter_mut().find(|c| c.id == saved.id)
-                            {
-                                *slot = saved;
-                            }
-                            s.media.snip_editor = None;
-                            s.media.viewer_note = Some(("Saved and copied.".into(), false));
+            let spawned = std::thread::Builder::new()
+                .name("exo-snip-save".into())
+                .spawn(move || {
+                    let png_bytes = match export_png_parts(&canvas_snap, &pixels_snap) {
+                        Ok(b) => b,
+                        Err(msg) => {
+                            handle.update(move |s, _| {
+                                if let Some(ref mut ed) = s.media.snip_editor {
+                                    ed.busy = false;
+                                    ed.error = Some(msg);
+                                }
+                            });
+                            return;
                         }
-                        Ok(reply) => {
-                            if let Some(ref mut ed) = s.media.snip_editor {
-                                ed.busy = false;
-                                ed.error = Some(reply.message.unwrap_or_else(|| {
-                                    "Exo couldn’t save the snip. Try again.".into()
-                                }));
-                            }
-                        }
-                        Err(_) => {
-                            if let Some(ref mut ed) = s.media.snip_editor {
-                                ed.busy = false;
-                                ed.error = Some("Exo couldn’t save the snip. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
+                    };
+                    let b64 = exo_rpc::base64::encode(&png_bytes);
+                    rpc.call::<_, CaptureSaveImageReply>(
+                        METHOD_CAPTURE_SAVE_IMAGE,
+                        &json!({ "id": item_id, "png": b64 }),
+                        move |res| {
+                            handle.update(move |s, tx| match res {
+                                Ok(reply) if reply.ok => {
+                                    if let Some(saved) = reply.item
+                                        && let Some(slot) = s
+                                            .media
+                                            .capture_items
+                                            .iter_mut()
+                                            .find(|c| c.id == saved.id)
+                                    {
+                                        *slot = saved;
+                                    }
+                                    let copied = copy_png_to_clipboard(png_bytes, tx);
+                                    s.media.snip_editor = None;
+                                    s.media.viewer_note = Some((
+                                        if copied {
+                                            "Saved and copied."
+                                        } else {
+                                            "Saved."
+                                        }
+                                        .into(),
+                                        false,
+                                    ));
+                                }
+                                Ok(reply) => {
+                                    if let Some(ref mut ed) = s.media.snip_editor {
+                                        ed.busy = false;
+                                        ed.error = Some(reply.message.unwrap_or_else(|| {
+                                            "Exo couldn’t save the snip. Try again.".into()
+                                        }));
+                                    }
+                                }
+                                Err(_) => {
+                                    if let Some(ref mut ed) = s.media.snip_editor {
+                                        ed.busy = false;
+                                        ed.error =
+                                            Some("Exo couldn’t save the snip. Try again.".into());
+                                    }
+                                }
+                            });
+                        },
+                    );
+                });
+            if spawned.is_err()
+                && let Some(ref mut ed) = self.media.snip_editor
+            {
+                ed.busy = false;
+                ed.error = Some("Exo couldn’t save the snip. Try again.".into());
+            }
         }
         #[cfg(not(windows))]
-        let _ = (item_id, b64);
+        let _ = (item_id, canvas_snap, pixels_snap, tx);
     }
 
-    pub fn snip_copy(&mut self) {
-        let Some(ref ed) = self.media.snip_editor else {
+    pub fn snip_copy(&mut self, tx: &mut Tx) {
+        let Some(ref mut ed) = self.media.snip_editor else {
             return;
         };
         if ed.busy || ed.pixels.is_none() {
             return;
         }
-        if ed.is_dirty() {
-            self.snip_save();
+        ed.confirm_delete = false;
+        ed.error = None;
+        let canvas_snap = ed.canvas.clone();
+        let Some(pixels_snap) = ed.pixels.clone() else {
             return;
+        };
+        #[cfg(windows)]
+        if let Some(handle) = self.handle.clone() {
+            let item_id = ed.item_id.clone();
+            let canvas_bg = canvas_snap.clone();
+            let pixels_bg = pixels_snap.clone();
+            let spawned = std::thread::Builder::new()
+                .name("exo-snip-copy".into())
+                .spawn(move || {
+                    let encoded = export_png_parts(&canvas_bg, &pixels_bg);
+                    handle.update(move |s, tx| {
+                        let Some(ref mut ed) = s.media.snip_editor else {
+                            return;
+                        };
+                        if ed.item_id != item_id {
+                            return;
+                        }
+                        match encoded {
+                            Ok(png) => {
+                                if copy_png_to_clipboard(png, tx) {
+                                    ed.error = None;
+                                    ed.said = Some("Copied.".into());
+                                } else {
+                                    ed.said = None;
+                                    ed.error =
+                                        Some("Exo couldn’t copy the snip. Try again.".into());
+                                }
+                            }
+                            Err(_) => {
+                                ed.said = None;
+                                ed.error = Some("Exo couldn’t copy the snip. Try again.".into());
+                            }
+                        }
+                    });
+                });
+            if spawned.is_ok() {
+                return;
+            }
         }
-        let id = ed.item_id.clone();
-        self.media.snip_editor = None;
-        self.capture_viewer_action(&id, "copy");
+        match export_png_parts(&canvas_snap, &pixels_snap) {
+            Ok(png) => {
+                let copied = copy_png_to_clipboard(png, tx);
+                if let Some(ref mut ed) = self.media.snip_editor {
+                    if copied {
+                        ed.error = None;
+                        ed.said = Some("Copied.".into());
+                    } else {
+                        ed.said = None;
+                        ed.error = Some("Exo couldn’t copy the snip. Try again.".into());
+                    }
+                }
+            }
+            Err(_) => {
+                if let Some(ref mut ed) = self.media.snip_editor {
+                    ed.said = None;
+                    ed.error = Some("Exo couldn’t copy the snip. Try again.".into());
+                }
+            }
+        }
     }
 
     pub fn snip_delete(&mut self) {
-        let Some(ref ed) = self.media.snip_editor else {
+        let Some(ref mut ed) = self.media.snip_editor else {
             return;
         };
         if ed.busy {
+            return;
+        }
+        if !ed.confirm_delete {
+            ed.confirm_delete = true;
+            ed.said = None;
             return;
         }
         let id = ed.item_id.clone();
@@ -632,7 +804,7 @@ impl AppState {
         let Some(ref mut ed) = self.media.snip_editor else {
             return;
         };
-        if ed.reading_text {
+        if ed.reading_text || ed.pixels.is_none() {
             return;
         }
         let item_id = ed.item_id.clone();
@@ -646,11 +818,12 @@ impl AppState {
             None
         };
         ed.reading_text = true;
+        ed.confirm_delete = false;
         ed.error = None;
         ed.said = None;
         if self.status == HostStatus::Standalone {
             ed.reading_text = false;
-            ed.said = Some("Copied: Sample OCR text".into());
+            ed.said = Some("Sample text".into());
             return;
         }
         #[cfg(windows)]
@@ -680,18 +853,13 @@ impl AppState {
                                     ed.said = Some(format!("Copied: {preview}"));
                                 } else {
                                     ed.error = Some(
-                                        reply
-                                            .message
-                                            .unwrap_or_else(|| "No text found there.".into()),
+                                        reply.message.unwrap_or_else(|| "No text found.".into()),
                                     );
                                 }
                             }
                             Ok(reply) => {
-                                ed.error = Some(
-                                    reply
-                                        .message
-                                        .unwrap_or_else(|| "No text found there.".into()),
-                                );
+                                ed.error =
+                                    Some(reply.message.unwrap_or_else(|| "No text found.".into()));
                             }
                             Err(_) => {
                                 ed.error = Some("Exo couldn’t read the text. Try again.".into());
@@ -708,7 +876,7 @@ impl AppState {
     pub fn capture_viewer_copy_text(&mut self, item_id: &str) {
         self.media.viewer_note = None;
         if self.status == HostStatus::Standalone {
-            self.media.viewer_note = Some(("Copied the text.".into(), false));
+            self.media.viewer_note = Some(("Sample text".into(), false));
             return;
         }
         let id = item_id.to_string();
@@ -748,28 +916,36 @@ impl AppState {
         let _ = id;
     }
 
-    pub fn handle_snip_editor_key(&mut self, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+    pub fn handle_snip_editor_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if self.media.snip_editor.is_none() {
             return false;
         }
         if ev.key == Key::Escape {
-            if let Some(ref mut ed) = self.media.snip_editor
-                && ed.tab == SnipTab::Crop
-                && ed.canvas.crop().is_some()
-            {
-                ed.canvas.reset_crop();
-                ed.crop_shape = CropShape::Free;
-                return true;
+            if let Some(ref mut ed) = self.media.snip_editor {
+                if ed.busy {
+                    return true;
+                }
+                if ed.confirm_delete {
+                    ed.confirm_delete = false;
+                    return true;
+                }
+                if ed.tab == SnipTab::Crop && ed.canvas.crop().is_some() {
+                    ed.canvas.reset_crop();
+                    ed.crop_shape = CropShape::Free;
+                    return true;
+                }
             }
             self.close_snip_editor();
             return true;
         }
         if ev.is_command('s') || ev.key == Key::Enter {
-            self.snip_save();
+            self.snip_save(Some(tx));
             return true;
         }
         if ev.is_command('z') {
-            if let Some(ref mut ed) = self.media.snip_editor {
+            if let Some(ref mut ed) = self.media.snip_editor
+                && !ed.busy
+            {
                 if ev.mods.shift {
                     ed.canvas.redo();
                 } else {
@@ -779,13 +955,33 @@ impl AppState {
             return true;
         }
         if ev.is_command('y') {
-            if let Some(ref mut ed) = self.media.snip_editor {
+            if let Some(ref mut ed) = self.media.snip_editor
+                && !ed.busy
+            {
                 ed.canvas.redo();
             }
             return true;
         }
         false
     }
+}
+
+fn fallback_canvas_size(s: &AppState, inspector_w: f32) -> [f32; 2] {
+    let win_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let win_h = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height
+    } else {
+        800.0
+    };
+    let sheet_w = 1280.0_f32.min((win_w - 2.0 * PAGE_GUTTER).max(360.0));
+    let sheet_h = 900.0_f32.min((win_h - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(280.0));
+    let w = (sheet_w - inspector_w - 24.0).max(240.0);
+    let h = (sheet_h - 56.0 - 28.0).max(200.0);
+    [w, h]
 }
 
 pub fn view(s: &AppState, _item: &CaptureItem) -> El {
@@ -796,21 +992,19 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
     let can_undo = ed.canvas.can_undo();
     let can_redo = ed.canvas.can_redo();
     let can_save = ed.pixels.is_some() && !ed.busy;
+    let inspector_w = scaled(304.0).min(340.0);
 
     let top_bar = row()
         .w_full()
         .px(20.0)
         .py(12.0)
-        .gap(8.0)
+        .gap(ROW_CONTROL_GAP)
         .center_y()
+        .flex_wrap()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            device_btn("snip-revert", "Revert", !dirty)
-                .cursor(if dirty {
-                    Cursor::Pointer
-                } else {
-                    Cursor::NotAllowed
-                })
+            Btn::secondary("snip-revert", "Revert")
+                .disabled(!dirty || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
                         e.revert();
@@ -818,12 +1012,8 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 }),
         )
         .child(
-            device_btn("snip-undo", "Undo", !can_undo)
-                .cursor(if can_undo {
-                    Cursor::Pointer
-                } else {
-                    Cursor::NotAllowed
-                })
+            Btn::secondary("snip-undo", "Undo")
+                .disabled(!can_undo || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
                         e.canvas.undo();
@@ -831,12 +1021,8 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 }),
         )
         .child(
-            device_btn("snip-redo", "Redo", !can_redo)
-                .cursor(if can_redo {
-                    Cursor::Pointer
-                } else {
-                    Cursor::NotAllowed
-                })
+            Btn::secondary("snip-redo", "Redo")
+                .disabled(!can_redo || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
                         e.canvas.redo();
@@ -845,50 +1031,50 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            device_btn("snip-cancel", "Close", ed.busy)
-                .cursor(if ed.busy {
-                    Cursor::NotAllowed
-                } else {
-                    Cursor::Pointer
-                })
+            Btn::secondary("snip-cancel", "Close")
+                .disabled(ed.busy)
                 .on_press(|s: &mut AppState| s.close_snip_editor()),
         )
         .child(
-            exo_kit::danger_button("snip-delete", "Delete", None)
-                .on_press(|s: &mut AppState| s.snip_delete()),
-        )
-        .child(
-            device_btn("snip-copy", "Copy", !can_save)
-                .cursor(if can_save {
-                    Cursor::Pointer
+            Btn::danger(
+                "snip-delete",
+                if ed.confirm_delete {
+                    "Delete snip?"
                 } else {
-                    Cursor::NotAllowed
-                })
-                .on_press(|s: &mut AppState| s.snip_copy()),
+                    "Delete"
+                },
+            )
+            .disabled(ed.busy)
+            .on_press(|s: &mut AppState| s.snip_delete()),
         )
         .child(
-            device_btn(
+            Btn::secondary("snip-copy", "Copy")
+                .disabled(!can_save)
+                .on_press_tx(|s: &mut AppState, tx| s.snip_copy(tx)),
+        )
+        .child(
+            Btn::secondary(
                 "snip-export-svg",
                 if ed.vectorizing {
-                    "Tracing SVG…"
+                    "Finding shapes…"
                 } else {
                     "Trace SVG"
                 },
-                ed.pixels.is_none() || ed.busy || ed.vectorizing,
             )
-            .cursor(if ed.pixels.is_some() && !ed.busy && !ed.vectorizing {
-                Cursor::Pointer
-            } else {
-                Cursor::NotAllowed
-            })
+            .disabled(ed.pixels.is_none() || ed.busy)
+            .busy(ed.vectorizing)
             .on_press(|s: &mut AppState| s.snip_export_svg()),
         )
-        .child(if can_save {
-            primary_button("snip-save", "Save", None).on_press(|s: &mut AppState| s.snip_save())
-        } else {
-            device_btn("snip-save", if ed.busy { "Saving…" } else { "Save" }, true)
-                .cursor(Cursor::NotAllowed)
-        });
+        .child(
+            Btn::primary("snip-save", if ed.busy { "Saving…" } else { "Save" })
+                .disabled(ed.pixels.is_none())
+                .busy(ed.busy)
+                .on_press_tx(|s: &mut AppState, tx| s.snip_save(Some(tx))),
+        );
+
+    let [canvas_w, canvas_h] = ed
+        .stage_size
+        .unwrap_or_else(|| fallback_canvas_size(s, inspector_w));
 
     let media_stage = if let Some(ref px) = ed.pixels {
         el().key("snip-canvas-stage")
@@ -898,12 +1084,24 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             .min_h(0.0)
             .fill(BG)
             .px(12.0)
-            .pb(14.0)
+            .py(12.0)
             .center()
+            .on_layout(|s: &mut AppState, rect| {
+                let w = (rect[2] - 24.0).max(160.0);
+                let h = (rect[3] - 24.0).max(120.0);
+                if let Some(ref mut ed) = s.media.snip_editor {
+                    let changed = ed
+                        .stage_size
+                        .is_none_or(|cur| (cur[0] - w).abs() > 1.0 || (cur[1] - h).abs() > 1.0);
+                    if changed {
+                        ed.stage_size = Some([w, h]);
+                    }
+                }
+            })
             .child(
                 ImageCanvas::new(&ed.canvas, px)
                     .key("snip-image-canvas")
-                    .size(940.0, 810.0)
+                    .size(canvas_w, canvas_h)
                     .crop_scrim(crop_scrim())
                     .crop_border(FG)
                     .handle_color(FG)
@@ -913,19 +1111,46 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     })
                     .build(),
             )
+    } else if ed.loading {
+        col()
+            .key("snip-loading-stage")
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .fill(BG)
+            .center()
+            .gap(12.0)
+            .child(spinner("snip-loading-spinner", 22.0, FG))
+            .child(text("Loading snip…").font(type_body()).color(fg_muted()))
     } else {
-        el().grow(1.0).h_full().center().child(
-            text(
-                ed.error
-                    .clone()
-                    .unwrap_or_else(|| "Exo couldn’t open the snip.".into()),
+        col()
+            .key("snip-error-stage")
+            .grow(1.0)
+            .h_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .fill(BG)
+            .padding(24.0)
+            .center()
+            .gap(12.0)
+            .child(
+                text(
+                    ed.error
+                        .clone()
+                        .unwrap_or_else(|| "Exo couldn’t open the snip.".into()),
+                )
+                .font(type_body())
+                .color(bad())
+                .wrap(),
             )
-            .font(type_body())
-            .color(fg_muted()),
-        )
+            .child(
+                Btn::secondary("snip-retry-load", "Try again")
+                    .on_press(|s: &mut AppState| s.retry_snip_load()),
+            )
     };
 
-    let tabs_row = row().w_full().flex_wrap().gap(6.0).children(
+    let tabs_row = chip_row(
         [
             (SnipTab::Crop, "snip-tab-crop", "Crop"),
             (SnipTab::Markup, "snip-tab-markup", "Mark up"),
@@ -942,41 +1167,24 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 SnipTab::Blur => icon_sliders(14.0, ic_color),
                 SnipTab::Text => icon_notes(14.0, ic_color),
             };
-            row()
-                .key(key)
-                .role("tab")
-                .label(label)
-                .checked(active)
-                .focusable(true)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .h(28.0)
-                .px(10.0)
-                .gap(5.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(if active { FG } else { Color::TRANSPARENT })
-                .hover(if active { FG } else { hover_fill() })
+            Chip::new(key, label, active)
+                .icon(ic)
                 .on_press(move |s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
                         e.tab = tab;
+                        e.confirm_delete = false;
                         e.said = None;
                         e.sync_tool();
                     }
                 })
-                .child(ic)
-                .child(
-                    text(label)
-                        .font(type_small())
-                        .color(if active { PRIMARY_FG } else { FG }),
-                )
         }),
-    );
+    )
+    .w_full();
 
     let mut panel = col().w_full().gap(12.0);
     match ed.tab {
         SnipTab::Crop => {
-            let shapes = row().w_full().flex_wrap().gap(8.0).children(
+            let shapes = chip_row(
                 [
                     CropShape::Free,
                     CropShape::Wide,
@@ -985,7 +1193,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 ]
                 .into_iter()
                 .map(|shape| {
-                    filter_pill(
+                    Chip::new(
                         format!("snip-crop-{}", shape.label()),
                         shape.label(),
                         ed.crop_shape == shape,
@@ -993,6 +1201,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     .on_press(move |s: &mut AppState| {
                         if let Some(ref mut e) = s.media.snip_editor {
                             e.crop_shape = shape;
+                            e.confirm_delete = false;
                             e.canvas.set_tool(CanvasTool::Crop);
                             if let Some(r) = shape.ratio() {
                                 let [w, h] = e.canvas.natural_size();
@@ -1001,24 +1210,31 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                         }
                     })
                 }),
-            );
+            )
+            .w_full();
             let hint = if ed.crop_shape.ratio().is_some() {
                 "Drag to place it, or keep the middle."
             } else {
                 "Drag over what to keep."
             };
-            panel = panel
-                .child(shapes)
-                .child(text(hint).font(type_small()).color(fg_muted()).wrap());
+            panel = panel.child(shapes).child(
+                text(hint)
+                    .font(type_small())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
             if ed.canvas.crop().is_some() {
                 panel = panel.child(
-                    device_btn("snip-crop-reset", "Whole picture", false).on_press(
-                        |s: &mut AppState| {
-                            if let Some(ref mut e) = s.media.snip_editor {
-                                e.canvas.reset_crop();
-                                e.crop_shape = CropShape::Free;
-                            }
-                        },
+                    row().child(
+                        Btn::secondary("snip-crop-reset", "Whole picture")
+                            .compact()
+                            .on_press(|s: &mut AppState| {
+                                if let Some(ref mut e) = s.media.snip_editor {
+                                    e.canvas.reset_crop();
+                                    e.crop_shape = CropShape::Free;
+                                }
+                            }),
                     ),
                 );
             }
@@ -1030,20 +1246,28 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     .key(key)
                     .role("button")
                     .label(label)
+                    .checked(on)
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hit()
                     .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
                     .grow(1.0)
                     .min_w(0.0)
-                    .h(56.0)
+                    .h(scaled(56.0))
                     .center()
-                    .radius(10.0)
-                    .fill(if on { hover_fill() } else { Color::TRANSPARENT })
-                    .border(1.0, if on { FG.alpha(0.35) } else { glass_rim() })
-                    .hover(hover_fill())
+                    .radius(RADIUS_SMALL)
+                    .fill(if on { selected_fill() } else { TRANSPARENT })
+                    .border(1.0, if on { glass_rim_top() } else { card_border() })
+                    .hover(if on { selected_fill() } else { hover_fill() })
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .on_press(move |s: &mut AppState| {
                         if let Some(ref mut e) = s.media.snip_editor {
                             e.markup = tool;
+                            e.confirm_delete = false;
                             e.sync_tool();
                         }
                     })
@@ -1074,15 +1298,20 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 SnipMarkupTool::Arrow => "Drag from where it starts to what it points at.",
                 _ => "Drag over it.",
             };
-            panel = panel
-                .child(tools)
-                .child(text(hint).font(type_small()).color(fg_muted()).wrap());
+            panel = panel.child(tools).child(
+                text(hint)
+                    .font(type_small())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
         }
         SnipTab::Blur => {
             panel = panel.child(
-                text("Drag over names, chat or anything else to hide. What's under it can't be read back.")
+                text("Drag over names, chat or anything else to hide. What’s under it can’t be read back.")
                     .font(type_small())
                     .color(fg_muted())
+                    .w_full()
                     .wrap(),
             );
         }
@@ -1092,18 +1321,23 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     text("Drag over words to copy them. Windows reads them on this PC.")
                         .font(type_small())
                         .color(fg_muted())
+                        .w_full()
                         .wrap(),
                 )
                 .child(
                     row()
-                        .gap(8.0)
+                        .gap(ROW_CONTROL_GAP)
                         .flex_wrap()
                         .child(
-                            device_btn("snip-ocr-all", "Copy all text", ed.reading_text)
+                            Btn::secondary("snip-ocr-all", "Copy all text")
+                                .disabled(ed.pixels.is_none())
+                                .busy(ed.reading_text)
                                 .on_press(|s: &mut AppState| s.snip_copy_text(false)),
                         )
                         .children(ed.canvas.crop().map(|_| {
-                            device_btn("snip-ocr-area", "Copy selected area", ed.reading_text)
+                            Btn::secondary("snip-ocr-area", "Copy selected area")
+                                .disabled(ed.pixels.is_none())
+                                .busy(ed.reading_text)
                                 .on_press(|s: &mut AppState| s.snip_copy_text(true))
                         })),
                 );
@@ -1111,43 +1345,53 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
     }
 
     if let Some(ref said) = ed.said {
-        panel = panel.child(text(said.clone()).font(type_small()).color(good()));
+        panel = panel.child(
+            text(said.clone())
+                .font(type_small())
+                .color(good())
+                .w_full()
+                .wrap(),
+        );
     }
-    if let Some(ref err) = ed.error {
-        panel = panel.child(text(err.clone()).font(type_small()).color(bad()));
+    if ed.pixels.is_some()
+        && let Some(ref err) = ed.error
+    {
+        panel = panel.child(
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap(),
+        );
     }
 
     let inspector = col()
-        .w(304.0)
+        .key("snip-inspector")
+        .w(inspector_w)
+        .min_w(0.0)
         .h_full()
+        .min_h(0.0)
         .padding(16.0)
         .gap(16.0)
         .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
         .child(tabs_row)
-        .child(panel);
-
-    let _ = (
-        PRIMARY_FG,
-        RADIUS_PANEL,
-        RADIUS_PILL,
-        RADIUS_SMALL,
-        fg_faint,
-        float_line,
-        glass_control_fill,
-        glass_rim,
-        hover_fill,
-        icon_close,
-        scaled,
-        type_control,
-        type_section,
-        Cursor::Pointer,
-        TextStyle::new(13.0, 400.0),
-    );
+        .child(
+            col()
+                .key("snip-inspector-scroll")
+                .grow(1.0)
+                .w_full()
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(panel),
+        );
 
     col()
         .key("snip-editor-root")
         .w_full()
         .h_full()
+        .min_h(0.0)
         .child(top_bar)
         .child(
             row()
@@ -1221,7 +1465,8 @@ mod tests {
         s.open_snip_editor("s1");
         let ed = s.media.snip_editor.as_mut().expect("snip editor opened");
         assert!(ed.pixels.is_none());
-        assert_eq!(ed.error.as_deref(), Some("Loading snip image…"));
+        assert!(ed.loading);
+        assert!(ed.error.is_none());
         ed.tab = SnipTab::Blur;
 
         let px = || {
@@ -1236,9 +1481,98 @@ mod tests {
         let ed = s.media.snip_editor.as_ref().unwrap();
         assert_eq!(ed.pixels.as_ref().map(|p| p.size()), Some((40, 30)));
         assert_eq!(ed.tab, SnipTab::Blur);
+        assert!(!ed.loading);
         assert!(ed.error.is_none());
 
         assert!(!s.land_snip_source("s1", SnipSource::Full(px())));
+    }
+
+    #[test]
+    fn snip_load_failure_shows_error_and_retry_reenters_loading() {
+        let mut s = AppState::for_host_pipe();
+        s.open_snip_editor("s1");
+        assert!(s.media.snip_editor.as_ref().unwrap().loading);
+        assert!(s.fail_snip_load("s1"));
+        let ed = s.media.snip_editor.as_ref().unwrap();
+        assert!(!ed.loading);
+        assert!(ed.error.is_some());
+        s.retry_snip_load();
+        let ed = s.media.snip_editor.as_ref().unwrap();
+        assert!(ed.loading);
+        assert!(ed.error.is_none());
+    }
+
+    #[test]
+    fn snip_copy_never_saves_delete_confirms_and_close_waits_while_busy() {
+        let mut s = AppState::with_demo_games();
+        s.open_snip_editor("demo-snip-1");
+        let ed = s.media.snip_editor.as_mut().expect("snip editor opened");
+        ed.canvas.push_annotation(CanvasAnnotation::Arrow {
+            from: [4.0, 4.0],
+            to: [40.0, 40.0],
+            color: annotate_red(),
+            width: 3.0,
+        });
+        assert!(ed.is_dirty());
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |s, _| {
+                let item = CaptureItem {
+                    id: "demo-snip-1".into(),
+                    kind: "image".into(),
+                    game: "Test".into(),
+                    game_id: None,
+                    name: "Snip".into(),
+                    created: "2026-11-23T12:00:00Z".into(),
+                    size: 1024,
+                    duration_ms: None,
+                    favourite: false,
+                    url: String::new(),
+                    thumb: None,
+                    derived: false,
+                };
+                view(s, &item)
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.update(|s, tx| s.snip_copy(tx));
+        assert!(
+            rt.state.media.snip_editor.is_some(),
+            "copy must not save or close editor"
+        );
+        assert_eq!(
+            rt.state
+                .media
+                .snip_editor
+                .as_ref()
+                .and_then(|e| e.said.as_deref()),
+            Some("Copied.")
+        );
+
+        rt.state.snip_delete();
+        assert!(
+            rt.state
+                .media
+                .snip_editor
+                .as_ref()
+                .is_some_and(|e| e.confirm_delete),
+            "first delete click should ask for confirmation"
+        );
+        rt.state.snip_delete();
+        assert!(
+            rt.state.media.snip_editor.is_none(),
+            "second delete click should delete"
+        );
+
+        rt.state.open_snip_editor("demo-snip-1");
+        rt.state.media.snip_editor.as_mut().unwrap().busy = true;
+        rt.state.close_snip_editor();
+        assert!(
+            rt.state.media.snip_editor.is_some(),
+            "close while saving must not close mid-save"
+        );
     }
 
     #[test]
@@ -1249,7 +1583,6 @@ mod tests {
         assert!(ed.pixels.is_some());
         assert!(!ed.is_dirty());
 
-        // OpenVector SVG trace action works on a fresh snip in standalone mode.
         s.snip_export_svg();
         assert!(
             s.media
@@ -1259,15 +1592,11 @@ mod tests {
                 .is_some_and(|m| m.contains("SVG"))
         );
 
-        // Fresh unedited snip saves immediately without needing edits.
-        s.snip_save();
+        s.snip_save(None);
         assert!(
             s.media.snip_editor.is_none(),
             "snip_save should succeed and close editor on fresh snip"
         );
-        assert_eq!(
-            s.media.viewer_note,
-            Some(("Saved and copied.".into(), false))
-        );
+        assert_eq!(s.media.viewer_note, Some(("Saved.".into(), false)));
     }
 }
