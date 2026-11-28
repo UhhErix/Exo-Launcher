@@ -252,10 +252,14 @@ impl LiveTileBindings {
         let denom = peak.max(f64::EPSILON);
         for (slot, val) in self.spark_offsets.iter().zip(slice.iter()) {
             let y = match val {
-                Some(v) if v.is_finite() => {
+                Some(v) if v.is_finite() && *v > 0.0 => {
                     let norm = (*v / denom).clamp(0.0, 1.0) as f32;
-                    let bar_h = (norm * (LIVE_SPARK_H - 3.0)).max(2.0);
-                    (LIVE_SPARK_H - bar_h).clamp(1.0, LIVE_SPARK_H - 2.0)
+                    if norm <= 0.0001 {
+                        LIVE_SPARK_H
+                    } else {
+                        let bar_h = (norm * (LIVE_SPARK_H - 3.0)).max(2.0);
+                        (LIVE_SPARK_H - bar_h).clamp(1.0, LIVE_SPARK_H - 2.0)
+                    }
                 }
                 _ => LIVE_SPARK_H,
             };
@@ -745,7 +749,6 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
     live.memory.secondary_a.set(mem_sec_a);
     live.memory.secondary_b.set("");
     live.memory.spark_color.set(mem_tone.spark_color());
-    live.memory.apply_spark(&live.mem_ring, Some(100.0), 100.0);
     if live.memory.tone != mem_tone {
         live.memory.tone = mem_tone;
         structural = true;
@@ -855,8 +858,6 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
     live.display.secondary_a.set(disp_sec_a.join(" · "));
     live.display.secondary_b.set("");
     live.display.spark_color.set(LiveTone::Normal.spark_color());
-    live.display
-        .apply_spark(&live.display_ring, Some(360.0), 240.0);
 
     let fps_shown = gaming && sample.fps.is_some();
     if fps_shown {
@@ -942,7 +943,10 @@ impl AppState {
                 } else if let Some(t) = tx.as_deref_mut() {
                     t.live_only();
                 }
-            } else if gpu_advanced || (now >= due && !self.pc.hw_sensors_ui.live.disable_os_sampler)
+            } else if gpu_advanced
+                || (self.pc.hw_sensors_ui.live.sample_count == 0
+                    && now >= due
+                    && !self.pc.hw_sensors_ui.live.disable_os_sampler)
             {
                 self.pc.hw_sensors_ui.live.last_sample_at = now;
                 self.pc.hw_sensors_ui.live.last_gpu_snap_ts = gpu_ts;
@@ -2131,6 +2135,10 @@ mod win_live_sampler {
             unsafe { GetSystemTimes(&mut prev_idle, &mut prev_kernel, &mut prev_user) != 0 };
         let mut proc_scratch: Vec<u8> = Vec::new();
         let mut cached_gw_ms: Option<f64> = None;
+        let mut cached_top_mem: Option<(String, f64)> = None;
+        let mut cached_drive_space: (Option<f64>, Option<f64>) = (None, None);
+        let mut cached_display: (Option<u32>, Option<u32>, Option<u32>) = (None, None, None);
+        let mut cached_net_link_mbps: Option<f64> = None;
         let mut tick_idx: u64 = 0;
 
         while !stop.load(Ordering::Acquire) {
@@ -2208,13 +2216,15 @@ mod win_live_sampler {
                     .sum();
                 sample.net_down_mbps = Some(rx_sum * 8.0 / 1_000_000.0);
                 sample.net_up_mbps = Some(tx_sum * 8.0 / 1_000_000.0);
-                let bw_mbps = unsafe { pdh_read_array(c_net_bw) }
-                    .into_iter()
-                    .filter(|(n, _)| is_real_nic(n))
-                    .map(|(_, bps)| bps / 1_000_000.0)
-                    .filter(|&m| m > 0.0)
-                    .reduce(f64::max);
-                sample.net_link_mbps = bw_mbps;
+                if tick_idx.is_multiple_of(5) || cached_net_link_mbps.is_none() {
+                    cached_net_link_mbps = unsafe { pdh_read_array(c_net_bw) }
+                        .into_iter()
+                        .filter(|(n, _)| is_real_nic(n))
+                        .map(|(_, bps)| bps / 1_000_000.0)
+                        .filter(|&m| m > 0.0)
+                        .reduce(f64::max);
+                }
+                sample.net_link_mbps = cached_net_link_mbps;
             } else if let Some(cur) = cur_mhz.or(max_mhz) {
                 sample.cpu_clock_ghz = Some(cur / 1000.0);
             }
@@ -2222,20 +2232,19 @@ mod win_live_sampler {
             let (mem_used, mem_total) = read_memory_gb();
             sample.mem_used_gb = mem_used;
             sample.mem_total_gb = mem_total;
-            sample.mem_top_app = read_top_mem_app(&mut proc_scratch);
-
-            let (free_gb, total_gb) = read_c_drive_gb();
-            sample.drive_free_gb = free_gb;
-            sample.drive_total_gb = total_gb;
-
-            let (dw, dh, dhz) = read_display_mode();
-            sample.display_width = dw;
-            sample.display_height = dh;
-            sample.display_hz = dhz;
 
             if tick_idx.is_multiple_of(5) {
+                cached_top_mem = read_top_mem_app(&mut proc_scratch);
+                cached_drive_space = read_c_drive_gb();
+                cached_display = read_display_mode();
                 cached_gw_ms = read_gateway_latency_ms();
             }
+            sample.mem_top_app = cached_top_mem.clone();
+            sample.drive_free_gb = cached_drive_space.0;
+            sample.drive_total_gb = cached_drive_space.1;
+            sample.display_width = cached_display.0;
+            sample.display_height = cached_display.1;
+            sample.display_hz = cached_display.2;
             sample.net_gateway_ms = cached_gw_ms;
             tick_idx = tick_idx.wrapping_add(1);
 

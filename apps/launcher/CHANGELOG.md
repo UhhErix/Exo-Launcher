@@ -13,6 +13,18 @@
 - **Gifts and Steam sign-in work again.** Accepting or declining a gift, signing in to Steam on the web, opening store links and copying Discord images now run where Windows needs them to. _Checked in code only._
 - **Exo has its icon.** The window, taskbar, Alt+Tab and Task Manager show the Exo icon. _Verified: on screen._
 - **Plainer words.** Developer terms, raw error text and wrong plurals are gone from messages, and failures say what to do next. _Checked in code only._
+- **Store game pages lead with the media.** Opening a game shows its trailer and screenshots at the top beside the price and buy buttons, grey notes are gone, similar games read correctly, and titles no longer show stray HTML codes. _Verified: on screen._
+- **Trailers play through.** A Store trailer shows its time and progress while it plays, resumes after a pause, plays past the first 20 seconds, has sound, and restarts from the end. _Checked in code only._
+- **Store home rests.** The featured carousel no longer redraws 20 times a second while you look at it; it steps once per rotation and stops when the window is in the background. _Verified: on screen._
+- **Exo AI is a live hub.** Exo AI opens on live tiles for processor, graphics, memory, storage, network and display, with a five-minute history where it means something, and costs almost nothing while open. The Processor card and Auto Tune now agree on what is tuned. _Verified: on screen._
+- **Exo decides what it can.** Exo Voice cleanup, its night schedule and Auto Tune's steps run on their own with no switches; only real choices remain. _Verified: on screen._
+- **Frame generation in more games.** Games whose anti-cheat Exo does not list, such as Mortal Shell II, offer frame generation after a one-time warning. Riot's games and competitive games stay blocked. _Verified: on screen._
+- **Discord Shop rebuilt.** Items preview on your own avatar and profile, cards rest as still pictures and animate only under the pointer, and the Shop no longer keeps animating after you leave it. _Verified: on screen._
+- **Discord photo viewer.** Pressing a picture or GIF opens that picture, small images stay their real size, the page behind dims, and the controls sit inside the viewer. Custom emoji draw as images in embeds, buttons, polls and reactions. _Checked in code only._
+- **Discord server strip.** The strip has arrows on both sides, scrolls with the mouse wheel, and hovering a server shows who is in its voice channels. Compact message display and other Discord settings now save. _Checked in code only._
+- **Top bar and player.** The player pill is wider and drops the volume percentage, the bar hides only over full-size media, a tab's right-click menu opens below the bar, and the Discord badge keeps its pill on the active tab. _Checked in code only._
+- **Immersive music.** The full-screen player moves with the music's real level and keeps the current lyric line near the top third. Home shelves no longer reshuffle after you press play. _Checked in code only._
+- **Smaller fixes.** Escape clears Library search, capture thumbnails load over any room, the mouse USB layout check works, the per-game Upscalers sheet lists each file once, Report a problem has its own row in Settings › About, hover highlights are inset and rounded, focus rings are easier to see, and Task Manager shows Exo Launcher for every Exo process. _Checked in code only._
 
 ## 4.0.0 — November 28, 2026
 - **Exo is now 0.1 beta.** The new native app starts its own version line: this release shows as 0.1 beta in Settings › About, What's New, Setup and Windows' Installed apps. It is a beta, so expect some bugs; report anything odd from Settings › About › Report a problem. _Verified: on screen._

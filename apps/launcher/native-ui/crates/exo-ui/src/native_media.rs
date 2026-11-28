@@ -64,6 +64,7 @@ pub struct DashTrack {
     pub height: u32,
     pub init_url: String,
     pub segment_urls: Vec<String>,
+    pub segment_duration_secs: Option<f64>,
     pub playready_pro_b64: Option<String>,
     #[allow(dead_code)]
     pub default_kid: Option<String>,
@@ -74,6 +75,7 @@ pub struct ParsedDash {
     pub video: DashTrack,
     #[allow(dead_code)]
     pub audio: Option<DashTrack>,
+    pub duration_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,6 +84,7 @@ pub enum NativeMediaState {
     Loading,
     Playing,
     Paused,
+    Ended,
     Failed,
 }
 
@@ -165,6 +168,38 @@ pub fn build_playready_pssh(pro_bytes: &[u8]) -> Vec<u8> {
     box_bytes
 }
 
+pub fn parse_iso8601_duration(input: &str) -> Option<f64> {
+    let s = input.trim();
+    let rest = s.strip_prefix('P')?;
+    let t_idx = rest.find('T')?;
+    let time_part = &rest[t_idx + 1..];
+    if time_part.is_empty() {
+        return None;
+    }
+    let mut total = 0.0_f64;
+    let mut num = String::new();
+    let mut saw_unit = false;
+    for ch in time_part.chars() {
+        if ch.is_ascii_digit() || ch == '.' {
+            num.push(ch);
+        } else {
+            let val: f64 = num.parse().ok()?;
+            num.clear();
+            match ch {
+                'H' | 'h' => total += val * 3600.0,
+                'M' | 'm' => total += val * 60.0,
+                'S' | 's' => total += val,
+                _ => return None,
+            }
+            saw_unit = true;
+        }
+    }
+    if !saw_unit || !num.is_empty() || !total.is_finite() || total <= 0.0 {
+        return None;
+    }
+    Some(total)
+}
+
 pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<ParsedDash, String> {
     let base_dir = mpd_url
         .rsplit_once('/')
@@ -172,9 +207,18 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
         .unwrap_or_else(|| mpd_url.to_string());
     let top_base = extract_tag_body(xml, "BaseURL").unwrap_or_default();
     let root_base = join_url(&base_dir, &top_base);
+    let mpd_duration = first_element(xml, "MPD")
+        .and_then(|el| attr(open_tag(el), "mediaPresentationDuration"))
+        .and_then(|v| parse_iso8601_duration(&v))
+        .or_else(|| {
+            first_element(xml, "Period")
+                .and_then(|el| attr(open_tag(el), "duration"))
+                .and_then(|v| parse_iso8601_duration(&v))
+        });
 
     let mut video_candidates = Vec::new();
     let mut audio_candidates = Vec::new();
+    let mut inferred_duration: Option<f64> = None;
 
     for set in split_elements(xml, "AdaptationSet") {
         let set_open = open_tag(set);
@@ -221,20 +265,44 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
             let start_num = attr(tpl_open, "startNumber")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(1);
+            let timescale = attr(tpl_open, "timescale")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(1);
+            let tpl_duration = attr(tpl_open, "duration")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0);
+            let seg_dur = tpl_duration.map(|d| d as f64 / timescale as f64);
+
+            let effective_max = if max_segments > 0 {
+                max_segments
+            } else if let (Some(total_s), Some(sd)) = (mpd_duration, seg_dur) {
+                ((total_s / sd).ceil() as usize).clamp(1, 2000)
+            } else if media_pat.contains("$Time") {
+                2000
+            } else {
+                120
+            };
 
             let init_rel = expand_template(&init_pat, &id, bandwidth, None, None);
             let init_url = join_url(&rep_base, &init_rel);
-            let segment_urls = build_segment_urls(
+            let (segment_urls, timeline_dur) = build_segment_urls(
                 tpl,
                 &rep_base,
                 &media_pat,
                 &id,
                 bandwidth,
                 start_num,
-                max_segments,
+                timescale,
+                effective_max,
             );
             if segment_urls.is_empty() {
                 continue;
+            }
+            if inferred_duration.is_none()
+                && let Some(td) = timeline_dur.filter(|&v| v > 0.0)
+            {
+                inferred_duration = Some(td);
             }
             let track = DashTrack {
                 mime_type: mime.clone(),
@@ -244,6 +312,7 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
                 height,
                 init_url,
                 segment_urls,
+                segment_duration_secs: seg_dur,
                 playready_pro_b64: extract_tag_body(rep, "mspr:pro").or_else(|| set_pro.clone()),
                 default_kid: attr(rep, "cenc:default_KID").or_else(|| set_kid.clone()),
             };
@@ -271,9 +340,15 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
         (aac, t.bandwidth)
     });
     let audio = audio_candidates.pop();
-    Ok(ParsedDash { video, audio })
+    let duration_secs = mpd_duration.or(inferred_duration);
+    Ok(ParsedDash {
+        video,
+        audio,
+        duration_secs,
+    })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_segment_urls(
     tpl_xml: &str,
     base: &str,
@@ -281,9 +356,11 @@ fn build_segment_urls(
     id: &str,
     bandwidth: u64,
     start_num: u64,
+    timescale: u64,
     max_segments: usize,
-) -> Vec<String> {
+) -> (Vec<String>, Option<f64>) {
     let mut out = Vec::new();
+    let mut total_ticks: u64 = 0;
     if media_pat.contains("$Time") {
         let mut cur_t: u64 = 0;
         let mut idx = 0usize;
@@ -306,20 +383,24 @@ fn build_segment_urls(
                 let rel = expand_template(media_pat, id, bandwidth, None, Some(cur_t));
                 out.push(join_url(base, &rel));
                 cur_t = cur_t.saturating_add(d);
+                total_ticks = total_ticks.saturating_add(d);
                 idx += 1;
                 if idx >= max_segments {
-                    return out;
+                    let dur = (total_ticks > 0).then(|| total_ticks as f64 / timescale as f64);
+                    return (out, dur);
                 }
             }
         }
+        let dur = (total_ticks > 0).then(|| total_ticks as f64 / timescale as f64);
+        (out, dur)
     } else {
         for i in 0..max_segments {
             let n = start_num + i as u64;
             let rel = expand_template(media_pat, id, bandwidth, Some(n), None);
             out.push(join_url(base, &rel));
         }
+        (out, None)
     }
-    out
 }
 
 fn expand_template(
@@ -488,6 +569,7 @@ struct SharedSessionState {
     opm_status: Option<String>,
     duration: Option<f64>,
     current_time: f64,
+    frames_rendered: u64,
     muted: bool,
     cues: Vec<CaptionCue>,
 }
@@ -635,6 +717,22 @@ impl NativeMediaSession {
         self.shared.lock().unwrap().duration
     }
 
+    pub fn frames_rendered(&self) -> u64 {
+        self.shared.lock().unwrap().frames_rendered
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_time(&self, secs: f64, frames: u64) {
+        let mut g = self.shared.lock().unwrap();
+        g.current_time = secs;
+        g.frames_rendered = frames;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn error(&self) -> Option<String> {
+        self.shared.lock().unwrap().error.clone()
+    }
+
     #[allow(dead_code)]
     pub fn opm_status(&self) -> Option<String> {
         self.shared.lock().unwrap().opm_status.clone()
@@ -659,7 +757,10 @@ impl NativeMediaSession {
         {
             let mut g = self.shared.lock().unwrap();
             g.desired_playing = true;
-            if g.state == NativeMediaState::Paused {
+            if matches!(g.state, NativeMediaState::Paused | NativeMediaState::Ended) {
+                if g.state == NativeMediaState::Ended {
+                    g.current_time = 0.0;
+                }
                 g.state = NativeMediaState::Playing;
             }
         }
@@ -893,6 +994,7 @@ mod win_mf {
     struct EngineNotifyState {
         can_play: AtomicBool,
         first_frame: AtomicBool,
+        ended: AtomicBool,
         error_code: AtomicU32,
         error_hr: AtomicU32,
         cvar: (Mutex<()>, Condvar),
@@ -911,6 +1013,9 @@ mod win_mf {
                 }
                 MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY => {
                     self.state.first_frame.store(true, Ordering::SeqCst);
+                }
+                MF_MEDIA_ENGINE_EVENT_ENDED => {
+                    self.state.ended.store(true, Ordering::SeqCst);
                 }
                 MF_MEDIA_ENGINE_EVENT_ERROR => {
                     self.state.error_code.store(param1 as u32, Ordering::SeqCst);
@@ -1580,7 +1685,7 @@ mod win_mf {
             }
         };
         let mpd_xml = String::from_utf8_lossy(&mpd_bytes);
-        let parsed = match parse_dash_mpd(&mpd_url, &mpd_xml, 8) {
+        let parsed = match parse_dash_mpd(&mpd_url, &mpd_xml, 0) {
             Ok(p) => p,
             Err(e) => {
                 fail(format!("MPD parse: {e}"));
@@ -1871,9 +1976,14 @@ mod win_mf {
                 let _ = attrs.SetUINT64(&MF_MEDIA_ENGINE_OPM_HWND, hwnd_raw as u64);
             }
         }
+        let create_flags = if playready_la.is_some() {
+            MF_MEDIA_ENGINE_REAL_TIME_MODE.0 as u32
+        } else {
+            0u32
+        };
         let engine = unsafe {
             factory
-                .CreateInstance(MF_MEDIA_ENGINE_REAL_TIME_MODE.0 as u32, &attrs)
+                .CreateInstance(create_flags, &attrs)
                 .map_err(|e| format!("CreateInstance(IMFMediaEngine): {e}"))?
         };
         let engine_ex: IMFMediaEngineEx = engine
@@ -1937,19 +2047,93 @@ mod win_mf {
             mse.AddSourceBuffer(&v_bstr, &buf_notify)
                 .map_err(|e| format!("AddSourceBuffer(video): {e}"))?
         };
+
+        let mut audio_pipe: Option<(IMFSourceBuffer, Arc<BufState>, &DashTrack)> = None;
+        if let Some(ref a_track) = parsed.audio {
+            let a_state = Arc::new(BufState::default());
+            let a_notify: IMFSourceBufferNotify = BufNotifyImpl {
+                state: Arc::clone(&a_state),
+            }
+            .into();
+            let a_type = if a_track.codecs.is_empty() {
+                a_track.mime_type.clone()
+            } else {
+                format!("{};codecs=\"{}\"", a_track.mime_type, a_track.codecs)
+            };
+            let a_bstr = BSTR::from(a_type.as_str());
+            if let Ok(a_buf) = unsafe { mse.AddSourceBuffer(&a_bstr, &a_notify) }
+                && let Ok(a_init) = http_get(&a_track.init_url)
+                && append_bytes(&a_buf, &a_state, &a_init).is_ok()
+            {
+                audio_pipe = Some((a_buf, a_state, a_track));
+            }
+        }
+
+        if let Some(dur) = parsed.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
+            unsafe {
+                let _ = mse.SetDuration(dur);
+            }
+            shared.lock().unwrap().duration = Some(dur);
+        }
+
         let init_bytes = http_get(&parsed.video.init_url)?;
         append_bytes(&v_buf, &buf_state, &init_bytes)?;
-        let init_count = 4.min(parsed.video.segment_urls.len());
-        for seg_url in parsed.video.segment_urls.iter().take(init_count) {
+
+        let total_segs = parsed.video.segment_urls.len();
+        let seg_dur = parsed
+            .video
+            .segment_duration_secs
+            .filter(|&d| d.is_finite() && d > 0.1)
+            .unwrap_or(3.0);
+        let mut appended = vec![false; total_segs];
+        let mut hard_end = total_segs;
+        let mut eos_signaled = false;
+
+        let append_segment =
+            |idx: usize, appended: &mut [bool], hard_end: &mut usize| -> Result<bool, String> {
+                if idx >= *hard_end || appended[idx] || shutdown.load(Ordering::SeqCst) {
+                    return Ok(false);
+                }
+                let seg_url = &parsed.video.segment_urls[idx];
+                match http_get(seg_url) {
+                    Ok(seg_bytes) => {
+                        if shutdown.load(Ordering::SeqCst) {
+                            return Ok(false);
+                        }
+                        append_bytes(&v_buf, &buf_state, &seg_bytes)?;
+                        if let Some((ref a_buf, ref a_state, a_track)) = audio_pipe
+                            && let Some(a_url) = a_track.segment_urls.get(idx)
+                            && let Ok(a_bytes) = http_get(a_url)
+                            && !shutdown.load(Ordering::SeqCst)
+                        {
+                            let _ = append_bytes(a_buf, a_state, &a_bytes);
+                        }
+                        appended[idx] = true;
+                        Ok(true)
+                    }
+                    Err(e) if e.contains("HTTP 404") || e.contains("HTTP 410") => {
+                        *hard_end = idx;
+                        Ok(false)
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+
+        let init_count = 3.min(total_segs);
+        for idx in 0..init_count {
             if shutdown.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            let seg_bytes = http_get(seg_url)?;
-            append_bytes(&v_buf, &buf_state, &seg_bytes)?;
+            let _ = append_segment(idx, &mut appended, &mut hard_end)?;
         }
-        let mut next_seg = init_count;
+        if hard_end <= init_count && !eos_signaled {
+            unsafe {
+                let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+            }
+            eos_signaled = true;
+        }
 
-        let dst = RECT {
+        let mut current_dst = RECT {
             left: 0,
             top: 0,
             right: width.max(16),
@@ -1957,7 +2141,7 @@ mod win_mf {
         };
         let want_play = shared.lock().unwrap().desired_playing;
         unsafe {
-            let _ = engine_ex.UpdateVideoStream(None, Some(&dst), None);
+            let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
             if want_play {
                 let _ = engine.Play();
             } else {
@@ -1965,14 +2149,38 @@ mod win_mf {
             }
         }
 
-        if let Ok(swapchain_handle) = unsafe { engine_ex.GetVideoSwapchainHandle() }
-            && !swapchain_handle.is_invalid()
-        {
-            surface.set_external_layer(Some(ExternalLayer {
-                id: next_layer_id(),
-                handle: swapchain_handle.0 as usize,
-            }));
-        }
+        let mut current_swapchain: usize = 0;
+        let mut publish_swapchain = || {
+            if let Ok(swapchain_handle) = unsafe { engine_ex.GetVideoSwapchainHandle() }
+                && !swapchain_handle.is_invalid()
+            {
+                let raw = swapchain_handle.0 as usize;
+                if raw != current_swapchain {
+                    current_swapchain = raw;
+                    surface.set_external_layer(Some(ExternalLayer {
+                        id: next_layer_id(),
+                        handle: raw,
+                    }));
+                }
+            }
+        };
+        publish_swapchain();
+
+        let read_frames_rendered = || -> u64 {
+            unsafe {
+                engine_ex
+                    .GetStatistics(MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED)
+                    .ok()
+                    .and_then(|pv| {
+                        u64::try_from(&pv)
+                            .ok()
+                            .or_else(|| u32::try_from(&pv).ok().map(u64::from))
+                            .or_else(|| i64::try_from(&pv).ok().map(|v| v.max(0) as u64))
+                            .or_else(|| i32::try_from(&pv).ok().map(|v| v.max(0) as u64))
+                    })
+                    .unwrap_or(0)
+            }
+        };
 
         if let Ok(opm) = engine.cast::<IMFMediaEngineOPMInfo>() {
             let mut status = MF_MEDIA_ENGINE_OPM_STATUS::default();
@@ -1993,16 +2201,54 @@ mod win_mf {
             w();
         }
 
+        let mut is_active = shared.lock().unwrap().state == NativeMediaState::Playing;
+        let mut last_progress_t = -1.0_f64;
+        let mut stall_ticks: u32 = 0;
+        let mut last_raw_frames: u64 = 0;
+        let mut total_frames_rendered: u64 = 0;
+
+        let sample_frames = |last_raw: &mut u64, total: &mut u64| -> u64 {
+            let raw = read_frames_rendered();
+            let delta = if raw >= *last_raw {
+                raw - *last_raw
+            } else {
+                raw
+            };
+            *last_raw = raw;
+            *total = total.saturating_add(delta);
+            *total
+        };
+
         loop {
             if shutdown.load(Ordering::SeqCst) {
                 break;
             }
-            match rx.recv_timeout(Duration::from_millis(60)) {
+            let recv_res = if is_active {
+                rx.recv_timeout(Duration::from_millis(80))
+            } else {
+                rx.recv()
+                    .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+            };
+            match recv_res {
                 Ok(SessionCmd::Play) => unsafe {
-                    if engine.IsEnded().as_bool() {
+                    let known_dur = shared.lock().unwrap().duration.unwrap_or(0.0);
+                    let cur_t = engine.GetCurrentTime();
+                    let at_end = engine.IsEnded().as_bool()
+                        || notify_state.ended.load(Ordering::SeqCst)
+                        || (known_dur > 0.0 && cur_t.is_finite() && cur_t >= known_dur - 0.25);
+                    if at_end {
+                        notify_state.ended.store(false, Ordering::SeqCst);
+                        let _ = append_segment(0, &mut appended, &mut hard_end);
                         let _ = engine.SetCurrentTime(0.0);
+                        last_raw_frames = 0;
+                        shared.lock().unwrap().current_time = 0.0;
                     }
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                     let _ = engine.Play();
+                    publish_swapchain();
+                    is_active = true;
+                    stall_ticks = 0;
+                    last_progress_t = -1.0;
                     {
                         let mut g = shared.lock().unwrap();
                         g.desired_playing = true;
@@ -2014,8 +2260,15 @@ mod win_mf {
                 },
                 Ok(SessionCmd::Pause) => unsafe {
                     let _ = engine.Pause();
+                    let t = engine.GetCurrentTime();
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    is_active = false;
                     {
                         let mut g = shared.lock().unwrap();
+                        if t.is_finite() {
+                            g.current_time = t;
+                        }
+                        g.frames_rendered = frames;
                         g.desired_playing = false;
                         g.state = NativeMediaState::Paused;
                     }
@@ -2026,21 +2279,58 @@ mod win_mf {
                 Ok(SessionCmd::SetMuted(m)) => unsafe {
                     let _ = engine.SetMuted(m);
                 },
-                Ok(SessionCmd::Seek(t)) => unsafe {
+                Ok(SessionCmd::Seek(raw_t)) => unsafe {
+                    let known_dur = shared.lock().unwrap().duration;
+                    let t = match known_dur {
+                        Some(d) if d > 0.0 => raw_t.clamp(0.0, d),
+                        _ => raw_t.max(0.0),
+                    };
+                    let target_seg =
+                        ((t / seg_dur).floor() as usize).min(hard_end.saturating_sub(1));
+                    let seek_end = (target_seg + 2).min(hard_end);
+                    for idx in target_seg..seek_end {
+                        if let Ok(true) = append_segment(idx, &mut appended, &mut hard_end) {
+                            eos_signaled = false;
+                        }
+                    }
+                    if target_seg + 2 >= hard_end
+                        && !eos_signaled
+                        && (target_seg..hard_end).all(|i| appended[i])
+                    {
+                        let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                        eos_signaled = true;
+                    }
+                    notify_state.ended.store(false, Ordering::SeqCst);
                     let _ = engine.SetCurrentTime(t);
-                    shared.lock().unwrap().current_time = t;
+                    last_raw_frames = 0;
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
+                    publish_swapchain();
+                    stall_ticks = 0;
+                    last_progress_t = t;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        g.current_time = t;
+                        if g.state == NativeMediaState::Ended {
+                            g.state = if g.desired_playing {
+                                is_active = true;
+                                NativeMediaState::Playing
+                            } else {
+                                NativeMediaState::Paused
+                            };
+                        }
+                    }
                     if let Some(w) = waker {
                         w();
                     }
                 },
                 Ok(SessionCmd::Resize(w, h)) => unsafe {
-                    let r = RECT {
+                    current_dst = RECT {
                         left: 0,
                         top: 0,
                         right: w.max(16),
                         bottom: h.max(16),
                     };
-                    let _ = engine_ex.UpdateVideoStream(None, Some(&r), None);
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                 },
                 Ok(SessionCmd::Stop) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     break;
@@ -2048,6 +2338,47 @@ mod win_mf {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     let t = unsafe { engine.GetCurrentTime() };
                     let d = unsafe { engine.GetDuration() };
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    publish_swapchain();
+                    let cur_t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+                    let cur_idx = (cur_t / seg_dur).floor() as usize;
+                    let lookahead_end = (cur_idx + 6).min(hard_end);
+                    if let Some(next_idx) = (cur_idx..lookahead_end).find(|&i| !appended[i])
+                        && !shutdown.load(Ordering::SeqCst)
+                    {
+                        if let Ok(true) = append_segment(next_idx, &mut appended, &mut hard_end) {
+                            eos_signaled = false;
+                        }
+                    } else if !eos_signaled
+                        && lookahead_end >= hard_end
+                        && (cur_idx.min(hard_end)..hard_end).all(|i| appended[i])
+                    {
+                        unsafe {
+                            let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                        }
+                        eos_signaled = true;
+                    }
+
+                    if (cur_t - last_progress_t).abs() < 0.005 {
+                        stall_ticks = stall_ticks.saturating_add(1);
+                    } else {
+                        last_progress_t = cur_t;
+                        stall_ticks = 0;
+                    }
+
+                    let known_dur = shared
+                        .lock()
+                        .unwrap()
+                        .duration
+                        .or_else(|| (d.is_finite() && d > 0.0).then_some(d))
+                        .unwrap_or(0.0);
+                    let ended = unsafe { engine.IsEnded().as_bool() }
+                        || notify_state.ended.load(Ordering::SeqCst)
+                        || (eos_signaled
+                            && known_dur > 0.0
+                            && cur_t >= known_dur - 0.15
+                            && stall_ticks >= 4);
+
                     let mut notify = false;
                     {
                         let mut g = shared.lock().unwrap();
@@ -2057,28 +2388,26 @@ mod win_mf {
                             }
                             g.current_time = t;
                         }
-                        if d.is_finite() && d > 0.0 {
-                            if g.duration != Some(d) {
-                                notify = true;
-                            }
+                        if d.is_finite() && d > 0.0 && g.duration.is_none() {
                             g.duration = Some(d);
+                            notify = true;
+                        }
+                        if frames > g.frames_rendered {
+                            g.frames_rendered = frames;
+                            notify = true;
+                        }
+                        if ended {
+                            g.state = NativeMediaState::Ended;
+                            g.desired_playing = false;
+                            if let Some(dur) = g.duration {
+                                g.current_time = dur;
+                            }
+                            is_active = false;
+                            notify = true;
                         }
                     }
                     if notify && let Some(w) = waker {
                         w();
-                    }
-                    if next_seg < parsed.video.segment_urls.len()
-                        && !shutdown.load(Ordering::SeqCst)
-                    {
-                        let seg_url = &parsed.video.segment_urls[next_seg];
-                        if let Ok(seg_bytes) = http_get(seg_url)
-                            && !shutdown.load(Ordering::SeqCst)
-                        {
-                            let _ = append_bytes(&v_buf, &buf_state, &seg_bytes);
-                            next_seg += 1;
-                        } else {
-                            next_seg = parsed.video.segment_urls.len();
-                        }
                     }
                 }
             }
@@ -2088,6 +2417,7 @@ mod win_mf {
         unsafe {
             let _ = engine.Shutdown();
         }
+        drop(audio_pipe);
         drop(session_keep);
         drop(prot_mgr_keep);
         drop(pmp_keep);
@@ -2166,5 +2496,38 @@ mod tests {
         assert_eq!(cues[0].text, "Subtitles: Bip!");
         assert!((cues[0].start_sec - 1.0).abs() < 1e-6);
         assert!((cues[0].end_sec - 3.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn parses_iso8601_duration_and_full_steam_dash_segment_count() {
+        assert_eq!(parse_iso8601_duration("PT1M39.2S"), Some(99.2));
+        assert_eq!(parse_iso8601_duration("PT45S"), Some(45.0));
+        assert_eq!(parse_iso8601_duration("PT1H2M3.5S"), Some(3723.5));
+        assert_eq!(parse_iso8601_duration("invalid"), None);
+
+        let xml = r#"<MPD mediaPresentationDuration="PT1M39.2S"><Period>
+            <AdaptationSet contentType="video">
+                <Representation id="0" mimeType="video/mp4" codecs="av01.0.05M.08" bandwidth="2600000" width="960" height="540">
+                    <SegmentTemplate timescale="1000000" duration="3000000" initialization="dash_av1/init-stream$RepresentationID$.m4s" media="dash_av1/chunk-stream$RepresentationID$-$Number%05d$.m4s" startNumber="1" />
+                </Representation>
+            </AdaptationSet>
+            <AdaptationSet contentType="audio">
+                <Representation id="3" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="192000">
+                    <SegmentTemplate timescale="1000000" duration="3000000" initialization="dash_av1/init-stream$RepresentationID$.m4s" media="dash_av1/chunk-stream$RepresentationID$-$Number%05d$.m4s" startNumber="1" />
+                </Representation>
+            </AdaptationSet>
+        </Period></MPD>"#;
+        let parsed = parse_dash_mpd("https://cdn.test/trailer/dash_av1.mpd", xml, 0).unwrap();
+        assert_eq!(parsed.duration_secs, Some(99.2));
+        assert_eq!(parsed.video.segment_duration_secs, Some(3.0));
+        assert_eq!(parsed.video.segment_urls.len(), 34);
+        assert_eq!(
+            parsed.video.segment_urls.last().map(String::as_str),
+            Some("https://cdn.test/trailer/dash_av1/chunk-stream0-00034.m4s")
+        );
+        assert_eq!(
+            parsed.audio.as_ref().map(|a| a.segment_urls.len()),
+            Some(34)
+        );
     }
 }

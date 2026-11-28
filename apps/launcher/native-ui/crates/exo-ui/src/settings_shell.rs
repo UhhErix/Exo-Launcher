@@ -372,6 +372,7 @@ pub(crate) fn sheet_with_escape(
         .modal_scrim(scrim_fill())
         .child(
             el().key(format!("{prefix}-scrim"))
+                .a11y_hidden()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(BG.alpha(0.01))
                 .hit()

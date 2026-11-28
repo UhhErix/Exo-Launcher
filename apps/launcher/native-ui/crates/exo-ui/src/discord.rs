@@ -1777,6 +1777,8 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
                 s.discord.place = DiscordPlace::Home;
                 s.discord.active_guild_id = None;
                 s.load_discord_shop(false);
+            } else {
+                s.discord.admin.pause_shop_animations();
             }
         })
         .child(
@@ -1812,11 +1814,13 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
+        .hit()
         .scroll_x()
         .scroll_edge_fade(28.0)
         .scroll_margin(24.0)
         .py(6.0)
         .center_y()
+        .on_wheel(|s: &mut AppState, ev, tx| s.wheel_discord_band(ev, tx))
         .on_scroll_offset(move |pos| band_scroll.set(pos))
         .on_layout_tx(|s: &mut AppState, _, tx| s.sync_discord_band_scroll(tx))
         .on_visible(|s: &mut AppState, visible, tx| {
@@ -1933,6 +1937,16 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .h(strip_h)
         .gap(6.0)
         .center_y()
+        .hit()
+        .on_layout_tx(|s: &mut AppState, r, tx| {
+            let w = r[2];
+            if (s.discord.band_wrap_width - w).abs() > 0.5 {
+                s.discord.band_wrap_width = w;
+                s.sync_discord_band_scroll(tx);
+            } else {
+                tx.live_only();
+            }
+        })
         .on_wheel(|s: &mut AppState, ev, tx| s.wheel_discord_band(ev, tx));
 
     if s.discord.band_can_left {
@@ -1991,8 +2005,10 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
             .py(10.0)
             .px(12.0)
             .gap(8.0)
-            .center_y(),
+            .center_y()
+            .hit(),
     )
+    .on_wheel(|s: &mut AppState, ev, tx| s.wheel_discord_band(ev, tx))
     .on_key(|s: &mut AppState, ev, tx| handle_server_band_key(s, ev, tx))
     .child(
         row()
@@ -2078,7 +2094,7 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
     if let Some(img) = guild
         .icon
         .as_deref()
-        .and_then(|u| s.discord_remote_image_sized(u, 96.0, scale))
+        .and_then(|u| s.discord_remote_image_sized(u, 64.0, scale))
     {
         face = face.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
@@ -2423,6 +2439,8 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
                         s.discord.place = DiscordPlace::Home;
                         s.discord.active_guild_id = None;
                         s.load_discord_shop(false);
+                    } else {
+                        s.discord.admin.pause_shop_animations();
                     }
                 })
                 .child(icon_shop(19.0, if shop_active { FG } else { fg_muted() })),
@@ -5616,8 +5634,26 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                         .filter(|t| !t.trim().is_empty())
                         .or_else(|| p.user.bio.as_deref().filter(|t| !t.trim().is_empty()));
                     if let Some(bio_txt) = bio {
-                        body =
-                            body.child(discord_md::render_markdown(bio_txt, &[], &p.user.id, true));
+                        let no_ch = |_: &str| None;
+                        let no_role = |_: &str| None;
+                        let sc_lookup = |name: &str| {
+                            crate::discord_pickers::lookup_guild_emoji_by_name(s, name)
+                        };
+                        let em_res = |eid: &str, animated: bool, px: f32| {
+                            crate::discord_pickers::emoji_inline_pixels(
+                                s, eid, animated, false, px, scale,
+                            )
+                        };
+                        body = body.child(discord_md::render_markdown_full(
+                            bio_txt,
+                            &[],
+                            &no_ch,
+                            &no_role,
+                            &sc_lookup,
+                            &em_res,
+                            &p.user.id,
+                            true,
+                        ));
                     }
 
                     if let Some(since) = format_snowflake_date(&p.user.id) {
@@ -8034,6 +8070,177 @@ mod tests {
         assert!(rt.presented("dc-hover-vc-mem-vc-coop-200005").is_some());
         assert!(rt.presented("dc-hover-vc-live-vc-coop-200003").is_none());
         assert!(rt.presented("dc-hover-vc-more-vc-coop").is_none());
+    }
+
+    #[test]
+    fn server_strip_real_wheel_event_scrolls_over_server_icon() {
+        for guild_count in [19usize, 32usize] {
+            let mut s = AppState::with_demo_games();
+            s.settings.reduce_motion = false;
+            s.settings.discord_layout = Some("exo".into());
+            s.chrome.window_focused = true;
+            s.switch_room(Room::Discord);
+            s.discord.place = DiscordPlace::Home;
+            s.discord.shop_open = false;
+            s.discord.home.rail.clear();
+            s.discord.home.guilds = (0..guild_count)
+                .map(|i| exo_rpc::DiscordGuild {
+                    id: format!("gw-{i}"),
+                    name: format!("Server {i}"),
+                    ..Default::default()
+                })
+                .collect();
+
+            let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
+
+            let max_x = rt.state.discord.band_scroll.get().max[0];
+            assert!(
+                max_x > 10.0,
+                "expected horizontal overflow for {guild_count} servers, got max_x={max_x}"
+            );
+            let (ix, iy) = rt
+                .find("dc-guild-tile-gw-2")
+                .expect("mounted server icon in strip");
+
+            rt.wheel_event(rune::WheelEvent::new(0.0, -120.0).at(ix, iy).notch(true));
+            for _ in 0..25 {
+                rt.frame(1.0 / 60.0);
+            }
+            let scrolled_x = rt.state.discord.band_scroll.get().offset[0];
+            assert!(
+                scrolled_x > 15.0,
+                "real wheel down over server icon must scroll strip horizontally (count={guild_count}, max_x={max_x}, offset={scrolled_x})"
+            );
+
+            rt.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(ix, iy).notch(true));
+            for _ in 0..25 {
+                rt.frame(1.0 / 60.0);
+            }
+            let returned_x = rt.state.discord.band_scroll.get().offset[0];
+            assert!(
+                returned_x < scrolled_x - 10.0,
+                "real wheel up over server icon must scroll strip back left (count={guild_count}, before={scrolled_x}, after={returned_x})"
+            );
+        }
+    }
+
+    #[test]
+    fn layout_switch_keeps_cached_avatars_without_falling_back_to_letters() {
+        let dir = std::env::temp_dir().join(format!("exo-dc-n19-avatars-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp cache dir");
+
+        let mut png_bytes = Vec::new();
+        {
+            let img = image::RgbaImage::from_pixel(32, 32, image::Rgba([90, 170, 240, 255]));
+            let mut cur = std::io::Cursor::new(&mut png_bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode png");
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.settings.discord_layout = Some("exo".into());
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.switch_room(Room::Discord);
+        s.discord.place = DiscordPlace::Home;
+        s.discord.home.rail.clear();
+
+        let mut guild_urls = Vec::new();
+        s.discord.home.guilds = (0..18usize)
+            .map(|i| {
+                let u = format!("https://cdn.discordapp.com/icons/900{i}/icon{i}.webp?size=64");
+                let p = exo_rpc::remote_art::cache_path_for(&dir, &u);
+                std::fs::write(&p, &png_bytes).expect("write cached guild icon");
+                s.discord.warmed_image_urls.insert(u.clone());
+                guild_urls.push(u.clone());
+                exo_rpc::DiscordGuild {
+                    id: format!("g19-{i}"),
+                    name: format!("Guild {i}"),
+                    icon: Some(u),
+                    ..Default::default()
+                }
+            })
+            .collect();
+
+        let mut dm_urls = Vec::new();
+        s.discord.home.dms = (0..20usize)
+            .map(|i| {
+                let u = format!("https://cdn.discordapp.com/avatars/800{i}/av{i}.webp?size=64");
+                let p = exo_rpc::remote_art::cache_path_for(&dir, &u);
+                std::fs::write(&p, &png_bytes).expect("write cached dm avatar");
+                s.discord.warmed_image_urls.insert(u.clone());
+                dm_urls.push(u.clone());
+                exo_rpc::DiscordDm {
+                    id: format!("dm19-{i}"),
+                    name: format!("User {i}"),
+                    avatar: Some(u),
+                    ..Default::default()
+                }
+            })
+            .collect();
+
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        let cache_count_exo = rt.state.images.borrow().len();
+        assert!(
+            cache_count_exo >= 10,
+            "expected guild & dm avatars cached in exo"
+        );
+
+        rt.update(|st, _| st.set_discord_layout("classic"));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        for u in &guild_urls {
+            assert!(
+                rt.state.discord_remote_image_sized(u, 64.0, 1.0).is_some(),
+                "guild icon must remain loaded after switching to classic: {u}"
+            );
+            let canonical = exo_rpc::remote_art::canonical_cache_key(u);
+            let dup_key = format!("rem:{canonical}@128");
+            let has_dup = rt
+                .state
+                .images
+                .borrow_mut()
+                .get(&dup_key, rt.state.image_cache.as_ref())
+                .is_some();
+            assert!(
+                !has_dup,
+                "classic layout must reuse @64 guild icon key instead of duplicating @128"
+            );
+        }
+        for u in &dm_urls {
+            assert!(
+                rt.state.discord_remote_image_sized(u, 64.0, 1.0).is_some(),
+                "dm avatar must remain loaded after switching to classic: {u}"
+            );
+        }
+
+        rt.update(|st, _| st.set_discord_layout("exo"));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+        for u in &dm_urls {
+            assert!(
+                rt.state.discord_remote_image_sized(u, 64.0, 1.0).is_some(),
+                "dm avatar must remain loaded after switching back to exo: {u}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

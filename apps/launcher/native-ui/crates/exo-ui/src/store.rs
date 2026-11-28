@@ -23,7 +23,6 @@ use std::rc::Rc;
 pub const STORE_SHELF_CARD_W: f32 = 168.0;
 pub const STORE_TILE_GAP: f32 = 16.0;
 pub const STORE_SHELF_STRIDE: f32 = STORE_SHELF_CARD_W + STORE_TILE_GAP;
-pub const HERO_PROGRESS_W: f32 = 280.0;
 
 pub fn dedupe_tiles(items: &[StoreTile]) -> Vec<StoreTile> {
     let mut seen = HashSet::with_capacity(items.len());
@@ -461,19 +460,20 @@ pub fn store_shelf_row(
             }
         });
 
-        let next_btn = IconBtn::secondary(
-            next_key,
-            format!("More {title}"),
-            icon_chevron_right(14.0, FG),
-        )
-        .disabled(!can_next)
-        .on_press_tx(move |s: &mut AppState, tx| {
-            if let Some(i) = shelf_idx {
-                s.store_page_any_shelf(i, 1.0, visible_count, tx);
-            } else {
-                s.store_page_more(1.0, visible_count, tx);
-            }
-        });
+        let next_label = if title.to_ascii_lowercase().starts_with("more ") {
+            format!("Next in {title}")
+        } else {
+            format!("More {title}")
+        };
+        let next_btn = IconBtn::secondary(next_key, next_label, icon_chevron_right(14.0, FG))
+            .disabled(!can_next)
+            .on_press_tx(move |s: &mut AppState, tx| {
+                if let Some(i) = shelf_idx {
+                    s.store_page_any_shelf(i, 1.0, visible_count, tx);
+                } else {
+                    s.store_page_more(1.0, visible_count, tx);
+                }
+            });
 
         header = header.child(row().gap(4.0).center_y().child(prev_btn).child(next_btn));
     }
@@ -1094,6 +1094,10 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .items_start()
         .on_hover_change(|s: &mut AppState, inside, tx| {
             s.store_ext.hero_hovered = inside;
+            if !inside {
+                s.store_ext.hero_timer_start = s.clock_now();
+                s.store_wake();
+            }
             tx.live_only();
         })
         .child(
@@ -1104,7 +1108,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         );
 
     if show_side_list {
-        let turns = !s.settings.reduce_motion;
+        let turns = !s.effective_reduce_motion();
         let visible_picks = hero_side_list_visible_count(hero_h).min(count);
         let start = if active_idx < visible_picks {
             0
@@ -1209,20 +1213,22 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     })
                     .child(thumb)
                     .child(meta_col);
-                if is_on && turns {
+                if is_on && turns && count > 1 {
                     pick = pick.child(
-                        el().pin(Some(10.0), None, Some(10.0), Some(0.0))
+                        row()
+                            .key("store-hero-step-indicator")
+                            .pin(Some(10.0), None, Some(10.0), Some(0.0))
                             .h(2.0)
-                            .radius(RADIUS_PILL)
-                            .clip_rounded(RADIUS_PILL)
-                            .fill(TRANSPARENT)
-                            .child(
-                                el().w(HERO_PROGRESS_W)
-                                    .h(2.0)
-                                    .radius(RADIUS_PILL)
-                                    .fill(FG.alpha(0.50))
-                                    .live_offset(&s.store_ext.hero_progress_live),
-                            ),
+                            .gap(3.0)
+                            .children((0..count).map(|step| {
+                                el().grow(1.0).min_w(0.0).h(2.0).radius(RADIUS_PILL).fill(
+                                    if step <= active_idx {
+                                        FG.alpha(0.55)
+                                    } else {
+                                        FG.alpha(0.16)
+                                    },
+                                )
+                            })),
                     );
                 }
                 pick

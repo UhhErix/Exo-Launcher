@@ -594,6 +594,16 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         keywords: &["repair cache", "sizes", "upscalers", "storage"],
     },
     SettingsIndexEntry {
+        id: "about-report",
+        label: "Report a problem",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &[
+            "bug", "feedback", "issue", "report", "problem", "logs", "help",
+        ],
+    },
+    SettingsIndexEntry {
         id: "about-account-sync",
         label: "Sync",
         section: SettingsSection::Account,

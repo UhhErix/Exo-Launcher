@@ -342,6 +342,20 @@ impl<'a> SearchField<'a> {
         let clear = self.clear_button_with(on_clear);
         self.assemble(input, clear)
     }
+
+    pub fn on_edit_with_key<S: 'static, F, K>(self, access: F, on_key: K) -> El
+    where
+        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
+        K: Fn(&mut S, &rune::KeyEvent, &mut Tx) -> bool + 'static,
+    {
+        let input = self.base_input().on_edit(access).on_input_key(on_key);
+        let clear = self.clear_button_with(move |s: &mut S| {
+            let e = access(s);
+            e.text.clear();
+            e.sync_invariants();
+        });
+        self.assemble(input, clear)
+    }
 }
 
 pub type SearchSubmitCb<S> = Rc<dyn Fn(&mut S, &mut Tx)>;

@@ -548,27 +548,99 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                     .wrap(),
             );
         } else {
-            let rows: Vec<El> = d
-                .items
-                .iter()
-                .map(|item| {
-                    let name = item
+            let mut groups: Vec<(String, Vec<&_>)> = Vec::new();
+            for item in &d.items {
+                let key = item.file_name.to_ascii_lowercase();
+                if let Some((_, list)) = groups.iter_mut().find(|(k, _)| *k == key) {
+                    list.push(item);
+                } else {
+                    groups.push((key, vec![item]));
+                }
+            }
+            let rows: Vec<El> = groups
+                .into_iter()
+                .map(|(_, group)| {
+                    let mod_item = group
+                        .iter()
+                        .copied()
+                        .find(|it| it.state.as_deref() == Some("mod"));
+                    let game_item = group
+                        .iter()
+                        .copied()
+                        .find(|it| it.state.as_deref() != Some("mod"));
+                    let primary = if let Some(m) = mod_item {
+                        m
+                    } else {
+                        group
+                            .iter()
+                            .copied()
+                            .find(|it| it.state.as_deref() == Some("outdated"))
+                            .or(game_item)
+                            .unwrap_or(group[0])
+                    };
+                    let name = primary
                         .display_name
                         .as_deref()
                         .filter(|v| !v.trim().is_empty())
-                        .unwrap_or(&item.file_name);
-                    let cur = item.current_version.as_deref().unwrap_or("Unknown");
-                    let detail = match (item.state.as_deref(), item.latest_version.as_deref()) {
-                        (Some("outdated"), Some(latest)) if !latest.is_empty() => {
-                            format!("{cur} → {latest} · {}", item.file_name)
+                        .or_else(|| {
+                            game_item.and_then(|g| {
+                                g.display_name.as_deref().filter(|v| !v.trim().is_empty())
+                            })
+                        })
+                        .unwrap_or(&primary.file_name);
+                    let cur = primary
+                        .current_version
+                        .as_deref()
+                        .or_else(|| game_item.and_then(|g| g.current_version.as_deref()))
+                        .unwrap_or("Unknown");
+                    let (detail, badge_text, tone) = match (mod_item, game_item) {
+                        (Some(m), Some(_)) => {
+                            let mod_name = m
+                                .mod_name
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|v| !v.is_empty());
+                            let explain = match mod_name {
+                                Some(mn) => format!(
+                                    "{cur} · {} · Game uses {mn} instead of the game’s own file",
+                                    m.file_name
+                                ),
+                                None => format!(
+                                    "{cur} · {} · Game uses the mod copy instead of the game’s own file",
+                                    m.file_name
+                                ),
+                            };
+                            (explain, "Using mod", BadgeTone::Neutral)
                         }
-                        _ => format!("{cur} · {}", item.file_name),
-                    };
-                    let (badge_text, tone) = match item.state.as_deref() {
-                        Some("outdated") => ("Update available", BadgeTone::Warn),
-                        Some("current" | "newer") => ("Up to date", BadgeTone::Good),
-                        Some("mod") => ("Mod", BadgeTone::Neutral),
-                        _ => ("Found", BadgeTone::Neutral),
+                        (Some(m), None) => {
+                            let mod_name = m
+                                .mod_name
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|v| !v.is_empty());
+                            let explain = match mod_name {
+                                Some(mn) => format!("{cur} · {} · Provided by {mn}", m.file_name),
+                                None => format!("{cur} · {}", m.file_name),
+                            };
+                            (explain, "Mod", BadgeTone::Neutral)
+                        }
+                        _ => {
+                            let detail = match (
+                                primary.state.as_deref(),
+                                primary.latest_version.as_deref(),
+                            ) {
+                                (Some("outdated"), Some(latest)) if !latest.is_empty() => {
+                                    format!("{cur} → {latest} · {}", primary.file_name)
+                                }
+                                _ => format!("{cur} · {}", primary.file_name),
+                            };
+                            let (badge_text, tone) = match primary.state.as_deref() {
+                                Some("outdated") => ("Update available", BadgeTone::Warn),
+                                Some("current" | "newer") => ("Up to date", BadgeTone::Good),
+                                _ => ("Found", BadgeTone::Neutral),
+                            };
+                            (detail, badge_text, tone)
+                        }
                     };
                     ListRow::new(name)
                         .detail(Some(&detail))
@@ -686,18 +758,33 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
             .iter()
             .find(|g| g.id == game.id)
             .and_then(|g| g.message.clone());
-    let detail = sh
+    let raw_reason = sh
         .and_then(|x| x.reason.as_deref())
-        .filter(|r| !r.trim().is_empty())
-        .map(str::to_string)
-        .or_else(|| estimate.map(|e| format!("Estimated compile time: {e}")))
-        .unwrap_or_else(|| match sh.map(|x| x.state.as_str()) {
-            Some("warmed") => "Shaders are ready for this game.".into(),
-            Some("ready" | "record" | "stale") => {
-                "Compiling shaders ahead of time reduces hitching when you play.".into()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    let clean_reason = raw_reason.filter(|r| {
+        let lower = r.to_ascii_lowercase();
+        !lower.contains("no recording needed")
+    });
+    let detail = match sh.map(|x| x.state.as_str()) {
+        Some("warmed") => "Shaders are compiled and ready for this game.".into(),
+        Some("ready") => match estimate {
+            Some(ref e) => format!("Ready to compile ahead of time ({e})."),
+            None => {
+                "Ready to compile ahead of time so the game doesn’t hitch when you play.".into()
             }
-            _ => "Shader status for this game.".into(),
-        });
+        },
+        Some("record") => {
+            "Play the game once so Exo can capture its shaders, then compile them here.".into()
+        }
+        Some("stale") => clean_reason.map(str::to_string).unwrap_or_else(|| {
+            "Your graphics driver or game changed. Compile again to keep hitching low.".into()
+        }),
+        _ => clean_reason
+            .map(str::to_string)
+            .or_else(|| estimate.map(|e| format!("Estimated compile time: {e}")))
+            .unwrap_or_else(|| "Shader status for this game.".into()),
+    };
 
     let mut body_items: Vec<El> = vec![
         text(game.title.clone())
@@ -1050,5 +1137,86 @@ mod tests {
                 make_downloads_empty(),
             );
         }
+    }
+
+    #[test]
+    fn upscalers_sheet_deduplicates_mod_and_game_dll_with_plain_copy_note() {
+        let mut s = AppState::with_demo_games();
+        s.open_game_page("demo:cyberpunk");
+        s.game_page.dlss = Some(exo_rpc::DlssStatus {
+            ok: Some(true),
+            items: vec![
+                exo_rpc::DlssStatusItem {
+                    key: "dlss:game".into(),
+                    file_name: "nvngx_dlss.dll".into(),
+                    display_name: Some("DLSS".into()),
+                    current_version: Some("3.7.20".into()),
+                    state: Some("current".into()),
+                    ..Default::default()
+                },
+                exo_rpc::DlssStatusItem {
+                    key: "dlss:mod".into(),
+                    file_name: "nvngx_dlss.dll".into(),
+                    display_name: Some("DLSS".into()),
+                    current_version: Some("310.2.1".into()),
+                    state: Some("mod".into()),
+                    mod_name: Some("OptiScaler".into()),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        s.open_game_perf_sheet(GamePerfSheet::Upscalers);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert_eq!(
+            a11y.matches("\"DLSS\"").count(),
+            1,
+            "duplicate DLL entries for the same upscaler must merge into one row"
+        );
+        assert!(
+            a11y.contains("Game uses OptiScaler instead of the game’s own file"),
+            "merged mod + game row must explain which copy the game uses"
+        );
+        assert!(a11y.contains("Using mod"));
+    }
+
+    #[test]
+    fn shaders_sheet_ready_state_never_shows_no_recording_needed() {
+        let mut s = AppState::with_demo_games();
+        s.open_game_page("demo:cyberpunk");
+        s.game_page.shaders = Some(ShaderStatus {
+            ok: true,
+            state: "ready".into(),
+            reason: Some("No recording needed.".into()),
+            ..Default::default()
+        });
+        s.open_game_perf_sheet(GamePerfSheet::Shaders);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Not compiled"));
+        assert!(a11y.contains("Compile shaders"));
+        assert!(
+            !a11y.contains("No recording needed"),
+            "Shaders sheet must not display contradictory 'No recording needed.' copy"
+        );
     }
 }

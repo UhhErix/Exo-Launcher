@@ -2361,6 +2361,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             left_col = left_col.child(immersion_level_bars(s, palette.accent));
         }
 
+        let scroll_y_cell = s.media.music_lyrics_scroll_y.clone();
         let lyrics_viewport = col()
             .key("music-immersion-lyrics")
             .grow(1.0)
@@ -2376,6 +2377,12 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             )
             .scroll(ScrollSpec {
                 stick_bottom: false,
+            })
+            .on_scroll_offset(move |pos| scroll_y_cell.set(pos.offset[1]))
+            .on_layout_tx(|s: &mut AppState, r, tx| {
+                s.media.music_lyrics_viewport_top = r[1];
+                s.media.music_lyrics_viewport_h = r[3];
+                tx.live_only();
             })
             .child(lyrics_view(s, true));
 
@@ -2738,7 +2745,9 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     };
     let can_prev = track.is_some_and(|t| t.can_prev);
     let can_next = track.is_some_and(|t| t.can_next);
-    let can_toggle = track.is_some_and(|t| if playing { t.can_pause } else { t.can_play });
+    let has_fallback = track.is_none() && s.music_fallback_play_target().is_some();
+    let can_toggle =
+        track.is_some_and(|t| if playing { t.can_pause } else { t.can_play }) || has_fallback;
     let can_seek = track.is_some_and(|t| t.can_seek) && duration_ms > 0;
 
     let toggle_key = match step {
@@ -2759,7 +2768,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     )
     .compact()
     .disabled(!can_toggle)
-    .on_press(|s: &mut AppState| s.music_control("toggle"));
+    .on_press(|s: &mut AppState| s.music_transport_toggle());
     if can_toggle {
         toggle_btn = toggle_btn.fill(selected_fill()).hover(track_fill());
     }
@@ -5739,6 +5748,9 @@ mod tests {
 
         let mut idle = sample_playing_state();
         idle.media.playback = None;
+        idle.media.music_recent.clear();
+        idle.media.music_home_sections.clear();
+        idle.media.music_library.clear();
         let mut rt_idle = Runtime::new(idle, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt_idle.frame(0.0);
         rt_idle.frame(1.0 / 60.0);
@@ -6874,6 +6886,134 @@ mod tests {
                 MusicNav::Collection { ref uri, .. } if uri == "spotify:album:hover-0"
             ),
             "inert hover sheen must not block pressing the shelf card"
+        );
+    }
+
+    #[test]
+    fn music_home_shelves_stay_stable_after_playback_starts() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Music;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_home_sections = vec![PlayerSection {
+            title: "Best New Songs".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:track:orig-1".into(),
+                title: "Original Song".into(),
+                kind: "track".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        s.music_play_uri("spotify:track:orig-1", None, None);
+        assert!(s.media.music_home_frozen);
+
+        let replacement = vec![PlayerSection {
+            title: "Best New Songs".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:track:new-1".into(),
+                title: "Replaced Song".into(),
+                kind: "track".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        s.apply_music_home_sections(replacement.clone(), false);
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title, "Original Song",
+            "background home refresh must not replace visible shelves after playback starts"
+        );
+
+        s.apply_music_home_sections(replacement, true);
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title, "Replaced Song",
+            "explicit home refresh must update shelves"
+        );
+    }
+
+    #[test]
+    fn music_immersion_lyrics_scroll_smoothly_near_forty_percent_from_top() {
+        let mut s = sample_playing_state();
+        s.room = Room::Music;
+        s.media.music_immersion = true;
+        s.media.music_track_uri = "spotify:track:imm-1".into();
+        s.media.music_lyrics_uri = "spotify:track:imm-1".into();
+        s.media.music_lyrics_synced = true;
+        s.media.music_lyrics_lines = (0..26)
+            .map(|i| exo_rpc::LyricsLine {
+                start: (i as f64) * 4000.0,
+                text: format!("Lyric line number {i} with enough words to measure clearly"),
+                ..Default::default()
+            })
+            .collect();
+        if let Some(ref mut pb) = s.media.playback {
+            pb.status = "playing".into();
+            pb.position_ms = Some(58_000);
+        }
+        s.media.music_clock_s = 0.0;
+        s.media.music_playback_anchor_s = 0.0;
+
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.update(|st, tx| {
+            st.music_tick_with_tx(0.1, Some(tx));
+        });
+        for i in 2..=90 {
+            rt.frame(i as f64 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(2.0);
+
+        let (vp, _) = rt
+            .presented("music-immersion-lyrics")
+            .expect("music-immersion-lyrics");
+        let (active_rect, _) = rt.presented("music-lyric-14").expect("music-lyric-14");
+        let active_mid_ratio = ((active_rect[1] + active_rect[3] * 0.5) - vp[1]) / vp[3];
+        assert!(
+            (0.25..=0.55).contains(&active_mid_ratio),
+            "active lyric must sit near ~40% from top of viewport, not bottom edge; got ratio={active_mid_ratio:.3}, vp={vp:?}, active={active_rect:?}"
+        );
+    }
+
+    #[test]
+    fn top_bar_mini_player_play_button_is_focusable_when_playable_fallback_exists() {
+        let mut s = sample_playing_state();
+        s.media.playback = None;
+        s.media.music_recent.clear();
+        s.media.music_library.clear();
+        s.media.music_home_sections = vec![PlayerSection {
+            title: "Quick Picks".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:track:fallback-1".into(),
+                title: "Fallback Track".into(),
+                kind: "track".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let toggle = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("mini-toggle"))
+            .expect("mini-toggle");
+        assert!(
+            toggle.focusable,
+            "top bar mini player play button must be in Tab order when a playable card exists"
+        );
+        let (x, y) = rt.find("mini-toggle").expect("mini-toggle pos");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(
+            rt.state.media.music_last_play_request.as_deref(),
+            Some("spotify:track:fallback-1")
         );
     }
 }

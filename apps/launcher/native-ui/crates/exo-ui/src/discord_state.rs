@@ -260,6 +260,7 @@ pub struct DiscordState {
     pub(crate) last_snapshot_saved_at: Option<Instant>,
     pub(crate) last_snapshot_hash: Option<u64>,
     pub band_scroll: Rc<Cell<ScrollPos>>,
+    pub band_wrap_width: f32,
     pub band_can_left: bool,
     pub band_can_right: bool,
     pub band_scroll_target: Option<f32>,
@@ -350,6 +351,7 @@ impl DiscordState {
             last_snapshot_saved_at: None,
             last_snapshot_hash: None,
             band_scroll: Rc::new(Cell::new(ScrollPos::default())),
+            band_wrap_width: 0.0,
             band_can_left: false,
             band_can_right: false,
             band_scroll_target: None,
@@ -1817,7 +1819,10 @@ impl AppState {
         self.discord.place = place;
         self.discord.status_menu_open = false;
         self.discord.accounts_menu_open = false;
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.discord.chat.drawer = ChatDrawer::None;
         if place == DiscordPlace::Home {
@@ -1855,7 +1860,10 @@ impl AppState {
         self.discord.place = DiscordPlace::Messages;
         self.discord.active_guild_id = None;
         self.discord.active_dm_id = Some(dm_id.to_string());
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.switch_composer_draft(prev.as_deref(), Some(dm_id));
         self.discord.chat.editing = None;
@@ -1889,7 +1897,10 @@ impl AppState {
         self.discord.band_revealed_guild = None;
         self.discord.band_scroll_target = None;
         self.discord.admin.active_server_page = None;
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.discord.chat.reply_to = None;
         self.discord.chat.editing = None;
@@ -2436,7 +2447,10 @@ impl AppState {
         self.discord.band_revealed_guild = None;
         self.discord.band_scroll_target = None;
         self.discord.admin.active_server_page = None;
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.discord.chat.reply_to = None;
         self.discord.chat.editing = None;
@@ -2460,7 +2474,11 @@ impl AppState {
             0.0
         });
         let content_w = pos.viewport[0] + max_x;
-        let full_viewport = pos.viewport[0] + arrow_reserve;
+        let full_viewport = if self.discord.band_wrap_width > 1.0 {
+            self.discord.band_wrap_width
+        } else {
+            pos.viewport[0] + arrow_reserve
+        };
         if let Some(target) = self.discord.band_scroll_target {
             let clamped = target.clamp(0.0, max_x);
             if (pos.offset[0] - clamped).abs() <= 1.5 {
@@ -2474,8 +2492,7 @@ impl AppState {
         let has_overflow = content_w > full_viewport + 1.0 && max_x > 1.0;
         let can_left = has_overflow && effective_x > 1.0;
         let can_right = has_overflow && effective_x + 1.0 < max_x;
-        if !has_overflow && pos.offset[0] > 0.5 {
-            self.discord.band_scroll_target = None;
+        if !has_overflow && self.discord.band_scroll_target.is_none() && pos.offset[0] > 0.5 {
             tx.scroll_to_x("dc-band-strip", 0.0);
         }
         if can_left != self.discord.band_can_left || can_right != self.discord.band_can_right {
@@ -2517,7 +2534,11 @@ impl AppState {
         } else {
             0.0
         });
-        let full_viewport = pos.viewport[0] + arrow_reserve;
+        let full_viewport = if self.discord.band_wrap_width > 1.0 {
+            self.discord.band_wrap_width
+        } else {
+            pos.viewport[0] + arrow_reserve
+        };
         let page_viewport = (full_viewport - 2.0 * arrow_slot).max(tile_stride);
         let step = (page_viewport - tile_stride).max(tile_stride);
         let base = self
@@ -2958,10 +2979,46 @@ impl AppState {
         max_dim: f32,
         scale: f32,
     ) -> Option<rune::Image> {
+        let dim = crate::image_cache::bucket_dim(max_dim);
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let cache_key = format!("rem:{canonical}@{dim:.0}");
+        if let Some(cache) = self.image_cache.as_ref() {
+            if let Some(Some(img)) = self.images.borrow_mut().get(&cache_key, Some(cache))
+                && img.error().is_none()
+            {
+                return Some(img);
+            }
+            for alt_dim in [64.0_f32, 128.0_f32] {
+                if (alt_dim - dim).abs() < 0.5 || alt_dim < dim {
+                    continue;
+                }
+                let alt_key = format!("rem:{canonical}@{alt_dim:.0}");
+                if let Some(Some(img)) = self.images.borrow_mut().get(&alt_key, Some(cache))
+                    && img.error().is_none()
+                {
+                    return Some(img);
+                }
+            }
+            if (self.images.borrow().is_hot_evicted(&cache_key)
+                || self.discord.warmed_image_urls.contains(url))
+                && let Some(dir) = self.remote_cache_dir.as_ref()
+            {
+                let path = exo_rpc::remote_art::cache_path_for(dir, url);
+                if path.is_file() && exo_rpc::remote_art::cached_file_is_valid_image(&path) {
+                    return self.land_remote_image(
+                        url,
+                        dim,
+                        scale,
+                        crate::image_cache::CacheRoom::Discord,
+                        path,
+                    );
+                }
+            }
+        }
         if self.discord.prefetching_urls.contains(url) {
             return None;
         }
-        self.remote_image_sized(url, max_dim, scale)
+        self.remote_image_in_room(url, max_dim, scale, crate::image_cache::CacheRoom::Discord)
     }
 
     pub fn prefetch_discord_images(&mut self) {

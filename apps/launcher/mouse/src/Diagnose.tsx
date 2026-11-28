@@ -214,11 +214,11 @@ export function DiagnoseView() {
 
       <Panel
         title="USB topology map"
-        actions={(
+        actions={usb && usb.controllers.length > 0 ? (
           <button type="button" className="m-button" disabled={measuring || !!busyFix} onClick={() => void fetchStatus().then(setState, () => undefined)}>
             Refresh
           </button>
-        )}
+        ) : undefined}
       >
         {usb && usb.advice.length > 0 ? (
           <div className="m-diag-advice-list">

@@ -1539,6 +1539,7 @@ pub struct LinkCardsState {
     pub image_menu: Option<ImageMenuState>,
     pub lightbox: rune::LightboxState,
     pub lightbox_slides: Vec<LightboxSlide>,
+    pub lightbox_stage_size: [f32; 2],
     pub guild_colors: HashMap<String, HashMap<String, String>>,
     pub guild_colors_requested: HashSet<String>,
 }
@@ -2308,34 +2309,82 @@ impl AppState {
         self.discord.chat.links.lightbox.open(clamped);
     }
 
-    pub fn open_channel_image_lightbox(
+    pub fn open_channel_media_lightbox(
         &mut self,
         channel_id: &str,
+        clicked_media_id: Option<&str>,
         clicked_src: &str,
         clicked_orig: &str,
         clicked_caption: &str,
         clicked_alt: &str,
     ) {
         let mut slides = Vec::new();
-        let mut start = None;
+        let mut id_match = None;
+        let mut url_match = None;
+        let clicked_src_canon = exo_rpc::remote_art::canonical_cache_key(clicked_src);
+        let clicked_orig_canon = exo_rpc::remote_art::canonical_cache_key(clicked_orig);
+        let url_matches = |cand: &str| -> bool {
+            if cand.is_empty() {
+                return false;
+            }
+            if cand == clicked_src || cand == clicked_orig {
+                return true;
+            }
+            let c = exo_rpc::remote_art::canonical_cache_key(cand);
+            (!clicked_src_canon.is_empty() && c == clicked_src_canon)
+                || (!clicked_orig_canon.is_empty() && c == clicked_orig_canon)
+        };
         if let Some(msgs) = self.discord.chat.messages_by_channel.get(channel_id) {
             for msg in msgs {
                 for att in &msg.attachments {
                     if !att.is_image() {
                         continue;
                     }
-                    let src = att
-                        .proxy_url
-                        .clone()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| att.url.clone());
+                    let mid = format!("att:{}", att.id);
+                    if let Some(classified) = exo_rpc::remote_art::classify_gif_attachment(att) {
+                        let src = classified
+                            .animated_image_url
+                            .clone()
+                            .or_else(|| classified.poster_url.clone())
+                            .unwrap_or_else(|| classified.open_url.clone());
+                        if !src.is_empty() {
+                            let orig = classified.open_url.clone();
+                            if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                id_match = Some(slides.len());
+                            }
+                            if url_match.is_none()
+                                && (url_matches(&src)
+                                    || url_matches(&orig)
+                                    || classified.poster_url.as_deref().is_some_and(&url_matches)
+                                    || classified.save_url.as_deref().is_some_and(&url_matches)
+                                    || url_matches(att.best_image_url())
+                                    || url_matches(&att.url))
+                            {
+                                url_match = Some(slides.len());
+                            }
+                            slides.push(LightboxSlide {
+                                src,
+                                original_url: orig,
+                                caption: classified.title,
+                                alt: att
+                                    .description
+                                    .clone()
+                                    .unwrap_or_else(|| att.filename.clone()),
+                            });
+                        }
+                        continue;
+                    }
+                    let src = att.best_image_url().to_string();
                     let orig = if att.url.is_empty() {
                         src.clone()
                     } else {
                         att.url.clone()
                     };
-                    if start.is_none() && (src == clicked_src || orig == clicked_orig) {
-                        start = Some(slides.len());
+                    if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                        id_match = Some(slides.len());
+                    }
+                    if url_match.is_none() && (url_matches(&src) || url_matches(&orig)) {
+                        url_match = Some(slides.len());
                     }
                     slides.push(LightboxSlide {
                         src,
@@ -2344,54 +2393,126 @@ impl AppState {
                         alt: att.description.clone().unwrap_or_default(),
                     });
                 }
-                for emb in &msg.embeds {
-                    if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
-                        let src = classified
+                if (msg.flags & 4) == 0 {
+                    for (embed_idx, emb) in msg.embeds.iter().enumerate() {
+                        if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
+                            let src = classified
+                                .animated_image_url
+                                .clone()
+                                .or_else(|| classified.poster_url.clone())
+                                .unwrap_or_else(|| classified.open_url.clone());
+                            if !src.is_empty() {
+                                let orig = classified.open_url.clone();
+                                let mid = format!("emb:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none()
+                                    && (url_matches(&src)
+                                        || url_matches(&orig)
+                                        || classified
+                                            .poster_url
+                                            .as_deref()
+                                            .is_some_and(&url_matches)
+                                        || classified.save_url.as_deref().is_some_and(&url_matches))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: classified.title,
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                            }
+                            continue;
+                        }
+                        if let Some(ref im) = emb.image {
+                            let src = im
+                                .proxy_url
+                                .clone()
+                                .or_else(|| im.url.clone())
+                                .unwrap_or_default();
+                            if !src.is_empty() && !exo_rpc::remote_art::is_video_url(&src) {
+                                let orig = im.url.clone().unwrap_or_else(|| src.clone());
+                                let mid = format!("emb-img:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none() && (url_matches(&src) || url_matches(&orig))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: emb.title.clone().unwrap_or_default(),
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                                continue;
+                            }
+                        }
+                        if let Some(ref th) = emb.thumbnail {
+                            let src = th
+                                .proxy_url
+                                .clone()
+                                .or_else(|| th.url.clone())
+                                .unwrap_or_default();
+                            if !src.is_empty() && !exo_rpc::remote_art::is_video_url(&src) {
+                                let orig = th.url.clone().unwrap_or_else(|| src.clone());
+                                let mid = format!("emb-thumb:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none() && (url_matches(&src) || url_matches(&orig))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: emb.title.clone().unwrap_or_default(),
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                            }
+                        }
+                    }
+                    for (link_idx, link_gif) in
+                        exo_rpc::remote_art::extract_plain_gif_links(&msg.content, &msg.embeds)
+                            .iter()
+                            .enumerate()
+                    {
+                        let src = link_gif
                             .animated_image_url
                             .clone()
-                            .or_else(|| classified.poster_url.clone())
-                            .unwrap_or_default();
+                            .or_else(|| link_gif.poster_url.clone())
+                            .unwrap_or_else(|| link_gif.open_url.clone());
                         if !src.is_empty() {
-                            let orig = classified.open_url.clone();
-                            if start.is_none()
-                                && (src == clicked_src
-                                    || orig == clicked_orig
-                                    || classified.poster_url.as_deref() == Some(clicked_src))
+                            let orig = link_gif.open_url.clone();
+                            let mid = format!("link:{}:{link_idx}", msg.id);
+                            if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                id_match = Some(slides.len());
+                            }
+                            if url_match.is_none()
+                                && (url_matches(&src)
+                                    || url_matches(&orig)
+                                    || link_gif.poster_url.as_deref().is_some_and(&url_matches)
+                                    || link_gif.save_url.as_deref().is_some_and(&url_matches))
                             {
-                                start = Some(slides.len());
+                                url_match = Some(slides.len());
                             }
                             slides.push(LightboxSlide {
                                 src,
                                 original_url: orig,
-                                caption: classified.title,
-                                alt: emb.title.clone().unwrap_or_default(),
+                                caption: link_gif.title.clone(),
+                                alt: link_gif.title.clone(),
                             });
                         }
-                        continue;
-                    }
-                    if let Some(ref im) = emb.image {
-                        let src = im
-                            .proxy_url
-                            .clone()
-                            .or_else(|| im.url.clone())
-                            .unwrap_or_default();
-                        if src.is_empty() {
-                            continue;
-                        }
-                        let orig = im.url.clone().unwrap_or_else(|| src.clone());
-                        if start.is_none() && (src == clicked_src || orig == clicked_orig) {
-                            start = Some(slides.len());
-                        }
-                        slides.push(LightboxSlide {
-                            src,
-                            original_url: orig,
-                            caption: emb.title.clone().unwrap_or_default(),
-                            alt: emb.title.clone().unwrap_or_default(),
-                        });
                     }
                 }
             }
         }
+        let mut start = id_match.or(url_match);
         if start.is_none() {
             start = Some(slides.len());
             slides.push(LightboxSlide {

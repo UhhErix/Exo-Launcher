@@ -8,16 +8,17 @@ use crate::{
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
-    CAPTION_TRAILING_INSET, ExoGlass, FG, GAP, GLASS_CONTAINER_SPACING, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, TRANSPARENT, apply_glass,
-    bad, exo_mark, exo_titlebar, fg_muted, glass_capsule, glass_enter, good, hover_fill,
-    icon_camera, icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled,
-    icon_library, icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
-    icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
-    icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
-    icon_win_maximize, icon_win_restore, popover_transition_for, pressed_fill, primary_hover_fill,
-    primary_press_fill, selected_fill, set_motion_reduced, set_text_scale, slider_drag_fraction,
-    slider_range, slider_track, type_body, type_label, type_section, type_small,
+    CAPTION_TRAILING_INSET, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
+    GLASS_CONTAINER_SPACING, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, SPRING_BASE,
+    SPRING_MOVE, SPRING_QUICK, TRANSPARENT, apply_glass, bad, exo_mark, exo_titlebar, fg_muted,
+    focus_ring_color, glass_capsule, glass_enter, good, hover_fill, icon_camera, icon_chat,
+    icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled,
+    icon_minimize, icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
+    icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
+    icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore,
+    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, selected_fill,
+    set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
+    type_body, type_label, type_section, type_small,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, Transition, col, el, row, text,
@@ -777,7 +778,7 @@ pub fn room_icon(room: Room, active: bool) -> El {
     }
 }
 
-fn discord_badge_el(count: u32) -> Option<El> {
+fn discord_badge_el(count: u32, active: bool, keyed: bool) -> Option<El> {
     if count == 0 {
         return None;
     }
@@ -786,16 +787,23 @@ fn discord_badge_el(count: u32) -> Option<El> {
     } else {
         count.to_string()
     };
-    Some(
-        el().key("discord-nav-badge")
-            .h(16.0)
-            .min_w(16.0)
-            .px(4.5)
-            .radius(RADIUS_PILL)
-            .fill(FG)
-            .center()
-            .child(text(label).font(type_label()).color(PRIMARY_FG)),
-    )
+    let (bg, fg) = if active {
+        (PRIMARY_FG, FG)
+    } else {
+        (FG, PRIMARY_FG)
+    };
+    let mut pill = el()
+        .h(16.0)
+        .min_w(16.0)
+        .px(4.5)
+        .radius(RADIUS_PILL)
+        .fill(bg)
+        .center()
+        .child(text(label).font(type_label()).color(fg));
+    if keyed {
+        pill = pill.key("discord-nav-badge");
+    }
+    Some(pill)
 }
 
 pub(crate) fn mini_volume_slider(s: &AppState, key: &'static str, width: f32) -> El {
@@ -964,6 +972,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label("Search")
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_scale(PRESS_SCALE)
@@ -1010,10 +1019,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .children(Room::NAV_TABS.into_iter().map(|room| {
             let active = s.room == room;
             let badge = (room == Room::Discord)
-                .then(|| discord_badge_el(discord_badge_count))
+                .then(|| discord_badge_el(discord_badge_count, false, !active))
                 .flatten();
             let badge_active = (room == Room::Discord)
-                .then(|| discord_badge_el(discord_badge_count))
+                .then(|| discord_badge_el(discord_badge_count, true, active))
                 .flatten();
             let base = row()
                 .h(30.0)
@@ -1048,8 +1057,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     s.input_mode = InputMode::Pointer;
                     s.switch_room(room);
                 })
-                .on_secondary_press(move |s: &mut AppState, p, _| {
-                    s.open_context_menu(ContextMenuTarget::NavTab(room), p.x, p.y);
+                .on_secondary_press(move |s: &mut AppState, _, _| {
+                    s.open_context_menu_at_element(ContextMenuTarget::NavTab(room), room.key());
                 })
                 .child(base);
             if room == Room::Music {
@@ -1083,6 +1092,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             }
             if gamepad_focus {
                 tab = tab.focus_ring(2.0, 3.0, FG);
+            } else {
+                tab = tab.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
             }
             tab
         }));
@@ -1101,6 +1112,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label("Stop recording")
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1128,6 +1140,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .label("Capture")
             .expanded(s.capture_menu_open)
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1179,6 +1192,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label("Downloads")
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1218,6 +1232,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .label("Settings")
         .checked(settings_active)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -1277,6 +1292,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label("Minimize")
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1297,6 +1313,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label(if maximized { "Restore" } else { "Maximize" })
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -1324,6 +1341,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .role("button")
             .label("Close")
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
@@ -3068,6 +3086,59 @@ mod tests {
         assert!(
             (max_hover_fill[3] - max_rest[3]).abs() < 0.005,
             "win-max with max_hover=true must not double hover fill: rest={max_rest:?} hover={max_hover_fill:?}"
+        );
+    }
+
+    #[test]
+    fn discord_nav_badge_keeps_pill_contrast_in_both_active_and_inactive_states() {
+        let fill_at_rect = |rt: &Runtime<AppState>, key: &str| -> Option<[f32; 4]> {
+            let (r, _) = rt.presented(key)?;
+            rt.instances
+                .iter()
+                .filter(|inst| {
+                    inst.params[1] == 0.0
+                        && (inst.rect[0] - r[0]).abs() < 1.5
+                        && (inst.rect[1] - r[1]).abs() < 1.5
+                        && (inst.rect[2] - r[2]).abs() < 1.5
+                        && (inst.rect[3] - r[3]).abs() < 1.5
+                })
+                .map(|inst| inst.fill)
+                .last()
+        };
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.room = Room::Library;
+        s.chrome.discord_badge_count = 7;
+
+        let mut rt = Runtime::new(s, super::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let inactive_fill = fill_at_rect(&rt, "discord-nav-badge")
+            .expect("discord-nav-badge fill when Discord tab is inactive");
+        assert!(
+            inactive_fill[0] > 0.85 && inactive_fill[3] > 0.9,
+            "inactive discord-nav-badge should use light pill fill, got {inactive_fill:?}"
+        );
+
+        rt.update(|st, _| st.switch_room(Room::Discord));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let active_fill = fill_at_rect(&rt, "discord-nav-badge")
+            .expect("discord-nav-badge fill when Discord tab is active");
+        let tab_pill_fill = fill_at_rect(&rt, "nav-active-pill").expect("active nav pill fill");
+        assert!(
+            active_fill[3] > 0.9 && active_fill[0] < 0.25,
+            "active discord-nav-badge must render a dark pill on the white active tab, got {active_fill:?}"
+        );
+        assert!(
+            (tab_pill_fill[0] - active_fill[0]).abs() > 0.5,
+            "active discord-nav-badge fill must contrast against nav-active-pill: badge={active_fill:?} tab={tab_pill_fill:?}"
         );
     }
 }

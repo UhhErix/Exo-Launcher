@@ -238,11 +238,11 @@ pub fn danger_armed_press_fill() -> Color {
 }
 
 pub fn focus_ring_color() -> Color {
-    FG.alpha(0.45)
+    FG
 }
 
-pub const FOCUS_RING_WIDTH: f32 = 1.5;
-pub const FOCUS_RING_OFFSET: f32 = 1.5;
+pub const FOCUS_RING_WIDTH: f32 = 2.0;
+pub const FOCUS_RING_OFFSET: f32 = 2.0;
 
 pub const BTN_H: f32 = 32.0;
 pub const BTN_H_COMPACT: f32 = 28.0;

@@ -551,7 +551,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
     ))
 }
 
-pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
+pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: f32) -> El {
     let counts: HashMap<i32, (i32, bool)> = poll
         .results
         .as_ref()
@@ -598,13 +598,18 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
     let mut answers_col = col().w_full().gap(6.0);
     for ans in &poll.answers {
         let label = ans.poll_media.text.clone().unwrap_or_default();
-        let emoji_prefix = ans
+        let accessible_label = if !label.is_empty() {
+            label.clone()
+        } else if let Some(raw) = ans
             .poll_media
             .emoji
             .as_ref()
             .and_then(|e| e.name.as_deref())
-            .map(|n| format!("{n} "))
-            .unwrap_or_default();
+        {
+            crate::discord_pickers::emoji_aria_label(raw)
+        } else {
+            "Option".to_string()
+        };
         if showing {
             let (cnt, mine) = counts.get(&ans.answer_id).copied().unwrap_or((0, false));
             let pct = if total > 0 {
@@ -626,15 +631,24 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .fill(fill_col)
-                .border(1.0, border_col)
-                .child(
-                    text(format!("{emoji_prefix}{label}"))
+                .border(1.0, border_col);
+            if let Some(ref em) = ans.poll_media.emoji {
+                r = r.child(crate::discord_pickers::discord_emoji_el(
+                    s, em, 16.0, false, scale,
+                ));
+            }
+            if !label.is_empty() {
+                r = r.child(
+                    text(label.clone())
                         .font(type_small())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
                         .truncate(),
                 );
+            } else {
+                r = r.child(el().grow(1.0));
+            }
             if mine {
                 r = r.child(icon_check(13.0, good()));
             }
@@ -652,7 +666,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
             let mut btn = row()
                 .key(format!("dc-poll-opt-{}-{}", msg.id, ans.answer_id))
                 .role("checkbox")
-                .label(format!("{emoji_prefix}{label}"))
+                .label(accessible_label)
                 .checked(picked)
                 .focusable(true)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -683,15 +697,24 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll) -> El {
                 .hit()
                 .press_on_down()
                 .press_scale(ROW_PRESS_SCALE)
-                .on_press(move |s: &mut AppState| s.toggle_poll_pick(&mid_c, aid, multi))
-                .child(
-                    text(format!("{emoji_prefix}{label}"))
+                .on_press(move |s: &mut AppState| s.toggle_poll_pick(&mid_c, aid, multi));
+            if let Some(ref em) = ans.poll_media.emoji {
+                btn = btn.child(crate::discord_pickers::discord_emoji_el(
+                    s, em, 16.0, false, scale,
+                ));
+            }
+            if !label.is_empty() {
+                btn = btn.child(
+                    text(label.clone())
                         .font(type_small())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
                         .truncate(),
                 );
+            } else {
+                btn = btn.child(el().grow(1.0));
+            }
             if picked {
                 btn = btn.child(icon_check(13.0, good()));
             }
@@ -1971,12 +1994,28 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 );
             }
             if let Some(bio_s) = bio {
+                let no_ch = |_: &str| None;
+                let no_role = |_: &str| None;
+                let sc_lookup =
+                    |name: &str| crate::discord_pickers::lookup_guild_emoji_by_name(s, name);
+                let em_res = |eid: &str, animated: bool, px: f32| {
+                    crate::discord_pickers::emoji_inline_pixels(s, eid, animated, false, px, scale)
+                };
                 body = body.child(
                     col()
                         .w_full()
                         .gap(4.0)
                         .child(text("About me").font(type_small()).color(fg_muted()))
-                        .child(discord_md::render_markdown(&bio_s, &[], &dlg.user_id, true)),
+                        .child(discord_md::render_markdown_full(
+                            &bio_s,
+                            &[],
+                            &no_ch,
+                            &no_role,
+                            &sc_lookup,
+                            &em_res,
+                            &dlg.user_id,
+                            true,
+                        )),
                 );
             }
             body = body.child(profile_roles_section(s));

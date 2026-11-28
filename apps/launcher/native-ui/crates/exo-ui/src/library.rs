@@ -471,11 +471,11 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         );
 
     if active {
-        card = card.outline(1.5, 2.0, FG.alpha(0.78));
+        card = card.outline(1.0, 2.0, FG.alpha(0.35));
     } else if game.is_running {
         card = card.outline(1.5, 2.0, good().alpha(0.82));
     }
-    card = card.focus_ring(2.0, 3.0, FG);
+    card = card.focus_ring(2.5, 4.0, FG);
 
     card
 }
@@ -700,7 +700,7 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
     } else if game.is_running {
         tile = tile.outline(1.0, 2.0, good());
     }
-    tile = tile.focus_ring(2.0, 3.0, FG);
+    tile = tile.focus_ring(2.5, 4.0, FG);
     tile
 }
 
@@ -1083,7 +1083,21 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                         .single_line()
                         .color(FG)
                         .placeholder("Search your games", FG.alpha(0.78))
-                        .on_edit(edit_access(|s: &mut AppState| &mut s.library_search)),
+                        .on_edit(edit_access(|s: &mut AppState| &mut s.library_search))
+                        .on_input_key(|s: &mut AppState, ev, tx| {
+                            if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
+                                if !s.library_search.text.is_empty() {
+                                    s.library_search.text.clear();
+                                    s.library_search.sync_invariants();
+                                    tx.focus("library-search-input", false);
+                                } else {
+                                    s.library_search_open = false;
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        }),
                 )
                 .child(
                     IconBtn::quiet(
@@ -1139,7 +1153,6 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 34.0,
                 icon_more_horiz(15.0, FG),
             )
-            .expanded(s.library_more_open)
             .on_press(|s: &mut AppState| {
                 let next = !s.library_more_open;
                 s.library_add_open = false;
@@ -1154,7 +1167,6 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 34.0,
                 icon_plus(15.0, FG),
             )
-            .expanded(s.library_add_open)
             .on_press(|s: &mut AppState| s.toggle_library_add()),
         );
 
@@ -1382,7 +1394,23 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             .placeholder("Search your games")
             .clear_key("all-games-search-clear")
             .clear_label("Clear search")
-            .on_edit(|s: &mut AppState| &mut s.library_search),
+            .on_edit_with_key(
+                |s: &mut AppState| &mut s.library_search,
+                |s: &mut AppState, ev, tx| {
+                    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
+                        if !s.library_search.text.is_empty() {
+                            s.library_search.text.clear();
+                            s.library_search.sync_invariants();
+                            tx.focus("all-games-search-input", false);
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                },
+            ),
         );
 
     let filter_count = s.filters.len();
@@ -1396,7 +1424,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .key("all-games-filter")
         .role("button")
         .label(filter_aria)
-        .expanded(s.library_filter_open)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -1457,7 +1484,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         "More library options",
         icon_more_horiz(16.0, FG),
     )
-    .expanded(s.library_more_open)
     .on_press(|s: &mut AppState| {
         let next = !s.library_more_open;
         s.library_add_open = false;
@@ -1466,7 +1492,6 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
 
     let add_btn = Btn::primary("all-games-add-btn", "Add")
         .icon(icon_plus(14.0, PRIMARY_FG))
-        .expanded(s.library_add_open)
         .on_press(|s: &mut AppState| s.toggle_library_add());
 
     let head = row()
@@ -3828,6 +3853,156 @@ mod tests {
                 vec![format!("tile-plate-{gid}")],
                 "while hovering {gid} only the hover caption plate should be presented visibly"
             );
+        }
+    }
+
+    #[test]
+    fn library_escape_clears_then_closes_search_on_home_and_all_games() {
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Library;
+        s.library_all_games = false;
+        s.library_search_open = true;
+        s.library_search.text = "cyber".into();
+        s.library_search.sync_invariants();
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (sx, sy) = rt
+            .find("library-search-input")
+            .expect("library-search-input");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(2.0 / 60.0);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.state.library_search.text.is_empty(),
+            "first Escape while focused must clear Library home search text"
+        );
+        assert!(
+            rt.state.library_search_open,
+            "first Escape while non-empty must keep Library home search open"
+        );
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(
+            !rt.state.library_search_open,
+            "second Escape on empty Library home search must close it"
+        );
+
+        let mut s2 = AppState::with_demo_games();
+        s2.room = crate::state::Room::Library;
+        s2.library_all_games = true;
+        s2.library_search.text = "elden".into();
+        s2.library_search.sync_invariants();
+        let mut rt2 = Runtime::new(s2, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt2.frame(0.0);
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+
+        let focused_key = |r: &Runtime<AppState>| {
+            r.elements()
+                .into_iter()
+                .find(|e| e.focused)
+                .and_then(|e| e.key)
+        };
+
+        let (ax, ay) = rt2
+            .find("all-games-search-input")
+            .expect("all-games-search-input");
+        rt2.pointer_down(ax, ay);
+        rt2.pointer_up(ax, ay);
+        rt2.frame(2.0 / 60.0);
+        assert_eq!(focused_key(&rt2).as_deref(), Some("all-games-search-input"));
+
+        rt2.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt2.frame(3.0 / 60.0);
+        assert!(
+            rt2.state.library_search.text.is_empty(),
+            "first Escape while focused must clear All games search text"
+        );
+        assert_eq!(
+            focused_key(&rt2).as_deref(),
+            Some("all-games-search-input"),
+            "first Escape while non-empty must keep focus in All games search"
+        );
+
+        rt2.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt2.frame(4.0 / 60.0);
+        assert_ne!(
+            focused_key(&rt2).as_deref(),
+            Some("all-games-search-input"),
+            "second Escape on empty All games search must leave the search input"
+        );
+    }
+
+    #[test]
+    fn library_header_buttons_expose_invoke_and_focus_tokens_are_high_contrast() {
+        assert_eq!(exo_kit::FOCUS_RING_WIDTH, 2.0);
+        assert_eq!(exo_kit::FOCUS_RING_OFFSET, 2.0);
+        assert_eq!(exo_kit::focus_ring_color(), exo_kit::FG);
+
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Library;
+        s.library_all_games = true;
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        for label in ["Filter", "More library options", "Add"] {
+            let (_, node) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
+                })
+                .unwrap_or_else(|| panic!("missing All games header button {label}"));
+            assert!(
+                node.supports_action(rune::accesskit::Action::Click),
+                "{label} must support Click/Invoke"
+            );
+            assert!(
+                node.is_expanded().is_none(),
+                "{label} must not set expanded state that suppresses UIA InvokePattern"
+            );
+        }
+
+        let mut s_home = AppState::with_demo_games();
+        s_home.room = crate::state::Room::Library;
+        s_home.library_all_games = false;
+        let mut rt_home = Runtime::new(s_home, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt_home.frame(0.0);
+        rt_home.settle_all();
+        rt_home.frame(1.0 / 60.0);
+        let home_tree = rt_home.accessibility_tree();
+        for label in ["More library options", "Add game or folder"] {
+            let (_, node) = home_tree
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
+                })
+                .unwrap_or_else(|| panic!("missing Library home button {label}"));
+            assert!(node.supports_action(rune::accesskit::Action::Click));
+            assert!(node.is_expanded().is_none());
         }
     }
 }

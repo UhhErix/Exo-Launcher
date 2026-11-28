@@ -182,6 +182,222 @@ pub fn emoji_cdn_url(id: &str, animated: bool, size: u32) -> String {
     }
 }
 
+pub fn emoji_cdn_png_url(id: &str, size: u32) -> String {
+    format!("https://cdn.discordapp.com/emojis/{id}.png?size={size}&quality=lossless")
+}
+
+pub fn is_custom_emoji_shortcode_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~'))
+}
+
+pub fn lookup_guild_emoji_by_name(s: &AppState, name: &str) -> Option<(String, bool)> {
+    if name.is_empty() {
+        return None;
+    }
+    if let Some(ref reply) = s.discord.chat.picker.emojis {
+        let active_gid = s.discord.active_guild_id.as_deref();
+        if let Some(gid) = active_gid
+            && let Some(g) = reply.guilds.iter().find(|g| g.id == gid)
+            && let Some(em) = g.emojis.iter().find(|e| e.name == name && !e.id.is_empty())
+        {
+            return Some((em.id.clone(), em.animated));
+        }
+        for g in &reply.guilds {
+            if let Some(em) = g.emojis.iter().find(|e| e.name == name && !e.id.is_empty()) {
+                return Some((em.id.clone(), em.animated));
+            }
+        }
+        for g in &reply.guilds {
+            if let Some(em) = g
+                .emojis
+                .iter()
+                .find(|e| e.name.eq_ignore_ascii_case(name) && !e.id.is_empty())
+            {
+                return Some((em.id.clone(), em.animated));
+            }
+        }
+    }
+    if let Some(cid) = s.active_chat_channel_id()
+        && let Some(msgs) = s.discord.chat.messages_by_channel.get(&cid)
+    {
+        for m in msgs.iter().rev().take(60) {
+            for r in &m.reactions {
+                if let Some(id) = r.emoji.id.as_deref().filter(|id| !id.is_empty())
+                    && r.emoji
+                        .name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                {
+                    return Some((id.to_string(), r.emoji.animated));
+                }
+            }
+            if let Some(found) = find_component_emoji_by_name(&m.components, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn find_component_emoji_by_name(
+    comps: &[exo_rpc::DiscordAppComponent],
+    name: &str,
+) -> Option<(String, bool)> {
+    for c in comps {
+        if let Some(ref em) = c.emoji
+            && let Some(id) = em.id.as_deref().filter(|id| !id.is_empty())
+            && em
+                .name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        {
+            return Some((id.to_string(), em.animated));
+        }
+        for opt in &c.options {
+            if let Some(ref em) = opt.emoji
+                && let Some(id) = em.id.as_deref().filter(|id| !id.is_empty())
+                && em
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            {
+                return Some((id.to_string(), em.animated));
+            }
+        }
+        if let Some(found) = find_component_emoji_by_name(&c.components, name) {
+            return Some(found);
+        }
+        if let Some(ref acc) = c.accessory
+            && let Some(found) = find_component_emoji_by_name(std::slice::from_ref(acc), name)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+pub fn emoji_image_status(
+    s: &AppState,
+    id: &str,
+    animated: bool,
+    hovered: bool,
+    max_dim: f32,
+    cdn_size: u32,
+    scale: f32,
+) -> RemoteImageStatus {
+    let want_anim = animated && s.discord_emoji_should_animate(hovered);
+    let mut any_loading = false;
+    if want_anim {
+        match s.remote_image_status(&emoji_cdn_url(id, true, cdn_size), max_dim, scale) {
+            RemoteImageStatus::Loaded(img) => return RemoteImageStatus::Loaded(img),
+            RemoteImageStatus::Loading => any_loading = true,
+            RemoteImageStatus::Failed => {}
+        }
+    }
+    match s.remote_image_status(&emoji_cdn_url(id, false, cdn_size), max_dim, scale) {
+        RemoteImageStatus::Loaded(img) => return RemoteImageStatus::Loaded(img),
+        RemoteImageStatus::Loading => return RemoteImageStatus::Loading,
+        RemoteImageStatus::Failed => {}
+    }
+    match s.remote_image_status(&emoji_cdn_png_url(id, cdn_size), max_dim, scale) {
+        RemoteImageStatus::Loaded(img) => RemoteImageStatus::Loaded(img),
+        RemoteImageStatus::Loading => RemoteImageStatus::Loading,
+        RemoteImageStatus::Failed => {
+            if any_loading {
+                RemoteImageStatus::Loading
+            } else {
+                RemoteImageStatus::Failed
+            }
+        }
+    }
+}
+
+pub fn emoji_image_status_tag(
+    s: &AppState,
+    id: &str,
+    animated: bool,
+    hovered: bool,
+    max_dim: f32,
+    cdn_size: u32,
+    scale: f32,
+) -> u8 {
+    match emoji_image_status(s, id, animated, hovered, max_dim, cdn_size, scale) {
+        RemoteImageStatus::Loaded(_) => 1,
+        RemoteImageStatus::Loading => 2,
+        RemoteImageStatus::Failed => 3,
+    }
+}
+
+pub fn emoji_inline_pixels(
+    s: &AppState,
+    id: &str,
+    animated: bool,
+    hovered: bool,
+    px: f32,
+    scale: f32,
+) -> Option<rune::Pixels> {
+    let cdn_sz = if px > 28.0 { 96 } else { 48 };
+    match emoji_image_status(s, id, animated, hovered, px, cdn_sz, scale) {
+        RemoteImageStatus::Loaded(img) => Some(img.pixels().clone()),
+        _ => None,
+    }
+}
+
+pub fn discord_emoji_el(
+    s: &AppState,
+    emoji: &exo_rpc::DiscordReactionEmoji,
+    size: f32,
+    hovered: bool,
+    scale: f32,
+) -> El {
+    let resolved = emoji
+        .id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(|id| (id.to_string(), emoji.animated))
+        .or_else(|| {
+            emoji
+                .name
+                .as_deref()
+                .filter(|n| is_custom_emoji_shortcode_name(n))
+                .and_then(|n| lookup_guild_emoji_by_name(s, n))
+        });
+    if let Some((id, animated)) = resolved {
+        match emoji_image_status(s, &id, animated, hovered, size, 48, scale) {
+            RemoteImageStatus::Loaded(img) => {
+                return el()
+                    .size(size, size)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fit);
+            }
+            RemoteImageStatus::Loading => {
+                return el().size(size, size).radius(4.0).fill(subtle_fill());
+            }
+            RemoteImageStatus::Failed => {
+                let fallback = emoji
+                    .name
+                    .as_deref()
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or("emoji");
+                return text(format!(":{fallback}:"))
+                    .font(type_label())
+                    .color(fg_muted());
+            }
+        }
+    }
+    if let Some(name) = emoji.name.as_deref().filter(|n| !n.is_empty()) {
+        if is_custom_emoji_shortcode_name(name) {
+            return text(format!(":{name}:"))
+                .font(type_label())
+                .color(fg_muted());
+        }
+        return text(name.to_string()).font(type_small()).color(FG);
+    }
+    text(":emoji:").font(type_label()).color(fg_muted())
+}
+
 pub fn reaction_emoji_el(s: &AppState, emoji: &exo_rpc::DiscordReactionEmoji, scale: f32) -> El {
     reaction_emoji_el_with_hover(s, emoji, false, scale)
 }
@@ -192,22 +408,7 @@ pub fn reaction_emoji_el_with_hover(
     hovered: bool,
     scale: f32,
 ) -> El {
-    let custom = emoji.id.as_deref().filter(|id| !id.is_empty());
-    if let Some(id) = custom {
-        let want_anim = emoji.animated && s.discord_emoji_should_animate(hovered);
-        let img = if want_anim {
-            s.remote_image_sized(&emoji_cdn_url(id, true, 48), 18.0, scale)
-                .or_else(|| s.remote_image_sized(&emoji_cdn_url(id, false, 48), 18.0, scale))
-        } else {
-            s.remote_image_sized(&emoji_cdn_url(id, false, 48), 18.0, scale)
-        };
-        if let Some(img) = img {
-            return el()
-                .size(18.0, 18.0)
-                .pixels_fit(img.pixels(), SurfaceFit::Fit);
-        }
-    }
-    text(emoji.display()).font(type_small()).color(FG)
+    discord_emoji_el(s, emoji, 18.0, hovered, scale)
 }
 
 pub fn sticker_cdn_url_for_motion(
@@ -775,9 +976,6 @@ fn custom_emoji_tile(
 ) -> El {
     let locked = !em.native;
     let is_hovered = s.discord.chat.picker.hovered_name.as_deref() == Some(em.id.as_str());
-    let still_url = emoji_cdn_url(&em.id, false, 48);
-    let anim_url = (em.animated && s.discord_emoji_should_animate(is_hovered))
-        .then(|| emoji_cdn_url(&em.id, true, 48));
     let em_key = em.id.clone();
     let em_name = em.name.clone();
     let em_text = format!(
@@ -809,21 +1007,25 @@ fn custom_emoji_tile(
         .hit()
         .motion(SPRING_QUICK);
 
-    let img = anim_url
-        .as_deref()
-        .and_then(|u| s.remote_image_sized(u, 26.0, scale))
-        .or_else(|| s.remote_image_sized(&still_url, 26.0, scale));
-    if let Some(img) = img {
-        btn = btn.child(
-            el().size(26.0, 26.0)
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        );
-    } else {
-        btn = btn.child(
-            text(format!(":{}", em.name.chars().take(3).collect::<String>()))
-                .font(type_label())
-                .color(fg_muted()),
-        );
+    match emoji_image_status(s, &em.id, em.animated, is_hovered, 26.0, 48, scale) {
+        RemoteImageStatus::Loaded(img) => {
+            btn = btn.child(
+                el().size(26.0, 26.0)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
+            );
+        }
+        RemoteImageStatus::Loading => {
+            btn = btn.child(el().size(24.0, 24.0).radius(6.0).fill(subtle_fill()));
+        }
+        RemoteImageStatus::Failed => {
+            btn = btn.child(
+                text(format!(":{}:", em.name))
+                    .font(type_label())
+                    .color(fg_muted())
+                    .w_full()
+                    .truncate(),
+            );
+        }
     }
 
     if !locked {

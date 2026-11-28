@@ -425,6 +425,16 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             },
             240.0,
         ),
+        ContextMenuTarget::NavTab(room) => (
+            "exo-ctx".to_string(),
+            MenuAnchor::Element {
+                key: room.key().to_string(),
+                side: Side::Bottom,
+                align: Align::Start,
+                gap: 12.0,
+            },
+            240.0,
+        ),
         _ => (
             "exo-ctx".to_string(),
             match cm.anchor_key.clone() {
@@ -2379,5 +2389,40 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
         | OpenDropdown::GameFolder
         | OpenDropdown::GameAntiCheat
         | OpenDropdown::GameUpscalerStop => crate::game_props::dropdown_overlay(s, which),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::shell;
+    use crate::state::{AppState, ContextMenuTarget, Room};
+    use exo_kit::TITLEBAR_HEIGHT;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn nav_tab_context_menu_anchors_below_top_bar() {
+        let s = AppState::with_demo_games();
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (tx, ty) = rt.find(Room::Discord.key()).expect("nav-discord tab");
+        rt.update(move |st, _| {
+            st.open_context_menu_at_element(
+                ContextMenuTarget::NavTab(Room::Discord),
+                Room::Discord.key(),
+            );
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        let (menu_rect, _) = rt.presented("exo-ctx-menu").expect("exo-ctx-menu");
+        assert!(
+            menu_rect[1] >= TITLEBAR_HEIGHT - 2.0,
+            "NavTab right-click menu must open below the top bar (TITLEBAR_HEIGHT={TITLEBAR_HEIGHT}), got y={} (tab at {tx},{ty})",
+            menu_rect[1]
+        );
     }
 }

@@ -298,6 +298,35 @@ pub(crate) struct PartFacts {
     pub note: Option<String>,
 }
 
+pub(crate) fn tune_part_state_info(
+    part: &TunePart,
+) -> Option<(&'static str, &'static str, BadgeTone)> {
+    match part.state.as_str() {
+        "tuned" => Some((
+            "Tuned",
+            if part.id == "ryzen" {
+                "Tuned with Curve Optimizer"
+            } else {
+                "Tuned"
+            },
+            BadgeTone::Good,
+        )),
+        "testing" => Some(("Testing", "Testing now", BadgeTone::Warn)),
+        "ready" => Some(("Not tuned yet", "Not tuned yet", BadgeTone::Neutral)),
+        "crashed" => Some((
+            "Back to stock",
+            "Back to stock after instability",
+            BadgeTone::Warn,
+        )),
+        "needs-driver" => Some((
+            "Needs support",
+            "Needs signed sensor support",
+            BadgeTone::Neutral,
+        )),
+        _ => None,
+    }
+}
+
 pub(crate) fn part_facts(s: &AppState, menu: PcPartMenu) -> PartFacts {
     let about = s.pc.system_about.as_ref();
     let smbios =
@@ -340,18 +369,9 @@ pub(crate) fn part_facts(s: &AppState, menu: PcPartMenu) -> PartFacts {
                 s.pc.auto_tune
                     .as_ref()
                     .and_then(|t| t.parts.iter().find(|p| p.id == "ryzen"))
+                && let Some((_, fact_word, _)) = tune_part_state_info(part)
             {
-                let word = match part.state.as_str() {
-                    "tuned" => Some("Tuned with Curve Optimizer"),
-                    "testing" => Some("Testing now"),
-                    "ready" => Some("Not tuned yet"),
-                    "crashed" => Some("Back to stock after instability"),
-                    "needs-driver" => Some("Needs signed sensor support"),
-                    _ => None,
-                };
-                if let Some(w) = word {
-                    rows.push(("Undervolt", w.to_string()));
-                }
+                rows.push(("Undervolt", fact_word.to_string()));
             }
             PartFacts {
                 title: "Processor",
@@ -777,19 +797,21 @@ pub(crate) fn friendly_display_name(raw: &str, index: usize, total: usize) -> St
     trimmed.to_string()
 }
 
-fn live_sparkline_view(bindings: &LiveTileBindings, reduce_motion: bool) -> El {
-    let mut bars = row().w_full().h(LIVE_SPARK_H).gap(1.0).items_end().inert();
+fn live_sparkline_view(key: &'static str, bindings: &LiveTileBindings) -> El {
+    let mut bars = row()
+        .key(format!("{key}-spark"))
+        .w_full()
+        .h(LIVE_SPARK_H)
+        .gap(1.0)
+        .items_end()
+        .inert();
     for slot in bindings.spark_offsets.iter().take(LIVE_SPARK_LEN) {
-        let mut bar = el()
+        let bar = el()
             .w_full()
             .h(LIVE_SPARK_H)
             .radius(1.0)
-            .live_fill(&bindings.spark_color);
-        bar = if reduce_motion {
-            bar.live_offset(slot)
-        } else {
-            bar.live_offset(slot.smooth(SPRING_QUICK))
-        };
+            .live_fill(&bindings.spark_color)
+            .live_offset(slot);
         bars = bars.child(el().grow(1.0).h(LIVE_SPARK_H).clip_rounded(0.0).child(bar));
     }
     bars
@@ -802,7 +824,7 @@ struct LiveTileSpec<'a> {
     bindings: &'a LiveTileBindings,
     menu: PcPartMenu,
     open: bool,
-    reduce_motion: bool,
+    show_graph: bool,
     extra_footer: Option<El>,
 }
 
@@ -814,7 +836,7 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
         bindings,
         menu,
         open,
-        reduce_motion,
+        show_graph,
         extra_footer,
     } = spec;
     let mut card = col()
@@ -908,8 +930,11 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
                         .w_full()
                         .truncate_fade(),
                 ),
-        )
-        .child(live_sparkline_view(bindings, reduce_motion));
+        );
+
+    if show_graph {
+        card = card.child(live_sparkline_view(key, bindings));
+    }
 
     if let Some(ref alert) = bindings.alert {
         card = card.child(
@@ -937,7 +962,6 @@ fn live_strip_columns(window_w: f32) -> usize {
 
 fn live_strip_view(s: &AppState) -> El {
     let live = &s.pc.hw_sensors_ui.live;
-    let rm = s.settings.reduce_motion;
     let open = |m: PcPartMenu| s.pc.part_menu == Some(m);
     let gpu_shutdown_btn = s.pc.power_guard_ui.live.shutdown_countdown_secs.map(|rem| {
         menu_btn(
@@ -958,7 +982,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.cpu,
             menu: PcPartMenu::Cpu,
             open: open(PcPartMenu::Cpu),
-            reduce_motion: rm,
+            show_graph: true,
             extra_footer: None,
         }),
         live_tile_view(LiveTileSpec {
@@ -968,7 +992,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.gpu,
             menu: PcPartMenu::GpuLive,
             open: open(PcPartMenu::GpuLive) || open(PcPartMenu::Graphics),
-            reduce_motion: rm,
+            show_graph: true,
             extra_footer: gpu_shutdown_btn,
         }),
         live_tile_view(LiveTileSpec {
@@ -978,7 +1002,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.memory,
             menu: PcPartMenu::Memory,
             open: open(PcPartMenu::Memory),
-            reduce_motion: rm,
+            show_graph: false,
             extra_footer: None,
         }),
         live_tile_view(LiveTileSpec {
@@ -988,7 +1012,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.drives,
             menu: PcPartMenu::Drives,
             open: open(PcPartMenu::Drives),
-            reduce_motion: rm,
+            show_graph: true,
             extra_footer: None,
         }),
         live_tile_view(LiveTileSpec {
@@ -998,7 +1022,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.network,
             menu: PcPartMenu::Network,
             open: open(PcPartMenu::Network),
-            reduce_motion: rm,
+            show_graph: true,
             extra_footer: None,
         }),
         live_tile_view(LiveTileSpec {
@@ -1008,7 +1032,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.display,
             menu: PcPartMenu::DisplayLive,
             open: open(PcPartMenu::DisplayLive) || open(PcPartMenu::Display),
-            reduce_motion: rm,
+            show_graph: false,
             extra_footer: None,
         }),
     ];
@@ -1021,7 +1045,7 @@ fn live_strip_view(s: &AppState) -> El {
             bindings: &live.fps,
             menu: PcPartMenu::Fps,
             open: open(PcPartMenu::Fps),
-            reduce_motion: rm,
+            show_graph: true,
             extra_footer: None,
         }))
     } else {
@@ -1802,8 +1826,8 @@ fn auto_tune_hardware_row(
     let part_id = part.id.clone();
 
     let mut actions = row().gap(6.0).center_y();
-    if part.state == "tuned" {
-        actions = actions.child(status_badge("Tuned".into(), BadgeTone::Good));
+    if let Some((badge_word, _, badge_tone)) = tune_part_state_info(part) {
+        actions = actions.child(status_badge(badge_word.into(), badge_tone));
     }
     if ready {
         let blocked = part.blocked.is_some();
@@ -2774,6 +2798,11 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     let is_complete = !s.pc.auto_tune_running
         && (s.pc.auto_tune_completed_at.is_some()
             || (pending == Some(0) && s.pc.gpu_profile.is_some() && s.pc.health.is_some()));
+    let has_untuned_hw = s.pc.auto_tune.as_ref().is_some_and(|t| {
+        t.parts
+            .iter()
+            .any(|p| p.state != "tuned" && p.state != "unsupported")
+    });
 
     let stages = if s.pc.auto_tune_stages.is_empty() {
         compute_initial_auto_tune_stages(&s.pc, &s.settings)
@@ -2829,6 +2858,11 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     let playbook_badge: Option<El> = if s.pc.auto_tune_running {
         None
     } else if is_complete {
+        let badge_text = if has_untuned_hw {
+            "Settings tuned"
+        } else {
+            "Tuned"
+        };
         Some(
             row()
                 .key("exo-ai-auto-tune-badge-complete")
@@ -2837,7 +2871,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .center_y()
                 .child(icon_check(13.0, good()))
                 .child(
-                    text("Tuned")
+                    text(badge_text)
                         .key("exo-ai-auto-tune-status")
                         .font(TextStyle::new(scaled(12.0), 500.0))
                         .color(good()),
@@ -2891,7 +2925,11 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     } else if let Some(at) = s.pc.auto_tune_completed_at {
         format_last_run_at(at)
     } else if is_complete {
-        "All gaming optimizations are applied.".into()
+        if has_untuned_hw {
+            "System settings are tuned. CPU and GPU tuning below are separate.".into()
+        } else {
+            "All gaming optimizations are applied.".into()
+        }
     } else if let Some(n) = pending
         && n > 0
     {
@@ -5614,5 +5652,131 @@ mod tests {
                 capture(&format!("{tag}-{w}x{h}.png"), (w, h), st);
             }
         }
+    }
+
+    #[test]
+    fn exo_ai_live_tiles_zero_commits_per_sample_no_zero_dashes_and_no_flat_graphs() {
+        let mut s = hub_demo_state(false, false);
+        s.pc.hw_sensors_ui.live.disable_os_sampler = true;
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_hw_sensors_with_tx(now, Some(tx)));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        assert!(rt.presented("live-tile-cpu-spark").is_some());
+        assert!(rt.presented("live-tile-gpu-spark").is_some());
+        assert!(rt.presented("live-tile-drives-spark").is_some());
+        assert!(rt.presented("live-tile-network-spark").is_some());
+        assert!(
+            rt.presented("live-tile-memory-spark").is_none(),
+            "Memory tile must not draw a flat sparkline graph"
+        );
+        assert!(
+            rt.presented("live-tile-display-spark").is_none(),
+            "Display tile must show facts only with no sparkline graph"
+        );
+
+        let commits_before = rt.stats.commits;
+        let started = std::time::Instant::now();
+        for step in 1..=5 {
+            let mut sample = demo_live_sample(100 + step, false);
+            sample.cpu_load_pct = Some(10.0 + f64::from(step) * 3.0);
+            sample.net_down_mbps = Some(0.0);
+            sample.net_up_mbps = Some(0.0);
+            rt.state
+                .pc
+                .hw_sensors_ui
+                .live
+                .push_pending_sample_for_test(sample);
+            t += 1.0;
+            rt.frame(t);
+        }
+        let elapsed = started.elapsed();
+        let commits_delta = rt.stats.commits.saturating_sub(commits_before);
+        eprintln!(
+            "EXO_AI_BENCH commits_delta={commits_delta} samples=5 elapsed_ms={:.3}",
+            elapsed.as_secs_f64() * 1000.0
+        );
+        assert_eq!(
+            commits_delta, 0,
+            "live tile sample updates must not trigger full view commits (got {commits_delta})"
+        );
+
+        let last_net_bar = rt
+            .state
+            .pc
+            .hw_sensors_ui
+            .live
+            .network
+            .spark_offsets
+            .last()
+            .expect("spark slot")
+            .get()[1];
+        assert!(
+            (last_net_bar - crate::hw_sensors::LIVE_SPARK_H).abs() < 0.01,
+            "zero sparkline values must draw nothing (y == LIVE_SPARK_H), got y={last_net_bar}"
+        );
+
+        rt.update(|st, _| st.pc.part_menu = Some(crate::pc_state::PcPartMenu::DisplayLive));
+        settle(&mut rt, &mut t);
+        assert!(
+            rt.presented("five-min-graph-canvas").is_none(),
+            "Display popover must show facts only without a graph"
+        );
+    }
+
+    #[test]
+    fn exo_ai_auto_tune_and_processor_card_share_cpu_undervolt_state() {
+        let mut s = proof_state();
+        s.pc.auto_tune_completed_at = None;
+        s.pc.auto_tune = Some(exo_rpc::AutoTuneState {
+            ok: true,
+            parts: vec![exo_rpc::TunePart {
+                id: "ryzen".into(),
+                state: "ready".into(),
+                minutes: 25.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let cpu_facts = super::part_facts(&s, crate::pc_state::PcPartMenu::Cpu);
+        assert!(
+            cpu_facts
+                .rows
+                .contains(&("Undervolt", "Not tuned yet".into()))
+        );
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("Settings tuned"),
+            "Auto Tune badge must scope to Settings tuned when CPU undervolt is not tuned"
+        );
+        assert!(
+            !a11y.contains("All gaming optimizations are applied."),
+            "Auto Tune must not claim all optimizations are applied while CPU undervolt is untuned"
+        );
+        assert!(
+            a11y.contains("Not tuned yet"),
+            "CPU undervolt row inside Auto Tune must show Not tuned yet"
+        );
+
+        rt.update(|st, _| {
+            if let Some(ref mut tune) = st.pc.auto_tune {
+                tune.parts[0].state = "tuned".into();
+            }
+        });
+        settle(&mut rt, &mut t);
+        let cpu_facts_after = super::part_facts(&rt.state, crate::pc_state::PcPartMenu::Cpu);
+        assert!(
+            cpu_facts_after
+                .rows
+                .contains(&("Undervolt", "Tuned with Curve Optimizer".into()))
+        );
+        let a11y_after = rt.a11y_json();
+        assert!(a11y_after.contains("All gaming optimizations are applied."));
+        assert!(!a11y_after.contains("Not tuned yet"));
     }
 }

@@ -329,7 +329,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
         .min_w(0.0)
         .gap(if large { 18.0 } else { 8.0 });
     if large {
-        list = list.py(96.0).px(16.0);
+        list = list.pt(140.0).pb(360.0).px(16.0);
     }
     for (i, line) in lines.iter().enumerate() {
         if let Some((from, to)) = gaps[i] {
@@ -485,6 +485,19 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| s.music_seek_ms(start))
                 .child(line_el);
+            if large && is_active {
+                btn = btn.on_layout_tx(|s: &mut AppState, r, tx| {
+                    let vp_h = s.media.music_lyrics_viewport_h;
+                    if s.media.music_lyrics_scroll_pending && vp_h > 1.0 {
+                        let cur_scroll = s.media.music_lyrics_scroll_y.get();
+                        let content_y = cur_scroll + (r[1] - s.media.music_lyrics_viewport_top);
+                        let target_y = (content_y + r[3] * 0.5 - vp_h * 0.40).max(0.0);
+                        s.media.music_lyrics_scroll_pending = false;
+                        tx.scroll_to("music-immersion-lyrics", 0.0, target_y);
+                    }
+                    tx.live_only();
+                });
+            }
             if large && !reduced {
                 let origin_x = if other_singer { 1.0 } else { 0.0 };
                 btn = btn

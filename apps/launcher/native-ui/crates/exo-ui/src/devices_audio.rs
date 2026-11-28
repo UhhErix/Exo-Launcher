@@ -1815,7 +1815,7 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
         eq_error_for(s, "night"),
         Some(device_switch_press(
             "eq-night-toggle",
-            "Night Shift",
+            "Softer highs at night",
             on,
             busy_night,
             move |s: &mut AppState| s.eq_act("night", "night", json!({ "on": !on })),
@@ -2637,5 +2637,37 @@ mod tests {
         }
         assert!(rt.find("aud-mute-out").is_some());
         assert!(rt.find("aud-vol-slider-out").is_some());
+    }
+
+    #[test]
+    fn softer_highs_switch_a11y_label_matches_row_title() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes.iter().any(|(_, n)| {
+                n.role() == rune::accesskit::Role::Switch
+                    && n.label() == Some("Softer highs at night")
+            }),
+            "Softer highs at night switch must use matching accessible label"
+        );
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Night Shift")),
+            "Switch must not expose old 'Night Shift' label"
+        );
     }
 }

@@ -2833,9 +2833,9 @@ impl AppState {
             Some(None) => return None,
             None => 0,
         };
-        let startup = self.startup_disk_art.get();
+        let check_exists = self.startup_disk_art.get() || paths.len() > 1;
         while let Some(path) = paths.get(stage) {
-            if !startup || path.is_file() {
+            if !check_exists || path.is_file() {
                 let img = cache.file_capped(path, dim, scale);
                 if img.error().is_none() {
                     images.insert_staged(key, Some(img.clone()), stage, room, dim, scale);
@@ -2976,7 +2976,7 @@ impl AppState {
             &self.art_base.capture_thumb_paths(url),
             dim,
             scale,
-            CacheRoom::Library,
+            CacheRoom::Global,
         )
     }
 
@@ -2995,7 +2995,7 @@ impl AppState {
             &paths,
             dim,
             scale,
-            CacheRoom::Library,
+            CacheRoom::Global,
         )
     }
 
@@ -3961,7 +3961,8 @@ impl AppState {
 
     pub fn load_store_home(&mut self, refresh: bool) {
         if self.status == HostStatus::Standalone {
-            let home = demo_store_home();
+            let mut home = demo_store_home();
+            crate::store_page::sanitize_store_home(&mut home);
             self.store_ensure_shelf_slots(home.shelves.len());
             self.store_home = Some(home);
             self.store_ext.home_error = None;
@@ -3987,12 +3988,13 @@ impl AppState {
                         s.store_ext.home_refreshing = false;
                     }
                     match res {
-                        Ok(home) if home.ok => {
+                        Ok(mut home) if home.ok => {
                             let had_error = s.store_ext.home_error.is_some();
                             let same_at = home.at.is_some()
                                 && s.store_home.as_ref().and_then(|h| h.at.as_deref())
                                     == home.at.as_deref();
                             if !same_at {
+                                crate::store_page::sanitize_store_home(&mut home);
                                 s.store_ensure_shelf_slots(home.shelves.len());
                                 s.store_home = Some(home);
                             }
@@ -4044,6 +4046,9 @@ impl AppState {
             self.sync_discord_gif_focus(focused);
             if !focused {
                 self.discord.admin.pause_shop_animations();
+            } else if self.room == Room::Store && !self.store_has_page_open() {
+                self.store_ext.hero_timer_start = self.clock_now();
+                self.store_wake();
             }
             self.notify_host_window_state();
         }

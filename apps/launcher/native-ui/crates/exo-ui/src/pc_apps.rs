@@ -1080,6 +1080,7 @@ struct StartupOffRow {
     command: String,
     amount: String,
     locked: bool,
+    needed_by_exo: bool,
 }
 
 fn group_startup_items<'a>(
@@ -1285,6 +1286,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                         String::new()
                     },
                     locked: startup_off_locked(g.item),
+                    needed_by_exo: g.item.locked && g.item.lock_kind.as_deref() == Some("updater"),
                 });
             }
         } else if g.item.enabled {
@@ -1303,6 +1305,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     String::new()
                 },
                 locked: startup_off_locked(g.item),
+                needed_by_exo: g.item.locked && g.item.lock_kind.as_deref() == Some("updater"),
             });
         }
     }
@@ -1317,6 +1320,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             command: String::new(),
             amount: String::new(),
             locked: false,
+            needed_by_exo: false,
         };
         if is_windows_startup_id(&g.item.id) {
             off_rows.push(row);
@@ -1386,8 +1390,18 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             .ids
             .iter()
             .find_map(|id| s.pc.startup_errors.get(id).cloned());
+        let (tag_label, tag_tone) = if r.needed_by_exo {
+            ("Needed by Exo", BadgeTone::Warn)
+        } else {
+            ("", BadgeTone::Neutral)
+        };
         let ctrl = if r.locked {
             row()
+        } else if r.needed_by_exo {
+            Btn::primary(format!("startup-sw-{}", r.id), "Turn on")
+                .aria_label(format!("Turn on {}", r.name))
+                .compact()
+                .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), true))
         } else {
             Switch::new(
                 format!("startup-sw-{}", r.id),
@@ -1402,8 +1416,8 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             &r.id,
             &r.name,
             r.icon.as_deref(),
-            "",
-            BadgeTone::Neutral,
+            tag_label,
+            tag_tone,
             r.detail.clone(),
             &r.command,
             r.amount.clone(),
@@ -2244,6 +2258,15 @@ mod tests {
         assert!(
             rt.find("startup-sw-run:edge-update").is_some(),
             "A locked updater that is off can still be turned back on"
+        );
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("Needed by Exo"),
+            "needed updater that is off must carry a warning badge"
+        );
+        assert!(
+            a11y.contains("Turn on"),
+            "needed updater that is off must present a clear Turn on action"
         );
         assert!(rt.find("startup-row-run:security").is_some());
         assert!(

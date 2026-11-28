@@ -976,6 +976,7 @@ pub struct MediaStateInner {
 
     pub music_recent: Vec<PlayerCard>,
     pub music_home_sections: Vec<PlayerSection>,
+    pub music_home_frozen: bool,
     pub music_page_data: Option<PlayerViewData>,
     pub music_page_loading: bool,
     pub music_page_error: Option<String>,
@@ -1021,6 +1022,10 @@ pub struct MediaStateInner {
     pub music_lyrics_error: Option<String>,
     pub music_lyrics_active_idx: Option<usize>,
     pub music_lyrics_scrolled_idx: Option<usize>,
+    pub music_lyrics_scroll_pending: bool,
+    pub music_lyrics_viewport_top: f32,
+    pub music_lyrics_viewport_h: f32,
+    pub music_lyrics_scroll_y: std::rc::Rc<Cell<f32>>,
     pub music_last_play_request: Option<String>,
     pub music_related_uri: String,
     pub music_related_sections: Vec<PlayerSection>,
@@ -1192,6 +1197,7 @@ impl MediaState {
                 music_folder_name_edit: TextEdit::new(""),
                 music_recent: Vec::new(),
                 music_home_sections: Vec::new(),
+                music_home_frozen: false,
                 music_page_data: None,
                 music_page_loading: false,
                 music_page_error: None,
@@ -1233,6 +1239,10 @@ impl MediaState {
                 music_lyrics_error: None,
                 music_lyrics_active_idx: None,
                 music_lyrics_scrolled_idx: None,
+                music_lyrics_scroll_pending: false,
+                music_lyrics_viewport_top: 0.0,
+                music_lyrics_viewport_h: 0.0,
+                music_lyrics_scroll_y: std::rc::Rc::new(Cell::new(0.0)),
                 music_last_play_request: None,
                 music_related_uri: String::new(),
                 music_related_sections: Vec::new(),
@@ -2283,6 +2293,7 @@ impl AppState {
         if self.status == HostStatus::Standalone {
             return;
         }
+        self.media.music_home_frozen = false;
         self.sync_music_service_from_settings();
         self.hydrate_music_snapshot();
         if matches!(self.media.music_room_state, MusicRoomState::Error(_)) {
@@ -2353,6 +2364,11 @@ impl AppState {
     }
 
     pub fn on_music_playback_changed(&mut self) {
+        if self.media.playback.as_ref().is_some_and(|p| p.is_playing())
+            && !self.media.music_home_sections.is_empty()
+        {
+            self.media.music_home_frozen = true;
+        }
         let now = self.media.music_clock_s;
         let age_s = self
             .media
@@ -2539,7 +2555,7 @@ impl AppState {
         self.music_tick_with_tx(now_s, None)
     }
 
-    pub fn music_tick_with_tx(&mut self, now_s: f64, mut tx: Option<&mut rune::Tx>) -> bool {
+    pub fn music_tick_with_tx(&mut self, now_s: f64, tx: Option<&mut rune::Tx>) -> bool {
         let prev_sec = self.media.music_clock_s.floor() as i64;
         self.media.music_clock_s = now_s;
         let mut redraw = false;
@@ -2683,9 +2699,7 @@ impl AppState {
                     let active = lyrics_active_index(&self.media.music_lyrics_lines, true, pos_ms);
                     if active != self.media.music_lyrics_scrolled_idx {
                         self.media.music_lyrics_scrolled_idx = active;
-                        if let (Some(idx), Some(ref mut t)) = (active, tx.as_deref_mut()) {
-                            t.scroll_into_view(format!("music-lyric-{idx}"));
-                        }
+                        self.media.music_lyrics_scroll_pending = active.is_some();
                         redraw = true;
                     }
                     if let Some(pos_ms) = pos_ms {
@@ -2710,6 +2724,7 @@ impl AppState {
             } else {
                 if !self.media.music_immersion && self.media.music_lyrics_scrolled_idx.is_some() {
                     self.media.music_lyrics_scrolled_idx = None;
+                    self.media.music_lyrics_scroll_pending = false;
                 }
                 if playing
                     && focused
@@ -2854,11 +2869,34 @@ impl AppState {
         }
     }
 
-    pub fn load_music_views(&mut self) {
-        self.load_music_views_attempt(self.media.music_start_gen, 0);
+    pub fn apply_music_home_sections(&mut self, sections: Vec<PlayerSection>, explicit: bool) {
+        if explicit || self.media.music_home_sections.is_empty() || !self.media.music_home_frozen {
+            self.media.music_home_sections = sections;
+            self.save_music_snapshot();
+        }
+        self.media.music_home_loading = false;
     }
 
-    fn load_music_views_attempt(&mut self, generation: u64, retry: u32) {
+    pub fn apply_music_recent(&mut self, items: Vec<PlayerCard>, explicit: bool) {
+        if !items.is_empty() {
+            self.media.music_home_loading = false;
+        }
+        if explicit || self.media.music_recent.is_empty() || !self.media.music_home_frozen {
+            self.media.music_recent = items;
+            self.save_music_snapshot();
+        }
+    }
+
+    pub fn load_music_views(&mut self) {
+        self.load_music_views_attempt(self.media.music_start_gen, 0, false);
+    }
+
+    pub fn refresh_music_home(&mut self) {
+        self.media.music_home_frozen = false;
+        self.load_music_views_attempt(self.media.music_start_gen, 0, true);
+    }
+
+    fn load_music_views_attempt(&mut self, generation: u64, retry: u32, explicit: bool) {
         if self.status == HostStatus::Standalone {
             return;
         }
@@ -2887,9 +2925,7 @@ impl AppState {
                         return;
                     }
                     if let Some(sections) = sections {
-                        s.media.music_home_sections = sections;
-                        s.media.music_home_loading = false;
-                        s.save_music_snapshot();
+                        s.apply_music_home_sections(sections, explicit);
                         return;
                     }
                     if retry < 2
@@ -2912,7 +2948,9 @@ impl AppState {
                                         && s.media.music_room_state == MusicRoomState::Running
                                         && s.media.music_home_sections.is_empty()
                                     {
-                                        s.load_music_views_attempt(generation, next_retry);
+                                        s.load_music_views_attempt(
+                                            generation, next_retry, explicit,
+                                        );
                                     }
                                 });
                             });
@@ -2935,11 +2973,7 @@ impl AppState {
                                 if s.media.music_service != service {
                                     return;
                                 }
-                                if !data.items.is_empty() {
-                                    s.media.music_home_loading = false;
-                                }
-                                s.media.music_recent = data.items;
-                                s.save_music_snapshot();
+                                s.apply_music_recent(data.items, explicit);
                             });
                         }
                     },
@@ -2947,7 +2981,7 @@ impl AppState {
             }
         }
         #[cfg(not(windows))]
-        let _ = (generation, retry, has_recent);
+        let _ = (generation, retry, explicit, has_recent);
     }
 
     pub fn load_music_library(&mut self) {
@@ -3623,7 +3657,7 @@ impl AppState {
         };
         let (params, ratings_uri, auto_edit) = match &self.media.music_nav {
             MusicNav::Home => {
-                self.load_music_views();
+                self.refresh_music_home();
                 return;
             }
             MusicNav::Songs => {
@@ -3916,6 +3950,9 @@ impl AppState {
     ) {
         if uri.is_empty() {
             return;
+        }
+        if !self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = true;
         }
         self.media.music_last_play_request = Some(uri.to_string());
         if self.status == HostStatus::Standalone {
@@ -5608,6 +5645,9 @@ impl AppState {
                 "play" => pb.status = "playing".into(),
                 "pause" => pb.status = "paused".into(),
                 _ => {}
+            }
+            if pb.is_playing() && !self.media.music_home_sections.is_empty() {
+                self.media.music_home_frozen = true;
             }
         }
         self.sync_music_level_watch();

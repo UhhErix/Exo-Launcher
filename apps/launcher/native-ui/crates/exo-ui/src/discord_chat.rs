@@ -10,25 +10,26 @@ use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
-    MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
+    MENU_ROW_GAP, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
     SPRING_FLIGHT, SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass, art_surface_fill, bad, fg_faint,
     fg_muted, focus_ring_color, glass_button, glass_button_opt, glass_rim, glass_rim_bottom,
     glass_rim_top, good, hairline, hex, hover_fill, icon_arrow_up, icon_bell_off, icon_bookmark,
-    icon_bookmark_filled, icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_copy,
-    icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz, icon_paperclip,
-    icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles,
-    icon_trash, popover_transition_from, pressed_fill, primary_button, primary_hover_fill,
-    primary_press_fill, scrim_fill, selected_fill, subtle_fill, surface_card, text_scale,
-    type_body, type_control, type_label, type_page, type_section, type_small,
+    icon_bookmark_filled, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right,
+    icon_chevron_up, icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash,
+    icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search,
+    icon_smile, icon_sparkles, icon_trash, popover_transition_from, pressed_fill, primary_button,
+    primary_hover_fill, primary_press_fill, scrim_fill, selected_fill, subtle_fill, surface_card,
+    surface_elevated_hi, text_scale, type_body, type_control, type_label, type_page, type_section,
+    type_small,
 };
 use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
 use rune::{
-    Color, Cursor, El, GrowthSpec, LightboxItem, PlayerState, ScrollSpec, Shape, SpringPair,
-    SurfaceFit, Transition, Tx, auto_grow, canvas, col, edit_access, el, lightbox, row, text,
-    text_input,
+    Color, Cursor, El, GrowthSpec, Key, KeyEvent, MagnifyEvent, PlayerState, ScrollSpec, Shape,
+    SpringPair, SurfaceFit, Transition, Tx, WheelEvent, auto_grow, canvas, col, edit_access, el,
+    row, text, text_input,
 };
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
@@ -482,7 +483,14 @@ fn render_inline_gif_tile(
             if manual_mode {
                 s.toggle_discord_gif_play(&key_press);
             } else if let Some(cid) = s.active_chat_channel_id() {
-                s.open_channel_image_lightbox(&cid, &lb_src_c, &lb_orig_c, &lb_cap_c, &lb_cap_c);
+                s.open_channel_media_lightbox(
+                    &cid,
+                    Some(&key_press),
+                    &lb_src_c,
+                    &lb_orig_c,
+                    &lb_cap_c,
+                    &lb_cap_c,
+                );
             } else {
                 s.open_discord_lightbox(
                     vec![LightboxSlide {
@@ -650,6 +658,7 @@ fn embed_card(
     embed: &DiscordEmbed,
     msg_id: &str,
     embed_idx: usize,
+    row_hovered: bool,
     scale: f32,
 ) -> El {
     if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(embed) {
@@ -666,6 +675,10 @@ fn embed_card(
     }
     let ch_lookup = |id: &str| lookup_channel_name(s, id);
     let role_lookup = |id: &str| lookup_role(s, id);
+    let sc_lookup = |name: &str| discord_pickers::lookup_guild_emoji_by_name(s, name);
+    let emoji_resolver = |eid: &str, animated: bool, px: f32| {
+        discord_pickers::emoji_inline_pixels(s, eid, animated, row_hovered, px, scale)
+    };
     let accent = embed
         .color
         .filter(|&c| c != 0)
@@ -680,24 +693,41 @@ fn embed_card(
         .or_else(|| embed.provider.as_ref().and_then(|p| p.name.as_deref()))
         .filter(|s| !s.is_empty())
     {
-        inner = inner.child(
-            text(author.to_string())
-                .font(type_label())
-                .color(fg_muted()),
-        );
+        inner = inner.child(discord_md::render_inline_rich(
+            author,
+            &[],
+            &ch_lookup,
+            &role_lookup,
+            &sc_lookup,
+            &emoji_resolver,
+            type_label(),
+            fg_muted(),
+            msg_id,
+            true,
+            false,
+        ));
     }
     if let Some(ref title) = embed.title
         && !title.is_empty()
     {
-        let mut title_el = text(title.clone())
-            .font(type_section())
-            .color(if embed.url.is_some() {
-                crate::discord_md::link_fg()
-            } else {
-                FG
-            })
-            .w_full()
-            .wrap();
+        let title_color = if embed.url.is_some() {
+            crate::discord_md::link_fg()
+        } else {
+            FG
+        };
+        let mut title_el = discord_md::render_inline_rich(
+            title,
+            &[],
+            &ch_lookup,
+            &role_lookup,
+            &sc_lookup,
+            &emoji_resolver,
+            type_section(),
+            title_color,
+            msg_id,
+            true,
+            embed.url.is_none(),
+        );
         if let Some(ref url) = embed.url {
             let u = url.clone();
             title_el = el()
@@ -721,11 +751,13 @@ fn embed_card(
     if let Some(ref desc) = embed.description
         && !desc.is_empty()
     {
-        inner = inner.child(discord_md::render_markdown_with_lookup(
+        inner = inner.child(discord_md::render_markdown_full(
             desc,
             &[],
             &ch_lookup,
             &role_lookup,
+            &sc_lookup,
+            &emoji_resolver,
             msg_id,
             true,
         ));
@@ -735,12 +767,26 @@ fn embed_card(
         for f in &embed.fields {
             let mut fc = col()
                 .gap(2.0)
-                .child(text(f.name.clone()).font(type_label()).color(fg_muted()))
-                .child(discord_md::render_markdown_with_lookup(
+                .child(discord_md::render_inline_rich(
+                    &f.name,
+                    &[],
+                    &ch_lookup,
+                    &role_lookup,
+                    &sc_lookup,
+                    &emoji_resolver,
+                    type_label(),
+                    fg_muted(),
+                    msg_id,
+                    true,
+                    false,
+                ))
+                .child(discord_md::render_markdown_full(
                     &f.value,
                     &[],
                     &ch_lookup,
                     &role_lookup,
+                    &sc_lookup,
+                    &emoji_resolver,
                     msg_id,
                     true,
                 ));
@@ -769,6 +815,7 @@ fn embed_card(
         let lb_src = url.to_string();
         let lb_orig = orig_c.clone();
         let lb_cap = embed.title.clone().unwrap_or_default();
+        let lb_mid = format!("emb-img:{msg_id}:{embed_idx}");
         inner = inner.child(
             el().role("button")
                 .label("Open image")
@@ -781,7 +828,14 @@ fn embed_card(
                 .hit()
                 .on_press(move |s: &mut AppState| {
                     if let Some(cid) = s.active_chat_channel_id() {
-                        s.open_channel_image_lightbox(&cid, &lb_src, &lb_orig, &lb_cap, &lb_cap);
+                        s.open_channel_media_lightbox(
+                            &cid,
+                            Some(&lb_mid),
+                            &lb_src,
+                            &lb_orig,
+                            &lb_cap,
+                            &lb_cap,
+                        );
                     } else {
                         s.open_discord_lightbox(
                             vec![LightboxSlide {
@@ -820,6 +874,7 @@ fn embed_card(
         let lb_src = url.to_string();
         let lb_orig = orig_c.clone();
         let lb_cap = embed.title.clone().unwrap_or_default();
+        let lb_mid = format!("emb-thumb:{msg_id}:{embed_idx}");
         let has_copy = embed.title.is_some() || embed.description.is_some();
         let (tw, th) = if has_copy {
             (112.0, 112.0)
@@ -838,7 +893,14 @@ fn embed_card(
                 .hit()
                 .on_press(move |s: &mut AppState| {
                     if let Some(cid) = s.active_chat_channel_id() {
-                        s.open_channel_image_lightbox(&cid, &lb_src, &lb_orig, &lb_cap, &lb_cap);
+                        s.open_channel_media_lightbox(
+                            &cid,
+                            Some(&lb_mid),
+                            &lb_src,
+                            &lb_orig,
+                            &lb_cap,
+                            &lb_cap,
+                        );
                     } else {
                         s.open_discord_lightbox(
                             vec![LightboxSlide {
@@ -877,9 +939,21 @@ fn embed_card(
             );
         }
         frow = frow.child(
-            text(footer_txt.to_string())
-                .font(type_label())
-                .color(fg_faint()),
+            el().grow(1.0)
+                .min_w(0.0)
+                .child(discord_md::render_inline_rich(
+                    footer_txt,
+                    &[],
+                    &ch_lookup,
+                    &role_lookup,
+                    &sc_lookup,
+                    &emoji_resolver,
+                    type_label(),
+                    fg_faint(),
+                    msg_id,
+                    true,
+                    false,
+                )),
         );
         inner = inner.child(frow);
     }
@@ -973,6 +1047,7 @@ fn render_attachment(
             let lb_orig = orig_url.clone();
             let lb_cap = att.filename.clone();
             let lb_alt = att.description.clone().unwrap_or_default();
+            let lb_mid = format!("att:{}", att.id);
             let mut img_frame = el()
                 .key(format!("dc-att-img-{}", att.id))
                 .role("button")
@@ -988,7 +1063,14 @@ fn render_attachment(
                 .hit()
                 .on_press(move |s: &mut AppState| {
                     if let Some(cid) = s.active_chat_channel_id() {
-                        s.open_channel_image_lightbox(&cid, &lb_src, &lb_orig, &lb_cap, &lb_alt);
+                        s.open_channel_media_lightbox(
+                            &cid,
+                            Some(&lb_mid),
+                            &lb_src,
+                            &lb_orig,
+                            &lb_cap,
+                            &lb_alt,
+                        );
                     } else {
                         s.open_discord_lightbox(
                             vec![LightboxSlide {
@@ -1229,10 +1311,15 @@ fn render_attachment(
         .child(icon_external(12.0, fg_faint()))
 }
 
-fn render_message_components(s: &AppState, msg: &DiscordMessage) -> El {
+fn render_message_components(
+    s: &AppState,
+    msg: &DiscordMessage,
+    row_hovered: bool,
+    scale: f32,
+) -> El {
     let mut wrap = col().w_full().gap(6.0).pt(4.0);
     for (i, comp) in msg.components.iter().enumerate() {
-        wrap = wrap.child(render_component_node(s, msg, comp, i));
+        wrap = wrap.child(render_component_node(s, msg, comp, i, row_hovered, scale));
     }
     if let Some(ref err) = s.discord.chat.apps.component_error {
         wrap = wrap.child(text(err.clone()).font(type_label()).color(bad()));
@@ -1245,12 +1332,21 @@ fn render_component_node(
     msg: &DiscordMessage,
     comp: &DiscordAppComponent,
     idx: usize,
+    row_hovered: bool,
+    scale: f32,
 ) -> El {
     match comp.kind {
         1 => {
             let mut r = row().w_full().gap(6.0).flex_wrap().center_y();
             for (ci, child) in comp.components.iter().enumerate() {
-                r = r.child(render_component_node(s, msg, child, idx * 31 + ci));
+                r = r.child(render_component_node(
+                    s,
+                    msg,
+                    child,
+                    idx * 31 + ci,
+                    row_hovered,
+                    scale,
+                ));
             }
             r
         }
@@ -1259,15 +1355,6 @@ fn render_component_node(
             let is_link = style == 5;
             let label = comp.label.clone().unwrap_or_default();
             let emoji_raw = comp.emoji.as_ref().and_then(|e| e.name.as_deref());
-            let emoji = emoji_raw
-                .map(|n| {
-                    if label.is_empty() {
-                        n.to_string()
-                    } else {
-                        format!("{n} ")
-                    }
-                })
-                .unwrap_or_default();
             let busy = comp
                 .custom_id
                 .as_deref()
@@ -1306,7 +1393,7 @@ fn render_component_node(
                 .disabled(inactive)
                 .h(30.0)
                 .px(12.0)
-                .gap(5.0)
+                .gap(6.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .fill(fill)
@@ -1318,16 +1405,23 @@ fn render_component_node(
                     Cursor::Pointer
                 })
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .hit()
-                .child(
-                    text(if busy {
-                        "Working…".to_string()
-                    } else {
-                        format!("{emoji}{label}")
-                    })
-                    .font(type_small())
-                    .color(fg_c),
-                );
+                .hit();
+            if busy {
+                btn = btn.child(text("Working…").font(type_small()).color(fg_c));
+            } else {
+                if let Some(ref em) = comp.emoji {
+                    btn = btn.child(discord_pickers::discord_emoji_el(
+                        s,
+                        em,
+                        16.0,
+                        row_hovered,
+                        scale,
+                    ));
+                }
+                if !label.is_empty() {
+                    btn = btn.child(text(label).font(type_small()).color(fg_c));
+                }
+            }
             if !inactive {
                 btn = btn
                     .hover(hover_c)
@@ -1432,20 +1526,46 @@ fn render_component_node(
         9 => {
             let mut inner = col().grow(1.0).min_w(0.0).gap(4.0);
             for (ci, child) in comp.components.iter().enumerate() {
-                inner = inner.child(render_component_node(s, msg, child, idx * 31 + ci));
+                inner = inner.child(render_component_node(
+                    s,
+                    msg,
+                    child,
+                    idx * 31 + ci,
+                    row_hovered,
+                    scale,
+                ));
             }
             let mut sec = row().w_full().gap(10.0).center_y().child(inner);
             if let Some(ref acc) = comp.accessory {
-                sec = sec.child(render_component_node(s, msg, acc, idx * 31 + 99));
+                sec = sec.child(render_component_node(
+                    s,
+                    msg,
+                    acc,
+                    idx * 31 + 99,
+                    row_hovered,
+                    scale,
+                ));
             }
             sec
         }
-        10 => discord_md::render_markdown(
-            comp.content.as_deref().unwrap_or(""),
-            &msg.mentions,
-            &msg.id,
-            true,
-        ),
+        10 => {
+            let ch_lookup = |id: &str| lookup_channel_name(s, id);
+            let role_lookup = |id: &str| lookup_role(s, id);
+            let sc_lookup = |name: &str| discord_pickers::lookup_guild_emoji_by_name(s, name);
+            let em_res = |eid: &str, animated: bool, px: f32| {
+                discord_pickers::emoji_inline_pixels(s, eid, animated, row_hovered, px, scale)
+            };
+            discord_md::render_markdown_full(
+                comp.content.as_deref().unwrap_or(""),
+                &msg.mentions,
+                &ch_lookup,
+                &role_lookup,
+                &sc_lookup,
+                &em_res,
+                &msg.id,
+                true,
+            )
+        }
         14 => el().w_full().h(1.0).fill(hairline()),
         17 => {
             let accent = comp
@@ -1455,7 +1575,14 @@ fn render_component_node(
                 .unwrap_or_else(glass_rim);
             let mut inner = col().grow(1.0).min_w(0.0).gap(6.0);
             for (ci, child) in comp.components.iter().enumerate() {
-                inner = inner.child(render_component_node(s, msg, child, idx * 31 + ci));
+                inner = inner.child(render_component_node(
+                    s,
+                    msg,
+                    child,
+                    idx * 31 + ci,
+                    row_hovered,
+                    scale,
+                ));
             }
             row()
                 .w(460.0)
@@ -1915,6 +2042,113 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
     }
 }
 
+fn hash_text_emojis(
+    s: &AppState,
+    content: &str,
+    row_hovered: bool,
+    dim: f32,
+    cdn_sz: u32,
+    scale: f32,
+    h: &mut impl Hasher,
+) {
+    for (eid, animated) in discord_md::extract_custom_emojis(content) {
+        discord_pickers::emoji_image_status_tag(s, &eid, animated, row_hovered, dim, cdn_sz, scale)
+            .hash(h);
+    }
+    for sc in discord_md::extract_shortcodes(content) {
+        if let Some((eid, animated)) = discord_pickers::lookup_guild_emoji_by_name(s, &sc) {
+            eid.hash(h);
+            discord_pickers::emoji_image_status_tag(
+                s,
+                &eid,
+                animated,
+                row_hovered,
+                dim,
+                cdn_sz,
+                scale,
+            )
+            .hash(h);
+        }
+    }
+}
+
+fn hash_component_emojis(
+    s: &AppState,
+    comps: &[DiscordAppComponent],
+    row_hovered: bool,
+    scale: f32,
+    h: &mut impl Hasher,
+) {
+    for c in comps {
+        if let Some(ref em) = c.emoji {
+            em.id.hash(h);
+            em.name.hash(h);
+            em.animated.hash(h);
+            if let Some(id) = em.id.as_deref().filter(|id| !id.is_empty()) {
+                discord_pickers::emoji_image_status_tag(
+                    s,
+                    id,
+                    em.animated,
+                    row_hovered,
+                    16.0,
+                    48,
+                    scale,
+                )
+                .hash(h);
+            } else if let Some(n) = em.name.as_deref()
+                && let Some((id, anim)) = discord_pickers::lookup_guild_emoji_by_name(s, n)
+            {
+                id.hash(h);
+                discord_pickers::emoji_image_status_tag(s, &id, anim, row_hovered, 16.0, 48, scale)
+                    .hash(h);
+            }
+        }
+        if let Some(ref text) = c.content {
+            hash_text_emojis(s, text, row_hovered, 22.0, 48, scale, h);
+        }
+        for opt in &c.options {
+            if let Some(ref em) = opt.emoji
+                && let Some(id) = em.id.as_deref().filter(|id| !id.is_empty())
+            {
+                discord_pickers::emoji_image_status_tag(s, id, em.animated, false, 16.0, 48, scale)
+                    .hash(h);
+            }
+        }
+        hash_component_emojis(s, &c.components, row_hovered, scale, h);
+        if let Some(ref acc) = c.accessory {
+            hash_component_emojis(s, std::slice::from_ref(acc), row_hovered, scale, h);
+        }
+    }
+}
+
+fn hash_embed_emojis(
+    s: &AppState,
+    emb: &DiscordEmbed,
+    row_hovered: bool,
+    scale: f32,
+    h: &mut impl Hasher,
+) {
+    if let Some(author) = emb.author.as_ref().and_then(|a| a.name.as_deref()) {
+        hash_text_emojis(s, author, row_hovered, 18.0, 48, scale, h);
+    }
+    if let Some(ref title) = emb.title {
+        hash_text_emojis(s, title, row_hovered, 20.0, 48, scale, h);
+    }
+    if let Some(ref desc) = emb.description {
+        hash_text_emojis(s, desc, row_hovered, 22.0, 48, scale, h);
+    }
+    for f in &emb.fields {
+        f.name.hash(h);
+        f.value.hash(h);
+        hash_text_emojis(s, &f.name, row_hovered, 18.0, 48, scale, h);
+        hash_text_emojis(s, &f.value, row_hovered, 22.0, 48, scale, h);
+    }
+    if let Some(footer) = emb.footer.as_ref().and_then(|f| f.text.as_deref()) {
+        footer.hash(h);
+        hash_text_emojis(s, footer, row_hovered, 18.0, 48, scale, h);
+    }
+}
+
 fn hash_message_row_version(
     s: &AppState,
     channel_id: &str,
@@ -2028,19 +2262,16 @@ fn hash_message_row_version(
     let jumbo_emoji = discord_md::is_custom_emoji_only_message(&msg.content);
     let inline_em_dim = if jumbo_emoji { 40.0 } else { 22.0 };
     let inline_em_cdn = if jumbo_emoji { 96 } else { 48 };
-    for (eid, animated) in discord_md::extract_custom_emojis(&msg.content) {
-        let want_anim = animated && s.discord_emoji_should_animate(row_hovered);
-        let still_u = discord_pickers::emoji_cdn_url(&eid, false, inline_em_cdn);
-        s.remote_image_sized(&still_u, inline_em_dim, scale)
-            .is_some()
-            .hash(&mut h);
-        if want_anim {
-            let anim_u = discord_pickers::emoji_cdn_url(&eid, true, inline_em_cdn);
-            s.remote_image_sized(&anim_u, inline_em_dim, scale)
-                .is_some()
-                .hash(&mut h);
-        }
-    }
+    s.discord.chat.picker.emojis.is_some().hash(&mut h);
+    hash_text_emojis(
+        s,
+        &msg.content,
+        row_hovered,
+        inline_em_dim,
+        inline_em_cdn,
+        scale,
+        &mut h,
+    );
     msg.reactions.len().hash(&mut h);
     for r in &msg.reactions {
         r.count.hash(&mut h);
@@ -2056,16 +2287,23 @@ fn hash_message_row_version(
         if let Some(ref eid) = r.emoji.id
             && !eid.is_empty()
         {
-            let still_u = discord_pickers::emoji_cdn_url(eid, false, 48);
-            s.remote_image_sized(&still_u, 18.0, scale)
-                .is_some()
+            discord_pickers::emoji_image_status_tag(
+                s,
+                eid,
+                r.emoji.animated,
+                row_hovered,
+                18.0,
+                48,
+                scale,
+            )
+            .hash(&mut h);
+        } else if let Some(ref n) = r.emoji.name
+            && discord_pickers::is_custom_emoji_shortcode_name(n)
+            && let Some((eid, anim)) = discord_pickers::lookup_guild_emoji_by_name(s, n)
+        {
+            eid.hash(&mut h);
+            discord_pickers::emoji_image_status_tag(s, &eid, anim, row_hovered, 18.0, 48, scale)
                 .hash(&mut h);
-            if r.emoji.animated && s.discord_emoji_should_animate(row_hovered) {
-                let anim_u = discord_pickers::emoji_cdn_url(eid, true, 48);
-                s.remote_image_sized(&anim_u, 18.0, scale)
-                    .is_some()
-                    .hash(&mut h);
-            }
         }
     }
     msg.attachments.len().hash(&mut h);
@@ -2155,6 +2393,7 @@ fn hash_message_row_version(
         emb.description.hash(&mut h);
         emb.color.hash(&mut h);
         emb.fields.len().hash(&mut h);
+        hash_embed_emojis(s, emb, row_hovered, scale, &mut h);
         if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
             let (gw, _) = gif_box_dims(classified.width, classified.height);
             let max_dim = gw.max(320.0);
@@ -2289,6 +2528,7 @@ fn hash_message_row_version(
     }
     if !msg.components.is_empty() {
         msg.components.len().hash(&mut h);
+        hash_component_emojis(s, &msg.components, row_hovered, scale, &mut h);
         s.discord.chat.apps.component_busy.hash(&mut h);
         s.discord.chat.apps.component_error.hash(&mut h);
         let open_here = s
@@ -2724,30 +2964,9 @@ fn message_row(
 
     let ch_lookup = |id: &str| lookup_channel_name(s, id);
     let role_lookup = |id: &str| lookup_role(s, id);
+    let sc_lookup = |name: &str| discord_pickers::lookup_guild_emoji_by_name(s, name);
     let emoji_resolver = |eid: &str, animated: bool, px: f32| -> Option<rune::Pixels> {
-        let cdn_sz = if px > 28.0 { 96 } else { 48 };
-        let want_anim = animated && s.discord_emoji_should_animate(row_hovered);
-        let img = if want_anim {
-            s.remote_image_sized(
-                &discord_pickers::emoji_cdn_url(eid, true, cdn_sz),
-                px,
-                scale,
-            )
-            .or_else(|| {
-                s.remote_image_sized(
-                    &discord_pickers::emoji_cdn_url(eid, false, cdn_sz),
-                    px,
-                    scale,
-                )
-            })
-        } else {
-            s.remote_image_sized(
-                &discord_pickers::emoji_cdn_url(eid, false, cdn_sz),
-                px,
-                scale,
-            )
-        };
-        img.map(|i| i.pixels().clone())
+        discord_pickers::emoji_inline_pixels(s, eid, animated, row_hovered, px, scale)
     };
 
     let mut extras: Vec<El> = Vec::new();
@@ -2827,7 +3046,7 @@ fn message_row(
     }
 
     if let Some(ref poll) = msg.poll {
-        extras.push(discord_threads::poll_card(s, msg, poll));
+        extras.push(discord_threads::poll_card(s, msg, poll, scale));
     }
 
     if !msg.sticker_items.is_empty() {
@@ -2908,7 +3127,7 @@ fn message_row(
         for (embed_idx, embed) in msg.embeds.iter().enumerate() {
             let media_only = is_media_only_embed(embed);
             if (media_only && show_inline_embed) || (!media_only && show_embeds) {
-                extras.push(embed_card(s, embed, &msg.id, embed_idx, scale));
+                extras.push(embed_card(s, embed, &msg.id, embed_idx, row_hovered, scale));
             }
         }
         if s.discord.settings_ext.user.inline_embed_media {
@@ -2938,7 +3157,7 @@ fn message_row(
     }
 
     if !msg.components.is_empty() && !is_editing {
-        extras.push(render_message_components(s, msg));
+        extras.push(render_message_components(s, msg, row_hovered, scale));
     }
 
     if let Some(snap) = msg.message_snapshots.first() {
@@ -2952,9 +3171,13 @@ fn message_row(
             .border(1.0, hairline())
             .child(text("Forwarded").font(type_label()).color(fg_muted()));
         if !snap.message.content.is_empty() {
-            fwd = fwd.child(discord_md::render_markdown(
+            fwd = fwd.child(discord_md::render_markdown_full(
                 &snap.message.content,
                 &[],
+                &ch_lookup,
+                &role_lookup,
+                &sc_lookup,
+                &emoji_resolver,
                 &msg.id,
                 true,
             ));
@@ -3180,11 +3403,12 @@ fn message_row(
 
     let md_el = if !is_editing && (msg.flags & 128) == 0 && !msg.content.is_empty() {
         Some(el().key(format!("dc-msg-body-{}", msg.id)).w_full().child(
-            discord_md::render_markdown_rich(
+            discord_md::render_markdown_full(
                 &msg.content,
                 &msg.mentions,
                 &ch_lookup,
                 &role_lookup,
+                &sc_lookup,
                 &emoji_resolver,
                 &msg.id,
                 reveal_spoilers,
@@ -4136,6 +4360,480 @@ pub fn chat_drawer_panel(s: &AppState, scale: f32) -> Option<El> {
     }
 }
 
+pub(crate) fn compute_lightbox_image_layout(
+    img_px: [u32; 2],
+    stage: [f32; 2],
+    scale: f32,
+    zoom: f32,
+) -> (f32, f32, f32, i32) {
+    let s = scale.max(0.5);
+    let nat_w = (img_px[0] as f32 / s).max(1.0);
+    let nat_h = (img_px[1] as f32 / s).max(1.0);
+    let sw = stage[0].max(64.0);
+    let sh = stage[1].max(64.0);
+    let fit_scale = (sw / nat_w).min(sh / nat_h).min(1.0);
+    let effective = (fit_scale * zoom.max(0.1)).clamp(0.05, 8.0);
+    let disp_w = (nat_w * effective).round().max(1.0);
+    let disp_h = (nat_h * effective).round().max(1.0);
+    let pct = (effective * 100.0).round() as i32;
+    (disp_w, disp_h, fit_scale, pct)
+}
+
+fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
+    let slides = &s.discord.chat.links.lightbox_slides;
+    let total = slides.len();
+    let Some(active_idx) = s.discord.chat.links.lightbox.current_index(total) else {
+        return Vec::new();
+    };
+    let active = &slides[active_idx];
+    let img_full = s
+        .remote_image_sized(&active.src, 1400.0, scale)
+        .filter(|i| i.error().is_none());
+    let img_preview = if img_full.as_ref().is_some_and(|i| i.is_ready()) {
+        img_full
+    } else {
+        let fallback_ready = [360.0_f32, 340.0, 240.0].into_iter().find_map(|d| {
+            let bucket = crate::image_cache::bucket_dim(d);
+            let key = format!(
+                "rem:{}@{bucket:.0}",
+                exo_rpc::remote_art::canonical_cache_key(&active.src)
+            );
+            s.images
+                .borrow_mut()
+                .get(&key, s.image_cache.as_ref())
+                .flatten()
+                .filter(|i| i.is_ready() && i.error().is_none())
+        });
+        fallback_ready.or(img_full)
+    };
+    let img_failed = img_preview.is_none()
+        && matches!(
+            s.remote_image_status(&active.src, 1400.0, scale),
+            RemoteImageStatus::Failed
+        );
+
+    if total > 1 {
+        if active_idx > 0 {
+            let _ = s.remote_image_sized(&slides[active_idx - 1].src, 1400.0, scale);
+        }
+        if active_idx + 1 < total {
+            let _ = s.remote_image_sized(&slides[active_idx + 1].src, 1400.0, scale);
+        }
+    }
+
+    let lb = &s.discord.chat.links.lightbox;
+    let zoom = lb.zoom();
+    let pan = lb.pan();
+    let can_prev = lb.can_prev(total);
+    let can_next = lb.can_next(total);
+    let can_zoom_out = lb.is_zoomed();
+    let can_zoom_in = zoom < 3.99;
+
+    let win_w = if s.chrome.top_bar_width > 1.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let win_h = if s.chrome.window_height > 1.0 {
+        s.chrome.window_height
+    } else {
+        800.0
+    };
+    let avail_w = (win_w - 48.0).max(320.0);
+    let avail_h = (win_h - TITLEBAR_HEIGHT - 32.0).max(260.0);
+    let viewer_w = avail_w.min(1360.0);
+    let viewer_h = avail_h.min(960.0);
+    let measured_stage = s.discord.chat.links.lightbox_stage_size;
+    let nav_reserve = if total > 1 { 120.0 } else { 0.0 };
+    let stage_w = if measured_stage[0] > 64.0 {
+        measured_stage[0]
+    } else {
+        (viewer_w - 40.0 - nav_reserve).max(160.0)
+    };
+    let stage_h = if measured_stage[1] > 64.0 {
+        measured_stage[1]
+    } else {
+        (viewer_h - 104.0 - 32.0).max(160.0)
+    };
+
+    let (disp_w, disp_h, zoom_pct) = match img_preview.as_ref().and_then(|img| {
+        img.size().or_else(|| {
+            let (pw, ph) = img.pixels().size();
+            (pw > 0 && ph > 0).then_some([pw, ph])
+        })
+    }) {
+        Some(px) => {
+            let (dw, dh, _, pct) =
+                compute_lightbox_image_layout(px, [stage_w, stage_h], scale, zoom);
+            (dw, dh, pct)
+        }
+        None => (0.0, 0.0, (zoom * 100.0).round() as i32),
+    };
+
+    let zoom_out_btn = Btn::secondary("dc-lightbox-zoom-out", "−")
+        .aria_label("Zoom out")
+        .compact()
+        .disabled(!can_zoom_out)
+        .on_press(move |st: &mut AppState| {
+            if can_zoom_out {
+                st.discord.chat.links.lightbox.zoom_out();
+                st.wake_top_bar_from_input();
+            }
+        });
+
+    let zoom_reset_btn = Btn::secondary("dc-lightbox-zoom-reset", format!("{zoom_pct}%"))
+        .aria_label(format!("Reset zoom, {zoom_pct}%"))
+        .compact()
+        .on_press(|st: &mut AppState| {
+            st.discord.chat.links.lightbox.reset_zoom();
+            st.wake_top_bar_from_input();
+        });
+
+    let zoom_in_btn = Btn::secondary("dc-lightbox-zoom-in", "+")
+        .aria_label("Zoom in")
+        .compact()
+        .disabled(!can_zoom_in)
+        .on_press(move |st: &mut AppState| {
+            if can_zoom_in {
+                st.discord.chat.links.lightbox.zoom_in();
+                st.wake_top_bar_from_input();
+            }
+        });
+
+    let close_btn = IconBtn::secondary("dc-lightbox-close", "Close viewer", icon_close(14.0, FG))
+        .compact()
+        .on_press(|st: &mut AppState| {
+            st.close_discord_lightbox();
+            st.wake_top_bar_from_input();
+        });
+
+    let mut top_left = row().grow(1.0).min_w(0.0).gap(10.0).center_y().child(
+        el().key("dc-lightbox-counter")
+            .px(10.0)
+            .h(26.0)
+            .radius(RADIUS_PILL)
+            .fill(subtle_fill())
+            .border(1.0, hairline())
+            .center()
+            .child(
+                text(format!("{} / {}", active_idx + 1, total))
+                    .font(type_small())
+                    .color(FG),
+            ),
+    );
+    if !active.caption.is_empty() {
+        top_left = top_left.child(
+            text(active.caption.clone())
+                .font(type_small())
+                .color(fg_muted())
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    }
+
+    let top_bar = row()
+        .key("dc-lightbox-topbar")
+        .w_full()
+        .h(52.0)
+        .px(16.0)
+        .gap(12.0)
+        .center_y()
+        .justify_between()
+        .fill(surface_elevated_hi())
+        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
+        .hit()
+        .child(top_left)
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(zoom_out_btn)
+                .child(zoom_reset_btn)
+                .child(zoom_in_btn)
+                .child(close_btn),
+        );
+
+    let stage_child = if let Some(img) = img_preview
+        && disp_w > 0.0
+        && disp_h > 0.0
+    {
+        let alt_label = if !active.alt.is_empty() {
+            active.alt.clone()
+        } else if !active.caption.is_empty() {
+            active.caption.clone()
+        } else {
+            "Image preview".to_string()
+        };
+        el().key("dc-lightbox-image")
+            .role("img")
+            .label(alt_label)
+            .w(disp_w)
+            .h(disp_h)
+            .pixels_fit(img.pixels(), SurfaceFit::Fit)
+            .offset(pan[0], pan[1])
+            .hit()
+            .on_double_press(|st: &mut AppState| {
+                st.discord.chat.links.lightbox.toggle_zoom();
+                st.wake_top_bar_from_input();
+            })
+            .on_drag(|st: &mut AppState, drag, _| {
+                if st.discord.chat.links.lightbox.is_zoomed() {
+                    let cur = st.discord.chat.links.lightbox.pan();
+                    st.discord
+                        .chat
+                        .links
+                        .lightbox
+                        .set_pan([cur[0] + drag.dx, cur[1] + drag.dy]);
+                }
+            })
+    } else if img_failed {
+        let retry_src = active.src.clone();
+        col()
+            .key("dc-lightbox-error")
+            .gap(10.0)
+            .center()
+            .hit()
+            .child(
+                text("Image couldn’t load.")
+                    .font(type_body())
+                    .color(fg_muted()),
+            )
+            .child(Btn::secondary("dc-lightbox-retry", "Try again").on_press(
+                move |st: &mut AppState| {
+                    st.retry_remote_image(&retry_src, 1400.0);
+                },
+            ))
+    } else {
+        col()
+            .key("dc-lightbox-loading")
+            .gap(8.0)
+            .center()
+            .hit()
+            .child(text("Loading image…").font(type_body()).color(fg_muted()))
+    };
+
+    let stage = el()
+        .key("dc-lightbox-stage")
+        .grow(1.0)
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .clip_rounded(0.0)
+        .center()
+        .hit()
+        .on_layout(|st: &mut AppState, r| {
+            if r[2] > 1.0 && r[3] > 1.0 {
+                let prev = st.discord.chat.links.lightbox_stage_size;
+                if (prev[0] - r[2]).abs() > 1.0 || (prev[1] - r[3]).abs() > 1.0 {
+                    st.discord.chat.links.lightbox_stage_size = [r[2], r[3]];
+                }
+            }
+        })
+        .on_magnify(|st: &mut AppState, ev: MagnifyEvent, _| {
+            let factor = (1.0 + ev.delta).max(0.1);
+            st.discord.chat.links.lightbox.zoom_by(factor);
+            st.wake_top_bar_from_input();
+            true
+        })
+        .on_wheel(|st: &mut AppState, ev: WheelEvent, _| {
+            if ev.mods.ctrl || ev.mods.cmd {
+                let factor = (1.0 + ev.dy / 200.0).max(0.1);
+                st.discord.chat.links.lightbox.zoom_by(factor);
+                st.wake_top_bar_from_input();
+                true
+            } else {
+                false
+            }
+        })
+        .child(stage_child);
+
+    let mut middle = row()
+        .key("dc-lightbox-middle")
+        .grow(1.0)
+        .w_full()
+        .min_h(0.0)
+        .px(16.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .fill(BG);
+
+    if total > 1 {
+        let prev_btn = IconBtn::secondary(
+            "dc-lightbox-prev",
+            "Previous image",
+            icon_chevron_left(16.0, if can_prev { FG } else { fg_faint() }),
+        )
+        .disabled(!can_prev)
+        .on_press(move |st: &mut AppState| {
+            if can_prev {
+                st.discord.chat.links.lightbox.prev(total);
+                st.wake_top_bar_from_input();
+            }
+        });
+        middle = middle.child(prev_btn);
+    }
+
+    middle = middle.child(stage);
+
+    if total > 1 {
+        let next_btn = IconBtn::secondary(
+            "dc-lightbox-next",
+            "Next image",
+            icon_chevron_right(16.0, if can_next { FG } else { fg_faint() }),
+        )
+        .disabled(!can_next)
+        .on_press(move |st: &mut AppState| {
+            if can_next {
+                st.discord.chat.links.lightbox.next(total);
+                st.wake_top_bar_from_input();
+            }
+        });
+        middle = middle.child(next_btn);
+    }
+
+    let active_orig = if active.original_url.is_empty() {
+        active.src.clone()
+    } else {
+        active.original_url.clone()
+    };
+    let orig_copy = active_orig.clone();
+    let orig_save = active_orig.clone();
+    let orig_open = active_orig;
+
+    let bottom_bar = row()
+        .key("dc-lightbox-actions")
+        .w_full()
+        .h(52.0)
+        .px(16.0)
+        .gap(8.0)
+        .center_y()
+        .justify_center()
+        .fill(surface_elevated_hi())
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+        .hit()
+        .child(
+            Btn::secondary("dc-lb-copy", "Copy image")
+                .icon(icon_copy(13.0, FG))
+                .compact()
+                .disabled(orig_copy.is_empty())
+                .on_press(move |st: &mut AppState| {
+                    st.discord_image_action("copy", &orig_copy);
+                }),
+        )
+        .child(
+            Btn::secondary("dc-lb-save", "Save image")
+                .icon(icon_download(13.0, FG))
+                .compact()
+                .disabled(orig_save.is_empty())
+                .on_press(move |st: &mut AppState| {
+                    st.discord_image_action("save", &orig_save);
+                }),
+        )
+        .child(
+            Btn::secondary("dc-lb-open", "Open original")
+                .icon(icon_external(13.0, FG))
+                .compact()
+                .disabled(orig_open.is_empty())
+                .on_press(move |st: &mut AppState| {
+                    st.open_external_url(&orig_open);
+                }),
+        );
+
+    let viewer_card = col()
+        .key("dc-lightbox")
+        .role("dialog")
+        .label_static("Image viewer")
+        .focusable(true)
+        .tab_index(-1)
+        .autofocus()
+        .w(viewer_w)
+        .h(viewer_h)
+        .radius(RADIUS_PANEL)
+        .continuous_corners()
+        .clip_rounded(RADIUS_PANEL)
+        .fill(BG)
+        .border(1.0, glass_rim())
+        .hit()
+        .child(top_bar)
+        .child(middle)
+        .child(bottom_bar);
+
+    let frame = el()
+        .key("dc-lightbox-frame")
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .center()
+        .modal_tx(true, |st: &mut AppState, tx| {
+            if st.discord.chat.links.lightbox.handle_escape() {
+                st.discord.chat.links.lightbox_slides.clear();
+                st.wake_top_bar_from_input();
+            } else {
+                tx.focus("dc-lightbox", false);
+            }
+        })
+        .modal_scrim(scrim_fill())
+        .modal_live(["top-bar", "top-bar-drag-strip"])
+        .on_pointer_move_local(|st: &mut AppState, p, tx| {
+            st.note_top_bar_pointer_move(p.window_y, tx);
+        })
+        .on_key(move |st: &mut AppState, ev: &KeyEvent, _| {
+            st.wake_top_bar_from_input();
+            if ev.mods.alt || ev.mods.logo {
+                return false;
+            }
+            match &ev.key {
+                Key::Left => {
+                    st.discord.chat.links.lightbox.prev(total);
+                    true
+                }
+                Key::Right => {
+                    st.discord.chat.links.lightbox.next(total);
+                    true
+                }
+                Key::Home => {
+                    st.discord.chat.links.lightbox.go_to(0, total);
+                    true
+                }
+                Key::End => {
+                    st.discord
+                        .chat
+                        .links
+                        .lightbox
+                        .go_to(total.saturating_sub(1), total);
+                    true
+                }
+                Key::Text(t) if t == "+" || t == "=" => {
+                    st.discord.chat.links.lightbox.zoom_in();
+                    true
+                }
+                Key::Text(t) if t == "-" || t == "_" => {
+                    st.discord.chat.links.lightbox.zoom_out();
+                    true
+                }
+                Key::Text(t) if t == "0" => {
+                    st.discord.chat.links.lightbox.reset_zoom();
+                    true
+                }
+                Key::Escape if st.discord.chat.links.lightbox.is_zoomed() => {
+                    st.discord.chat.links.lightbox.reset_zoom();
+                    true
+                }
+                _ => false,
+            }
+        })
+        .child(viewer_card);
+
+    vec![
+        el().key("dc-lightbox-titlebar-scrim")
+            .pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .h(TITLEBAR_HEIGHT)
+            .fill(scrim_fill())
+            .inert(),
+        frame,
+    ]
+}
+
 pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
     let mut out = Vec::new();
     if let Some(el) = discord_threads::create_dm_overlay(s, scale) {
@@ -4169,192 +4867,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         out.push(el);
     }
     if s.discord.chat.links.lightbox.is_open() && !s.discord.chat.links.lightbox_slides.is_empty() {
-        let slides = &s.discord.chat.links.lightbox_slides;
-        let mut lb_items = Vec::new();
-        let mut slide_urls = Vec::new();
-        for sl in slides {
-            if let Some(img) = s.remote_image_sized(&sl.src, 1400.0, scale) {
-                let mut item = LightboxItem::new(img.pixels().clone());
-                if !sl.caption.is_empty() {
-                    item = item.caption(sl.caption.clone());
-                }
-                if !sl.alt.is_empty() {
-                    item = item.alt(sl.alt.clone());
-                }
-                lb_items.push(item);
-                slide_urls.push(sl.original_url.clone());
-            }
-        }
-        if !lb_items.is_empty() {
-            let active_idx = s
-                .discord
-                .chat
-                .links
-                .lightbox
-                .current_index(lb_items.len())
-                .unwrap_or(0);
-            let active_orig = slide_urls.get(active_idx).cloned().unwrap_or_default();
-            if let Some(lb_el) = lightbox(
-                "dc-lightbox",
-                lb_items,
-                |st: &AppState| &st.discord.chat.links.lightbox,
-                |st: &mut AppState| &mut st.discord.chat.links.lightbox,
-            )
-            .backdrop_color(scrim_fill())
-            .surface_color(BG)
-            .text_color(FG)
-            .border_color(glass_rim())
-            .show_counter(true)
-            .show_zoom_controls(true)
-            .show_nav_buttons(true)
-            .on_index_change(|st: &mut AppState, _, _| {
-                st.wake_top_bar_from_input();
-            })
-            .on_close(|st: &mut AppState, _| {
-                st.discord.chat.links.lightbox_slides.clear();
-                st.wake_top_bar_from_input();
-            })
-            .build(s)
-            {
-                let mut lb_el = lb_el
-                    .modal_live(["top-bar", "top-bar-drag-strip"])
-                    .on_pointer_move_local(|st: &mut AppState, p, tx| {
-                        st.note_top_bar_pointer_move(p.window_y, tx);
-                    });
-                if !active_orig.is_empty() {
-                    let orig_copy = active_orig.clone();
-                    let orig_save = active_orig.clone();
-                    let orig_open = active_orig;
-                    lb_el = lb_el.child(
-                        apply_glass(
-                            row()
-                                .key("dc-lightbox-actions")
-                                .pin(None, None, Some(20.0), Some(20.0))
-                                .padding(6.0)
-                                .gap(6.0)
-                                .center_y()
-                                .radius(RADIUS_PILL),
-                            ExoGlass::Menu,
-                        )
-                        .child(
-                            glass_button_opt(
-                                "dc-lb-copy",
-                                "Copy image",
-                                Some(icon_copy(12.0, FG)),
-                                false,
-                            )
-                            .on_press(move |st: &mut AppState| {
-                                st.discord_image_action("copy", &orig_copy);
-                            }),
-                        )
-                        .child(
-                            glass_button_opt(
-                                "dc-lb-save",
-                                "Save image",
-                                Some(icon_download(12.0, FG)),
-                                false,
-                            )
-                            .on_press(move |st: &mut AppState| {
-                                st.discord_image_action("save", &orig_save);
-                            }),
-                        )
-                        .child(
-                            glass_button_opt(
-                                "dc-lb-open",
-                                "Open original",
-                                Some(icon_external(12.0, FG)),
-                                false,
-                            )
-                            .on_press(move |st: &mut AppState| {
-                                st.open_external_url(&orig_open);
-                            }),
-                        ),
-                    );
-                }
-                out.push(
-                    el().key("dc-lightbox-titlebar-scrim")
-                        .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                        .h(exo_kit::TITLEBAR_HEIGHT)
-                        .fill(scrim_fill())
-                        .inert(),
-                );
-                out.push(
-                    el().key("dc-lightbox-frame")
-                        .pin(
-                            Some(0.0),
-                            Some(exo_kit::TITLEBAR_HEIGHT),
-                            Some(0.0),
-                            Some(0.0),
-                        )
-                        .on_key(|st: &mut AppState, _, _| {
-                            st.wake_top_bar_from_input();
-                            false
-                        })
-                        .child(lb_el),
-                );
-            }
-        } else if let Some(active) = slides.get(
-            s.discord
-                .chat
-                .links
-                .lightbox
-                .current_index(slides.len())
-                .unwrap_or(0),
-        ) {
-            let orig_open = active.original_url.clone();
-            out.push(
-                el().key("dc-lightbox-loading")
-                    .role("dialog")
-                    .label_static("Loading image")
-                    .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-                    .modal(true, |st: &mut AppState| st.close_discord_lightbox())
-                    .modal_scrim(scrim_fill())
-                    .modal_live(["top-bar", "top-bar-drag-strip"])
-                    .on_pointer_move_local(|st: &mut AppState, p, tx| {
-                        st.note_top_bar_pointer_move(p.window_y, tx);
-                    })
-                    .on_key(|st: &mut AppState, _, _| {
-                        st.wake_top_bar_from_input();
-                        false
-                    })
-                    .center()
-                    .child(
-                        apply_glass(
-                            col()
-                                .padding(20.0)
-                                .gap(12.0)
-                                .center()
-                                .radius(RADIUS_PANEL)
-                                .hit(),
-                            ExoGlass::Menu,
-                        )
-                        .child(text("Loading image…").font(type_body()).color(FG))
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .child(
-                                    glass_button_opt(
-                                        "dc-lb-loading-open",
-                                        "Open original",
-                                        Some(icon_external(12.0, FG)),
-                                        false,
-                                    )
-                                    .on_press(
-                                        move |st: &mut AppState| {
-                                            st.open_external_url(&orig_open);
-                                        },
-                                    ),
-                                )
-                                .child(
-                                    glass_button_opt("dc-lb-loading-close", "Close", None, false)
-                                        .on_press(|st: &mut AppState| {
-                                            st.close_discord_lightbox();
-                                        }),
-                                ),
-                        ),
-                    ),
-            );
-        }
+        out.extend(discord_lightbox_layers(s, scale));
     }
     if s.discord.chat.plus_menu_open {
         let has_text = !s.discord.chat.composer.text.trim().is_empty();
@@ -4504,7 +5017,18 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                             values: Some(vec![val.clone()]),
                         });
                     })
-                    .child(text(opt.label.clone()).font(type_control()).color(FG));
+                    .child(if let Some(ref em) = opt.emoji {
+                        row()
+                            .w_full()
+                            .gap(6.0)
+                            .center_y()
+                            .child(discord_pickers::discord_emoji_el(s, em, 16.0, false, scale))
+                            .child(text(opt.label.clone()).font(type_control()).color(FG))
+                    } else {
+                        row()
+                            .w_full()
+                            .child(text(opt.label.clone()).font(type_control()).color(FG))
+                    });
                 if let Some(ref d) = opt.description {
                     item = item.child(text(d.clone()).font(type_label()).color(fg_faint()));
                 }
@@ -5949,6 +6473,909 @@ mod tests {
             .map(|d| d.clock_24h())
             .unwrap();
         assert!(a11y_after.contains(&expected_24h));
+    }
+
+    #[test]
+    fn clicking_middle_image_or_gif_opens_lightbox_on_pressed_item() {
+        use exo_rpc::{DiscordAttachment, DiscordEmbed};
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-n3");
+
+        let mk_msg = |id: &str,
+                      atts: Vec<DiscordAttachment>,
+                      embeds: Vec<DiscordEmbed>,
+                      content: &str| DiscordMessage {
+            id: id.into(),
+            channel_id: "ch-n3".into(),
+            author: DiscordUser {
+                id: "200001".into(),
+                username: "ada".into(),
+                global_name: Some("Ada".into()),
+                ..Default::default()
+            },
+            content: content.into(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            attachments: atts,
+            embeds,
+            ..Default::default()
+        };
+
+        let msgs = vec![
+            mk_msg(
+                "m1",
+                vec![DiscordAttachment {
+                    id: "att-1".into(),
+                    filename: "first.png".into(),
+                    url: "https://cdn.discordapp.com/attachments/1/1/first.png".into(),
+                    content_type: Some("image/png".into()),
+                    width: Some(320),
+                    height: Some(200),
+                    ..Default::default()
+                }],
+                vec![],
+                "",
+            ),
+            mk_msg(
+                "m2",
+                vec![DiscordAttachment {
+                    id: "att-2".into(),
+                    filename: "middle.gif".into(),
+                    url: "https://cdn.discordapp.com/attachments/1/2/middle.gif".into(),
+                    proxy_url: Some(
+                        "https://media.discordapp.net/attachments/1/2/middle.gif?ex=1".into(),
+                    ),
+                    content_type: Some("image/gif".into()),
+                    width: Some(300),
+                    height: Some(200),
+                    ..Default::default()
+                }],
+                vec![],
+                "",
+            ),
+            mk_msg(
+                "m3",
+                vec![],
+                vec![DiscordEmbed {
+                    kind: Some("gifv".into()),
+                    url: Some("https://tenor.com/view/demo-gif-123".into()),
+                    thumbnail: Some(exo_rpc::DiscordEmbedMedia {
+                        url: Some("https://media.tenor.com/abc/demo.png".into()),
+                        proxy_url: Some(
+                            "https://images-ext-1.discordapp.net/external/demo.png".into(),
+                        ),
+                        width: Some(320),
+                        height: Some(240),
+                    }),
+                    ..Default::default()
+                }],
+                "",
+            ),
+            mk_msg(
+                "m4",
+                vec![DiscordAttachment {
+                    id: "att-4".into(),
+                    filename: "last.png".into(),
+                    url: "https://cdn.discordapp.com/attachments/1/4/last.png".into(),
+                    content_type: Some("image/png".into()),
+                    width: Some(320),
+                    height: Some(200),
+                    ..Default::default()
+                }],
+                vec![],
+                "",
+            ),
+        ];
+        s.discord
+            .chat
+            .messages_by_channel
+            .insert("ch-n3".into(), msgs);
+
+        s.open_channel_media_lightbox(
+            "ch-n3",
+            Some("att:att-2"),
+            "https://media.discordapp.net/attachments/1/2/middle.gif?ex=1",
+            "https://cdn.discordapp.com/attachments/1/2/middle.gif",
+            "middle.gif",
+            "middle.gif",
+        );
+        assert_eq!(s.discord.chat.links.lightbox_slides.len(), 4);
+        assert_eq!(
+            s.discord.chat.links.lightbox.index(),
+            Some(1),
+            "pressing middle GIF attachment must open index 1, not last slide"
+        );
+
+        s.open_channel_media_lightbox(
+            "ch-n3",
+            Some("emb:m3:0"),
+            "https://images-ext-1.discordapp.net/external/demo.png",
+            "https://tenor.com/view/demo-gif-123",
+            "",
+            "",
+        );
+        assert_eq!(
+            s.discord.chat.links.lightbox.index(),
+            Some(2),
+            "pressing GIF embed must open index 2, not last slide"
+        );
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+        assert!(
+            rt.a11y_json().contains("3 / 4"),
+            "counter must show 3 / 4 even when other slides are unloaded"
+        );
+    }
+
+    #[test]
+    fn photo_viewer_uses_real_size_for_small_images_fits_large_and_keeps_bars_inside() {
+        use super::compute_lightbox_image_layout;
+        use crate::discord_chat_state::LightboxSlide;
+        let (sw, sh, _, spct) = compute_lightbox_image_layout([128, 128], [900.0, 600.0], 1.0, 1.0);
+        assert!((sw - 128.0).abs() < 0.5 && (sh - 128.0).abs() < 0.5);
+        assert_eq!(spct, 100);
+
+        let (sw2, sh2, _, spct2) =
+            compute_lightbox_image_layout([128, 128], [900.0, 600.0], 2.0, 1.0);
+        assert!((sw2 - 64.0).abs() < 0.5 && (sh2 - 64.0).abs() < 0.5);
+        assert_eq!(spct2, 100);
+
+        let (lw, lh, _, lpct) =
+            compute_lightbox_image_layout([2400, 1600], [900.0, 600.0], 1.0, 1.0);
+        assert!(lw <= 900.5 && lh <= 600.5);
+        assert!(lpct < 100 && lpct >= 30);
+
+        let dir = std::env::temp_dir().join(format!("exo-dc-n6-lb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create lb temp dir");
+
+        let small_url = "https://cdn.discordapp.com/attachments/6/1/small.png";
+        let large_url = "https://cdn.discordapp.com/attachments/6/2/large.png";
+        for (url, w, h) in [(small_url, 128u32, 128u32), (large_url, 1600u32, 1000u32)] {
+            let mut buf = Vec::new();
+            let img = image::RgbaImage::from_pixel(w, h, image::Rgba([90, 180, 230, 255]));
+            let mut cur = std::io::Cursor::new(&mut buf);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode png");
+            let path = exo_rpc::remote_art::cache_path_for(&dir, url);
+            std::fs::write(&path, &buf).expect("write cached png");
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.startup_disk_art.set(true);
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        s.open_discord_lightbox(
+            vec![
+                LightboxSlide {
+                    src: small_url.into(),
+                    original_url: small_url.into(),
+                    caption: "small.png".into(),
+                    alt: "small.png".into(),
+                },
+                LightboxSlide {
+                    src: large_url.into(),
+                    original_url: large_url.into(),
+                    caption: "large.png".into(),
+                    alt: "large.png".into(),
+                },
+            ],
+            0,
+        );
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        let (card_r, _) = rt.presented("dc-lightbox").expect("lightbox card");
+        let (top_r, _) = rt.presented("dc-lightbox-topbar").expect("lightbox topbar");
+        let (bot_r, _) = rt
+            .presented("dc-lightbox-actions")
+            .expect("lightbox actions bar");
+        let (img_r, _) = rt.presented("dc-lightbox-image").expect("lightbox image");
+        assert!(rt.presented("dc-lightbox-titlebar-scrim").is_some());
+        assert!(
+            (img_r[2] - 128.0).abs() <= 1.5 && (img_r[3] - 128.0).abs() <= 1.5,
+            "128x128 small image must render at 128x128 (never upscaled), got {:?}",
+            img_r
+        );
+        assert!(
+            rt.a11y_json().contains("Reset zoom, 100%"),
+            "small image at real size must show 100% zoom label"
+        );
+        assert!(
+            top_r[0] >= card_r[0] - 1.0
+                && top_r[0] + top_r[2] <= card_r[0] + card_r[2] + 1.0
+                && top_r[1] >= card_r[1] - 1.0,
+            "top bar must stay inside lightbox card: top={top_r:?} card={card_r:?}"
+        );
+        assert!(
+            bot_r[0] >= card_r[0] - 1.0
+                && bot_r[0] + bot_r[2] <= card_r[0] + card_r[2] + 1.0
+                && bot_r[1] + bot_r[3] <= card_r[1] + card_r[3] + 1.0,
+            "bottom bar must stay inside lightbox card: bot={bot_r:?} card={card_r:?}"
+        );
+
+        rt.update(|st, _| {
+            st.discord.chat.links.lightbox.next(2);
+        });
+        for _ in 0..5 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+        let (stage_r, _) = rt.presented("dc-lightbox-stage").expect("lightbox stage");
+        let (limg_r, _) = rt
+            .presented("dc-lightbox-image")
+            .expect("large lightbox image");
+        assert!(
+            limg_r[2] <= stage_r[2] + 1.0 && limg_r[3] <= stage_r[3] + 1.0,
+            "large image must fit inside stage: img={limg_r:?} stage={stage_r:?}"
+        );
+        assert!(
+            !rt.a11y_json().contains("Reset zoom, 100%"),
+            "large scaled-down image must report actual fit percentage < 100%"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_emoji_renders_as_image_in_embeds_components_and_reactions() {
+        use super::timeline_and_composer;
+        use crate::discord_pickers;
+        use exo_rpc::{DiscordAppComponent, DiscordEmbed, DiscordReaction, DiscordReactionEmoji};
+        let dir = std::env::temp_dir().join(format!("exo-dc-n7-emoji-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create emoji temp dir");
+
+        let mut png_bytes = Vec::new();
+        {
+            let img = image::RgbaImage::from_pixel(48, 48, image::Rgba([245, 190, 60, 255]));
+            let mut cur = std::io::Cursor::new(&mut png_bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode png");
+        }
+        for id in ["9001", "9002", "9003"] {
+            let u = discord_pickers::emoji_cdn_url(id, false, 48);
+            let p = exo_rpc::remote_art::cache_path_for(&dir, &u);
+            std::fs::write(&p, &png_bytes).expect("write emoji png");
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.startup_disk_art.set(true);
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-n7");
+        s.discord.chat.picker.emojis = Some(exo_rpc::DiscordEmojisReply {
+            premium: true,
+            guilds: vec![exo_rpc::DiscordEmojiGuild {
+                id: "g-exo".into(),
+                name: "Exo".into(),
+                icon: None,
+                emojis: vec![
+                    exo_rpc::DiscordGuildEmoji {
+                        id: "9001".into(),
+                        name: "VMCog".into(),
+                        animated: false,
+                        native: true,
+                    },
+                    exo_rpc::DiscordGuildEmoji {
+                        id: "9002".into(),
+                        name: "vmpLoadWhite".into(),
+                        animated: false,
+                        native: true,
+                    },
+                ],
+            }],
+        });
+
+        let fail_webp = discord_pickers::emoji_cdn_url("9004", false, 48);
+        let fail_png = discord_pickers::emoji_cdn_png_url("9004", 48);
+        for fu in [&fail_webp, &fail_png] {
+            let canonical = exo_rpc::remote_art::canonical_cache_key(fu);
+            s.images.borrow_mut().mark_failed(
+                format!("rem:{canonical}@64"),
+                crate::image_cache::CacheRoom::Discord,
+            );
+            s.images.borrow_mut().mark_failed(
+                format!("rem-fail:{canonical}"),
+                crate::image_cache::CacheRoom::Discord,
+            );
+        }
+
+        let msg = DiscordMessage {
+            id: "msg-n7".into(),
+            channel_id: "ch-n7".into(),
+            author: DiscordUser {
+                id: "200001".into(),
+                username: "vmpbot".into(),
+                global_name: Some("VoiceMaster".into()),
+                bot: true,
+                ..Default::default()
+            },
+            content: "Configured <:VMCog:9001>".into(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            embeds: vec![DiscordEmbed {
+                title: Some(":VMCog: Voice Settings".into()),
+                description: Some("Tap a button below <:VMCog:9001>".into()),
+                fields: vec![exo_rpc::DiscordEmbedField {
+                    name: ":VMCog: Preset".into(),
+                    value: "Active <:VMCog:9001>".into(),
+                    inline: true,
+                }],
+                footer: Some(exo_rpc::DiscordEmbedFooter {
+                    text: Some(":VMCog: Powered by Exo".into()),
+                    icon_url: None,
+                    proxy_icon_url: None,
+                }),
+                ..Default::default()
+            }],
+            components: vec![DiscordAppComponent {
+                kind: 1,
+                components: vec![DiscordAppComponent {
+                    kind: 2,
+                    style: Some(2),
+                    custom_id: Some("load-settings".into()),
+                    label: Some("Load Settings".into()),
+                    emoji: Some(DiscordReactionEmoji {
+                        id: Some("9002".into()),
+                        name: Some("vmpLoadWhite".into()),
+                        animated: false,
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            reactions: vec![
+                DiscordReaction {
+                    emoji: DiscordReactionEmoji {
+                        id: Some("9003".into()),
+                        name: Some("starSpin".into()),
+                        animated: false,
+                    },
+                    count: 3,
+                    me: true,
+                    ..Default::default()
+                },
+                DiscordReaction {
+                    emoji: DiscordReactionEmoji {
+                        id: Some("9004".into()),
+                        name: Some("MissingCog".into()),
+                        animated: false,
+                    },
+                    count: 1,
+                    me: false,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        s.discord
+            .chat
+            .messages_by_channel
+            .insert("ch-n7".into(), vec![msg]);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                rune::col().w_full().h_full().child(timeline_and_composer(
+                    st,
+                    "ch-n7",
+                    "Message".into(),
+                    "voice".into(),
+                    "".into(),
+                    true,
+                    1.0,
+                ))
+            },
+            (920.0, 900.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        let a11y = rt.a11y_json();
+        assert!(
+            !a11y.contains("vmpLoadWhite Load Settings"),
+            "component button must not glue emoji name onto label"
+        );
+        assert!(
+            a11y.contains("Load Settings"),
+            "component button label must stay clean"
+        );
+
+        assert!(matches!(
+            discord_pickers::emoji_image_status(&rt.state, "9004", false, false, 18.0, 48, 1.0),
+            crate::state::RemoteImageStatus::Failed
+        ));
+        let mut fallback_state = AppState::default();
+        fallback_state.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        for fu in [&fail_webp, &fail_png] {
+            let canonical = exo_rpc::remote_art::canonical_cache_key(fu);
+            fallback_state.images.borrow_mut().mark_failed(
+                format!("rem:{canonical}@64"),
+                crate::image_cache::CacheRoom::Discord,
+            );
+        }
+        let mut fallback_rt = rune::Runtime::new(
+            fallback_state,
+            |st: &AppState, _cx| {
+                let failed = DiscordReactionEmoji {
+                    id: Some("9004".into()),
+                    name: Some("MissingCog".into()),
+                    animated: false,
+                };
+                rune::col()
+                    .w_full()
+                    .h_full()
+                    .child(discord_pickers::discord_emoji_el(
+                        st, &failed, 18.0, false, 1.0,
+                    ))
+            },
+            (200.0, 80.0),
+            rune::Env::new(true, 1.0),
+        );
+        fallback_rt.frame(0.0);
+        assert!(
+            fallback_rt.a11y_json().contains(":MissingCog:"),
+            "failed custom reaction emoji must fall back to :name:, never a single letter"
+        );
+
+        let (btn_r, _) = rt
+            .presented("dc-comp-btn-msg-n7-0")
+            .expect("component button rect");
+        let btn_has_image = rt.instances.iter().any(|inst| {
+            inst.params[1] > 0.5
+                && inst.rect[0] >= btn_r[0] - 1.0
+                && inst.rect[0] + inst.rect[2] <= btn_r[0] + btn_r[2] + 1.0
+                && inst.rect[1] >= btn_r[1] - 1.0
+                && inst.rect[1] + inst.rect[3] <= btn_r[1] + btn_r[3] + 1.0
+        });
+        assert!(
+            btn_has_image,
+            "component button with custom emoji must render the emoji as an image inside the button"
+        );
+
+        let (rx_r, _) = rt
+            .presented("dc-rx-msg-n7-starSpin:9003-false")
+            .expect("loaded custom reaction chip rect");
+        let rx_has_image = rt.instances.iter().any(|inst| {
+            inst.params[1] > 0.5
+                && inst.rect[0] >= rx_r[0] - 1.0
+                && inst.rect[0] + inst.rect[2] <= rx_r[0] + rx_r[2] + 1.0
+                && inst.rect[1] >= rx_r[1] - 1.0
+                && inst.rect[1] + inst.rect[3] <= rx_r[1] + rx_r[3] + 1.0
+        });
+        assert!(
+            rx_has_image,
+            "loaded custom reaction chip must render its emoji image"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn render_discord_pass2_proof() {
+        std::thread::Builder::new()
+            .name("discord-pass2-proof".into())
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_discord_pass2_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_discord_pass2_proof_inner() {
+        use crate::discord_admin::ShopTab;
+        use crate::discord_chat_state::LightboxSlide;
+        use crate::discord_pickers;
+        use crate::shell;
+        use crate::state::Room;
+        use exo_rpc::{
+            DiscordAppComponent, DiscordEmbed, DiscordReaction, DiscordReactionEmoji,
+            DiscordShopCatalog, DiscordShopCategory, DiscordShopItem, DiscordShopProduct,
+            DiscordShopStyles,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::{Env, Runtime};
+
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-dc-pass2-proof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("create proof cache dir");
+
+        let write_gradient_png = |url: &str, w: u32, h: u32, c0: [u8; 3], c1: [u8; 3]| {
+            let mut img = image::RgbaImage::new(w, h);
+            for y in 0..h {
+                for x in 0..w {
+                    let fx = x as f32 / w.max(1) as f32;
+                    let fy = y as f32 / h.max(1) as f32;
+                    let t = ((fx + fy) * 0.5).clamp(0.0, 1.0);
+                    let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t) as u8;
+                    let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t) as u8;
+                    let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t) as u8;
+                    let border = x < 4 || y < 4 || x + 4 >= w || y + 4 >= h;
+                    let px = if border {
+                        image::Rgba([255, 255, 255, 255])
+                    } else {
+                        image::Rgba([r, g, b, 255])
+                    };
+                    img.put_pixel(x, y, px);
+                }
+            }
+            let mut buf = Vec::new();
+            let mut cur = std::io::Cursor::new(&mut buf);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode proof png");
+            let path = exo_rpc::remote_art::cache_path_for(&cache_dir, url);
+            std::fs::write(&path, &buf).expect("write proof png");
+        };
+
+        let small_url = "https://cdn.discordapp.com/attachments/77/1/small-icon.png";
+        let large_url = "https://cdn.discordapp.com/attachments/77/2/landscape-hero.png";
+        write_gradient_png(small_url, 128, 128, [80, 190, 255], [140, 90, 255]);
+        write_gradient_png(large_url, 1600, 1000, [40, 140, 210], [230, 110, 80]);
+
+        let em_cog = discord_pickers::emoji_cdn_url("9901", false, 48);
+        let em_load = discord_pickers::emoji_cdn_url("9902", false, 48);
+        let em_star = discord_pickers::emoji_cdn_url("9903", false, 48);
+        write_gradient_png(&em_cog, 48, 48, [120, 200, 255], [60, 110, 230]);
+        write_gradient_png(&em_load, 48, 48, [110, 235, 160], [40, 160, 110]);
+        write_gradient_png(&em_star, 48, 48, [255, 210, 70], [240, 110, 60]);
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut render_shot = |s: AppState, w: u32, h: u32, filename: &str| {
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = Runtime::with_text(
+                s,
+                shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
+                let notices = st.sync_and_tick_notices(now, tx);
+                let art = st.tick_art(now, tx);
+                notices || art
+            });
+            rt.set_system_reduced_motion(true);
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            for _ in 0..24 {
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(
+                out_dir.join(filename),
+                &pixels,
+                w,
+                h,
+                image::ColorType::Rgba8,
+            )
+            .expect("save pass2 proof png");
+        };
+
+        let make_base = |w: f32, h: f32| {
+            let mut s = AppState::with_demo_games();
+            s.settings.reduce_motion = true;
+            s.chrome.top_bar_width = w;
+            s.chrome.window_height = h;
+            s.chrome.window_focused = true;
+            s.chrome.discord_badge_count = 7;
+            s.remote_cache_dir = Some(cache_dir.clone());
+            s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+            s.startup_disk_art.set(true);
+            s
+        };
+
+        for (tag, (w, h)) in [("1280x800", (1280u32, 800u32)), ("1920x1080", (1920, 1080))] {
+            let (wf, hf) = (w as f32, h as f32);
+
+            let mut s_small = make_base(wf, hf);
+            s_small.switch_room(Room::Discord);
+            s_small.open_discord_guild("g-exo");
+            s_small.open_discord_channel("ch-general");
+            s_small.open_discord_lightbox(
+                vec![
+                    LightboxSlide {
+                        src: small_url.into(),
+                        original_url: small_url.into(),
+                        caption: "badge-128x128.png".into(),
+                        alt: "badge-128x128.png".into(),
+                    },
+                    LightboxSlide {
+                        src: large_url.into(),
+                        original_url: large_url.into(),
+                        caption: "landscape-1600x1000.png".into(),
+                        alt: "landscape-1600x1000.png".into(),
+                    },
+                ],
+                0,
+            );
+            render_shot(s_small, w, h, &format!("lightbox-small-{tag}.png"));
+
+            let mut s_large = make_base(wf, hf);
+            s_large.switch_room(Room::Discord);
+            s_large.open_discord_guild("g-exo");
+            s_large.open_discord_channel("ch-general");
+            s_large.open_discord_lightbox(
+                vec![
+                    LightboxSlide {
+                        src: small_url.into(),
+                        original_url: small_url.into(),
+                        caption: "badge-128x128.png".into(),
+                        alt: "badge-128x128.png".into(),
+                    },
+                    LightboxSlide {
+                        src: large_url.into(),
+                        original_url: large_url.into(),
+                        caption: "landscape-1600x1000.png".into(),
+                        alt: "landscape-1600x1000.png".into(),
+                    },
+                ],
+                1,
+            );
+            render_shot(s_large, w, h, &format!("lightbox-large-{tag}.png"));
+
+            let mut s_em = make_base(wf, hf);
+            s_em.switch_room(Room::Discord);
+            s_em.open_discord_guild("g-exo");
+            s_em.open_discord_channel("ch-general");
+            s_em.discord.chat.picker.emojis = Some(exo_rpc::DiscordEmojisReply {
+                premium: true,
+                guilds: vec![exo_rpc::DiscordEmojiGuild {
+                    id: "g-exo".into(),
+                    name: "Exo".into(),
+                    icon: None,
+                    emojis: vec![
+                        exo_rpc::DiscordGuildEmoji {
+                            id: "9901".into(),
+                            name: "VMCog".into(),
+                            animated: false,
+                            native: true,
+                        },
+                        exo_rpc::DiscordGuildEmoji {
+                            id: "9902".into(),
+                            name: "vmpLoadWhite".into(),
+                            animated: false,
+                            native: true,
+                        },
+                    ],
+                }],
+            });
+            let em_msg = DiscordMessage {
+                id: "msg-proof-em".into(),
+                channel_id: "ch-general".into(),
+                author: DiscordUser {
+                    id: "200001".into(),
+                    username: "voicemaster".into(),
+                    global_name: Some("VoiceMaster".into()),
+                    bot: true,
+                    ..Default::default()
+                },
+                content: "Room controls ready <:VMCog:9901>".into(),
+                timestamp: "2026-04-02T16:10:00Z".into(),
+                embeds: vec![DiscordEmbed {
+                    title: Some(":VMCog: Voice Channel Controls".into()),
+                    description: Some("Manage presets with <:VMCog:9901> below.".into()),
+                    color: Some(0x5865F2),
+                    fields: vec![exo_rpc::DiscordEmbedField {
+                        name: ":VMCog: Status".into(),
+                        value: "Unlocked <:VMCog:9901>".into(),
+                        inline: true,
+                    }],
+                    footer: Some(exo_rpc::DiscordEmbedFooter {
+                        text: Some(":VMCog: Exo Demo".into()),
+                        icon_url: None,
+                        proxy_icon_url: None,
+                    }),
+                    ..Default::default()
+                }],
+                components: vec![DiscordAppComponent {
+                    kind: 1,
+                    components: vec![
+                        DiscordAppComponent {
+                            kind: 2,
+                            style: Some(2),
+                            custom_id: Some("load-1".into()),
+                            label: Some("Load Settings".into()),
+                            emoji: Some(DiscordReactionEmoji {
+                                id: Some("9902".into()),
+                                name: Some("vmpLoadWhite".into()),
+                                animated: false,
+                            }),
+                            ..Default::default()
+                        },
+                        DiscordAppComponent {
+                            kind: 2,
+                            style: Some(1),
+                            custom_id: Some("save-1".into()),
+                            label: Some("Save Preset".into()),
+                            emoji: Some(DiscordReactionEmoji {
+                                id: Some("9901".into()),
+                                name: Some("VMCog".into()),
+                                animated: false,
+                            }),
+                            ..Default::default()
+                        },
+                    ],
+                    ..Default::default()
+                }],
+                reactions: vec![
+                    DiscordReaction {
+                        emoji: DiscordReactionEmoji {
+                            id: Some("9903".into()),
+                            name: Some("starSpin".into()),
+                            animated: false,
+                        },
+                        count: 4,
+                        me: true,
+                        ..Default::default()
+                    },
+                    DiscordReaction {
+                        emoji: DiscordReactionEmoji {
+                            id: None,
+                            name: Some("fallbackChip".into()),
+                            animated: false,
+                        },
+                        count: 1,
+                        me: false,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            };
+            s_em.discord
+                .chat
+                .messages_by_channel
+                .insert("ch-general".into(), vec![em_msg]);
+            render_shot(s_em, w, h, &format!("custom-emoji-embed-btn-rx-{tag}.png"));
+
+            let mut s_shop = make_base(wf, hf);
+            s_shop.switch_room(Room::Discord);
+            s_shop.discord.shop_open = true;
+            s_shop.discord.admin.shop_tab = ShopTab::Featured;
+            let dec_url = "https://cdn.discordapp.com/avatar-decoration-presets/a_bdec.png?size=240&passthrough=false";
+            let dec_url_2 = "https://cdn.discordapp.com/avatar-decoration-presets/a_bdec.png?size=160&passthrough=false";
+            let plate_url =
+                "https://cdn.discordapp.com/assets/collectibles/nameplates/3001/static.png";
+            let plate_url_2 =
+                "https://cdn.discordapp.com/assets/collectibles/nameplates/3001/asset.png";
+            let eff_url = "https://cdn.discordapp.com/assets/profile_effects/2001.png";
+            write_gradient_png(dec_url, 240, 240, [130, 100, 255], [70, 200, 255]);
+            write_gradient_png(dec_url_2, 160, 160, [130, 100, 255], [70, 200, 255]);
+            write_gradient_png(plate_url, 320, 80, [48, 168, 240], [92, 226, 210]);
+            write_gradient_png(plate_url_2, 320, 80, [48, 168, 240], [92, 226, 210]);
+            write_gradient_png(eff_url, 240, 320, [96, 132, 255], [220, 120, 255]);
+            let lone_bundle = DiscordShopProduct {
+                sku_id: "prod-proof-bundle".into(),
+                name: "Celestial Complete Bundle".into(),
+                summary: Some("Decoration, Nameplate, and Profile Effect set.".into()),
+                kind: 1000,
+                bundled_products: vec![
+                    DiscordShopProduct {
+                        sku_id: "b-dec".into(),
+                        name: "Aurora Ring".into(),
+                        kind: 0,
+                        items: vec![DiscordShopItem {
+                            kind: 0,
+                            sku_id: "b-dec-i".into(),
+                            asset: Some("a_bdec".into()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    },
+                    DiscordShopProduct {
+                        sku_id: "b-plate".into(),
+                        name: "Ocean Horizon".into(),
+                        kind: 2,
+                        items: vec![DiscordShopItem {
+                            kind: 2,
+                            sku_id: "b-plate-i".into(),
+                            asset: Some("nameplates/3001/".into()),
+                            palette: Some("sky".into()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    },
+                    DiscordShopProduct {
+                        sku_id: "b-eff".into(),
+                        name: "Starlight Veil".into(),
+                        kind: 1,
+                        items: vec![DiscordShopItem {
+                            kind: 1,
+                            sku_id: "b-eff-i".into(),
+                            reduced_motion_src: Some(eff_url.into()),
+                            ..Default::default()
+                        }],
+                        styles: Some(DiscordShopStyles {
+                            background_colors: vec![0x1c1a38, 0x2a183b],
+                        }),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            };
+            s_shop.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+                categories: vec![DiscordShopCategory {
+                    name: "Featured Bundles".into(),
+                    products: vec![lone_bundle],
+                    ..Default::default()
+                }],
+            });
+            render_shot(s_shop, w, h, &format!("shop-bundle-row-{tag}.png"));
+
+            let mut s_badge_in = make_base(wf, hf);
+            s_badge_in.switch_room(Room::Library);
+            render_shot(s_badge_in, w, h, &format!("tab-badge-inactive-{tag}.png"));
+
+            let mut s_badge_act = make_base(wf, hf);
+            s_badge_act.switch_room(Room::Discord);
+            render_shot(s_badge_act, w, h, &format!("tab-badge-active-{tag}.png"));
+        }
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 
     #[test]

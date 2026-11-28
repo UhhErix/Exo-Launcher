@@ -106,9 +106,19 @@ fn result_message_card(
         card = card.child(text(place_text).font(type_label()).color(fg_muted()));
     }
 
-    card = card.child(head).child(discord_md::render_markdown(
+    let no_ch = |_: &str| None;
+    let no_role = |_: &str| None;
+    let sc_lookup = |name: &str| crate::discord_pickers::lookup_guild_emoji_by_name(s, name);
+    let em_res = |eid: &str, animated: bool, px: f32| {
+        crate::discord_pickers::emoji_inline_pixels(s, eid, animated, false, px, scale)
+    };
+    card = card.child(head).child(discord_md::render_markdown_full(
         &m.content,
         &m.mentions,
+        &no_ch,
+        &no_role,
+        &sc_lookup,
+        &em_res,
         &m.id,
         true,
     ));
@@ -671,18 +681,27 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     false,
                     scale,
                 ))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(discord_md::render_markdown(
-                            item.body.as_deref().unwrap_or("Notification"),
-                            &[],
-                            &item.id,
-                            true,
-                        )),
-                );
+                .child(col().grow(1.0).min_w(0.0).gap(4.0).child({
+                    let no_ch = |_: &str| None;
+                    let no_role = |_: &str| None;
+                    let sc_lookup =
+                        |name: &str| crate::discord_pickers::lookup_guild_emoji_by_name(s, name);
+                    let em_res = |eid: &str, animated: bool, px: f32| {
+                        crate::discord_pickers::emoji_inline_pixels(
+                            s, eid, animated, false, px, scale,
+                        )
+                    };
+                    discord_md::render_markdown_full(
+                        item.body.as_deref().unwrap_or("Notification"),
+                        &[],
+                        &no_ch,
+                        &no_role,
+                        &sc_lookup,
+                        &em_res,
+                        &item.id,
+                        true,
+                    )
+                }));
             if item.acked == Some(false) {
                 card = card.child(el().size(8.0, 8.0).radius(4.0).fill(good()));
             }

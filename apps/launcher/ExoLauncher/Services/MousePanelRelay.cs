@@ -40,6 +40,10 @@ internal static partial class MousePanelRelay
         "exo.motion",
         "exo.theme",
         "exo.mouseCore",
+        "exo.mouseDiag.status",
+        "exo.mouseDiag.measure",
+        "exo.mouseDiag.cancel",
+        "exo.mouseDiag.fix",
     };
 
     private static readonly HashSet<string> CoreActions = new(StringComparer.Ordinal)

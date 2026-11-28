@@ -1426,13 +1426,19 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
 }
 
 fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>) -> El {
-    let thumb_src =
-        item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
-            (item.kind == "image" && !item.url.is_empty()).then_some(item.url.as_str())
-        });
-    let thumb = thumb_src
+    let thumb = item
+        .thumb
+        .as_deref()
+        .filter(|u| !u.is_empty())
         .and_then(|u| s.capture_thumb_image(u, scale))
-        .filter(|img| img.is_ready() && img.error().is_none());
+        .filter(|img| img.is_ready() && img.error().is_none())
+        .or_else(|| {
+            (item.kind == "image" && !item.url.is_empty())
+                .then_some(item.url.as_str())
+                .filter(|u| item.thumb.as_deref() != Some(*u))
+                .and_then(|u| s.capture_thumb_image(u, scale))
+                .filter(|img| img.is_ready() && img.error().is_none())
+        });
     let selecting = s.media.captures_ui.selection.as_ref();
     let is_selected = selecting.is_some_and(|set| set.contains(&item.id));
 
@@ -4639,5 +4645,66 @@ mod tests {
             .expect("info_btn block");
         assert!(info_block.contains("icon_info("));
         assert!(!info_block.contains("icon_sparkles("));
+    }
+
+    #[test]
+    fn capture_sheet_loads_local_thumbnail_even_from_store_room() {
+        let dir = std::env::temp_dir().join(format!("exo-cap-thumb-test-{}", std::process::id()));
+        let game_dir = dir.join("DemoGame");
+        std::fs::create_dir_all(&game_dir).expect("create temp capture dir");
+        let thumb_path = game_dir.join("shot.png");
+        let img = image::RgbaImage::from_pixel(32, 18, image::Rgba([40, 140, 220, 255]));
+        img.save(&thumb_path).expect("write temp png");
+
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Store;
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.art_base.captures_dir = Some(dir.to_string_lossy().to_string());
+        s.media.captures_open = true;
+        s.media.capture_items = vec![exo_rpc::CaptureItem {
+            id: "local-thumb-1".into(),
+            kind: "image".into(),
+            game: "DemoGame".into(),
+            game_id: None,
+            name: "shot.png".into(),
+            url: "https://captures.exo-launcher.local/tok123/DemoGame/shot.png".into(),
+            thumb: Some("https://captures.exo-launcher.local/tok123/DemoGame/shot.png".into()),
+            size: 1024,
+            created: "2026-11-28T12:00:00Z".into(),
+            duration_ms: None,
+            derived: false,
+            favourite: false,
+        }];
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mut loaded = false;
+        for step in 2..=80 {
+            rt.update(|st, _| {
+                let _ = st
+                    .images
+                    .borrow_mut()
+                    .settle_pending_for_room(st.current_cache_room());
+            });
+            rt.frame(step as f64 / 60.0);
+            if rt.presented("cap-card-placeholder-local-thumb-1").is_none() {
+                loaded = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            loaded,
+            "local capture thumbnail must load even when Captures sheet opens over Store room"
+        );
     }
 }

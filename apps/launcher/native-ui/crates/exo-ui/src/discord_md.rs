@@ -118,6 +118,25 @@ pub(crate) fn parse_inline_with_lookup<'a>(
     role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
     reveal_spoilers: bool,
 ) -> ParsedInline {
+    let no_sc = |_: &str| None;
+    parse_inline_with_all_lookups(
+        input,
+        mentions,
+        channel_lookup,
+        role_lookup,
+        &no_sc,
+        reveal_spoilers,
+    )
+}
+
+pub(crate) fn parse_inline_with_all_lookups<'a>(
+    input: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    shortcode_lookup: &dyn Fn(&str) -> Option<(String, bool)>,
+    reveal_spoilers: bool,
+) -> ParsedInline {
     let mut out = ParsedInline {
         plain: String::with_capacity(input.len()),
         spans: Vec::new(),
@@ -130,6 +149,7 @@ pub(crate) fn parse_inline_with_lookup<'a>(
         mentions,
         channel_lookup,
         role_lookup,
+        shortcode_lookup,
         reveal_spoilers,
     };
     parse_into(input, &cx, &mut out);
@@ -140,6 +160,7 @@ struct InlineCx<'m, 'a, 'b> {
     mentions: &'m [DiscordUser],
     channel_lookup: &'b dyn Fn(&str) -> Option<&'a str>,
     role_lookup: &'b dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    shortcode_lookup: &'b dyn Fn(&str) -> Option<(String, bool)>,
     reveal_spoilers: bool,
 }
 
@@ -431,6 +452,38 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
             continue;
         }
 
+        if bytes[i] == b':' {
+            let prev_blocks = i > 0
+                && (bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'/'
+                    || bytes[i - 1] == b':');
+            if !prev_blocks
+                && let Some(end_rel) = input[i + 1..].find(':')
+                && (2..=34).contains(&end_rel)
+            {
+                let candidate = &input[i + 1..i + 1 + end_rel];
+                if candidate
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~'))
+                    && let Some((eid, animated)) = (cx.shortcode_lookup)(candidate)
+                    && !eid.is_empty()
+                {
+                    let start = out.plain.len();
+                    out.plain.push_str(&format!(":{candidate}:"));
+                    let end = out.plain.len();
+                    out.custom_emojis.push(InlineCustomEmoji {
+                        start,
+                        end,
+                        id: eid,
+                        name: candidate.to_string(),
+                        animated,
+                    });
+                    i = i + 2 + end_rel;
+                    continue;
+                }
+            }
+        }
+
         let ch = input[i..].chars().next().unwrap_or(' ');
         out.plain.push(ch);
         i += ch.len_utf8();
@@ -490,6 +543,40 @@ pub(crate) fn extract_custom_emojis(content: &str) -> Vec<(String, bool)> {
     out
 }
 
+pub(crate) fn extract_shortcodes(content: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = content.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == b':' {
+            let prev_blocks = i > 0
+                && (bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'/'
+                    || bytes[i - 1] == b':');
+            if !prev_blocks
+                && let Some(end_rel) = content[i + 1..].find(':')
+                && (2..=34).contains(&end_rel)
+            {
+                let candidate = &content[i + 1..i + 1 + end_rel];
+                if candidate
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~'))
+                {
+                    if !out.iter().any(|s: &String| s == candidate) {
+                        out.push(candidate.to_string());
+                    }
+                    i = i + 2 + end_rel;
+                    continue;
+                }
+            }
+        }
+        let ch = content[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
+    }
+    out
+}
+
 pub(crate) fn is_custom_emoji_only_message(content: &str) -> bool {
     let mut rest = content.trim();
     if rest.is_empty() {
@@ -533,19 +620,27 @@ fn render_inline_text<'a>(
     mentions: &[DiscordUser],
     channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
     role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    shortcode_lookup: &dyn Fn(&str) -> Option<(String, bool)>,
     emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
     style: TextStyle,
     color: Color,
     msg_id: &str,
     reveal_spoilers: bool,
     jumbo_emoji: bool,
+    selectable: bool,
 ) -> El {
-    let mut parsed =
-        parse_inline_with_lookup(line, mentions, channel_lookup, role_lookup, reveal_spoilers);
+    let mut parsed = parse_inline_with_all_lookups(
+        line,
+        mentions,
+        channel_lookup,
+        role_lookup,
+        shortcode_lookup,
+        reveal_spoilers,
+    );
     let emoji_px = if jumbo_emoji {
         40.0
     } else {
-        (style.size * 1.35).clamp(18.0, 26.0)
+        (style.size * 1.35).clamp(16.0, 26.0)
     };
     let ascent = if jumbo_emoji { 34.0 } else { emoji_px * 0.80 };
     let descent = if jumbo_emoji { 6.0 } else { emoji_px * 0.20 };
@@ -558,7 +653,7 @@ fn render_inline_text<'a>(
             ));
         } else {
             let mut sp = Span::new(em.start, em.end).bg(subtle_fill(), 2.0);
-            sp.color = Some(FG);
+            sp.color = Some(fg_muted());
             parsed.spans.push(sp);
         }
     }
@@ -567,7 +662,7 @@ fn render_inline_text<'a>(
         .color(color)
         .w_full()
         .wrap()
-        .selectable(true)
+        .selectable(selectable)
         .span_radius(4.0);
     if !parsed.spans.is_empty() {
         t = t.spans(parsed.spans);
@@ -610,6 +705,7 @@ fn render_inline_text<'a>(
     t
 }
 
+#[allow(dead_code)]
 pub fn render_markdown(
     content: &str,
     mentions: &[DiscordUser],
@@ -660,11 +756,65 @@ pub(crate) fn render_markdown_with_lookup<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(crate) fn render_inline_rich<'a>(
+    line: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    shortcode_lookup: &dyn Fn(&str) -> Option<(String, bool)>,
+    emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
+    style: TextStyle,
+    color: Color,
+    msg_id: &str,
+    reveal_spoilers: bool,
+    selectable: bool,
+) -> El {
+    render_inline_text(
+        line,
+        mentions,
+        channel_lookup,
+        role_lookup,
+        shortcode_lookup,
+        emoji_resolver,
+        style,
+        color,
+        msg_id,
+        reveal_spoilers,
+        false,
+        selectable,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_markdown_rich<'a>(
     content: &str,
     mentions: &[DiscordUser],
     channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
     role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
+    msg_id: &str,
+    reveal_spoilers: bool,
+) -> El {
+    let no_sc = |_: &str| None;
+    render_markdown_full(
+        content,
+        mentions,
+        channel_lookup,
+        role_lookup,
+        &no_sc,
+        emoji_resolver,
+        msg_id,
+        reveal_spoilers,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_markdown_full<'a>(
+    content: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    shortcode_lookup: &dyn Fn(&str) -> Option<(String, bool)>,
     emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
     msg_id: &str,
     reveal_spoilers: bool,
@@ -736,12 +886,14 @@ pub(crate) fn render_markdown_rich<'a>(
                         mentions,
                         channel_lookup,
                         role_lookup,
+                        shortcode_lookup,
                         emoji_resolver,
                         type_body(),
                         fg_muted(),
                         msg_id,
                         reveal_spoilers,
                         false,
+                        true,
                     ))),
             );
             continue;
@@ -753,12 +905,14 @@ pub(crate) fn render_markdown_rich<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                shortcode_lookup,
                 emoji_resolver,
                 type_label(),
                 fg_faint(),
                 msg_id,
                 reveal_spoilers,
                 false,
+                true,
             ));
             idx += 1;
             continue;
@@ -769,12 +923,14 @@ pub(crate) fn render_markdown_rich<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                shortcode_lookup,
                 emoji_resolver,
                 type_section(),
                 FG,
                 msg_id,
                 reveal_spoilers,
                 false,
+                true,
             ));
             idx += 1;
             continue;
@@ -785,12 +941,14 @@ pub(crate) fn render_markdown_rich<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                shortcode_lookup,
                 emoji_resolver,
                 type_title(),
                 FG,
                 msg_id,
                 reveal_spoilers,
                 false,
+                true,
             ));
             idx += 1;
             continue;
@@ -801,12 +959,14 @@ pub(crate) fn render_markdown_rich<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                shortcode_lookup,
                 emoji_resolver,
                 type_title(),
                 FG,
                 msg_id,
                 reveal_spoilers,
                 false,
+                true,
             ));
             idx += 1;
             continue;
@@ -835,12 +995,14 @@ pub(crate) fn render_markdown_rich<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                shortcode_lookup,
                 emoji_resolver,
                 type_body(),
                 FG,
                 msg_id,
                 reveal_spoilers,
                 jumbo,
+                true,
             ));
         }
     }

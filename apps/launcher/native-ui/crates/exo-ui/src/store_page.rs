@@ -1,7 +1,6 @@
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone, Room};
 use crate::store::{
-    HERO_PROGRESS_W, STORE_SHELF_STRIDE, STORE_TILE_GAP, dedupe_tiles, render_price,
-    store_shelf_row,
+    STORE_SHELF_STRIDE, STORE_TILE_GAP, dedupe_tiles, render_price, store_shelf_row,
 };
 use crate::store_engine::ExternalUrlDecision;
 use crate::store_media::{
@@ -24,12 +23,12 @@ use exo_rpc::{
     StoreSearchReply, StoreWishlistReply,
 };
 use exo_rpc::{
-    Game, StoreArt, StoreGame, StoreOffer, StoreOtherOffers, StoreRecentReviews, StoreSaleEvent,
-    StoreTile, types::format_cents,
+    Game, StoreArt, StoreGame, StoreHome, StoreOffer, StoreOtherOffers, StoreRecentReviews,
+    StoreSaleEvent, StoreTile, types::format_cents,
 };
 use rune::{
-    Cursor, El, Key, Live, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Waker,
-    col, el, row, text,
+    Cursor, El, Key, Live, LiveText, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
+    Waker, col, el, row, text,
 };
 #[cfg(windows)]
 use serde_json::json;
@@ -81,6 +80,10 @@ pub struct StoreExtraState {
     pub trailer_muted: bool,
     pub trailer_using_hls_fallback: bool,
     pub trailer_seen_frame: bool,
+    pub trailer_known_dur: f64,
+    pub trailer_time_live: LiveText,
+    pub trailer_progress_live: Live<[f32; 4]>,
+    pub trailer_track_width: Cell<f32>,
     pub trailer_retry_seq: u64,
     pub lightbox_index: Option<usize>,
     pub lightbox_return_key: Option<String>,
@@ -105,7 +108,6 @@ pub struct StoreExtraState {
     pub hero_focused: bool,
     pub hero_timer_start: f64,
     pub hero_elapsed: f64,
-    pub hero_progress_live: Live<[f32; 2]>,
     pub offer_busy: HashSet<String>,
     pub offer_errors: HashMap<String, String>,
     pub gg_opening: bool,
@@ -146,6 +148,10 @@ impl Default for StoreExtraState {
             trailer_muted: true,
             trailer_using_hls_fallback: false,
             trailer_seen_frame: false,
+            trailer_known_dur: 0.0,
+            trailer_time_live: LiveText::new("0:00"),
+            trailer_progress_live: Live::new([0.0, 0.0, 0.0, 4.0]),
+            trailer_track_width: Cell::new(0.0),
             trailer_retry_seq: 0,
             lightbox_index: None,
             lightbox_return_key: None,
@@ -170,7 +176,6 @@ impl Default for StoreExtraState {
             hero_focused: false,
             hero_timer_start: 0.0,
             hero_elapsed: 0.0,
-            hero_progress_live: Live::new([-HERO_PROGRESS_W, 0.0]),
             offer_busy: HashSet::new(),
             offer_errors: HashMap::new(),
             gg_opening: false,
@@ -192,6 +197,156 @@ impl Default for StoreExtraState {
             native_engine: crate::store_engine::NativeStoreEngineBridge::default(),
         }
     }
+}
+
+pub fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            let max_end = (i + 16).min(bytes.len());
+            if let Some(rel) = bytes[i + 1..max_end].iter().position(|&b| b == b';') {
+                let entity = &input[i + 1..i + 1 + rel];
+                if let Some(decoded) = decode_single_entity(entity) {
+                    out.push(decoded);
+                    i += rel + 2;
+                    continue;
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn decode_single_entity(entity: &str) -> Option<char> {
+    if let Some(hex) = entity
+        .strip_prefix("#x")
+        .or_else(|| entity.strip_prefix("#X"))
+    {
+        if hex.is_empty() || hex.len() > 6 {
+            return None;
+        }
+        let cp = u32::from_str_radix(hex, 16).ok()?;
+        return (cp > 0).then(|| char::from_u32(cp)).flatten();
+    }
+    if let Some(dec) = entity.strip_prefix('#') {
+        if dec.is_empty() || dec.len() > 7 {
+            return None;
+        }
+        let cp = dec.parse::<u32>().ok()?;
+        return (cp > 0).then(|| char::from_u32(cp)).flatten();
+    }
+    match entity {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        "nbsp" => Some(' '),
+        "ndash" => Some('–'),
+        "mdash" => Some('—'),
+        "hellip" => Some('…'),
+        "trade" => Some('™'),
+        "reg" => Some('®'),
+        "copy" => Some('©'),
+        "lsquo" => Some('‘'),
+        "rsquo" => Some('’'),
+        "ldquo" => Some('“'),
+        "rdquo" => Some('”'),
+        _ => None,
+    }
+}
+
+fn decode_in_place(s: &mut String) {
+    if s.contains('&') {
+        *s = decode_html_entities(s);
+    }
+}
+
+fn decode_opt_in_place(opt: &mut Option<String>) {
+    if let Some(s) = opt {
+        decode_in_place(s);
+    }
+}
+
+fn decode_vec_in_place(list: &mut [String]) {
+    for item in list {
+        decode_in_place(item);
+    }
+}
+
+pub fn sanitize_store_tile(tile: &mut StoreTile) {
+    decode_in_place(&mut tile.name);
+    decode_opt_in_place(&mut tile.price_text);
+    decode_opt_in_place(&mut tile.was_text);
+    decode_opt_in_place(&mut tile.review);
+    decode_opt_in_place(&mut tile.when);
+    decode_vec_in_place(&mut tile.similar_to);
+}
+
+pub fn sanitize_store_home(home: &mut StoreHome) {
+    for tile in &mut home.hero {
+        sanitize_store_tile(tile);
+    }
+    for shelf in &mut home.shelves {
+        decode_in_place(&mut shelf.title);
+        for tile in &mut shelf.items {
+            sanitize_store_tile(tile);
+        }
+    }
+}
+
+pub fn sanitize_store_offer(offer: &mut StoreOffer) {
+    decode_in_place(&mut offer.name);
+    decode_opt_in_place(&mut offer.price_text);
+    decode_opt_in_place(&mut offer.was_text);
+}
+
+pub fn sanitize_store_game(game: &mut StoreGame) {
+    decode_in_place(&mut game.name);
+    decode_opt_in_place(&mut game.description);
+    decode_opt_in_place(&mut game.released);
+    decode_vec_in_place(&mut game.developers);
+    decode_vec_in_place(&mut game.publishers);
+    decode_vec_in_place(&mut game.genres);
+    decode_opt_in_place(&mut game.review_word);
+    decode_opt_in_place(&mut game.price_text);
+    decode_opt_in_place(&mut game.was_text);
+    decode_vec_in_place(&mut game.tags);
+    decode_opt_in_place(&mut game.drm);
+    decode_opt_in_place(&mut game.account);
+    decode_vec_in_place(&mut game.languages);
+    for offer in &mut game.offers {
+        sanitize_store_offer(offer);
+    }
+    for spec in &mut game.specs {
+        decode_in_place(&mut spec.label);
+        decode_opt_in_place(&mut spec.minimum);
+        decode_opt_in_place(&mut spec.recommended);
+        decode_opt_in_place(&mut spec.mine);
+    }
+}
+
+pub fn sanitize_store_other_offers(offers: &mut StoreOtherOffers) {
+    for offer in &mut offers.offers {
+        sanitize_store_offer(offer);
+    }
+}
+
+pub fn sanitize_store_recent_reviews(rev: &mut StoreRecentReviews) {
+    decode_opt_in_place(&mut rev.word);
+}
+
+pub fn sanitize_store_sale_event(ev: &mut StoreSaleEvent) {
+    decode_in_place(&mut ev.name);
+    decode_opt_in_place(&mut ev.price);
 }
 
 pub fn friendly_store_error(raw: Option<&str>, fallback: &'static str) -> String {
@@ -786,7 +941,10 @@ impl AppState {
                 &json!({ "action": "get" }),
                 move |res| {
                     handle.update(move |s, _| match res {
-                        Ok(reply) if reply.message.is_none() => {
+                        Ok(mut reply) if reply.message.is_none() => {
+                            for item in &mut reply.items {
+                                sanitize_store_tile(item);
+                            }
                             s.store_ext.wishlist = reply.items;
                             s.store_ext.wishlist_loaded = true;
                             s.store_ext.wishlist_error = None;
@@ -858,7 +1016,7 @@ impl AppState {
                             s.store_ext.wishlist_error = Some(msg);
                         };
                         match res {
-                            Ok(reply) => {
+                            Ok(mut reply) => {
                                 if let Some(msg) = reply.message {
                                     undo(
                                         s,
@@ -868,6 +1026,9 @@ impl AppState {
                                         ),
                                     );
                                 } else if mine == s.store_ext.wishlist_seq {
+                                    for item in &mut reply.items {
+                                        sanitize_store_tile(item);
+                                    }
                                     s.store_ext.wishlist = reply.items;
                                     s.store_ext.wishlist_loaded = true;
                                     s.store_ext.wishlist_error = None;
@@ -901,13 +1062,16 @@ impl AppState {
                     handle.update(move |s, _| {
                         s.store_ext.wishlist_checking = false;
                         match res {
-                            Ok(reply) => {
+                            Ok(mut reply) => {
                                 if let Some(msg) = reply.message {
                                     s.store_ext.wishlist_error = Some(friendly_store_error(
                                         Some(&msg),
                                         "Prices couldn’t be checked. Try again.",
                                     ));
                                 } else {
+                                    for item in &mut reply.items {
+                                        sanitize_store_tile(item);
+                                    }
                                     s.store_ext.wishlist = reply.items;
                                     s.store_ext.wishlist_loaded = true;
                                     if reply.ok {
@@ -933,11 +1097,12 @@ impl AppState {
 
     pub fn store_open_tile_from(
         &mut self,
-        tile: StoreTile,
+        mut tile: StoreTile,
         from_shelf: Option<String>,
         flight_id: Option<String>,
         tx: &mut Tx,
     ) {
+        sanitize_store_tile(&mut tile);
         self.cover_flight_id = flight_id;
         tx.unclipped_flights();
         self.store_ext.seed = Some(tile.clone());
@@ -1031,7 +1196,8 @@ impl AppState {
                     |s, res: Result<StoreGame, String>| {
                         s.store_ext.game_loading = false;
                         match res {
-                            Ok(g) if g.ok => {
+                            Ok(mut g) if g.ok => {
+                                sanitize_store_game(&mut g);
                                 let now = s.clock_now();
                                 s.store_keep_cached_game(g.clone(), now);
                                 s.store_game = Some(g);
@@ -1061,9 +1227,10 @@ impl AppState {
                 METHOD_STORE_GAME_OFFERS,
                 json!({ "appId": app_id }),
                 |s, res: Result<StoreOtherOffers, String>| {
-                    if let Ok(offers) = res
+                    if let Ok(mut offers) = res
                         && offers.ok
                     {
+                        sanitize_store_other_offers(&mut offers);
                         s.store_ext.offers_failed = false;
                         s.store_offers = Some(offers);
                     } else {
@@ -1079,9 +1246,10 @@ impl AppState {
                 json!({ "appId": app_id }),
                 |s, res: Result<StoreRecentReviews, String>| {
                     s.store_ext.reviews_loading = false;
-                    if let Ok(rev) = res
+                    if let Ok(mut rev) = res
                         && rev.ok
                     {
+                        sanitize_store_recent_reviews(&mut rev);
                         s.store_ext.reviews_failed = false;
                         s.store_ext.recent_reviews = Some(rev);
                     } else {
@@ -1324,7 +1492,10 @@ impl AppState {
                         }
                         s.store_ext.search_pending = false;
                         match res {
-                            Ok(reply) if reply.ok => {
+                            Ok(mut reply) if reply.ok => {
+                                for item in &mut reply.items {
+                                    sanitize_store_tile(item);
+                                }
                                 s.store_search_results = Some(reply.items);
                                 s.store_ext.search_query_sent = req_q;
                                 s.store_ext.search_error = None;
@@ -1349,7 +1520,8 @@ impl AppState {
         }
     }
 
-    pub fn apply_store_sale(&mut self, ev: StoreSaleEvent) {
+    pub fn apply_store_sale(&mut self, mut ev: StoreSaleEvent) {
+        sanitize_store_sale_event(&mut ev);
         let msg = format_sale_notice(&ev);
         self.push_notice(msg, NoticeTone::Neutral);
     }
@@ -1358,9 +1530,6 @@ impl AppState {
         self.store_hero_index = idx;
         self.store_ext.hero_elapsed = 0.0;
         self.store_ext.hero_timer_start = self.clock_now();
-        self.store_ext
-            .hero_progress_live
-            .set([-HERO_PROGRESS_W, 0.0]);
     }
 
     pub fn store_wake(&self) {
@@ -1411,10 +1580,11 @@ impl AppState {
         }
     }
 
-    pub fn store_keep_cached_game(&mut self, game: StoreGame, now: f64) {
+    pub fn store_keep_cached_game(&mut self, mut game: StoreGame, now: f64) {
         if !game.ok || game.app_id.is_empty() {
             return;
         }
+        sanitize_store_game(&mut game);
         let app_id = game.app_id.clone();
         if !self.store_ext.game_cache.contains_key(&app_id) {
             while self.store_ext.game_cache.len() >= KEEP_MAX_ENTRIES {
@@ -1534,9 +1704,10 @@ impl AppState {
                     move |res| {
                         handle.update(move |s, _| {
                             s.store_ext.warm_inflight.remove(&app_id);
-                            if let Ok(g) = res
+                            if let Ok(mut g) = res
                                 && g.ok
                             {
+                                sanitize_store_game(&mut g);
                                 let sc = s.store_ext.last_scale.get().clamp(1.0, 3.0);
                                 if let Some(first_thumb) = g
                                     .media
@@ -1595,10 +1766,13 @@ impl AppState {
                 .map(|g| g.anti_cheat_class),
         );
 
-        if (self.store_ext.trailer_player.is_some() || self.store_ext.trailer_mf.is_some())
-            && self.store_poll_trailer_state()
-        {
-            changed = true;
+        if self.store_ext.trailer_player.is_some() || self.store_ext.trailer_mf.is_some() {
+            if self.store_poll_trailer_state() {
+                changed = true;
+            }
+            if self.store_trailer_wants_poll() {
+                schedule(now + 0.1);
+            }
         }
 
         if let Some(t) = tx.as_deref() {
@@ -1655,9 +1829,11 @@ impl AppState {
             && self.store_tab == 0
             && !searching
             && !self.store_has_page_open()
+            && self.chrome.window_focused
+            && self.pc.mouse_panel_window_visible
             && !self.store_ext.hero_hovered
             && !self.store_ext.hero_focused
-            && !self.settings.reduce_motion
+            && !self.effective_reduce_motion()
             && hero_count > 1;
 
         if can_rotate {
@@ -1672,16 +1848,8 @@ impl AppState {
                 self.store_hero_index = (self.store_hero_index + 1) % hero_count;
                 changed = true;
             }
-            let progress = (self.store_ext.hero_elapsed / HERO_ROTATE_SECS).clamp(0.0, 1.0) as f32;
-            self.store_ext
-                .hero_progress_live
-                .set([-(1.0 - progress) * HERO_PROGRESS_W, 0.0]);
             let remaining = (HERO_ROTATE_SECS - self.store_ext.hero_elapsed).max(0.01);
-            if hero_count >= 4 {
-                schedule(now + remaining.min(0.05));
-            } else {
-                schedule(now + remaining);
-            }
+            schedule(now + remaining);
         } else {
             self.store_ext.hero_timer_start = now;
         }
@@ -2272,11 +2440,20 @@ fn facts_card(
 fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     let specs = game.map(|g| g.specs.as_slice());
     let fit = game.and_then(|g| g.fit.as_deref());
-    let both = specs.is_none_or(|list| list.iter().any(|s| s.recommended.is_some()));
+    let show_recommended = specs.is_none_or(|list| {
+        list.iter().any(|s| {
+            s.recommended
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|v| !v.is_empty())
+        })
+    });
 
     let verdict_badge = fit.and_then(|v| match v {
-        "recommended" => Some(status_badge("Runs at Recommended".into(), BadgeTone::Good)),
-        "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
+        "recommended" if show_recommended => {
+            Some(status_badge("Runs at Recommended".into(), BadgeTone::Good))
+        }
+        "recommended" | "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
         "below" => Some(status_badge("Below Minimum".into(), BadgeTone::Bad)),
         _ => None,
     });
@@ -2284,7 +2461,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     let part_w = if narrow { 80.0 } else { 140.0 };
     let col_gap = if narrow { 10.0 } else { 20.0 };
 
-    let header_row = row()
+    let mut header_row = row()
         .w_full()
         .gap(col_gap)
         .pb(4.0)
@@ -2298,35 +2475,40 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                     .w_full()
                     .wrap(),
             ),
-        )
-        .child(
-            col().grow(1.0).min_w(0.0).child(
-                text("Recommended")
-                    .font(type_small())
-                    .color(fg_muted())
-                    .w_full()
-                    .wrap(),
-            ),
-        )
-        .child(
-            col().grow(1.0).min_w(0.0).child(
-                text("This PC")
-                    .font(type_small())
-                    .color(fg_muted())
-                    .w_full()
-                    .wrap(),
-            ),
         );
+    if show_recommended {
+        header_row = header_row.child(
+            col()
+                .key("sg-spec-col-recommended")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text("Recommended")
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap(),
+                ),
+        );
+    }
+    header_row = header_row.child(
+        col().grow(1.0).min_w(0.0).child(
+            text("This PC")
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        ),
+    );
 
     let mut rows = col().w_full().child(header_row);
+    let mut visible_rows = 0usize;
     for (row_idx, (raw_part, display_part)) in SPEC_PARTS.iter().enumerate() {
         let found = specs.and_then(|list| {
             list.iter().find(|s| {
                 s.label.eq_ignore_ascii_case(raw_part) || s.label.eq_ignore_ascii_case(display_part)
             })
         });
-
-        rows = rows.child(divider());
 
         let row_el = if specs.is_none() {
             let bone = |label: String| {
@@ -2340,7 +2522,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                         .fill(subtle_fill()),
                 )
             };
-            row()
+            let mut r = row()
                 .key(format!("sg-spec-row-{row_idx}"))
                 .w_full()
                 .py(8.0)
@@ -2353,27 +2535,36 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                         .w(part_w)
                         .wrap(),
                 )
-                .child(bone(format!("Loading {display_part} minimum")))
-                .child(bone(format!("Loading {display_part} recommended")))
-                .child(bone(format!("Loading {display_part} on this PC")))
+                .child(bone(format!("Loading {display_part} minimum")));
+            if show_recommended {
+                r = r.child(bone(format!("Loading {display_part} recommended")));
+            }
+            r.child(bone(format!("Loading {display_part} on this PC")))
         } else {
             let min_val = found
                 .and_then(|s| s.minimum.as_deref())
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
-            let rec_val = found
-                .and_then(|s| s.recommended.as_deref())
-                .map(str::trim)
-                .filter(|v| !v.is_empty());
+            let rec_val = if show_recommended {
+                found
+                    .and_then(|s| s.recommended.as_deref())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+            } else {
+                None
+            };
             let mine_val = found
                 .and_then(|s| s.mine.as_deref())
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
+            if min_val.is_none() && rec_val.is_none() && mine_val.is_none() {
+                continue;
+            }
             let meets = found.and_then(|s| s.meets.as_deref());
 
             let mine_color = match meets {
                 Some("recommended") => good(),
-                Some("minimum") if !both => good(),
+                Some("minimum") if !show_recommended => good(),
                 Some("below") => bad(),
                 _ => FG,
             };
@@ -2420,7 +2611,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                     .child(text("—").font(type_body()).color(fg_muted())),
             };
 
-            row()
+            let mut r = row()
                 .key(format!("sg-spec-row-{row_idx}"))
                 .w_full()
                 .py(8.0)
@@ -2433,18 +2624,29 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                         .w(part_w)
                         .wrap(),
                 )
-                .child(cell_text(min_val))
-                .child(cell_text(rec_val))
-                .child(mine_cell)
+                .child(cell_text(min_val));
+            if show_recommended {
+                r = r.child(cell_text(rec_val));
+            }
+            r.child(mine_cell)
         };
 
-        rows = rows.child(row_el);
+        rows = rows.child(divider()).child(row_el);
+        visible_rows += 1;
     }
+
+    let body = if specs.is_some() && visible_rows == 0 {
+        text("No system requirements listed.")
+            .font(type_body())
+            .color(fg_muted())
+    } else {
+        rows
+    };
 
     page_card(Some("System requirements"), verdict_badge)
         .key("sg-specs")
         .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
-        .child(rows)
+        .child(body)
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
@@ -2584,19 +2786,26 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .w_full()
             .px(PAGE_GUTTER)
             .gap(16.0)
-            .child(left_block)
             .child(right_col.w_full())
+            .child(left_block)
     } else {
-        let right_panel = right_col.w(right_w).max_h(right_max_h).scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-        row()
+        let right_panel = col()
+            .pin(None, Some(0.0), Some(0.0), None)
+            .w(right_w)
+            .max_h(right_max_h)
+            .child(right_col.w_full().max_h(right_max_h).scroll(ScrollSpec {
+                stick_bottom: false,
+            }));
+        let media_col = col()
             .w_full()
-            .px(PAGE_GUTTER)
-            .gap(20.0)
-            .items_start()
-            .child(col().grow(1.0).min_w(0.0).child(left_block))
-            .child(right_panel)
+            .pr(right_w + 20.0)
+            .min_w(0.0)
+            .child(left_block);
+        let mut inner = el().w_full().child(right_panel).child(media_col);
+        if !terminal_error {
+            inner = inner.min_h(right_max_h);
+        }
+        el().w_full().px(PAGE_GUTTER).child(inner)
     };
 
     let mut page = col()
@@ -3185,12 +3394,16 @@ mod tests {
                 f10[1] > f5[1] && (f10[0] - f0[0]).abs() <= 1.0,
                 "Lowest price fact 10 must align in column 0 below fact 5: f5={f5:?} f10={f10:?}"
             );
-            for i in 0..7 {
+            for i in 0..6 {
                 assert!(
                     rt.presented(&format!("sg-spec-row-{i}")).is_some(),
-                    "spec row {i} must always render"
+                    "populated spec row {i} must render"
                 );
             }
+            assert!(
+                rt.presented("sg-spec-row-6").is_none(),
+                "empty Network spec row must stay hidden"
+            );
             let (right_rect, _) = rt.presented("sg-right-col").expect("sg-right-col");
             assert!(
                 right_rect[2] >= 379.0 && right_rect[2] <= 521.0,
@@ -3307,5 +3520,405 @@ mod tests {
             rt.state.notice.is_none(),
             "busy offer and GG.deals buttons must not fire handlers"
         );
+    }
+
+    #[test]
+    fn store_home_idle_between_rotations_has_zero_commits_and_one_wake() {
+        use crate::shell;
+        use exo_rpc::StoreShelf;
+        use rune::{Env, Runtime};
+
+        let make_tiles = |n: usize| -> Vec<StoreTile> {
+            (0..n)
+                .map(|i| StoreTile {
+                    app_id: format!("{}", 1000 + i),
+                    name: format!("Featured Game {i}"),
+                    price_text: Some("$19.99".into()),
+                    ..Default::default()
+                })
+                .collect()
+        };
+
+        let tiles = make_tiles(8);
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.pc.mouse_panel_window_visible = true;
+        s.store_ext.room_visible_since = None;
+        s.store_home = Some(StoreHome {
+            ok: true,
+            hero: tiles.iter().take(6).cloned().collect(),
+            shelves: vec![
+                StoreShelf {
+                    id: "top-sellers".into(),
+                    title: "Top sellers".into(),
+                    items: tiles.clone(),
+                },
+                StoreShelf {
+                    id: "most-wishlisted".into(),
+                    title: "Most wishlisted".into(),
+                    items: tiles.iter().rev().cloned().collect(),
+                },
+            ],
+            ..Default::default()
+        });
+        s.store_ensure_shelf_slots(2);
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        rt.poll = Some(|st, now, tx| {
+            let art = st.tick_art(now, tx);
+            let store = st.store_tick_with_tx(now, Some(tx));
+            art || store
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.presented("store-hero-step-indicator").is_some());
+
+        let before = rune::commit_generation();
+        let mut scheduled_deadlines: Vec<f64> = Vec::new();
+        for _ in 0..50 {
+            rt.frame(0.1);
+            if let Some(d) = rt.wake_deadline()
+                && scheduled_deadlines
+                    .last()
+                    .is_none_or(|prev| (prev - d).abs() > 0.05)
+            {
+                scheduled_deadlines.push(d);
+            }
+        }
+        assert_eq!(
+            rune::commit_generation() - before,
+            0,
+            "Store home idle for 5 simulated seconds between rotations must perform zero commits"
+        );
+        assert_eq!(rt.state.store_hero_index, 0);
+        assert!(
+            scheduled_deadlines.len() <= 1,
+            "Store home between rotations must schedule at most one wake, got {scheduled_deadlines:?}"
+        );
+        assert!(
+            rt.wake_deadline().is_some_and(|d| d >= 7.5),
+            "scheduled wake must be the next 8s rotation, got {:?}",
+            rt.wake_deadline()
+        );
+
+        rt.frame(3.5);
+        assert_eq!(rt.state.store_hero_index, 1);
+        assert_eq!(rune::commit_generation() - before, 1);
+
+        rt.update(|st, _| st.set_window_focused(false));
+        rt.frame(0.016);
+        let unfocused_before = rune::commit_generation();
+        rt.frame(10.0);
+        assert_eq!(rt.state.store_hero_index, 1);
+        assert_eq!(rune::commit_generation() - unfocused_before, 0);
+        assert!(rt.wake_deadline().is_none());
+
+        rt.update(|st, _| {
+            st.set_window_focused(true);
+            st.pc.mouse_panel_window_visible = false;
+        });
+        rt.frame(0.016);
+        let hidden_before = rune::commit_generation();
+        rt.frame(10.0);
+        assert_eq!(rt.state.store_hero_index, 1);
+        assert_eq!(rune::commit_generation() - hidden_before, 0);
+        assert!(rt.wake_deadline().is_none());
+
+        rt.update(|st, _| {
+            st.pc.mouse_panel_window_visible = true;
+            st.settings.reduce_motion = true;
+        });
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(
+            rt.presented("store-hero-step-indicator").is_none(),
+            "Reduce motion must show no hero progress bar"
+        );
+        let rm_before = rune::commit_generation();
+        rt.frame(10.0);
+        assert_eq!(rt.state.store_hero_index, 1);
+        assert_eq!(rune::commit_generation() - rm_before, 0);
+        assert!(rt.wake_deadline().is_none());
+    }
+
+    #[test]
+    fn store_html_entities_decode_once_at_entry() {
+        use crate::shell;
+        use exo_rpc::{StoreShelf, StoreSpec};
+        use rune::{Env, Runtime};
+
+        assert_eq!(
+            decode_html_entities("Hela: of Mice &amp; Magic"),
+            "Hela: of Mice & Magic"
+        );
+        assert_eq!(
+            decode_html_entities("Tom&#39;s &quot;Rock &amp; Roll&quot; &lt;2&gt; &#x27;99"),
+            "Tom's \"Rock & Roll\" <2> '99"
+        );
+        assert_eq!(
+            decode_html_entities("R&D &unknown; &amp;lt; &nbsp;&mdash;&trade;"),
+            "R&D &unknown; &lt;  —™"
+        );
+
+        let mut home = StoreHome {
+            ok: true,
+            hero: vec![StoreTile {
+                app_id: "3161310".into(),
+                name: "Hela: of Mice &amp; Magic".into(),
+                ..Default::default()
+            }],
+            shelves: vec![StoreShelf {
+                id: "wishlisted".into(),
+                title: "Most wishlisted &amp; anticipated".into(),
+                items: vec![StoreTile {
+                    app_id: "3161310".into(),
+                    name: "Hela: of Mice &amp; Magic".into(),
+                    ..Default::default()
+                }],
+            }],
+            ..Default::default()
+        };
+        sanitize_store_home(&mut home);
+        assert_eq!(home.hero[0].name, "Hela: of Mice & Magic");
+        assert_eq!(home.shelves[0].title, "Most wishlisted & anticipated");
+        assert_eq!(home.shelves[0].items[0].name, "Hela: of Mice & Magic");
+
+        let mut game = StoreGame {
+            ok: true,
+            app_id: "3161310".into(),
+            name: "Hela: of Mice &amp; Magic".into(),
+            description: Some("A tale of mice &amp; magic&#39;s wonder.".into()),
+            tags: vec!["Action &amp; Adventure".into(), "Co-op".into()],
+            developers: vec!["Windup &amp; Friends".into()],
+            specs: vec![StoreSpec {
+                label: "OS".into(),
+                minimum: Some("Windows 10 &amp; newer".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        sanitize_store_game(&mut game);
+        assert_eq!(game.name, "Hela: of Mice & Magic");
+        assert_eq!(
+            game.description.as_deref(),
+            Some("A tale of mice & magic's wonder.")
+        );
+        assert_eq!(game.tags[0], "Action & Adventure");
+        assert_eq!(game.developers[0], "Windup & Friends");
+        assert_eq!(game.specs[0].minimum.as_deref(), Some("Windows 10 & newer"));
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.store_home = Some(home);
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Hela: of Mice & Magic"));
+        assert!(!a11y.contains("&amp;"));
+
+        let mut sale_state = AppState::with_demo_games();
+        sale_state.apply_store_sale(StoreSaleEvent {
+            app_id: "3161310".into(),
+            name: "Hela: of Mice &amp; Magic".into(),
+            final_cents: Some(1999),
+            discount: 20,
+            currency: Some("USD".into()),
+            price: Some("$19.99".into()),
+        });
+        assert!(
+            sale_state
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("Hela: of Mice & Magic") && !n.contains("&amp;"))
+        );
+    }
+
+    #[test]
+    fn game_page_tab_order_starts_at_back_then_buy_then_media() {
+        use crate::shell;
+        use rune::{Env, Key, Runtime};
+
+        for (win_w, win_h) in [(1920.0_f32, 1080.0_f32), (1280.0_f32, 800.0_f32)] {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Store);
+            s.open_store_game("976730");
+            s.store_game = Some(StoreGame {
+                ok: true,
+                app_id: "976730".into(),
+                name: "Halo: The Master Chief Collection".into(),
+                offers: vec![StoreOffer {
+                    store: "1".into(),
+                    name: "Steam".into(),
+                    final_cents: Some(999),
+                    currency: Some("USD".into()),
+                    price_text: Some("$9.99".into()),
+                    url: "https://store.steampowered.com/app/976730".into(),
+                    ..Default::default()
+                }],
+                screenshots: vec![
+                    "https://shared.fastly.steamstatic.com/s0.jpg".into(),
+                    "https://shared.fastly.steamstatic.com/s1.jpg".into(),
+                ],
+                ..Default::default()
+            });
+            s.store_ext.shown_media = Some(ShownMedia::Screenshot(0));
+
+            let mut rt = Runtime::new(s, shell::view, (win_w, win_h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+
+            let (stage_rect, _) = rt.presented("sg-banner-976730").expect("media stage");
+            let (right_rect, _) = rt.presented("sg-right-col").expect("right col");
+            assert!(
+                stage_rect[0] + stage_rect[2] < right_rect[0],
+                "media must remain visually left of right column at {win_w}x{win_h}: stage={stage_rect:?} right={right_rect:?}"
+            );
+
+            rt.update(|_, tx| {
+                tx.focus("sg-back", true);
+            });
+            rt.frame(3.0 / 60.0);
+
+            let mut order: Vec<String> = Vec::new();
+            let mut cur_key = None;
+            rt.update(|_, tx| cur_key = tx.focused().map(ToString::to_string));
+            if let Some(k) = cur_key {
+                order.push(k);
+            }
+            for step in 0..8 {
+                rt.key(rune::KeyEvent {
+                    key: Key::Tab,
+                    mods: rune::Mods::default(),
+                });
+                rt.frame((4 + step) as f64 / 60.0);
+                let mut k = None;
+                rt.update(|_, tx| k = tx.focused().map(ToString::to_string));
+                if let Some(key) = k {
+                    order.push(key);
+                }
+            }
+
+            let idx = |needle: &str| {
+                order
+                    .iter()
+                    .position(|k| k == needle)
+                    .unwrap_or_else(|| panic!("missing {needle} in tab order {order:?}"))
+            };
+            let back_i = idx("sg-back");
+            let offer_i = idx("sg-offer-1");
+            let wish_i = idx("sg-wishlist");
+            let gg_i = idx("sg-ggdeals");
+            let media_i = order
+                .iter()
+                .position(|k| k == "sg-banner-976730" || k.starts_with("sg-thumb-"))
+                .unwrap_or_else(|| panic!("missing media control in tab order {order:?}"));
+            assert!(
+                back_i < offer_i && offer_i < wish_i && wish_i < gg_i && gg_i < media_i,
+                "expected back -> buy buttons -> media at {win_w}x{win_h}, got {order:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn specs_card_hides_empty_recommended_column_and_empty_rows_and_caps_verdict() {
+        use crate::shell;
+        use exo_rpc::StoreSpec;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.open_store_game("976730");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "976730".into(),
+            name: "Halo: The Master Chief Collection".into(),
+            fit: Some("recommended".into()),
+            specs: vec![
+                StoreSpec {
+                    label: "OS".into(),
+                    minimum: Some("Windows 7".into()),
+                    recommended: None,
+                    mine: Some("Windows 11".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "Processor".into(),
+                    minimum: Some("Phenom II · i3-550".into()),
+                    recommended: None,
+                    mine: Some("Ryzen 5 5600X".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "Graphics".into(),
+                    minimum: Some("HD 6850".into()),
+                    recommended: None,
+                    mine: Some("RTX 3070".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "Memory".into(),
+                    minimum: None,
+                    recommended: None,
+                    mine: None,
+                    meets: None,
+                },
+                StoreSpec {
+                    label: "Storage".into(),
+                    minimum: Some("43 GB".into()),
+                    recommended: None,
+                    mine: Some("630 GB free".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "DirectX".into(),
+                    minimum: Some("DirectX 11".into()),
+                    recommended: None,
+                    mine: Some("DirectX 12".into()),
+                    meets: Some("minimum".into()),
+                },
+                StoreSpec {
+                    label: "Network".into(),
+                    minimum: Some("Broadband".into()),
+                    recommended: None,
+                    mine: Some("Online".into()),
+                    meets: Some("minimum".into()),
+                },
+            ],
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.presented("sg-spec-col-recommended").is_none(),
+            "Recommended column must be hidden when no spec provides Recommended values"
+        );
+        assert!(
+            rt.presented("sg-spec-row-3").is_none(),
+            "Memory row with no values in any shown column must be hidden"
+        );
+        for row_idx in [0, 1, 2, 4, 5, 6] {
+            assert!(
+                rt.presented(&format!("sg-spec-row-{row_idx}")).is_some(),
+                "populated spec row {row_idx} must render"
+            );
+        }
+        let a11y = rt.a11y_json();
+        assert!(!a11y.contains("Recommended"));
+        assert!(a11y.contains("Meets Minimum"));
+        assert!(!a11y.contains("Runs at Recommended"));
+        assert!(!a11y.contains("Runs it well"));
     }
 }

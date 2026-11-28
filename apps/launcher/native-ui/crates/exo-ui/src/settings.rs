@@ -591,6 +591,15 @@ fn about_groups(s: &AppState) -> Vec<Group> {
             .on_press(|s: &mut AppState| s.wp4_clear_caches()),
         ))
         .child(divider())
+        .child(set_row(
+            "Report a problem",
+            Some("Send a bug report or feedback to the Exo team."),
+            None,
+            is_highlighted(s, "about-report"),
+            Btn::secondary("set-about-report", "Report a problem")
+                .on_press(|s: &mut AppState| s.wp4_open_report()),
+        ))
+        .child(divider())
         .child(
             row()
                 .w_full()
@@ -613,11 +622,6 @@ fn about_groups(s: &AppState) -> Vec<Group> {
                         s.wp4.about_details_copied_until = Some(s.wp4_now_secs() + 2.0);
                     }),
                 )
-                .child(about_link(
-                    "set-about-report",
-                    "Report a problem",
-                    |s: &mut AppState| s.wp4_open_report(),
-                ))
                 .child(about_link(
                     "set-about-tour",
                     "Take the tour",
@@ -2070,6 +2074,36 @@ mod tests {
         assert!(
             label[1] >= scroll[1] && label[1] + label[3] <= scroll[1] + scroll[3],
             "{label:?} inside {scroll:?}"
+        );
+    }
+
+    #[test]
+    fn settings_about_report_problem_opens_dialog_and_scrim_is_a11y_hidden() {
+        let hits = crate::settings_state::search_settings("report a problem");
+        assert!(
+            hits.iter().any(|h| h.id == "about-report"),
+            "Settings search must index Report a problem directly"
+        );
+
+        let s = app_settings(SettingsSection::About);
+        let mut rt = settled(s, (1440.0, 900.0));
+        let tree = rt.accessibility_tree();
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.role() == rune::accesskit::Role::Button
+                    && n.label().unwrap_or("").is_empty()),
+            "Settings scrim must not expose an unnamed Button in UIA"
+        );
+        assert!(
+            rt.presented("set-about-report").is_some(),
+            "Settings > About and privacy must present the Report a problem button"
+        );
+        tap(&mut rt, "set-about-report", 0.2);
+        assert!(
+            rt.state.wp4.report_open,
+            "Pressing Report a problem must open the report dialog"
         );
     }
 }

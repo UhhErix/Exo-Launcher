@@ -1701,6 +1701,20 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         );
     }
 
+    let show_graph = match which {
+        PcPartMenu::DisplayLive => false,
+        PcPartMenu::Memory => {
+            let mut lo = f64::INFINITY;
+            let mut hi = f64::NEG_INFINITY;
+            for v in series.iter().flatten().copied().filter(|v| v.is_finite()) {
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+            hi.is_finite() && lo.is_finite() && (hi - lo) >= 1.0
+        }
+        _ => true,
+    };
+
     let mut body = col()
         .w_full()
         .shrink()
@@ -1715,13 +1729,15 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         .scroll_fade(
             ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
         )
-        .child(hero)
-        .child(five_min_graph_view(
+        .child(hero);
+    if show_graph {
+        body = body.child(five_min_graph_view(
             &series,
             graph_label,
             range,
             bindings.tone,
         ));
+    }
 
     if let Some(ref alert) = bindings.alert {
         body = body.child(
