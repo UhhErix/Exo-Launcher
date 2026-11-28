@@ -50,6 +50,11 @@ public sealed partial class WebHostBridge
     /// <summary>Reads both stores again and tells the page. UI thread only.</summary>
     private async Task ReadGiftsAsync()
     {
+        if (!_queue.HasThreadAccess)
+        {
+            _queue.TryEnqueue(() => UiGuard.Run(() => _ = ReadGiftsAsync()));
+            return;
+        }
         if (_giftsReading || _detached || GiftsOwner() is not { } owner) return;
         _giftsReading = true;
         try
@@ -60,7 +65,8 @@ public sealed partial class WebHostBridge
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            AppLog.Warn("Gifts: read failed: " + ex.GetType().Name);
+            _giftsReadAt = DateTimeOffset.UtcNow;
+            AppLog.Warn($"Gifts: read failed: {ex.GetType().Name} 0x{ex.HResult:X8}");
         }
         catch (OperationCanceledException) { }
         finally

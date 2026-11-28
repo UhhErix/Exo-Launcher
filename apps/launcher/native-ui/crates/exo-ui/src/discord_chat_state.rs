@@ -6047,14 +6047,26 @@ mod tests {
         assert_eq!(s.discord.home.dms[1].line.as_deref(), Some("vc"));
 
         let msg = &s.discord.chat.messages_by_channel[&second_id][0];
-        assert_eq!(msg.time_short_12h(), "12:21 PM");
-        assert_eq!(msg.day_label(), "November 18, 2026");
+        assert_eq!(
+            msg.time_short_12h_in(exo_rpc::local_time::to_utc_date),
+            "12:21 PM"
+        );
+        assert_eq!(
+            msg.day_label_in(exo_rpc::local_time::to_utc_date),
+            "November 18, 2026"
+        );
 
         let morning = DiscordMessage {
             timestamp: "2026-11-14T00:18:00.000Z".into(),
             ..Default::default()
         };
-        assert_eq!(morning.time_short_12h(), "12:18 AM");
-        assert_eq!(morning.day_label(), "November 14, 2026");
+        assert_eq!(
+            morning.time_short_12h_in(exo_rpc::local_time::to_utc_date),
+            "12:18 AM"
+        );
+        assert_eq!(
+            morning.day_label_in(exo_rpc::local_time::to_utc_date),
+            "November 14, 2026"
+        );
     }
 }

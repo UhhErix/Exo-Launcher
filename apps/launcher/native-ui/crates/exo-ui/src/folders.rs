@@ -12,8 +12,8 @@ use exo_kit::{
     glass_icon_circle_opt, glass_panel_fill, glass_rim, hover_fill, icon_check, icon_edit,
     icon_image_upload, icon_search, icon_zoom_in, icon_zoom_out, modal_card_transition,
     modal_scrim_transition, primary_button, scrim_fill, select_menu_layers, select_trigger,
-    slider_range, slider_track, subtle_fill, type_body, type_control, type_section, type_small,
-    type_title,
+    slider_drag_fraction, slider_range, slider_track, subtle_fill, type_body, type_control,
+    type_section, type_small, type_title,
 };
 use exo_rpc::Game;
 use rune::{
@@ -609,7 +609,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
     };
 
     let body = if let Some(crop) = s.lib.folder_cropper.as_ref() {
-        folder_cropper_body(crop, sheet.name.text.trim())
+        folder_cropper_body(s, crop, sheet.name.text.trim())
     } else {
         folder_sheet_body(s, sheet, accent, scale)
     };
@@ -1021,7 +1021,13 @@ fn folder_sheet_body(
         .child(footer)
 }
 
-fn folder_cropper_body(crop: &crate::library_state::FolderCropperState, folder_name: &str) -> El {
+const ZOOM_SLIDER: &str = "folder-crop-zoom-slider";
+
+fn folder_cropper_body(
+    s: &AppState,
+    crop: &crate::library_state::FolderCropperState,
+    folder_name: &str,
+) -> El {
     let frame_w = 320.0_f32;
     let frame_h = frame_w / CROP_ASPECT;
     let (cw, _) = crop_size(crop.raw_width as f32, crop.raw_height as f32, crop.zoom);
@@ -1150,15 +1156,16 @@ fn folder_cropper_body(crop: &crate::library_state::FolderCropperState, folder_n
         )
         .child(slider_range(
             slider_track(
-                "folder-crop-zoom-slider",
+                ZOOM_SLIDER,
                 "Zoom",
                 300.0,
                 zoom_frac,
-                crop.drag_origin.is_some(),
+                s.chrome.slider_held(ZOOM_SLIDER).is_some(),
                 crop.busy,
             )
-            .on_drag(|s: &mut AppState, drag, _| {
-                let frac = (drag.x / drag.w.max(1.0)).clamp(0.0, 1.0);
+            .on_drag(move |s: &mut AppState, drag, _| {
+                let frac = slider_drag_fraction(drag, zoom_frac);
+                s.chrome.hold_slider(ZOOM_SLIDER, drag.phase, frac);
                 let target_zoom = 1.0 + frac * (CROP_MAX_ZOOM - 1.0);
                 set_crop_zoom(s, target_zoom);
             }),

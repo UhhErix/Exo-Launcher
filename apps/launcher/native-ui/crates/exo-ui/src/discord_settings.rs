@@ -1,13 +1,19 @@
 use crate::discord::{avatar_box, status_color, status_label};
 use crate::discord_state::DiscordSettingsPage;
+use crate::settings_shell::{
+    Choice, Group, Page, SearchHit, SetRow, card_block, card_note, card_of, chip, chips,
+    choice_row, choice_values, content, controls, group, header_button, nav_item, nav_list,
+    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card, sheet_size,
+    sidebar, stack, step_row, text_field, toggle_row, value_row,
+};
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_faint, fg_muted, filter_pill,
-    glass_button_opt, glass_still_control_fill, good, hairline, hover_fill, icon_check, icon_close,
-    icon_mic, icon_mic_off, icon_settings, icon_volume, modal_card_transition, pressed_fill,
-    primary_button, scrim_fill, selected_fill, switch_track, type_body, type_control, type_label,
-    type_section, type_small, type_title, warn,
+    BG, ExoGlass, FG, GAP, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
+    RADIUS_SHEET, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK,
+    TITLEBAR_HEIGHT, apply_glass, bad, fg_muted, filter_pill, glass_button_opt, good, hairline,
+    hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_keyboard, icon_link, icon_mic,
+    icon_shield, icon_user, modal_card_transition, primary_button, scaled, scrim_fill,
+    selected_fill, type_body, type_control, type_label, type_section, type_small, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -18,9 +24,10 @@ use exo_rpc::{
     METHOD_DISCORD_MIC_MONITOR, METHOD_DISCORD_MIC_TEST, METHOD_DISCORD_MY_VOICE,
     METHOD_DISCORD_SET_STATUS, METHOD_DISCORD_SOUND, METHOD_DISCORD_USER_SETTINGS,
 };
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, TextEdit, col, edit_access, el, row, text, text_input};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub const FONT_SIZES: [i32; 7] = [12, 14, 15, 16, 18, 20, 24];
 pub const ZOOM_LEVELS: [i32; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -283,6 +290,7 @@ pub struct DiscordSettingsState {
     pub guild_colors: HashMap<String, DiscordColorsReply>,
     pub logout_confirm: bool,
     pub error_note: Option<String>,
+    pub search: TextEdit,
 }
 
 impl DiscordSettingsState {
@@ -326,6 +334,7 @@ impl DiscordSettingsState {
             guild_colors: HashMap::new(),
             logout_confirm: false,
             error_note: None,
+            search: TextEdit::default(),
         }
     }
 
@@ -1024,51 +1033,17 @@ impl AppState {
     }
 }
 
-fn section_head(title: &str) -> El {
-    text(title)
-        .font(type_label())
-        .color(fg_muted())
-        .pt(10.0)
-        .pb(4.0)
-}
-
-fn toggle_row(
-    key: impl Into<String>,
+fn toggle(
+    key: &'static str,
     label: &str,
     detail: Option<&str>,
     on: bool,
     on_toggle: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let mut left = col()
-        .gap(2.0)
-        .grow(1.0)
-        .min_w(0.0)
-        .child(text(label).font(type_body()).color(FG));
-    if let Some(d) = detail {
-        left = left.child(text(d).font(type_label()).color(fg_muted()));
-    }
-    let pill = switch_track(on);
-    row()
-        .key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .w_full()
-        .min_h(40.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .on_press(on_toggle)
-        .child(left)
-        .child(pill)
+    toggle_row(key, label, detail, on, false, on_toggle)
 }
 
-fn choice_row<T: Clone + PartialEq + 'static>(
+fn choice<T: Clone + PartialEq + 'static>(
     prefix: &str,
     label: &str,
     detail: Option<&str>,
@@ -1076,151 +1051,16 @@ fn choice_row<T: Clone + PartialEq + 'static>(
     choices: Vec<(T, &'static str)>,
     on_change: impl Fn(&mut AppState, T) + Clone + 'static,
 ) -> El {
-    let mut left = col()
-        .gap(2.0)
-        .grow(1.0)
-        .min_w(0.0)
-        .child(text(label).font(type_body()).color(FG));
-    if let Some(d) = detail {
-        left = left.child(text(d).font(type_label()).color(fg_muted()));
-    }
-    let mut pills = row().gap(6.0).center_y().wrap();
-    for (idx, (v, lbl)) in choices.into_iter().enumerate() {
-        let active = v == value;
-        let cb = on_change.clone();
-        let val = v.clone();
-        pills = pills.child(
-            filter_pill(format!("{prefix}-{idx}"), lbl, active)
-                .on_press(move |s: &mut AppState| cb(s, val.clone())),
-        );
-    }
-    row()
-        .w_full()
-        .min_h(40.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .child(left)
-        .child(pills)
+    choice_row(
+        label,
+        detail,
+        choice_values(prefix, value, choices, on_change),
+    )
 }
 
-fn value_row(label: &str, value: impl Into<String>, trailing: Option<El>) -> El {
-    let mut right = row()
-        .gap(8.0)
-        .center_y()
-        .child(text(value.into()).font(type_body()).color(fg_muted()));
-    if let Some(t) = trailing {
-        right = right.child(t);
-    }
-    row()
-        .w_full()
-        .min_h(40.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .child(text(label).font(type_body()).color(FG))
-        .child(right)
-}
-
-fn step_row(
-    prefix: &str,
-    label: &str,
-    value_text: String,
-    can_dec: bool,
-    can_inc: bool,
-    on_dec: impl Fn(&mut AppState) + 'static,
-    on_inc: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let dec = el()
-        .key(format!("{prefix}-dec"))
-        .role("button")
-        .label(format!("Decrease {label}"))
-        .focusable(can_dec)
-        .cursor(Cursor::Pointer)
-        .hit()
-        .size(28.0, 26.0)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, hairline())
-        .hover(hover_fill())
-        .center()
-        .on_press(on_dec)
-        .child(
-            text("−")
-                .font(type_control())
-                .color(if can_dec { FG } else { fg_faint() }),
-        );
-    let inc = el()
-        .key(format!("{prefix}-inc"))
-        .role("button")
-        .label(format!("Increase {label}"))
-        .focusable(can_inc)
-        .cursor(Cursor::Pointer)
-        .hit()
-        .size(28.0, 26.0)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, hairline())
-        .hover(hover_fill())
-        .center()
-        .on_press(on_inc)
-        .child(
-            text("+")
-                .font(type_control())
-                .color(if can_inc { FG } else { fg_faint() }),
-        );
-    row()
-        .w_full()
-        .min_h(40.0)
-        .py(8.0)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .child(text(label).font(type_body()).color(FG))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(dec)
-                .child(text(value_text).font(type_control()).color(FG).w(64.0))
-                .child(inc),
-        )
-}
-
-fn sheet_action_btn(key: impl Into<String>, label: impl Into<String>) -> El {
-    let lbl = label.into();
-    row()
-        .key(key.into())
-        .role("button")
-        .label(lbl.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, hairline())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .child(text(lbl).font(type_control()).color(FG))
-}
-
-fn account_page(s: &AppState) -> El {
+fn account_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let hides = ext.streamer_hides();
-    if ext.devices_view {
-        return devices_subpage(s);
-    }
     let me_home = s.discord.home.me.as_ref();
     let cur_status = me_home
         .and_then(|m| m.status.as_deref())
@@ -1255,70 +1095,45 @@ fn account_page(s: &AppState) -> El {
     };
     let mfa_on = ext.account.as_ref().is_some_and(|a| a.mfa);
 
-    let mut page = col()
-        .w_full()
-        .gap(0.0)
-        .child(text("Account").font(type_title()).color(FG).pb(16.0));
-
-    if let Some(ref err) = ext.account_error {
-        page = page.child(text(err.clone()).font(type_small()).color(bad()).pb(6.0));
-    }
+    let mut groups = Vec::new();
 
     if let Some(me) = me_home {
-        page = page.child(
-            col()
-                .w(300.0)
-                .min_h(244.0)
-                .padding(18.0)
-                .mb(22.0)
-                .gap(8.0)
-                .radius(RADIUS_CARD)
-                .fill(BG)
-                .border(1.0, hairline())
+        let card = settings_card().child(card_block(
+            row()
+                .w_full()
+                .gap(14.0)
+                .center_y()
                 .child(avatar_box(
                     s,
                     me.avatar.as_deref(),
                     &me.name,
-                    72.0,
-                    36.0,
+                    56.0,
+                    28.0,
                     me.status.as_deref(),
                     false,
                     1.0,
                 ))
                 .child(
-                    text(display_name.clone())
-                        .font(type_section())
-                        .color(FG)
-                        .pt(6.0),
-                )
-                .child(text(username.clone()).font(type_small()).color(fg_muted()))
-                .children(crate::discord::format_snowflake_date(&me.id).map(|since| {
                     col()
-                        .pt(12.0)
-                        .gap(4.0)
-                        .child(text("Member since").font(type_small()).color(fg_muted()))
-                        .child(text(since).font(type_label()).color(FG))
-                })),
-        );
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(display_name.clone())
+                                .font(type_control())
+                                .color(FG)
+                                .truncate(),
+                        )
+                        .child(text(username.clone()).font(type_small()).color(fg_muted()))
+                        .children(crate::discord::format_snowflake_date(&me.id).map(|since| {
+                            text(format!("Member since {since}"))
+                                .font(type_small())
+                                .color(fg_muted())
+                        })),
+                ),
+        ));
+        groups.push(Group::card("Profile", None, card, 2));
     }
-
-    let account_row = |label: &str, value: String, trailing: Option<El>| -> El {
-        let mut right = row()
-            .gap(10.0)
-            .center_y()
-            .child(text(value).font(type_body()).color(fg_muted()));
-        if let Some(t) = trailing {
-            right = right.child(t);
-        }
-        row()
-            .w_full()
-            .h(62.0)
-            .gap(12.0)
-            .center_y()
-            .justify_between()
-            .child(text(label).font(type_body()).color(FG))
-            .child(right)
-    };
 
     let next_status = match cur_status.as_str() {
         "online" => "idle",
@@ -1327,214 +1142,183 @@ fn account_page(s: &AppState) -> El {
         _ => "online",
     };
 
-    page = page
-        .child(account_row(
+    let mut account_rows = Vec::new();
+    if let Some(ref err) = ext.account_error {
+        account_rows.push(card_note(err.clone(), bad()));
+    }
+    account_rows.extend([
+        value_row(
             "Display name",
             display_name,
             Some(
-                sheet_action_btn("dc-set-edit-dname", "Edit")
+                set_btn("dc-set-edit-dname", "Edit", None)
                     .label("Edit display name")
                     .on_press(|s: &mut AppState| {
                         s.select_discord_settings_page(DiscordSettingsPage::Profiles);
                     }),
             ),
-        ))
-        .child(account_row(
+        ),
+        value_row(
             "Username",
             username,
             Some(
-                sheet_action_btn("dc-set-edit-uname", "Edit")
+                set_btn("dc-set-edit-uname", "Edit", None)
                     .label("Edit: Username")
                     .on_press(|s: &mut AppState| {
                         s.open_external_url("https://discord.com/settings")
                     }),
             ),
-        ))
-        .child(account_row(
+        ),
+        value_row(
             "Email",
             email.clone(),
             Some(
-                sheet_action_btn(
+                set_btn(
                     "dc-set-edit-email",
                     if email != "None" { "Edit" } else { "Add" },
+                    None,
                 )
                 .label("Edit: Email")
                 .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
             ),
-        ))
-        .child(account_row(
+        ),
+        value_row(
             "Phone number",
             phone.clone(),
             Some(
-                sheet_action_btn(
+                set_btn(
                     "dc-set-edit-phone",
                     if phone != "None" { "Edit" } else { "Add" },
+                    None,
                 )
                 .label("Edit: Phone number")
                 .on_press(|s: &mut AppState| s.open_external_url("https://discord.com/settings")),
             ),
-        ))
-        .child(el().h(20.0))
-        .child(
-            row()
-                .w_full()
-                .h(62.0)
-                .gap(12.0)
-                .center_y()
-                .justify_between()
-                .child(text("Status").font(type_body()).color(FG))
-                .child(
-                    row()
-                        .key("dc-set-status-trigger")
-                        .role("button")
-                        .label("Status")
-                        .focusable(true)
-                        .hit()
-                        .cursor(Cursor::Pointer)
-                        .h(32.0)
-                        .px(12.0)
-                        .gap(8.0)
-                        .center_y()
-                        .radius(RADIUS_PILL)
-                        .fill(glass_still_control_fill())
-                        .border(1.0, hairline())
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| s.set_discord_status(next_status))
-                        .child(
-                            el().size(7.0, 7.0)
-                                .radius(4.0)
-                                .fill(status_color(&cur_status)),
-                        )
-                        .child(
-                            text(status_label(&cur_status))
-                                .font(type_control())
-                                .color(FG),
-                        ),
-                ),
-        )
-        .child(account_row(
-            "Custom status",
-            s.discord
-                .custom_status
-                .clone()
-                .unwrap_or_else(|| "None".into()),
-            Some(
-                row()
-                    .gap(6.0)
-                    .center_y()
-                    .children(s.discord.custom_status.is_some().then(|| {
-                        sheet_action_btn("dc-set-clear-cstatus", "Clear")
-                            .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(true))
-                    }))
-                    .child(
-                        sheet_action_btn(
+        ),
+    ]);
+    groups.push(group("Account", account_rows));
+
+    let status_dot = el()
+        .size(8.0, 8.0)
+        .radius(RADIUS_PILL)
+        .fill(status_color(&cur_status));
+    groups.push(group(
+        "Status",
+        vec![
+            SetRow::new("Status")
+                .control(
+                    set_btn(
+                        "dc-set-status-trigger",
+                        status_label(&cur_status),
+                        Some(status_dot),
+                    )
+                    .label("Status")
+                    .on_press(move |s: &mut AppState| s.set_discord_status(next_status)),
+                )
+                .build(),
+            value_row(
+                "Custom status",
+                s.discord
+                    .custom_status
+                    .clone()
+                    .unwrap_or_else(|| "None".into()),
+                Some(controls(
+                    s.discord
+                        .custom_status
+                        .is_some()
+                        .then(|| {
+                            set_btn("dc-set-clear-cstatus", "Clear", None)
+                                .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(true))
+                        })
+                        .into_iter()
+                        .chain([set_btn(
                             "dc-set-open-cstatus",
                             if s.discord.custom_status.is_some() {
                                 "Edit"
                             } else {
                                 "Set"
                             },
+                            None,
                         )
                         .on_press(|s: &mut AppState| {
                             s.discord.custom_status_input = TextEdit::new(
                                 s.discord.custom_status.as_deref().unwrap_or_default(),
                             );
                             s.discord.custom_status_open = true;
-                        }),
-                    ),
+                        })])
+                        .collect(),
+                )),
             ),
-        ))
-        .child(section_head("Password and security"))
-        .child(account_row(
-            "Password",
-            String::new(),
-            Some(
-                sheet_action_btn("dc-set-edit-pass", "Edit")
-                    .label("Edit: Password")
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-            ),
-        ))
-        .child(account_row(
-            "Multi-factor authentication",
-            if mfa_on { "On" } else { "Off" }.into(),
-            Some(
-                sheet_action_btn("dc-set-edit-mfa", if mfa_on { "Manage" } else { "Set up" })
-                    .on_press(|s: &mut AppState| {
-                        s.open_external_url("https://discord.com/settings")
-                    }),
-            ),
-        ))
-        .child(account_row(
-            "Logged-in devices",
-            String::new(),
-            Some(
-                sheet_action_btn("dc-set-devices", "View")
-                    .on_press(|s: &mut AppState| s.load_discord_sessions()),
-            ),
-        ))
-        .child(section_head("Session"))
-        .child(
-            row()
-                .w_full()
-                .py(10.0)
-                .justify_between()
-                .center_y()
-                .child(text("Log out").font(type_body()).color(FG))
-                .child(if ext.logout_confirm {
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(sheet_action_btn("dc-set-logout-no", "Cancel").on_press(
-                            |s: &mut AppState| s.discord.settings_ext.logout_confirm = false,
-                        ))
-                        .child(
-                            row()
-                                .key("dc-set-logout-yes")
-                                .role("button")
-                                .label("Confirm log out")
-                                .focusable(true)
-                                .cursor(Cursor::Pointer)
-                                .hit()
-                                .h(30.0)
-                                .px(12.0)
-                                .center()
-                                .radius(RADIUS_PILL)
-                                .fill(bad())
-                                .on_press(|s: &mut AppState| {
-                                    s.close_discord_settings_clean();
-                                    s.sign_out_discord();
-                                })
-                                .child(text("Log out?").font(type_control()).color(FG)),
-                        )
-                } else {
-                    sheet_action_btn("dc-set-logout", "Log out")
-                        .on_press(|s: &mut AppState| s.discord.settings_ext.logout_confirm = true)
-                }),
-        );
+        ],
+    ));
 
-    page
+    groups.push(group(
+        "Password and security",
+        vec![
+            SetRow::new("Password")
+                .control(
+                    set_btn("dc-set-edit-pass", "Edit", None)
+                        .label("Edit: Password")
+                        .on_press(|s: &mut AppState| {
+                            s.open_external_url("https://discord.com/settings")
+                        }),
+                )
+                .build(),
+            value_row(
+                "Multi-factor authentication",
+                if mfa_on { "On" } else { "Off" },
+                Some(
+                    set_btn(
+                        "dc-set-edit-mfa",
+                        if mfa_on { "Manage" } else { "Set up" },
+                        None,
+                    )
+                    .on_press(|s: &mut AppState| {
+                        s.open_external_url("https://discord.com/settings")
+                    }),
+                ),
+            ),
+            SetRow::new("Logged-in devices")
+                .control(
+                    set_btn("dc-set-devices", "View", None)
+                        .on_press(|s: &mut AppState| s.load_discord_sessions()),
+                )
+                .build(),
+        ],
+    ));
+
+    let logout_ctrl = if ext.logout_confirm {
+        controls(vec![
+            set_btn("dc-set-logout-no", "Cancel", None)
+                .on_press(|s: &mut AppState| s.discord.settings_ext.logout_confirm = false),
+            set_danger_btn("dc-set-logout-yes", "Log out?", None)
+                .label("Confirm log out")
+                .on_press(|s: &mut AppState| {
+                    s.close_discord_settings_clean();
+                    s.sign_out_discord();
+                }),
+        ])
+    } else {
+        set_btn("dc-set-logout", "Log out", None)
+            .on_press(|s: &mut AppState| s.discord.settings_ext.logout_confirm = true)
+    };
+    groups.push(group(
+        "Session",
+        vec![SetRow::new("Log out").control(logout_ctrl).build()],
+    ));
+
+    groups
 }
 
-fn devices_subpage(s: &AppState) -> El {
+fn devices_subpage(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let hides = ext.streamer_hides();
-    let mut page = col().w_full().gap(8.0).child(
-        row()
-            .w_full()
-            .justify_between()
-            .center_y()
-            .pb(6.0)
-            .child(text("Logged-in devices").font(type_title()).color(FG))
-            .child(
-                glass_button_opt("dc-dev-back", "Back", None, false)
-                    .on_press(|s: &mut AppState| s.discord.settings_ext.devices_view = false),
-            ),
-    );
 
     if ext.sessions_loading && ext.sessions.is_empty() {
-        return page.child(text("Loading devices…").font(type_body()).color(fg_muted()));
+        return vec![group(
+            "Devices",
+            vec![card_note("Loading devices…", fg_muted())],
+        )];
     }
 
     let others: Vec<String> = ext
@@ -1544,6 +1328,7 @@ fn devices_subpage(s: &AppState) -> El {
         .filter_map(|x| x.id_hash.clone())
         .collect();
 
+    let mut rows = Vec::new();
     for (idx, sess) in ext.sessions.iter().enumerate() {
         let title = sess.os.clone().unwrap_or_else(|| "Unknown".into());
         let mut detail_parts = Vec::new();
@@ -1559,198 +1344,180 @@ fn devices_subpage(s: &AppState) -> El {
         if sess.current {
             detail_parts.push("This device".into());
         }
-        let hash = sess.id_hash.clone();
-        page = page.child(
-            row()
-                .key(format!("dc-dev-{idx}"))
-                .w_full()
-                .py(8.0)
-                .justify_between()
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                .child(
-                    col()
-                        .gap(2.0)
-                        .child(text(title).font(type_body()).color(FG))
-                        .child(
-                            text(detail_parts.join(" · "))
-                                .font(type_label())
-                                .color(fg_muted()),
-                        ),
-                )
-                .children((!sess.current && hash.is_some()).then(|| {
-                    let h = hash.unwrap();
-                    glass_button_opt("dc-dev-out", "Log out", None, false)
-                        .key(format!("dc-dev-out-{idx}"))
-                        .on_press(move |s: &mut AppState| {
-                            s.logout_discord_sessions(vec![h.clone()])
-                        })
-                })),
-        );
+        let hash = sess.id_hash.clone().filter(|_| !sess.current);
+        let mut r = SetRow::new(title)
+            .key(format!("dc-dev-{idx}"))
+            .detail(Some(detail_parts.join(" · ")));
+        if let Some(h) = hash {
+            r = r.control(
+                set_btn(format!("dc-dev-out-{idx}"), "Log out", None)
+                    .on_press(move |s: &mut AppState| s.logout_discord_sessions(vec![h.clone()])),
+            );
+        }
+        rows.push(r.build());
+    }
+    if rows.is_empty() {
+        rows.push(card_note("No devices.", fg_muted()));
     }
 
-    if !others.is_empty() {
-        page = page.child(
-            row().pt(8.0).justify_end().child(
-                glass_button_opt("dc-dev-out-all", "Log out all other devices", None, false)
-                    .on_press(move |s: &mut AppState| s.logout_discord_sessions(others.clone())),
-            ),
-        );
-    }
-    page
+    let action = (!others.is_empty()).then(|| {
+        set_btn("dc-dev-out-all", "Log out all other devices", None)
+            .on_press(move |s: &mut AppState| s.logout_discord_sessions(others.clone()))
+    });
+    let n = rows.len();
+    vec![Group::card("Devices", action, card_of(rows), n)]
 }
 
-fn profiles_page(s: &AppState) -> El {
+fn profile_input(input: El) -> El {
+    text_field(input.single_line())
+}
+
+fn profiles_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let is_server = ext.profile_guild_id.is_some();
-    let mut page = col()
-        .w_full()
-        .gap(10.0)
-        .child(text("Profiles").font(type_title()).color(FG))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    filter_pill("dc-prof-tab-user", "User profile", !is_server).on_press(
-                        |s: &mut AppState| {
-                            s.discord.settings_ext.profile_guild_id = None;
-                        },
-                    ),
-                )
-                .child(
-                    filter_pill("dc-prof-tab-srv", "Server profile", is_server).on_press(
-                        |s: &mut AppState| {
-                            if s.discord.settings_ext.profile_guild_id.is_none() {
-                                s.discord.settings_ext.profile_guild_id =
-                                    s.discord.active_guild_id.clone().or_else(|| {
-                                        s.discord.home.guilds.first().map(|g| g.id.clone())
-                                    });
-                            }
-                        },
-                    ),
-                ),
-        );
 
+    let mut rows = Vec::new();
     if is_server {
         let cur_gid = ext.profile_guild_id.clone().unwrap_or_default();
-        let mut guild_pills = row().gap(6.0).wrap();
-        for g in s.discord.home.guilds.iter().take(12) {
-            let gid = g.id.clone();
-            let active = cur_gid == g.id;
-            guild_pills = guild_pills.child(
-                filter_pill(format!("dc-prof-g-{}", g.id), g.name.clone(), active).on_press(
+        let guilds = s
+            .discord
+            .home
+            .guilds
+            .iter()
+            .take(12)
+            .map(|g| {
+                let gid = g.id.clone();
+                Choice::new(
+                    format!("dc-prof-g-{}", g.id),
+                    g.name.clone(),
+                    cur_gid == g.id,
                     move |s: &mut AppState| {
                         s.discord.settings_ext.profile_guild_id = Some(gid.clone());
                     },
-                ),
-            );
-        }
-        page = page
-            .child(section_head("Server"))
-            .child(guild_pills)
-            .child(section_head("Server nickname"))
-            .child(
+                )
+            })
+            .collect();
+        rows.push(SetRow::new("Server").build_stacked(chips(guilds)));
+        rows.push(
+            SetRow::new("Server nickname").build_stacked(profile_input(
                 text_input(&ext.profile_nick_input, type_body())
                     .key("dc-prof-nick")
                     .placeholder("Nickname in this server", fg_muted())
-                    .w_full()
-                    .h(36.0)
-                    .px(12.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(BG)
-                    .border(1.0, hairline())
-                    .color(FG)
-                    .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
                         &mut s.discord.settings_ext.profile_nick_input
                     })),
-            );
+            )),
+        );
     } else {
-        page = page.child(section_head("Display name")).child(
-            text_input(&ext.profile_name_input, type_body())
-                .key("dc-prof-dname")
-                .placeholder("Display name", fg_muted())
-                .w_full()
-                .h(36.0)
-                .px(12.0)
-                .radius(RADIUS_SMALL)
-                .fill(BG)
-                .border(1.0, hairline())
-                .color(FG)
-                .single_line()
-                .on_edit(edit_access(|s: &mut AppState| {
-                    s.discord.settings_ext.profile_dirty = true;
-                    &mut s.discord.settings_ext.profile_name_input
-                })),
+        rows.push(
+            SetRow::new("Display name").build_stacked(profile_input(
+                text_input(&ext.profile_name_input, type_body())
+                    .key("dc-prof-dname")
+                    .placeholder("Display name", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        s.discord.settings_ext.profile_dirty = true;
+                        &mut s.discord.settings_ext.profile_name_input
+                    })),
+            )),
         );
     }
 
-    page = page
-        .child(section_head("Pronouns"))
-        .child(
+    rows.push(
+        SetRow::new("Pronouns").build_stacked(profile_input(
             text_input(&ext.profile_pronouns_input, type_body())
                 .key("dc-prof-pronouns")
                 .placeholder("Add your pronouns", fg_muted())
-                .w_full()
-                .h(36.0)
-                .px(12.0)
-                .radius(RADIUS_SMALL)
-                .fill(BG)
-                .border(1.0, hairline())
-                .color(FG)
-                .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
                     &mut s.discord.settings_ext.profile_pronouns_input
                 })),
-        )
-        .child(section_head("About me"))
-        .child(
-            text_input(&ext.profile_bio_input, type_body())
-                .key("dc-prof-bio")
-                .placeholder("Tell people about yourself", fg_muted())
-                .w_full()
-                .min_h(72.0)
-                .px(12.0)
-                .py(8.0)
-                .radius(RADIUS_SMALL)
-                .fill(BG)
-                .border(1.0, hairline())
-                .color(FG)
-                .on_edit(edit_access(|s: &mut AppState| {
-                    s.discord.settings_ext.profile_dirty = true;
-                    &mut s.discord.settings_ext.profile_bio_input
-                })),
-        );
+        )),
+    );
+    rows.push(
+        SetRow::new("About me").build_stacked(
+            text_field(
+                text_input(&ext.profile_bio_input, type_body())
+                    .key("dc-prof-bio")
+                    .placeholder("Tell people about yourself", fg_muted())
+                    .min_h(56.0)
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        s.discord.settings_ext.profile_dirty = true;
+                        &mut s.discord.settings_ext.profile_bio_input
+                    })),
+            )
+            .py(8.0)
+            .items_start(),
+        ),
+    );
 
     if !is_server && !ext.server_tags.is_empty() {
-        let mut tag_row = row().gap(6.0).wrap().child(
-            filter_pill("dc-prof-tag-none", "None", ext.active_tag_guild.is_none())
-                .on_press(|s: &mut AppState| s.set_discord_server_tag(None)),
-        );
+        let mut tags = vec![Choice::new(
+            "dc-prof-tag-none",
+            "None",
+            ext.active_tag_guild.is_none(),
+            |s: &mut AppState| s.set_discord_server_tag(None),
+        )];
         for t in &ext.server_tags {
-            let active = ext.active_tag_guild.as_deref() == Some(t.id.as_str());
             let tid = t.id.clone();
-            tag_row = tag_row.child(
-                filter_pill(
-                    format!("dc-prof-tag-{}", t.id),
-                    format!("{} ({})", t.tag, t.name),
-                    active,
-                )
-                .on_press(move |s: &mut AppState| s.set_discord_server_tag(Some(tid.clone()))),
-            );
+            tags.push(Choice::new(
+                format!("dc-prof-tag-{}", t.id),
+                format!("{} ({})", t.tag, t.name),
+                ext.active_tag_guild.as_deref() == Some(t.id.as_str()),
+                move |s: &mut AppState| s.set_discord_server_tag(Some(tid.clone())),
+            ));
         }
-        page = page.child(section_head("Server tag")).child(tag_row);
+        rows.push(SetRow::new("Server tag").build_stacked(chips(tags)));
     }
 
-    page.child(
-        row().pt(8.0).justify_end().child(
-            primary_button("dc-prof-save", "Save changes", None)
+    rows.push(card_block(
+        row().w_full().justify_end().child(
+            set_primary_btn("dc-prof-save", "Save changes", None)
                 .on_press(|s: &mut AppState| s.save_discord_profile()),
         ),
-    )
+    ));
+
+    let n = rows.len();
+    vec![Group::card(
+        if is_server {
+            "Server profile"
+        } else {
+            "User profile"
+        },
+        None,
+        card_of(rows),
+        n,
+    )]
+}
+
+fn profiles_tabs(s: &AppState) -> El {
+    let is_server = s.discord.settings_ext.profile_guild_id.is_some();
+    chips(vec![
+        Choice::new(
+            "dc-prof-tab-user",
+            "User profile",
+            !is_server,
+            |s: &mut AppState| {
+                s.discord.settings_ext.profile_guild_id = None;
+            },
+        ),
+        Choice::new(
+            "dc-prof-tab-srv",
+            "Server profile",
+            is_server,
+            |s: &mut AppState| {
+                if s.discord.settings_ext.profile_guild_id.is_none() {
+                    s.discord.settings_ext.profile_guild_id = s
+                        .discord
+                        .active_guild_id
+                        .clone()
+                        .or_else(|| s.discord.home.guilds.first().map(|g| g.id.clone()));
+                }
+            },
+        ),
+    ])
+    .w(scaled(260.0))
+    .justify_end()
 }
 
 const MISSING_FROM_INSTALL: &str = "Missing from this install. Reinstall Exo to repair it.";
@@ -1759,7 +1526,31 @@ fn missing_detail(ready: Option<bool>) -> Option<&'static str> {
     (ready == Some(false)).then_some(MISSING_FROM_INSTALL)
 }
 
-fn voice_page(s: &AppState) -> El {
+fn device_choices(
+    prefix: &'static str,
+    field: &'static str,
+    current: Option<&str>,
+    devices: &[exo_rpc::DiscordAudioDevice],
+) -> Vec<Choice> {
+    let mut out = vec![Choice::new(
+        format!("{prefix}-default"),
+        "Default",
+        current.is_none(),
+        move |s: &mut AppState| s.set_discord_audio(json!({ field: "" })),
+    )];
+    for d in devices {
+        let id = d.id.clone();
+        out.push(Choice::new(
+            format!("{prefix}-{}", d.id),
+            d.name.clone(),
+            current == Some(d.id.as_str()),
+            move |s: &mut AppState| s.set_discord_audio(json!({ field: id })),
+        ));
+    }
+    out
+}
+
+fn voice_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let client = &ext.client;
     let audio = s.discord.voice_ui.audio.as_ref();
@@ -1786,122 +1577,88 @@ fn voice_page(s: &AppState) -> El {
     };
     let tier_val = normalize_voice_tier(&client.voice_tier);
 
-    let mut page = col()
-        .w_full()
-        .gap(4.0)
-        .child(text("Voice and video").font(type_title()).color(FG).pb(6.0))
-        .child(section_head("Devices"));
+    let mut groups = Vec::new();
 
     if let Some(a) = audio {
-        let mut in_pills = row().gap(6.0).wrap().child(
-            filter_pill("dc-in-default", "Default", a.input.is_none())
-                .on_press(|s: &mut AppState| s.set_discord_audio(json!({ "input": "" }))),
-        );
-        for d in &a.inputs {
-            let active = a.input.as_deref() == Some(d.id.as_str());
-            let id = d.id.clone();
-            in_pills = in_pills.child(
-                filter_pill(format!("dc-in-{}", d.id), d.name.clone(), active)
-                    .on_press(move |s: &mut AppState| s.set_discord_audio(json!({ "input": id }))),
-            );
-        }
-        page = page
-            .child(
-                col()
-                    .w_full()
-                    .py(6.0)
-                    .gap(6.0)
-                    .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                    .child(text("Microphone").font(type_body()).color(FG))
-                    .child(in_pills),
-            )
-            .child(step_row(
-                "dc-in-vol",
-                "Microphone volume",
-                format!("{in_vol}%"),
-                in_vol > 0,
-                in_vol < 200,
-                move |s: &mut AppState| {
-                    let cur = to_discord_volume_slider(in_vol as f64);
-                    let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
-                    s.set_discord_audio(json!({ "inputVolume": next }));
-                },
-                move |s: &mut AppState| {
-                    let cur = to_discord_volume_slider(in_vol as f64);
-                    let next = from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
-                    s.set_discord_audio(json!({ "inputVolume": next }));
-                },
-            ));
-
-        let mut out_pills = row().gap(6.0).wrap().child(
-            filter_pill("dc-out-default", "Default", a.output.is_none())
-                .on_press(|s: &mut AppState| s.set_discord_audio(json!({ "output": "" }))),
-        );
-        for d in &a.outputs {
-            let active = a.output.as_deref() == Some(d.id.as_str());
-            let id = d.id.clone();
-            out_pills = out_pills.child(
-                filter_pill(format!("dc-out-{}", d.id), d.name.clone(), active)
-                    .on_press(move |s: &mut AppState| s.set_discord_audio(json!({ "output": id }))),
-            );
-        }
-        page = page
-            .child(
-                col()
-                    .w_full()
-                    .py(6.0)
-                    .gap(6.0)
-                    .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                    .child(text("Speaker").font(type_body()).color(FG))
-                    .child(out_pills),
-            )
-            .child(step_row(
-                "dc-out-vol",
-                "Speaker volume",
-                format!("{out_vol}%"),
-                out_vol > 0,
-                out_vol < 200,
-                move |s: &mut AppState| {
-                    let cur = to_discord_volume_slider(out_vol as f64);
-                    let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
-                    s.set_discord_audio(json!({ "outputVolume": next }));
-                },
-                move |s: &mut AppState| {
-                    let cur = to_discord_volume_slider(out_vol as f64);
-                    let next = from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
-                    s.set_discord_audio(json!({ "outputVolume": next }));
-                },
-            ))
-            .child(step_row(
-                "dc-sb-vol",
-                "Soundboard volume",
-                if sb_vol == 0 {
-                    "Off".into()
-                } else {
-                    format!("{sb_vol}%")
-                },
-                sb_vol > 0,
-                sb_vol < 100,
-                move |s: &mut AppState| {
-                    let next = (sb_vol - 10).max(0);
-                    if next == 0 {
-                        s.set_discord_audio(json!({ "soundboardMuted": true }));
+        groups.push(group(
+            "Devices",
+            vec![
+                choice_row(
+                    "Microphone",
+                    None,
+                    device_choices("dc-in", "input", a.input.as_deref(), &a.inputs),
+                ),
+                step_row(
+                    "dc-in-vol",
+                    "Microphone volume",
+                    format!("{in_vol}%"),
+                    in_vol > 0,
+                    in_vol < 200,
+                    move |s: &mut AppState| {
+                        let cur = to_discord_volume_slider(in_vol as f64);
+                        let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
+                        s.set_discord_audio(json!({ "inputVolume": next }));
+                    },
+                    move |s: &mut AppState| {
+                        let cur = to_discord_volume_slider(in_vol as f64);
+                        let next =
+                            from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
+                        s.set_discord_audio(json!({ "inputVolume": next }));
+                    },
+                ),
+                choice_row(
+                    "Speaker",
+                    None,
+                    device_choices("dc-out", "output", a.output.as_deref(), &a.outputs),
+                ),
+                step_row(
+                    "dc-out-vol",
+                    "Speaker volume",
+                    format!("{out_vol}%"),
+                    out_vol > 0,
+                    out_vol < 200,
+                    move |s: &mut AppState| {
+                        let cur = to_discord_volume_slider(out_vol as f64);
+                        let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
+                        s.set_discord_audio(json!({ "outputVolume": next }));
+                    },
+                    move |s: &mut AppState| {
+                        let cur = to_discord_volume_slider(out_vol as f64);
+                        let next =
+                            from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
+                        s.set_discord_audio(json!({ "outputVolume": next }));
+                    },
+                ),
+                step_row(
+                    "dc-sb-vol",
+                    "Soundboard volume",
+                    if sb_vol == 0 {
+                        "Off".into()
                     } else {
+                        format!("{sb_vol}%")
+                    },
+                    sb_vol > 0,
+                    sb_vol < 100,
+                    move |s: &mut AppState| {
+                        let next = (sb_vol - 10).max(0);
+                        if next == 0 {
+                            s.set_discord_audio(json!({ "soundboardMuted": true }));
+                        } else {
+                            s.set_discord_audio(
+                                json!({ "soundboardVolume": next, "soundboardMuted": false }),
+                            );
+                        }
+                    },
+                    move |s: &mut AppState| {
+                        let next = (sb_vol + 10).min(100);
                         s.set_discord_audio(
                             json!({ "soundboardVolume": next, "soundboardMuted": false }),
                         );
-                    }
-                },
-                move |s: &mut AppState| {
-                    let next = (sb_vol + 10).min(100);
-                    s.set_discord_audio(
-                        json!({ "soundboardVolume": next, "soundboardMuted": false }),
-                    );
-                },
-            ));
+                    },
+                ),
+            ],
+        ));
     }
-
-    page = page.child(section_head("Microphone"));
 
     let meter_fill = ext
         .mic_level
@@ -1915,100 +1672,94 @@ fn voice_page(s: &AppState) -> El {
         .map(|l| format!("{:.0} dBFS", l.after.clamp(-100.0, 0.0)))
         .unwrap_or_else(|| "Idle".into());
     let advice = ext.mic_level.as_ref().and_then(mic_advice);
-    page = page.child(
-        col()
-            .key("dc-mic-meter")
-            .w_full()
-            .py(8.0)
-            .gap(6.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .child(text("Input level").font(type_body()).color(FG))
-                    .child(
-                        row()
-                            .gap(10.0)
-                            .center_y()
-                            .child(text(meter_db).font(type_label()).color(fg_muted()))
-                            .child(
-                                text(if let Some(a) = advice {
-                                    a.to_string()
-                                } else if meter_voiced {
-                                    "Speaking".into()
-                                } else {
-                                    "Listening".into()
-                                })
-                                .font(type_label())
-                                .color(if advice.is_some() {
-                                    warn()
-                                } else if meter_voiced {
-                                    good()
-                                } else {
-                                    fg_muted()
-                                }),
-                            ),
-                    ),
-            )
-            .child(
-                el().w_full()
-                    .h(8.0)
-                    .radius(4.0)
-                    .fill(selected_fill())
-                    .clip_rounded(4.0)
-                    .child(
-                        el().h_full()
-                            .w(420.0 * meter_fill)
-                            .radius(4.0)
-                            .fill(if meter_voiced { good() } else { fg_muted() })
-                            .motion(SPRING_QUICK),
-                    ),
-            ),
-    );
+    let meter_state = text(if let Some(a) = advice {
+        a.to_string()
+    } else if meter_voiced {
+        "Speaking".into()
+    } else {
+        "Listening".into()
+    })
+    .font(type_small())
+    .color(if advice.is_some() {
+        warn()
+    } else if meter_voiced {
+        good()
+    } else {
+        fg_muted()
+    });
+    let meter = SetRow::new("Input level")
+        .key("dc-mic-meter")
+        .control(controls(vec![
+            meter_state,
+            row()
+                .w(scaled(72.0))
+                .justify_end()
+                .child(text(meter_db).font(type_small()).color(fg_muted())),
+        ]))
+        .build()
+        .child(
+            el().w_full()
+                .h(6.0)
+                .mt(4.0)
+                .radius(RADIUS_PILL)
+                .fill(selected_fill())
+                .clip_rounded(3.0)
+                .child(
+                    el().h_full()
+                        .w_frac(meter_fill.clamp(0.0, 1.0))
+                        .radius(RADIUS_PILL)
+                        .fill(if meter_voiced { good() } else { fg_muted() })
+                        .motion(SPRING_QUICK),
+                ),
+        );
 
     let monitor_on = ext.mic_monitor_on;
-    page = page
-        .child(toggle_row(
-            "dc-set-mic-monitor",
-            "Test microphone",
-            ext.mic_monitor_speakers_warn
-                .then_some("Speakers echo into the mic: use headphones"),
-            monitor_on,
-            move |s: &mut AppState| s.set_discord_mic_monitor(!monitor_on),
-        ))
-        .child(choice_row(
-            "dc-set-ns",
-            "Voice cleanup",
-            (sup_val == "exo")
-                .then(|| missing_detail(client.voice_model_ready))
-                .flatten()
-                .or_else(|| {
-                    ext.mic_level
-                        .as_ref()
-                        .and_then(|l| suppression_detail(&l.stages.suppression))
-                }),
-            sup_val,
-            vec![
-                ("exo", "Exo AI"),
-                ("exo-dfn3", "DeepFilterNet 3"),
-                ("standard", "Standard"),
-                ("none", "None"),
-            ],
-            |s, next| {
-                if next == "none" {
-                    s.save_discord_client_settings(json!({ "noiseSuppression": false }));
-                } else {
-                    s.save_discord_client_settings(
-                        json!({ "noiseSuppression": true, "noiseSuppressionKind": next }),
-                    );
-                }
-            },
-        ));
+    groups.push(group(
+        "Microphone",
+        vec![
+            meter,
+            toggle(
+                "dc-set-mic-monitor",
+                "Test microphone",
+                ext.mic_monitor_speakers_warn
+                    .then_some("Speakers echo into the mic: use headphones"),
+                monitor_on,
+                move |s: &mut AppState| s.set_discord_mic_monitor(!monitor_on),
+            ),
+        ],
+    ));
+
+    let mut proc_rows = vec![choice(
+        "dc-set-ns",
+        "Voice cleanup",
+        (sup_val == "exo")
+            .then(|| missing_detail(client.voice_model_ready))
+            .flatten()
+            .or_else(|| {
+                ext.mic_level
+                    .as_ref()
+                    .and_then(|l| suppression_detail(&l.stages.suppression))
+            }),
+        sup_val,
+        vec![
+            ("exo", "Exo AI"),
+            ("exo-dfn3", "DeepFilterNet 3"),
+            ("standard", "Standard"),
+            ("none", "None"),
+        ],
+        |s, next| {
+            if next == "none" {
+                s.save_discord_client_settings(json!({ "noiseSuppression": false }));
+            } else {
+                s.save_discord_client_settings(
+                    json!({ "noiseSuppression": true, "noiseSuppressionKind": next }),
+                );
+            }
+        },
+    )];
 
     if sup_val == "exo" {
-        page = page.child(choice_row(
+        proc_rows.push(choice(
             "dc-set-voice-tier",
             "Processing tier",
             (tier_val != "cpu")
@@ -2037,7 +1788,7 @@ fn voice_page(s: &AppState) -> El {
         .my_voice_learned
         .unwrap_or(s.discord.voice_ui.my_voice_learned);
     let secs = client.my_voice_seconds.unwrap_or(0.0);
-    page = page.child(toggle_row(
+    proc_rows.push(toggle(
         "dc-set-only-my-voice",
         "Only my voice",
         missing_detail(client.my_voice_model_ready).or(Some(
@@ -2049,7 +1800,7 @@ fn voice_page(s: &AppState) -> El {
         },
     ));
     if only_my || learned {
-        page = page.child(value_row(
+        proc_rows.push(value_row(
             "Your voice",
             if learned {
                 speech_time(secs)
@@ -2057,17 +1808,16 @@ fn voice_page(s: &AppState) -> El {
                 "Learning".into()
             },
             learned.then(|| {
-                glass_button_opt(
+                set_btn(
                     "dc-set-myvoice-reset",
                     if only_my { "Start over" } else { "Forget" },
                     None,
-                    false,
                 )
                 .on_press(|s: &mut AppState| s.forget_discord_my_voice())
             }),
         ));
     }
-    page = page.child(toggle_row(
+    proc_rows.push(toggle(
         "dc-set-loopback-echo",
         "Game audio echo cancellation",
         Some("Removes speaker bleed using system audio loopback"),
@@ -2080,7 +1830,7 @@ fn voice_page(s: &AppState) -> El {
     let even_v = client.even_voices;
     let target_lufs = clamp_voice_target_lufs(client.voice_target_lufs);
     let mic_agc = client.mic_auto_gain;
-    page = page.child(toggle_row(
+    proc_rows.push(toggle(
         "dc-set-even-voices",
         "Level voices",
         None,
@@ -2090,7 +1840,7 @@ fn voice_page(s: &AppState) -> El {
         },
     ));
     if even_v {
-        page = page.child(step_row(
+        proc_rows.push(step_row(
             "dc-set-voice-lufs",
             "Voice target loudness",
             format_voice_lufs(target_lufs),
@@ -2106,7 +1856,7 @@ fn voice_page(s: &AppState) -> El {
             },
         ));
     }
-    page = page.child(toggle_row(
+    proc_rows.push(toggle(
         "dc-set-mic-agc",
         "Mic auto gain",
         None,
@@ -2121,36 +1871,35 @@ fn voice_page(s: &AppState) -> El {
         let echo = client.echo_cancellation;
         let auto_sens = client.auto_sensitivity;
         let sens = client.sensitivity.round() as i32;
-        page = page
-            .child(toggle_row(
-                "dc-set-others-ns",
-                "Noise suppression for others",
-                None,
-                others_ns,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "othersNoiseSuppression": !others_ns }));
-                },
-            ))
-            .child(toggle_row(
-                "dc-set-echo",
-                "Echo cancellation",
-                None,
-                echo,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "echoCancellation": !echo }));
-                },
-            ))
-            .child(toggle_row(
-                "dc-set-auto-sens",
-                "Automatically determine input sensitivity",
-                None,
-                auto_sens,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "autoSensitivity": !auto_sens }));
-                },
-            ));
+        proc_rows.push(toggle(
+            "dc-set-others-ns",
+            "Noise suppression for others",
+            None,
+            others_ns,
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "othersNoiseSuppression": !others_ns }));
+            },
+        ));
+        proc_rows.push(toggle(
+            "dc-set-echo",
+            "Echo cancellation",
+            None,
+            echo,
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "echoCancellation": !echo }));
+            },
+        ));
+        proc_rows.push(toggle(
+            "dc-set-auto-sens",
+            "Automatically determine input sensitivity",
+            None,
+            auto_sens,
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "autoSensitivity": !auto_sens }));
+            },
+        ));
         if !auto_sens {
-            page = page.child(step_row(
+            proc_rows.push(step_row(
                 "dc-set-sens",
                 "Input sensitivity",
                 format!("{sens} dB"),
@@ -2165,6 +1914,7 @@ fn voice_page(s: &AppState) -> El {
             ));
         }
     }
+    groups.push(group("Voice processing", proc_rows));
 
     let ptt = client.push_to_talk;
     let ptt_delay = client.ptt_delay;
@@ -2175,7 +1925,7 @@ fn voice_page(s: &AppState) -> El {
         .map(|k| k.keys.as_slice())
         .unwrap_or(&[]);
     let recording_ptt = ext.recording_keybind == Some(KeybindRecordTarget::PushToTalk);
-    page = page.child(toggle_row(
+    let mut ptt_rows = vec![toggle(
         "dc-set-ptt",
         "Push to talk",
         None,
@@ -2183,138 +1933,144 @@ fn voice_page(s: &AppState) -> El {
         move |s: &mut AppState| {
             s.save_discord_client_settings(json!({ "pushToTalk": !ptt }));
         },
-    ));
+    )];
     if ptt {
-        page = page
-            .child(value_row(
-                "Push to talk keys",
-                if recording_ptt {
-                    "Press a key…".into()
-                } else {
-                    keybind_label(ptt_keys)
-                },
-                Some(
-                    glass_button_opt(
-                        "dc-set-ptt-rec",
-                        if recording_ptt { "Stop" } else { "Record" },
-                        None,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        s.discord.settings_ext.recording_keybind = if recording_ptt {
-                            None
-                        } else {
-                            Some(KeybindRecordTarget::PushToTalk)
-                        };
-                    }),
-                ),
-            ))
-            .child(step_row(
-                "dc-set-ptt-delay",
-                "Release delay",
-                format!("{ptt_delay} ms"),
-                ptt_delay > 0,
-                ptt_delay < 2000,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "pttDelay": (ptt_delay - 50).max(0) }));
-                },
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(
-                        json!({ "pttDelay": (ptt_delay + 50).min(2000) }),
-                    );
-                },
-            ));
+        ptt_rows.push(value_row(
+            "Push to talk keys",
+            if recording_ptt {
+                "Press a key…".into()
+            } else {
+                keybind_label(ptt_keys)
+            },
+            Some(
+                set_btn(
+                    "dc-set-ptt-rec",
+                    if recording_ptt { "Stop" } else { "Record" },
+                    None,
+                )
+                .on_press(move |s: &mut AppState| {
+                    s.discord.settings_ext.recording_keybind = if recording_ptt {
+                        None
+                    } else {
+                        Some(KeybindRecordTarget::PushToTalk)
+                    };
+                }),
+            ),
+        ));
+        ptt_rows.push(step_row(
+            "dc-set-ptt-delay",
+            "Release delay",
+            format!("{ptt_delay} ms"),
+            ptt_delay > 0,
+            ptt_delay < 2000,
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "pttDelay": (ptt_delay - 50).max(0) }));
+            },
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "pttDelay": (ptt_delay + 50).min(2000) }));
+            },
+        ));
     }
+    groups.push(group("Input mode", ptt_rows));
 
     let atten = client.attenuation;
     let atten_self = client.attenuate_self;
     let atten_others = client.attenuate_others;
-    page = page
-        .child(section_head("Attenuation"))
-        .child(step_row(
-            "dc-set-atten",
-            "Attenuation",
-            format!("{atten}%"),
-            atten > 0,
-            atten < 100,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "attenuation": (atten - 10).max(0) }));
-            },
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "attenuation": (atten + 10).min(100) }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-atten-self",
-            "When I speak",
-            None,
-            atten_self,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "attenuateSelf": !atten_self }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-atten-others",
-            "When others speak",
-            None,
-            atten_others,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "attenuateOthers": !atten_others }));
-            },
-        ))
-        .child(section_head("Screen share"))
-        .child(choice_row(
-            "dc-set-gl-res",
-            "Default resolution",
-            None,
-            client.go_live_height.unwrap_or(1080),
-            vec![
-                (720, "720p"),
-                (1080, "1080p"),
-                (1440, "1440p"),
-                (0, "Source"),
-            ],
-            |s, v| {
-                s.discord.voice_ui.golive_height = v;
-                s.save_discord_client_settings(json!({ "goLiveHeight": v }));
-            },
-        ))
-        .child(choice_row(
-            "dc-set-gl-fps",
-            "Default frame rate",
-            None,
-            client.go_live_fps.unwrap_or(60),
-            vec![
-                (15, "15 fps"),
-                (30, "30 fps"),
-                (60, "60 fps"),
-                (120, "120 fps"),
-            ],
-            |s, v| {
-                s.discord.voice_ui.golive_fps = v;
-                s.save_discord_client_settings(json!({ "goLiveFps": v }));
-            },
-        ));
+    groups.push(group(
+        "Attenuation",
+        vec![
+            step_row(
+                "dc-set-atten",
+                "Attenuation",
+                format!("{atten}%"),
+                atten > 0,
+                atten < 100,
+                move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "attenuation": (atten - 10).max(0) }));
+                },
+                move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "attenuation": (atten + 10).min(100) }));
+                },
+            ),
+            toggle(
+                "dc-set-atten-self",
+                "When I speak",
+                None,
+                atten_self,
+                move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "attenuateSelf": !atten_self }));
+                },
+            ),
+            toggle(
+                "dc-set-atten-others",
+                "When others speak",
+                None,
+                atten_others,
+                move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "attenuateOthers": !atten_others }));
+                },
+            ),
+        ],
+    ));
 
     let hevc = client.go_live_hevc.unwrap_or(true);
-    page.child(toggle_row(
-        "dc-set-gl-hevc",
-        "HEVC encoding",
-        client.capture_mode.as_deref().map(|m| {
-            if m == "dxgi" {
-                "Using screen compatibility mode"
-            } else {
-                "Windows Graphics Capture"
-            }
-        }),
-        hevc,
-        move |s: &mut AppState| {
-            s.save_discord_client_settings(json!({ "goLiveHevc": !hevc }));
-        },
-    ))
+    groups.push(group(
+        "Screen share",
+        vec![
+            choice(
+                "dc-set-gl-res",
+                "Default resolution",
+                None,
+                client.go_live_height.unwrap_or(1080),
+                vec![
+                    (720, "720p"),
+                    (1080, "1080p"),
+                    (1440, "1440p"),
+                    (0, "Source"),
+                ],
+                |s, v| {
+                    s.discord.voice_ui.golive_height = v;
+                    s.save_discord_client_settings(json!({ "goLiveHeight": v }));
+                },
+            ),
+            choice(
+                "dc-set-gl-fps",
+                "Default frame rate",
+                None,
+                client.go_live_fps.unwrap_or(60),
+                vec![
+                    (15, "15 fps"),
+                    (30, "30 fps"),
+                    (60, "60 fps"),
+                    (120, "120 fps"),
+                ],
+                |s, v| {
+                    s.discord.voice_ui.golive_fps = v;
+                    s.save_discord_client_settings(json!({ "goLiveFps": v }));
+                },
+            ),
+            toggle(
+                "dc-set-gl-hevc",
+                "HEVC encoding",
+                client.capture_mode.as_deref().map(|m| {
+                    if m == "dxgi" {
+                        "Using screen compatibility mode"
+                    } else {
+                        "Windows Graphics Capture"
+                    }
+                }),
+                hevc,
+                move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "goLiveHevc": !hevc }));
+                },
+            ),
+        ],
+    ));
+
+    groups
 }
 
-fn chat_page(s: &AppState) -> El {
+fn chat_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let u = &ext.user;
     let font_idx = FONT_SIZES
@@ -2344,197 +2100,217 @@ fn chat_page(s: &AppState) -> El {
         .unwrap_or("exo")
         .to_string();
 
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(text("Chat").font(type_title()).color(FG).pb(6.0))
-        .child(section_head("Layout"))
-        .child(choice_row(
-            "dc-set-layout",
-            "Discord layout",
-            Some("Switch between Exo's top server bar and classic Discord's left server rail."),
-            layout_val,
-            vec![("exo".into(), "Exo"), ("classic".into(), "Classic Discord")],
-            |s, v| s.set_discord_layout(&v),
-        ))
-        .child(section_head("Messages"))
-        .child(toggle_row(
-            "dc-set-inline-embed",
-            "Show images from links",
-            None,
-            inline_embed,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "inlineEmbedMedia": !inline_embed }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-inline-att",
-            "Show uploaded images",
-            None,
-            inline_att,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "inlineAttachmentMedia": !inline_att }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-embeds",
-            "Show link previews",
-            None,
-            render_embeds,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "renderEmbeds": !render_embeds }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-reactions",
-            "Show reactions",
-            None,
-            render_react,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "renderReactions": !render_react }));
-            },
-        ))
-        .child(choice_row(
-            "dc-set-spoilers",
-            "Show spoilers",
-            None,
-            u.render_spoilers.clone(),
+    vec![
+        group(
+            "Layout",
+            vec![choice(
+                "dc-set-layout",
+                "Discord layout",
+                Some("Switch between Exo's top server bar and classic Discord's left server rail."),
+                layout_val,
+                vec![("exo".into(), "Exo"), ("classic".into(), "Classic Discord")],
+                |s, v: String| s.set_discord_layout(&v),
+            )],
+        ),
+        group(
+            "Messages",
             vec![
-                ("ON_CLICK".into(), "On click"),
-                ("ALWAYS".into(), "Always"),
-                ("IF_MODERATOR".into(), "On servers I moderate"),
+                toggle(
+                    "dc-set-inline-embed",
+                    "Show images from links",
+                    None,
+                    inline_embed,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "inlineEmbedMedia": !inline_embed }));
+                    },
+                ),
+                toggle(
+                    "dc-set-inline-att",
+                    "Show uploaded images",
+                    None,
+                    inline_att,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "inlineAttachmentMedia": !inline_att }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-set-embeds",
+                    "Show link previews",
+                    None,
+                    render_embeds,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "renderEmbeds": !render_embeds }));
+                    },
+                ),
+                toggle(
+                    "dc-set-reactions",
+                    "Show reactions",
+                    None,
+                    render_react,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "renderReactions": !render_react }));
+                    },
+                ),
+                choice(
+                    "dc-set-spoilers",
+                    "Show spoilers",
+                    None,
+                    u.render_spoilers.clone(),
+                    vec![
+                        ("ON_CLICK".into(), "On click"),
+                        ("ALWAYS".into(), "Always"),
+                        ("IF_MODERATOR".into(), "On servers I moderate"),
+                    ],
+                    |s, v: String| s.save_discord_user_settings(json!({ "renderSpoilers": v })),
+                ),
+                toggle(
+                    "dc-set-devmode",
+                    "Developer Mode",
+                    None,
+                    dev_mode,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "developerMode": !dev_mode }));
+                    },
+                ),
             ],
-            |s, v| s.save_discord_user_settings(json!({ "renderSpoilers": v })),
-        ))
-        .child(toggle_row(
-            "dc-set-devmode",
-            "Developer Mode",
-            None,
-            dev_mode,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "developerMode": !dev_mode }));
-            },
-        ))
-        .child(section_head("Display"))
-        .child(step_row(
-            "dc-set-font",
-            "Text size in chat",
-            format!("{}px", ext.chat_font_size),
-            font_idx > 0,
-            font_idx + 1 < FONT_SIZES.len(),
-            move |s: &mut AppState| {
-                if font_idx > 0 {
-                    s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx - 1];
-                }
-            },
-            move |s: &mut AppState| {
-                if font_idx + 1 < FONT_SIZES.len() {
-                    s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx + 1];
-                }
-            },
-        ))
-        .child(step_row(
-            "dc-set-zoom",
-            "Zoom",
-            format!("{}%", ext.chat_zoom),
-            zoom_idx > 0,
-            zoom_idx + 1 < ZOOM_LEVELS.len(),
-            move |s: &mut AppState| {
-                if zoom_idx > 0 {
-                    s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx - 1];
-                }
-            },
-            move |s: &mut AppState| {
-                if zoom_idx + 1 < ZOOM_LEVELS.len() {
-                    s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx + 1];
-                }
-            },
-        ))
-        .child(choice_row(
-            "dc-set-density",
-            "Message density",
-            None,
-            compact,
-            vec![(false, "Default"), (true, "Compact")],
-            |s, v| s.save_discord_user_settings(json!({ "messageDisplayCompact": v })),
-        ))
-        .child(choice_row(
-            "dc-set-role-style",
-            "Role colors",
-            None,
-            ext.role_style.clone(),
+        ),
+        group(
+            "Display",
             vec![
-                ("username".into(), "In names"),
-                ("dot".into(), "Next to names"),
-                ("hidden".into(), "Hidden"),
+                step_row(
+                    "dc-set-font",
+                    "Text size in chat",
+                    format!("{}px", ext.chat_font_size),
+                    font_idx > 0,
+                    font_idx + 1 < FONT_SIZES.len(),
+                    move |s: &mut AppState| {
+                        if font_idx > 0 {
+                            s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx - 1];
+                        }
+                    },
+                    move |s: &mut AppState| {
+                        if font_idx + 1 < FONT_SIZES.len() {
+                            s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx + 1];
+                        }
+                    },
+                ),
+                step_row(
+                    "dc-set-zoom",
+                    "Zoom",
+                    format!("{}%", ext.chat_zoom),
+                    zoom_idx > 0,
+                    zoom_idx + 1 < ZOOM_LEVELS.len(),
+                    move |s: &mut AppState| {
+                        if zoom_idx > 0 {
+                            s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx - 1];
+                        }
+                    },
+                    move |s: &mut AppState| {
+                        if zoom_idx + 1 < ZOOM_LEVELS.len() {
+                            s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx + 1];
+                        }
+                    },
+                ),
+                choice(
+                    "dc-set-density",
+                    "Message density",
+                    None,
+                    compact,
+                    vec![(false, "Default"), (true, "Compact")],
+                    |s, v| s.save_discord_user_settings(json!({ "messageDisplayCompact": v })),
+                ),
+                choice(
+                    "dc-set-role-style",
+                    "Role colors",
+                    None,
+                    ext.role_style.clone(),
+                    vec![
+                        ("username".into(), "In names"),
+                        ("dot".into(), "Next to names"),
+                        ("hidden".into(), "Hidden"),
+                    ],
+                    |s, v: String| s.discord.settings_ext.role_style = v,
+                ),
+                choice(
+                    "dc-set-timefmt",
+                    "Time format",
+                    None,
+                    u.timestamp_hour_cycle,
+                    vec![(0, "Auto"), (1, "12-hour"), (2, "24-hour")],
+                    |s, v| s.save_discord_user_settings(json!({ "timestampHourCycle": v })),
+                ),
             ],
-            |s, v| s.discord.settings_ext.role_style = v,
-        ))
-        .child(choice_row(
-            "dc-set-timefmt",
-            "Time format",
-            None,
-            u.timestamp_hour_cycle,
-            vec![(0, "Auto"), (1, "12-hour"), (2, "24-hour")],
-            |s, v| s.save_discord_user_settings(json!({ "timestampHourCycle": v })),
-        ))
-        .child(section_head("Motion"))
-        .child(toggle_row(
-            "dc-set-redmotion",
-            "Reduce motion",
-            None,
-            reduce_motion,
-            move |s: &mut AppState| {
-                s.discord.settings_ext.reduce_motion = !reduce_motion;
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-gifauto",
-            "Play GIFs",
-            None,
-            gif_auto,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "gifAutoPlay": !gif_auto }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-animemoji",
-            "Play animated emoji",
-            None,
-            anim_emoji,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "animateEmoji": !anim_emoji }));
-            },
-        ))
-        .child(choice_row(
-            "dc-set-animsticker",
-            "Play stickers",
-            None,
-            u.animate_stickers,
-            vec![(0, "Always"), (1, "On interaction"), (2, "Never")],
-            |s, v| s.save_discord_user_settings(json!({ "animateStickers": v })),
-        ))
-        .child(section_head("Text-to-speech"))
-        .child(toggle_row(
-            "dc-set-tts",
-            "/tts command",
-            None,
-            tts,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "enableTtsCommand": !tts }));
-            },
-        ))
-        .child(section_head("Streamer Mode"))
-        .child(toggle_row(
-            "dc-set-streamer",
-            "Streamer Mode",
-            Some("Hides personal info, invite links, sounds, and notifications while streaming"),
-            streamer,
-            move |s: &mut AppState| s.set_discord_streamer_mode(!streamer),
-        ))
+        ),
+        group(
+            "Motion",
+            vec![
+                toggle(
+                    "dc-set-redmotion",
+                    "Reduce motion",
+                    None,
+                    reduce_motion,
+                    move |s: &mut AppState| {
+                        s.discord.settings_ext.reduce_motion = !reduce_motion;
+                    },
+                ),
+                toggle(
+                    "dc-set-gifauto",
+                    "Play GIFs",
+                    None,
+                    gif_auto,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "gifAutoPlay": !gif_auto }));
+                    },
+                ),
+                toggle(
+                    "dc-set-animemoji",
+                    "Play animated emoji",
+                    None,
+                    anim_emoji,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(json!({ "animateEmoji": !anim_emoji }));
+                    },
+                ),
+                choice(
+                    "dc-set-animsticker",
+                    "Play stickers",
+                    None,
+                    u.animate_stickers,
+                    vec![(0, "Always"), (1, "On interaction"), (2, "Never")],
+                    |s, v| s.save_discord_user_settings(json!({ "animateStickers": v })),
+                ),
+            ],
+        ),
+        group(
+            "Text-to-speech",
+            vec![toggle(
+                "dc-set-tts",
+                "/tts command",
+                None,
+                tts,
+                move |s: &mut AppState| {
+                    s.save_discord_user_settings(json!({ "enableTtsCommand": !tts }));
+                },
+            )],
+        ),
+        group(
+            "Streaming",
+            vec![toggle(
+                "dc-set-streamer",
+                "Streamer Mode",
+                Some(
+                    "Hides personal info, invite links, sounds, and notifications while streaming",
+                ),
+                streamer,
+                move |s: &mut AppState| s.set_discord_streamer_mode(!streamer),
+            )],
+        ),
+    ]
 }
 
-fn notifications_page(s: &AppState) -> El {
+fn notifications_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let c = &ext.client;
     let u = &ext.user;
@@ -2549,96 +2325,8 @@ fn notifications_page(s: &AppState) -> El {
     let online_notif = u.enable_friend_online_notifications;
     let prof_notif = u.enable_profile_updates_notifications;
 
-    let mut page = col()
-        .w_full()
-        .gap(4.0)
-        .child(text("Notifications").font(type_title()).color(FG).pb(6.0))
-        .child(toggle_row(
-            "dc-set-desknotif",
-            "Desktop notifications",
-            None,
-            desk,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "desktopNotifications": !desk }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-flash",
-            "Flash the taskbar",
-            None,
-            flash,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "taskbarFlash": !flash }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-badge",
-            "Unread badge",
-            None,
-            badge,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "unreadBadge": !badge }));
-            },
-        ))
-        .child(section_head("Notify me about"))
-        .child(toggle_row(
-            "dc-set-n-live",
-            "People I know going live",
-            None,
-            stream_notif,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "streamNotificationsEnabled": !stream_notif }),
-                );
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-n-anniv",
-            "Friendship anniversaries",
-            None,
-            anniv_notif,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "enableFriendAnniversaryNotifications": !anniv_notif }),
-                );
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-n-online",
-            "Friends coming online",
-            None,
-            online_notif,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "enableFriendOnlineNotifications": !online_notif }),
-                );
-            },
-        ))
-        .child(toggle_row(
-            "dc-set-n-prof",
-            "Friends' profile updates",
-            None,
-            prof_notif,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "enableProfileUpdatesNotifications": !prof_notif }),
-                );
-            },
-        ))
-        .child(choice_row(
-            "dc-set-n-react",
-            "Reactions to my messages",
-            None,
-            u.reaction_notifications,
-            vec![
-                (0, "All messages"),
-                (1, "Only direct messages"),
-                (2, "Never"),
-            ],
-            |s, v| s.save_discord_user_settings(json!({ "reactionNotifications": v })),
-        ))
-        .child(section_head("Sounds"))
-        .child(toggle_row(
+    let mut sound_rows = vec![
+        toggle(
             "dc-set-mute-sounds",
             "Mute all sounds",
             None,
@@ -2646,8 +2334,8 @@ fn notifications_page(s: &AppState) -> El {
             move |s: &mut AppState| {
                 s.save_discord_client_settings(json!({ "disableAllSounds": !mute_all }));
             },
-        ))
-        .child(step_row(
+        ),
+        step_row(
             "dc-set-sound-vol",
             "Sound volume",
             format!("{sound_vol}%"),
@@ -2659,93 +2347,157 @@ fn notifications_page(s: &AppState) -> El {
             move |s: &mut AppState| {
                 s.save_discord_client_settings(json!({ "soundVolume": (sound_vol + 10).min(100) }));
             },
-        ))
-        .child(sound_toggle_row("message1", "New message", c))
-        .child(
-            row()
-                .w_full()
-                .min_h(40.0)
-                .py(8.0)
-                .justify_between()
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                .child(
-                    text("New message in the channel I'm reading")
-                        .font(type_body())
-                        .color(FG),
-                )
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(
-                            glass_button_opt("dc-snd-prev-message3", "Preview", None, false)
-                                .on_press(|s: &mut AppState| {
-                                    s.play_discord_ui_sound("message3", true)
-                                }),
-                        )
-                        .child(
-                            filter_pill(
-                                "dc-snd-sel-ch",
-                                if sel_sound && !mute_all { "On" } else { "Off" },
-                                sel_sound && !mute_all,
-                            )
-                            .on_press(move |s: &mut AppState| {
-                                s.save_discord_client_settings(
-                                    json!({ "selectedChannelSound": !sel_sound }),
-                                );
-                            }),
-                        ),
-                ),
-        );
-
+        ),
+        sound_toggle_row("message1", "New message", c),
+    ];
+    let sel_on = sel_sound && !mute_all;
+    sound_rows.push(
+        SetRow::new("New message in the channel I'm reading")
+            .control(controls(vec![
+                set_btn("dc-snd-prev-message3", "Preview", None)
+                    .on_press(|s: &mut AppState| s.play_discord_ui_sound("message3", true)),
+                chip(Choice::new(
+                    "dc-snd-sel-ch",
+                    if sel_on { "On" } else { "Off" },
+                    sel_on,
+                    move |s: &mut AppState| {
+                        s.save_discord_client_settings(
+                            json!({ "selectedChannelSound": !sel_sound }),
+                        );
+                    },
+                )),
+            ]))
+            .build(),
+    );
     for (snd, label) in CALL_SOUNDS {
-        page = page.child(sound_toggle_row(snd, label, c));
+        sound_rows.push(sound_toggle_row(snd, label, c));
     }
-    page
+
+    vec![
+        group(
+            "Desktop",
+            vec![
+                toggle(
+                    "dc-set-desknotif",
+                    "Desktop notifications",
+                    None,
+                    desk,
+                    move |s: &mut AppState| {
+                        s.save_discord_client_settings(json!({ "desktopNotifications": !desk }));
+                    },
+                ),
+                toggle(
+                    "dc-set-flash",
+                    "Flash the taskbar",
+                    None,
+                    flash,
+                    move |s: &mut AppState| {
+                        s.save_discord_client_settings(json!({ "taskbarFlash": !flash }));
+                    },
+                ),
+                toggle(
+                    "dc-set-badge",
+                    "Unread badge",
+                    None,
+                    badge,
+                    move |s: &mut AppState| {
+                        s.save_discord_client_settings(json!({ "unreadBadge": !badge }));
+                    },
+                ),
+            ],
+        ),
+        group(
+            "Notify me about",
+            vec![
+                toggle(
+                    "dc-set-n-live",
+                    "People I know going live",
+                    None,
+                    stream_notif,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "streamNotificationsEnabled": !stream_notif }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-set-n-anniv",
+                    "Friendship anniversaries",
+                    None,
+                    anniv_notif,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "enableFriendAnniversaryNotifications": !anniv_notif }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-set-n-online",
+                    "Friends coming online",
+                    None,
+                    online_notif,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "enableFriendOnlineNotifications": !online_notif }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-set-n-prof",
+                    "Friends' profile updates",
+                    None,
+                    prof_notif,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "enableProfileUpdatesNotifications": !prof_notif }),
+                        );
+                    },
+                ),
+                choice(
+                    "dc-set-n-react",
+                    "Reactions to my messages",
+                    None,
+                    u.reaction_notifications,
+                    vec![
+                        (0, "All messages"),
+                        (1, "Only direct messages"),
+                        (2, "Never"),
+                    ],
+                    |s, v| s.save_discord_user_settings(json!({ "reactionNotifications": v })),
+                ),
+            ],
+        ),
+        group("Sounds", sound_rows),
+    ]
 }
 
 fn sound_toggle_row(sound: &'static str, label: &'static str, c: &DiscordClientSettings) -> El {
     let off = c.disabled_sounds.iter().any(|x| x == sound);
     let enabled = !off && !c.disable_all_sounds;
-    row()
+    SetRow::new(label)
         .key(format!("dc-snd-row-{sound}"))
-        .w_full()
-        .min_h(40.0)
-        .py(8.0)
-        .justify_between()
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .child(text(label).font(type_body()).color(FG))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(
-                    glass_button_opt("dc-snd-prev", "Preview", None, false)
-                        .key(format!("dc-snd-prev-{sound}"))
-                        .on_press(move |s: &mut AppState| s.play_discord_ui_sound(sound, true)),
-                )
-                .child(
-                    filter_pill(
-                        format!("dc-snd-tog-{sound}"),
-                        if enabled { "On" } else { "Off" },
-                        enabled,
-                    )
-                    .on_press(move |s: &mut AppState| {
-                        let mut list = s.discord.settings_ext.client.disabled_sounds.clone();
-                        if list.iter().any(|x| x == sound) {
-                            list.retain(|x| x != sound);
-                        } else {
-                            list.push(sound.to_string());
-                        }
-                        s.save_discord_client_settings(json!({ "disabledSounds": list }));
-                    }),
-                ),
-        )
+        .control(controls(vec![
+            set_btn(format!("dc-snd-prev-{sound}"), "Preview", None)
+                .on_press(move |s: &mut AppState| s.play_discord_ui_sound(sound, true)),
+            chip(Choice::new(
+                format!("dc-snd-tog-{sound}"),
+                if enabled { "On" } else { "Off" },
+                enabled,
+                move |s: &mut AppState| {
+                    let mut list = s.discord.settings_ext.client.disabled_sounds.clone();
+                    if list.iter().any(|x| x == sound) {
+                        list.retain(|x| x != sound);
+                    } else {
+                        list.push(sound.to_string());
+                    }
+                    s.save_discord_client_settings(json!({ "disabledSounds": list }));
+                },
+            )),
+        ]))
+        .build()
 }
 
-fn privacy_page(s: &AppState) -> El {
+fn privacy_page(s: &AppState) -> Vec<Group> {
     let u = &s.discord.settings_ext.user;
     let dms_restricted = u
         .default_guilds_restricted_v2
@@ -2778,153 +2530,170 @@ fn privacy_page(s: &AppState) -> El {
         }
     };
 
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(text("Privacy").font(type_title()).color(FG).pb(6.0))
-        .child(section_head("Activity"))
-        .child(toggle_row(
-            "dc-priv-online",
-            "Share when I come online",
-            None,
-            online_share,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "notifyFriendsOnComeOnline": !online_share }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-priv-live",
-            "Share when I start streaming",
-            None,
-            live_share,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "notifyServerMembersOnGoLive": !live_share }));
-            },
-        ))
-        .child(choice_row(
-            "dc-priv-act-def",
-            "Share my activity in new servers",
-            None,
-            act_default,
-            vec![(1, "All servers"), (2, "Up to 200 members"), (3, "None")],
-            |s, v| s.save_discord_user_settings(json!({ "defaultGuildsActivityRestrictedV2": v })),
-        ))
-        .child(toggle_row(
-            "dc-priv-join-f",
-            "Friends can join my game",
-            None,
-            join_friends,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "allowActivityPartyPrivacyFriends": !join_friends }),
-                );
-            },
-        ))
-        .child(toggle_row(
-            "dc-priv-join-vc",
-            "Voice channel members can join my game",
-            None,
-            join_vc,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "allowActivityPartyPrivacyVoiceChannel": !join_vc }),
-                );
-            },
-        ))
-        .child(section_head("Direct messages"))
-        .child(toggle_row(
-            "dc-priv-dms",
-            "Allow DMs from server members",
-            None,
-            !dms_restricted,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(
-                    json!({ "defaultGuildsRestrictedV2": !dms_restricted }),
-                );
-            },
-        ))
-        .child(choice_row(
-            "dc-priv-spam",
-            "Filter spam",
-            None,
-            spam_val,
-            vec![(3, "All"), (2, "From non-friends"), (1, "Off")],
-            |s, v| s.save_discord_user_settings(json!({ "dmSpamFilterV2": v })),
-        ))
-        .child(section_head("Friend requests from"))
-        .child(toggle_row(
-            "dc-priv-fr-all",
-            "Everyone",
-            None,
-            everyone,
-            move |s: &mut AppState| {
-                let next = if everyone { 14 & !8 } else { 14 };
-                s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-priv-fr-fof",
-            "Friends of friends",
-            None,
-            fof,
-            move |s: &mut AppState| {
-                let next = if fof { flags & !2 & !8 } else { flags | 2 };
-                s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-priv-fr-srv",
-            "Server members",
-            None,
-            srv_m,
-            move |s: &mut AppState| {
-                let next = if srv_m { flags & !4 & !8 } else { flags | 4 };
-                s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
-            },
-        ))
-        .child(toggle_row(
-            "dc-priv-fr-notes",
-            "Show notes on friend requests",
-            None,
-            show_notes,
-            move |s: &mut AppState| {
-                s.save_discord_user_settings(json!({ "hideFriendRequestNotes": show_notes }));
-            },
-        ))
-        .child(section_head("Your data"))
-        .child(choice_row(
-            "dc-priv-vis",
-            "Share my full profile with",
-            None,
-            if u.profile_visibility == 0 {
-                3
-            } else {
-                u.profile_visibility
-            },
+    vec![
+        group(
+            "Activity",
             vec![
-                (3, "Friends and all servers"),
-                (2, "Friends and small servers"),
-                (1, "Friends only"),
+                toggle(
+                    "dc-priv-online",
+                    "Share when I come online",
+                    None,
+                    online_share,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "notifyFriendsOnComeOnline": !online_share }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-priv-live",
+                    "Share when I start streaming",
+                    None,
+                    live_share,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "notifyServerMembersOnGoLive": !live_share }),
+                        );
+                    },
+                ),
+                choice(
+                    "dc-priv-act-def",
+                    "Share my activity in new servers",
+                    None,
+                    act_default,
+                    vec![(1, "All servers"), (2, "Up to 200 members"), (3, "None")],
+                    |s, v| {
+                        s.save_discord_user_settings(
+                            json!({ "defaultGuildsActivityRestrictedV2": v }),
+                        )
+                    },
+                ),
+                toggle(
+                    "dc-priv-join-f",
+                    "Friends can join my game",
+                    None,
+                    join_friends,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "allowActivityPartyPrivacyFriends": !join_friends }),
+                        );
+                    },
+                ),
+                toggle(
+                    "dc-priv-join-vc",
+                    "Voice channel members can join my game",
+                    None,
+                    join_vc,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "allowActivityPartyPrivacyVoiceChannel": !join_vc }),
+                        );
+                    },
+                ),
             ],
-            |s, v| s.save_discord_user_settings(json!({ "profileVisibility": v })),
-        ))
+        ),
+        group(
+            "Direct messages",
+            vec![
+                toggle(
+                    "dc-priv-dms",
+                    "Allow DMs from server members",
+                    None,
+                    !dms_restricted,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "defaultGuildsRestrictedV2": !dms_restricted }),
+                        );
+                    },
+                ),
+                choice(
+                    "dc-priv-spam",
+                    "Filter spam",
+                    None,
+                    spam_val,
+                    vec![(3, "All"), (2, "From non-friends"), (1, "Off")],
+                    |s, v| s.save_discord_user_settings(json!({ "dmSpamFilterV2": v })),
+                ),
+            ],
+        ),
+        group(
+            "Friend requests from",
+            vec![
+                toggle(
+                    "dc-priv-fr-all",
+                    "Everyone",
+                    None,
+                    everyone,
+                    move |s: &mut AppState| {
+                        let next = if everyone { 14 & !8 } else { 14 };
+                        s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
+                    },
+                ),
+                toggle(
+                    "dc-priv-fr-fof",
+                    "Friends of friends",
+                    None,
+                    fof,
+                    move |s: &mut AppState| {
+                        let next = if fof { flags & !2 & !8 } else { flags | 2 };
+                        s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
+                    },
+                ),
+                toggle(
+                    "dc-priv-fr-srv",
+                    "Server members",
+                    None,
+                    srv_m,
+                    move |s: &mut AppState| {
+                        let next = if srv_m { flags & !4 & !8 } else { flags | 4 };
+                        s.save_discord_user_settings(json!({ "friendSourceFlags": next }));
+                    },
+                ),
+                toggle(
+                    "dc-priv-fr-notes",
+                    "Show notes on friend requests",
+                    None,
+                    show_notes,
+                    move |s: &mut AppState| {
+                        s.save_discord_user_settings(
+                            json!({ "hideFriendRequestNotes": show_notes }),
+                        );
+                    },
+                ),
+            ],
+        ),
+        group(
+            "Your data",
+            vec![choice(
+                "dc-priv-vis",
+                "Share my full profile with",
+                None,
+                if u.profile_visibility == 0 {
+                    3
+                } else {
+                    u.profile_visibility
+                },
+                vec![
+                    (3, "Friends and all servers"),
+                    (2, "Friends and small servers"),
+                    (1, "Friends only"),
+                ],
+                |s, v| s.save_discord_user_settings(json!({ "profileVisibility": v })),
+            )],
+        ),
+    ]
 }
 
-fn keybinds_page(s: &AppState) -> El {
+fn keybinds_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let binds = &ext.client.keybinds;
-    let mut page = col()
-        .w_full()
-        .gap(8.0)
-        .child(text("Keybinds").font(type_title()).color(FG));
+    let mut rows = Vec::new();
 
     if binds.is_empty() && ext.new_keybind_action.is_none() {
-        page = page.child(
-            text("Set a key to mute, deafen or push to talk from any game.")
-                .font(type_body())
-                .color(fg_muted())
-                .py(12.0),
-        );
+        rows.push(card_note(
+            "Set a key to mute, deafen or push to talk from any game.",
+            fg_muted(),
+        ));
     }
 
     for (idx, bind) in binds.iter().enumerate() {
@@ -2934,148 +2703,106 @@ fn keybinds_page(s: &AppState) -> El {
             .find(|(v, _)| *v == bind.action)
             .map(|(_, l)| *l)
             .unwrap_or(bind.action.as_str());
-        page = page.child(
-            row()
+        rows.push(
+            SetRow::new(action_label)
                 .key(format!("dc-kb-{idx}"))
-                .w_full()
-                .py(8.0)
-                .gap(8.0)
-                .justify_between()
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                .child(
-                    col()
-                        .gap(2.0)
-                        .child(text(action_label).font(type_body()).color(FG))
-                        .child(
-                            text(if recording {
-                                "Press keys…".into()
-                            } else {
-                                keybind_label(&bind.keys)
-                            })
-                            .font(type_label())
-                            .color(if recording {
-                                good()
-                            } else {
-                                fg_muted()
-                            }),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(
-                            glass_button_opt(
-                                "dc-kb-rec",
-                                if recording { "Stop" } else { "Edit" },
-                                None,
-                                false,
-                            )
-                            .key(format!("dc-kb-rec-{idx}"))
-                            .on_press(move |s: &mut AppState| {
-                                s.discord.settings_ext.recording_keybind = if recording {
-                                    None
-                                } else {
-                                    Some(KeybindRecordTarget::Existing(idx))
-                                };
-                            }),
-                        )
-                        .child(
-                            glass_button_opt("dc-kb-del", "Delete", None, false)
-                                .key(format!("dc-kb-del-{idx}"))
-                                .on_press(move |s: &mut AppState| {
-                                    let mut next = s.discord.settings_ext.client.keybinds.clone();
-                                    if idx < next.len() {
-                                        next.remove(idx);
-                                        s.save_discord_client_settings(json!({ "keybinds": next }));
-                                    }
-                                }),
-                        ),
-                ),
+                .detail(Some(if recording {
+                    "Press keys…".into()
+                } else {
+                    keybind_label(&bind.keys)
+                }))
+                .control(controls(vec![
+                    set_btn(
+                        format!("dc-kb-rec-{idx}"),
+                        if recording { "Stop" } else { "Edit" },
+                        None,
+                    )
+                    .on_press(move |s: &mut AppState| {
+                        s.discord.settings_ext.recording_keybind = if recording {
+                            None
+                        } else {
+                            Some(KeybindRecordTarget::Existing(idx))
+                        };
+                    }),
+                    set_btn(format!("dc-kb-del-{idx}"), "Delete", None).on_press(
+                        move |s: &mut AppState| {
+                            let mut next = s.discord.settings_ext.client.keybinds.clone();
+                            if idx < next.len() {
+                                next.remove(idx);
+                                s.save_discord_client_settings(json!({ "keybinds": next }));
+                            }
+                        },
+                    ),
+                ]))
+                .build(),
         );
+    }
+
+    let adding = ext.new_keybind_action.is_some();
+    let add_btn = (!adding).then(|| {
+        set_btn("dc-kb-add", "Add keybind", None).on_press(|s: &mut AppState| {
+            s.discord.settings_ext.new_keybind_action = Some("PUSH_TO_TALK".into());
+        })
+    });
+    let n = rows.len();
+    let mut groups = Vec::new();
+    if n > 0 {
+        groups.push(Group::card("Keybinds", add_btn, card_of(rows), n));
     }
 
     if let Some(ref cur_act) = ext.new_keybind_action {
-        let mut act_pills = row().gap(6.0).wrap();
-        for (val, lbl) in KEYBIND_ACTIONS {
-            let active = cur_act == val;
-            act_pills = act_pills.child(
-                filter_pill(format!("dc-kb-act-{val}"), lbl, active).on_press(
+        let actions = KEYBIND_ACTIONS
+            .iter()
+            .map(|&(val, lbl)| {
+                Choice::new(
+                    format!("dc-kb-act-{val}"),
+                    lbl,
+                    cur_act == val,
                     move |s: &mut AppState| {
                         s.discord.settings_ext.new_keybind_action = Some(val.to_string());
                     },
-                ),
-            );
-        }
+                )
+            })
+            .collect();
         let rec_new = ext.recording_keybind == Some(KeybindRecordTarget::New);
-        page = page.child(
-            col()
-                .w_full()
-                .padding(12.0)
-                .gap(8.0)
-                .radius(RADIUS_CARD)
-                .fill(BG)
-                .border(1.0, hairline())
-                .child(text("New keybind").font(type_section()).color(FG))
-                .child(act_pills)
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(
-                            primary_button(
-                                "dc-kb-new-rec",
-                                if rec_new {
-                                    "Press a key…"
-                                } else {
-                                    "Record key"
-                                },
-                                None,
-                            )
-                            .on_press(|s: &mut AppState| {
-                                s.discord.settings_ext.recording_keybind =
-                                    Some(KeybindRecordTarget::New);
-                            }),
+        groups.push(group(
+            "New keybind",
+            vec![
+                choice_row("Action", None, actions),
+                SetRow::new("Key")
+                    .control(controls(vec![
+                        set_btn("dc-kb-new-cancel", "Cancel", None).on_press(|s: &mut AppState| {
+                            s.discord.settings_ext.new_keybind_action = None;
+                            s.discord.settings_ext.recording_keybind = None;
+                        }),
+                        set_primary_btn(
+                            "dc-kb-new-rec",
+                            if rec_new {
+                                "Press a key…"
+                            } else {
+                                "Record key"
+                            },
+                            None,
                         )
-                        .child(
-                            glass_button_opt("dc-kb-new-cancel", "Cancel", None, false).on_press(
-                                |s: &mut AppState| {
-                                    s.discord.settings_ext.new_keybind_action = None;
-                                    s.discord.settings_ext.recording_keybind = None;
-                                },
-                            ),
-                        ),
-                ),
-        );
-    } else {
-        page = page.child(row().pt(6.0).child(
-            glass_button_opt("dc-kb-add", "Add keybind", None, false).on_press(
-                |s: &mut AppState| {
-                    s.discord.settings_ext.new_keybind_action = Some("PUSH_TO_TALK".into());
-                },
-            ),
+                        .on_press(|s: &mut AppState| {
+                            s.discord.settings_ext.recording_keybind =
+                                Some(KeybindRecordTarget::New);
+                        }),
+                    ]))
+                    .build(),
+            ],
         ));
     }
-    page
+    groups
 }
 
-fn connected_apps_page(s: &AppState) -> El {
+fn connected_apps_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let hides = ext.streamer_hides();
-    let mut page = col()
-        .w_full()
-        .gap(6.0)
-        .child(text("Connected apps").font(type_title()).color(FG))
-        .child(section_head("Connections"));
 
+    let mut conn_rows = Vec::new();
     if ext.connections.is_empty() {
-        page = page.child(
-            text("No connected accounts.")
-                .font(type_body())
-                .color(fg_muted())
-                .py(6.0),
-        );
+        conn_rows.push(card_note("No connected accounts.", fg_muted()));
     } else {
         for (i, c) in ext.connections.iter().enumerate() {
             let kind = c.r#type.clone().unwrap_or_else(|| "Account".into());
@@ -3084,7 +2811,7 @@ fn connected_apps_page(s: &AppState) -> El {
             } else {
                 c.name.clone().unwrap_or_default()
             };
-            page = page.child(value_row(
+            conn_rows.push(value_row(
                 &format!("{kind} ({i})"),
                 if c.revoked {
                     format!("{name} · Disconnected")
@@ -3096,100 +2823,235 @@ fn connected_apps_page(s: &AppState) -> El {
         }
     }
 
-    page = page.child(section_head("Authorized apps"));
+    let mut app_rows = Vec::new();
     if ext.apps.is_empty() {
-        page = page.child(
-            text("No authorized apps.")
-                .font(type_body())
-                .color(fg_muted())
-                .py(6.0),
-        );
+        app_rows.push(card_note("No authorized apps.", fg_muted()));
     } else {
         for app in &ext.apps {
             let id = app.id.clone();
-            page = page.child(
-                row()
+            app_rows.push(
+                SetRow::new(app.name.clone().unwrap_or_else(|| "App".into()))
                     .key(format!("dc-app-{}", app.id))
-                    .w_full()
-                    .py(8.0)
-                    .justify_between()
-                    .center_y()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-                    .child(
-                        col()
-                            .gap(2.0)
-                            .child(
-                                text(app.name.clone().unwrap_or_else(|| "App".into()))
-                                    .font(type_body())
-                                    .color(FG),
-                            )
-                            .children(app.description.as_ref().filter(|d| !d.is_empty()).map(
-                                |d| {
-                                    text(d.clone())
-                                        .font(type_label())
-                                        .color(fg_muted())
-                                        .truncate()
-                                },
-                            )),
-                    )
-                    .child(
-                        glass_button_opt("dc-app-deauth", "Deauthorize", None, false)
-                            .key(format!("dc-app-deauth-{}", app.id))
+                    .detail(app.description.clone().filter(|d| !d.is_empty()))
+                    .control(
+                        set_btn(format!("dc-app-deauth-{}", app.id), "Deauthorize", None)
                             .on_press(move |s: &mut AppState| s.deauthorize_discord_app(&id)),
-                    ),
+                    )
+                    .build(),
             );
         }
     }
-    page
+
+    vec![
+        group("Connections", conn_rows),
+        group("Authorized apps", app_rows),
+    ]
+}
+
+const SEARCH_INDEX: &[(&str, DiscordSettingsPage)] = &[
+    ("Microphone", DiscordSettingsPage::Voice),
+    ("Microphone volume", DiscordSettingsPage::Voice),
+    ("Speaker", DiscordSettingsPage::Voice),
+    ("Speaker volume", DiscordSettingsPage::Voice),
+    ("Soundboard volume", DiscordSettingsPage::Voice),
+    ("Input level", DiscordSettingsPage::Voice),
+    ("Test microphone", DiscordSettingsPage::Voice),
+    ("Voice cleanup", DiscordSettingsPage::Voice),
+    ("Processing tier", DiscordSettingsPage::Voice),
+    ("Only my voice", DiscordSettingsPage::Voice),
+    ("Game audio echo cancellation", DiscordSettingsPage::Voice),
+    ("Level voices", DiscordSettingsPage::Voice),
+    ("Voice target loudness", DiscordSettingsPage::Voice),
+    ("Mic auto gain", DiscordSettingsPage::Voice),
+    ("Noise suppression for others", DiscordSettingsPage::Voice),
+    ("Echo cancellation", DiscordSettingsPage::Voice),
+    ("Input sensitivity", DiscordSettingsPage::Voice),
+    ("Push to talk", DiscordSettingsPage::Voice),
+    ("Release delay", DiscordSettingsPage::Voice),
+    ("Attenuation", DiscordSettingsPage::Voice),
+    ("Default resolution", DiscordSettingsPage::Voice),
+    ("Default frame rate", DiscordSettingsPage::Voice),
+    ("HEVC encoding", DiscordSettingsPage::Voice),
+    ("Discord layout", DiscordSettingsPage::Chat),
+    ("Show images from links", DiscordSettingsPage::Chat),
+    ("Show uploaded images", DiscordSettingsPage::Chat),
+    ("Show link previews", DiscordSettingsPage::Chat),
+    ("Show reactions", DiscordSettingsPage::Chat),
+    ("Show spoilers", DiscordSettingsPage::Chat),
+    ("Developer Mode", DiscordSettingsPage::Chat),
+    ("Text size in chat", DiscordSettingsPage::Chat),
+    ("Zoom", DiscordSettingsPage::Chat),
+    ("Message density", DiscordSettingsPage::Chat),
+    ("Role colors", DiscordSettingsPage::Chat),
+    ("Time format", DiscordSettingsPage::Chat),
+    ("Reduce motion", DiscordSettingsPage::Chat),
+    ("Play GIFs", DiscordSettingsPage::Chat),
+    ("Play animated emoji", DiscordSettingsPage::Chat),
+    ("Play stickers", DiscordSettingsPage::Chat),
+    ("/tts command", DiscordSettingsPage::Chat),
+    ("Streamer Mode", DiscordSettingsPage::Chat),
+    ("Desktop notifications", DiscordSettingsPage::Notifications),
+    ("Flash the taskbar", DiscordSettingsPage::Notifications),
+    ("Unread badge", DiscordSettingsPage::Notifications),
+    (
+        "People I know going live",
+        DiscordSettingsPage::Notifications,
+    ),
+    (
+        "Friendship anniversaries",
+        DiscordSettingsPage::Notifications,
+    ),
+    ("Friends coming online", DiscordSettingsPage::Notifications),
+    (
+        "Friends' profile updates",
+        DiscordSettingsPage::Notifications,
+    ),
+    (
+        "Reactions to my messages",
+        DiscordSettingsPage::Notifications,
+    ),
+    ("Mute all sounds", DiscordSettingsPage::Notifications),
+    ("Sound volume", DiscordSettingsPage::Notifications),
+    ("New message", DiscordSettingsPage::Notifications),
+    ("Share when I come online", DiscordSettingsPage::Privacy),
+    ("Share when I start streaming", DiscordSettingsPage::Privacy),
+    (
+        "Share my activity in new servers",
+        DiscordSettingsPage::Privacy,
+    ),
+    ("Friends can join my game", DiscordSettingsPage::Privacy),
+    (
+        "Voice channel members can join my game",
+        DiscordSettingsPage::Privacy,
+    ),
+    (
+        "Allow DMs from server members",
+        DiscordSettingsPage::Privacy,
+    ),
+    ("Filter spam", DiscordSettingsPage::Privacy),
+    ("Friend requests", DiscordSettingsPage::Privacy),
+    (
+        "Show notes on friend requests",
+        DiscordSettingsPage::Privacy,
+    ),
+    ("Share my full profile with", DiscordSettingsPage::Privacy),
+    ("Display name", DiscordSettingsPage::Account),
+    ("Username", DiscordSettingsPage::Account),
+    ("Email", DiscordSettingsPage::Account),
+    ("Phone number", DiscordSettingsPage::Account),
+    ("Status", DiscordSettingsPage::Account),
+    ("Custom status", DiscordSettingsPage::Account),
+    ("Password", DiscordSettingsPage::Account),
+    ("Multi-factor authentication", DiscordSettingsPage::Account),
+    ("Logged-in devices", DiscordSettingsPage::Account),
+    ("Log out", DiscordSettingsPage::Account),
+    ("Pronouns", DiscordSettingsPage::Profiles),
+    ("About me", DiscordSettingsPage::Profiles),
+    ("Server tag", DiscordSettingsPage::Profiles),
+    ("Server nickname", DiscordSettingsPage::Profiles),
+    ("Keybinds", DiscordSettingsPage::Keybinds),
+    ("Connected apps", DiscordSettingsPage::ConnectedApps),
+];
+
+pub fn search_discord_settings(query: &str) -> Vec<(usize, &'static str, DiscordSettingsPage)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    SEARCH_INDEX
+        .iter()
+        .enumerate()
+        .filter(|(_, (label, page))| {
+            let hay = format!("{} {}", label, page.label()).to_lowercase();
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .map(|(idx, &(label, page))| (idx, label, page))
+        .collect()
+}
+
+fn page_icon(page: DiscordSettingsPage) -> fn(f32, rune::Color) -> El {
+    match page {
+        DiscordSettingsPage::Voice => icon_mic,
+        DiscordSettingsPage::Chat => icon_chat,
+        DiscordSettingsPage::Notifications => icon_bell,
+        DiscordSettingsPage::Privacy => icon_shield,
+        DiscordSettingsPage::Account | DiscordSettingsPage::Profiles => icon_user,
+        DiscordSettingsPage::Keybinds => icon_keyboard,
+        DiscordSettingsPage::ConnectedApps => icon_link,
+    }
+}
+
+fn nav_owner(page: DiscordSettingsPage) -> DiscordSettingsPage {
+    match page {
+        DiscordSettingsPage::Profiles | DiscordSettingsPage::ConnectedApps => {
+            DiscordSettingsPage::Account
+        }
+        other => other,
+    }
 }
 
 pub fn settings_modal(s: &AppState) -> El {
     let page = s.discord.settings_page;
-    let mut nav = col().w(212.0).h_full().py(24.0).px(12.0).gap(5.0).child(
-        row()
-            .px(10.0)
-            .pb(32.0)
-            .gap(8.0)
-            .center_y()
-            .child(icon_settings(16.0, FG))
-            .child(text("Discord settings").font(type_section()).color(FG)),
+    let ext = &s.discord.settings_ext;
+    let q = ext.search.text.trim().to_string();
+
+    let nav = if q.is_empty() {
+        nav_list(
+            DiscordSettingsPage::ALL
+                .into_iter()
+                .map(|p| {
+                    nav_item(
+                        "dc-set",
+                        p.key(),
+                        p.label(),
+                        page_icon(p),
+                        p == nav_owner(page),
+                        move |s: &mut AppState| s.select_discord_settings_page(p),
+                    )
+                })
+                .collect(),
+        )
+    } else {
+        search_hits(
+            "dc-set",
+            search_discord_settings(&q)
+                .into_iter()
+                .map(|(idx, label, target)| SearchHit {
+                    key: format!("dc-set-hit-{idx}"),
+                    label,
+                    page_label: target.label(),
+                    on_press: Rc::new(move |s: &mut AppState| {
+                        s.discord.settings_ext.search = TextEdit::default();
+                        s.select_discord_settings_page(target);
+                    }),
+                })
+                .collect(),
+        )
+    };
+
+    let close = |s: &mut AppState| s.close_discord_settings_clean();
+    let side = sidebar(
+        "dc-set",
+        header_button(
+            "dc-set-close",
+            "Close Discord settings",
+            icon_close(16.0, fg_muted()),
+            close,
+        ),
+        "Discord settings",
+        search_field(
+            "dc-set",
+            &ext.search,
+            "Search Discord settings",
+            "Clear Discord settings search",
+            |s: &mut AppState| &mut s.discord.settings_ext.search,
+        ),
+        nav,
     );
 
-    for p in DiscordSettingsPage::ALL {
-        let active = p == page;
-        let mut item = row()
-            .key(p.key())
-            .role("tab")
-            .label(p.label())
-            .focusable(true)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .w_full()
-            .h(34.0)
-            .px(12.0)
-            .center_y()
-            .radius(RADIUS_SMALL)
-            .fill(if active { selected_fill() } else { TRANSPARENT })
-            .hover(if active {
-                selected_fill()
-            } else {
-                hover_fill()
-            })
-            .press(pressed_fill())
-            .motion(SPRING_QUICK)
-            .on_press(move |s: &mut AppState| s.select_discord_settings_page(p))
-            .child(text(p.label()).font(type_control()).color(if active {
-                FG
-            } else {
-                fg_muted()
-            }));
-        if active {
-            item = item.autofocus();
-        }
-        nav = nav.child(item);
-    }
-
-    let body_content = match page {
+    let devices = page == DiscordSettingsPage::Account && ext.devices_view;
+    let groups = match page {
+        DiscordSettingsPage::Account if devices => devices_subpage(s),
         DiscordSettingsPage::Account => account_page(s),
         DiscordSettingsPage::Profiles => profiles_page(s),
         DiscordSettingsPage::Voice => voice_page(s),
@@ -3199,92 +3061,89 @@ pub fn settings_modal(s: &AppState) -> El {
         DiscordSettingsPage::Keybinds => keybinds_page(s),
         DiscordSettingsPage::ConnectedApps => connected_apps_page(s),
     };
+    let (title, action) = if devices {
+        (
+            "Logged-in devices".to_string(),
+            Some(
+                set_btn("dc-dev-back", "Back", None)
+                    .on_press(|s: &mut AppState| s.discord.settings_ext.devices_view = false),
+            ),
+        )
+    } else if page == DiscordSettingsPage::Profiles {
+        (page.label().to_string(), Some(profiles_tabs(s)))
+    } else {
+        (page.label().to_string(), None)
+    };
 
-    let mut body_wrap = col().w_full().gap(6.0);
-    if let Some(ref err) = s.discord.settings_ext.error_note {
-        body_wrap = body_wrap.child(
+    let mut body = col().w_full().gap(PAGE_GUTTER);
+    if let Some(ref err) = ext.error_note {
+        body = body.child(
             row()
                 .w_full()
-                .padding(10.0)
-                .radius(RADIUS_SMALL)
+                .px(SETTINGS_ROW_PAD_X)
+                .py(SETTINGS_ROW_PAD_Y)
+                .gap(12.0)
+                .radius(RADIUS_CARD)
                 .fill(bad().alpha(0.14))
                 .border(1.0, bad().alpha(0.35))
                 .justify_between()
                 .center_y()
-                .child(text(err.clone()).font(type_small()).color(FG))
                 .child(
-                    el().key("dc-set-err-x")
-                        .role("button")
-                        .label_static("Dismiss error")
-                        .focusable(true)
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .size(22.0, 22.0)
-                        .center()
-                        .on_press(|s: &mut AppState| s.discord.settings_ext.error_note = None)
-                        .child(icon_close(12.0, FG)),
+                    text(err.clone())
+                        .font(type_small())
+                        .color(FG)
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(
+                    header_button(
+                        "dc-set-err-x",
+                        "Dismiss error",
+                        icon_close(12.0, FG),
+                        |s: &mut AppState| s.discord.settings_ext.error_note = None,
+                    )
+                    .size(22.0, 22.0),
                 ),
         );
     }
-    body_wrap = body_wrap.child(body_content);
+    body = body.child(stack(groups));
 
-    let close_btn = el()
-        .key("dc-set-close")
-        .role("button")
-        .label("Close Discord settings")
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .pin(None, Some(14.0), Some(14.0), None)
-        .size(30.0, 30.0)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, hairline())
-        .hover(hover_fill())
-        .center()
-        .motion(SPRING_QUICK)
-        .on_press(|s: &mut AppState| s.close_discord_settings_clean())
-        .child(icon_close(14.0, FG));
+    let pane = content(Page {
+        prefix: "dc-set",
+        pane: if devices {
+            "Devices".into()
+        } else {
+            format!("{page:?}")
+        },
+        title,
+        action,
+        body,
+        scroll_watch: None,
+    });
 
+    let (w, h) = sheet_size(s);
     let sheet = row()
         .key("dc-settings-modal")
-        .w(820.0)
-        .h(880.0)
-        .radius(RADIUS_PANEL)
+        .w(w)
+        .h(h)
+        .padding(GAP)
+        .gap(GAP)
+        .items_start()
+        .radius(RADIUS_SHEET)
         .continuous_corners()
         .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| s.close_discord_settings_clean())
+        .modal(true, close)
         .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
         .hit()
-        .child(nav)
-        .child(
-            el().grow(1.0)
-                .h_full()
-                .min_w(0.0)
-                .min_h(0.0)
-                .child(
-                    col()
-                        .w_full()
-                        .h_full()
-                        .px(32.0)
-                        .pt(26.0)
-                        .pb(32.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(body_wrap),
-                )
-                .child(close_btn),
-        );
+        .child(side)
+        .child(pane);
 
     el().key("dc-settings-layer")
-        .pin(Some(0.0), Some(52.0), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
         .center()
-        .child(sheet)
+        .child(apply_glass(sheet, ExoGlass::Sheet))
 }
 
 pub fn custom_status_modal(s: &AppState) -> El {
@@ -3383,15 +3242,6 @@ pub fn custom_status_modal(s: &AppState) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .child(panel)
-}
-
-#[allow(dead_code)]
-fn _unused_icons_anchor() -> (El, El, El) {
-    (
-        icon_mic(14.0, FG),
-        icon_mic_off(14.0, FG),
-        icon_volume(14.0, FG),
-    )
 }
 
 #[cfg(test)]

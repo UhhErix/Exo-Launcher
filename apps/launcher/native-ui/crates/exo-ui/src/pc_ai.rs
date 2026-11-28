@@ -1,21 +1,25 @@
 use crate::pc_menus::{driver_row_view, menu_btn};
 use crate::pc_state::{
     AutoTuneStageId, AutoTuneStageStatus, PcPartMenu, PcTab, SettingsAndPcState, best_steps_list,
-    compute_initial_auto_tune_stages, count_pending_auto_tune, format_bytes, overview_health_items,
-    trim_stop,
+    compute_initial_auto_tune_stages, count_pending_auto_tune, format_bytes, is_playbook_item,
+    overview_health_items, trim_stop,
 };
 use crate::pc_storage::{exo_ai_storage_view, format_gb_short};
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    BG, BadgeTone, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
-    RADIUS_PILL, RADIUS_SMALL, SPRING_QUICK, TITLEBAR_HEIGHT, bad, fg_faint, fg_muted, float_line,
-    good, hover_fill, icon_app_window, icon_check, icon_chevron_right, icon_cpu, icon_hard_drive,
-    icon_monitor, icon_zap, pressed_fill, primary_button, progress_bar, scaled, status_badge,
-    subtle_fill, surface_card, track_fill, type_body, type_control, type_page, type_section,
-    type_small, type_title, warn,
+    ACTIVITY_PERIOD, BG, BadgeTone, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_PRESS,
+    SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad, fg_faint, fg_muted,
+    float_line, good, hover_fill, icon_app_window, icon_check, icon_chevron_down,
+    icon_chevron_right, icon_cpu, icon_hard_drive, icon_monitor, icon_zap, pressed_fill,
+    primary_button, progress_bar, scaled, selected_fill, status_badge, subtle_fill, surface_card,
+    track_fill, type_body, type_control, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{DriverEntry, LauncherSettings, RuntimeItem, RuntimesProgress, TunePart};
-use rune::{Cursor, El, ScrollSpec, SurfaceFit, TextStyle, col, el, oklch, row, text};
+use rune::{
+    Cursor, Cycle, Edge, El, LoopSpec, MotionIntent, ScrollSpec, Spring, SpringPair, SurfaceFit,
+    TextStyle, Transition, col, el, oklch, row, text,
+};
 use serde_json::json;
 
 fn strip_trademarks(raw: &str) -> String {
@@ -147,6 +151,358 @@ const EXO_AI_STACK_BELOW_W: f32 = 1440.0;
 
 fn exo_ai_stacks(window_w: f32) -> bool {
     window_w > 0.0 && window_w < EXO_AI_STACK_BELOW_W
+}
+
+const LEFT_COL_GROW: f32 = 1.12;
+const SHADER_CARD_PAD_X: f32 = 24.0;
+const SHADER_TILE_MIN_W: f32 = 150.0;
+const SHADER_TILE_GAP: f32 = 14.0;
+const SHADER_ROWS: usize = 2;
+
+fn shader_columns(window_w: f32) -> usize {
+    if window_w <= 0.0 {
+        return 5;
+    }
+    let page = (window_w - 2.0 * PAGE_GUTTER).max(0.0);
+    let card = if exo_ai_stacks(window_w) {
+        page
+    } else {
+        (page - GAP) / (LEFT_COL_GROW + 1.0)
+    };
+    let inner = card - 2.0 * SHADER_CARD_PAD_X;
+    let fit = ((inner + SHADER_TILE_GAP) / (SHADER_TILE_MIN_W + SHADER_TILE_GAP)).floor();
+    (fit.max(0.0) as usize).clamp(3, 8)
+}
+
+fn rise() -> Transition {
+    Transition::asymmetric(
+        Transition::offset(0.0, 10.0).combined(Transition::opacity()),
+        Transition::opacity(),
+    )
+    .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+}
+
+fn enters(node: El, step: f32) -> El {
+    node.transition(rise()).enter_delay(STAGGER_STEP * step)
+}
+
+fn swap() -> Transition {
+    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+}
+
+fn pop() -> Transition {
+    Transition::scale(0.6)
+        .allow_small_scale()
+        .springs(SpringPair::new(SPRING_BASE, SPRING_PRESS))
+}
+
+fn spinner(key: String, size: f32) -> El {
+    let dot = 3.0;
+    el().key(key)
+        .size(size, size)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(size / 2.0)
+                .border(1.5, track_fill()),
+        )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .looping(LoopSpec::rotation(f64::from(ACTIVITY_PERIOD)))
+                .child(
+                    el().pin(Some((size - dot) / 2.0), Some(0.0), None, None)
+                        .size(dot, dot)
+                        .radius(dot / 2.0)
+                        .fill(FG),
+                ),
+        )
+}
+
+fn activity_bar(key: String, fraction: Option<f32>) -> El {
+    let track = row()
+        .key(key)
+        .w_full()
+        .h(3.0)
+        .radius(1.5)
+        .fill(track_fill())
+        .clip_rounded(1.5);
+    match fraction {
+        Some(f) => {
+            let f = f.clamp(0.0, 1.0);
+            track
+                .child(
+                    el().grow(f)
+                        .h_full()
+                        .radius(1.5)
+                        .fill(FG)
+                        .motion(SPRING_MOVE),
+                )
+                .child(el().grow(1.0 - f).h_full().motion(SPRING_MOVE))
+        }
+        None => track.child(el().w_frac(0.3).h_full().radius(1.5).fill(FG).looping(
+            LoopSpec::slide(f64::from(ACTIVITY_PERIOD), [-1.0, 0.0], [3.4, 0.0]),
+        )),
+    }
+}
+
+fn pulse(node: El, live: bool) -> El {
+    if !live {
+        return node;
+    }
+    node.cycle(Cycle {
+        period: ACTIVITY_PERIOD,
+        phase: 0.0,
+        stops: &[(0.0, 1.0), (0.5, 0.35), (1.0, 1.0)],
+        still: 1.0,
+        fps: 30.0,
+    })
+}
+
+fn toggle_part_menu(s: &mut AppState, menu: PcPartMenu) {
+    let opening = s.pc.part_menu != Some(menu);
+    s.pc.part_menu = if opening { Some(menu) } else { None };
+    s.pc.armed_confirm = None;
+    if opening && menu == PcPartMenu::Board {
+        s.load_system_qos();
+        s.load_system_overlays();
+    } else if opening && menu == PcPartMenu::Graphics {
+        s.load_gpu_manual_tuning();
+    } else if opening && menu == PcPartMenu::Display {
+        s.refresh_hdr_state();
+    }
+}
+
+fn auto_tune_stage_lines(s: &AppState, id: AutoTuneStageId) -> Vec<(String, bool)> {
+    let pc = &s.pc;
+    let steps = best_steps_list(pc, &s.settings);
+    let step = |keys: &[&str]| -> Vec<(String, bool)> {
+        steps
+            .iter()
+            .filter(|st| keys.contains(&st.key))
+            .map(|st| (st.what.clone(), st.done))
+            .collect()
+    };
+    let mut lines = match id {
+        AutoTuneStageId::Cooling => {
+            let mut l = step(&["power"]);
+            if let Some(ai) = pc.exo_ai.as_ref() {
+                l.extend(
+                    ai.auto_applied
+                        .iter()
+                        .filter(|a| !a.to_ascii_lowercase().contains("power plan"))
+                        .map(|a| (a.clone(), true)),
+                );
+            }
+            l
+        }
+        AutoTuneStageId::Graphics => {
+            let mut l = step(&["profile", "hdr", "frameGen"]);
+            if let Some(d) = pc.display_state.as_ref() {
+                l.extend(
+                    d.displays
+                        .iter()
+                        .filter(|sc| !sc.name.is_empty())
+                        .map(|sc| (format!("{} at its best mode", sc.name), sc.is_best)),
+                );
+            }
+            l
+        }
+        AutoTuneStageId::System => {
+            let mut l = step(&["network", "drives"]);
+            if let Some(t) = pc.tuning.as_ref() {
+                l.extend(
+                    t.items
+                        .iter()
+                        .filter(|i| is_playbook_item(i) && !i.label.is_empty())
+                        .map(|i| (i.label.clone(), i.on)),
+                );
+            }
+            l
+        }
+        AutoTuneStageId::Bloat => pc
+            .bloat_apps
+            .iter()
+            .filter(|b| !b.name.is_empty())
+            .map(|b| (b.name.clone(), false))
+            .collect(),
+        AutoTuneStageId::Cleanup => pc
+            .junk_items
+            .iter()
+            .flatten()
+            .filter(|j| j.bytes > 0 && !j.name.is_empty())
+            .map(|j| (format!("{} · {}", j.name, format_bytes(j.bytes)), false))
+            .collect(),
+        AutoTuneStageId::Drivers => {
+            let mut l = Vec::new();
+            if let Some(d) = pc.gpu_driver.as_ref() {
+                let card = d.card.as_deref().unwrap_or("Graphics");
+                match (d.update, d.latest.as_ref(), d.installed.as_deref()) {
+                    (true, Some(latest), _) => {
+                        l.push((format!("{card} driver {}", latest.version), false))
+                    }
+                    (_, _, Some(installed)) => l.push((format!("{card} driver {installed}"), true)),
+                    _ => {}
+                }
+            }
+            if let Some(ds) = pc.drivers_state.as_ref() {
+                l.extend(ds.items.iter().filter(|i| i.how != "none").map(|i| {
+                    let name = match i.latest.as_deref() {
+                        Some(v) if !v.is_empty() => format!("{} {v}", i.name),
+                        _ => i.name.clone(),
+                    };
+                    (name, false)
+                }));
+            }
+            l
+        }
+    };
+    lines.truncate(8);
+    lines
+}
+
+fn auto_tune_marker(key: &str, status: AutoTuneStageStatus, pending: bool) -> El {
+    let mark = match status {
+        AutoTuneStageStatus::Done => el()
+            .key(format!("auto-tune-mark-{key}-done"))
+            .transition(pop())
+            .size(16.0, 16.0)
+            .center()
+            .child(icon_check(14.0, good())),
+        AutoTuneStageStatus::Warn => el()
+            .key(format!("auto-tune-mark-{key}-warn"))
+            .transition(pop())
+            .size(16.0, 16.0)
+            .center()
+            .child(el().size(8.0, 8.0).radius(4.0).fill(warn())),
+        AutoTuneStageStatus::Active => el()
+            .key(format!("auto-tune-mark-{key}-active"))
+            .transition(pop())
+            .size(16.0, 16.0)
+            .center()
+            .child(spinner(format!("auto-tune-spin-{key}"), 13.0)),
+        AutoTuneStageStatus::Idle => el()
+            .key(format!("auto-tune-mark-{key}-idle"))
+            .transition(swap())
+            .size(16.0, 16.0)
+            .center()
+            .child(
+                el().size(6.0, 6.0)
+                    .radius(3.0)
+                    .fill(if pending { warn() } else { fg_faint() }),
+            ),
+    };
+    el().size(16.0, 16.0).mt(2.0).child(mark)
+}
+
+fn auto_tune_stage_view(
+    stage: &crate::pc_state::AutoTuneStageState,
+    status: AutoTuneStageStatus,
+    pending: bool,
+    lines: Vec<(String, bool)>,
+    open: bool,
+    step: f32,
+) -> El {
+    let key = stage.id.key();
+    let id = stage.id;
+    let expandable = !lines.is_empty();
+    let open = open && expandable;
+    let detail = text(stage.detail.clone())
+        .key(format!("auto-tune-detail-{key}-{}", stage.detail))
+        .transition(swap())
+        .font(type_small())
+        .color(if status == AutoTuneStageStatus::Warn {
+            warn()
+        } else {
+            fg_muted()
+        })
+        .wrap();
+    let mut head = row()
+        .w_full()
+        .gap(9.0)
+        .items_start()
+        .child(auto_tune_marker(key, status, pending))
+        .child(
+            col()
+                .gap(2.0)
+                .min_w(0.0)
+                .grow(1.0)
+                .child(text(stage.label).font(type_section()).color(FG))
+                .child(detail),
+        );
+    if expandable {
+        head = head.child(
+            el().size(14.0, 16.0)
+                .mt(2.0)
+                .center()
+                .rotate(if open { std::f32::consts::PI } else { 0.0 })
+                .motion(SPRING_MOVE)
+                .child(icon_chevron_down(12.0, if open { FG } else { fg_faint() })),
+        );
+    }
+    let mut cell = col()
+        .key(format!("auto-tune-stage-{key}"))
+        .grow(1.0)
+        .min_w(0.0)
+        .px(6.0)
+        .py(8.0)
+        .gap(8.0)
+        .radius(RADIUS_SMALL)
+        .motion(SPRING_MOVE)
+        .child(head);
+    if expandable {
+        cell = cell
+            .role("button")
+            .label(stage.label)
+            .expanded(open)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .hit()
+            .press_on_down()
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .on_press(move |s: &mut AppState| {
+                s.pc.auto_tune_open = if s.pc.auto_tune_open == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                };
+            });
+    }
+    if open {
+        let mut list = col()
+            .key(format!("auto-tune-lines-{key}"))
+            .transition(
+                Transition::offset(0.0, -4.0)
+                    .combined(Transition::opacity())
+                    .springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK)),
+            )
+            .w_full()
+            .pl(25.0)
+            .gap(5.0);
+        for (i, (line, done)) in lines.into_iter().enumerate() {
+            list = list.child(
+                row()
+                    .key(format!("auto-tune-line-{key}-{i}"))
+                    .transition(rise())
+                    .enter_delay(STAGGER_STEP * 0.5 * i as f32)
+                    .w_full()
+                    .gap(8.0)
+                    .items_start()
+                    .child(el().size(12.0, 16.0).center().child(if done {
+                        icon_check(11.0, good())
+                    } else {
+                        el().size(5.0, 5.0).radius(2.5).fill(fg_faint())
+                    }))
+                    .child(
+                        text(line)
+                            .font(type_small())
+                            .color(if done { fg_muted() } else { FG })
+                            .wrap(),
+                    ),
+            );
+        }
+        cell = cell.child(list);
+    }
+    enters(cell, step)
 }
 
 fn auto_tune_pending_stages(
@@ -367,6 +723,107 @@ fn shader_eta_text(span: ShaderSpan, floor: bool, running: bool) -> Option<Strin
     Some(format!("about {}{left}", shader_round_span(span.high)))
 }
 
+struct ShaderTile<'a> {
+    id: String,
+    title: String,
+    sub: String,
+    game: Option<&'a exo_rpc::Game>,
+    queued: bool,
+    prepare: bool,
+    progress: Option<Option<f32>>,
+}
+
+fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> El {
+    let art = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(RADIUS_CARD)
+        .continuous_corners()
+        .clip_rounded(RADIUS_CARD);
+    let art = match tile.game.and_then(|g| s.cover_image(g, scale)) {
+        Some(img) => art.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => {
+            let hue = title_hue(&tile.title);
+            art.linear_gradient(
+                0.35,
+                [(0.0, oklch(0.38, 0.14, hue)), (1.0, oklch(0.10, 0.03, hue))],
+            )
+        }
+    };
+    let ring = el()
+        .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
+        .radius(RADIUS_CARD + 4.0)
+        .continuous_corners()
+        .border(2.0, art_ring())
+        .group_opacity(0.0, 1.0)
+        .motion_intent(MotionIntent::CUT)
+        .inert();
+    let poster = el().w_full().aspect_ratio(2.0 / 3.0).child(art).child(ring);
+    let info = col()
+        .w_full()
+        .gap(1.0)
+        .child(
+            text(tile.title.clone())
+                .font(type_control())
+                .color(FG)
+                .truncate(),
+        )
+        .child(
+            text(tile.sub.clone())
+                .key(format!("shader-sub-{}-{}", tile.id, tile.sub))
+                .transition(swap())
+                .font(type_small())
+                .color(fg_muted())
+                .truncate(),
+        );
+    let gid = tile.id.clone();
+    let queued = tile.queued;
+    let prep = tile.prepare;
+    let mut node = col()
+        .key(format!("shader-game-{}", tile.id))
+        .role("button")
+        .label(tile.title.clone())
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, FG)
+        .hit()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .hover_group()
+        .hover_motion(Spring::NONE, SPRING_QUICK)
+        .motion(SPRING_QUICK)
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(8.0)
+        .on_press(move |s: &mut AppState| {
+            if prep {
+                if queued {
+                    s.cancel_shader_prepare(&gid);
+                } else {
+                    s.compile_shaders_all();
+                }
+            } else if queued {
+                s.run_shaders_steps(
+                    &format!("game:{gid}"),
+                    vec![("queue.remove", json!({ "id": gid }))],
+                );
+            } else {
+                s.run_shaders_steps(
+                    &format!("game:{gid}"),
+                    vec![("game.compile", json!({ "id": gid }))],
+                );
+            }
+        })
+        .child(poster)
+        .child(info);
+    if let Some(progress) = tile.progress {
+        node = node.child(activity_bar(
+            format!("shader-progress-{}", tile.id),
+            progress,
+        ));
+    }
+    enters(node, step)
+}
+
 const PAWNIO_URL: &str = "https://pawnio.eu";
 const SONY_CTRL_URL: &str = "https://www.playstation.com/support/hardware/ps5-controller-update/";
 
@@ -522,20 +979,27 @@ fn auto_tune_hardware_row(
             .map(|m| format!(" · about {} min left", m.round() as i64))
             .unwrap_or_default();
         let lbl = format!("{}{mins}", part.testing.as_deref().unwrap_or("Testing"));
+        let done_share = match part.minutes_left {
+            Some(left) if part.minutes > 0.0 && left >= 0.0 => {
+                Some((1.0 - left / part.minutes).clamp(0.0, 1.0) as f32)
+            }
+            _ => None,
+        };
         row_wrap = row_wrap.child(
             col()
                 .w_full()
                 .gap(4.0)
+                .child(activity_bar(
+                    format!("tune-progress-{}", part.id),
+                    done_share,
+                ))
                 .child(
-                    row()
-                        .w_full()
-                        .h(4.0)
-                        .radius(2.0)
-                        .fill(track_fill())
-                        .child(el().grow(0.5).h_full().radius(2.0).fill(FG))
-                        .child(el().grow(0.5).h_full()),
-                )
-                .child(text(lbl).font(type_small()).color(fg_muted())),
+                    text(lbl.clone())
+                        .key(format!("tune-progress-text-{}-{lbl}", part.id))
+                        .transition(swap())
+                        .font(type_small())
+                        .color(fg_muted()),
+                ),
         );
     } else if part.state == "tuned" {
         let metrics = tune_metrics(part);
@@ -1442,6 +1906,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         && (s.pc.auto_tune_completed_at.is_some()
             || (pending == Some(0) && s.pc.gpu_profile.is_some() && s.pc.health.is_some()));
 
+    let busy_now = gaming || testing || s.pc.auto_tune_running;
+    let board_open = s.pc.part_menu == Some(PcPartMenu::Board);
     let header = row()
         .key("exo-ai-head")
         .w_full()
@@ -1452,41 +1918,88 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .child(
             row()
                 .key("exo-ai-live-pill")
+                .role("button")
+                .label(format!("Autopilot, {live_text}"))
+                .expanded(board_open)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .hit()
+                .press_on_down()
+                .press_scale(PRESS_SCALE)
                 .h(26.0)
                 .px(11.0)
                 .gap(7.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(surface_card())
+                .fill(if board_open {
+                    selected_fill()
+                } else {
+                    surface_card()
+                })
                 .border(1.0, float_line())
-                .child(el().key("exo-ai-live-dot").size(6.0, 6.0).radius(3.0).fill(
-                    if gaming || testing || s.pc.auto_tune_running {
-                        warn()
-                    } else if autopilot_on {
-                        good()
-                    } else {
-                        fg_faint()
-                    },
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .motion(SPRING_QUICK)
+                .on_press(|s: &mut AppState| toggle_part_menu(s, PcPartMenu::Board))
+                .child(pulse(
+                    el().key("exo-ai-live-dot")
+                        .size(6.0, 6.0)
+                        .radius(3.0)
+                        .motion(SPRING_BASE)
+                        .fill(if busy_now {
+                            warn()
+                        } else if autopilot_on {
+                            good()
+                        } else {
+                            fg_faint()
+                        }),
+                    busy_now,
                 ))
                 .child(
-                    text(live_text)
+                    text(live_text.clone())
+                        .key(format!("exo-ai-live-text-{live_text}"))
+                        .transition(swap())
                         .font(TextStyle::new(scaled(12.0), 600.0))
                         .color(FG),
                 ),
         );
 
+    let stages = if s.pc.auto_tune_stages.is_empty() {
+        compute_initial_auto_tune_stages(&s.pc, &s.settings)
+    } else {
+        s.pc.auto_tune_stages.clone()
+    };
+    let stage_total = stages.len().max(1);
+    let stages_finished = stages
+        .iter()
+        .filter(|st| {
+            matches!(
+                st.status,
+                AutoTuneStageStatus::Done | AutoTuneStageStatus::Warn
+            )
+        })
+        .count();
+
     let tune_action: El = if s.pc.auto_tune_running {
+        let progress = format!("Optimizing · {stages_finished} of {stage_total}");
         row()
             .key("ai-run-auto-tune")
             .h(32.0)
             .px(14.0)
-            .gap(7.0)
+            .gap(8.0)
             .center_y()
             .radius(RADIUS_PILL)
             .fill(subtle_fill())
             .border(1.0, float_line())
-            .child(el().size(6.0, 6.0).radius(3.0).fill(warn()))
-            .child(text("Optimizing…").font(type_control()).color(FG))
+            .busy(true)
+            .child(spinner("ai-run-auto-tune-spin".into(), 13.0))
+            .child(
+                text(progress.clone())
+                    .key(format!("ai-run-auto-tune-{progress}"))
+                    .transition(swap())
+                    .font(type_control())
+                    .color(FG),
+            )
     } else if is_complete {
         el().key("ai-run-again")
             .role("button")
@@ -1518,17 +2031,13 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     };
 
-    let stages = if s.pc.auto_tune_stages.is_empty() {
-        compute_initial_auto_tune_stages(&s.pc, &s.settings)
-    } else {
-        s.pc.auto_tune_stages.clone()
-    };
-
     let playbook_badge: Option<El> = if s.pc.auto_tune_running {
         None
     } else if is_complete {
         Some(
             row()
+                .key("exo-ai-auto-tune-badge-complete")
+                .transition(pop())
                 .gap(6.0)
                 .center_y()
                 .child(icon_check(13.0, good()))
@@ -1545,11 +2054,24 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         Some(
             text(format!("{n} ready"))
                 .key("exo-ai-auto-tune-status")
+                .transition(swap())
                 .font(TextStyle::new(scaled(12.0), 500.0))
                 .color(warn()),
         )
     } else {
         None
+    };
+
+    let divider = if s.pc.auto_tune_running {
+        activity_bar(
+            "exo-ai-auto-tune-progress".into(),
+            Some(stages_finished as f32 / stage_total as f32),
+        )
+    } else {
+        el().key("exo-ai-auto-tune-rule")
+            .w_full()
+            .h(1.0)
+            .fill(float_line())
     };
 
     let mut auto_tune_card = col()
@@ -1583,78 +2105,33 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 )
                 .child(tune_action),
         )
-        .child(el().w_full().h(1.0).fill(float_line()));
+        .child(el().w_full().h(3.0).center_y().child(divider));
 
     let pending_stages = if pending.is_some_and(|n| n > 0) && !s.pc.auto_tune_running {
         auto_tune_pending_stages(&s.pc, &s.settings)
     } else {
         Vec::new()
     };
-    let mut stages_col = col().w_full();
+    let mut stages_col = col().mx(-6.0).pt(2.0);
     for (row_idx, pair) in stages.chunks(2).enumerate() {
         if row_idx > 0 {
-            stages_col = stages_col.child(el().w_full().h(1.0).fill(float_line()));
+            stages_col = stages_col.child(el().h(1.0).mx(6.0).fill(float_line()));
         }
-        let mut pair_row = row().w_full().gap(16.0).items_start();
-        for stage in pair {
+        let mut pair_row = row().w_full().gap(10.0).items_start();
+        for (col_idx, stage) in pair.iter().enumerate() {
             let eff_status = if is_complete && stage.status == AutoTuneStageStatus::Idle {
                 AutoTuneStageStatus::Done
             } else {
                 stage.status
             };
-            let marker = match eff_status {
-                AutoTuneStageStatus::Done => el()
-                    .size(16.0, 16.0)
-                    .mt(2.0)
-                    .center()
-                    .child(icon_check(14.0, good())),
-                AutoTuneStageStatus::Warn => el()
-                    .size(16.0, 16.0)
-                    .mt(2.0)
-                    .center()
-                    .child(el().size(8.0, 8.0).radius(4.0).fill(warn())),
-                AutoTuneStageStatus::Active => el()
-                    .size(16.0, 16.0)
-                    .mt(2.0)
-                    .center()
-                    .child(el().size(8.0, 8.0).radius(4.0).fill(FG)),
-                AutoTuneStageStatus::Idle => el().size(16.0, 16.0).mt(2.0).center().child(
-                    el().size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(if pending_stages.contains(&stage.id) {
-                            warn()
-                        } else {
-                            fg_faint()
-                        }),
-                ),
-            };
-            pair_row = pair_row.child(
-                row()
-                    .key(format!("auto-tune-stage-{}", stage.id.key()))
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .py(8.0)
-                    .gap(9.0)
-                    .items_start()
-                    .child(marker)
-                    .child(
-                        col()
-                            .gap(2.0)
-                            .min_w(0.0)
-                            .grow(1.0)
-                            .child(text(stage.label).font(type_section()).color(FG))
-                            .child(
-                                text(stage.detail.clone())
-                                    .font(type_small())
-                                    .color(if eff_status == AutoTuneStageStatus::Warn {
-                                        warn()
-                                    } else {
-                                        fg_muted()
-                                    })
-                                    .wrap(),
-                            ),
-                    ),
-            );
+            pair_row = pair_row.child(auto_tune_stage_view(
+                stage,
+                eff_status,
+                pending_stages.contains(&stage.id),
+                auto_tune_stage_lines(s, stage.id),
+                s.pc.auto_tune_open == Some(stage.id),
+                1.0 + (row_idx * 2 + col_idx) as f32 * 0.5,
+            ));
         }
         if pair.len() == 1 {
             pair_row = pair_row.child(el().grow(1.0).min_w(0.0));
@@ -1728,10 +2205,11 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                             note: Option<(String, bool)>,
                             menu: PcPartMenu| {
         let active = s.pc.part_menu == Some(menu);
-        col()
+        let mut cell = col()
             .key(key)
             .role("button")
             .label(format!("{aria} {label}"))
+            .expanded(active)
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hit()
@@ -1743,47 +2221,37 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .radius(RADIUS_SMALL)
             .grow(1.0)
             .min_w(0.0)
-            .on_press(move |s: &mut AppState| {
-                let opening = s.pc.part_menu != Some(menu);
-                s.pc.part_menu = if opening { Some(menu) } else { None };
-                s.pc.armed_confirm = None;
-                if opening && menu == PcPartMenu::Board {
-                    s.load_system_qos();
-                    s.load_system_overlays();
-                } else if opening && menu == PcPartMenu::Graphics {
-                    s.load_gpu_manual_tuning();
-                } else if opening && menu == PcPartMenu::Display {
-                    s.refresh_hdr_state();
-                }
-            })
-            .child(el().w_full().h(1.0).fill(float_line()))
-            .child(
-                row()
-                    .w_full()
-                    .pt(12.0)
-                    .px(8.0)
-                    .pb(12.0)
-                    .gap(8.0)
-                    .items_start()
-                    .child(el().size(16.0, 16.0).center().child(icon))
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(text(label).font(type_control()).color(FG).wrap_anywhere())
-                            .children(note.map(|(n, is_warn)| {
-                                text(n)
-                                    .font(type_small())
-                                    .color(if is_warn { warn() } else { fg_muted() })
-                                    .wrap()
-                            })),
-                    )
-                    .child(el().size(14.0, 16.0).center().child(icon_chevron_right(
-                        13.0,
-                        if active { FG } else { fg_faint() },
-                    ))),
-            )
+            .on_press(move |s: &mut AppState| toggle_part_menu(s, menu));
+        if active {
+            cell = cell.fill(selected_fill());
+        }
+        cell.child(el().w_full().h(1.0).fill(float_line())).child(
+            row()
+                .w_full()
+                .pt(12.0)
+                .px(8.0)
+                .pb(12.0)
+                .gap(8.0)
+                .items_start()
+                .child(el().size(16.0, 16.0).center().child(icon))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(label).font(type_control()).color(FG).wrap_anywhere())
+                        .children(note.map(|(n, is_warn)| {
+                            text(n)
+                                .font(type_small())
+                                .color(if is_warn { warn() } else { fg_muted() })
+                                .wrap()
+                        })),
+                )
+                .child(el().size(14.0, 16.0).center().child(icon_chevron_right(
+                    13.0,
+                    if active { FG } else { fg_faint() },
+                ))),
+        )
     };
 
     let drive_used = drive_pct.clamp(0.0, 1.0);
@@ -1829,7 +2297,9 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                         .gap(3.0)
                         .child(text(drive_title).font(type_control()).color(FG).truncate())
                         .child(
-                            text(drive_sub)
+                            text(drive_sub.clone())
+                                .key(format!("exo-ai-drive-sub-{drive_sub}"))
+                                .transition(swap())
                                 .font(type_small())
                                 .color(fg_muted())
                                 .truncate(),
@@ -1841,8 +2311,21 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                                     .h(3.0)
                                     .radius(2.0)
                                     .fill(track_fill())
-                                    .child(el().grow(drive_used).h_full().radius(2.0).fill(FG))
-                                    .child(el().grow(1.0 - drive_used).h_full()),
+                                    .child(
+                                        el().key("exo-ai-drive-used")
+                                            .transition(Transition::reveal(Edge::Trailing).springs(
+                                                SpringPair::new(SPRING_FLIGHT, SPRING_QUICK),
+                                            ))
+                                            .enter_delay(STAGGER_STEP * 6.0)
+                                            .motion(SPRING_MOVE)
+                                            .grow(drive_used)
+                                            .h_full()
+                                            .radius(2.0)
+                                            .fill(FG),
+                                    )
+                                    .child(
+                                        el().grow(1.0 - drive_used).h_full().motion(SPRING_MOVE),
+                                    ),
                             ),
                         )
                         .children(drive_note.map(|(n, is_bad)| {
@@ -1894,8 +2377,9 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .font(type_title())
                 .color(FG),
         )
-        .child(
+        .child(enters(
             row()
+                .key("exo-ai-hw-row-1")
                 .w_full()
                 .mt(10.0)
                 .gap(8.0)
@@ -1925,9 +2409,11 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     cable_warn.map(|w| (w.to_string(), true)),
                     PcPartMenu::Display,
                 )),
-        )
-        .child(
+            2.6,
+        ))
+        .child(enters(
             row()
+                .key("exo-ai-hw-row-2")
                 .w_full()
                 .gap(8.0)
                 .items_start()
@@ -1950,7 +2436,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     None,
                 ))
                 .child(drive_cell),
-        );
+            3.2,
+        ));
 
     let ov_health = overview_health_items(s.pc.health.as_ref());
     if !ov_health.is_empty() {
@@ -2042,12 +2529,12 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
 
     let left_col = col()
         .key("exo-ai-left-col")
-        .grow(1.12)
+        .grow(LEFT_COL_GROW)
         .min_w(0.0)
         .gap(10.0)
-        .child(auto_tune_card)
-        .child(hw_card)
-        .child(crate::power_guard::card_view(s));
+        .child(enters(auto_tune_card, 0.0))
+        .child(enters(hw_card, 2.0))
+        .child(enters(crate::power_guard::card_view(s), 4.0));
 
     let shaders_working = s.pc.shaders_queue_running
         || s.pc.shaders_queue_current_id.is_some()
@@ -2173,7 +2660,6 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
 
         let list = ordered
             .into_iter()
-            .take(8)
             .map(|(sg, place)| {
                 let est = resolve_shader_estimate(sg, &s.pc.shader_estimates);
                 let sub = shader_poster_subtitle(sg, place, est.as_ref());
@@ -2181,7 +2667,24 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     .games
                     .iter()
                     .find(|g| g.id == sg.id || g.title.eq_ignore_ascii_case(&sg.name));
-                (sg.id.clone(), sg.name.clone(), sub, g, sg.queued, false)
+                let progress = sg.compiling.then(|| {
+                    sg.percent
+                        .or_else(|| {
+                            (s.pc.shaders_queue_current_id.as_deref() == Some(sg.id.as_str()))
+                                .then_some(s.pc.shaders_queue_current_pct)
+                                .flatten()
+                        })
+                        .map(|p| (p / 100.0).clamp(0.0, 1.0) as f32)
+                });
+                ShaderTile {
+                    id: sg.id.clone(),
+                    title: sg.name.clone(),
+                    sub,
+                    game: g,
+                    queued: sg.queued,
+                    prepare: false,
+                    progress,
+                }
             })
             .collect();
         (list, summary)
@@ -2189,20 +2692,20 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         let list: Vec<_> =
             s.pc.shader_games
                 .iter()
-                .take(8)
                 .map(|sg| {
                     let g = s
                         .games
                         .iter()
                         .find(|g| g.id == sg.id || g.title.eq_ignore_ascii_case(&sg.title));
-                    (
-                        sg.id.clone(),
-                        sg.title.clone(),
-                        shader_prepare_subtitle(sg),
-                        g,
-                        sg.state == "running",
-                        true,
-                    )
+                    ShaderTile {
+                        id: sg.id.clone(),
+                        title: sg.title.clone(),
+                        sub: shader_prepare_subtitle(sg),
+                        game: g,
+                        queued: sg.state == "running",
+                        prepare: true,
+                        progress: (sg.state == "running").then_some(None),
+                    }
                 })
                 .collect();
         let n = list.len();
@@ -2213,16 +2716,14 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .games
             .iter()
             .filter(|g| g.installed)
-            .take(8)
-            .map(|g| {
-                (
-                    g.id.clone(),
-                    g.title.clone(),
-                    "Ready".into(),
-                    Some(g),
-                    false,
-                    true,
-                )
+            .map(|g| ShaderTile {
+                id: g.id.clone(),
+                title: g.title.clone(),
+                sub: "Ready".into(),
+                game: Some(g),
+                queued: false,
+                prepare: true,
+                progress: None,
             })
             .collect();
         let n = list.len();
@@ -2242,87 +2743,20 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     });
     let shader_summary = rebuild_summary.unwrap_or(base_shader_summary);
 
-    let mut shader_rows = col().w_full().pt(12.0).gap(12.0);
-    for chunk in shader_list.chunks(4) {
-        let mut r = row().w_full().gap(10.0).items_start();
-        for (id, title, est, game_opt, is_queued, is_prepare) in chunk {
-            let hue = title_hue(title);
-            let mut art = el()
-                .w_full()
-                .h(148.0)
-                .radius(10.0)
-                .continuous_corners()
-                .clip_rounded(10.0);
-            if let Some(img) = game_opt.and_then(|g| s.cover_image(g, scale)) {
-                art = art.pixels_fit(img.pixels(), SurfaceFit::Fill);
-            } else {
-                art = art.linear_gradient(
-                    0.35,
-                    [(0.0, oklch(0.38, 0.14, hue)), (1.0, oklch(0.10, 0.03, hue))],
-                );
-            }
-            let gid = id.clone();
-            let queued = *is_queued;
-            let prep = *is_prepare;
-            r = r.child(
-                col()
-                    .key(format!("shader-game-{id}"))
-                    .role("button")
-                    .label(title.clone())
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hit()
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .motion(SPRING_QUICK)
-                    .px(4.0)
-                    .py(4.0)
-                    .radius(RADIUS_CARD)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(6.0)
-                    .on_press(move |s: &mut AppState| {
-                        if prep {
-                            if queued {
-                                s.cancel_shader_prepare(&gid);
-                            } else {
-                                s.compile_shaders_all();
-                            }
-                        } else if queued {
-                            s.run_shaders_steps(
-                                &format!("game:{gid}"),
-                                vec![("queue.remove", json!({ "id": gid }))],
-                            );
-                        } else {
-                            s.run_shaders_steps(
-                                &format!("game:{gid}"),
-                                vec![("game.compile", json!({ "id": gid }))],
-                            );
-                        }
-                    })
-                    .child(art)
-                    .child(
-                        col()
-                            .w_full()
-                            .gap(1.0)
-                            .child(
-                                text(title.clone())
-                                    .font(type_control())
-                                    .color(FG)
-                                    .truncate(),
-                            )
-                            .child(
-                                text(est.clone())
-                                    .font(type_small())
-                                    .color(fg_muted())
-                                    .truncate(),
-                            ),
-                    ),
-            );
+    let cols = shader_columns(s.chrome.top_bar_width);
+    let shown = shader_list.len().min(cols * SHADER_ROWS);
+    let mut shader_rows = col().w_full().gap(18.0);
+    for (row_idx, chunk) in shader_list[..shown].chunks(cols).enumerate() {
+        let mut r = row().w_full().gap(SHADER_TILE_GAP).items_start();
+        for (col_idx, tile) in chunk.iter().enumerate() {
+            r = r.child(shader_tile_view(
+                s,
+                tile,
+                scale,
+                3.5 + (row_idx * cols + col_idx) as f32 * 0.2,
+            ));
         }
-        for _ in chunk.len()..4 {
+        for _ in chunk.len()..cols {
             r = r.child(el().grow(1.0).min_w(0.0));
         }
         shader_rows = shader_rows.child(r);
@@ -2331,7 +2765,13 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     let mut shader_actions = row().gap(8.0).center_y();
     if !shaders_absent {
         shader_actions = shader_actions
-            .child(text(shader_summary).font(type_body()).color(fg_muted()))
+            .child(
+                text(shader_summary.clone())
+                    .key(format!("exo-ai-shaders-summary-{shader_summary}"))
+                    .transition(swap())
+                    .font(type_body())
+                    .color(fg_muted()),
+            )
             .child(
                 menu_btn(
                     "shaders-refresh".into(),
@@ -2405,7 +2845,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .key("exo-ai-shaders-card")
         .w_full()
         .pt(16.0)
-        .px(24.0)
+        .px(SHADER_CARD_PAD_X)
         .pb(16.0)
         .radius(RADIUS_PANEL)
         .continuous_corners()
@@ -2507,15 +2947,13 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         shaders_card = shaders_card.child(el().w_full().pt(12.0).child(shader_rows));
     }
 
-    let mut right_col = col()
+    let right_col = col()
         .key("exo-ai-right-col")
         .grow(1.0)
         .min_w(0.0)
         .gap(10.0)
-        .child(updates_card)
-        .child(crate::gpu_activity::card_view(s));
-
-    right_col = right_col.child(shaders_card);
+        .child(enters(updates_card, 1.0))
+        .child(enters(shaders_card, 3.0));
 
     col().key("room-exo-ai").w_full().h_full().fill(BG).child(
         col()
@@ -2661,7 +3099,263 @@ mod tests {
             rt.presented("exo-ai-health").is_some()
                 || rt.presented("exo-ai-health-checking").is_some()
         );
-        assert!(rt.presented("exo-ai-gpu-usage-card").is_none());
+        assert!(rt.presented("exo-ai-gpu-activity-card").is_none());
+        let (shaders_rect, _) = rt
+            .presented("exo-ai-shaders-card")
+            .expect("exo-ai-shaders-card");
+        assert!(
+            (shaders_rect[0] - upd_rect[0]).abs() < 1.0 && shaders_rect[1] > upd_rect[1],
+            "Shaders should sit under Updates in the right column"
+        );
+        let left_bottom = guard_rect[1] + guard_rect[3];
+        let right_bottom = shaders_rect[1] + shaders_rect[3];
+        assert!(
+            (left_bottom - right_bottom).abs() < 260.0,
+            "columns should end near each other, left {left_bottom} right {right_bottom}"
+        );
+    }
+
+    #[test]
+    fn exo_ai_shader_tiles_show_whole_portrait_covers_across_the_card() {
+        for (size, across) in [((1920.0, 1080.0), 5usize), ((1280.0, 720.0), 7)] {
+            let mut rt = Runtime::new(proof_state(), shell::view, size, Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            assert_eq!(super::shader_columns(rt.state.chrome.top_bar_width), across);
+            let (card, _) = rt
+                .presented("exo-ai-shaders-card")
+                .expect("exo-ai-shaders-card");
+            let (first, _) = rt
+                .presented("shader-game-demo:hades2")
+                .expect("first shader tile");
+            assert!(first[2] >= super::SHADER_TILE_MIN_W - 1.0);
+            let tops: Vec<f32> = rt
+                .state
+                .pc
+                .shader_snap_games
+                .iter()
+                .filter_map(|g| rt.presented(&format!("shader-game-{}", g.id)))
+                .map(|(r, _)| r[1])
+                .collect();
+            let first_row = tops.iter().filter(|t| (*t - first[1]).abs() < 1.0).count();
+            assert_eq!(first_row, across.min(tops.len()));
+            assert!(first[0] + first[2] < card[0] + card[2]);
+            assert!(
+                first[3] > first[2] * 1.5 + 30.0,
+                "tile should hold a 2:3 cover plus its name, got {first:?}"
+            );
+        }
+        let mut rt = Runtime::new(
+            proof_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.find("shaders-refresh").is_some());
+        assert!(rt.find("shaders-compile").is_some());
+    }
+
+    #[test]
+    fn exo_ai_auto_tune_rows_expand_to_show_their_steps() {
+        let mut rt = Runtime::new(
+            proof_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("auto-tune-lines-system").is_none());
+        rune::motion_gate::Run::tap(&mut rt, "auto-tune-stage-system");
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.auto_tune_open,
+            Some(crate::pc_state::AutoTuneStageId::System)
+        );
+        assert!(rt.presented("auto-tune-lines-system").is_some());
+        assert!(rt.presented("auto-tune-line-system-0").is_some());
+        rune::motion_gate::Run::tap(&mut rt, "auto-tune-stage-system");
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert_eq!(rt.state.pc.auto_tune_open, None);
+        assert!(rt.presented("auto-tune-lines-system").is_none());
+    }
+
+    #[test]
+    fn exo_ai_autopilot_chip_opens_the_board_menu() {
+        let mut rt = Runtime::new(
+            proof_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rune::motion_gate::Run::tap(&mut rt, "exo-ai-live-pill");
+        rt.frame(2.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::Board)
+        );
+    }
+
+    #[test]
+    fn exo_ai_open_expand_and_shader_press_motion_gate() {
+        use rune::motion_gate::Run;
+        for reduce_motion in [false, true] {
+            let mut state = proof_state();
+            state.settings.reduce_motion = reduce_motion;
+            let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+            rt.set_system_reduced_motion(reduce_motion);
+            let mut run = Run::new(rt, 120.0);
+            run.idle(0.5);
+            run.step();
+            run.act("open storage", |rt| Run::tap(rt, "pc-tab-storage"));
+            run.play(0.6);
+            run.act("back to Exo AI", |rt| Run::tap(rt, "storage-back"));
+            run.play(0.8);
+            assert!(run.rt.presented("exo-ai-hw-card").is_some());
+            if !reduce_motion {
+                run.act("expand Graphics", |rt| {
+                    Run::tap(rt, "auto-tune-stage-graphics")
+                });
+                run.play(0.5);
+                run.act("collapse Graphics", |rt| {
+                    Run::tap(rt, "auto-tune-stage-graphics")
+                });
+                run.play(0.5);
+            }
+            run.act("press a shader tile", |rt| {
+                Run::tap(rt, "shader-game-demo:cyberpunk")
+            });
+            run.play(0.5);
+            let findings = run.finish();
+            assert!(
+                findings.is_empty(),
+                "Exo AI motion_gate findings (reduce_motion={reduce_motion}): {findings:?}"
+            );
+        }
+    }
+
+    fn proof_state() -> AppState {
+        let mut s = AppState::default();
+        let est = |seconds: f64| exo_rpc::ShaderEstimate {
+            seconds,
+            low_seconds: None,
+            learned: false,
+        };
+        let snap = |id: &str, name: &str, seconds: f64| exo_rpc::ShaderSnapGame {
+            id: id.into(),
+            name: name.into(),
+            status_text: Some("Ready to compile".into()),
+            in_add_all_ready: true,
+            estimate: Some(est(seconds)),
+            ..Default::default()
+        };
+        s.pc.shader_snap_games = vec![
+            snap("demo:cyberpunk", "Cyberpunk 2077", 140.0),
+            snap("demo:elden", "Elden Ring", 260.0),
+            snap("demo:bg3", "Baldur's Gate 3", 610.0),
+            snap("demo:hd2", "Helldivers 2", 900.0),
+            snap("demo:cs2", "Counter-Strike 2", 70.0),
+            snap("demo:hades2", "Hades II", 45.0),
+            snap("demo:apex", "Apex Legends", 420.0),
+            snap("demo:aw2", "Alan Wake 2", 1500.0),
+        ];
+        s.switch_room(Room::ExoAi);
+        s
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_exo_ai_proof() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        };
+        capture("exo-ai-1920x1080.png", (1920, 1080), proof_state());
+        capture("exo-ai-1280x720.png", (1280, 720), proof_state());
+        capture("exo-ai-1920-full.png", (1920, 1800), proof_state());
+        capture("exo-ai-1280-full.png", (1280, 2600), proof_state());
+
+        let live = |running: bool| {
+            let mut live = proof_state();
+            if running {
+                live.pc.auto_tune_running = true;
+                live.pc.auto_tune_completed_at = None;
+                live.pc.auto_tune_stages =
+                    crate::pc_state::compute_initial_auto_tune_stages(&live.pc, &live.settings);
+                for (i, st) in live.pc.auto_tune_stages.iter_mut().enumerate() {
+                    st.status = match i {
+                        0 | 1 => crate::pc_state::AutoTuneStageStatus::Done,
+                        2 => crate::pc_state::AutoTuneStageStatus::Active,
+                        _ => crate::pc_state::AutoTuneStageStatus::Idle,
+                    };
+                }
+            }
+            live.pc.auto_tune_open = Some(crate::pc_state::AutoTuneStageId::System);
+            live.pc.shaders_queue_running = true;
+            if let Some(g) = live.pc.shader_snap_games.get_mut(2) {
+                g.compiling = true;
+                g.percent = Some(42.0);
+            }
+            if let Some(g) = live.pc.shader_snap_games.get_mut(4) {
+                g.queued = true;
+            }
+            if let Some(part) = live.pc.auto_tune.as_mut().and_then(|t| t.parts.first_mut()) {
+                part.state = "testing".into();
+                part.minutes_left = Some(4.0);
+            }
+            live
+        };
+        capture("exo-ai-1920-live.png", (1920, 1300), live(true));
+        let mut menu = live(false);
+        menu.pc.part_menu = Some(crate::pc_state::PcPartMenu::Display);
+        capture("exo-ai-1920-compile.png", (1920, 1300), live(false));
+        capture("exo-ai-1920-menu.png", (1920, 1080), menu);
     }
 
     #[test]

@@ -471,7 +471,8 @@ impl AppState {
                                  id: AutoTuneStageId,
                                  st: AutoTuneStageStatus,
                                  detail: Option<String>| {
-                    h.update(move |s, _| {
+                    h.update(move |s, tx| {
+                        tx.animated();
                         if let Some(stage) = s.pc.auto_tune_stages.iter_mut().find(|x| x.id == id) {
                             stage.status = st;
                             if let Some(d) = detail {
@@ -930,7 +931,8 @@ impl AppState {
                     .duration_since(UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(1);
-                handle.update(move |s, _| {
+                handle.update(move |s, tx| {
+                    tx.animated();
                     s.pc.auto_tune_running = false;
                     s.pc.auto_tune_finished = true;
                     if !warned {

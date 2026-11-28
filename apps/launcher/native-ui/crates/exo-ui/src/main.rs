@@ -28,7 +28,8 @@ mod game_perf;
 mod game_props;
 mod gamepad;
 mod gifts;
-mod gpu_activity;
+#[cfg(test)]
+mod glass_proof;
 mod gpu_tuning;
 mod hud_overlay;
 mod hw_sensors;
@@ -62,6 +63,7 @@ mod select_bar;
 mod settings;
 mod settings_account;
 mod settings_privacy;
+mod settings_shell;
 mod settings_state;
 mod settings_stores;
 mod setup;
@@ -437,6 +439,9 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn setup_state(s: &mut AppState, waker: Waker) {
     s.install_waker(waker);
+    if s.status != state::HostStatus::Standalone {
+        s.boot.intro = boot::BootIntro::Waiting;
+    }
     s.notify_shell_painted_once();
     s.preload_visible_covers_sync(1.0);
     if s.room == state::Room::Discord {
@@ -455,6 +460,8 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let setup = s.setup_tick(now);
     let island = s.tick_island_timer(now, tx);
     let lib = s.tick_library(now);
+    let intro = s.tick_boot_intro(now, tx);
+    let art = s.tick_art(now, tx);
     s.tick_audio_eq_polling(now);
     s.tick_controller_watch(now);
     let store = s.store_tick(now);
@@ -463,7 +470,6 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let music = s.music_tick_with_tx(now, Some(tx));
     let pg = s.tick_power_guard(now);
     let hw = s.tick_hw_sensors(now);
-    s.tick_gpu_activity(now);
     let web = s.poll_web_host();
     let bench = s.tick_web_lifecycle_bench(now, tx);
     focus_changed
@@ -471,6 +477,8 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || setup
         || island
         || lib
+        || intro
+        || art
         || store
         || wp4
         || hb
@@ -4184,6 +4192,8 @@ mod tests {
             "Exo AI room: {glass_draws} Liquid Glass draws, bound 3"
         );
 
+        rt.settle_all();
+        rt.frame(2.5 / 60.0);
         let (sx, sy) = rt.find("pc-tab-storage").expect("Storage button");
         rt.pointer_down(sx, sy);
         rt.pointer_up(sx, sy);

@@ -1,4 +1,7 @@
-use crate::settings::{set_btn, set_danger_btn, set_primary_btn, settings_card};
+use crate::settings_shell::{
+    Group, SetRow, card_note, controls, divider, set_btn, set_danger_btn, set_primary_btn,
+    settings_card,
+};
 use crate::settings_state::{
     RIOT_PRIVACY_URL, SteamSignInMode, StoreActionKind, account_name, available_store_rows,
     baseline_summary_parts, can_connect_store, can_open_store_client, is_valid_riot_id,
@@ -7,9 +10,9 @@ use crate::settings_state::{
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, FG, RADIUS_SMALL, bad, fg_muted, glass_rim_bottom, glass_rim_top, glass_still_control_fill,
-    good, hairline, hover_fill, icon_check, icon_chevron_down, scaled, store_logo_or_fallback,
-    switch_pill, type_body, type_section, type_small,
+    BG, FG, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, bad, fg_muted, glass_rim_bottom,
+    glass_rim_top, glass_still_control_fill, good, hover_fill, icon_check, icon_chevron_down,
+    scaled, store_logo_or_fallback, switch_pill, type_body, type_section, type_small,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -21,77 +24,6 @@ use rune::{
     row, text, text_input,
 };
 use serde_json::{Value, json};
-
-fn sec_head_with_action(title: &str, action: Option<El>) -> El {
-    let mut r = row()
-        .w_full()
-        .min_h(28.0)
-        .px(2.0)
-        .center_y()
-        .justify_between()
-        .child(
-            text(title.to_string())
-                .key(format!("set-sec-head-{title}"))
-                .font(type_section())
-                .color(FG),
-        );
-    if let Some(act) = action {
-        r = r.child(act);
-    }
-    r
-}
-
-fn store_row_box(
-    key: &str,
-    icon: Option<El>,
-    title: &str,
-    detail: Option<String>,
-    error: Option<String>,
-    highlight: bool,
-    control: El,
-) -> El {
-    let mut text_col = col().grow(1.0).min_w(0.0).gap(3.0).child(
-        text(title.to_string())
-            .font(TextStyle::new(scaled(13.0), 500.0))
-            .color(FG),
-    );
-    let has_detail = detail.is_some();
-    if let Some(sub) = detail {
-        text_col = text_col.child(
-            text(sub)
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(fg_muted())
-                .wrap(),
-        );
-    }
-    if let Some(err) = error {
-        text_col = text_col.child(
-            text(err)
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(bad())
-                .wrap(),
-        );
-    }
-    let mut left = row().grow(1.0).min_w(0.0).gap(16.0).center_y();
-    if let Some(ic) = icon {
-        left = left.child(ic);
-    }
-    left = left.child(text_col);
-    let mut wrap = el().key(key.to_string()).w_full().py(12.0).px(18.0);
-    if highlight {
-        wrap = wrap.fill(FG.alpha(0.06));
-    }
-    wrap.child(
-        row()
-            .w_full()
-            .min_h(if has_detail { 41.0 } else { 38.0 })
-            .gap(16.0)
-            .justify_between()
-            .center_y()
-            .child(left)
-            .child(control),
-    )
-}
 
 fn field_box(input: El, w: Option<f32>) -> El {
     let mut r = row()
@@ -380,8 +312,8 @@ fn account_menu_panel(s: &AppState, store: &str, accounts: &StoreAccounts) -> El
     let mut panel = col()
         .key(format!("acct-menu-panel-{store}"))
         .w_full()
-        .px(18.0)
-        .pb(12.0)
+        .px(SETTINGS_ROW_PAD_X)
+        .pb(SETTINGS_ROW_PAD_Y)
         .gap(4.0);
     for entry in entries {
         let confirm_id = entry.id.clone();
@@ -696,8 +628,8 @@ fn steam_library_panel(s: &AppState) -> El {
     col()
         .key("steam-library-panel")
         .w_full()
-        .px(18.0)
-        .py(14.0)
+        .px(SETTINGS_ROW_PAD_X)
+        .py(SETTINGS_ROW_PAD_Y + 4.0)
         .gap(14.0)
         .fill(BG)
         .child(body)
@@ -789,15 +721,13 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
             )
     };
 
-    store_row_box(
-        "library-riot-id",
-        None,
-        "Riot ID",
-        detail,
-        error,
-        hi,
-        control,
-    )
+    SetRow::new("Riot ID")
+        .key("library-riot-id")
+        .detail(detail)
+        .error(error)
+        .highlight(hi)
+        .control(control)
+        .build()
 }
 
 fn riot_baseline_row(s: &AppState, hi: bool) -> El {
@@ -894,34 +824,28 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
             )
     };
 
-    store_row_box(
-        "library-riot-hours",
-        None,
-        "Riot hours",
-        detail,
-        error,
-        hi,
-        control,
-    )
+    SetRow::new("Riot hours")
+        .key("library-riot-hours")
+        .detail(detail)
+        .error(error)
+        .highlight(hi)
+        .control(control)
+        .build()
 }
 
 fn riot_rows(s: &AppState, card: El, hi_id: bool, hi_hours: bool) -> El {
-    let mut card = card
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(riot_id_row(s, hi_id));
+    let mut card = card.child(divider()).child(riot_id_row(s, hi_id));
     if s.settings
         .riot_id
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty())
     {
-        card = card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(riot_baseline_row(s, hi_hours));
+        card = card.child(divider()).child(riot_baseline_row(s, hi_hours));
     }
     card
 }
 
-pub fn stores_section(s: &AppState) -> El {
+pub fn stores_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let installed = settings_store_rows(&s.wp4.stores);
     let missing = available_store_rows(&s.wp4.stores);
@@ -941,28 +865,28 @@ pub fn stores_section(s: &AppState) -> El {
     .on_press(|s: &mut AppState| s.wp4_check_stores());
 
     let mut card = settings_card();
+    let mut weight = installed.len().max(1);
 
     if installed.is_empty() {
-        card = card.child(store_row_box(
-            "library-stores",
-            None,
-            if check_busy {
+        card = card.child(
+            SetRow::new(if check_busy {
                 "Looking for stores…"
             } else {
                 "No store apps found on this PC"
-            },
-            None,
-            s.wp4.store_check_copy.clone(),
-            hi("library-stores"),
-            el(),
-        ));
+            })
+            .key("library-stores")
+            .error(s.wp4.store_check_copy.clone())
+            .highlight(hi("library-stores"))
+            .build(),
+        );
     } else {
         for (idx, store) in installed.iter().enumerate() {
             if idx > 0 {
-                card = card.child(el().w_full().h(1.0).fill(hairline()));
+                card = card.child(divider());
             }
             card = render_installed_store(s, card, store, accounts, hi("library-stores"));
             if store.store == "riot" {
+                weight += 2;
                 card = riot_rows(s, card, hi("library-riot-id"), hi("library-riot-hours"));
             }
         }
@@ -971,12 +895,7 @@ pub fn stores_section(s: &AppState) -> El {
     if !installed.is_empty()
         && let Some(ref copy) = s.wp4.store_check_copy
     {
-        card = card.child(el().w_full().h(1.0).fill(hairline())).child(
-            el().w_full()
-                .px(18.0)
-                .py(10.0)
-                .child(text(copy.clone()).font(type_small()).color(bad()).wrap()),
-        );
+        card = card.child(divider()).child(card_note(copy.clone(), bad()));
     }
 
     let has_accounts = installed
@@ -995,34 +914,27 @@ pub fn stores_section(s: &AppState) -> El {
                 .filter(|(k, _)| k == &added.key)
                 .map(|(_, m)| m.clone());
             let ctrl = if confirming {
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        set_btn(format!("epic-rem-cancel-{key}"), "Cancel", None)
-                            .on_press(|s: &mut AppState| s.wp4.epic_confirm_remove = None),
-                    )
-                    .child(
-                        set_danger_btn(format!("epic-rem-go-{key}"), "Remove?", None)
-                            .disabled(removing)
-                            .on_press(move |s: &mut AppState| s.wp4_epic_remove_added(key.clone())),
-                    )
+                controls(vec![
+                    set_btn(format!("epic-rem-cancel-{key}"), "Cancel", None)
+                        .on_press(|s: &mut AppState| s.wp4.epic_confirm_remove = None),
+                    set_danger_btn(format!("epic-rem-go-{key}"), "Remove?", None)
+                        .disabled(removing)
+                        .on_press(move |s: &mut AppState| s.wp4_epic_remove_added(key.clone())),
+                ])
             } else {
                 set_btn(format!("epic-rem-{key}"), "Remove", None)
                     .disabled(removing)
                     .on_press(move |s: &mut AppState| s.wp4.epic_confirm_remove = Some(key.clone()))
             };
-            card = card
-                .child(el().w_full().h(1.0).fill(hairline()))
-                .child(store_row_box(
-                    &format!("epic-added-{}", added.key),
-                    Some(store_logo_or_fallback("epic", 20.0)),
-                    &added.name,
-                    None,
-                    err,
-                    false,
-                    ctrl,
-                ));
+            weight += 1;
+            card = card.child(divider()).child(
+                SetRow::new(added.name.clone())
+                    .key(format!("epic-added-{}", added.key))
+                    .icon(store_logo_or_fallback("epic", 20.0))
+                    .error(err)
+                    .control(ctrl)
+                    .build(),
+            );
         }
     }
 
@@ -1033,6 +945,7 @@ pub fn stores_section(s: &AppState) -> El {
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty());
     if !riot_listed && riot_id_set {
+        weight += 2;
         card = riot_rows(s, card, hi("library-riot-id"), hi("library-riot-hours"));
     }
 
@@ -1050,54 +963,30 @@ pub fn stores_section(s: &AppState) -> El {
                 );
             }
         }
-        let mut get_box = col()
+        let get_box = SetRow::new("Get another store")
             .key("library-get-store")
-            .w_full()
-            .px(18.0)
-            .py(12.0)
-            .gap(8.0)
-            .child(
-                row().h(20.0).center_y().child(
-                    text("Get another store")
-                        .font(TextStyle::new(scaled(13.0), 500.0))
-                        .color(FG),
-                ),
-            )
-            .child(chips);
-        if hi("library-get-store") {
-            get_box = get_box.fill(FG.alpha(0.06));
-        }
-        if let Some(ref err) = s.wp4.store_get_error {
-            get_box = get_box.child(text(err.clone()).font(type_small()).color(bad()).wrap());
-        }
-        card = card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(get_box);
+            .error(s.wp4.store_get_error.clone())
+            .highlight(hi("library-get-store"))
+            .build_stacked(chips);
+        weight += 2;
+        card = card.child(divider()).child(get_box);
     }
 
     if let Some(ref providers) = s.wp4.native_auth_providers {
         for provider in visible_native_auth_providers(providers) {
-            card = card
-                .child(el().w_full().h(1.0).fill(hairline()))
-                .child(store_row_box(
-                    &format!("native-auth-{}", provider.provider),
-                    None,
-                    &provider.display_name,
-                    Some(provider.note.clone()),
-                    None,
-                    false,
-                    text("Ready").font(type_small()).color(good()),
-                ));
+            weight += 1;
+            card = card.child(divider()).child(
+                SetRow::new(provider.display_name.clone())
+                    .key(format!("native-auth-{}", provider.provider))
+                    .detail(Some(provider.note.clone()))
+                    .control(text("Ready").font(type_small()).color(good()))
+                    .build(),
+            );
         }
     }
 
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(sec_head_with_action("Game stores", Some(check_btn)))
-        .child(card)
+    Group::card("Game stores", Some(check_btn), card, weight)
 }
-
 fn render_installed_store(
     s: &AppState,
     mut card: El,
@@ -1218,15 +1107,16 @@ fn render_installed_store(
         );
     }
 
-    card = card.child(store_row_box(
-        &format!("set-store-row-{id}"),
-        Some(store_logo_or_fallback(id, 22.0)),
-        &store.display_name,
-        detail,
-        error,
-        hi && id == "steam",
-        controls,
-    ));
+    card = card.child(
+        SetRow::new(store.display_name.clone())
+            .key(format!("set-store-row-{id}"))
+            .icon(store_logo_or_fallback(id, 22.0))
+            .detail(detail)
+            .error(error)
+            .highlight(hi && id == "steam")
+            .control(controls)
+            .build(),
+    );
 
     if show_account
         && s.wp4.account_menu_store.as_deref() == Some(id.as_str())
@@ -1236,9 +1126,7 @@ fn render_installed_store(
     }
 
     if id == "steam" && s.wp4.steam_panel_open {
-        card = card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(steam_library_panel(s));
+        card = card.child(divider()).child(steam_library_panel(s));
     }
 
     if id == "steam"
@@ -1251,25 +1139,26 @@ fn render_installed_store(
             .wp4
             .highlight_row
             .is_some_and(|(rid, _)| rid == "library-steam-offline");
-        card = card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(store_row_box(
-                "library-steam-offline",
-                Some(store_logo_or_fallback("steam", 20.0)),
-                "Offline mode",
-                s.wp4.steam_offline_line.clone(),
-                s.wp4.steam_offline_error.clone(),
-                offline_hi,
-                switch_pill("set-steam-offline", "Steam offline mode", checked)
-                    .disabled(pending.is_some())
-                    .on_press(move |s: &mut AppState| s.wp4_steam_set_offline(!checked)),
-            ));
+        card = card.child(divider()).child(
+            SetRow::new("Offline mode")
+                .key("library-steam-offline")
+                .icon(store_logo_or_fallback("steam", 20.0))
+                .detail(s.wp4.steam_offline_line.clone())
+                .error(s.wp4.steam_offline_error.clone())
+                .highlight(offline_hi)
+                .control(
+                    switch_pill("set-steam-offline", "Steam offline mode", checked)
+                        .disabled(pending.is_some())
+                        .on_press(move |s: &mut AppState| s.wp4_steam_set_offline(!checked)),
+                )
+                .build(),
+        );
     }
 
     card
 }
 
-pub fn shaders_section(s: &AppState) -> Option<El> {
+pub fn shaders_section(s: &AppState) -> Option<Group> {
     if !s.wp4.shaders_present {
         return None;
     }
@@ -1278,25 +1167,22 @@ pub fn shaders_section(s: &AppState) -> Option<El> {
         .highlight_row
         .is_some_and(|(rid, _)| rid == "library-shaders");
     let on = s.wp4.shaders_auto;
-    let card = settings_card().child(store_row_box(
-        "library-shaders",
-        None,
-        "Improve shader pre-compiling",
-        Some("Adds a small d3d12.dll to supported games to cut shader stutter".into()),
-        s.wp4.shaders_error.clone(),
-        hi,
-        switch_pill("set-shaders-auto", "Improve shader pre-compiling", on)
-            .on_press(move |s: &mut AppState| s.wp4_set_shaders_auto(!on)),
-    ));
-    Some(
-        col()
-            .w_full()
-            .gap(8.0)
-            .child(sec_head_with_action("Shaders", None))
-            .child(card),
-    )
+    let card = settings_card().child(
+        SetRow::new("Improve shader pre-compiling")
+            .key("library-shaders")
+            .detail(Some(
+                "Adds a small d3d12.dll to supported games to cut shader stutter",
+            ))
+            .error(s.wp4.shaders_error.clone())
+            .highlight(hi)
+            .control(
+                switch_pill("set-shaders-auto", "Improve shader pre-compiling", on)
+                    .on_press(move |s: &mut AppState| s.wp4_set_shaders_auto(!on)),
+            )
+            .build(),
+    );
+    Some(Group::card("Shaders", None, card, 1))
 }
-
 fn visible_native_auth_providers(
     providers: &[exo_rpc::NativeAuthProviderStatus],
 ) -> Vec<&exo_rpc::NativeAuthProviderStatus> {

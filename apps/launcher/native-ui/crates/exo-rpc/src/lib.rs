@@ -6,6 +6,7 @@ pub mod discord_types;
 pub mod events;
 pub mod game_types;
 pub mod keyboard_layouts;
+pub mod local_time;
 pub mod media_types;
 pub mod pc_types;
 pub mod pipe;
@@ -122,22 +123,21 @@ pub use pc_types::{
     DriveTemp, DriveVendor, DriveVerdict, DriveVolume, DriverAdvised, DriverEntry,
     DriverEntryAdvised, DriverLatest, DriverProgress, DriverSkipped, DriverState, DriverStep,
     DriversState, DrivesReply, ExoAiFans, ExoAiGaming, ExoAiState, FpsCounterReply,
-    GpuAdapterUsage, GpuEngineSlice, GpuFanChannelCurve, GpuFanPoint, GpuFeature, GpuManualProfile,
-    GpuManualTuningState, GpuProcessUsage, GpuProcessesState, GpuProfile, GpuProfileItem,
-    GpuProfileScreen, GpuStabilityProgress, GpuTuningCapabilities, GpuTuningChangedEvent,
-    GpuTuningLive, GpuTuningRange, GpuUsageAnswer, GpuVfPoint, HdrCalibrateResult, HdrCalibration,
-    HdrCalibrationProgress, HdrDisplayInfo, HdrLaptopCheckItem, HdrLaptopChecks, HdrPeakHealth,
-    HdrState, HdrWarningEvent, InstalledAppItem, InstallerCacheCleanReply, InstallerCacheReply,
-    InterruptDevice, InterruptsState, KeyboardBackupResult, KeyboardBackupSummary,
-    KeyboardBackupsReply, KeyboardProfileSlot, KeyboardReadReply, LatencyReport, LatencySample,
-    NetCheck, NetSample, OutputColor, OverlayAdvisorItem, OverlayAdvisorState, PcHealth,
-    PcHealthItem, PeripheralCard, PeripheralPort, QosGame, QosState, RestorePointReply,
-    RuntimeItem, RuntimeResult, RuntimesInstallReply, RuntimesListReply, RuntimesProgress,
-    ShaderEstimate, ShaderPrepareGame, ShaderRebuild, ShaderSnapGame, ShadersAddonStatus,
-    ShadersEstimatesReply, ShadersPrepareGamesReply, ShadersSnapshot, StartupItem,
-    StartupListReply, StartupRemovedItem, SystemAbout, SystemTuningState, TuneMeasure, TunePart,
-    TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp, WindowsAppLine,
-    WindowsReleaseInfo,
+    GpuFanChannelCurve, GpuFanPoint, GpuFeature, GpuManualProfile, GpuManualTuningState,
+    GpuProfile, GpuProfileItem, GpuProfileScreen, GpuStabilityProgress, GpuTuningCapabilities,
+    GpuTuningChangedEvent, GpuTuningLive, GpuTuningRange, GpuVfPoint, HdrCalibrateResult,
+    HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo, HdrLaptopCheckItem, HdrLaptopChecks,
+    HdrPeakHealth, HdrState, HdrWarningEvent, InstalledAppItem, InstallerCacheCleanReply,
+    InstallerCacheReply, InterruptDevice, InterruptsState, KeyboardBackupResult,
+    KeyboardBackupSummary, KeyboardBackupsReply, KeyboardProfileSlot, KeyboardReadReply,
+    LatencyReport, LatencySample, NetCheck, NetSample, OutputColor, OverlayAdvisorItem,
+    OverlayAdvisorState, PcHealth, PcHealthItem, PeripheralCard, PeripheralPort, QosGame, QosState,
+    RestorePointReply, RuntimeItem, RuntimeResult, RuntimesInstallReply, RuntimesListReply,
+    RuntimesProgress, ShaderEstimate, ShaderPrepareGame, ShaderRebuild, ShaderSnapGame,
+    ShadersAddonStatus, ShadersEstimatesReply, ShadersPrepareGamesReply, ShadersSnapshot,
+    StartupItem, StartupListReply, StartupRemovedItem, SystemAbout, SystemTuningState, TuneMeasure,
+    TunePart, TuningItem, TuningMigration, UpdateCheckReply, UpdateProgress, WindowsApp,
+    WindowsAppLine, WindowsReleaseInfo,
 };
 pub use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

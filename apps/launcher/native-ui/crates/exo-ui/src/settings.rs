@@ -1,6 +1,11 @@
 use crate::pc_state::SettingsSection;
 use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
+use crate::settings_shell::{
+    Choice, Group, Page, SearchHit, chips, choice_row, columns, content, divider, group,
+    header_button, nav_item, nav_list, row_extra, search_field, search_hits, sidebar,
+    toggle_row as shell_toggle_row,
+};
 use crate::settings_state::{
     CHANGELOG_URL, DOWNLOAD_HOURS, OBS_OVERLAY_URL, PRIVACY_URL, SUPPORT_URL, download_hours_label,
     search_settings,
@@ -8,112 +13,16 @@ use crate::settings_state::{
 use crate::settings_stores::{shaders_section, stores_section};
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    BG, FG, GAP, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    SPRING_QUICK, SPRING_SMOOTH, SPRING_SNAPPY, SelectTrigger, TRANSPARENT, bad, card_border,
-    fg_muted, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, hairline,
-    hover_fill, icon_chevron_left, icon_close, icon_download, icon_info, icon_library, icon_search,
-    icon_sliders, icon_trophy, icon_user, pressed_fill, progress_bar, scaled, select_trigger,
-    selected_fill, slider_range, slider_track, surface_card, switch_pill, type_body, type_control,
-    type_page, type_section, type_small, type_title,
+    BG, GAP, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectTrigger, fg_muted, good, hover_fill,
+    icon_chevron_left, icon_download, icon_info, icon_library, icon_sliders, icon_trophy,
+    icon_user, progress_bar, select_trigger, slider_range, slider_track, type_body, type_small,
 };
-use rune::{
-    Cursor, El, Phase, ScrollSpec, SpringPair, TextStyle, Transition, col, edit_access, el, row,
-    text, text_input,
+use rune::{Color, Cursor, El, Phase, col, el, row, text};
+use std::rc::Rc;
+
+pub(crate) use crate::settings_shell::{
+    set_btn, set_danger_btn, set_primary_btn, set_row, settings_card,
 };
-
-pub(crate) fn settings_card() -> El {
-    exo_kit::amoled_card(RADIUS_CARD)
-        .w_full()
-        .clip_rounded(RADIUS_CARD)
-}
-
-pub(crate) fn set_btn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
-    let label = label.into();
-    let mut btn = row()
-        .key(key.into())
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(14.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label).font(type_control()).color(FG))
-}
-
-pub(crate) fn set_primary_btn(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    icon: Option<El>,
-) -> El {
-    let label = label.into();
-    let mut btn = row()
-        .key(key.into())
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(14.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .hover(FG.alpha(0.92))
-        .press(FG.alpha(0.84))
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label).font(type_control()).color(PRIMARY_FG))
-}
-
-pub(crate) fn set_danger_btn(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    icon: Option<El>,
-) -> El {
-    let label = label.into();
-    let mut btn = row()
-        .key(key.into())
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(14.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label).font(type_control()).color(bad()))
-}
 
 pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     match sec {
@@ -127,16 +36,15 @@ pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     }
 }
 
-fn nav_icon(sec: SettingsSection, active: bool) -> El {
-    let c = if active { FG } else { FG.alpha(0.48) };
+fn nav_icon(sec: SettingsSection) -> fn(f32, Color) -> El {
     match sec {
-        SettingsSection::General => icon_sliders(15.0, c),
-        SettingsSection::Library => icon_library(15.0, c),
-        SettingsSection::Downloads => icon_download(15.0, c),
-        SettingsSection::InGame => icon_trophy(15.0, c),
-        SettingsSection::Capture => exo_kit::icon_camera(15.0, c),
-        SettingsSection::Account => icon_user(15.0, c),
-        SettingsSection::About => icon_info(15.0, c),
+        SettingsSection::General => icon_sliders,
+        SettingsSection::Library => icon_library,
+        SettingsSection::Downloads => icon_download,
+        SettingsSection::InGame => icon_trophy,
+        SettingsSection::Capture => exo_kit::icon_camera,
+        SettingsSection::Account => icon_user,
+        SettingsSection::About => icon_info,
     }
 }
 
@@ -148,52 +56,6 @@ fn text_size_label(raw: &str) -> &'static str {
     }
 }
 
-pub(crate) fn set_row(
-    title: &str,
-    subtitle: Option<&str>,
-    error: Option<&str>,
-    highlight: bool,
-    control: El,
-) -> El {
-    let mut left = col().grow(1.0).min_w(0.0).gap(3.0).child(
-        text(title.to_string())
-            .key(format!("set-label-{title}"))
-            .font(TextStyle::new(scaled(13.0), 500.0))
-            .color(FG),
-    );
-    if let Some(sub) = subtitle {
-        left = left.child(
-            text(sub.to_string())
-                .key(format!("set-sub-{title}"))
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(fg_muted())
-                .wrap(),
-        );
-    }
-    if let Some(err) = error {
-        left = left.child(
-            text(err.to_string())
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(bad())
-                .wrap(),
-        );
-    }
-    let mut wrap = el().w_full().py(12.0).px(18.0);
-    if highlight {
-        wrap = wrap.fill(FG.alpha(0.06));
-    }
-    wrap.child(
-        row()
-            .w_full()
-            .min_h(if subtitle.is_some() { 41.0 } else { 38.0 })
-            .gap(16.0)
-            .justify_between()
-            .center_y()
-            .child(left)
-            .child(control),
-    )
-}
-
 fn toggle_row(
     key: &'static str,
     title: &'static str,
@@ -202,49 +64,16 @@ fn toggle_row(
     value: bool,
     highlight: bool,
 ) -> El {
-    set_row(
+    shell_toggle_row(
+        key,
         title,
         subtitle,
-        None,
+        value,
         highlight,
-        switch_pill(key, title, value).on_press(move |s: &mut AppState| {
+        move |s: &mut AppState| {
             s.set_bool_setting(field, !value);
-        }),
+        },
     )
-}
-
-fn section_head(title: &str) -> El {
-    row()
-        .w_full()
-        .min_h(28.0)
-        .px(2.0)
-        .center_y()
-        .justify_between()
-        .child(
-            text(title.to_string())
-                .key(format!("set-sec-head-{title}"))
-                .font(type_section())
-                .color(FG),
-        )
-}
-
-fn card_of(rows: Vec<El>) -> El {
-    let mut card = settings_card();
-    for (idx, r) in rows.into_iter().enumerate() {
-        if idx > 0 {
-            card = card.child(el().w_full().h(1.0).fill(hairline()));
-        }
-        card = card.child(r);
-    }
-    card
-}
-
-pub(crate) fn settings_group(title: &str, rows: Vec<El>) -> El {
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(section_head(title))
-        .child(card_of(rows))
 }
 
 fn is_highlighted(s: &AppState, id: &str) -> bool {
@@ -255,25 +84,21 @@ fn section_general(s: &AppState) -> El {
     let set = &s.settings;
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let discord_classic = set.discord_layout.as_deref() == Some("classic");
-    let layout_pills = row()
-        .gap(6.0)
-        .center_y()
-        .child(if !discord_classic {
-            set_primary_btn("set-discord-layout-exo", "Exo", None)
-                .on_press(|s: &mut AppState| s.set_discord_layout("exo"))
-        } else {
-            set_btn("set-discord-layout-exo", "Exo", None)
-                .on_press(|s: &mut AppState| s.set_discord_layout("exo"))
+    let layout_choices = vec![
+        Choice::new("set-discord-layout-exo", "Exo", !discord_classic, |s| {
+            s.set_discord_layout("exo")
         })
-        .child(if discord_classic {
-            set_primary_btn("set-discord-layout-classic", "Classic Discord", None)
-                .on_press(|s: &mut AppState| s.set_discord_layout("classic"))
-        } else {
-            set_btn("set-discord-layout-classic", "Classic Discord", None)
-                .on_press(|s: &mut AppState| s.set_discord_layout("classic"))
-        });
+        .role("button"),
+        Choice::new(
+            "set-discord-layout-classic",
+            "Classic Discord",
+            discord_classic,
+            |s| s.set_discord_layout("classic"),
+        )
+        .role("button"),
+    ];
 
-    let mut rows = vec![
+    let exo_rows = vec![
         set_row(
             "Text size",
             None,
@@ -299,46 +124,41 @@ fn section_general(s: &AppState) -> El {
             set.start_with_windows,
             is_highlighted(s, "general-startup"),
         ),
-        set_row(
+        choice_row(
             "Discord layout",
             Some("Exo's top server bar or classic Discord's left server rail."),
-            None,
-            false,
-            layout_pills,
+            layout_choices,
         ),
     ];
-    rows.extend(music_rows(s));
 
-    col()
-        .w_full()
-        .gap(24.0)
-        .child(card_of(rows))
-        .child(backup_section(s))
+    columns(
+        s,
+        vec![
+            group("Exo", exo_rows),
+            group("Music", music_rows(s)),
+            backup_section(s),
+        ],
+    )
 }
 
 fn section_library(s: &AppState) -> El {
     let set = &s.settings;
-    let tools_card = settings_card().child(toggle_row(
-        "set-lib-tools",
-        "Show tools and soundtracks",
-        None,
-        "showLibraryTools",
-        set.show_library_tools,
-        is_highlighted(s, "library-tools"),
-    ));
-
-    let mut out = col().w_full().gap(24.0).child(stores_section(s)).child(
-        col()
-            .w_full()
-            .gap(8.0)
-            .child(section_head("Display"))
-            .child(tools_card),
-    );
-
-    if let Some(shaders) = shaders_section(s) {
-        out = out.child(shaders);
-    }
-    out
+    let mut groups = vec![
+        stores_section(s),
+        group(
+            "Display",
+            vec![toggle_row(
+                "set-lib-tools",
+                "Show tools and soundtracks",
+                None,
+                "showLibraryTools",
+                set.show_library_tools,
+                is_highlighted(s, "library-tools"),
+            )],
+        ),
+    ];
+    groups.extend(shaders_section(s));
+    columns(s, groups)
 }
 
 fn section_downloads(s: &AppState) -> El {
@@ -350,15 +170,15 @@ fn section_downloads(s: &AppState) -> El {
         .filter(|p| !p.is_empty());
     let picking = s.wp4.picking_folder;
 
-    let mut folder_btns = row().gap(8.0).center_y();
+    let mut folder_btns = Vec::new();
     if root.is_some() {
-        folder_btns = folder_btns.child(
+        folder_btns.push(
             set_btn("set-install-root-reset", "Reset", None)
                 .disabled(picking)
                 .on_press(|s: &mut AppState| s.wp4_reset_install_folder()),
         );
     }
-    folder_btns = folder_btns.child(
+    folder_btns.push(
         set_btn(
             "set-install-root-change",
             if picking { "Choosing…" } else { "Change" },
@@ -377,15 +197,15 @@ fn section_downloads(s: &AppState) -> El {
         |s: &mut AppState, _| s.wp4.download_hours_open = !s.wp4.download_hours_open,
     );
 
-    let mut card = settings_card()
+    let mut install_card = settings_card()
         .child(set_row(
             "Install folder",
             Some(root.unwrap_or("Exo's Games folder")),
             s.wp4.folder_error.as_deref(),
             is_highlighted(s, "downloads-folder"),
-            folder_btns,
+            crate::settings_shell::controls(folder_btns),
         ))
-        .child(el().w_full().h(1.0).fill(hairline()))
+        .child(divider())
         .child(set_row(
             "Download hours",
             None,
@@ -395,49 +215,50 @@ fn section_downloads(s: &AppState) -> El {
         ));
 
     if hours_open {
-        let mut choices = row().w_full().px(18.0).pb(12.0).gap(8.0).flex_wrap();
-        for preset in DOWNLOAD_HOURS {
-            let active =
-                set.download_hours_start == preset.start && set.download_hours_end == preset.end;
-            let btn = if active {
-                set_primary_btn(format!("set-dl-hours-{}", preset.value), preset.label, None)
-            } else {
-                set_btn(format!("set-dl-hours-{}", preset.value), preset.label, None)
-            }
-            .on_press(move |s: &mut AppState| {
-                s.wp4_set_download_hours(preset.start, preset.end);
-            });
-            choices = choices.child(btn);
-        }
-        card = card.child(choices);
+        let presets = DOWNLOAD_HOURS
+            .iter()
+            .map(|preset| {
+                let active = set.download_hours_start == preset.start
+                    && set.download_hours_end == preset.end;
+                Choice::new(
+                    format!("set-dl-hours-{}", preset.value),
+                    preset.label,
+                    active,
+                    move |s: &mut AppState| s.wp4_set_download_hours(preset.start, preset.end),
+                )
+                .role("button")
+            })
+            .collect();
+        install_card = install_card.child(row_extra(chips(presets)));
     }
 
     let upscaler_ac = set.upscaler_anti_cheat_everywhere;
-    card = card
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(toggle_row(
+    let updates = vec![
+        toggle_row(
             "set-auto-upd",
             "Update games automatically",
             None,
             "autoUpdateGames",
             set.auto_update_games,
             is_highlighted(s, "downloads-auto-update"),
-        ))
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(set_row(
+        ),
+        shell_toggle_row(
+            "set-upscalers-anticheat",
             "Update DLSS, FSR and XeSS in anti-cheat games",
             Some("May carry a ban risk. Never touches Riot games or Vanguard."),
-            None,
+            upscaler_ac,
             is_highlighted(s, "downloads-upscalers"),
-            switch_pill(
-                "set-upscalers-anticheat",
-                "Update DLSS, FSR and XeSS in anti-cheat games",
-                upscaler_ac,
-            )
-            .on_press(move |s: &mut AppState| s.wp4_set_upscaler_anticheat(!upscaler_ac)),
-        ));
+            move |s: &mut AppState| s.wp4_set_upscaler_anticheat(!upscaler_ac),
+        ),
+    ];
 
-    col().w_full().gap(24.0).child(card)
+    columns(
+        s,
+        vec![
+            Group::card("Installs", None, install_card, 2),
+            group("Updates", updates),
+        ],
+    )
 }
 
 fn section_in_game(s: &AppState) -> El {
@@ -497,17 +318,16 @@ fn section_in_game(s: &AppState) -> El {
             .as_ref()
             .is_some_and(|f| f.state == "signout");
 
-    let ach_card = settings_card()
-        .child(toggle_row(
+    let ach_rows = vec![
+        toggle_row(
             "set-ach-banners",
             "Show achievement pop-ups",
             None,
             "achievementBanners",
             set.achievement_banners,
             is_highlighted(s, "ingame-achievements"),
-        ))
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(set_row(
+        ),
+        set_row(
             "Pop-up sound",
             None,
             s.wp4.achievement_volume_error.as_deref(),
@@ -517,18 +337,16 @@ fn section_in_game(s: &AppState) -> El {
                 .center_y()
                 .child(slider)
                 .child(text(vol_label).font(type_small()).color(fg_muted()).w(36.0)),
-        ))
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(set_row(
+        ),
+        set_row(
             "Test pop-up",
             None,
             s.wp4.achievement_preview_error.as_deref(),
             is_highlighted(s, "ingame-test"),
             set_btn("set-ach-preview", "Show", None)
                 .on_press(|s: &mut AppState| s.wp4_preview_achievement()),
-        ))
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(set_row(
+        ),
+        set_row(
             "OBS overlay URL",
             None,
             None,
@@ -539,16 +357,17 @@ fn section_in_game(s: &AppState) -> El {
                     s.wp4.obs_copied_until = Some(s.wp4_now_secs() + 2.0);
                 },
             ),
-        ));
+        ),
+    ];
 
-    let mut fps_card = settings_card().child(set_row(
+    let mut fps_rows = vec![shell_toggle_row(
+        "set-fps-counter",
         "Show FPS counter",
         fps_signout.then_some("Sign out to finish"),
-        None,
+        fps_on,
         is_highlighted(s, "ingame-fps"),
-        switch_pill("set-fps-counter", "Show FPS counter", fps_on)
-            .on_press(move |s: &mut AppState| s.toggle_fps_counter(!fps_on)),
-    ));
+        move |s: &mut AppState| s.toggle_fps_counter(!fps_on),
+    )];
 
     if fps_on {
         let cur_pos = set.fps_counter_position.as_deref().unwrap_or("right");
@@ -558,21 +377,19 @@ fn section_in_game(s: &AppState) -> El {
             _ => "Top right",
         };
         let gamepad_focus = s.input_mode == InputMode::Gamepad;
-        fps_card = fps_card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(set_row(
-                "Position",
-                None,
-                None,
-                false,
-                select_trigger(
-                    SelectTrigger::new("set-fps-position", "Position", pos_label)
-                        .flat(true)
-                        .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
-                        .gamepad_focus(gamepad_focus),
-                    |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::FpsPosition),
-                ),
-            ));
+        fps_rows.push(set_row(
+            "Position",
+            None,
+            None,
+            false,
+            select_trigger(
+                SelectTrigger::new("set-fps-position", "Position", pos_label)
+                    .flat(true)
+                    .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
+                    .gamepad_focus(gamepad_focus),
+                |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::FpsPosition),
+            ),
+        ));
 
         const FPS_ITEMS: &[(&str, &str, &str)] = &[
             ("set-fps-low", "low", "1% low"),
@@ -585,52 +402,27 @@ fn section_in_game(s: &AppState) -> El {
             ("set-fps-battery", "battery", "Lowest battery"),
             ("set-fps-clock", "clock", "Time of day"),
         ];
-        let mut chips = row().w_full().flex_wrap().gap(8.0);
-        for &(key, id, label) in FPS_ITEMS {
-            let checked = set.fps_counter_items.iter().any(|x| x == id);
-            let chip = if checked {
-                set_primary_btn(key, label, None)
-            } else {
-                set_btn(key, label, None)
-            };
-            chips = chips.child(
-                chip.checked(checked)
-                    .on_press(move |s: &mut AppState| s.toggle_fps_counter_item(id)),
-            );
-        }
-        fps_card = fps_card.child(el().w_full().h(1.0).fill(hairline())).child(
-            col()
-                .w_full()
-                .py(14.0)
-                .px(18.0)
-                .gap(10.0)
-                .child(
-                    text("Also show")
-                        .key("set-label-Also show")
-                        .font(TextStyle::new(scaled(13.0), 500.0))
-                        .color(FG),
-                )
-                .child(chips),
-        );
+        let items = FPS_ITEMS
+            .iter()
+            .map(|&(key, id, label)| {
+                let checked = set.fps_counter_items.iter().any(|x| x == id);
+                Choice::new(key, label, checked, move |s: &mut AppState| {
+                    s.toggle_fps_counter_item(id)
+                })
+                .role("button")
+                .checked()
+            })
+            .collect();
+        fps_rows.push(choice_row("Also show", None, items));
     }
 
-    col()
-        .w_full()
-        .gap(24.0)
-        .child(
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(section_head("Achievements"))
-                .child(ach_card),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(section_head("FPS counter"))
-                .child(fps_card),
-        )
+    columns(
+        s,
+        vec![
+            group("Achievements", ach_rows),
+            group("FPS counter", fps_rows),
+        ],
+    )
 }
 
 fn yt_notification_label(raw: &str) -> &'static str {
@@ -782,20 +574,18 @@ fn section_about(s: &AppState) -> El {
 
     if let Some(ref prog) = s.pc.update_progress {
         let pct = (prog.percent.unwrap_or(0.0) / 100.0).clamp(0.0, 1.0) as f32;
-        card = card.child(
+        card = card.child(row_extra(
             col()
                 .w_full()
-                .px(18.0)
-                .pb(16.0)
                 .gap(6.0)
                 .child(text(prog.status.clone()).font(type_small()).color(good()))
                 .child(progress_bar(320.0, pct)),
-        );
+        ));
     }
 
     let caches_busy = s.wp4.caches_busy;
     card = card
-        .child(el().w_full().h(1.0).fill(hairline()))
+        .child(divider())
         .child(set_row(
             "Clear caches",
             s.wp4.caches_done.then_some("Caches cleared."),
@@ -809,12 +599,12 @@ fn section_about(s: &AppState) -> El {
             .disabled(caches_busy)
             .on_press(|s: &mut AppState| s.wp4_clear_caches()),
         ))
-        .child(el().w_full().h(1.0).fill(hairline()))
+        .child(divider())
         .child(
             row()
                 .w_full()
-                .px(14.0)
-                .py(12.0)
+                .px(SETTINGS_ROW_PAD_X - 4.0)
+                .py(SETTINGS_ROW_PAD_Y)
                 .gap(20.0)
                 .center_y()
                 .flex_wrap()
@@ -845,210 +635,68 @@ fn section_about(s: &AppState) -> El {
                 )),
         );
 
-    col()
-        .w_full()
-        .gap(24.0)
-        .child(card)
-        .child(privacy_section(s))
+    columns(
+        s,
+        vec![Group::card("App", None, card, 3), privacy_section(s)],
+    )
 }
 
 pub fn view(s: &AppState) -> El {
     let q = s.pc.settings_query.text.trim().to_string();
-    let searching = !q.is_empty();
-    let hits = if searching {
-        search_settings(&q)
-    } else {
-        Vec::new()
-    };
-
-    let back_btn = el()
-        .key("settings-back")
-        .role("button")
-        .label("Back")
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(30.0, 30.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(TRANSPARENT)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .motion(SPRING_QUICK)
-        .on_press(|s: &mut AppState| s.toggle_settings())
-        .child(icon_chevron_left(16.0, fg_muted()));
-
-    let mut search_bar = row()
-        .w_full()
-        .h(34.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .hit()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, card_border())
-        .child(icon_search(14.0, fg_muted()))
-        .child(
-            text_input(&s.pc.settings_query, type_body())
-                .key("settings-search")
-                .label("Search settings")
-                .grow(1.0)
-                .single_line()
-                .color(FG)
-                .placeholder("Search settings", fg_muted())
-                .on_edit(edit_access(|s: &mut AppState| &mut s.pc.settings_query)),
-        );
-    if searching {
-        search_bar = search_bar.child(
-            el().key("settings-search-clear")
-                .role("button")
-                .label("Clear settings search")
-                .focusable(true)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .size(22.0, 22.0)
-                .radius(11.0)
-                .center()
-                .hover(hover_fill())
-                .on_press(|s: &mut AppState| {
-                    s.pc.settings_query.text.clear();
-                    s.pc.settings_query.sync_invariants();
+    let nav = if q.is_empty() {
+        nav_list(
+            SettingsSection::ALL
+                .into_iter()
+                .map(|sec| {
+                    nav_item(
+                        "settings",
+                        sec.key(),
+                        nav_label(sec),
+                        nav_icon(sec),
+                        s.pc.settings_section == sec,
+                        move |s: &mut AppState| {
+                            s.pc.settings_section = sec;
+                            s.pc.settings_query.text.clear();
+                            s.pc.settings_query.sync_invariants();
+                        },
+                    )
                 })
-                .child(icon_close(12.0, fg_muted())),
-        );
-    }
-
-    let nav_body = if searching {
-        if hits.is_empty() {
-            el().w_full().px(12.0).py(8.0).child(
-                text("No matching settings")
-                    .font(type_small())
-                    .color(fg_muted()),
-            )
-        } else {
-            col()
-                .key("settings-search-hits")
-                .role("listbox")
-                .label("Matching settings")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(2.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .children(hits.into_iter().map(|entry| {
-                    col()
-                        .key(format!("set-hit-{}", entry.id))
-                        .role("option")
-                        .label(entry.label)
-                        .focusable(true)
-                        .hit()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(12.0)
-                        .py(8.0)
-                        .gap(2.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .press(pressed_fill())
-                        .on_press(move |s: &mut AppState| s.wp4_jump_to_setting(entry))
-                        .child(text(entry.label).font(type_body()).color(FG).wrap())
-                        .child(text(entry.page_label).font(type_small()).color(fg_muted()))
-                }))
-        }
-    } else {
-        col()
-            .w_full()
-            .gap(3.0)
-            .children(SettingsSection::ALL.into_iter().map(|sec| {
-                let active = s.pc.settings_section == sec;
-                let mut item = el()
-                    .key(sec.key())
-                    .role("tab")
-                    .label(nav_label(sec))
-                    .focusable(true)
-                    .hit()
-                    .cursor(Cursor::Pointer)
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .w_full()
-                    .min_h(36.0)
-                    .radius(RADIUS_SMALL)
-                    .fill(TRANSPARENT)
-                    .hover(if active { TRANSPARENT } else { hover_fill() })
-                    .press(if active { TRANSPARENT } else { pressed_fill() })
-                    .motion(SPRING_QUICK)
-                    .on_press(move |s: &mut AppState| {
-                        s.pc.settings_section = sec;
-                        s.pc.settings_query.text.clear();
-                        s.pc.settings_query.sync_invariants();
-                    });
-                if active {
-                    item = item.child(
-                        el().key("settings-nav-pill")
-                            .matched("settings-nav-pill")
-                            .motion(SPRING_SNAPPY)
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .radius(RADIUS_SMALL)
-                            .fill(selected_fill())
-                            .inert(),
-                    );
-                }
-                item.child(
-                    row()
-                        .w_full()
-                        .min_h(36.0)
-                        .py(6.0)
-                        .px(12.0)
-                        .gap(10.0)
-                        .center_y()
-                        .child(nav_icon(sec, active))
-                        .child(
-                            text(nav_label(sec))
-                                .font(if active { type_section() } else { type_body() })
-                                .color(if active { FG } else { fg_muted() }),
-                        ),
-                )
-            }))
-    };
-
-    let sidebar = col()
-        .key("settings-sidebar")
-        .w(scaled(256.0))
-        .h_full()
-        .min_h(0.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .fill(surface_card())
-        .border(1.0, card_border())
-        .py(14.0)
-        .px(12.0)
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(2.0)
-                .gap(6.0)
-                .center_y()
-                .child(back_btn)
-                .child(
-                    text("Settings")
-                        .key("settings-sidebar-title")
-                        .font(type_title())
-                        .color(FG),
-                ),
+                .collect(),
         )
-        .child(search_bar)
-        .child(nav_body);
+    } else {
+        search_hits(
+            "settings",
+            search_settings(&q)
+                .into_iter()
+                .map(|entry| SearchHit {
+                    key: format!("set-hit-{}", entry.id),
+                    label: entry.label,
+                    page_label: entry.page_label,
+                    on_press: Rc::new(move |s: &mut AppState| s.wp4_jump_to_setting(entry)),
+                })
+                .collect(),
+        )
+    };
 
-    let title = nav_label(s.pc.settings_section);
+    let side = sidebar(
+        "settings",
+        header_button(
+            "settings-back",
+            "Back",
+            icon_chevron_left(16.0, fg_muted()),
+            |s: &mut AppState| s.toggle_settings(),
+        ),
+        "Settings",
+        search_field(
+            "settings",
+            &s.pc.settings_query,
+            "Search settings",
+            "Clear settings search",
+            |s: &mut AppState| &mut s.pc.settings_query,
+        ),
+        nav,
+    );
+
     let body = match s.pc.settings_section {
         SettingsSection::General => section_general(s),
         SettingsSection::Library => section_library(s),
@@ -1059,42 +707,14 @@ pub fn view(s: &AppState) -> El {
         SettingsSection::About => section_about(s),
     };
 
-    let right_col = col()
-        .key("settings-scroll")
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .chain_scroll_offset(crate::shell::bar_scroll_watch)
-        .child(
-            col()
-                .key(format!("settings-pane-{:?}", s.pc.settings_section))
-                .transition(
-                    Transition::offset(0.0, 10.0)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
-                )
-                .w_full()
-                .max_w(scaled(920.0))
-                .pt(20.0)
-                .px(36.0)
-                .pb(56.0)
-                .child(
-                    row()
-                        .key("settings-page-title")
-                        .h(scaled(40.0))
-                        .center_y()
-                        .child(
-                            text(title)
-                                .key("settings-page-title-text")
-                                .font(type_page().letter_spacing(-0.02))
-                                .color(FG),
-                        ),
-                )
-                .child(col().w_full().pt(18.0).child(body)),
-        );
+    let pane = content(Page {
+        prefix: "settings",
+        pane: format!("{:?}", s.pc.settings_section),
+        title: nav_label(s.pc.settings_section).to_string(),
+        action: None,
+        body,
+        scroll_watch: Some(crate::shell::bar_scroll_watch),
+    });
 
     col()
         .key("room-settings")
@@ -1111,8 +731,8 @@ pub fn view(s: &AppState) -> El {
                 .h_full()
                 .gap(GAP)
                 .items_start()
-                .child(sidebar)
-                .child(right_col),
+                .child(side)
+                .child(pane),
         )
 }
 
@@ -1171,17 +791,21 @@ mod tests {
             scroll_rect
         );
         assert!(
-            (pane_rect[0] - 276.0).abs() <= 1.0 && (pane_rect[2] - 920.0).abs() <= 1.0,
-            "expected left-aligned 920px settings inner pane at x=276, got {:?}",
+            (pane_rect[0] - 276.0).abs() <= 1.0 && (pane_rect[2] - 1634.0).abs() <= 1.0,
+            "expected the settings pane to fill the content area at x=276 w=1634, got {:?}",
             pane_rect
+        );
+        let (left, _) = rt.presented("settings-col-left").expect("left column");
+        let (right, _) = rt.presented("settings-col-right").expect("right column");
+        assert!(
+            (left[2] - right[2]).abs() <= 1.0 && right[0] > left[0] + left[2],
+            "two balanced columns at 1920, got {left:?} and {right:?}"
         );
 
         let (title_rect, _) = rt
             .presented("settings-page-title-text")
             .expect("settings-page-title-text");
-        let (sec_rect, _) = rt
-            .presented("set-sec-head-Backups")
-            .expect("set-sec-head-Backups");
+        let (sec_rect, _) = rt.presented("set-sec-head-Exo").expect("set-sec-head-Exo");
         let (row1_rect, _) = rt
             .presented("set-label-Text size")
             .expect("set-label-Text size");
@@ -1205,11 +829,38 @@ mod tests {
             row1_rect[0]
         );
         assert!(
-            (row2_rect[0] - row1_rect[0]).abs() <= 1.0,
-            "backup row label x={} missed primary row label x={}",
+            (row2_rect[0] - (right[0] + 18.0)).abs() <= 1.0,
+            "backup row label x={} missed the right column's row inset from x={}",
             row2_rect[0],
-            row1_rect[0]
+            right[0]
         );
+        let (head_l, _) = rt.presented("set-sec-head-Exo").expect("Exo head");
+        let (head_r, _) = rt.presented("set-sec-head-Music").expect("Music head");
+        assert!(
+            (head_l[1] - head_r[1]).abs() <= 1.0,
+            "column tops line up: {head_l:?} vs {head_r:?}"
+        );
+    }
+
+    #[test]
+    fn settings_stacks_to_one_column_below_the_breakpoint() {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            shell::view,
+            (1280.0, 720.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| s.switch_room(Room::Settings));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("settings-col-left").is_none());
+        let (a, _) = rt.presented("set-label-Text size").expect("Text size");
+        let (b, _) = rt.presented("set-label-Last backup").expect("Last backup");
+        assert!((a[0] - b[0]).abs() <= 1.0, "{a:?} vs {b:?}");
+        let (side, _) = rt.presented("settings-sidebar").expect("sidebar");
+        let (scroll, _) = rt.presented("settings-scroll").expect("scroll");
+        assert!(scroll[1] > side[1] + 40.0, "title sits above the scroll");
     }
 
     #[test]
@@ -1222,7 +873,7 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         let (general_row, _) = rt.presented("set-label-Text size").expect("Text size");
-        let (general_head, _) = rt.presented("set-sec-head-Backups").expect("Backups");
+        let (general_head, _) = rt.presented("set-sec-head-Exo").expect("Exo");
 
         rt.update(|s, _| s.pc.settings_section = SettingsSection::Capture);
         rt.settle_all();

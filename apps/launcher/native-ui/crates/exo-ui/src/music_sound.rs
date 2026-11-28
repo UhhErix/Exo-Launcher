@@ -4,7 +4,7 @@ use crate::media_state::{
 };
 use crate::music::{
     ROW_RADIUS, icon_chevron_up, render_art, render_art_image, scaled_body, scaled_small,
-    scaled_title, shelf_section, track_bg_fill,
+    scaled_title, shelf_section,
 };
 use crate::state::AppState;
 use exo_kit::{
@@ -12,7 +12,9 @@ use exo_kit::{
     PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_QUICK, SPRING_SMOOTH,
     TRANSPARENT, bad, context_menu_layers, danger_button, fg_faint, fg_muted, filter_pill,
     glass_button, glass_button_opt, glass_rim, good, hairline, hover_fill, icon_chevron_down,
-    icon_close, icon_link, icon_maximize, pressed_fill, primary_button, qr_code_view, switch_pill,
+    icon_close, icon_link, icon_maximize, pressed_fill, primary_button, qr_code_view,
+    slider_drag_fraction, slider_drag_fraction_vertical, slider_track, slider_track_vertical,
+    switch_pill,
 };
 use exo_rpc::{PlayerCard, PlayerTrack, SpotifyAudio};
 use rune::{
@@ -1668,7 +1670,7 @@ fn spotify_sound_section(s: &AppState) -> El {
         ),
     ));
     if cf_on {
-        c = c.child(crossfade_slider(cf_sec));
+        c = c.child(crossfade_slider(s, cf_sec));
     }
 
     let gapless = audio.gapless;
@@ -1769,47 +1771,29 @@ fn spotify_sound_section(s: &AppState) -> El {
     c
 }
 
-fn crossfade_slider(sec: i32) -> El {
+fn crossfade_slider(s: &AppState, sec: i32) -> El {
+    const KEY: &str = "music-sound-crossfade-slider";
     let frac = ((sec - 1) as f32 / 11.0).clamp(0.0, 1.0);
-    let width = 300.0;
-    let fill_w = (width * frac).clamp(4.0, width);
-    let track = el()
-        .key("music-sound-crossfade-slider")
-        .role("slider")
-        .label("Crossfade length in seconds")
-        .focusable(true)
-        .hit()
-        .w(width)
-        .h(24.0)
-        .my(4.0)
-        .center_y()
-        .on_drag(|s: &mut AppState, d, _| {
-            let f = if d.w > 0.0 {
-                (d.x / d.w).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let secs = (1.0 + f * 11.0).round() as i32;
-            if let Some(ref mut a) = s.media.music_sound_spotify {
-                a.crossfade_ms = secs * 1000;
-            }
-            if d.phase == Phase::Up && !d.cancelled() {
-                s.music_set_spotify_audio("crossfadeMs", json!({ "index": secs * 1000 }));
-            }
-        })
-        .child(
-            el().w(width)
-                .h(4.0)
-                .radius(2.0)
-                .fill(track_bg_fill())
-                .child(el().w(fill_w).h(4.0).radius(2.0).fill(FG)),
-        )
-        .child(
-            el().absolute((fill_w - 6.0).clamp(0.0, width - 12.0), 6.0)
-                .size(12.0, 12.0)
-                .radius(6.0)
-                .fill(FG),
-        );
+    let track = slider_track(
+        KEY,
+        "Crossfade length in seconds",
+        300.0,
+        frac,
+        s.chrome.slider_held(KEY).is_some(),
+        false,
+    )
+    .my(4.0)
+    .on_drag(move |s: &mut AppState, d, _| {
+        let f = slider_drag_fraction(d, frac);
+        s.chrome.hold_slider(KEY, d.phase, f);
+        let secs = (1.0 + f * 11.0).round() as i32;
+        if let Some(ref mut a) = s.media.music_sound_spotify {
+            a.crossfade_ms = secs * 1000;
+        }
+        if d.phase == Phase::Up && !d.cancelled() {
+            s.music_set_spotify_audio("crossfadeMs", json!({ "index": secs * 1000 }));
+        }
+    });
     exo_kit::slider_range(
         track,
         f64::from(sec.clamp(1, 12)),
@@ -1848,58 +1832,42 @@ fn spotify_eq_bands(
             } else {
                 format!("{} Hz", band.frequency.round() as i32)
             };
-            let track_h = 96.0;
             let norm = ((gain as f32 + 12.0) / 24.0).clamp(0.0, 1.0);
-            let fill_h = (track_h * norm).clamp(4.0, track_h);
             let key_id = band.key.clone();
             let key_keys = band.key.clone();
+            let slider_key = format!("music-eq-slider-{i}");
+            let held_key = slider_key.clone();
             col()
                 .key(format!("music-eq-band-{i}"))
                 .items_center()
                 .gap(6.0)
                 .child(text(gain_txt).font(scaled_small(s)).color(fg_muted()))
                 .child(exo_kit::slider_range(
-                    el().key(format!("music-eq-slider-{i}"))
-                        .role("slider")
-                        .label(format!("{hz_txt} gain"))
-                        .focusable(true)
-                        .hit()
-                        .w(24.0)
-                        .h(track_h)
-                        .center()
-                        .on_drag(move |s: &mut AppState, d, _| {
-                            let f: f32 = if d.h > 0.0 {
-                                (1.0 - d.y / d.h).clamp(0.0, 1.0)
-                            } else {
-                                0.5
-                            };
-                            let next_gain = (-12.0_f32 + f * 24.0_f32).round() as i32;
-                            if let Some(ref mut a) = s.media.music_sound_spotify
-                                && let Some(ref mut fs) = a.equalizer.filters
-                                && let Some(b) = fs.iter_mut().find(|x| x.key == key_id)
-                            {
-                                b.gain = next_gain as f64;
-                            }
-                            if d.phase == Phase::Up && !d.cancelled() {
-                                s.music_set_spotify_audio(
-                                    "equalizerGain",
-                                    json!({ "index": next_gain, "uid": key_id }),
-                                );
-                            }
-                        })
-                        .child(
-                            el().w(4.0)
-                                .h(track_h)
-                                .radius(2.0)
-                                .fill(track_bg_fill())
-                                .child(
-                                    el().absolute(0.0, track_h - fill_h)
-                                        .w(4.0)
-                                        .h(fill_h)
-                                        .radius(2.0)
-                                        .fill(FG),
-                                ),
-                        ),
+                    slider_track_vertical(
+                        slider_key.clone(),
+                        format!("{hz_txt} gain"),
+                        96.0,
+                        norm,
+                        s.chrome.slider_held(&slider_key).is_some(),
+                        false,
+                    )
+                    .on_drag(move |s: &mut AppState, d, _| {
+                        let f = slider_drag_fraction_vertical(d, norm);
+                        s.chrome.hold_slider(&held_key, d.phase, f);
+                        let next_gain = (-12.0_f32 + f * 24.0_f32).round() as i32;
+                        if let Some(ref mut a) = s.media.music_sound_spotify
+                            && let Some(ref mut fs) = a.equalizer.filters
+                            && let Some(b) = fs.iter_mut().find(|x| x.key == key_id)
+                        {
+                            b.gain = next_gain as f64;
+                        }
+                        if d.phase == Phase::Up && !d.cancelled() {
+                            s.music_set_spotify_audio(
+                                "equalizerGain",
+                                json!({ "index": next_gain, "uid": key_id }),
+                            );
+                        }
+                    }),
                     f64::from(gain.clamp(-12, 12)),
                     -12.0,
                     12.0,

@@ -3,6 +3,7 @@ use crate::discord_chat_types::{
     DiscordMessageThread, DiscordPlaceRef, DiscordPoll, DiscordReactionCountDetails,
     DiscordStickerItem,
 };
+use crate::local_time::{LocalDate, to_local_date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -1072,65 +1073,65 @@ impl DiscordMessage {
         Some(((id >> 22) as i64) + 1_420_070_400_000)
     }
 
+    pub fn sent_epoch_secs(&self) -> Option<i64> {
+        crate::local_time::iso_to_epoch_secs(&self.timestamp)
+            .or_else(|| self.snowflake_ms().map(|ms| ms / 1000))
+    }
+
+    pub fn sent_at(&self, zone: fn(i64) -> LocalDate) -> Option<LocalDate> {
+        self.sent_epoch_secs().map(zone)
+    }
+
     pub fn time_short(&self) -> String {
-        if let Some(t_pos) = self.timestamp.find('T') {
-            let rest = &self.timestamp[t_pos + 1..];
-            if rest.len() >= 5 {
-                return rest[..5].to_string();
-            }
-        }
-        String::new()
+        self.sent_at(to_local_date)
+            .map(|at| at.clock_24h())
+            .unwrap_or_default()
     }
 
     pub fn time_short_12h(&self) -> String {
-        if let Some(t_pos) = self.timestamp.find('T') {
-            let rest = &self.timestamp[t_pos + 1..];
-            if rest.len() >= 5
-                && let (Ok(h24), Ok(min)) = (rest[0..2].parse::<u32>(), rest[3..5].parse::<u32>())
-            {
-                let suffix = if h24 >= 12 { "PM" } else { "AM" };
-                let h12 = match h24 % 12 {
-                    0 => 12,
-                    n => n,
-                };
-                return format!("{h12}:{min:02} {suffix}");
-            }
-        }
-        String::new()
+        self.time_short_12h_in(to_local_date)
     }
 
-    pub fn day_key(&self) -> &str {
-        self.timestamp.get(..10).unwrap_or("")
+    pub fn time_short_12h_in(&self, zone: fn(i64) -> LocalDate) -> String {
+        self.sent_at(zone)
+            .map(|at| at.clock_12h())
+            .unwrap_or_default()
+    }
+
+    pub fn day_key(&self) -> String {
+        self.sent_at(to_local_date)
+            .map(|at| at.iso_day())
+            .unwrap_or_default()
     }
 
     pub fn day_label(&self) -> String {
-        let dk = self.day_key();
-        if dk.len() == 10
-            && let (Ok(y), Ok(m), Ok(d)) = (
-                dk[0..4].parse::<u32>(),
-                dk[5..7].parse::<u32>(),
-                dk[8..10].parse::<u32>(),
-            )
-        {
-            const MONTHS: [&str; 12] = [
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-            ];
-            if (1..=12).contains(&m) {
-                return format!("{} {d}, {y}", MONTHS[(m - 1) as usize]);
-            }
+        self.day_label_in(to_local_date)
+    }
+
+    pub fn day_label_in(&self, zone: fn(i64) -> LocalDate) -> String {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        match self.sent_at(zone) {
+            Some(at) => format!(
+                "{} {}, {}",
+                MONTHS[(at.month as usize + 11) % 12],
+                at.day,
+                at.year
+            ),
+            None => String::new(),
         }
-        dk.to_string()
     }
 }
 

@@ -18,6 +18,7 @@ use exo_kit::{
     type_body, type_control, type_label, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate, DiscordRestricted};
+use exo_rpc::local_time::to_local_date;
 use exo_rpc::{
     DiscordChannel, DiscordDm, DiscordFriend, DiscordGuild, DiscordMemberItem, DiscordRailItem,
 };
@@ -398,94 +399,6 @@ fn activity_words(friend: &DiscordFriend) -> String {
         };
     }
     status_label(&friend.status).into()
-}
-
-#[derive(Clone, Copy)]
-struct LocalDate {
-    year: i32,
-    month: u32,
-    day: u32,
-    wday: u32,
-    hour: u32,
-    min: u32,
-    day_index: i64,
-}
-
-#[cfg(target_env = "msvc")]
-fn to_local_date(secs: i64) -> LocalDate {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Tm {
-        tm_sec: i32,
-        tm_min: i32,
-        tm_hour: i32,
-        tm_mday: i32,
-        tm_mon: i32,
-        tm_year: i32,
-        tm_wday: i32,
-        tm_yday: i32,
-        tm_isdst: i32,
-    }
-    unsafe extern "C" {
-        fn _localtime64_s(tm: *mut Tm, time: *const i64) -> i32;
-    }
-    let mut tm = Tm::default();
-    let ok = unsafe { _localtime64_s(&mut tm, &secs) == 0 };
-    if !ok {
-        return to_utc_date(secs);
-    }
-    let year = tm.tm_year + 1900;
-    let month = (tm.tm_mon + 1).clamp(1, 12) as u32;
-    let day = tm.tm_mday.clamp(1, 31) as u32;
-    LocalDate {
-        year,
-        month,
-        day,
-        wday: tm.tm_wday.rem_euclid(7) as u32,
-        hour: tm.tm_hour.clamp(0, 23) as u32,
-        min: tm.tm_min.clamp(0, 59) as u32,
-        day_index: civil_to_days(year, month, day),
-    }
-}
-
-#[cfg(not(target_env = "msvc"))]
-fn to_local_date(secs: i64) -> LocalDate {
-    to_utc_date(secs)
-}
-
-fn civil_to_days(year: i32, month: u32, day: u32) -> i64 {
-    let y = year as i64 - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let m = month as u64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as u64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe as i64 - 719468
-}
-
-fn to_utc_date(secs: i64) -> LocalDate {
-    let z = secs.div_euclid(86_400) + 719468;
-    let rem = secs.rem_euclid(86_400) as u32;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = (y + if month <= 2 { 1 } else { 0 }) as i32;
-    let day_index = secs.div_euclid(86_400);
-    let wday = (day_index + 4).rem_euclid(7) as u32;
-    LocalDate {
-        year,
-        month,
-        day,
-        wday,
-        hour: rem / 3600,
-        min: (rem % 3600) / 60,
-        day_index,
-    }
 }
 
 fn format_row_time(at_ms: i64) -> String {

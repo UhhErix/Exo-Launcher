@@ -36,7 +36,11 @@ fn spoiler_hidden_bg() -> Color {
     hex(0x28282f, 1.0)
 }
 
-fn format_discord_timestamp(unix: i64, style: &str) -> String {
+fn format_discord_timestamp(
+    unix: i64,
+    style: &str,
+    zone: fn(i64) -> exo_rpc::local_time::LocalDate,
+) -> String {
     if style == "R" {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -59,20 +63,8 @@ fn format_discord_timestamp(unix: i64, style: &str) -> String {
             format!("{unit} ago")
         };
     }
-    let days = unix.div_euclid(86_400);
-    let secs = unix.rem_euclid(86_400);
-    let hour = secs / 3600;
-    let minute = (secs % 3600) / 60;
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if m <= 2 { y + 1 } else { y };
+    let at = zone(unix);
+    let (year, m, d, hour, minute) = (at.year, at.month, at.day, at.hour, at.min);
     match style {
         "t" | "T" => format!("{hour:02}:{minute:02}"),
         "d" | "D" => format!("{year:04}-{m:02}-{d:02}"),
@@ -324,7 +316,8 @@ fn parse_into(input: &str, cx: &InlineCx, out: &mut ParsedInline) {
                 let ts_part = parts.next().unwrap_or("");
                 let style = parts.next().unwrap_or("f");
                 if let Ok(unix) = ts_part.parse::<i64>() {
-                    let formatted = format_discord_timestamp(unix, style);
+                    let formatted =
+                        format_discord_timestamp(unix, style, exo_rpc::local_time::to_local_date);
                     let start = out.plain.len();
                     out.plain.push_str(&format!(" {formatted} "));
                     let end = out.plain.len();

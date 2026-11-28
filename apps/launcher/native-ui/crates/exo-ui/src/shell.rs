@@ -16,8 +16,8 @@ use exo_kit::{
     icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
     icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
     icon_win_maximize, icon_win_restore, modal_scrim_transition, popover_transition_for,
-    pressed_fill, scrim_fill, selected_fill, set_text_scale, slider_range, slider_track, type_body,
-    type_section, type_small,
+    pressed_fill, scrim_fill, selected_fill, set_motion_reduced, set_text_scale,
+    slider_drag_fraction, slider_range, slider_track, type_body, type_section, type_small,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, TextStyle, Transition, col, el,
@@ -40,6 +40,7 @@ pub struct ShellChromeState {
     pub mini_dragging_vol: bool,
     pub mini_seek_preview: Option<f32>,
     pub mini_last_audible: f32,
+    pub slider_drag: Option<(String, f32)>,
     pub room_history: Vec<Room>,
     pub room_history_index: usize,
     pub shell_ready_sent: bool,
@@ -66,6 +67,7 @@ impl Default for ShellChromeState {
             mini_dragging_vol: false,
             mini_seek_preview: None,
             mini_last_audible: 0.25,
+            slider_drag: None,
             room_history: vec![Room::Library],
             room_history_index: 0,
             shell_ready_sent: false,
@@ -77,6 +79,44 @@ impl Default for ShellChromeState {
             window_height: 0.0,
         }
     }
+}
+
+impl ShellChromeState {
+    pub(crate) fn slider_held(&self, key: &str) -> Option<f32> {
+        self.slider_drag
+            .as_ref()
+            .filter(|(held, _)| held == key)
+            .map(|(_, fraction)| *fraction)
+    }
+
+    pub(crate) fn hold_slider(&mut self, key: &str, phase: Phase, fraction: f32) {
+        self.slider_drag = (phase != Phase::Up).then(|| (key.to_owned(), fraction));
+    }
+}
+
+pub(crate) fn release_slider(
+    s: &AppState,
+    key: impl Into<String>,
+    label: impl Into<String>,
+    width: f32,
+    fraction: f32,
+    disabled: bool,
+    commit: impl Fn(&mut AppState, f32) + 'static,
+) -> El {
+    let key = key.into();
+    let held = s.chrome.slider_held(&key);
+    let shown = held.unwrap_or(fraction);
+    let track = slider_track(key.clone(), label, width, shown, held.is_some(), disabled);
+    if disabled {
+        return track;
+    }
+    track.on_drag(move |s: &mut AppState, d, _| {
+        let f = slider_drag_fraction(d, shown);
+        s.chrome.hold_slider(&key, d.phase, f);
+        if d.phase == Phase::Up && !d.cancelled() {
+            commit(s, f);
+        }
+    })
 }
 
 pub fn register_events(reg: &mut EventRegistry) {
@@ -531,13 +571,30 @@ fn discord_badge_el(count: u32) -> Option<El> {
     )
 }
 
-pub(crate) fn mini_volume_range(s: &AppState, track: El) -> El {
+pub(crate) fn mini_volume_slider(s: &AppState, key: &'static str, width: f32) -> El {
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
     let level = if muted {
         0.0
     } else {
         s.media.music_volume.clamp(0.0, 1.0)
     };
+    let shown = level as f32;
+    let track = slider_track(
+        key,
+        "Music volume",
+        width,
+        shown,
+        s.chrome.mini_dragging_vol,
+        false,
+    )
+    .on_drag(move |s: &mut AppState, d, _| {
+        let frac = slider_drag_fraction(d, shown);
+        if frac > 0.01 {
+            s.chrome.mini_last_audible = frac;
+        }
+        s.chrome.mini_dragging_vol = d.phase != Phase::Up;
+        s.music_set_volume(frac as f64, Some(frac <= 0.001));
+    });
     slider_range(track, level, 0.0, 1.0, 0.05, true, |s: &mut AppState, v| {
         if v > 0.01 {
             s.chrome.mini_last_audible = v as f32;
@@ -552,36 +609,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     }
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
     let vol_pct = (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32;
-    let vol_w = 124.0;
-    let slider = slider_track(
-        "mini-vol-pop-slider",
-        "Music volume",
-        vol_w,
-        if muted {
-            0.0
-        } else {
-            s.media.music_volume as f32
-        },
-        s.chrome.mini_dragging_vol,
-        false,
-    )
-    .on_drag(move |s: &mut AppState, d, _| {
-        let frac = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-        if frac > 0.01 {
-            s.chrome.mini_last_audible = frac;
-        }
-        match d.phase {
-            Phase::Down | Phase::Move => {
-                s.chrome.mini_dragging_vol = true;
-                s.music_set_volume(frac as f64, Some(frac <= 0.001));
-            }
-            Phase::Up => {
-                s.chrome.mini_dragging_vol = false;
-                s.music_set_volume(frac as f64, Some(frac <= 0.001));
-            }
-        }
-    });
-    let slider = mini_volume_range(s, slider);
+    let slider = mini_volume_slider(s, "mini-vol-pop-slider", 124.0);
 
     let mute_icon_btn = el()
         .key("mini-vol-pop-mute")
@@ -644,6 +672,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
 
 pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.reduced_motion(s.settings.reduce_motion);
+    set_motion_reduced(cx.is_reduced_motion());
     cx.focus_ring(1.5, 1.5, FG.alpha(0.45));
     set_text_scale(s.text_scale());
     let has_modal_scrim = s.palette_open

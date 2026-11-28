@@ -2,17 +2,18 @@ use crate::pc_state::{
     AutoTuneStageStatus, PcPartMenu, any_restart_required, autopilot_active_summary,
     best_steps_list, bios_vendor_hints, is_playbook_item, trim_stop,
 };
+use crate::shell::release_slider;
 use crate::state::{AppState, Room};
 use exo_kit::{
     BG, BadgeTone, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
     SPRING_MOVE, SPRING_QUICK, bad, fg_muted, float_line, glass_panel, good, hover_fill,
     icon_check, icon_chevron_down, icon_close, icon_cpu, icon_hard_drive, icon_monitor,
     modal_card_transition, modal_scrim_transition, popover_transition_from, pressed_fill,
-    progress_bar, scaled, slider_range, slider_track, status_badge, subtle_fill, track_fill,
-    type_body, type_control, type_page, type_section, type_small, type_title, warn,
+    progress_bar, scaled, slider_range, status_badge, subtle_fill, track_fill, type_body,
+    type_control, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{AutopilotLive, AutopilotReport, DriverProgress, DriverState, OutputColor};
-use rune::{Cursor, El, Key, Phase, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Cursor, El, Key, ScrollSpec, TextStyle, col, el, row, text};
 use serde_json::json;
 
 const NVIDIA_LICENSE: &str = "https://www.nvidia.com/en-us/drivers/nvidia-license/";
@@ -886,51 +887,46 @@ fn display_menu_body(s: &AppState) -> El {
                 let hi_b = ddc.brightness_max.max(lo_b + 1);
                 let ratio = ((br - lo_b) as f32 / (hi_b - lo_b) as f32).clamp(0.0, 1.0);
                 let sid_keys = sid.clone();
-                body = body.child(menu_row(
-                    "Monitor brightness",
-                    None,
-                    err_for("ddcBrightness"),
-                    row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(slider_range(
-                            slider_track(
-                                "ddc-br-slider",
-                                "Monitor brightness",
-                                180.0,
-                                ratio,
-                                false,
-                                busy,
-                            )
-                            .on_drag(move |s: &mut AppState, d, _| {
-                                if busy || d.phase != Phase::Up || d.cancelled() {
-                                    return;
-                                }
-                                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-                                let val = lo_b + ((hi_b - lo_b) as f32 * r).round() as i32;
-                                let mut m = serde_json::Map::new();
-                                m.insert("display".into(), json!(sid));
-                                m.insert("brightness".into(), json!(val));
-                                s.run_gpu_display_change("ddc", "ddcBrightness", m);
-                            }),
-                            f64::from(br),
-                            f64::from(lo_b),
-                            f64::from(hi_b),
-                            5.0,
-                            !busy,
-                            move |s: &mut AppState, v| {
-                                let mut m = serde_json::Map::new();
-                                m.insert("display".into(), json!(sid_keys));
-                                m.insert("brightness".into(), json!(v.round() as i32));
-                                s.run_gpu_display_change("ddc", "ddcBrightness", m);
-                            },
-                        ))
-                        .child(
-                            el().w(40.0)
-                                .justify_end()
-                                .child(text(format!("{br}%")).font(type_small()).color(fg_muted())),
-                        ),
-                ));
+                body =
+                    body.child(menu_row(
+                        "Monitor brightness",
+                        None,
+                        err_for("ddcBrightness"),
+                        row()
+                            .gap(10.0)
+                            .center_y()
+                            .child(slider_range(
+                                release_slider(
+                                    s,
+                                    "ddc-br-slider",
+                                    "Monitor brightness",
+                                    180.0,
+                                    ratio,
+                                    busy,
+                                    move |s: &mut AppState, r| {
+                                        let val = lo_b + ((hi_b - lo_b) as f32 * r).round() as i32;
+                                        let mut m = serde_json::Map::new();
+                                        m.insert("display".into(), json!(sid));
+                                        m.insert("brightness".into(), json!(val));
+                                        s.run_gpu_display_change("ddc", "ddcBrightness", m);
+                                    },
+                                ),
+                                f64::from(br),
+                                f64::from(lo_b),
+                                f64::from(hi_b),
+                                5.0,
+                                !busy,
+                                move |s: &mut AppState, v| {
+                                    let mut m = serde_json::Map::new();
+                                    m.insert("display".into(), json!(sid_keys));
+                                    m.insert("brightness".into(), json!(v.round() as i32));
+                                    s.run_gpu_display_change("ddc", "ddcBrightness", m);
+                                },
+                            ))
+                            .child(el().w(40.0).justify_end().child(
+                                text(format!("{br}%")).font(type_small()).color(fg_muted()),
+                            )),
+                    ));
             }
             if let Some(ct) = ddc.contrast {
                 let sid = screen.id.clone();
@@ -938,51 +934,46 @@ fn display_menu_body(s: &AppState) -> El {
                 let hi_c = ddc.contrast_max.max(lo_c + 1);
                 let ratio = ((ct - lo_c) as f32 / (hi_c - lo_c) as f32).clamp(0.0, 1.0);
                 let sid_keys = sid.clone();
-                body = body.child(menu_row(
-                    "Monitor contrast",
-                    None,
-                    err_for("ddcContrast"),
-                    row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(slider_range(
-                            slider_track(
-                                "ddc-ct-slider",
-                                "Monitor contrast",
-                                180.0,
-                                ratio,
-                                false,
-                                busy,
-                            )
-                            .on_drag(move |s: &mut AppState, d, _| {
-                                if busy || d.phase != Phase::Up || d.cancelled() {
-                                    return;
-                                }
-                                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-                                let val = lo_c + ((hi_c - lo_c) as f32 * r).round() as i32;
-                                let mut m = serde_json::Map::new();
-                                m.insert("display".into(), json!(sid));
-                                m.insert("contrast".into(), json!(val));
-                                s.run_gpu_display_change("ddc", "ddcContrast", m);
-                            }),
-                            f64::from(ct),
-                            f64::from(lo_c),
-                            f64::from(hi_c),
-                            5.0,
-                            !busy,
-                            move |s: &mut AppState, v| {
-                                let mut m = serde_json::Map::new();
-                                m.insert("display".into(), json!(sid_keys));
-                                m.insert("contrast".into(), json!(v.round() as i32));
-                                s.run_gpu_display_change("ddc", "ddcContrast", m);
-                            },
-                        ))
-                        .child(
-                            el().w(40.0)
-                                .justify_end()
-                                .child(text(format!("{ct}%")).font(type_small()).color(fg_muted())),
-                        ),
-                ));
+                body =
+                    body.child(menu_row(
+                        "Monitor contrast",
+                        None,
+                        err_for("ddcContrast"),
+                        row()
+                            .gap(10.0)
+                            .center_y()
+                            .child(slider_range(
+                                release_slider(
+                                    s,
+                                    "ddc-ct-slider",
+                                    "Monitor contrast",
+                                    180.0,
+                                    ratio,
+                                    busy,
+                                    move |s: &mut AppState, r| {
+                                        let val = lo_c + ((hi_c - lo_c) as f32 * r).round() as i32;
+                                        let mut m = serde_json::Map::new();
+                                        m.insert("display".into(), json!(sid));
+                                        m.insert("contrast".into(), json!(val));
+                                        s.run_gpu_display_change("ddc", "ddcContrast", m);
+                                    },
+                                ),
+                                f64::from(ct),
+                                f64::from(lo_c),
+                                f64::from(hi_c),
+                                5.0,
+                                !busy,
+                                move |s: &mut AppState, v| {
+                                    let mut m = serde_json::Map::new();
+                                    m.insert("display".into(), json!(sid_keys));
+                                    m.insert("contrast".into(), json!(v.round() as i32));
+                                    s.run_gpu_display_change("ddc", "ddcContrast", m);
+                                },
+                            ))
+                            .child(el().w(40.0).justify_end().child(
+                                text(format!("{ct}%")).font(type_small()).color(fg_muted()),
+                            )),
+                    ));
             }
         }
 
@@ -1014,28 +1005,24 @@ fn display_menu_body(s: &AppState) -> El {
                         .gap(10.0)
                         .center_y()
                         .child(slider_range(
-                            slider_track(
+                            release_slider(
+                                s,
                                 format!("col-slider-{}", ctrl.key),
                                 ctrl.label.clone(),
                                 180.0,
                                 ratio,
-                                false,
                                 busy,
-                            )
-                            .on_drag(move |s: &mut AppState, d, _| {
-                                if busy || d.phase != Phase::Up || d.cancelled() {
-                                    return;
-                                }
-                                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                                let raw = cmin + r * (cmax - cmin);
-                                let snapped = (raw / step).round() * step;
-                                let val = snapped.clamp(cmin, cmax);
-                                let mut m = serde_json::Map::new();
-                                m.insert("display".into(), json!(sid));
-                                m.insert("key".into(), json!(key_s));
-                                m.insert("value".into(), json!(val));
-                                s.run_gpu_display_change("adjust", &key_s, m);
-                            }),
+                                move |s: &mut AppState, r| {
+                                    let raw = cmin + f64::from(r) * (cmax - cmin);
+                                    let snapped = (raw / step).round() * step;
+                                    let val = snapped.clamp(cmin, cmax);
+                                    let mut m = serde_json::Map::new();
+                                    m.insert("display".into(), json!(sid));
+                                    m.insert("key".into(), json!(key_s));
+                                    m.insert("value".into(), json!(val));
+                                    s.run_gpu_display_change("adjust", &key_s, m);
+                                },
+                            ),
                             ctrl.value,
                             cmin,
                             cmax,

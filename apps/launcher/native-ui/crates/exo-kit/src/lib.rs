@@ -5,6 +5,7 @@ pub mod logos;
 pub mod menu;
 pub mod qr;
 pub mod select;
+pub mod slider;
 pub mod tokens;
 pub mod ui_theme;
 
@@ -16,5 +17,6 @@ pub use menu::*;
 pub use qr::*;
 pub use rune_ui;
 pub use select::*;
+pub use slider::*;
 pub use tokens::*;
 pub use ui_theme::*;

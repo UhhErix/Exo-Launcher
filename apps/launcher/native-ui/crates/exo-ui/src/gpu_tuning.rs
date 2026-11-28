@@ -3,8 +3,8 @@ use crate::pc_menus::{menu_btn, menu_row, menu_switch};
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
     BG, BadgeTone, FG, RADIUS_CARD, RADIUS_PILL, SPRING_QUICK, bad, fg_faint, fg_muted,
-    filter_pill, float_line, good, progress_bar, slider_range, slider_track, status_badge,
-    subtle_fill, type_control, type_small, warn,
+    filter_pill, float_line, good, progress_bar, slider_drag_fraction, slider_range, slider_track,
+    status_badge, subtle_fill, type_control, type_small, warn,
 };
 use exo_rpc::{
     GpuFanChannelCurve, GpuFanPoint, GpuManualProfile, GpuManualTuningState, GpuStabilityProgress,
@@ -826,7 +826,7 @@ fn range_slider_row(
         if disabled {
             return;
         }
-        let ratio = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
+        let ratio = slider_drag_fraction(d, frac);
         let raw = r_copy.min + (ratio * (r_copy.max - r_copy.min) as f32).round() as i32;
         let snapped = clamp_to_range(raw, &r_copy);
         match d.phase {

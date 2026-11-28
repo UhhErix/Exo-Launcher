@@ -2,18 +2,19 @@ use crate::devices_audio::{
     DevicePageHeader, device_btn, device_icon_btn, device_page_shell_columns_no_rescan,
     device_panel, device_row, device_switch, port_short, port_words,
 };
+use crate::shell::release_slider;
 use crate::state::AppState;
 use exo_kit::{
     BG, BadgeTone, FG, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, SPRING_MOVE, SPRING_QUICK,
     amoled_card, bad, card_border, fg_faint, fg_muted, filter_pill, glass_rim_bottom,
-    glass_rim_top, good, hairline, hover_fill, icon_chevron_left, icon_external, icon_gamepad,
+    glass_rim_top, good, hover_fill, icon_chevron_left, icon_external, icon_gamepad,
     icon_headphones, icon_keyboard, icon_mic, icon_mouse, icon_refresh, pressed_fill,
     primary_button, scaled, status_badge, type_body, type_control, type_label, type_section,
     type_small, type_title,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
-use rune::{Cursor, El, Phase, ScrollSpec, SurfaceFit, TextStyle, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, SurfaceFit, TextStyle, col, el, row, text};
 
 fn connection_label(conn: Option<&str>) -> &'static str {
     match conn.unwrap_or("") {
@@ -495,35 +496,6 @@ fn format_backup_time(iso: &str) -> String {
     iso.get(..16).unwrap_or(iso).replace('T', " ")
 }
 
-fn kb_slider(key: &str, label: &str, width: f32, ratio: f32, disabled: bool) -> El {
-    let clamped = ratio.clamp(0.0, 1.0);
-    let knob = 12.0_f32;
-    let left_w = ((width - knob).max(0.0) * clamped).max(0.0);
-    row()
-        .key(key)
-        .role("slider")
-        .label(label)
-        .focusable(!disabled)
-        .hit()
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .opacity(if disabled { 0.45 } else { 1.0 })
-        .size(width, 20.0)
-        .center_y()
-        .child(el().size(left_w, 4.0).radius(2.0).fill(FG))
-        .child(el().size(knob, knob).radius(knob / 2.0).fill(FG))
-        .child(
-            el().grow(1.0)
-                .min_w(0.0)
-                .h(4.0)
-                .radius(2.0)
-                .fill(hairline()),
-        )
-}
-
 fn kb_tag(label: String, tone: BadgeTone) -> El {
     status_badge(label, tone)
 }
@@ -916,27 +888,25 @@ fn wooting_keyboard_page(
             } else {
                 0.0
             };
-            let act_slider = kb_slider(
+            let act_slider = release_slider(
+                s,
                 "kb-act-slider",
                 "Actuation point",
                 180.0,
                 act_ratio,
                 !can_write,
-            )
-            .on_drag(move |s: &mut AppState, d, _| {
-                if !can_write || d.phase != Phase::Up || d.cancelled() {
-                    return;
-                }
-                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                let stepped = ((min_act + r * (max_act - min_act)) * 10.0).round() / 10.0;
-                s.update_keyboard_settings(
-                    Some(stepped.clamp(min_act, max_act)),
-                    None,
-                    None,
-                    None,
-                    None,
-                );
-            });
+                move |s: &mut AppState, r| {
+                    let r = f64::from(r);
+                    let stepped = ((min_act + r * (max_act - min_act)) * 10.0).round() / 10.0;
+                    s.update_keyboard_settings(
+                        Some(stepped.clamp(min_act, max_act)),
+                        None,
+                        None,
+                        None,
+                        None,
+                    );
+                },
+            );
             let act_slider = exo_kit::slider_range(
                 act_slider,
                 act,
@@ -1048,23 +1018,25 @@ fn wooting_keyboard_page(
             )];
             if rt_on && kb.rapid_trigger_mm.is_some() {
                 let rt_ratio = ((rt_mm - 0.10) / (2.35 - 0.10)).clamp(0.0, 1.0) as f32;
-                let rt_slider =
-                    kb_slider("kb-rt-slider", "Sensitivity", 180.0, rt_ratio, !can_write).on_drag(
-                        move |s: &mut AppState, d, _| {
-                            if !can_write || d.phase != Phase::Up || d.cancelled() {
-                                return;
-                            }
-                            let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                            let stepped = ((0.10 + r * (2.35 - 0.10)) * 20.0).round() / 20.0;
-                            s.update_keyboard_settings(
-                                None,
-                                None,
-                                Some(stepped.clamp(0.10, 2.35)),
-                                None,
-                                None,
-                            );
-                        },
-                    );
+                let rt_slider = release_slider(
+                    s,
+                    "kb-rt-slider",
+                    "Sensitivity",
+                    180.0,
+                    rt_ratio,
+                    !can_write,
+                    |s: &mut AppState, r| {
+                        let r = f64::from(r);
+                        let stepped = ((0.10 + r * (2.35 - 0.10)) * 20.0).round() / 20.0;
+                        s.update_keyboard_settings(
+                            None,
+                            None,
+                            Some(stepped.clamp(0.10, 2.35)),
+                            None,
+                            None,
+                        );
+                    },
+                );
                 let rt_slider = exo_kit::slider_range(
                     rt_slider,
                     rt_mm,
@@ -1118,21 +1090,18 @@ fn wooting_keyboard_page(
         }
 
         if kb.has_rgb && kb.rgb_brightness.is_some() {
-            let rgb_slider = kb_slider(
+            let rgb_slider = release_slider(
+                s,
                 "kb-rgb-slider",
                 "RGB brightness",
                 180.0,
                 rgb as f32 / 100.0,
                 !can_write,
-            )
-            .on_drag(move |s: &mut AppState, d, _| {
-                if !can_write || d.phase != Phase::Up || d.cancelled() {
-                    return;
-                }
-                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-                let stepped = ((r * 20.0).round() as i32 * 5).clamp(0, 100);
-                s.update_keyboard_settings(None, None, None, None, Some(stepped));
-            });
+                |s: &mut AppState, r| {
+                    let stepped = ((r * 20.0).round() as i32 * 5).clamp(0, 100);
+                    s.update_keyboard_settings(None, None, None, None, Some(stepped));
+                },
+            );
             let rgb_slider = exo_kit::slider_range(
                 rgb_slider,
                 f64::from(rgb),
@@ -1513,7 +1482,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         .h(32.0)
         .justify_between()
         .center_y()
-        .child(text("Devices").font(type_title()).color(FG))
+        .child(text("Devices").font(exo_kit::type_page()).color(FG))
         .child(
             row().gap(8.0).center_y().child(
                 device_icon_btn("dev-rescan", "Rescan", Some(icon_refresh(14.0, FG)), false)

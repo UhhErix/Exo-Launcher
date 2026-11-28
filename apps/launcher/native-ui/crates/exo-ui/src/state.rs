@@ -638,6 +638,44 @@ impl MiniBarSlot {
     }
 }
 
+const ART_SETTLE_POLL_SECS: f64 = 0.12;
+const LOGO_LIGHT_MAX: usize = 24;
+const LOGO_DARK_LUMA: f32 = 0.22;
+const LOGO_DARK_SHARE: f32 = 0.85;
+const LOGO_LIGHT_WIDTH: u32 = 640;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn light_logo_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    let small = if decoded.width() > LOGO_LIGHT_WIDTH {
+        decoded.thumbnail(LOGO_LIGHT_WIDTH, u32::MAX)
+    } else {
+        decoded
+    };
+    let mut rgba = small.to_rgba8();
+    let (mut solid, mut dark) = (0u32, 0u32);
+    for px in rgba.pixels() {
+        if px[3] < 128 {
+            continue;
+        }
+        solid += 1;
+        let luma = (0.2126 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[2] as f32) / 255.0;
+        if luma < LOGO_DARK_LUMA {
+            dark += 1;
+        }
+    }
+    if solid == 0 || (dark as f32) < solid as f32 * LOGO_DARK_SHARE {
+        return None;
+    }
+    for px in rgba.pixels_mut() {
+        px[0] = 255;
+        px[1] = 255;
+        px[2] = 255;
+    }
+    let (w, h) = rgba.dimensions();
+    Some((w, h, rgba.into_raw()))
+}
+
 pub struct AppState {
     pub room: Room,
     pub prev_room: Room,
@@ -722,6 +760,7 @@ pub struct AppState {
     pub room_left_at: HashMap<CacheRoom, f64>,
     pub discord_dirty_while_closed: bool,
     remote_inflight: RefCell<HashSet<String>>,
+    logo_light: RefCell<HashMap<String, Option<Image>>>,
     pub(crate) startup_disk_art: Cell<bool>,
     pub video_router: VideoFrameRouter,
     pub events: Rc<EventRegistry>,
@@ -885,6 +924,7 @@ impl AppState {
             room_left_at: HashMap::new(),
             discord_dirty_while_closed: false,
             remote_inflight: RefCell::new(HashSet::new()),
+            logo_light: RefCell::new(HashMap::new()),
             startup_disk_art: Cell::new(false),
             video_router: VideoFrameRouter::new(),
             events: Rc::new(EventRegistry::with_defaults()),
@@ -1000,6 +1040,7 @@ impl AppState {
             room_left_at: HashMap::new(),
             discord_dirty_while_closed: false,
             remote_inflight: RefCell::new(HashSet::new()),
+            logo_light: RefCell::new(HashMap::new()),
             startup_disk_art: Cell::new(false),
             video_router: VideoFrameRouter::new(),
             events: Rc::new(EventRegistry::with_defaults()),
@@ -1912,7 +1953,46 @@ impl AppState {
 
     pub fn logo_image(&self, game: &Game, scale: f32) -> Option<Image> {
         let url = game.steam_logo_url()?;
-        self.remote_image_in_room(&url, 640.0, scale, CacheRoom::Library)
+        let logo = self.remote_image_in_room(&url, 640.0, scale, CacheRoom::Library)?;
+        if let Some(checked) = self.logo_light.borrow().get(&url) {
+            return Some(checked.clone().unwrap_or(logo));
+        }
+        if logo.is_ready() && logo.error().is_none() {
+            self.check_logo_tone(url);
+        }
+        Some(logo)
+    }
+
+    fn check_logo_tone(&self, url: String) {
+        let mut checked = self.logo_light.borrow_mut();
+        if checked.len() >= LOGO_LIGHT_MAX {
+            checked.clear();
+        }
+        checked.insert(url.clone(), None);
+        drop(checked);
+        #[cfg(windows)]
+        if let (Some(handle), Some(dir)) = (self.handle.clone(), self.remote_cache_dir.clone()) {
+            std::thread::Builder::new()
+                .name("exo-logo-tone".into())
+                .spawn(move || {
+                    let path = remote_art::cache_path_for(&dir, &url);
+                    let Some((w, h, rgba)) = std::fs::read(path)
+                        .ok()
+                        .and_then(|bytes| light_logo_rgba(&bytes))
+                    else {
+                        return;
+                    };
+                    handle.update(move |s, _| {
+                        if let Some(cache) = s.image_cache.as_ref() {
+                            let light = cache.rgba(w, h, rgba);
+                            s.logo_light.borrow_mut().insert(url, Some(light));
+                        }
+                    });
+                })
+                .ok();
+        }
+        #[cfg(not(windows))]
+        let _ = url;
     }
 
     pub fn device_image(&self, url: &str, scale: f32) -> Option<Image> {
@@ -2199,6 +2279,14 @@ impl AppState {
             ic.evict_all();
         }
         true
+    }
+
+    pub fn tick_art(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let (settled, waiting) = self.images.borrow_mut().settle_pending();
+        if waiting {
+            tx.wake_at(now + ART_SETTLE_POLL_SECS);
+        }
+        settled
     }
 
     pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
@@ -4893,6 +4981,49 @@ mod library_sort_and_confirm_tests {
             .expect("cached");
         assert_eq!(again.id(), found.id());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cover_that_finishes_decoding_asks_for_the_view_again() {
+        let dir = local_art_dir("settle");
+        let present = dir.join("c.png");
+        std::fs::write(&present, tiny_png()).expect("write");
+        let mut s = AppState::default();
+        s.install_waker(Arc::new(|| {}));
+        assert_eq!(s.images.borrow_mut().settle_pending(), (false, false));
+        let img = s
+            .local_file_image(
+                "test-art:settle".into(),
+                &[present],
+                128.0,
+                1.0,
+                CacheRoom::Library,
+            )
+            .expect("pending cover");
+        img.wait().expect("decodes");
+        assert_eq!(s.images.borrow_mut().settle_pending().1, false);
+        assert_eq!(s.images.borrow_mut().settle_pending(), (false, false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dark_logo_becomes_a_white_silhouette_and_a_light_one_is_left_alone() {
+        let png = |rgb: [u8; 3]| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let mut img = image::RgbaImage::from_pixel(8, 4, image::Rgba([0, 0, 0, 0]));
+            for x in 0..6 {
+                img.put_pixel(x, 1, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+            }
+            img.write_to(&mut out, image::ImageFormat::Png)
+                .expect("png");
+            out.into_inner()
+        };
+        let (w, h, rgba) = light_logo_rgba(&png([12, 12, 14])).expect("dark logo is relit");
+        assert_eq!((w, h), (8, 4));
+        assert_eq!(&rgba[4 * 8..4 * 8 + 4], &[255, 255, 255, 255]);
+        assert_eq!(rgba[3], 0);
+        assert!(light_logo_rgba(&png([240, 240, 240])).is_none());
+        assert!(light_logo_rgba(b"not an image").is_none());
     }
 
     #[test]

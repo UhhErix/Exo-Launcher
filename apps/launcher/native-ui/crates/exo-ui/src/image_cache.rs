@@ -57,12 +57,15 @@ struct CacheEntry {
     stage: usize,
 }
 
+const MAX_PENDING_WATCH: usize = 1024;
+
 pub struct ImageLruCache {
     entries: HashMap<String, CacheEntry>,
     total_bytes: usize,
     max_bytes: usize,
     max_entries: usize,
     tick: u64,
+    pending: Vec<Image>,
 }
 
 impl Default for ImageLruCache {
@@ -80,6 +83,7 @@ impl ImageLruCache {
             max_bytes: max_bytes.max(1 << 20),
             max_entries: max_entries.max(8),
             tick: 0,
+            pending: Vec::new(),
         }
     }
 
@@ -117,6 +121,12 @@ impl ImageLruCache {
     #[cfg(test)]
     pub fn room_count(&self, room: CacheRoom) -> usize {
         self.entries.values().filter(|e| e.room == room).count()
+    }
+
+    pub fn settle_pending(&mut self) -> (bool, bool) {
+        let before = self.pending.len();
+        self.pending.retain(|img| !img.is_ready());
+        (self.pending.len() < before, !self.pending.is_empty())
     }
 
     pub fn is_failed(&self, key: &str) -> bool {
@@ -188,6 +198,12 @@ impl ImageLruCache {
         scale: f32,
     ) {
         let tick = self.next_tick();
+        if let Some(img) = image.as_ref()
+            && !img.is_ready()
+            && self.pending.len() < MAX_PENDING_WATCH
+        {
+            self.pending.push(img.clone());
+        }
         let pending_est = if image.is_some() {
             estimate_pending_bytes(dim_pt, scale)
         } else {

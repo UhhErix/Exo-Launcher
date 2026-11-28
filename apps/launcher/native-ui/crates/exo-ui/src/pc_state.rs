@@ -152,7 +152,6 @@ pub struct AutoTuneStageState {
 #[derive(Debug, Clone)]
 pub struct BloatAppInfo {
     pub id: String,
-    #[allow(dead_code)]
     pub name: String,
 }
 
@@ -483,6 +482,7 @@ pub struct SettingsAndPcState {
     pub compress_potential_bytes: u64,
     pub compress_saved_bytes: u64,
     pub exo_ai_storage_open: bool,
+    pub auto_tune_open: Option<AutoTuneStageId>,
     pub part_menu: Option<PcPartMenu>,
     pub armed_uninstall: Option<(String, u64)>,
     pub armed_uninstall_seq: u64,
@@ -493,7 +493,6 @@ pub struct SettingsAndPcState {
     pub hdr_ui: crate::pc_hdr::HdrCalibrationUiState,
     pub power_guard_ui: Box<crate::power_guard::PowerGuardUiState>,
     pub hw_sensors_ui: Box<crate::hw_sensors::HwSensorsUiState>,
-    pub gpu_activity_ui: crate::gpu_activity::GpuActivityUiState,
 }
 
 impl SettingsAndPcState {
@@ -581,7 +580,6 @@ impl SettingsAndPcState {
                     fan_count: 2,
                     note: None,
                 },
-                gpu_answer: None,
             }),
             autopilot: Some(AutopilotState {
                 on: true,
@@ -1253,6 +1251,7 @@ impl SettingsAndPcState {
             compress_potential_bytes: 0,
             compress_saved_bytes: 0,
             exo_ai_storage_open: false,
+            auto_tune_open: None,
             part_menu: None,
             armed_uninstall: None,
             armed_uninstall_seq: 0,
@@ -1263,7 +1262,6 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
-            gpu_activity_ui: Default::default(),
         }
     }
 
@@ -1422,6 +1420,7 @@ impl SettingsAndPcState {
             compress_potential_bytes: 0,
             compress_saved_bytes: 0,
             exo_ai_storage_open: false,
+            auto_tune_open: None,
             part_menu: None,
             armed_uninstall: None,
             armed_uninstall_seq: 0,
@@ -1432,7 +1431,6 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
-            gpu_activity_ui: Default::default(),
         }
     }
 }

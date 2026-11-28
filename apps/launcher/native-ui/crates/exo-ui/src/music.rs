@@ -9,13 +9,13 @@ use crate::music_sound::{lyrics_view, music_menus_overlay, side_panel, song_arti
 use crate::state::{AppState, Room};
 use exo_kit::{
     BG, ExoGlass, FG, GAP, GLASS_CONTAINER_SPACING, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT,
-    TRANSPARENT, apply_glass, bad, fg_faint, fg_muted, glass_button, glass_capsule, glass_rim,
-    good, hover_fill, icon_back, icon_chevron_left, icon_compass, icon_folder,
-    icon_four_point_sparkle, icon_home, icon_list_music, icon_maximize, icon_more_horiz,
-    icon_music, icon_pause, icon_pin, icon_play, icon_plus, icon_radio, icon_search,
-    icon_skip_back, icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off,
-    pressed_fill, slider_track,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SLIDER_HIT, SLIDER_TRACK, SPRING_QUICK, SPRING_SMOOTH,
+    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, bad, fg_faint, fg_muted, glass_button,
+    glass_capsule, glass_rim, good, hover_fill, icon_back, icon_chevron_left, icon_compass,
+    icon_folder, icon_four_point_sparkle, icon_home, icon_list_music, icon_maximize,
+    icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play, icon_plus, icon_radio,
+    icon_search, icon_skip_back, icon_skip_forward, icon_video, icon_volume, icon_volume_low,
+    icon_volume_off, pressed_fill, slider_drag_fraction, slider_track,
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection};
 use rune::{
@@ -57,10 +57,6 @@ fn scaled_mini_title(s: &AppState) -> TextStyle {
 
 pub(crate) fn art_surface_fill() -> Color {
     Color::WHITE.alpha(0.05)
-}
-
-pub(crate) fn track_bg_fill() -> Color {
-    Color::WHITE.alpha(0.18)
 }
 
 fn icon_shuffle(size: f32, color: Color) -> El {
@@ -1135,66 +1131,34 @@ fn bar_icon_btn(key: &str, label: &str, icon: El, size: f32, active: bool, disab
     b
 }
 
-fn volume_slider(key_prefix: &str, width: f32, level: f64, muted: bool) -> El {
-    let pct = if muted {
+fn volume_slider(s: &AppState, key_prefix: &str, width: f32) -> El {
+    let pct = if s.media.music_muted {
         0.0
     } else {
-        (level.clamp(0.0, 1.0)) as f32
+        s.media.music_volume.clamp(0.0, 1.0) as f32
     };
-    let fill_w = (width * pct).clamp(0.0, width);
-    let show_thumb = !muted && pct > 0.001;
-
-    let mut slider = el()
-        .key(format!("{key_prefix}-vol-slider"))
-        .role("slider")
-        .label("Music volume")
-        .focusable(true)
-        .hit()
-        .w(width)
-        .h(20.0)
-        .center_y()
-        .on_drag(|s: &mut AppState, d, _| {
-            let frac = if d.w > 0.0 {
-                (d.x / d.w).clamp(0.0, 1.0) as f64
-            } else {
-                s.media.music_volume
-            };
-            s.media.music_volume_dragging = d.phase != Phase::Up;
-            if !d.cancelled() {
-                s.music_set_volume(frac, None);
-            }
-        })
-        .on_wheel(|s: &mut AppState, w, _| {
-            if w.dy.abs() > 0.01 && !w.mods.ctrl {
-                s.music_step_volume_pct(if w.dy > 0.0 { 2 } else { -2 });
-                return true;
-            }
-            false
-        })
-        .child(
-            el().w(width)
-                .h(3.0)
-                .radius(2.0)
-                .fill(track_bg_fill())
-                .child(
-                    el().w(if muted {
-                        (width * level.clamp(0.0, 1.0) as f32).clamp(0.0, width)
-                    } else {
-                        fill_w
-                    })
-                    .h(3.0)
-                    .radius(2.0)
-                    .fill(if muted { FG.alpha(0.22) } else { FG }),
-                ),
-        );
-    if show_thumb {
-        slider = slider.child(
-            el().absolute((fill_w - 5.0).clamp(0.0, width - 10.0), 5.0)
-                .size(10.0, 10.0)
-                .radius(5.0)
-                .fill(FG),
-        );
-    }
+    let slider = slider_track(
+        format!("{key_prefix}-vol-slider"),
+        "Music volume",
+        width,
+        pct,
+        s.media.music_volume_dragging,
+        false,
+    )
+    .on_drag(move |s: &mut AppState, d, _| {
+        let frac = f64::from(slider_drag_fraction(d, pct));
+        s.media.music_volume_dragging = d.phase != Phase::Up;
+        if !d.cancelled() {
+            s.music_set_volume(frac, None);
+        }
+    })
+    .on_wheel(|s: &mut AppState, w, _| {
+        if w.dy.abs() > 0.01 && !w.mods.ctrl {
+            s.music_step_volume_pct(if w.dy > 0.0 { 2 } else { -2 });
+            return true;
+        }
+        false
+    });
     exo_kit::slider_range(
         slider,
         f64::from(pct),
@@ -1207,6 +1171,7 @@ fn volume_slider(key_prefix: &str, width: f32, level: f64, muted: bool) -> El {
 }
 
 fn seek_slider(
+    s: &AppState,
     key: &str,
     width: f32,
     pos_ms: Option<f64>,
@@ -1217,31 +1182,18 @@ fn seek_slider(
         (Some(p), Some(d)) if d > 0 => (p as f32 / d as f32).clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let fill_w = (width * frac).clamp(0.0, width);
-    let mut s_el = el()
-        .key(key)
-        .role("slider")
-        .label("Seek")
-        .focusable(enabled)
-        .hit()
-        .w(width)
-        .h(18.0)
-        .center_y()
-        .child(
-            el().w(width)
-                .h(4.0)
-                .radius(2.0)
-                .fill(track_bg_fill())
-                .child(el().w(fill_w).h(4.0).radius(2.0).fill(FG)),
-        );
-    if enabled && let Some(dur) = dur_ms.filter(|&d| d > 0) {
+    let seekable = dur_ms.filter(|&d| enabled && d > 0);
+    let mut s_el = slider_track(
+        key,
+        "Seek",
+        width,
+        frac,
+        s.media.music_seek_dragging,
+        seekable.is_none(),
+    );
+    if let Some(dur) = seekable {
         s_el = s_el.on_drag(move |s: &mut AppState, d, _| {
-            let f = if d.w > 0.0 {
-                (d.x / d.w).clamp(0.0, 1.0) as f64
-            } else {
-                0.0
-            };
-            let target = f * dur as f64;
+            let target = f64::from(slider_drag_fraction(d, frac)) * dur as f64;
             match d.phase {
                 Phase::Down | Phase::Move => {
                     s.media.music_seek_dragging = true;
@@ -1489,6 +1441,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
                 .w(34.0),
         )
         .child(seek_slider(
+            s,
             "music-bar-seek",
             240.0,
             pos_ms,
@@ -1539,12 +1492,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         .gap(4.0)
         .center_y()
         .child(mute_btn)
-        .child(volume_slider(
-            "music-bar",
-            88.0,
-            s.media.music_volume,
-            muted,
-        ))
+        .child(volume_slider(s, "music-bar", 88.0))
         .child(
             text(vol_pct)
                 .font(scaled_small(s))
@@ -1841,6 +1789,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 .w(40.0),
         )
         .child(seek_slider(
+            s,
             "music-immersion-seek",
             (control_w - 104.0).max(160.0),
             pos_ms,
@@ -1918,12 +1867,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 )
                 .on_press(|s: &mut AppState| s.music_toggle_mute()),
             )
-            .child(volume_slider(
-                "music-immersion",
-                116.0,
-                s.media.music_volume,
-                muted,
-            ))
+            .child(volume_slider(s, "music-immersion", 116.0))
             .child(text(vol_pct).font(time_font).color(FG.alpha(0.72)).w(34.0)),
         ExoGlass::ClearMedia,
     );
@@ -2324,46 +2268,33 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
     };
 
     let lcd_w: f32 = if full { 132.0 } else { 80.0 };
-    let mut seek_bar = el()
-        .key("mini-seek")
-        .role("slider")
-        .label("Seek song")
-        .w(lcd_w)
-        .h(7.0)
-        .center_y()
-        .child(
-            el().w(lcd_w)
-                .h(3.0)
-                .radius(2.0)
-                .fill(track_bg_fill())
-                .child(
-                    el().w((lcd_w * progress).clamp(0.0, lcd_w))
-                        .h(3.0)
-                        .radius(2.0)
-                        .fill(FG),
-                ),
-        );
+    let mut seek_bar = slider_track(
+        "mini-seek",
+        "Seek song",
+        lcd_w,
+        progress,
+        s.chrome.mini_dragging_seek,
+        !can_seek,
+    )
+    .my((SLIDER_TRACK - SLIDER_HIT) * 0.5);
     if can_seek {
-        seek_bar = seek_bar
-            .hit()
-            .cursor(Cursor::Pointer)
-            .on_drag(move |s: &mut AppState, d, _| {
-                let frac = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-                match d.phase {
-                    Phase::Down | Phase::Move => {
-                        s.chrome.mini_dragging_seek = true;
-                        s.chrome.mini_seek_preview = Some(frac);
-                    }
-                    Phase::Up => {
-                        s.chrome.mini_dragging_seek = false;
-                        s.chrome.mini_seek_preview = None;
-                        if !d.cancelled() {
-                            let target = (duration_ms as f64 * frac as f64).round() as i64;
-                            s.seek_music_ms(target);
-                        }
+        seek_bar = seek_bar.on_drag(move |s: &mut AppState, d, _| {
+            let frac = slider_drag_fraction(d, progress);
+            match d.phase {
+                Phase::Down | Phase::Move => {
+                    s.chrome.mini_dragging_seek = true;
+                    s.chrome.mini_seek_preview = Some(frac);
+                }
+                Phase::Up => {
+                    s.chrome.mini_dragging_seek = false;
+                    s.chrome.mini_seek_preview = None;
+                    if !d.cancelled() {
+                        let target = (duration_ms as f64 * frac as f64).round() as i64;
+                        s.seek_music_ms(target);
                     }
                 }
-            });
+            }
+        });
         seek_bar = exo_kit::slider_range(
             seek_bar,
             duration_ms as f64 * f64::from(progress.clamp(0.0, 1.0)),
@@ -2416,39 +2347,10 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
                 .on_press(|s: &mut AppState| s.switch_room(Room::Music))
                 .child(thumb),
         )
-        .child(col().w(lcd_w).gap(1.0).child(track_btn).child(seek_bar));
+        .child(col().w(lcd_w).gap(2.0).child(track_btn).child(seek_bar));
 
     let volume = if full {
-        let vol_w = 52.0;
-        let vol_slider = slider_track(
-            "mini-volume-slider",
-            "Music volume",
-            vol_w,
-            if muted {
-                0.0
-            } else {
-                s.media.music_volume as f32
-            },
-            s.chrome.mini_dragging_vol,
-            false,
-        )
-        .on_drag(move |s: &mut AppState, d, _| {
-            let frac = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-            if frac > 0.01 {
-                s.chrome.mini_last_audible = frac;
-            }
-            match d.phase {
-                Phase::Down | Phase::Move => {
-                    s.chrome.mini_dragging_vol = true;
-                    s.music_set_volume(frac as f64, Some(frac <= 0.001));
-                }
-                Phase::Up => {
-                    s.chrome.mini_dragging_vol = false;
-                    s.music_set_volume(frac as f64, Some(frac <= 0.001));
-                }
-            }
-        });
-        let vol_slider = crate::shell::mini_volume_range(s, vol_slider);
+        let vol_slider = crate::shell::mini_volume_slider(s, "mini-volume-slider", 52.0);
         row()
             .gap(4.0)
             .center_y()
@@ -2850,6 +2752,72 @@ mod tests {
                 "mini-player with a menu open: {glass_draws} Liquid Glass draws, bound 10"
             );
         }
+    }
+
+    #[test]
+    fn mini_player_sliders_rest_as_bars_and_reveal_the_thumb_on_hover() {
+        let mut state = AppState::default();
+        state.room = Room::Library;
+        state.mini_bar_slot = crate::state::MiniBarSlot::Inline;
+        state.media.music_volume = 0.5;
+        state.media.playback = Some(exo_rpc::MusicPlayback {
+            status: "playing".into(),
+            title: "Track".into(),
+            artist: "Artist".into(),
+            position_ms: Some(60_000),
+            duration_ms: Some(240_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let settle = |rt: &mut Runtime<AppState>| {
+            for _ in 0..40 {
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        settle(&mut rt);
+
+        let (seek, _) = rt.presented("mini-seek").expect("mini seek");
+        assert_eq!(seek[3], SLIDER_HIT);
+        assert_eq!(rt.presented("mini-seek/thumb").expect("seek thumb").1, 0.0);
+        assert_eq!(
+            rt.presented("mini-seek/bar").expect("seek bar").0[3],
+            SLIDER_TRACK
+        );
+        if rt.find("mini-volume-slider").is_some() {
+            assert_eq!(
+                rt.presented("mini-volume-slider/thumb")
+                    .expect("volume thumb")
+                    .1,
+                0.0
+            );
+        }
+        let title_before = rt.presented("mini-open-music").expect("title").0;
+
+        let y = seek[1] + seek[3] * 0.5;
+        rt.pointer_move(seek[0] + seek[2] * 0.75, y);
+        settle(&mut rt);
+        assert!((rt.presented("mini-seek/thumb").expect("seek thumb").1 - 1.0).abs() < 1e-3);
+        assert_eq!(
+            rt.presented("mini-open-music").expect("title").0,
+            title_before
+        );
+        assert_eq!(rt.presented("mini-seek").expect("mini seek").0, seek);
+
+        rt.pointer_down(seek[0] + seek[2] * 0.75, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(seek[0] + seek[2] * 0.75, y);
+        settle(&mut rt);
+        let pos = rt
+            .state
+            .media
+            .playback
+            .as_ref()
+            .and_then(|p| p.position_ms)
+            .expect("position");
+        assert!((pos - 180_000).abs() <= 1_000, "seeked to {pos}");
     }
 
     #[test]

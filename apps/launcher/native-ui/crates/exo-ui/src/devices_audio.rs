@@ -4,8 +4,8 @@ use exo_kit::{
     BG, BadgeTone, FG, PRESS_SCALE, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_MOVE,
     SPRING_QUICK, amoled_card, bad, fg_faint, fg_muted, glass_control_fill, glass_rim, good,
     hairline, hover_fill, icon_chevron_down, icon_chevron_left, icon_heart, icon_search,
-    primary_button, scaled, slider_range, slider_track, status_badge, track_fill, type_body,
-    type_control, type_section, type_small, type_title,
+    primary_button, scaled, slider_drag_fraction, slider_range, slider_track, status_badge,
+    track_fill, type_body, type_control, type_section, type_small, type_title,
 };
 use exo_rpc::{
     ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
@@ -1963,16 +1963,17 @@ fn endpoint_panel(
             s.pc.audio_ui.dragging_mic_vol
         };
         let shown = dragging.unwrap_or(ep_vol).clamp(0, 100);
+        let shown_frac = shown as f32 / 100.0;
         let slider = slider_track(
             format!("aud-vol-slider-{prefix}"),
             format!("{title} volume"),
             150.0,
-            shown as f32 / 100.0,
+            shown_frac,
             dragging.is_some(),
             false,
         )
         .on_drag(move |s: &mut AppState, d, _| {
-            let ratio = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
+            let ratio = slider_drag_fraction(d, shown_frac);
             let next = (ratio * 100.0).round() as i32;
             match d.phase {
                 Phase::Down | Phase::Move => {

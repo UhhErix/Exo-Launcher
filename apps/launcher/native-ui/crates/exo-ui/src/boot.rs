@@ -171,9 +171,22 @@ impl DriverInstall {
     }
 }
 
+const BOOT_INTRO_SECS: f64 = 0.9;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum BootIntro {
+    Waiting,
+    Playing {
+        until: f64,
+    },
+    #[default]
+    Done,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BootState {
     pub painted_sent: bool,
+    pub intro: BootIntro,
     pub room_crash: Option<(String, String)>,
     pub driver_install: Option<DriverInstall>,
 }
@@ -523,6 +536,27 @@ impl AppState {
     pub fn should_show_boot_gate(&self) -> bool {
         matches!(self.status, HostStatus::Connecting | HostStatus::Error(_))
             || self.whats_new.holds_boot()
+            || self.boot.intro != BootIntro::Done
+    }
+
+    pub fn tick_boot_intro(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        match self.boot.intro {
+            BootIntro::Done => false,
+            BootIntro::Waiting => {
+                let until = now + BOOT_INTRO_SECS;
+                self.boot.intro = BootIntro::Playing { until };
+                tx.wake_at(until);
+                true
+            }
+            BootIntro::Playing { until } if now >= until => {
+                self.boot.intro = BootIntro::Done;
+                true
+            }
+            BootIntro::Playing { until } => {
+                tx.wake_at(until);
+                false
+            }
+        }
     }
 }
 
@@ -587,7 +621,7 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
         );
     }
 
-    if matches!(s.status, HostStatus::Connecting) || s.whats_new.holds_boot() {
+    if !matches!(s.status, HostStatus::Error(_)) {
         let aria = if s.whats_new.holds_boot() {
             "Checking for updates"
         } else {
@@ -612,16 +646,20 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                 .springs(SpringPair::new(SPRING_INTRO, SPRING_FLIGHT)),
             )
         };
+        let splash = col()
+            .key("boot-splash")
+            .role("status")
+            .label(aria)
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(BG)
+            .hit()
+            .center()
+            .transition(root_t);
+        if s.boot.intro == BootIntro::Waiting {
+            return Some(splash);
+        }
         return Some(
-            col()
-                .key("boot-splash")
-                .role("status")
-                .label(aria)
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(BG)
-                .hit()
-                .center()
-                .transition(root_t)
+            splash
                 .child(
                     el().key("boot-splash-glow")
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1001,6 +1039,30 @@ mod tests {
         let _el = render_room_guarded(&s, "Library", || {
             panic!("boom");
         });
+    }
+
+    #[test]
+    fn startup_intro_holds_the_splash_then_lets_go_once() {
+        let mut s = AppState::with_demo_games();
+        assert!(boot_splash_if_needed(&s).is_none());
+        s.boot.intro = BootIntro::Waiting;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 720.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|s: &mut AppState, now, tx| s.tick_boot_intro(now, tx));
+        rt.frame(0.0);
+        assert!(rt.find("boot-splash").is_some());
+        rt.frame(0.1);
+        assert!(rt.find("boot-splash-mark").is_some());
+        assert!(matches!(rt.state.boot.intro, BootIntro::Playing { .. }));
+        rt.frame(0.5);
+        assert!(rt.state.should_show_boot_gate());
+        rt.frame(1.2);
+        assert_eq!(rt.state.boot.intro, BootIntro::Done);
+        assert!(!rt.state.should_show_boot_gate());
     }
 
     #[test]

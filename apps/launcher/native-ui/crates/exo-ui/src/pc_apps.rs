@@ -1645,11 +1645,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                     row()
                         .gap(10.0)
                         .center_y()
-                        .child(
-                            text("Apps")
-                                .font(TextStyle::new(scaled(20.0), 650.0))
-                                .color(FG),
-                        )
+                        .child(text("Apps").font(exo_kit::type_page()).color(FG))
                         .child(
                             text(format!("{main_count} apps · {}", format_bytes(total_bytes)))
                                 .font(type_body())

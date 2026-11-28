@@ -2550,19 +2550,24 @@ fn settings_choice_rows(
             }),
     )];
     if is_open {
-        let mut pills = row().w_full().px(18.0).pb(12.0).flex_wrap().gap(8.0);
-        for (val, lbl) in spec.choices {
-            let v = *val;
-            let f = on_pick.clone();
-            let active = *val == spec.current;
-            let btn = if active {
-                crate::settings::set_primary_btn(format!("cap-set-opt-{row_key}-{val}"), *lbl, None)
-            } else {
-                crate::settings::set_btn(format!("cap-set-opt-{row_key}-{val}"), *lbl, None)
-            };
-            pills = pills.child(btn.on_press(move |s: &mut AppState| f(s, v)));
-        }
-        out.push(pills);
+        let pills = spec
+            .choices
+            .iter()
+            .map(|(val, lbl)| {
+                let v = *val;
+                let f = on_pick.clone();
+                crate::settings_shell::Choice::new(
+                    format!("cap-set-opt-{row_key}-{val}"),
+                    *lbl,
+                    *val == spec.current,
+                    move |s: &mut AppState| f(s, v),
+                )
+                .role("button")
+            })
+            .collect();
+        out.push(crate::settings_shell::card_block(
+            crate::settings_shell::chips(pills),
+        ));
     }
     out
 }
@@ -2801,11 +2806,13 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         },
     ));
 
-    col()
-        .w_full()
-        .gap(24.0)
-        .child(crate::settings::settings_group("Recording", rec_rows))
-        .child(crate::settings::settings_group("Storage", storage_rows))
+    crate::settings_shell::columns(
+        s,
+        vec![
+            crate::settings_shell::group("Recording", rec_rows),
+            crate::settings_shell::group("Storage", storage_rows),
+        ],
+    )
 }
 
 fn reel_banner(s: &AppState) -> Option<El> {

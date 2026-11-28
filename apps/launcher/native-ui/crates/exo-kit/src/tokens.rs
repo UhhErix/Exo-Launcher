@@ -173,9 +173,25 @@ pub const GAP: f32 = 10.0;
 pub const PAGE_GUTTER: f32 = 24.0;
 pub const TITLEBAR_HEIGHT: f32 = 52.0;
 
+pub const SETTINGS_SIDEBAR_W: f32 = 256.0;
+pub const SETTINGS_ROW_MIN_H: f32 = 36.0;
+pub const SETTINGS_ROW_PAD_X: f32 = 18.0;
+pub const SETTINGS_ROW_PAD_Y: f32 = 10.0;
+pub const SETTINGS_CONTENT_PAD_X: f32 = 36.0;
+pub const SETTINGS_COLUMN_MAX_W: f32 = 720.0;
+pub const SETTINGS_TWO_COLUMN_MIN_W: f32 = 1100.0;
+pub const SETTINGS_SHEET_W: f32 = 1000.0;
+pub const SETTINGS_SHEET_H: f32 = 780.0;
+
 pub const GLASS_CONTAINER_SPACING: f32 = 10.0;
 pub const EXO_MAX_BACKDROP_BLURS: usize = 16;
 pub const PRESS_SCALE: f32 = 0.97;
+pub const DISABLED_ALPHA: f32 = 0.4;
+
+pub const SLIDER_TRACK: f32 = 6.0;
+pub const SLIDER_THUMB: f32 = 14.0;
+pub const SLIDER_HIT: f32 = 24.0;
+pub const SLIDER_THUMB_REST_SCALE: f32 = 0.6;
 
 pub const SPRING_PRESS: Spring = Spring::new(0.09, 0.0);
 pub const SPRING_QUICK: Spring = Spring::new(0.12, 0.0);
@@ -186,6 +202,12 @@ pub const SPRING_MOVE: Spring = Spring::new(0.22, 0.0);
 pub const SPRING_SMOOTH: Spring = Spring::new(0.26, 0.0);
 pub const SPRING_FLIGHT: Spring = Spring::new(0.30, 0.0);
 pub const SPRING_INTRO: Spring = Spring::new(0.32, 0.12);
+pub const STAGGER_STEP: f32 = 0.04;
+pub const ACTIVITY_PERIOD: f32 = 1.2;
+
+pub fn art_ring() -> Color {
+    Color::WHITE.alpha(0.55)
+}
 
 pub fn app_icon_top() -> Color {
     hex(0x222226, 1.0)

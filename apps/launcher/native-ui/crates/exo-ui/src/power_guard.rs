@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use exo_kit::{
-    BadgeTone, FG, RADIUS_CARD, RADIUS_PANEL, bad, fg_muted, float_line, status_badge, subtle_fill,
-    track_fill, type_control, type_small, type_title, warn,
+    BadgeTone, FG, RADIUS_CARD, RADIUS_PANEL, SPRING_BASE, SPRING_QUICK, bad, fg_muted, float_line,
+    status_badge, subtle_fill, track_fill, type_control, type_small, type_title, warn,
 };
 use exo_power_guard::backends::nvidia::try_set_nvidia_power_limit_w;
 use exo_power_guard::guard::{
@@ -15,7 +15,7 @@ use exo_power_guard::types::{
     GpuSnapshot, THROTTLE_CURRENT_LIMIT, THROTTLE_HW_POWER_BRAKE, THROTTLE_HW_THERMAL,
     THROTTLE_SW_POWER_CAP, THROTTLE_SW_THERMAL,
 };
-use rune::{El, col, el, row, text};
+use rune::{El, SpringPair, Transition, col, el, row, text};
 
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::pc_menus::{menu_btn, menu_row};
@@ -667,8 +667,8 @@ pub(crate) fn card_view(s: &AppState) -> El {
         .gap(10.0)
         .radius(RADIUS_PANEL)
         .continuous_corners()
-        .fill(exo_kit::surface_elevated())
-        .border_gradient(1.0, exo_kit::glass_rim_top(), exo_kit::glass_rim_bottom())
+        .fill(exo_kit::surface_card())
+        .border(1.0, exo_kit::card_border())
         .child(
             row()
                 .w_full()
@@ -681,7 +681,14 @@ pub(crate) fn card_view(s: &AppState) -> El {
                         .font(type_title())
                         .color(FG),
                 )
-                .child(status_badge(status_word.into(), status_tone)),
+                .child(
+                    status_badge(status_word.into(), status_tone)
+                        .key(format!("exo-ai-power-guard-status-{status_word}"))
+                        .transition(
+                            Transition::scale(0.94)
+                                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                        ),
+                ),
         )
         .child(
             text(POWER_GUARD_PROMISE)
