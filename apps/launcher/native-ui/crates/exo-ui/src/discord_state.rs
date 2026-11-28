@@ -116,12 +116,14 @@ pub enum DiscordSettingsPage {
 }
 
 impl DiscordSettingsPage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Voice,
         Self::Chat,
         Self::Notifications,
         Self::Privacy,
         Self::Account,
+        Self::Profiles,
+        Self::ConnectedApps,
         Self::Keybinds,
     ];
 

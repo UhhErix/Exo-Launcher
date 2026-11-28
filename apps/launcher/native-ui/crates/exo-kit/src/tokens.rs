@@ -137,7 +137,7 @@ pub fn track_fill() -> Color {
 }
 
 pub fn scrim_fill() -> Color {
-    BG.alpha(0.76)
+    BG.alpha(0.60)
 }
 
 pub fn surface_card() -> Color {
@@ -177,11 +177,11 @@ pub const SETTINGS_SIDEBAR_W: f32 = 256.0;
 pub const SETTINGS_ROW_MIN_H: f32 = 36.0;
 pub const SETTINGS_ROW_PAD_X: f32 = 18.0;
 pub const SETTINGS_ROW_PAD_Y: f32 = 10.0;
-pub const SETTINGS_CONTENT_PAD_X: f32 = 36.0;
-pub const SETTINGS_COLUMN_MAX_W: f32 = 720.0;
-pub const SETTINGS_TWO_COLUMN_MIN_W: f32 = 1100.0;
-pub const SETTINGS_SHEET_W: f32 = 1000.0;
-pub const SETTINGS_SHEET_H: f32 = 780.0;
+pub const SETTINGS_CONTENT_PAD_X: f32 = 28.0;
+pub const SETTINGS_COLUMN_MAX_W: f32 = 780.0;
+pub const SETTINGS_SHEET_W: f32 = 1120.0;
+pub const SETTINGS_SHEET_H: f32 = 820.0;
+pub const SETTINGS_SLIDER_W: f32 = 200.0;
 
 pub const GLASS_CONTAINER_SPACING: f32 = 10.0;
 pub const EXO_MAX_BACKDROP_BLURS: usize = 16;

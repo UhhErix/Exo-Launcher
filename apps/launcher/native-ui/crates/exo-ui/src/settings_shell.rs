@@ -1,17 +1,18 @@
 use crate::state::AppState;
 use exo_kit::{
-    FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X, SETTINGS_ROW_MIN_H,
-    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SHEET_H, SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W,
-    SETTINGS_TWO_COLUMN_MIN_W, SPRING_QUICK, SPRING_SMOOTH, SPRING_SNAPPY, TITLEBAR_HEIGHT,
-    TRANSPARENT, bad, card_border, fg_faint, fg_muted, glass_rim_bottom, glass_rim_top,
-    glass_still_control_fill, hairline, hover_fill, icon_close, icon_search, pressed_fill, scaled,
-    selected_fill, surface_card, switch_pill_keyed, text_scale, type_body, type_control, type_page,
+    BG, ExoGlass, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
+    RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X,
+    SETTINGS_ROW_MIN_H, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SHEET_H, SETTINGS_SHEET_W,
+    SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, SPRING_QUICK, SPRING_SMOOTH, SPRING_SNAPPY,
+    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, bad, card_border, fg_faint, fg_muted,
+    glass_rim_bottom, glass_rim_top, glass_still_control_fill, hairline, hover_fill, icon_close,
+    icon_search, modal_card_transition, pressed_fill, scaled, scrim_fill, selected_fill,
+    slider_range, surface_card, switch_pill_keyed, text_scale, type_body, type_control, type_page,
     type_section, type_small, type_title,
 };
 use rune::{
-    Color, Cursor, El, ScrollPos, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
-    text_input,
+    Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row,
+    text, text_input,
 };
 use std::rc::Rc;
 
@@ -22,10 +23,13 @@ const HEADER_H: f32 = 34.0;
 const HEADER_BTN: f32 = 30.0;
 const NAV_ITEM_H: f32 = 36.0;
 const NAV_ICON: f32 = 15.0;
-const CONTENT_PT: f32 = 20.0;
 const TITLE_H: f32 = 40.0;
+const CONTENT_PT: f32 = SIDEBAR_PAD_Y + (HEADER_H - TITLE_H) * 0.5;
+const CLOSE_PR: f32 = CONTENT_PT + (TITLE_H - HEADER_BTN) * 0.5;
 const BODY_PT: f32 = 16.0;
 const BODY_PB: f32 = 48.0;
+const FADE_TOP: f32 = 16.0;
+const FADE_BOTTOM: f32 = 28.0;
 const HEAD_H: f32 = 28.0;
 const HEAD_GAP: f32 = 8.0;
 const CONTROL_GAP: f32 = 8.0;
@@ -37,13 +41,9 @@ const CHIP_GAP: f32 = 6.0;
 const CHIP_MIN_W: f32 = 48.0;
 const STEP_BTN: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
+const SLIDER_VALUE_W: f32 = 52.0;
 const CHOICE_INLINE_MAX_W: f32 = 340.0;
 const CHAR_W: f32 = 7.2;
-
-pub(crate) fn two_columns(s: &AppState) -> bool {
-    let win = s.chrome.top_bar_width;
-    win > 0.0 && win - 3.0 * GAP - scaled(SETTINGS_SIDEBAR_W) >= SETTINGS_TWO_COLUMN_MIN_W
-}
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
@@ -283,6 +283,7 @@ pub(crate) fn nav_item(
     }
     item.child(
         row()
+            .key(format!("{key}-row"))
             .w_full()
             .h_full()
             .px(12.0)
@@ -297,13 +298,7 @@ pub(crate) fn nav_list(items: Vec<El>) -> El {
     col().w_full().gap(2.0).children(items)
 }
 
-pub(crate) fn sidebar(
-    prefix: &'static str,
-    header_btn: El,
-    title: &'static str,
-    search: El,
-    nav: El,
-) -> El {
+fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El {
     col()
         .key(format!("{prefix}-sidebar"))
         .w(scaled(SETTINGS_SIDEBAR_W))
@@ -318,89 +313,149 @@ pub(crate) fn sidebar(
         .px(SIDEBAR_PAD_X)
         .gap(SIDEBAR_GAP)
         .child(
-            row()
-                .w_full()
-                .h(HEADER_H)
-                .px(2.0)
-                .gap(6.0)
-                .center_y()
-                .child(header_btn)
-                .child(
-                    text(title)
-                        .key(format!("{prefix}-sidebar-title"))
-                        .font(type_title())
-                        .color(FG)
-                        .truncate(),
-                ),
+            row().w_full().h(HEADER_H).px(4.0).center_y().child(
+                text(title)
+                    .key(format!("{prefix}-sidebar-title"))
+                    .font(type_title())
+                    .color(FG)
+                    .truncate(),
+            ),
         )
         .child(search)
         .child(nav)
 }
 
 pub(crate) struct Page {
-    pub prefix: &'static str,
     pub pane: String,
     pub title: String,
     pub action: Option<El>,
     pub body: El,
-    pub scroll_watch: Option<fn(ScrollPos)>,
 }
 
-pub(crate) fn content(page: Page) -> El {
-    let prefix = page.prefix;
+pub(crate) struct Sheet {
+    pub prefix: &'static str,
+    pub key: &'static str,
+    pub title: &'static str,
+    pub search: El,
+    pub nav: El,
+    pub page: Page,
+    pub close_key: &'static str,
+    pub close_label: &'static str,
+}
+
+fn pane(prefix: &'static str, page: Page, close: El) -> El {
     let header = row()
         .key(format!("{prefix}-page-title"))
         .w_full()
         .h(scaled(TITLE_H))
+        .pl(SETTINGS_CONTENT_PAD_X)
+        .pr(CLOSE_PR)
         .gap(12.0)
         .center_y()
-        .justify_between()
         .child(
-            text(page.title)
-                .key(format!("{prefix}-page-title-text"))
-                .font(type_page().letter_spacing(-0.02))
-                .color(FG)
-                .truncate(),
+            el().key(format!("{prefix}-page-title-{}", page.pane))
+                .grow(1.0)
+                .min_w(0.0)
+                .transition(
+                    Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+                )
+                .child(
+                    text(page.title)
+                        .key(format!("{prefix}-page-title-text"))
+                        .font(type_page().letter_spacing(-0.02))
+                        .color(FG)
+                        .truncate(),
+                ),
         )
-        .children(page.action);
-    let mut scroll = col()
+        .children(page.action)
+        .child(close);
+    let scroll = col()
         .key(format!("{prefix}-scroll"))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
-        });
-    if let Some(watch) = page.scroll_watch {
-        scroll = scroll.chain_scroll_offset(watch);
-    }
+        })
+        .scroll_fade(ScrollFade::strength(FADE_TOP).with_end(ScrollFade::strength(FADE_BOTTOM)))
+        .child(
+            col()
+                .w_full()
+                .px(SETTINGS_CONTENT_PAD_X)
+                .pt(BODY_PT)
+                .pb(BODY_PB)
+                .child(
+                    col()
+                        .key(format!("{prefix}-column"))
+                        .w_full()
+                        .max_w(scaled(SETTINGS_COLUMN_MAX_W))
+                        .child(page.body),
+                ),
+        );
     col()
-        .key(format!("{prefix}-pane-{}", page.pane))
-        .transition(
-            Transition::offset(0.0, 10.0)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
-        )
+        .key(format!("{prefix}-pane"))
         .grow(1.0)
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
+        .child(el().w_full().pt(CONTENT_PT).child(header))
         .child(
-            el().w_full()
-                .px(SETTINGS_CONTENT_PAD_X)
-                .pt(CONTENT_PT)
-                .child(header),
+            col()
+                .key(format!("{prefix}-pane-{}", page.pane))
+                .transition(
+                    Transition::offset(0.0, 10.0)
+                        .combined(Transition::opacity())
+                        .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+                )
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(scroll),
         )
+}
+
+pub(crate) fn sheet(
+    s: &AppState,
+    spec: Sheet,
+    close: impl Fn(&mut AppState) + Clone + 'static,
+) -> El {
+    let prefix = spec.prefix;
+    let close_btn = header_button(
+        spec.close_key,
+        spec.close_label,
+        icon_close(16.0, fg_muted()),
+        close.clone(),
+    );
+    let (w, h) = sheet_size(s);
+    let body = row()
+        .key(spec.key)
+        .w(w)
+        .h(h)
+        .padding(GAP)
+        .gap(GAP)
+        .items_start()
+        .radius(RADIUS_SHEET)
+        .continuous_corners()
+        .transition(modal_card_transition())
+        .hit()
+        .cursor(Cursor::Default)
+        .child(sidebar(prefix, spec.title, spec.search, spec.nav))
+        .child(pane(prefix, spec.page, close_btn));
+    let catcher = close.clone();
+    el().key(format!("{prefix}-layer"))
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .center()
+        .modal(false, close)
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill())
         .child(
-            scroll.child(
-                col()
-                    .w_full()
-                    .px(SETTINGS_CONTENT_PAD_X)
-                    .pt(BODY_PT)
-                    .pb(BODY_PB)
-                    .child(page.body),
-            ),
+            el().key(format!("{prefix}-scrim"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG.alpha(0.01))
+                .hit()
+                .on_press(move |s: &mut AppState| catcher(s)),
         )
+        .child(apply_glass(body, ExoGlass::Sheet))
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
@@ -645,6 +700,75 @@ pub(crate) fn value_row(label: &str, value: impl Into<String>, trailing: Option<
     SetRow::new(label).control(controls(items)).build()
 }
 
+pub(crate) fn slider_control(track: El, value: impl Into<String>) -> El {
+    row().gap(12.0).center_y().child(track).child(
+        row().w(scaled(SLIDER_VALUE_W)).justify_end().child(
+            text(value.into())
+                .font(type_small())
+                .color(fg_muted())
+                .truncate(),
+        ),
+    )
+}
+
+pub(crate) struct Level {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub detail: Option<&'static str>,
+    pub at: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub shown: fn(f64) -> String,
+}
+
+pub(crate) fn level_row(
+    s: &AppState,
+    level: Level,
+    commit: impl Fn(&mut AppState, f64) + Clone + 'static,
+) -> El {
+    let Level {
+        key,
+        label,
+        detail,
+        at,
+        min,
+        max,
+        step,
+        shown,
+    } = level;
+    let span = (max - min).max(f64::EPSILON);
+    let snap = move |f: f32| {
+        let v = min + f64::from(f.clamp(0.0, 1.0)) * span;
+        ((v / step).round() * step).clamp(min, max)
+    };
+    let frac = ((at - min) / span).clamp(0.0, 1.0) as f32;
+    let live = s.chrome.slider_held(key).map(snap).unwrap_or(at);
+    let release = commit.clone();
+    let track = crate::shell::release_slider(
+        s,
+        key,
+        label,
+        scaled(SETTINGS_SLIDER_W),
+        frac,
+        false,
+        move |s: &mut AppState, f| release(s, snap(f)),
+    );
+    let track = slider_range(
+        track,
+        at,
+        min,
+        max,
+        step,
+        true,
+        move |s: &mut AppState, v| commit(s, ((v / step).round() * step).clamp(min, max)),
+    );
+    SetRow::new(label)
+        .detail(detail)
+        .control(slider_control(track, shown(live)))
+        .build()
+}
+
 fn step_button(key: String, label: String, glyph: &'static str, live: bool) -> El {
     el().key(key)
         .role("button")
@@ -786,7 +910,7 @@ pub(crate) fn choice_values<T: Clone + PartialEq + 'static>(
 
 pub(crate) fn chip(c: Choice) -> El {
     let f = c.on_press;
-    let mut chip = el()
+    let base = el()
         .key(c.key)
         .role(c.role)
         .label(c.label.clone())
@@ -800,36 +924,25 @@ pub(crate) fn chip(c: Choice) -> El {
         .px(CHIP_PX)
         .radius(RADIUS_PILL)
         .center()
-        .fill(if c.active {
-            selected_fill()
-        } else {
-            TRANSPARENT
-        })
-        .border(
-            1.0,
-            if c.active {
-                glass_rim_top()
-            } else {
-                card_border()
-            },
-        )
-        .hover(if c.active {
-            selected_fill()
-        } else {
-            hover_fill()
-        })
-        .press(pressed_fill())
         .motion(SPRING_QUICK)
-        .on_press(move |s: &mut AppState| f(s))
-        .child(
-            text(c.label)
-                .font(type_control())
-                .color(if c.active { FG } else { fg_muted() }),
-        );
+        .on_press(move |s: &mut AppState| f(s));
+    let chip = if c.active {
+        base.fill(FG)
+            .hover(FG)
+            .press(FG.alpha(0.84))
+            .child(text(c.label).font(type_control()).color(PRIMARY_FG))
+    } else {
+        base.fill(glass_still_control_fill())
+            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .child(text(c.label).font(type_control()).color(FG))
+    };
     if c.checked {
-        chip = chip.checked(c.active);
+        chip.checked(c.active)
+    } else {
+        chip
     }
-    chip
 }
 
 pub(crate) fn chips(choices: Vec<Choice>) -> El {
@@ -862,25 +975,28 @@ pub(crate) fn choice_row(label: &str, detail: Option<&str>, choices: Vec<Choice>
 
 pub(crate) struct Group {
     el: El,
-    weight: usize,
+    title: String,
 }
 
 impl Group {
-    pub fn card(title: &str, action: Option<El>, card: El, rows: usize) -> Self {
+    pub fn card(title: &str, action: Option<El>, card: El) -> Self {
         Self {
             el: col()
                 .w_full()
                 .gap(HEAD_GAP)
                 .child(section_head(title, action))
                 .child(card),
-            weight: rows + 1,
+            title: title.to_string(),
         }
+    }
+
+    pub fn head_key(&self) -> String {
+        format!("set-sec-head-{}", self.title)
     }
 }
 
 pub(crate) fn group(title: &str, rows: Vec<El>) -> Group {
-    let n = rows.len();
-    Group::card(title, None, card_of(rows), n)
+    Group::card(title, None, card_of(rows))
 }
 
 pub(crate) fn stack(groups: Vec<Group>) -> El {
@@ -890,72 +1006,61 @@ pub(crate) fn stack(groups: Vec<Group>) -> El {
         .children(groups.into_iter().map(|g| g.el))
 }
 
-pub(crate) fn columns(s: &AppState, groups: Vec<Group>) -> El {
-    if !two_columns(s) {
-        return stack(groups);
-    }
-    if groups.len() < 2 {
-        return stack(groups).max_w(scaled(SETTINGS_COLUMN_MAX_W));
-    }
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    let (mut lw, mut rw) = (0usize, 0usize);
-    for g in groups {
-        if rw < lw {
-            rw += g.weight;
-            right.push(g);
-        } else {
-            lw += g.weight;
-            left.push(g);
-        }
-    }
-    let column = |items: Vec<Group>, side: &str| {
-        col()
-            .key(format!("settings-col-{side}"))
-            .grow(1.0)
-            .min_w(0.0)
-            .max_w(scaled(SETTINGS_COLUMN_MAX_W))
-            .gap(PAGE_GUTTER)
-            .children(items.into_iter().map(|g| g.el))
-    };
-    row()
-        .w_full()
-        .max_w(2.0 * scaled(SETTINGS_COLUMN_MAX_W) + PAGE_GUTTER)
-        .gap(PAGE_GUTTER)
-        .items_start()
-        .child(column(left, "left"))
-        .child(column(right, "right"))
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::discord_state::{DiscordSettingsPage, DiscordState};
     use crate::pc_state::SettingsSection;
     use crate::shell;
     use crate::state::{AppState, Room};
     use rune::{Env, Runtime};
 
-    fn settled(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
+    const SIZES: [(f32, f32); 2] = [(1920.0, 1080.0), (1280.0, 720.0)];
+
+    pub(crate) fn settled(state: AppState, size: (f32, f32)) -> Runtime<AppState> {
         let mut rt = Runtime::new(state, shell::view, size, Env::new(true, 1.0));
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
         rt
     }
 
-    fn app_settings(section: SettingsSection) -> AppState {
+    pub(crate) fn app_settings(section: SettingsSection) -> AppState {
         let mut s = AppState::default();
-        s.switch_room(Room::Settings);
+        s.switch_room(Room::Store);
         s.pc.settings_section = section;
+        s.open_settings();
         s
     }
 
-    fn discord_settings(page: DiscordSettingsPage) -> AppState {
+    fn demo_audio() -> exo_rpc::DiscordAudioReply {
+        let device = |id: &str, name: &str| exo_rpc::DiscordAudioDevice {
+            id: id.into(),
+            name: name.into(),
+        };
+        exo_rpc::DiscordAudioReply {
+            inputs: vec![
+                device("mic-1", "Microphone (Shure MV7 USB Audio Interface Input)"),
+                device("mic-2", "Headset microphone"),
+            ],
+            outputs: vec![device("spk-1", "Speakers (Realtek Audio)")],
+            input: Some("mic-1".into()),
+            output: None,
+            input_volume: 100.0,
+            output_volume: 80.0,
+            soundboard_volume: 60.0,
+            soundboard_muted: false,
+        }
+    }
+
+    pub(crate) fn discord_settings(page: DiscordSettingsPage) -> AppState {
         let mut s = AppState::default();
         s.discord = DiscordState::demo();
         s.switch_room(Room::Discord);
         s.open_discord_settings(page);
+        s.discord.voice_ui.audio = Some(demo_audio());
         s
     }
 
@@ -963,94 +1068,201 @@ mod tests {
         rt.presented(key).unwrap_or_else(|| panic!("{key}")).0
     }
 
-    #[test]
-    fn both_settings_surfaces_share_one_grammar() {
-        let app = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
-        let dc = settled(
-            discord_settings(DiscordSettingsPage::Voice),
-            (1920.0, 1080.0),
-        );
+    fn rel(r: [f32; 4], to: [f32; 4]) -> [f32; 4] {
+        [r[0] - to[0], r[1] - to[1], r[2], r[3]]
+    }
 
-        let a_side = rect(&app, "settings-sidebar");
-        let d_side = rect(&dc, "dc-set-sidebar");
-        assert!(
-            (a_side[2] - d_side[2]).abs() <= 0.5,
-            "{a_side:?} {d_side:?}"
-        );
-
-        let a_nav = rect(&app, "set-sec-general");
-        let d_nav = rect(&dc, "dc-set-nav-voice");
-        assert!((a_nav[3] - d_nav[3]).abs() <= 0.5, "{a_nav:?} {d_nav:?}");
-        assert!(
-            ((a_nav[0] - a_side[0]) - (d_nav[0] - d_side[0])).abs() <= 0.5,
-            "nav inset {a_nav:?} {d_nav:?}"
-        );
-        assert!(
-            ((a_nav[1] - a_side[1]) - (d_nav[1] - d_side[1])).abs() <= 0.5,
-            "nav top {a_nav:?} {d_nav:?}"
-        );
-        assert!(app.presented("settings-nav-pill").is_some());
-        assert!(dc.presented("dc-set-nav-pill").is_some());
-
-        let a_pane = rect(&app, "settings-pane-General");
-        let d_pane = rect(&dc, "dc-set-pane-Voice");
-        let a_title = rect(&app, "settings-page-title-text");
-        let d_title = rect(&dc, "dc-set-page-title-text");
-        assert!(
-            ((a_title[0] - a_pane[0]) - (d_title[0] - d_pane[0])).abs() <= 0.5
-                && ((a_title[1] - a_pane[1]) - (d_title[1] - d_pane[1])).abs() <= 0.5,
-            "title {a_title:?} {d_title:?}"
-        );
-        assert!(
-            ((a_pane[0] - (a_side[0] + a_side[2])) - (d_pane[0] - (d_side[0] + d_side[2]))).abs()
-                <= 0.5,
-            "pane gap {a_pane:?} {d_pane:?}"
-        );
-
-        let a_head = rect(&app, "set-sec-head-Exo");
-        let d_head = rect(&dc, "set-sec-head-Devices");
-        assert!(
-            ((a_head[0] - a_pane[0]) - (d_head[0] - d_pane[0])).abs() <= 0.5
-                && ((a_head[1] - a_pane[1]) - (d_head[1] - d_pane[1])).abs() <= 0.5,
-            "first section head {a_head:?} {d_head:?}"
-        );
-
-        let a_label = rect(&app, "set-label-Open Exo when Windows starts");
-        let d_label = rect(&dc, "set-label-Test microphone");
-        assert!(
-            ((a_label[0] - a_pane[0]) - (d_label[0] - d_pane[0])).abs() <= 0.5,
-            "row inset {a_label:?} {d_label:?}"
-        );
-        let a_switch = rect(&app, "set-start-win");
-        let d_switch = rect(&dc, "dc-set-mic-monitor");
-        assert!((a_switch[2] - d_switch[2]).abs() <= 0.5);
+    fn same(a: [f32; 4], b: [f32; 4], what: &str) {
+        for i in 0..4 {
+            assert!((a[i] - b[i]).abs() <= 0.5, "{what}: {a:?} vs {b:?}");
+        }
     }
 
     #[test]
-    fn discord_settings_sheet_keeps_one_size_on_every_page() {
-        for size in [(1920.0, 1080.0), (1280.0, 720.0)] {
-            let mut seen: Option<[f32; 4]> = None;
-            let mut pages = DiscordSettingsPage::ALL.to_vec();
-            pages.extend([
-                DiscordSettingsPage::Profiles,
-                DiscordSettingsPage::ConnectedApps,
-            ]);
-            for page in pages {
-                let rt = settled(discord_settings(page), size);
-                let sheet = rect(&rt, "dc-settings-modal");
-                assert!(
-                    sheet[1] >= exo_kit::TITLEBAR_HEIGHT && sheet[1] + sheet[3] <= size.1,
-                    "{page:?} sheet {sheet:?} leaves the window at {size:?}"
-                );
-                if let Some(prev) = seen {
-                    assert!(
-                        (prev[2] - sheet[2]).abs() <= 0.5 && (prev[3] - sheet[3]).abs() <= 0.5,
-                        "{page:?} resized the sheet: {prev:?} -> {sheet:?}"
-                    );
+    fn both_settings_surfaces_are_one_frame() {
+        for size in SIZES {
+            let app = settled(app_settings(SettingsSection::General), size);
+            let dc = settled(discord_settings(DiscordSettingsPage::Voice), size);
+            let a_sheet = rect(&app, "settings-modal");
+            let d_sheet = rect(&dc, "dc-settings-modal");
+            same(a_sheet, d_sheet, "sheet");
+            assert!(
+                a_sheet[1] >= exo_kit::TITLEBAR_HEIGHT,
+                "{a_sheet:?} under the bar"
+            );
+            assert!(
+                a_sheet[1] + a_sheet[3] <= size.1,
+                "{a_sheet:?} leaves {size:?}"
+            );
+            assert!(
+                ((a_sheet[0] + a_sheet[2] * 0.5) - size.0 * 0.5).abs() <= 1.0,
+                "centered {a_sheet:?}"
+            );
+            for (a, d) in [
+                ("settings-sidebar", "dc-set-sidebar"),
+                ("settings-sidebar-title", "dc-set-sidebar-title"),
+                ("settings-page-title-text", "dc-set-page-title-text"),
+                ("settings-back", "dc-set-close"),
+                ("settings-scroll", "dc-set-scroll"),
+                ("settings-column", "dc-set-column"),
+            ] {
+                let (mut x, mut y) = (rel(rect(&app, a), a_sheet), rel(rect(&dc, d), d_sheet));
+                if a.ends_with("column") || a.ends_with("scroll") {
+                    (x[3], y[3]) = (0.0, 0.0);
                 }
-                seen = Some(sheet);
+                if a.ends_with("title") || a.ends_with("text") {
+                    (x[2], y[2]) = (0.0, 0.0);
+                }
+                same(x, y, a);
+            }
+            let a_nav = rel(rect(&app, "set-sec-general"), a_sheet);
+            let d_nav = rel(rect(&dc, "dc-set-nav-voice"), d_sheet);
+            same(a_nav, d_nav, "first nav item");
+            let close = rel(rect(&app, "settings-back"), a_sheet);
+            assert!(
+                (a_sheet[2] - (close[0] + close[2]) - close[1]).abs() <= 1.0,
+                "close sits in the top-right corner: {close:?}"
+            );
+            let column = rect(&app, "settings-column");
+            assert!(
+                column[2] <= exo_kit::SETTINGS_COLUMN_MAX_W + 0.5,
+                "{column:?}"
+            );
+
+            let a_head = rel(rect(&app, "set-sec-head-Exo"), a_sheet);
+            let d_head = rel(rect(&dc, "set-sec-head-Devices"), d_sheet);
+            assert!(
+                (a_head[0] - d_head[0]).abs() <= 0.5 && (a_head[1] - d_head[1]).abs() <= 0.5,
+                "first head {a_head:?} {d_head:?}"
+            );
+            let a_label = rel(rect(&app, "set-label-Text size"), a_sheet);
+            let d_label = rel(rect(&dc, "set-label-Microphone"), d_sheet);
+            assert!(
+                (a_label[0] - d_label[0]).abs() <= 0.5,
+                "row inset {a_label:?} {d_label:?}"
+            );
+
+            let a_select = rel(rect(&app, "set-text-size-select"), a_sheet);
+            let d_select = rel(rect(&dc, "dc-in-select"), d_sheet);
+            assert!((a_select[3] - d_select[3]).abs() <= 0.5, "dropdown height");
+            assert!(
+                ((a_select[0] + a_select[2]) - (d_select[0] + d_select[2])).abs() <= 0.5,
+                "dropdowns end on one edge: {a_select:?} {d_select:?}"
+            );
+            let a_switch = rel(rect(&app, "set-start-win"), a_sheet);
+            let d_switch = rel(rect(&dc, "dc-set-mic-monitor"), d_sheet);
+            assert!(
+                (a_switch[2] - d_switch[2]).abs() <= 0.5
+                    && ((a_switch[0] + a_switch[2]) - (d_switch[0] + d_switch[2])).abs() <= 0.5,
+                "switches {a_switch:?} {d_switch:?}"
+            );
+
+            let ingame = settled(app_settings(SettingsSection::InGame), size);
+            let i_sheet = rect(&ingame, "settings-modal");
+            let a_slider = rel(rect(&ingame, "set-ach-volume-slider"), i_sheet);
+            let d_slider = rel(rect(&dc, "dc-in-vol"), d_sheet);
+            assert!(
+                (a_slider[2] - d_slider[2]).abs() <= 0.5
+                    && (a_slider[0] - d_slider[0]).abs() <= 0.5,
+                "sliders {a_slider:?} {d_slider:?}"
+            );
+            assert!(app.presented("settings-nav-pill").is_some());
+            assert!(dc.presented("dc-set-nav-pill").is_some());
+        }
+    }
+
+    #[test]
+    fn every_tab_and_page_keeps_one_sheet_and_a_selected_item() {
+        for size in SIZES {
+            let first = rect(
+                &settled(app_settings(SettingsSection::General), size),
+                "settings-modal",
+            );
+            for sec in SettingsSection::ALL {
+                let rt = settled(app_settings(sec), size);
+                same(rect(&rt, "settings-modal"), first, &format!("{sec:?}"));
+                same(
+                    rect(&rt, "settings-nav-pill"),
+                    rect(&rt, sec.tab().key()),
+                    &format!("{sec:?} nav pill"),
+                );
+            }
+            for page in DiscordSettingsPage::ALL {
+                let rt = settled(discord_settings(page), size);
+                same(rect(&rt, "dc-settings-modal"), first, &format!("{page:?}"));
+                same(
+                    rect(&rt, "dc-set-nav-pill"),
+                    rect(&rt, page.key()),
+                    &format!("{page:?} nav pill"),
+                );
             }
         }
+    }
+
+    #[test]
+    fn selected_chip_is_solid_ink_and_others_take_the_control_fill() {
+        let rt = settled(
+            discord_settings(DiscordSettingsPage::Chat),
+            (1920.0, 1080.0),
+        );
+        let fill = |key: &str| {
+            let r = rect(&rt, key);
+            rt.instances
+                .iter()
+                .filter(|i| {
+                    (i.rect[0] - r[0]).abs() <= 0.5
+                        && (i.rect[1] - r[1]).abs() <= 0.5
+                        && (i.rect[2] - r[2]).abs() <= 0.5
+                })
+                .map(|i| i.fill)
+                .collect::<Vec<_>>()
+        };
+        let white = |c: &[f32; 4]| c.iter().all(|v| *v > 0.95);
+        assert!(fill("dc-set-layout-0").iter().any(white), "selected is ink");
+        assert!(
+            !fill("dc-set-layout-1").iter().any(white),
+            "unselected is a control"
+        );
+    }
+
+    #[test]
+    fn discord_device_rows_are_dropdowns_and_levels_are_sliders() {
+        let mut rt = settled(
+            discord_settings(DiscordSettingsPage::Voice),
+            (1920.0, 1080.0),
+        );
+        for key in ["dc-in-vol", "dc-out-vol", "dc-sb-vol"] {
+            assert!(rt.presented(key).is_some(), "{key}");
+            assert!(rt.find(&format!("{key}-dec")).is_none(), "{key} stepper");
+        }
+        assert!(rt.find("dc-in-mic-2").is_none(), "no device chips");
+        let label = rect(&rt, "set-label-Microphone");
+        let select = rect(&rt, "dc-in-select");
+        assert!(
+            label[0] + label[2] <= select[0],
+            "{label:?} runs under {select:?}"
+        );
+
+        let (x, y) = rt.find("dc-in-select").expect("trigger");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert_eq!(rt.state.discord.settings_ext.device_menu, Some("input"));
+        assert!(rt.find("dd-dc-in-select-opt-mic-2").is_some());
+
+        rt.update(|s, _| s.discord.settings_ext.device_menu = None);
+        rt.frame(6.0 / 60.0);
+        let track = rect(&rt, "dc-in-vol");
+        let thumb_x = track[0] + track[2] * 0.5 + 6.0;
+        let y = track[1] + track[3] * 0.5;
+        rt.pointer_down(thumb_x, y);
+        rt.frame(7.0 / 60.0);
+        assert!(rt.state.chrome.slider_held("dc-in-vol").is_some());
+        rt.pointer_up(thumb_x, y);
+        rt.frame(8.0 / 60.0);
+        assert!(rt.state.chrome.slider_held("dc-in-vol").is_none());
     }
 
     #[test]
@@ -1060,14 +1272,14 @@ mod tests {
             (1920.0, 1080.0),
         );
         rt.update(|s, _| s.discord.settings_ext.search = rune::TextEdit::new("spam"));
-        rt.frame(3.0 / 60.0);
+        rt.frame(4.0 / 60.0);
         let hits = super::super::discord_settings::search_discord_settings("spam");
         assert!(!hits.is_empty());
         let key = format!("dc-set-hit-{}", hits[0].0);
         let (x, y) = rt.find(&key).expect("hit");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        rt.frame(4.0 / 60.0);
+        rt.frame(5.0 / 60.0);
         assert_eq!(rt.state.discord.settings_page, DiscordSettingsPage::Privacy);
         assert!(rt.state.discord.settings_ext.search.text.is_empty());
     }
@@ -1098,6 +1310,8 @@ mod tests {
             rt.frame(2.0 / 60.0);
             rt.settle_all();
             rt.frame(3.0 / 60.0);
+            rt.settle_all();
+            rt.frame(4.0 / 60.0);
             renderer.set_srgb_blend(rt.srgb_blend());
             renderer.set_fade_stops(rt.fade_stops());
             renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
@@ -1126,18 +1340,20 @@ mod tests {
                     size,
                 );
             }
-            let mut pages = DiscordSettingsPage::ALL.to_vec();
-            pages.extend([
-                DiscordSettingsPage::Profiles,
-                DiscordSettingsPage::ConnectedApps,
-            ]);
-            for page in pages {
+            for page in DiscordSettingsPage::ALL {
                 capture(
                     format!("proof-dc-settings-{page:?}-{}x{}.png", size.0, size.1),
                     discord_settings(page),
                     size,
                 );
             }
+            let mut menu = discord_settings(DiscordSettingsPage::Voice);
+            menu.discord.settings_ext.device_menu = Some("input");
+            capture(
+                format!("proof-dc-settings-VoiceMenu-{}x{}.png", size.0, size.1),
+                menu,
+                size,
+            );
         }
     }
 }

@@ -2838,7 +2838,23 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             })
             .build(s)
             {
-                out.push(lb_el);
+                out.push(
+                    el().key("dc-lightbox-titlebar-scrim")
+                        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                        .h(exo_kit::TITLEBAR_HEIGHT)
+                        .fill(scrim_fill())
+                        .inert(),
+                );
+                out.push(
+                    el().key("dc-lightbox-frame")
+                        .pin(
+                            Some(exo_kit::TITLEBAR_HEIGHT),
+                            Some(0.0),
+                            Some(0.0),
+                            Some(0.0),
+                        )
+                        .child(lb_el),
+                );
                 if !active_orig.is_empty() {
                     let orig_copy = active_orig.clone();
                     let orig_save = active_orig.clone();
@@ -2847,7 +2863,12 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                         apply_glass(
                             row()
                                 .key("dc-lightbox-actions")
-                                .pin(Some(20.0), None, None, Some(20.0))
+                                .pin(
+                                    Some(exo_kit::TITLEBAR_HEIGHT + 12.0),
+                                    None,
+                                    None,
+                                    Some(20.0),
+                                )
                                 .padding(6.0)
                                 .gap(6.0)
                                 .center_y()

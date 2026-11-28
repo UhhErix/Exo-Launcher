@@ -281,7 +281,12 @@ pub fn bar_view(s: &AppState) -> El {
                     .map(|d| detect_gamepad_kind(&d.name))
             })
             .unwrap_or(s.chrome.gamepad_kind);
-    let hints = hints_for(detected, s.room, overlay_open);
+    let room = if s.settings_open {
+        Room::Settings
+    } else {
+        s.room
+    };
+    let hints = hints_for(detected, room, overlay_open);
     apply_glass(
         row()
             .key("gamepad-bar")
@@ -313,16 +318,17 @@ pub fn bar_view(s: &AppState) -> El {
 }
 
 pub fn cycle_room_subtab(s: &mut AppState, delta: isize) {
+    if s.settings_open {
+        let all = SettingsSection::TABS;
+        let cur = all
+            .iter()
+            .position(|&sec| sec == s.pc.settings_section.tab())
+            .unwrap_or(0);
+        let next = (cur as isize + delta).rem_euclid(all.len() as isize) as usize;
+        s.pc.settings_section = all[next];
+        return;
+    }
     match s.room {
-        Room::Settings => {
-            let all = SettingsSection::ALL;
-            let cur = all
-                .iter()
-                .position(|&sec| sec == s.pc.settings_section)
-                .unwrap_or(0);
-            let next = (cur as isize + delta).rem_euclid(all.len() as isize) as usize;
-            s.pc.settings_section = all[next];
-        }
         Room::Store => {
             let next = (s.store_tab as isize + delta).rem_euclid(3) as usize;
             s.store_tab = next;

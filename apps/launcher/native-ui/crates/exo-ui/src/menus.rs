@@ -595,7 +595,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-settings", "Capture settings")
                         .icon(icon_settings(15.0, FG))
-                        .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
+                        .on_select(|s: &mut AppState, _| s.open_capture_settings()),
                 ),
             ]
         }

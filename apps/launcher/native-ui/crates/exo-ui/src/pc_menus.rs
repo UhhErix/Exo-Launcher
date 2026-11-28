@@ -8,12 +8,12 @@ use exo_kit::{
     BG, BadgeTone, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
     SPRING_MOVE, SPRING_QUICK, bad, fg_muted, float_line, glass_panel, good, hover_fill,
     icon_check, icon_chevron_down, icon_close, icon_cpu, icon_hard_drive, icon_monitor,
-    modal_card_transition, modal_scrim_transition, popover_transition_from, pressed_fill,
-    progress_bar, scaled, slider_range, status_badge, subtle_fill, track_fill, type_body,
-    type_control, type_page, type_section, type_small, type_title, warn,
+    modal_card_transition, modal_scrim_transition, popover_transition_for, popover_transition_from,
+    pressed_fill, progress_bar, scaled, slider_range, status_badge, subtle_fill, track_fill,
+    type_body, type_control, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{AutopilotLive, AutopilotReport, DriverProgress, DriverState, OutputColor};
-use rune::{Cursor, El, Key, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Align, Cursor, El, Key, ScrollSpec, Side, TextStyle, col, el, row, text};
 use serde_json::json;
 
 const NVIDIA_LICENSE: &str = "https://www.nvidia.com/en-us/drivers/nvidia-license/";
@@ -2512,27 +2512,105 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
     )
 }
 
+fn facts_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
+    let facts = crate::pc_ai::part_facts(s, which);
+    let mut list = col().w_full().gap(0.0);
+    if facts.rows.is_empty() {
+        list = list.child(
+            text("Exo hasn't read this part yet.")
+                .font(type_small())
+                .color(fg_muted())
+                .wrap(),
+        );
+    }
+    for (i, (label, value)) in facts.rows.into_iter().enumerate() {
+        if i > 0 {
+            list = list.child(el().w_full().h(1.0).fill(float_line()));
+        }
+        list = list.child(
+            row()
+                .w_full()
+                .py(8.0)
+                .gap(16.0)
+                .items_start()
+                .justify_between()
+                .child(text(label).font(type_small()).color(fg_muted()))
+                .child(
+                    text(value)
+                        .font(type_small())
+                        .color(FG)
+                        .wrap()
+                        .min_w(0.0)
+                        .shrink(),
+                ),
+        );
+    }
+    let panel = col()
+        .key("pc-facts-pop")
+        .w(scaled(320.0))
+        .radius(RADIUS_PANEL)
+        .continuous_corners()
+        .clip_rounded(RADIUS_PANEL)
+        .hit()
+        .cursor(Cursor::Default)
+        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Popover))
+        .transition(popover_transition_for(Side::Bottom, Align::Start))
+        .role("dialog")
+        .label(facts.title)
+        .focus_return(anchor)
+        .anchored_fit(anchor, Side::Bottom, Align::Start, 6.0)
+        .pt(14.0)
+        .px(16.0)
+        .pb(10.0)
+        .gap(6.0)
+        .child(text(facts.title).font(type_section()).color(FG))
+        .child(list)
+        .children(
+            facts
+                .note
+                .map(|n| text(n).font(type_small()).color(warn()).wrap().pb(4.0)),
+        );
+    el().key("pc-facts-root")
+        .absolute(0.0, 0.0)
+        .size(0.0, 0.0)
+        .modal_tx(true, |s: &mut AppState, _: &mut rune::Tx| {
+            s.pc.part_menu = None;
+        })
+        .modal_live(["top-bar", anchor])
+        .child(panel)
+}
+
 pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     if s.room != Room::ExoAi {
         return Vec::new();
     }
     let mut layers = Vec::new();
 
-    if let Some(which) = s.pc.part_menu {
-        let (anchor_key, title) = match which {
-            PcPartMenu::Graphics => ("pc-cell-graphics", "Graphics"),
-            PcPartMenu::Display => ("pc-cell-display", "Display"),
-            PcPartMenu::Board => ("pc-cell-board", "Motherboard"),
-        };
-        let close_label = match which {
-            PcPartMenu::Graphics => "Close Graphics",
-            PcPartMenu::Display => "Close Display",
-            PcPartMenu::Board => "Close Motherboard",
-        };
-        let body_inner = match which {
-            PcPartMenu::Graphics => graphics_menu_body(s),
-            PcPartMenu::Display => display_menu_body(s),
-            PcPartMenu::Board => board_menu_body(s),
+    let sheet = match s.pc.part_menu {
+        Some(PcPartMenu::Cpu) => {
+            layers.push(facts_popover(s, PcPartMenu::Cpu, "pc-cell-cpu"));
+            None
+        }
+        Some(PcPartMenu::Memory) => {
+            layers.push(facts_popover(s, PcPartMenu::Memory, "pc-cell-memory"));
+            None
+        }
+        Some(PcPartMenu::Network) => {
+            layers.push(facts_popover(s, PcPartMenu::Network, "pc-cell-network"));
+            None
+        }
+        Some(PcPartMenu::Windows) => {
+            layers.push(facts_popover(s, PcPartMenu::Windows, "pc-cell-windows"));
+            None
+        }
+        other => other,
+    };
+
+    if let Some(which) = sheet {
+        let (title, close_label, body_inner) = match which {
+            PcPartMenu::Display => ("Display", "Close Display", display_menu_body(s)),
+            PcPartMenu::Board => ("Motherboard", "Close Motherboard", board_menu_body(s)),
+            _ => ("Graphics", "Close Graphics", graphics_menu_body(s)),
         };
         let head = row()
             .w_full()
@@ -2606,7 +2684,6 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
             })
             .child(head)
             .child(body);
-        let _ = anchor_key;
         layers.push(
             col()
                 .key("pc-part-menu-host")

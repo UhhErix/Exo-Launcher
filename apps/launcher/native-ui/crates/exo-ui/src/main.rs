@@ -440,7 +440,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn setup_state(s: &mut AppState, waker: Waker) {
     s.install_waker(waker);
     if s.status != state::HostStatus::Standalone {
-        s.boot.intro = boot::BootIntro::Waiting;
+        s.boot.intro = boot::BootIntro::Waiting(0);
     }
     s.notify_shell_painted_once();
     s.preload_visible_covers_sync(1.0);
@@ -4181,6 +4181,8 @@ mod tests {
         rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
         rt.update(|s, _| s.switch_room(Room::ExoAi));
         rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.2 / 60.0);
         assert_eq!(rt.state.pc.pc_tab, pc_state::PcTab::ExoAi);
         let glass_draws = rt
             .instances
@@ -4244,7 +4246,7 @@ mod tests {
         let mut rt = Runtime::new(
             AppState::default(),
             shell::view,
-            (1280.0, 800.0),
+            (1280.0, 1400.0),
             Env::new(true, 1.0),
         );
         rt.update(|s, _| {
@@ -4875,22 +4877,32 @@ mod tests {
             },
             Some("library-more-menu"),
         );
+        let glass_count = |rt: &Runtime<AppState>| {
+            rt.instances
+                .iter()
+                .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+                .count()
+        };
+        let rt_library = check_case(
+            "library-void-top",
+            &|s| {
+                s.media.playback = None;
+            },
+            None,
+        );
         let rt_settings = check_case(
             "settings-void-top",
             &|s| {
                 s.switch_room(Room::Settings);
                 s.media.playback = None;
             },
-            None,
+            Some("settings-modal"),
         );
-        let glass_draws = rt_settings
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
-            .count();
+        let glass_draws = glass_count(&rt_settings);
+        let behind = glass_count(&rt_library);
         assert!(
-            glass_draws <= 3,
-            "void-top Settings room: {glass_draws} Liquid Glass draws, bound 3"
+            glass_draws <= behind + 1,
+            "Settings sheet: {glass_draws} Liquid Glass draws over {behind} for the room behind"
         );
     }
 
@@ -6047,7 +6059,7 @@ mod motion_audit {
         let mut rt = Runtime::new(
             AppState::default(),
             shell::view,
-            (1280.0, 800.0),
+            (1280.0, 2400.0),
             Env::new(true, 1.0),
         );
         rt.state.switch_room(Room::Devices);
@@ -6822,7 +6834,7 @@ mod motion_audit {
             rt.update(|s, _| s.switch_room(Room::Settings));
             t += 0.1;
             rt.frame(t);
-            for sec in pc_state::SettingsSection::ALL {
+            for sec in pc_state::SettingsSection::TABS {
                 let (sx, sy) = rt
                     .find(sec.key())
                     .unwrap_or_else(|| panic!("missing settings tab {}", sec.key()));

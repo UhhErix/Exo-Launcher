@@ -865,7 +865,6 @@ pub fn stores_section(s: &AppState) -> Group {
     .on_press(|s: &mut AppState| s.wp4_check_stores());
 
     let mut card = settings_card();
-    let mut weight = installed.len().max(1);
 
     if installed.is_empty() {
         card = card.child(
@@ -886,7 +885,6 @@ pub fn stores_section(s: &AppState) -> Group {
             }
             card = render_installed_store(s, card, store, accounts, hi("library-stores"));
             if store.store == "riot" {
-                weight += 2;
                 card = riot_rows(s, card, hi("library-riot-id"), hi("library-riot-hours"));
             }
         }
@@ -926,7 +924,6 @@ pub fn stores_section(s: &AppState) -> Group {
                     .disabled(removing)
                     .on_press(move |s: &mut AppState| s.wp4.epic_confirm_remove = Some(key.clone()))
             };
-            weight += 1;
             card = card.child(divider()).child(
                 SetRow::new(added.name.clone())
                     .key(format!("epic-added-{}", added.key))
@@ -945,7 +942,6 @@ pub fn stores_section(s: &AppState) -> Group {
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty());
     if !riot_listed && riot_id_set {
-        weight += 2;
         card = riot_rows(s, card, hi("library-riot-id"), hi("library-riot-hours"));
     }
 
@@ -968,13 +964,11 @@ pub fn stores_section(s: &AppState) -> Group {
             .error(s.wp4.store_get_error.clone())
             .highlight(hi("library-get-store"))
             .build_stacked(chips);
-        weight += 2;
         card = card.child(divider()).child(get_box);
     }
 
     if let Some(ref providers) = s.wp4.native_auth_providers {
         for provider in visible_native_auth_providers(providers) {
-            weight += 1;
             card = card.child(divider()).child(
                 SetRow::new(provider.display_name.clone())
                     .key(format!("native-auth-{}", provider.provider))
@@ -985,7 +979,7 @@ pub fn stores_section(s: &AppState) -> Group {
         }
     }
 
-    Group::card("Game stores", Some(check_btn), card, weight)
+    Group::card("Game stores", Some(check_btn), card)
 }
 fn render_installed_store(
     s: &AppState,
@@ -1181,7 +1175,7 @@ pub fn shaders_section(s: &AppState) -> Option<Group> {
             )
             .build(),
     );
-    Some(Group::card("Shaders", None, card, 1))
+    Some(Group::card("Shaders", None, card))
 }
 fn visible_native_auth_providers(
     providers: &[exo_rpc::NativeAuthProviderStatus],

@@ -1,6 +1,5 @@
 use crate::settings_shell::{
-    Group, SetRow, columns, divider, set_btn, set_danger_btn, set_primary_btn, settings_card,
-    text_field,
+    Group, SetRow, divider, set_btn, set_danger_btn, set_primary_btn, settings_card, text_field,
 };
 use crate::settings_state::{
     AccountScreen, AccountSecurityForm, AccountSignedOutMode, RECOVERY_CODE_LENGTH,
@@ -161,27 +160,23 @@ pub fn recovery_code_view(s: &AppState, code: &str, for_settings: bool) -> El {
     out.child(row().w_full().justify_end().child(finish_btn))
 }
 
-pub fn account_section(s: &AppState) -> El {
+pub fn account_section(s: &AppState) -> Vec<Group> {
     if let Some(ref code) = s.wp4.account_recovery_code {
-        return columns(
-            s,
-            vec![Group::card(
-                "Account",
-                None,
-                settings_card()
-                    .padding(SETTINGS_ROW_PAD_X)
-                    .child(recovery_code_view(s, code, true)),
-                4,
-            )],
-        );
+        return vec![Group::card(
+            "Account",
+            None,
+            settings_card()
+                .padding(SETTINGS_ROW_PAD_X)
+                .child(recovery_code_view(s, code, true)),
+        )];
     }
 
     let Some(ref overview) = s.wp4.account_overview else {
-        return columns(s, vec![signed_out_section(s)]);
+        return vec![signed_out_section(s)];
     };
 
     if !overview.signed_in {
-        return columns(s, vec![signed_out_section(s)]);
+        return vec![signed_out_section(s)];
     }
 
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
@@ -652,20 +647,12 @@ pub fn account_section(s: &AppState) -> El {
         data_card = data_card.child(form.child(row().justify_end().child(del_btn)));
     }
 
-    let sec_rows = 2 + s
-        .wp4
-        .account_passkeys
-        .as_ref()
-        .map_or(0, |p| p.passkeys.len() + 1);
-    columns(
-        s,
-        vec![
-            Group::card("Account", None, acct_card, 2),
-            Group::card("Security", None, sec_card, sec_rows),
-            Group::card("Sessions", None, sessions_card, 1),
-            Group::card("Your data", None, data_card, 2),
-        ],
-    )
+    vec![
+        Group::card("Account", None, acct_card),
+        Group::card("Security", None, sec_card),
+        Group::card("Sessions", None, sessions_card),
+        Group::card("Your data", None, data_card),
+    ]
 }
 
 fn signed_out_section(s: &AppState) -> Group {
@@ -816,12 +803,7 @@ fn signed_out_section(s: &AppState) -> Group {
         ));
     }
 
-    Group::card(
-        "Account",
-        None,
-        settings_card().child(form.child(actions)),
-        4,
-    )
+    Group::card("Account", None, settings_card().child(form.child(actions)))
 }
 
 pub fn account_step_view(s: &AppState) -> El {

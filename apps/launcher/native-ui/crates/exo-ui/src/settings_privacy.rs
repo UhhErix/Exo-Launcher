@@ -132,7 +132,7 @@ pub fn backup_section(s: &AppState) -> Group {
             .child(card_note(out.text.clone(), fg_muted()));
     }
 
-    Group::card("Backups", None, card, 2)
+    Group::card("Backups", None, card)
 }
 
 pub fn privacy_section(s: &AppState) -> Group {
@@ -227,5 +227,5 @@ pub fn privacy_section(s: &AppState) -> Group {
             .child(card_note(msg.clone(), fg_muted()));
     }
 
-    Group::card("Privacy", None, card, 2)
+    Group::card("Privacy", None, card)
 }

@@ -349,7 +349,11 @@ impl AppState {
 
     pub fn setup_finish(&mut self, room: Room) {
         self.setup.open = false;
-        self.room = room;
+        if room == Room::Settings {
+            self.open_settings();
+        } else {
+            self.room = room;
+        }
         self.setup_persist(true);
     }
 

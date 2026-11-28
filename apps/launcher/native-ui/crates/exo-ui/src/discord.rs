@@ -4611,7 +4611,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
     out.extend(discord_admin::overlay_layers(s));
     out.extend(discord_chat::chat_overlay_layers(s, 1.0));
     if s.discord.settings_open {
-        out.push(discord_settings::settings_modal(s));
+        out.extend(discord_settings::settings_layers(s));
     }
     if s.discord.custom_status_open {
         out.push(discord_settings::custom_status_modal(s));

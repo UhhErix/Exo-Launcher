@@ -2572,23 +2572,21 @@ fn settings_choice_rows(
     out
 }
 
-pub(crate) fn settings_body(s: &AppState) -> El {
+pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
     let status = s.media.capture_status.as_ref();
     let live = status.and_then(|st| st.state.as_ref());
     let cfg = status.and_then(|st| st.settings.as_ref());
     if !live.map_or(status.is_none_or(|st| st.present), |l| l.present) {
-        return col()
-            .w_full()
-            .gap(24.0)
-            .child(
-                crate::settings::settings_card().child(crate::settings::set_row(
-                    "Exo Capture",
-                    Some("Missing from this install. Reinstall Exo to repair it."),
-                    None,
-                    false,
-                    el(),
-                )),
-            );
+        return vec![crate::settings_shell::group(
+            "Capture",
+            vec![crate::settings::set_row(
+                "Exo Capture",
+                Some("Missing from this install. Reinstall Exo to repair it."),
+                None,
+                false,
+                el(),
+            )],
+        )];
     }
 
     let disabled = cfg.is_none();
@@ -2806,13 +2804,10 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         },
     ));
 
-    crate::settings_shell::columns(
-        s,
-        vec![
-            crate::settings_shell::group("Recording", rec_rows),
-            crate::settings_shell::group("Storage", storage_rows),
-        ],
-    )
+    vec![
+        crate::settings_shell::group("Recording", rec_rows),
+        crate::settings_shell::group("Storage", storage_rows),
+    ]
 }
 
 fn reel_banner(s: &AppState) -> Option<El> {
@@ -3311,6 +3306,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .text_color(FG)
             .border_color(glass_rim())
             .build(s)
+            .map(|viewer| {
+                el().key("captures-lightbox-frame")
+                    .pin(
+                        Some(exo_kit::TITLEBAR_HEIGHT),
+                        Some(0.0),
+                        Some(0.0),
+                        Some(0.0),
+                    )
+                    .child(viewer)
+            })
         }
     } else {
         None

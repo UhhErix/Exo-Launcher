@@ -266,29 +266,36 @@ impl AppState {
         false
     }
 
-    pub fn on_room_switched(&mut self, prev: Room, next: Room) {
+    pub fn on_room_switched(&mut self, _prev: Room, next: Room) {
         if self.status != crate::state::HostStatus::Connected {
             return;
         }
         self.track_room_telemetry(next);
         self.request_pending_open();
-        if next == Room::Settings && prev != Room::Settings {
-            self.chrome.settings_open_count = self.chrome.settings_open_count.saturating_add(1);
-            let open = self.chrome.settings_open_count;
-            let from = room_telemetry_name(prev);
-            #[cfg(windows)]
-            self.call_host_async(
-                "app.log",
-                json!({
-                    "level": "info",
-                    "message": format!("PERF settings-open paintMs=0 open={open} from={from}")
-                }),
-                |_, _: Result<Value, String>| {},
-            );
-        }
         if next == Room::Library {
             self.sync_chrome_layout();
         }
+    }
+
+    pub fn on_settings_opened(&mut self) {
+        self.chrome.settings_open_count = self.chrome.settings_open_count.saturating_add(1);
+        if self.status != crate::state::HostStatus::Connected {
+            return;
+        }
+        self.track_room_telemetry(Room::Settings);
+        let open = self.chrome.settings_open_count;
+        let from = room_telemetry_name(self.room);
+        #[cfg(windows)]
+        self.call_host_async(
+            "app.log",
+            json!({
+                "level": "info",
+                "message": format!("PERF settings-open paintMs=0 open={open} from={from}")
+            }),
+            |_, _: Result<Value, String>| {},
+        );
+        #[cfg(not(windows))]
+        let _ = (open, from);
     }
 
     pub fn load_shell_chrome_state(&mut self) {
@@ -685,6 +692,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.wp4_is_account_sheet_open()
         || s.media.captures_open
         || s.discord.settings_open
+        || s.settings_open
         || s.setup.beat.is_some();
     let has_manual_top_bar_scrim = s.store_ext.lightbox_index.is_some() || s.media.captures_open;
     cx.set_titlebar(exo_titlebar());
@@ -964,7 +972,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .children(pct.map(|p| text(format!("{p}%")).font(type_small()).color(FG)))
     });
 
-    let settings_active = s.room == Room::Settings;
+    let settings_active = s.settings_open;
     let settings_btn = el()
         .key("nav-settings")
         .role("button")
@@ -1230,15 +1238,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             discord::view(s, scale)
         } else if s.room == Room::Music {
             music::view(s, scale)
-        } else if s.room == Room::Settings {
-            settings::view(s)
         } else if matches!(s.room, Room::Devices | Room::ExoAi | Room::Apps) {
             pc::view(s, scale)
         } else if full_bleed_home {
             library::view(s, scale)
         } else {
             let page = match s.room {
-                Room::Library => {
+                Room::Library | Room::Settings => {
                     if let Some(game) = s.open_game() {
                         game_page::view(s, game, scale)
                     } else {
@@ -1248,7 +1254,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 Room::Store => store::view(s, scale),
                 Room::Music => music::view(s, scale),
                 Room::Devices | Room::ExoAi | Room::Apps => pc::view(s, scale),
-                Room::Settings => settings::view(s),
                 Room::Discord => discord::view(s, scale),
             };
 
@@ -1301,6 +1306,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if s.media.captures_open {
         root = root.child(captures::view(s, scale));
+    }
+    if s.settings_open {
+        root = root.child(settings::view(s));
     }
     if s.capture_menu_open {
         root = root.children(captures::popover_layers(s));
@@ -1600,10 +1608,10 @@ mod tests {
             rt.frame(t);
 
             assert!(rt.presented("nav-capsule").is_some());
-            if *room != Room::Settings {
-                assert!(rt.presented("nav-active-pill").is_some());
-            } else {
-                assert!(rt.presented("settings-shell").is_some());
+            assert!(rt.presented("nav-active-pill").is_some());
+            if *room == Room::Settings {
+                assert!(rt.presented("settings-modal").is_some());
+                assert!(rt.presented("room-apps").is_some());
             }
             let layers = rt
                 .instances

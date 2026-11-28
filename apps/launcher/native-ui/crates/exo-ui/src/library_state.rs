@@ -2426,6 +2426,7 @@ impl AppState {
     }
 
     pub fn open_store_settings_from_empty(&mut self) {
+        self.pc.settings_section = crate::pc_state::SettingsSection::Library;
         self.switch_room(Room::Settings);
     }
 

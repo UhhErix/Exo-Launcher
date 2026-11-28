@@ -1460,6 +1460,68 @@ impl AppState {
         }
     }
 
+    pub fn check_updates_now(&mut self) {
+        if self.pc.updates_checking > 0 {
+            return;
+        }
+        self.pc.drivers_error = None;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.pc.updates_checking = 3;
+            let finish = |s: &mut AppState| {
+                s.pc.updates_checking = s.pc.updates_checking.saturating_sub(1);
+                if s.pc.updates_checking == 0 {
+                    s.pc.updates_checked = true;
+                }
+            };
+            let h = handle.clone();
+            rpc.call::<_, DriversState>(
+                METHOD_SYSTEM_DRIVERS,
+                &json!({ "fresh": true }),
+                move |res| {
+                    h.update(move |s, tx| {
+                        tx.animated();
+                        match res {
+                            Ok(ds) => s.pc.drivers_state = Some(ds),
+                            Err(_) => {
+                                s.pc.drivers_error =
+                                    Some("Couldn’t check for driver updates. Try again.".into())
+                            }
+                        }
+                        finish(s);
+                    });
+                },
+            );
+            let h = handle.clone();
+            let branch = self.pc.gpu_driver_branch.clone();
+            rpc.call::<_, DriverState>(
+                METHOD_GPU_DRIVER,
+                &json!({ "action": "state", "branch": branch }),
+                move |res| {
+                    h.update(move |s, tx| {
+                        tx.animated();
+                        if let Ok(drv) = res {
+                            s.pc.gpu_driver = Some(drv);
+                            s.refresh_auto_tune_stages_if_idle();
+                        }
+                        finish(s);
+                    });
+                },
+            );
+            rpc.call::<_, RuntimesListReply>(METHOD_RUNTIMES_LIST, &json!({}), move |res| {
+                handle.update(move |s, tx| {
+                    tx.animated();
+                    if let Ok(reply) = res {
+                        s.pc.runtimes = Some(reply.items);
+                    }
+                    finish(s);
+                });
+            });
+            return;
+        }
+        self.pc.updates_checked = true;
+    }
+
     pub fn run_drivers_update_all(&mut self) {
         self.pc.drivers_error = None;
         self.pc.driver_steps.clear();

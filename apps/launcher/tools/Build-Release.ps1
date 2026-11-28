@@ -144,6 +144,8 @@ cargo build --profile release-cdylib --locked -p exo-audio-apo --lib
 if ($LASTEXITCODE) { throw "Exo Audio APO library release build failed ($LASTEXITCODE)." }
 cargo build --release --locked -p exo-audio-apo --bin exo-apo-helper
 if ($LASTEXITCODE) { throw "Exo Audio APO helper release build failed ($LASTEXITCODE)." }
+cargo build --release --locked -p exo-power-guard --bin exo-power-guard
+if ($LASTEXITCODE) { throw "Exo Power Guard release build failed ($LASTEXITCODE)." }
 cargo build --release --locked -p exo-installer
 if ($LASTEXITCODE) { throw "Exo Installer release build failed ($LASTEXITCODE)." }
 Pop-Location
@@ -184,7 +186,7 @@ $voiceModels = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination 
 $voice = 'dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll'
 $nativeAudio = $voice + 'exo_apo.dll'
 if (Test-Path (Join-Path $publish.FullName 'sherpa-onnx-c-api.dll')) { throw 'sherpa-onnx-c-api.dll must not ship; exo_voice_ml.dll replaces it.' }
-$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
+$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'exo-power-guard.exe', 'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
     'addons\shaders\engine\ExoShaders.Service.exe', 'addons\capture\ExoCapture.exe'
 $parts += $voiceModels
 $missing = $parts | Where-Object { -not (Test-Path (Join-Path $publish.FullName $_)) }

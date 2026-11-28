@@ -38,6 +38,22 @@ impl SettingsSection {
         Self::About,
     ];
 
+    pub const TABS: [Self; 5] = [
+        Self::General,
+        Self::Library,
+        Self::InGame,
+        Self::Account,
+        Self::About,
+    ];
+
+    pub fn tab(self) -> Self {
+        match self {
+            Self::Downloads => Self::Library,
+            Self::Capture => Self::InGame,
+            other => other,
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::General => "set-sec-general",
@@ -70,6 +86,10 @@ pub enum PcPartMenu {
     Graphics,
     Display,
     Board,
+    Cpu,
+    Memory,
+    Network,
+    Windows,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,6 +504,9 @@ pub struct SettingsAndPcState {
     pub exo_ai_storage_open: bool,
     pub auto_tune_open: Option<AutoTuneStageId>,
     pub part_menu: Option<PcPartMenu>,
+    pub shaders_show_all: bool,
+    pub updates_checking: u8,
+    pub updates_checked: bool,
     pub armed_uninstall: Option<(String, u64)>,
     pub armed_uninstall_seq: u64,
     pub audio_ui: crate::devices_audio::AudioEqUiState,
@@ -1253,6 +1276,9 @@ impl SettingsAndPcState {
             exo_ai_storage_open: false,
             auto_tune_open: None,
             part_menu: None,
+            shaders_show_all: false,
+            updates_checking: 0,
+            updates_checked: false,
             armed_uninstall: None,
             armed_uninstall_seq: 0,
             audio_ui: crate::devices_audio::AudioEqUiState::demo(),
@@ -1422,6 +1448,9 @@ impl SettingsAndPcState {
             exo_ai_storage_open: false,
             auto_tune_open: None,
             part_menu: None,
+            shaders_show_all: false,
+            updates_checking: 0,
+            updates_checked: false,
             armed_uninstall: None,
             armed_uninstall_seq: 0,
             audio_ui: crate::devices_audio::AudioEqUiState::default(),

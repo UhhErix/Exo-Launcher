@@ -1,19 +1,20 @@
 use crate::discord::{avatar_box, status_color, status_label};
 use crate::discord_state::DiscordSettingsPage;
 use crate::settings_shell::{
-    Choice, Group, Page, SearchHit, SetRow, card_block, card_note, card_of, chip, chips,
-    choice_row, choice_values, content, controls, group, header_button, nav_item, nav_list,
-    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card, sheet_size,
-    sidebar, stack, step_row, text_field, toggle_row, value_row,
+    Choice, Group, Level, Page, SearchHit, SetRow, Sheet, card_block, card_note, card_of, chips,
+    choice_row, choice_values, controls, group, header_button, level_row, nav_item, nav_list,
+    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card, sheet,
+    stack, step_row, text_field, toggle_row, value_row,
 };
-use crate::state::{AppState, HostStatus};
+use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
-    BG, ExoGlass, FG, GAP, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SHEET, RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK,
-    TITLEBAR_HEIGHT, apply_glass, bad, fg_muted, filter_pill, glass_button_opt, good, hairline,
-    hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_keyboard, icon_link, icon_mic,
-    icon_shield, icon_user, modal_card_transition, primary_button, scaled, scrim_fill,
-    selected_fill, type_body, type_control, type_label, type_section, type_small, warn,
+    BG, ExoGlass, FG, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
+    RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK, SelectMenuSpec,
+    SelectOption, SelectTrigger, apply_glass, bad, fg_muted, filter_pill, glass_button_opt, good,
+    hairline, hover_fill, icon_bell, icon_chat, icon_check, icon_close, icon_edit, icon_keyboard,
+    icon_link, icon_mic, icon_shield, icon_user, modal_card_transition, primary_button, scaled,
+    scrim_fill, select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body,
+    type_control, type_label, type_section, type_small, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -24,7 +25,7 @@ use exo_rpc::{
     METHOD_DISCORD_MIC_MONITOR, METHOD_DISCORD_MIC_TEST, METHOD_DISCORD_MY_VOICE,
     METHOD_DISCORD_SET_STATUS, METHOD_DISCORD_SOUND, METHOD_DISCORD_USER_SETTINGS,
 };
-use rune::{Cursor, El, TextEdit, col, edit_access, el, row, text, text_input};
+use rune::{Align, Cursor, El, TextEdit, Tx, col, edit_access, el, row, text, text_input};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -291,6 +292,7 @@ pub struct DiscordSettingsState {
     pub logout_confirm: bool,
     pub error_note: Option<String>,
     pub search: TextEdit,
+    pub device_menu: Option<&'static str>,
 }
 
 impl DiscordSettingsState {
@@ -335,6 +337,7 @@ impl DiscordSettingsState {
             logout_confirm: false,
             error_note: None,
             search: TextEdit::default(),
+            device_menu: None,
         }
     }
 
@@ -946,6 +949,7 @@ impl AppState {
         self.discord.settings_open = true;
         self.discord.settings_page = page;
         self.discord.settings_ext.devices_view = false;
+        self.discord.settings_ext.device_menu = None;
         self.discord.settings_ext.profile_guild_id = guild_profile;
         self.discord.settings_ext.error_note = None;
         self.load_discord_audio();
@@ -966,6 +970,7 @@ impl AppState {
     pub fn select_discord_settings_page(&mut self, page: DiscordSettingsPage) {
         self.discord.settings_page = page;
         self.discord.settings_ext.devices_view = false;
+        self.discord.settings_ext.device_menu = None;
         self.discord.settings_ext.recording_keybind = None;
         self.discord.settings_ext.logout_confirm = false;
         if page == DiscordSettingsPage::Voice {
@@ -984,6 +989,7 @@ impl AppState {
         self.discord.settings_open = false;
         self.discord.settings_ext.recording_keybind = None;
         self.discord.settings_ext.devices_view = false;
+        self.discord.settings_ext.device_menu = None;
         self.discord.settings_ext.logout_confirm = false;
         self.set_discord_mic_test(false);
         self.set_discord_mic_monitor(false);
@@ -1132,7 +1138,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
                         })),
                 ),
         ));
-        groups.push(Group::card("Profile", None, card, 2));
+        groups.push(Group::card("Profile", None, card));
     }
 
     let next_status = match cur_status.as_str() {
@@ -1364,8 +1370,7 @@ fn devices_subpage(s: &AppState) -> Vec<Group> {
         set_btn("dc-dev-out-all", "Log out all other devices", None)
             .on_press(move |s: &mut AppState| s.logout_discord_sessions(others.clone()))
     });
-    let n = rows.len();
-    vec![Group::card("Devices", action, card_of(rows), n)]
+    vec![Group::card("Devices", action, card_of(rows))]
 }
 
 fn profile_input(input: El) -> El {
@@ -1477,7 +1482,6 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         ),
     ));
 
-    let n = rows.len();
     vec![Group::card(
         if is_server {
             "Server profile"
@@ -1486,7 +1490,6 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         },
         None,
         card_of(rows),
-        n,
     )]
 }
 
@@ -1526,28 +1529,114 @@ fn missing_detail(ready: Option<bool>) -> Option<&'static str> {
     (ready == Some(false)).then_some(MISSING_FROM_INSTALL)
 }
 
-fn device_choices(
-    prefix: &'static str,
+const DEVICE_LABEL_CHARS: usize = 34;
+const DEVICE_MENU_W: f32 = 360.0;
+const DEVICE_OPTION_CHARS: usize = 40;
+
+fn shown_discord_volume(at: f64) -> String {
+    format!("{}%", from_discord_volume_slider(at).round() as i32)
+}
+
+fn shown_percent(v: f64) -> String {
+    format!("{}%", v.round() as i32)
+}
+
+fn shown_percent_or_off(v: f64) -> String {
+    if v.round() as i32 == 0 {
+        "Off".into()
+    } else {
+        shown_percent(v)
+    }
+}
+
+fn shown_db(v: f64) -> String {
+    format!("{} dB", v.round() as i32)
+}
+
+fn clipped(name: &str, max: usize) -> String {
+    if name.chars().count() <= max {
+        name.to_string()
+    } else {
+        let mut out: String = name.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn device_select_key(field: &str) -> &'static str {
+    if field == "input" {
+        "dc-in-select"
+    } else {
+        "dc-out-select"
+    }
+}
+
+fn device_row(
+    s: &AppState,
     field: &'static str,
+    label: &'static str,
     current: Option<&str>,
     devices: &[exo_rpc::DiscordAudioDevice],
-) -> Vec<Choice> {
-    let mut out = vec![Choice::new(
-        format!("{prefix}-default"),
-        "Default",
-        current.is_none(),
-        move |s: &mut AppState| s.set_discord_audio(json!({ field: "" })),
-    )];
-    for d in devices {
-        let id = d.id.clone();
-        out.push(Choice::new(
-            format!("{prefix}-{}", d.id),
-            d.name.clone(),
-            current == Some(d.id.as_str()),
-            move |s: &mut AppState| s.set_discord_audio(json!({ field: id })),
-        ));
-    }
-    out
+) -> El {
+    let name = current
+        .and_then(|id| devices.iter().find(|d| d.id == id))
+        .map_or("Default", |d| d.name.as_str());
+    let open = s.discord.settings_ext.device_menu == Some(field);
+    SetRow::new(label)
+        .control(select_trigger(
+            SelectTrigger::new(
+                device_select_key(field),
+                label,
+                clipped(name, DEVICE_LABEL_CHARS),
+            )
+            .flat(true)
+            .open(open)
+            .gamepad_focus(s.input_mode == InputMode::Gamepad),
+            move |s: &mut AppState, _| {
+                let menu = &mut s.discord.settings_ext.device_menu;
+                *menu = if *menu == Some(field) {
+                    None
+                } else {
+                    Some(field)
+                };
+            },
+        ))
+        .build()
+}
+
+fn device_menu_layers(s: &AppState) -> Vec<El> {
+    let Some(field) = s.discord.settings_ext.device_menu else {
+        return Vec::new();
+    };
+    let Some(audio) = s.discord.voice_ui.audio.as_ref() else {
+        return Vec::new();
+    };
+    let (current, devices) = if field == "input" {
+        (audio.input.as_deref(), &audio.inputs)
+    } else {
+        (audio.output.as_deref(), &audio.outputs)
+    };
+    let mut options = vec![SelectOption::new("", "Default")];
+    options.extend(
+        devices
+            .iter()
+            .map(|d| SelectOption::new(d.id.clone(), clipped(&d.name, DEVICE_OPTION_CHARS))),
+    );
+    select_menu_layers(SelectMenuSpec {
+        id: format!("dd-{}", device_select_key(field)),
+        trigger_key: device_select_key(field).into(),
+        selected: current.unwrap_or_default().to_string(),
+        options,
+        width: DEVICE_MENU_W,
+        align: Align::End,
+        gamepad_focus: s.input_mode == InputMode::Gamepad,
+        on_select: Rc::new(move |s: &mut AppState, id: &str, _: &mut Tx| {
+            s.set_discord_audio(json!({ field: id }));
+        }),
+        on_dismiss: Rc::new(|s: &mut AppState, _: &mut Tx| {
+            s.discord.settings_ext.device_menu = None;
+        }),
+    })
 }
 
 fn voice_page(s: &AppState) -> Vec<Group> {
@@ -1583,64 +1672,56 @@ fn voice_page(s: &AppState) -> Vec<Group> {
         groups.push(group(
             "Devices",
             vec![
-                choice_row(
-                    "Microphone",
-                    None,
-                    device_choices("dc-in", "input", a.input.as_deref(), &a.inputs),
-                ),
-                step_row(
-                    "dc-in-vol",
-                    "Microphone volume",
-                    format!("{in_vol}%"),
-                    in_vol > 0,
-                    in_vol < 200,
-                    move |s: &mut AppState| {
-                        let cur = to_discord_volume_slider(in_vol as f64);
-                        let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
-                        s.set_discord_audio(json!({ "inputVolume": next }));
+                device_row(s, "input", "Microphone", a.input.as_deref(), &a.inputs),
+                level_row(
+                    s,
+                    Level {
+                        key: "dc-in-vol",
+                        label: "Microphone volume",
+                        detail: None,
+                        at: to_discord_volume_slider(in_vol as f64),
+                        min: 0.0,
+                        max: 200.0,
+                        step: 10.0,
+                        shown: shown_discord_volume,
                     },
-                    move |s: &mut AppState| {
-                        let cur = to_discord_volume_slider(in_vol as f64);
-                        let next =
-                            from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
+                    |s, at| {
+                        let next = from_discord_volume_slider(at).round() as i32;
                         s.set_discord_audio(json!({ "inputVolume": next }));
                     },
                 ),
-                choice_row(
-                    "Speaker",
-                    None,
-                    device_choices("dc-out", "output", a.output.as_deref(), &a.outputs),
-                ),
-                step_row(
-                    "dc-out-vol",
-                    "Speaker volume",
-                    format!("{out_vol}%"),
-                    out_vol > 0,
-                    out_vol < 200,
-                    move |s: &mut AppState| {
-                        let cur = to_discord_volume_slider(out_vol as f64);
-                        let next = from_discord_volume_slider((cur - 10.0).max(0.0)).round() as i32;
-                        s.set_discord_audio(json!({ "outputVolume": next }));
+                device_row(s, "output", "Speaker", a.output.as_deref(), &a.outputs),
+                level_row(
+                    s,
+                    Level {
+                        key: "dc-out-vol",
+                        label: "Speaker volume",
+                        detail: None,
+                        at: to_discord_volume_slider(out_vol as f64),
+                        min: 0.0,
+                        max: 200.0,
+                        step: 10.0,
+                        shown: shown_discord_volume,
                     },
-                    move |s: &mut AppState| {
-                        let cur = to_discord_volume_slider(out_vol as f64);
-                        let next =
-                            from_discord_volume_slider((cur + 10.0).min(200.0)).round() as i32;
+                    |s, at| {
+                        let next = from_discord_volume_slider(at).round() as i32;
                         s.set_discord_audio(json!({ "outputVolume": next }));
                     },
                 ),
-                step_row(
-                    "dc-sb-vol",
-                    "Soundboard volume",
-                    if sb_vol == 0 {
-                        "Off".into()
-                    } else {
-                        format!("{sb_vol}%")
+                level_row(
+                    s,
+                    Level {
+                        key: "dc-sb-vol",
+                        label: "Soundboard volume",
+                        detail: None,
+                        at: f64::from(sb_vol),
+                        min: 0.0,
+                        max: 100.0,
+                        step: 5.0,
+                        shown: shown_percent_or_off,
                     },
-                    sb_vol > 0,
-                    sb_vol < 100,
-                    move |s: &mut AppState| {
-                        let next = (sb_vol - 10).max(0);
+                    |s, v| {
+                        let next = v.round() as i32;
                         if next == 0 {
                             s.set_discord_audio(json!({ "soundboardMuted": true }));
                         } else {
@@ -1648,12 +1729,6 @@ fn voice_page(s: &AppState) -> Vec<Group> {
                                 json!({ "soundboardVolume": next, "soundboardMuted": false }),
                             );
                         }
-                    },
-                    move |s: &mut AppState| {
-                        let next = (sb_vol + 10).min(100);
-                        s.set_discord_audio(
-                            json!({ "soundboardVolume": next, "soundboardMuted": false }),
-                        );
                     },
                 ),
             ],
@@ -1899,17 +1974,20 @@ fn voice_page(s: &AppState) -> Vec<Group> {
             },
         ));
         if !auto_sens {
-            proc_rows.push(step_row(
-                "dc-set-sens",
-                "Input sensitivity",
-                format!("{sens} dB"),
-                sens > -100,
-                sens < 0,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "sensitivity": (sens - 5).max(-100) }));
+            proc_rows.push(level_row(
+                s,
+                Level {
+                    key: "dc-set-sens",
+                    label: "Input sensitivity",
+                    detail: None,
+                    at: f64::from(sens),
+                    min: -100.0,
+                    max: 0.0,
+                    step: 1.0,
+                    shown: shown_db,
                 },
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "sensitivity": (sens + 5).min(0) }));
+                |s, v| {
+                    s.save_discord_client_settings(json!({ "sensitivity": v.round() as i32 }));
                 },
             ));
         }
@@ -1979,17 +2057,20 @@ fn voice_page(s: &AppState) -> Vec<Group> {
     groups.push(group(
         "Attenuation",
         vec![
-            step_row(
-                "dc-set-atten",
-                "Attenuation",
-                format!("{atten}%"),
-                atten > 0,
-                atten < 100,
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "attenuation": (atten - 10).max(0) }));
+            level_row(
+                s,
+                Level {
+                    key: "dc-set-atten",
+                    label: "Attenuation",
+                    detail: None,
+                    at: f64::from(atten),
+                    min: 0.0,
+                    max: 100.0,
+                    step: 5.0,
+                    shown: shown_percent,
                 },
-                move |s: &mut AppState| {
-                    s.save_discord_client_settings(json!({ "attenuation": (atten + 10).min(100) }));
+                |s, v| {
+                    s.save_discord_client_settings(json!({ "attenuation": v.round() as i32 }));
                 },
             ),
             toggle(
@@ -2335,17 +2416,20 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
                 s.save_discord_client_settings(json!({ "disableAllSounds": !mute_all }));
             },
         ),
-        step_row(
-            "dc-set-sound-vol",
-            "Sound volume",
-            format!("{sound_vol}%"),
-            sound_vol > 0,
-            sound_vol < 100,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "soundVolume": (sound_vol - 10).max(0) }));
+        level_row(
+            s,
+            Level {
+                key: "dc-set-sound-vol",
+                label: "Sound volume",
+                detail: None,
+                at: f64::from(sound_vol),
+                min: 0.0,
+                max: 100.0,
+                step: 5.0,
+                shown: shown_percent,
             },
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "soundVolume": (sound_vol + 10).min(100) }));
+            |s, v| {
+                s.save_discord_client_settings(json!({ "soundVolume": v.round() as i32 }));
             },
         ),
         sound_toggle_row("message1", "New message", c),
@@ -2356,16 +2440,14 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
             .control(controls(vec![
                 set_btn("dc-snd-prev-message3", "Preview", None)
                     .on_press(|s: &mut AppState| s.play_discord_ui_sound("message3", true)),
-                chip(Choice::new(
+                switch_pill_keyed(
                     "dc-snd-sel-ch",
-                    if sel_on { "On" } else { "Off" },
+                    "New message in the channel I'm reading",
                     sel_on,
-                    move |s: &mut AppState| {
-                        s.save_discord_client_settings(
-                            json!({ "selectedChannelSound": !sel_sound }),
-                        );
-                    },
-                )),
+                )
+                .on_press(move |s: &mut AppState| {
+                    s.save_discord_client_settings(json!({ "selectedChannelSound": !sel_sound }));
+                }),
             ]))
             .build(),
     );
@@ -2479,10 +2561,7 @@ fn sound_toggle_row(sound: &'static str, label: &'static str, c: &DiscordClientS
         .control(controls(vec![
             set_btn(format!("dc-snd-prev-{sound}"), "Preview", None)
                 .on_press(move |s: &mut AppState| s.play_discord_ui_sound(sound, true)),
-            chip(Choice::new(
-                format!("dc-snd-tog-{sound}"),
-                if enabled { "On" } else { "Off" },
-                enabled,
+            switch_pill_keyed(format!("dc-snd-tog-{sound}"), label, enabled).on_press(
                 move |s: &mut AppState| {
                     let mut list = s.discord.settings_ext.client.disabled_sounds.clone();
                     if list.iter().any(|x| x == sound) {
@@ -2492,7 +2571,7 @@ fn sound_toggle_row(sound: &'static str, label: &'static str, c: &DiscordClientS
                     }
                     s.save_discord_client_settings(json!({ "disabledSounds": list }));
                 },
-            )),
+            ),
         ]))
         .build()
 }
@@ -2747,7 +2826,7 @@ fn keybinds_page(s: &AppState) -> Vec<Group> {
     let n = rows.len();
     let mut groups = Vec::new();
     if n > 0 {
-        groups.push(Group::card("Keybinds", add_btn, card_of(rows), n));
+        groups.push(Group::card("Keybinds", add_btn, card_of(rows)));
     }
 
     if let Some(ref cur_act) = ext.new_keybind_action {
@@ -2975,22 +3054,20 @@ fn page_icon(page: DiscordSettingsPage) -> fn(f32, rune::Color) -> El {
         DiscordSettingsPage::Chat => icon_chat,
         DiscordSettingsPage::Notifications => icon_bell,
         DiscordSettingsPage::Privacy => icon_shield,
-        DiscordSettingsPage::Account | DiscordSettingsPage::Profiles => icon_user,
+        DiscordSettingsPage::Account => icon_user,
+        DiscordSettingsPage::Profiles => icon_edit,
         DiscordSettingsPage::Keybinds => icon_keyboard,
         DiscordSettingsPage::ConnectedApps => icon_link,
     }
 }
 
-fn nav_owner(page: DiscordSettingsPage) -> DiscordSettingsPage {
-    match page {
-        DiscordSettingsPage::Profiles | DiscordSettingsPage::ConnectedApps => {
-            DiscordSettingsPage::Account
-        }
-        other => other,
-    }
+pub fn settings_layers(s: &AppState) -> Vec<El> {
+    let mut out = vec![settings_modal(s)];
+    out.extend(device_menu_layers(s));
+    out
 }
 
-pub fn settings_modal(s: &AppState) -> El {
+fn settings_modal(s: &AppState) -> El {
     let page = s.discord.settings_page;
     let ext = &s.discord.settings_ext;
     let q = ext.search.text.trim().to_string();
@@ -3005,7 +3082,7 @@ pub fn settings_modal(s: &AppState) -> El {
                         p.key(),
                         p.label(),
                         page_icon(p),
-                        p == nav_owner(page),
+                        p == page,
                         move |s: &mut AppState| s.select_discord_settings_page(p),
                     )
                 })
@@ -3028,26 +3105,6 @@ pub fn settings_modal(s: &AppState) -> El {
                 .collect(),
         )
     };
-
-    let close = |s: &mut AppState| s.close_discord_settings_clean();
-    let side = sidebar(
-        "dc-set",
-        header_button(
-            "dc-set-close",
-            "Close Discord settings",
-            icon_close(16.0, fg_muted()),
-            close,
-        ),
-        "Discord settings",
-        search_field(
-            "dc-set",
-            &ext.search,
-            "Search Discord settings",
-            "Clear Discord settings search",
-            |s: &mut AppState| &mut s.discord.settings_ext.search,
-        ),
-        nav,
-    );
 
     let devices = page == DiscordSettingsPage::Account && ext.devices_view;
     let groups = match page {
@@ -3109,41 +3166,35 @@ pub fn settings_modal(s: &AppState) -> El {
     }
     body = body.child(stack(groups));
 
-    let pane = content(Page {
-        prefix: "dc-set",
-        pane: if devices {
-            "Devices".into()
-        } else {
-            format!("{page:?}")
+    sheet(
+        s,
+        Sheet {
+            prefix: "dc-set",
+            key: "dc-settings-modal",
+            title: "Discord settings",
+            search: search_field(
+                "dc-set",
+                &ext.search,
+                "Search Discord settings",
+                "Clear Discord settings search",
+                |s: &mut AppState| &mut s.discord.settings_ext.search,
+            ),
+            nav,
+            page: Page {
+                pane: if devices {
+                    "Devices".into()
+                } else {
+                    format!("{page:?}")
+                },
+                title,
+                action,
+                body,
+            },
+            close_key: "dc-set-close",
+            close_label: "Close Discord settings",
         },
-        title,
-        action,
-        body,
-        scroll_watch: None,
-    });
-
-    let (w, h) = sheet_size(s);
-    let sheet = row()
-        .key("dc-settings-modal")
-        .w(w)
-        .h(h)
-        .padding(GAP)
-        .gap(GAP)
-        .items_start()
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .transition(modal_card_transition())
-        .modal(true, close)
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .hit()
-        .child(side)
-        .child(pane);
-
-    el().key("dc-settings-layer")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .center()
-        .child(apply_glass(sheet, ExoGlass::Sheet))
+        |s: &mut AppState| s.close_discord_settings_clean(),
+    )
 }
 
 pub fn custom_status_modal(s: &AppState) -> El {

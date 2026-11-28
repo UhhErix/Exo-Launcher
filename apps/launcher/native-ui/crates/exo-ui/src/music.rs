@@ -2894,7 +2894,8 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.0);
-        assert_eq!(rt.state.room, Room::Settings);
+        assert!(rt.state.settings_open);
+        assert_eq!(rt.state.room, Room::Music);
         assert_eq!(
             rt.state.pc.settings_section,
             crate::pc_state::SettingsSection::General

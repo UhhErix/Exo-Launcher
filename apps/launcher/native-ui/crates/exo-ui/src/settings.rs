@@ -2,8 +2,8 @@ use crate::pc_state::SettingsSection;
 use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
-    Choice, Group, Page, SearchHit, chips, choice_row, columns, content, divider, group,
-    header_button, nav_item, nav_list, row_extra, search_field, search_hits, sidebar,
+    Choice, Group, Page, SearchHit, Sheet, chips, choice_row, divider, group, nav_item, nav_list,
+    row_extra, search_field, search_hits, sheet, slider_control, stack,
     toggle_row as shell_toggle_row,
 };
 use crate::settings_state::{
@@ -13,9 +13,10 @@ use crate::settings_state::{
 use crate::settings_stores::{shaders_section, stores_section};
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    BG, GAP, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectTrigger, fg_muted, good, hover_fill,
-    icon_chevron_left, icon_download, icon_info, icon_library, icon_sliders, icon_trophy,
-    icon_user, progress_bar, select_trigger, slider_range, slider_track, type_body, type_small,
+    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SLIDER_W, SelectTrigger, fg_muted, good,
+    hover_fill, icon_info, icon_library, icon_sliders, icon_trophy, icon_user, progress_bar,
+    scaled, select_trigger, slider_drag_fraction, slider_range, slider_track, type_body,
+    type_small,
 };
 use rune::{Color, Cursor, El, Phase, col, el, row, text};
 use std::rc::Rc;
@@ -24,27 +25,25 @@ pub(crate) use crate::settings_shell::{
     set_btn, set_danger_btn, set_primary_btn, set_row, settings_card,
 };
 
+const REVEAL_AT: f32 = 16.0;
+
 pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
-    match sec {
-        SettingsSection::General => "General",
-        SettingsSection::Library => "Library",
-        SettingsSection::Downloads => "Downloads",
-        SettingsSection::InGame => "In game",
-        SettingsSection::Capture => "Capture",
+    match sec.tab() {
+        SettingsSection::Library => "Library and downloads",
+        SettingsSection::InGame => "In game and capture",
         SettingsSection::Account => "Account",
-        SettingsSection::About => "About",
+        SettingsSection::About => "About and privacy",
+        _ => "General",
     }
 }
 
 fn nav_icon(sec: SettingsSection) -> fn(f32, Color) -> El {
-    match sec {
-        SettingsSection::General => icon_sliders,
+    match sec.tab() {
         SettingsSection::Library => icon_library,
-        SettingsSection::Downloads => icon_download,
         SettingsSection::InGame => icon_trophy,
-        SettingsSection::Capture => exo_kit::icon_camera,
         SettingsSection::Account => icon_user,
         SettingsSection::About => icon_info,
+        _ => icon_sliders,
     }
 }
 
@@ -80,24 +79,9 @@ fn is_highlighted(s: &AppState, id: &str) -> bool {
     s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id)
 }
 
-fn section_general(s: &AppState) -> El {
+fn general_groups(s: &AppState) -> Vec<Group> {
     let set = &s.settings;
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
-    let discord_classic = set.discord_layout.as_deref() == Some("classic");
-    let layout_choices = vec![
-        Choice::new("set-discord-layout-exo", "Exo", !discord_classic, |s| {
-            s.set_discord_layout("exo")
-        })
-        .role("button"),
-        Choice::new(
-            "set-discord-layout-classic",
-            "Classic Discord",
-            discord_classic,
-            |s| s.set_discord_layout("classic"),
-        )
-        .role("button"),
-    ];
-
     let exo_rows = vec![
         set_row(
             "Text size",
@@ -124,24 +108,15 @@ fn section_general(s: &AppState) -> El {
             set.start_with_windows,
             is_highlighted(s, "general-startup"),
         ),
-        choice_row(
-            "Discord layout",
-            Some("Exo's top server bar or classic Discord's left server rail."),
-            layout_choices,
-        ),
     ];
-
-    columns(
-        s,
-        vec![
-            group("Exo", exo_rows),
-            group("Music", music_rows(s)),
-            backup_section(s),
-        ],
-    )
+    vec![
+        group("Exo", exo_rows),
+        group("Music", music_rows(s)),
+        backup_section(s),
+    ]
 }
 
-fn section_library(s: &AppState) -> El {
+fn library_groups(s: &AppState) -> Vec<Group> {
     let set = &s.settings;
     let mut groups = vec![
         stores_section(s),
@@ -158,10 +133,10 @@ fn section_library(s: &AppState) -> El {
         ),
     ];
     groups.extend(shaders_section(s));
-    columns(s, groups)
+    groups
 }
 
-fn section_downloads(s: &AppState) -> El {
+fn downloads_groups(s: &AppState) -> Vec<Group> {
     let set = &s.settings;
     let root = set
         .default_install_root
@@ -252,16 +227,13 @@ fn section_downloads(s: &AppState) -> El {
         ),
     ];
 
-    columns(
-        s,
-        vec![
-            Group::card("Installs", None, install_card, 2),
-            group("Updates", updates),
-        ],
-    )
+    vec![
+        Group::card("Installs", None, install_card),
+        group("Updates", updates),
+    ]
 }
 
-fn section_in_game(s: &AppState) -> El {
+fn in_game_groups(s: &AppState) -> Vec<Group> {
     let set = &s.settings;
     let volume = set.achievement_volume.unwrap_or(60).clamp(0, 100);
     let vol_label = if volume == 0 {
@@ -273,13 +245,13 @@ fn section_in_game(s: &AppState) -> El {
     let slider = slider_track(
         "set-ach-volume-slider",
         "Pop-up sound",
-        160.0,
+        scaled(SETTINGS_SLIDER_W),
         frac,
         s.wp4.achievement_slider_dragging,
         false,
     )
-    .on_drag(|s: &mut AppState, d, _| {
-        let pct = ((d.x / d.w.max(1.0)).clamp(0.0, 1.0) * 20.0).round() as i32 * 5;
+    .on_drag(move |s: &mut AppState, d, _| {
+        let pct = (slider_drag_fraction(d, frac) * 20.0).round() as i32 * 5;
         match d.phase {
             Phase::Down | Phase::Move => {
                 s.wp4.achievement_slider_dragging = true;
@@ -332,11 +304,7 @@ fn section_in_game(s: &AppState) -> El {
             None,
             s.wp4.achievement_volume_error.as_deref(),
             is_highlighted(s, "ingame-sound"),
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(slider)
-                .child(text(vol_label).font(type_small()).color(fg_muted()).w(36.0)),
+            slider_control(slider, vol_label),
         ),
         set_row(
             "Test pop-up",
@@ -416,13 +384,10 @@ fn section_in_game(s: &AppState) -> El {
         fps_rows.push(choice_row("Also show", None, items));
     }
 
-    columns(
-        s,
-        vec![
-            group("Achievements", ach_rows),
-            group("FPS counter", fps_rows),
-        ],
-    )
+    vec![
+        group("Achievements", ach_rows),
+        group("FPS counter", fps_rows),
+    ]
 }
 
 fn yt_notification_label(raw: &str) -> &'static str {
@@ -506,7 +471,7 @@ fn about_link(
         .child(text(label).font(type_body()).color(fg_muted()))
 }
 
-fn section_about(s: &AppState) -> El {
+fn about_groups(s: &AppState) -> Vec<Group> {
     let ver = s
         .settings
         .app_version
@@ -546,13 +511,12 @@ fn section_about(s: &AppState) -> El {
 
     let mut card = settings_card().child(set_row(
         &upd_title,
-        None,
+        upd_status_note.as_deref(),
         upd_err,
         is_highlighted(s, "about-updates"),
         row()
             .gap(10.0)
             .center_y()
-            .children(upd_status_note.map(|note| text(note).font(type_body()).color(fg_muted())))
             .children((!upd_avail).then(|| {
                 set_btn(
                     "set-check-upd",
@@ -635,17 +599,41 @@ fn section_about(s: &AppState) -> El {
                 )),
         );
 
-    columns(
-        s,
-        vec![Group::card("App", None, card, 3), privacy_section(s)],
-    )
+    vec![Group::card("App", None, card), privacy_section(s)]
+}
+
+fn tab_groups(s: &AppState, at: SettingsSection) -> (Vec<Group>, Option<String>) {
+    let (mut groups, tail) = match at.tab() {
+        SettingsSection::Library => (library_groups(s), downloads_groups(s)),
+        SettingsSection::InGame => (in_game_groups(s), crate::captures::settings_body(s)),
+        SettingsSection::Account => (account_section(s), Vec::new()),
+        SettingsSection::About => (about_groups(s), Vec::new()),
+        _ => (general_groups(s), Vec::new()),
+    };
+    let anchor = (at != at.tab())
+        .then(|| tail.first().map(Group::head_key))
+        .flatten();
+    groups.extend(tail);
+    (groups, anchor)
+}
+
+fn reveal_marker(target: String) -> El {
+    el().key(format!("settings-reveal-{target}"))
+        .size(0.0, 0.0)
+        .on_layout_tx(move |s: &mut AppState, _, tx| {
+            s.wp4.reveal = None;
+            s.pc.settings_section = s.pc.settings_section.tab();
+            tx.scroll_key_to(target.clone(), REVEAL_AT);
+        })
 }
 
 pub fn view(s: &AppState) -> El {
+    let at = s.pc.settings_section;
+    let tab = at.tab();
     let q = s.pc.settings_query.text.trim().to_string();
     let nav = if q.is_empty() {
         nav_list(
-            SettingsSection::ALL
+            SettingsSection::TABS
                 .into_iter()
                 .map(|sec| {
                     nav_item(
@@ -653,9 +641,10 @@ pub fn view(s: &AppState) -> El {
                         sec.key(),
                         nav_label(sec),
                         nav_icon(sec),
-                        s.pc.settings_section == sec,
+                        tab == sec,
                         move |s: &mut AppState| {
                             s.pc.settings_section = sec;
+                            s.wp4.reveal = None;
                             s.pc.settings_query.text.clear();
                             s.pc.settings_query.sync_invariants();
                         },
@@ -678,211 +667,192 @@ pub fn view(s: &AppState) -> El {
         )
     };
 
-    let side = sidebar(
-        "settings",
-        header_button(
-            "settings-back",
-            "Back",
-            icon_chevron_left(16.0, fg_muted()),
-            |s: &mut AppState| s.toggle_settings(),
-        ),
-        "Settings",
-        search_field(
-            "settings",
-            &s.pc.settings_query,
-            "Search settings",
-            "Clear settings search",
-            |s: &mut AppState| &mut s.pc.settings_query,
-        ),
-        nav,
-    );
-
-    let body = match s.pc.settings_section {
-        SettingsSection::General => section_general(s),
-        SettingsSection::Library => section_library(s),
-        SettingsSection::Downloads => section_downloads(s),
-        SettingsSection::InGame => section_in_game(s),
-        SettingsSection::Capture => crate::captures::settings_body(s),
-        SettingsSection::Account => account_section(s),
-        SettingsSection::About => section_about(s),
-    };
-
-    let pane = content(Page {
-        prefix: "settings",
-        pane: format!("{:?}", s.pc.settings_section),
-        title: nav_label(s.pc.settings_section).to_string(),
-        action: None,
-        body,
-        scroll_watch: Some(crate::shell::bar_scroll_watch),
-    });
-
-    col()
-        .key("room-settings")
+    let (groups, anchor) = tab_groups(s, at);
+    let body = col()
         .w_full()
-        .h_full()
-        .pt(52.0)
-        .px(GAP)
-        .pb(GAP)
-        .fill(BG)
-        .child(
-            row()
-                .key("settings-shell")
-                .w_full()
-                .h_full()
-                .gap(GAP)
-                .items_start()
-                .child(side)
-                .child(pane),
-        )
+        .children(s.wp4.reveal.clone().or(anchor).map(reveal_marker))
+        .child(stack(groups));
+
+    sheet(
+        s,
+        Sheet {
+            prefix: "settings",
+            key: "settings-modal",
+            title: "Settings",
+            search: search_field(
+                "settings",
+                &s.pc.settings_query,
+                "Search settings",
+                "Clear settings search",
+                |s: &mut AppState| &mut s.pc.settings_query,
+            ),
+            nav,
+            page: Page {
+                pane: format!("{tab:?}"),
+                title: nav_label(tab).to_string(),
+                action: None,
+                body,
+            },
+            close_key: "settings-back",
+            close_label: "Close settings",
+        },
+        |s: &mut AppState| s.close_settings(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use crate::pc_state::SettingsSection;
+    use crate::settings_shell::tests::{app_settings, settled};
     use crate::shell;
     use crate::state::{AppState, Room};
     use rune::motion_gate::Run;
     use rune::render::KIND_LIQUID_GLASS;
     use rune::{Env, Runtime};
 
-    #[test]
-    fn settings_gridlines_gutter_and_glass_bound() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
-        rt.update(|s, _| s.switch_room(Room::Settings));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
+    fn rect(rt: &Runtime<AppState>, key: &str) -> [f32; 4] {
+        rt.presented(key).unwrap_or_else(|| panic!("{key}")).0
+    }
 
-        let glass_draws = rt
+    fn tap(rt: &mut Runtime<AppState>, key: &str, t: f64) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(t);
+        rt.settle_all();
+        rt.frame(t + 1.0 / 60.0);
+    }
+
+    #[test]
+    fn settings_opens_as_a_sheet_over_the_room_behind() {
+        let mut s = AppState::default();
+        s.switch_room(Room::Store);
+        let mut rt = settled(s, (1920.0, 1080.0));
+
+        tap(&mut rt, "nav-settings", 0.1);
+        assert!(rt.state.settings_open);
+        assert_eq!(rt.state.room, Room::Store);
+        assert_eq!(rt.state.pc.settings_section, SettingsSection::General);
+        assert!(rt.presented("settings-modal").is_some());
+        assert!(rt.presented("room-store").is_some());
+        assert!(rt.presented("room-settings").is_none());
+
+        tap(&mut rt, "settings-back", 0.2);
+        assert!(!rt.state.settings_open);
+        assert!(rt.presented("settings-modal").is_none());
+
+        tap(&mut rt, "nav-settings", 0.3);
+        assert!(rt.state.settings_open);
+        tap(&mut rt, "nav-settings", 0.4);
+        assert!(!rt.state.settings_open, "the gear closes what it opened");
+
+        tap(&mut rt, "nav-settings", 0.5);
+        rt.pointer_move(30.0, 1040.0);
+        rt.pointer_down(30.0, 1040.0);
+        rt.pointer_up(30.0, 1040.0);
+        rt.frame(0.6);
+        assert!(!rt.state.settings_open, "a press on the scrim closes it");
+
+        tap(&mut rt, "nav-settings", 0.7);
+        rt.update(|s, _| assert!(s.dismiss_top_layer()));
+        rt.frame(0.8);
+        assert!(!rt.state.settings_open);
+
+        rt.update(|s, _| {
+            s.toggle_settings();
+            s.switch_room(Room::Library);
+        });
+        rt.frame(0.9);
+        assert!(!rt.state.settings_open, "going to a room closes settings");
+        assert_eq!(rt.state.room, Room::Library);
+    }
+
+    #[test]
+    fn settings_is_one_column_in_one_fixed_sheet() {
+        let rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
+        let sheet = rect(&rt, "settings-modal");
+        assert!(
+            (sheet[2] - exo_kit::SETTINGS_SHEET_W).abs() <= 0.5
+                && (sheet[3] - exo_kit::SETTINGS_SHEET_H).abs() <= 0.5,
+            "{sheet:?}"
+        );
+        assert!(rt.presented("settings-col-left").is_none());
+        let a = rect(&rt, "set-label-Text size");
+        let b = rect(&rt, "set-label-Last backup");
+        let c = rect(&rt, "set-label-Music service");
+        assert!(
+            (a[0] - b[0]).abs() <= 0.5 && (a[0] - c[0]).abs() <= 0.5,
+            "{a:?} {b:?} {c:?}"
+        );
+        assert!(a[1] < c[1] && c[1] < b[1], "Exo, then Music, then Backups");
+        let side = rect(&rt, "settings-sidebar");
+        let scroll = rect(&rt, "settings-scroll");
+        assert!(
+            scroll[0] > side[0] + side[2],
+            "column sits right of the sidebar"
+        );
+        assert!(rt.find("set-discord-layout-exo").is_none());
+        assert!(rt.find("set-sub-Discord layout").is_none());
+
+        let glass = rt
             .instances
             .iter()
             .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
             .count();
-        assert!(
-            glass_draws <= 3,
-            "Settings: {glass_draws} Liquid Glass draws, bound 3"
-        );
+        assert!(glass <= 6, "Settings: {glass} Liquid Glass draws, bound 6");
 
-        let (shell_rect, _) = rt.presented("settings-shell").expect("settings-shell");
-        let (sidebar_rect, _) = rt.presented("settings-sidebar").expect("settings-sidebar");
-        let (scroll_rect, _) = rt.presented("settings-scroll").expect("settings-scroll");
-        let (pane_rect, _) = rt
-            .presented("settings-pane-General")
-            .expect("settings-pane-General");
-
+        let small = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
+        let sheet = rect(&small, "settings-modal");
         assert!(
-            (shell_rect[2] - 1900.0).abs() <= 1.0,
-            "expected inset 1900px settings shell, got {}",
-            shell_rect[2]
+            sheet[1] >= exo_kit::TITLEBAR_HEIGHT && sheet[1] + sheet[3] <= 720.0,
+            "{sheet:?}"
         );
+        let title = rect(&small, "settings-page-title-text");
+        let scroll = rect(&small, "settings-scroll");
         assert!(
-            (sidebar_rect[0] - 10.0).abs() <= 1.0 && (sidebar_rect[2] - 256.0).abs() <= 1.0,
-            "expected floating 256px sidebar at x=10, got {:?}",
-            sidebar_rect
-        );
-        assert!(
-            (scroll_rect[0] - 276.0).abs() <= 1.0 && (scroll_rect[2] - 1634.0).abs() <= 1.0,
-            "expected right scroll pane at x=276 w=1634, got {:?}",
-            scroll_rect
-        );
-        assert!(
-            (pane_rect[0] - 276.0).abs() <= 1.0 && (pane_rect[2] - 1634.0).abs() <= 1.0,
-            "expected the settings pane to fill the content area at x=276 w=1634, got {:?}",
-            pane_rect
-        );
-        let (left, _) = rt.presented("settings-col-left").expect("left column");
-        let (right, _) = rt.presented("settings-col-right").expect("right column");
-        assert!(
-            (left[2] - right[2]).abs() <= 1.0 && right[0] > left[0] + left[2],
-            "two balanced columns at 1920, got {left:?} and {right:?}"
-        );
-
-        let (title_rect, _) = rt
-            .presented("settings-page-title-text")
-            .expect("settings-page-title-text");
-        let (sec_rect, _) = rt.presented("set-sec-head-Exo").expect("set-sec-head-Exo");
-        let (row1_rect, _) = rt
-            .presented("set-label-Text size")
-            .expect("set-label-Text size");
-        let (row2_rect, _) = rt
-            .presented("set-label-Last backup")
-            .expect("set-label-Last backup");
-
-        assert!(
-            (title_rect[0] - 312.0).abs() <= 1.5,
-            "expected page title at x=312, got {}",
-            title_rect[0]
-        );
-        assert!(
-            (sec_rect[0] - 314.0).abs() <= 1.5,
-            "expected section head at x=314, got {}",
-            sec_rect[0]
-        );
-        assert!(
-            (row1_rect[0] - 330.0).abs() <= 1.5,
-            "expected row label at x=330 (312+18), got {}",
-            row1_rect[0]
-        );
-        assert!(
-            (row2_rect[0] - (right[0] + 18.0)).abs() <= 1.0,
-            "backup row label x={} missed the right column's row inset from x={}",
-            row2_rect[0],
-            right[0]
-        );
-        let (head_l, _) = rt.presented("set-sec-head-Exo").expect("Exo head");
-        let (head_r, _) = rt.presented("set-sec-head-Music").expect("Music head");
-        assert!(
-            (head_l[1] - head_r[1]).abs() <= 1.0,
-            "column tops line up: {head_l:?} vs {head_r:?}"
+            scroll[1] >= title[1] + title[3],
+            "title sits above the scroll"
         );
     }
 
     #[test]
-    fn settings_stacks_to_one_column_below_the_breakpoint() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1280.0, 720.0),
-            Env::new(true, 1.0),
-        );
-        rt.update(|s, _| s.switch_room(Room::Settings));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        assert!(rt.presented("settings-col-left").is_none());
-        let (a, _) = rt.presented("set-label-Text size").expect("Text size");
-        let (b, _) = rt.presented("set-label-Last backup").expect("Last backup");
-        assert!((a[0] - b[0]).abs() <= 1.0, "{a:?} vs {b:?}");
-        let (side, _) = rt.presented("settings-sidebar").expect("sidebar");
-        let (scroll, _) = rt.presented("settings-scroll").expect("scroll");
-        assert!(scroll[1] > side[1] + 40.0, "title sits above the scroll");
+    fn old_sections_land_on_their_tab_and_scroll_to_their_group() {
+        for (sec, tab, head) in [
+            (
+                SettingsSection::Downloads,
+                SettingsSection::Library,
+                "set-sec-head-Installs",
+            ),
+            (
+                SettingsSection::Capture,
+                SettingsSection::InGame,
+                "set-sec-head-Recording",
+            ),
+        ] {
+            let rt = settled(app_settings(sec), (1280.0, 560.0));
+            assert_eq!(rt.state.pc.settings_section, tab, "{sec:?}");
+            let pill = rect(&rt, "settings-nav-pill");
+            let item = rect(&rt, tab.key());
+            assert!((pill[1] - item[1]).abs() <= 0.5, "{sec:?} nav");
+            let scroll = rect(&rt, "settings-scroll");
+            let at = rect(&rt, head);
+            assert!(
+                at[1] >= scroll[1] && at[1] <= scroll[1] + 40.0,
+                "{sec:?}: {head} at {at:?}, scroll {scroll:?}"
+            );
+        }
     }
 
     #[test]
-    fn settings_capture_matches_other_cards_and_reports_missing_install() {
-        let mut state = AppState::default();
+    fn capture_rows_match_the_other_rows_and_report_a_missing_install() {
+        let mut state = app_settings(SettingsSection::InGame);
         state.status = crate::state::HostStatus::Standalone;
-        state.switch_room(Room::Settings);
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        let (general_row, _) = rt.presented("set-label-Text size").expect("Text size");
-        let (general_head, _) = rt.presented("set-sec-head-Exo").expect("Exo");
-
-        rt.update(|s, _| s.pc.settings_section = SettingsSection::Capture);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        let (head, _) = rt.presented("set-sec-head-Recording").expect("Recording");
-        assert!(
-            (head[0] - general_head[0]).abs() <= 1.0,
-            "{head:?} vs {general_head:?}"
-        );
+        let mut rt = settled(state, (1920.0, 1080.0));
+        let ach = rect(&rt, "set-sec-head-Achievements");
+        let rec = rect(&rt, "set-sec-head-Recording");
+        assert!((ach[0] - rec[0]).abs() <= 0.5, "{ach:?} vs {rec:?}");
+        let row = rect(&rt, "set-label-Show achievement pop-ups");
 
         rt.update(|s, _| {
             s.media.capture_status = Some(exo_rpc::CaptureStatusReply {
@@ -892,14 +862,9 @@ mod tests {
             });
         });
         rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        let (label, _) = rt
-            .presented("set-label-Exo Capture")
-            .expect("Exo Capture row");
-        assert!(
-            (label[0] - general_row[0]).abs() <= 1.0,
-            "{label:?} vs {general_row:?}"
-        );
+        rt.frame(1.0);
+        let label = rect(&rt, "set-label-Exo Capture");
+        assert!((label[0] - row[0]).abs() <= 0.5, "{label:?} vs {row:?}");
         assert!(rt.find("set-sec-head-Exo Capture").is_none());
         assert!(rt.find("cap-set-get").is_none());
         assert!(rt.presented("set-sub-Exo Capture").is_some());
@@ -929,27 +894,41 @@ mod tests {
     }
 
     #[test]
-    fn settings_search_jumps_to_target_section_and_clears_query() {
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
-        rt.update(|s, _| {
-            s.switch_room(Room::Settings);
-            s.pc.settings_query = rune::TextEdit::new("obs");
-        });
-        rt.frame(0.0);
-        assert!(rt.presented("set-hit-ingame-obs").is_some());
-        rt.update(|s, _| {
-            let hits = crate::settings_state::search_settings("obs");
-            s.wp4_jump_to_setting(hits[0]);
-        });
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.pc.settings_section, SettingsSection::InGame);
+    fn settings_search_jumps_to_target_tab_and_reveals_the_row() {
+        let mut rt = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
+        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("upscalers"));
+        rt.frame(1.0);
+        let key = "set-hit-downloads-upscalers";
+        assert!(rt.presented(key).is_some());
+        tap(&mut rt, key, 1.1);
+        assert_eq!(rt.state.pc.settings_section, SettingsSection::Library);
         assert!(rt.state.pc.settings_query.text.is_empty());
-        assert!(rt.presented("set-label-OBS overlay URL").is_some());
+        assert!(rt.state.wp4.reveal.is_none());
+        let scroll = rect(&rt, "settings-scroll");
+        let label = rect(
+            &rt,
+            "set-label-Update DLSS, FSR and XeSS in anti-cheat games",
+        );
+        assert!(
+            label[1] >= scroll[1] && label[1] + label[3] <= scroll[1] + scroll[3],
+            "{label:?} inside {scroll:?}"
+        );
+    }
+
+    #[test]
+    fn pop_up_sound_slider_keeps_the_grab_offset() {
+        let mut state = app_settings(SettingsSection::InGame);
+        state.settings.achievement_volume = Some(60);
+        let mut rt = settled(state, (1920.0, 1080.0));
+        let track = rect(&rt, "set-ach-volume-slider");
+        let x = track[0] + track[2] * 0.6 + 6.0;
+        let y = track[1] + track[3] * 0.5;
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.1);
+        assert_eq!(rt.state.settings.achievement_volume, Some(60));
     }
 
     #[test]
@@ -972,6 +951,7 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.wp4.report_open);
+        assert!(rt.state.settings_open);
 
         rt.update(|s, _| {
             s.pc.settings_section = SettingsSection::Library;
@@ -1090,54 +1070,68 @@ mod tests {
     }
 
     #[test]
-    fn settings_parity_room_landing_dropdown_cursors_and_slider_pointer() {
+    fn settings_landing_entry_points_dropdown_cursors_and_slider_pointer() {
         let mut s = AppState::default();
         s.room = Room::Library;
         s.toggle_settings();
-        assert_eq!(s.room, Room::Settings);
+        assert!(s.settings_open);
+        assert_eq!(s.room, Room::Library);
         assert_eq!(s.pc.settings_section, SettingsSection::Library);
 
         s.toggle_settings();
-        assert_eq!(s.room, Room::Library);
+        assert!(!s.settings_open);
         s.room = Room::Music;
         s.toggle_settings();
         assert_eq!(s.pc.settings_section, SettingsSection::General);
-
         s.toggle_settings();
+
+        s.open_capture_settings();
+        assert!(s.settings_open);
+        assert_eq!(s.pc.settings_section, SettingsSection::Capture);
+        s.close_settings();
+        assert_eq!(s.pc.settings_section, SettingsSection::InGame);
+
         s.room = Room::Store;
-        s.toggle_settings();
-        assert_eq!(s.pc.settings_section, SettingsSection::General);
+        s.open_store_settings_from_empty();
+        assert!(s.settings_open);
+        assert_eq!(s.room, Room::Store);
+        assert_eq!(s.pc.settings_section, SettingsSection::Library);
+        s.close_settings();
 
-        let mut rt = Runtime::new(
-            AppState::default(),
-            shell::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
+        let mut tx = rune::Tx::default();
+        s.execute_palette_target(
+            crate::state::PaletteTarget::SettingsSection(SettingsSection::Downloads),
+            &mut tx,
         );
-        rt.update(|s, _| {
-            s.switch_room(Room::Settings);
-            s.pc.settings_section = SettingsSection::General;
-            s.toggle_dropdown(crate::state::OpenDropdown::TextSize);
-        });
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
+        assert!(s.settings_open);
+        assert_eq!(s.pc.settings_section, SettingsSection::Downloads);
+        assert_eq!(s.room, Room::Store);
+        s.close_settings();
 
-        let (bx, by) = rt.find("nav-library").expect("nav-library");
-        rt.pointer_move(bx, by);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.cursor(), rune::Cursor::Pointer);
+        s.setup_finish(Room::Settings);
+        assert!(s.settings_open);
+        assert_eq!(s.room, Room::Store);
 
-        let (tx, ty) = rt
+        let mut rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
+        let (tx_, ty) = rt
             .find("set-text-size-select")
             .expect("set-text-size-select");
-        rt.pointer_move(tx, ty);
-        rt.frame(1.0 / 60.0);
+        rt.pointer_move(tx_, ty);
+        rt.frame(1.0);
         assert_eq!(rt.cursor(), rune::Cursor::Pointer);
+        rt.pointer_down(tx_, ty);
+        rt.pointer_up(tx_, ty);
+        rt.frame(1.1);
+        rt.settle_all();
+        rt.frame(1.2);
+        assert_eq!(
+            rt.state.open_dropdown,
+            Some(crate::state::OpenDropdown::TextSize)
+        );
 
         let (ox, oy) = rt.find("dd-text-size-opt-normal").expect("dropdown option");
         rt.pointer_move(ox, oy);
-        rt.frame(1.0 / 60.0);
+        rt.frame(1.3);
         assert_eq!(rt.cursor(), rune::Cursor::Default);
 
         rt.update(|s, _| {
@@ -1145,13 +1139,18 @@ mod tests {
             s.pc.settings_section = SettingsSection::InGame;
             s.settings.fps_counter = true;
         });
-        rt.frame(1.0 / 60.0);
+        rt.frame(1.4);
         let (sx, sy) = rt
             .find("set-ach-volume-slider")
             .expect("achievement volume slider");
         rt.pointer_move(sx, sy);
-        rt.frame(1.0 / 60.0);
+        rt.frame(1.5);
         assert_eq!(rt.cursor(), rune::Cursor::Pointer);
         assert!(rt.presented("set-fps-position").is_some());
+
+        let (bx, by) = rt.find("nav-library").expect("nav-library");
+        rt.pointer_move(bx, by);
+        rt.frame(1.6);
+        assert_eq!(rt.cursor(), rune::Cursor::Pointer);
     }
 }

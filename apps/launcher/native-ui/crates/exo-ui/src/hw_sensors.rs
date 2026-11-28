@@ -3,14 +3,15 @@ use std::thread;
 
 use exo_gpu::{GpuControlReadonlyOverview, read_gpu_control_overview};
 use exo_kit::{
-    BadgeTone, FG, bad, fg_faint, fg_muted, float_line, good as good_color, icon_check,
+    BadgeTone, FG, SPRING_QUICK, bad, fg_muted, float_line, good as good_color, icon_check,
     status_badge, type_control, type_section, type_small, warn,
 };
 use exo_sensors::adaptive::{HardwareAudit, PollMode, run_full_hardware_audit};
 use exo_sensors::sentinel::{SentinelFinding, SentinelKind, SentinelSeverity};
-use rune::{El, col, el, row, text};
+use rune::{El, SpringPair, Transition, col, el, row, text};
 
-use crate::pc_menus::menu_row;
+use crate::pc_ai::spinner;
+use crate::pc_menus::{menu_btn, menu_row};
 use crate::state::{AppState, Room};
 
 #[derive(Default)]
@@ -133,24 +134,66 @@ fn health_check_cell(
                 .min_w(0.0)
                 .gap(1.0)
                 .child(text(label).font(type_control()).color(FG))
-                .child(text(line).font(type_small()).color(tone).wrap()),
+                .child(
+                    text(line.clone())
+                        .key(format!("{key}-line-{line}"))
+                        .transition(swap())
+                        .font(type_small())
+                        .color(tone)
+                        .wrap(),
+                ),
         )
+}
+
+fn swap() -> Transition {
+    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+}
+
+fn recheck_control(busy: bool) -> El {
+    if busy {
+        return row()
+            .key("exo-ai-health-running")
+            .transition(swap())
+            .h(28.0)
+            .gap(8.0)
+            .center_y()
+            .busy(true)
+            .child(spinner("exo-ai-health-spin".into(), 12.0))
+            .child(text("Checking").font(type_small()).color(fg_muted()));
+    }
+    menu_btn(
+        "exo-ai-health-recheck".into(),
+        "Check again",
+        false,
+        false,
+        false,
+    )
+    .transition(swap())
+    .on_press(|s: &mut AppState| s.refresh_hw_sensors_async())
 }
 
 pub(crate) fn health_view(s: &AppState) -> El {
     let hw = &s.pc.hw_sensors_ui;
     let Some(ref a) = hw.audit else {
-        return row()
+        return col()
             .key("exo-ai-health-checking")
             .w_full()
-            .pt(10.0)
-            .gap(8.0)
-            .center_y()
-            .child(el().size(6.0, 6.0).radius(3.0).fill(fg_faint()))
+            .pt(6.0)
+            .child(el().w_full().h(1.0).fill(float_line()))
             .child(
-                text("Checking memory, graphics link, drives and stability…")
-                    .font(type_small())
-                    .color(fg_muted()),
+                row()
+                    .w_full()
+                    .pt(10.0)
+                    .gap(8.0)
+                    .center_y()
+                    .busy(true)
+                    .child(spinner("exo-ai-health-first-spin".into(), 12.0))
+                    .child(
+                        text("Checking memory, graphics link, drives and stability")
+                            .font(type_small())
+                            .color(fg_muted())
+                            .wrap(),
+                    ),
             );
     };
     let find = |kinds: &[SentinelKind]| {
@@ -207,17 +250,16 @@ pub(crate) fn health_view(s: &AppState) -> El {
     let stable_good = "No crashes or driver resets today".to_string();
 
     let issues = a.findings.len();
-    let summary = if issues == 0 {
-        text("All good").font(type_small()).color(good_color())
-    } else {
-        text(if issues == 1 {
-            "1 thing to check".to_string()
-        } else {
-            format!("{issues} things to check")
-        })
-        .font(type_small())
-        .color(warn())
+    let summary_word = match issues {
+        0 => "All good".to_string(),
+        1 => "1 thing to check".to_string(),
+        n => format!("{n} things to check"),
     };
+    let summary = text(summary_word.clone())
+        .key(format!("exo-ai-health-summary-{summary_word}"))
+        .transition(swap())
+        .font(type_small())
+        .color(if issues == 0 { good_color() } else { warn() });
 
     col()
         .key("exo-ai-health")
@@ -231,8 +273,15 @@ pub(crate) fn health_view(s: &AppState) -> El {
                 .pb(2.0)
                 .justify_between()
                 .center_y()
+                .gap(12.0)
                 .child(text("Hardware check").font(type_section()).color(FG))
-                .child(summary),
+                .child(
+                    row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(summary)
+                        .child(recheck_control(hw.busy)),
+                ),
         )
         .child(
             row()

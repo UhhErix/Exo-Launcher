@@ -25,7 +25,6 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "startup",
             "start with windows",
             "window",
-            "discord layout",
             "music service",
             "spotify",
             "apple music",
@@ -113,20 +112,28 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
 }
 
 pub(crate) fn append_settings_pages(query: &str, items: &mut Vec<PaletteItem>) {
-    for sec in SettingsSection::ALL {
-        let title = crate::settings::nav_label(sec);
-        if title.to_lowercase().contains(query)
-            || "settings".contains(query)
-            || settings_page_keywords(sec)
-                .iter()
-                .any(|k| k.contains(query))
-        {
+    let named = |sec: SettingsSection| {
+        settings_page_keywords(sec)
+            .iter()
+            .any(|k| k.contains(query))
+    };
+    for tab in SettingsSection::TABS {
+        let title = crate::settings::nav_label(tab);
+        let anchor = SettingsSection::ALL
+            .into_iter()
+            .find(|&sec| sec != tab && sec.tab() == tab && named(sec));
+        let target = if "settings".contains(query) {
+            Some(tab)
+        } else {
+            anchor.or_else(|| (title.to_lowercase().contains(query) || named(tab)).then_some(tab))
+        };
+        if let Some(target) = target {
             items.push(PaletteItem {
-                id: format!("pal-set-{}", sec.key()),
+                id: format!("pal-set-{}", tab.key()),
                 group: "Go to",
                 title: title.into(),
                 detail: Some("Settings".into()),
-                target: PaletteTarget::SettingsSection(sec),
+                target: PaletteTarget::SettingsSection(target),
             });
         }
     }
@@ -714,17 +721,25 @@ mod tests {
             .filter(|i| matches!(i.target, PaletteTarget::SettingsSection(_)))
             .map(|i| i.title)
             .collect();
-        let nav: Vec<String> = SettingsSection::ALL
+        let nav: Vec<String> = SettingsSection::TABS
             .into_iter()
             .map(|sec| crate::settings::nav_label(sec).to_string())
             .collect();
         assert_eq!(pages, nav);
-        assert!(pages.iter().any(|t| t == "Capture"));
+        assert!(pages.iter().any(|t| t == "In game and capture"));
 
         let mut items = Vec::new();
         append_settings_pages("instant replay", &mut items);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "pal-set-set-sec-capture");
+        assert_eq!(items[0].id, "pal-set-set-sec-ingame");
+        assert!(matches!(
+            items[0].target,
+            PaletteTarget::SettingsSection(SettingsSection::Capture)
+        ));
+
+        let mut items = Vec::new();
+        append_settings_pages("discord layout", &mut items);
+        assert!(items.is_empty());
     }
 
     #[test]

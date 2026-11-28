@@ -137,7 +137,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-stores",
         label: "Game stores",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &[
             "steam",
             "epic",
@@ -155,21 +155,21 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-steam-offline",
         label: "Offline mode",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &["steam offline", "go offline", "go online"],
     },
     SettingsIndexEntry {
         id: "library-riot-id",
         label: "Riot ID",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &["valorant", "league", "tft", "riot", "name"],
     },
     SettingsIndexEntry {
         id: "library-riot-hours",
         label: "Riot hours",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &[
             "valorant",
             "league of legends",
@@ -183,7 +183,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-get-store",
         label: "Get another store",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &[
             "install store",
             "epic",
@@ -197,147 +197,147 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-tools",
         label: "Show tools and soundtracks",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &["tools", "soundtracks", "sdks", "servers"],
     },
     SettingsIndexEntry {
         id: "library-shaders",
         label: "Improve shader pre-compiling",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
         keywords: &["shaders", "d3d12", "stutter", "cache", "precompile"],
     },
     SettingsIndexEntry {
         id: "downloads-folder",
         label: "Install folder",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
         keywords: &["default", "games folder", "directory", "location", "path"],
     },
     SettingsIndexEntry {
         id: "downloads-hours",
         label: "Download hours",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
         keywords: &["schedule", "window", "overnight", "any time"],
     },
     SettingsIndexEntry {
         id: "downloads-auto-update",
         label: "Update games automatically",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
         keywords: &["automatic updates", "auto update"],
     },
     SettingsIndexEntry {
         id: "downloads-upscalers",
         label: "Update DLSS, FSR and XeSS in anti-cheat games",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
         keywords: &["dlss", "fsr", "xess", "upscalers", "anti-cheat"],
     },
     SettingsIndexEntry {
         id: "ingame-achievements",
         label: "Show achievement pop-ups",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["achievements", "banners", "unlock", "trophy", "popups"],
     },
     SettingsIndexEntry {
         id: "ingame-sound",
         label: "Pop-up sound",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["volume", "achievement sound", "audio"],
     },
     SettingsIndexEntry {
         id: "ingame-test",
         label: "Test pop-up",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["preview", "banner", "achievement"],
     },
     SettingsIndexEntry {
         id: "ingame-obs",
         label: "OBS overlay URL",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["obs", "browser source", "stream"],
     },
     SettingsIndexEntry {
         id: "ingame-fps",
         label: "Show FPS counter",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "frame rate", "frames per second", "overlay"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-position",
         label: "Position",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "top left", "top middle", "top right", "corner"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-low",
         label: "1% low",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "frametime", "metrics"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-frametime",
         label: "Frame time",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "ms", "metrics"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-gpu",
         label: "GPU use",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "graphics", "utilization"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-gputemp",
         label: "GPU temperature",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "temp", "thermals"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-cpu",
         label: "CPU use",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "processor", "utilization"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-vram",
         label: "VRAM",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "video memory"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-ram",
         label: "RAM",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "memory"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-battery",
         label: "Lowest battery",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "mouse", "headset", "wireless"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-clock",
         label: "Time of day",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
         keywords: &["fps", "clock", "time"],
     },
     SettingsIndexEntry {
@@ -358,7 +358,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "about-updates",
         label: "Exo Launcher",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
         keywords: &[
             "version",
             "check for updates",
@@ -374,7 +374,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "about-caches",
         label: "Clear caches",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
         keywords: &["repair cache", "sizes", "upscalers", "storage"],
     },
     SettingsIndexEntry {
@@ -423,14 +423,14 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "about-privacy-sent",
         label: "What's sent",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
         keywords: &["telemetry", "crash reports", "app data", "privacy"],
     },
     SettingsIndexEntry {
         id: "about-privacy-delete",
         label: "Delete my data",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
         keywords: &["telemetry", "privacy", "install id"],
     },
 ];
@@ -1344,6 +1344,7 @@ pub enum ReportPhase {
 
 pub struct SettingsUiState {
     pub highlight_row: Option<(&'static str, f64)>,
+    pub reveal: Option<String>,
 
     pub picking_folder: bool,
     pub folder_error: Option<String>,
@@ -1521,6 +1522,7 @@ impl Default for SettingsUiState {
     fn default() -> Self {
         Self {
             highlight_row: None,
+            reveal: None,
             picking_folder: false,
             folder_error: None,
             download_hours_open: false,
@@ -1931,10 +1933,11 @@ impl AppState {
     }
 
     pub fn wp4_jump_to_setting(&mut self, entry: &'static SettingsIndexEntry) {
-        self.pc.settings_section = entry.section;
+        self.pc.settings_section = entry.section.tab();
         self.pc.settings_query.text.clear();
         self.pc.settings_query.sync_invariants();
         self.wp4.highlight_row = Some((entry.id, self.wp4_now_secs() + 1.8));
+        self.wp4.reveal = Some(format!("set-label-{}", entry.label));
     }
 
     pub fn wp4_open_url(&self, url: &str) {

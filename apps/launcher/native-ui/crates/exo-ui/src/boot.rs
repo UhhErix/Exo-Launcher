@@ -172,10 +172,12 @@ impl DriverInstall {
 }
 
 const BOOT_INTRO_SECS: f64 = 0.9;
+const BOOT_INTRO_WARM_FRAMES: u8 = 3;
+const BOOT_INTRO_FRAME_SECS: f64 = 1.0 / 60.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum BootIntro {
-    Waiting,
+    Waiting(u8),
     Playing {
         until: f64,
     },
@@ -542,7 +544,12 @@ impl AppState {
     pub fn tick_boot_intro(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
         match self.boot.intro {
             BootIntro::Done => false,
-            BootIntro::Waiting => {
+            BootIntro::Waiting(seen) if seen < BOOT_INTRO_WARM_FRAMES => {
+                self.boot.intro = BootIntro::Waiting(seen + 1);
+                tx.wake_at(now + BOOT_INTRO_FRAME_SECS);
+                true
+            }
+            BootIntro::Waiting(_) => {
                 let until = now + BOOT_INTRO_SECS;
                 self.boot.intro = BootIntro::Playing { until };
                 tx.wake_at(until);
@@ -655,7 +662,7 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
             .hit()
             .center()
             .transition(root_t);
-        if s.boot.intro == BootIntro::Waiting {
+        if matches!(s.boot.intro, BootIntro::Waiting(_)) {
             return Some(splash);
         }
         return Some(
@@ -1045,7 +1052,7 @@ mod tests {
     fn startup_intro_holds_the_splash_then_lets_go_once() {
         let mut s = AppState::with_demo_games();
         assert!(boot_splash_if_needed(&s).is_none());
-        s.boot.intro = BootIntro::Waiting;
+        s.boot.intro = BootIntro::Waiting(0);
         let mut rt = rune::Runtime::new(
             s,
             crate::shell::view,
@@ -1055,12 +1062,14 @@ mod tests {
         rt.poll = Some(|s: &mut AppState, now, tx| s.tick_boot_intro(now, tx));
         rt.frame(0.0);
         assert!(rt.find("boot-splash").is_some());
-        rt.frame(0.1);
+        for step in 1..=4 {
+            rt.frame(f64::from(step) * 0.02);
+        }
         assert!(rt.find("boot-splash-mark").is_some());
         assert!(matches!(rt.state.boot.intro, BootIntro::Playing { .. }));
         rt.frame(0.5);
         assert!(rt.state.should_show_boot_gate());
-        rt.frame(1.2);
+        rt.frame(1.3);
         assert_eq!(rt.state.boot.intro, BootIntro::Done);
         assert!(!rt.state.should_show_boot_gate());
     }

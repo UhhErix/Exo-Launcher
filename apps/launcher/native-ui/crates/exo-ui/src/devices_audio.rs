@@ -389,16 +389,16 @@ fn device_row_sized(
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text(label).font(type_body()).color(FG));
+        .child(text(label).font(type_body()).color(FG).wrap());
     if let Some(d) = detail
         && !d.is_empty()
     {
-        left = left.child(text(d).font(type_small()).color(fg_muted()));
+        left = left.child(text(d).font(type_small()).color(fg_muted()).wrap());
     }
     if let Some(err) = error
         && !err.is_empty()
     {
-        left = left.child(text(err).font(type_small()).color(bad()));
+        left = left.child(text(err).font(type_small()).color(bad()).wrap());
     }
     let mut r = row()
         .w_full()

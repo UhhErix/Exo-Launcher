@@ -678,7 +678,7 @@ pub(crate) fn light_logo_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 
 pub struct AppState {
     pub room: Room,
-    pub prev_room: Room,
+    pub settings_open: bool,
     pub room_dir: f32,
     pub mini_bar_slot: MiniBarSlot,
     pub library_all_games: bool,
@@ -797,7 +797,7 @@ impl AppState {
         let selected_game_id = games.first().map(|g| g.id.clone());
         let mut s = Self {
             room: Room::Library,
-            prev_room: Room::Library,
+            settings_open: false,
             room_dir: 1.0,
             mini_bar_slot: MiniBarSlot::Compact,
             library_all_games: false,
@@ -958,7 +958,7 @@ impl AppState {
     pub fn for_host_pipe() -> Self {
         let mut s = Self {
             room: Room::Library,
-            prev_room: Room::Library,
+            settings_open: false,
             room_dir: 1.0,
             mini_bar_slot: MiniBarSlot::Compact,
             library_all_games: false,
@@ -1381,11 +1381,22 @@ impl AppState {
         id
     }
     pub fn switch_room(&mut self, room: Room) {
+        if room == Room::Settings {
+            self.open_settings();
+            return;
+        }
         self.record_room_history(room);
         self.switch_room_without_history(room);
     }
 
     pub fn switch_room_without_history(&mut self, room: Room) {
+        if room == Room::Settings {
+            self.open_settings();
+            return;
+        }
+        if self.settings_open {
+            self.hide_settings();
+        }
         let prev_room = self.room;
         let prev_cache_room = Self::cache_room_for(self.room);
         let next_cache_room = Self::cache_room_for(room);
@@ -1426,9 +1437,6 @@ impl AppState {
         if self.room == Room::ExoAi && room != Room::ExoAi {
             self.notify_shaders_visibility(false);
         }
-        if self.room != Room::Settings && room == Room::Settings {
-            self.prev_room = self.room;
-        }
         self.room = room;
         self.open_game_id = None;
         self.props_open = false;
@@ -1467,10 +1475,7 @@ impl AppState {
                 self.load_discord_room();
             }
             Room::Music => self.load_music_room(),
-            Room::Settings => {
-                self.load_settings_room();
-                self.wp4_load_settings_all();
-            }
+            Room::Settings => {}
             Room::Devices => self.load_pc_tab(crate::pc_state::PcTab::Devices),
             Room::ExoAi => self.load_pc_tab(crate::pc_state::PcTab::ExoAi),
             Room::Apps => self.load_pc_tab(crate::pc_state::PcTab::Apps),
@@ -1654,20 +1659,53 @@ impl AppState {
         self.clock_secs
     }
 
+    pub fn open_settings(&mut self) {
+        if self.settings_open {
+            return;
+        }
+        if self.discord.settings_open {
+            self.close_discord_settings_clean();
+        }
+        self.context_menu = None;
+        self.open_dropdown = None;
+        self.capture_menu_open = false;
+        self.library_more_open = false;
+        self.library_add_open = false;
+        self.library_filter_open = false;
+        self.pc.part_menu = None;
+        self.chrome.mini_volume_open = false;
+        self.island.person_menu = None;
+        self.settings_open = true;
+        self.load_settings_room();
+        self.wp4_load_settings_all();
+        self.on_settings_opened();
+    }
+
+    fn hide_settings(&mut self) {
+        self.settings_open = false;
+        self.open_dropdown = None;
+        self.wp4.reveal = None;
+        self.pc.settings_section = self.pc.settings_section.tab();
+        self.pc.settings_query.text.clear();
+        self.pc.settings_query.sync_invariants();
+    }
+
+    pub fn close_settings(&mut self) {
+        if self.settings_open {
+            self.hide_settings();
+            self.track_room_telemetry(self.room);
+        }
+    }
+
     pub fn toggle_settings(&mut self) {
-        if self.room == Room::Settings {
-            let back = if self.prev_room == Room::Settings {
-                Room::Library
-            } else {
-                self.prev_room
-            };
-            self.switch_room(back);
+        if self.settings_open {
+            self.close_settings();
         } else {
             self.pc.settings_section = match self.room {
                 Room::Library => crate::pc_state::SettingsSection::Library,
                 _ => crate::pc_state::SettingsSection::General,
             };
-            self.switch_room(Room::Settings);
+            self.open_settings();
         }
     }
 
@@ -2898,6 +2936,10 @@ impl AppState {
             self.close_key_modal();
             return true;
         }
+        if self.settings_open {
+            self.close_settings();
+            return true;
+        }
         if self.setup.beat.is_some() {
             self.finish_tour();
             return true;
@@ -3015,10 +3057,6 @@ impl AppState {
         }
         if self.room == Room::Devices && self.pc.selected_device_id.is_some() {
             self.pc.selected_device_id = None;
-            return true;
-        }
-        if self.room == Room::Settings {
-            self.toggle_settings();
             return true;
         }
         if !self.notices.is_empty() {
