@@ -898,7 +898,33 @@ pub struct UpscalerView {
     pub locked: bool,
     pub updatable: usize,
     pub restorable: usize,
+    pub mod_files: usize,
     pub mods: Vec<String>,
+}
+
+pub fn upscaler_mod_matches_file(mod_name: Option<&str>, file_name: &str) -> bool {
+    let Some(raw) = mod_name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let lower_mod = raw.to_ascii_lowercase();
+    let fg_only = lower_mod.contains("dlssg") || lower_mod.contains("mfg unlocker");
+    if !fg_only {
+        return true;
+    }
+    let lower_file = file_name.to_ascii_lowercase();
+    lower_file.contains("dlssg") || lower_file.contains("framegeneration")
+}
+
+pub fn plain_upscaler_mod_name(mod_name: Option<&str>, file_name: &str) -> Option<String> {
+    let raw = mod_name.map(str::trim).filter(|s| !s.is_empty())?;
+    if !upscaler_mod_matches_file(Some(raw), file_name) {
+        return None;
+    }
+    if raw.eq_ignore_ascii_case("DLSSG SM86") {
+        Some("NVIDIA DLSS frame generation mod".into())
+    } else {
+        Some(raw.to_string())
+    }
 }
 
 fn state_severity(state: &str) -> usize {
@@ -962,15 +988,18 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
             .filter(|s| !s.is_empty())
             .unwrap_or(&item.file_name)
             .to_string();
-        let state = item.state.as_deref().unwrap_or("unknown").to_string();
+        let raw_state = item.state.as_deref().unwrap_or("unknown");
+        let is_mod = raw_state == "mod"
+            && upscaler_mod_matches_file(item.mod_name.as_deref(), &item.file_name);
+        let state = if raw_state == "mod" && !is_mod {
+            "current".to_string()
+        } else {
+            raw_state.to_string()
+        };
         let version = row_version(item, &state);
-        let mod_name = if state == "mod" {
-            let m = item
-                .mod_name
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Mod")
-                .to_string();
+        let mod_name = if is_mod {
+            let m = plain_upscaler_mod_name(item.mod_name.as_deref(), &item.file_name)
+                .unwrap_or_else(|| "Mod".to_string());
             if mods_seen.insert(m.clone()) {
                 mods.push(m.clone());
             }
@@ -1019,6 +1048,15 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
         .filter(|i| i.can_restore == Some(true))
         .count();
 
+    let mut mod_file_keys: HashSet<String> = HashSet::new();
+    for item in &st.items {
+        if item.state.as_deref() == Some("mod")
+            && upscaler_mod_matches_file(item.mod_name.as_deref(), &item.file_name)
+        {
+            mod_file_keys.insert(item.file_name.to_ascii_lowercase());
+        }
+    }
+
     UpscalerView {
         rows,
         anti_cheat_name,
@@ -1026,6 +1064,7 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
         locked,
         updatable,
         restorable,
+        mod_files: mod_file_keys.len(),
         mods,
     }
 }
@@ -1092,7 +1131,11 @@ pub fn upscaler_line_word(view: &UpscalerView, scan_error: Option<&str>) -> Line
     let own: Vec<&UpscalerRow> = view.rows.iter().filter(|r| r.state != "mod").collect();
     let families = upscaler_families(&own);
     if families.is_empty() {
-        return LineWord::plain("Not updated: a mod controls these files");
+        return LineWord::plain(if view.mod_files <= 1 {
+            "Using a mod".to_string()
+        } else {
+            format!("{} files use a mod", view.mod_files)
+        });
     }
     let outdated = families.iter().filter(|r| r.state == "outdated").count();
     let outdated = if outdated > 0 {
@@ -1107,6 +1150,13 @@ pub fn upscaler_line_word(view: &UpscalerView, scan_error: Option<&str>) -> Line
             "1 update".to_string()
         } else {
             format!("{outdated} updates")
+        });
+    }
+    if view.mod_files > 0 {
+        return LineWord::plain(if view.mod_files == 1 {
+            "1 file uses a mod".to_string()
+        } else {
+            format!("{} files use a mod", view.mod_files)
         });
     }
     let known: Vec<&UpscalerRow> = families

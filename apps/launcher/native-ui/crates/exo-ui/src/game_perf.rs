@@ -560,10 +560,13 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
             let rows: Vec<El> = groups
                 .into_iter()
                 .map(|(_, group)| {
-                    let mod_item = group
-                        .iter()
-                        .copied()
-                        .find(|it| it.state.as_deref() == Some("mod"));
+                    let mod_item = group.iter().copied().find(|it| {
+                        it.state.as_deref() == Some("mod")
+                            && crate::game_actions::upscaler_mod_matches_file(
+                                it.mod_name.as_deref(),
+                                &it.file_name,
+                            )
+                    });
                     let game_item = group
                         .iter()
                         .copied()
@@ -595,11 +598,10 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                         .unwrap_or("Unknown");
                     let (detail, badge_text, tone) = match (mod_item, game_item) {
                         (Some(m), Some(_)) => {
-                            let mod_name = m
-                                .mod_name
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|v| !v.is_empty());
+                            let mod_name = crate::game_actions::plain_upscaler_mod_name(
+                                m.mod_name.as_deref(),
+                                &m.file_name,
+                            );
                             let explain = match mod_name {
                                 Some(mn) => format!(
                                     "{cur} · {} · Game uses {mn} instead of the game’s own file",
@@ -613,11 +615,10 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                             (explain, "Using mod", BadgeTone::Neutral)
                         }
                         (Some(m), None) => {
-                            let mod_name = m
-                                .mod_name
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|v| !v.is_empty());
+                            let mod_name = crate::game_actions::plain_upscaler_mod_name(
+                                m.mod_name.as_deref(),
+                                &m.file_name,
+                            );
                             let explain = match mod_name {
                                 Some(mn) => format!("{cur} · {} · Provided by {mn}", m.file_name),
                                 None => format!("{cur} · {}", m.file_name),
@@ -1217,6 +1218,101 @@ mod tests {
         assert!(
             !a11y.contains("No recording needed"),
             "Shaders sheet must not display contradictory 'No recording needed.' copy"
+        );
+    }
+
+    #[test]
+    fn upscalers_sheet_ignores_fg_only_mod_on_super_resolution_and_summary_matches_mod_count() {
+        let mut s = AppState::with_demo_games();
+        let gid = s.games[0].id.clone();
+        s.open_game_page(&gid);
+        s.game_page.dlss = Some(DlssStatus {
+            ok: Some(true),
+            items: vec![
+                DlssStatusItem {
+                    key: "bin\\nvngx_dlss.dll".into(),
+                    file_name: "nvngx_dlss.dll".into(),
+                    display_name: Some("DLSS Super Resolution".into()),
+                    current_version: Some("310.5.3".into()),
+                    latest_version: Some("310.5.3".into()),
+                    state: Some("mod".into()),
+                    mod_name: Some("DLSSG SM86".into()),
+                    ..Default::default()
+                },
+                DlssStatusItem {
+                    key: "bin\\nvngx_dlssg.dll".into(),
+                    file_name: "nvngx_dlssg.dll".into(),
+                    display_name: Some("DLSS Frame Generation".into()),
+                    current_version: Some("310.5.3".into()),
+                    latest_version: Some("310.5.3".into()),
+                    state: Some("current".into()),
+                    ..Default::default()
+                },
+                DlssStatusItem {
+                    key: "bin\\mod\\nvngx_dlssg.dll".into(),
+                    file_name: "nvngx_dlssg.dll".into(),
+                    display_name: Some("DLSS Frame Generation".into()),
+                    current_version: Some("310.5.3".into()),
+                    latest_version: Some("310.5.3".into()),
+                    state: Some("mod".into()),
+                    mod_name: Some("DLSSG SM86".into()),
+                    ..Default::default()
+                },
+                DlssStatusItem {
+                    key: "bin\\amd_fidelityfx_dx12.dll".into(),
+                    file_name: "amd_fidelityfx_dx12.dll".into(),
+                    display_name: Some("FSR".into()),
+                    current_version: Some("3.1.0".into()),
+                    latest_version: Some("3.1.0".into()),
+                    state: Some("current".into()),
+                    ..Default::default()
+                },
+                DlssStatusItem {
+                    key: "bin\\mod\\amd_fidelityfx_dx12.dll".into(),
+                    file_name: "amd_fidelityfx_dx12.dll".into(),
+                    display_name: Some("FSR".into()),
+                    current_version: Some("3.1.0".into()),
+                    latest_version: Some("3.1.0".into()),
+                    state: Some("mod".into()),
+                    mod_name: Some("OptiScaler".into()),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+
+        let view = crate::game_actions::upscaler_view(s.game_page.dlss.as_ref());
+        assert_eq!(view.mod_files, 2);
+        assert_eq!(
+            crate::game_actions::upscaler_line_word(&view, None).text,
+            "2 files use a mod"
+        );
+
+        s.open_game_perf_sheet(GamePerfSheet::Upscalers);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert!(
+            !a11y.contains("DLSSG SM86"),
+            "Upscalers sheet must translate technical mod jargon into plain language"
+        );
+        assert!(
+            a11y.contains("NVIDIA DLSS frame generation mod"),
+            "Frame Generation DLL must describe the DLSSG mod in plain language"
+        );
+        assert!(a11y.contains("OptiScaler"));
+        assert_eq!(
+            a11y.matches("Using mod").count(),
+            2,
+            "Only Frame Generation and OptiScaler files should be tagged Using mod"
         );
     }
 }

@@ -25,6 +25,13 @@
 - **Top bar and player.** The player pill is wider and drops the volume percentage, the bar hides only over full-size media, a tab's right-click menu opens below the bar, and the Discord badge keeps its pill on the active tab. _Checked in code only._
 - **Immersive music.** The full-screen player moves with the music's real level and keeps the current lyric line near the top third. Home shelves no longer reshuffle after you press play. _Checked in code only._
 - **Smaller fixes.** Escape clears Library search, capture thumbnails load over any room, the mouse USB layout check works, the per-game Upscalers sheet lists each file once, Report a problem has its own row in Settings › About, hover highlights are inset and rounded, focus rings are easier to see, and Task Manager shows Exo Launcher for every Exo process. _Checked in code only._
+- **Store pages survive a trip away.** Coming back to a game page keeps its trailer paused where you left it with its controls, the title stays as text, and a page left open for a long time reloads instead of sitting on grey blocks. _Verified: on screen._
+- **Store reads cleaner.** About text keeps each bullet on its line and drops captions for media it cannot show, the Featured counter matches the picks you can see, and scrolled content no longer shows through the top bar. _Verified: on screen._
+- **The Shop is lighter and shows you.** Resting on a Shop card costs about a third of what it did, and your avatar and status line appear in every preview. _Verified: on screen._
+- **Discord reactions and embeds.** Letter and flag reactions draw as tiles, screen readers hear their names, and a small image embed sits in a frame its own size. _Checked in code only._
+- **Music Home holds still.** Shelves no longer swap a few seconds after the room opens, and immersive view no longer redraws the whole window for sung lyrics. _Checked in code only._
+- **Upscalers and frame generation say it once.** A frame generation mod is no longer shown against the upscaling file, the game page agrees with the sheet about mods, and a built-in frame generation choice is listed once. _Checked in code only._
+- **More small fixes.** Report a problem puts Attach logs and Show what's sent on their own rows, the Exo AI chart fills its width and labels its real time span, and a Library tile can be chosen by a screen reader without starting the game. _Checked in code only._
 
 ## 4.0.0 — November 28, 2026
 - **Exo is now 0.1 beta.** The new native app starts its own version line: this release shows as 0.1 beta in Settings › About, What's New, Setup and Windows' Installed apps. It is a beta, so expect some bugs; report anything odd from Settings › About › Report a problem. _Verified: on screen._

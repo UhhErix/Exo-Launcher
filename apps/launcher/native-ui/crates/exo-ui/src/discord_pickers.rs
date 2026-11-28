@@ -11,15 +11,15 @@ use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
     PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE,
     SPRING_BASE, SPRING_QUICK, TRANSPARENT, apply_glass, bad, chip_row, fg_muted, focus_ring_color,
-    glass_control_fill, glass_rim, good, hairline, hover_fill, icon_close, icon_hash, icon_plus,
-    icon_search, icon_star, icon_star_filled, icon_trash, modal_host, pressed_fill, scaled,
-    selected_fill, subtle_fill, switch_pill_keyed, type_body, type_control, type_label,
+    glass_control_fill, glass_rim, good, hairline, hex, hover_fill, icon_close, icon_hash,
+    icon_plus, icon_search, icon_star, icon_star_filled, icon_trash, modal_host, pressed_fill,
+    scaled, selected_fill, subtle_fill, switch_pill_keyed, type_body, type_control, type_label,
     type_section, type_small,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
-    Cursor, El, GrowthSpec, Key, PlayerState, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
-    Transition, canvas, col, edit_access, el, row, text, text_input,
+    Color, Cursor, El, GrowthSpec, Key, PlayerState, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
+    TextStyle, Transition, canvas, col, edit_access, el, row, text, text_input,
 };
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -152,6 +152,259 @@ pub fn unicode_char_by_name(name: &str) -> Option<&'static str> {
         }
     }
     None
+}
+
+pub fn regional_indicator_letter(ch: char) -> Option<char> {
+    let cp = ch as u32;
+    if (0x1F1E6..=0x1F1FF).contains(&cp) {
+        char::from_u32(b'A' as u32 + (cp - 0x1F1E6))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionalIndicatorKind {
+    Single(char),
+    FlagPair(char, char),
+}
+
+pub fn parse_regional_indicator(raw: &str) -> Option<RegionalIndicatorKind> {
+    let mut letters = [None; 3];
+    let mut count = 0usize;
+    for ch in raw.trim().chars() {
+        if ch == '\u{FE0F}' {
+            continue;
+        }
+        let letter = regional_indicator_letter(ch)?;
+        if count >= 2 {
+            return None;
+        }
+        letters[count] = Some(letter);
+        count += 1;
+    }
+    match (count, letters[0], letters[1]) {
+        (1, Some(a), _) => Some(RegionalIndicatorKind::Single(a)),
+        (2, Some(a), Some(b)) => Some(RegionalIndicatorKind::FlagPair(a, b)),
+        _ => None,
+    }
+}
+
+pub fn flag_country_name(a: char, b: char) -> Option<&'static str> {
+    match (a, b) {
+        ('A', 'E') => Some("United Arab Emirates"),
+        ('A', 'R') => Some("Argentina"),
+        ('A', 'T') => Some("Austria"),
+        ('A', 'U') => Some("Australia"),
+        ('B', 'E') => Some("Belgium"),
+        ('B', 'G') => Some("Bulgaria"),
+        ('B', 'R') => Some("Brazil"),
+        ('C', 'A') => Some("Canada"),
+        ('C', 'H') => Some("Switzerland"),
+        ('C', 'L') => Some("Chile"),
+        ('C', 'N') => Some("China"),
+        ('C', 'O') => Some("Colombia"),
+        ('C', 'Z') => Some("Czechia"),
+        ('D', 'E') => Some("Germany"),
+        ('D', 'K') => Some("Denmark"),
+        ('E', 'G') => Some("Egypt"),
+        ('E', 'S') => Some("Spain"),
+        ('E', 'U') => Some("European Union"),
+        ('F', 'I') => Some("Finland"),
+        ('F', 'R') => Some("France"),
+        ('G', 'B') | ('U', 'K') => Some("United Kingdom"),
+        ('G', 'R') => Some("Greece"),
+        ('H', 'K') => Some("Hong Kong"),
+        ('H', 'R') => Some("Croatia"),
+        ('H', 'U') => Some("Hungary"),
+        ('I', 'D') => Some("Indonesia"),
+        ('I', 'E') => Some("Ireland"),
+        ('I', 'L') => Some("Israel"),
+        ('I', 'N') => Some("India"),
+        ('I', 'S') => Some("Iceland"),
+        ('I', 'T') => Some("Italy"),
+        ('J', 'P') => Some("Japan"),
+        ('K', 'R') => Some("South Korea"),
+        ('M', 'X') => Some("Mexico"),
+        ('M', 'Y') => Some("Malaysia"),
+        ('N', 'G') => Some("Nigeria"),
+        ('N', 'L') => Some("Netherlands"),
+        ('N', 'O') => Some("Norway"),
+        ('N', 'Z') => Some("New Zealand"),
+        ('P', 'E') => Some("Peru"),
+        ('P', 'H') => Some("Philippines"),
+        ('P', 'L') => Some("Poland"),
+        ('P', 'T') => Some("Portugal"),
+        ('R', 'O') => Some("Romania"),
+        ('R', 'S') => Some("Serbia"),
+        ('R', 'U') => Some("Russia"),
+        ('S', 'A') => Some("Saudi Arabia"),
+        ('S', 'E') => Some("Sweden"),
+        ('S', 'G') => Some("Singapore"),
+        ('S', 'I') => Some("Slovenia"),
+        ('S', 'K') => Some("Slovakia"),
+        ('T', 'H') => Some("Thailand"),
+        ('T', 'R') => Some("Turkey"),
+        ('T', 'W') => Some("Taiwan"),
+        ('U', 'A') => Some("Ukraine"),
+        ('U', 'N') => Some("United Nations"),
+        ('U', 'S') => Some("United States"),
+        ('V', 'N') => Some("Vietnam"),
+        ('Z', 'A') => Some("South Africa"),
+        _ => None,
+    }
+}
+
+fn strip_emoji_modifiers(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|&c| c != '\u{FE0F}' && !('\u{1F3FB}'..='\u{1F3FF}').contains(&c))
+        .collect()
+}
+
+pub fn unicode_emoji_readable_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(ri) = parse_regional_indicator(trimmed) {
+        return Some(match ri {
+            RegionalIndicatorKind::Single(letter) => format!("Regional indicator {letter}"),
+            RegionalIndicatorKind::FlagPair(a, b) => match flag_country_name(a, b) {
+                Some(country) => format!("Flag: {country}"),
+                None => format!("Flag: {a}{b}"),
+            },
+        });
+    }
+    let norm = strip_emoji_modifiers(trimmed);
+    let norm_chars: Vec<char> = norm.chars().collect();
+    if norm_chars.len() == 2
+        && norm_chars[1] == '\u{20E3}'
+        && (norm_chars[0].is_ascii_digit() || matches!(norm_chars[0], '#' | '*'))
+    {
+        return Some(format!("Keycap {}", norm_chars[0]));
+    }
+    for &(_, items) in UNICODE_EMOJI_GROUPS {
+        for &(shortcode, glyph) in items {
+            if glyph == trimmed || strip_emoji_modifiers(glyph) == norm {
+                return Some(emoji_aria_label(shortcode));
+            }
+        }
+    }
+    let extra = match norm.as_str() {
+        "✅" => "Check mark",
+        "☑" => "Check box with check",
+        "✔" => "Check mark",
+        "❌" => "Cross mark",
+        "❎" => "Cross mark button",
+        "⭐" => "Star",
+        "🌟" => "Glowing star",
+        "🎉" => "Party popper",
+        "🥳" => "Partying face",
+        "💯" => "Hundred points",
+        "🙏" => "Folded hands",
+        "😎" => "Smiling face with sunglasses",
+        "🤔" => "Thinking face",
+        "😭" => "Loudly crying face",
+        "😢" => "Crying face",
+        "🥹" => "Face holding back tears",
+        "💀" => "Skull",
+        "☠" => "Skull and crossbones",
+        "👏" => "Clapping hands",
+        "💪" => "Flexed biceps",
+        "🎮" => "Video game",
+        "🎵" => "Musical note",
+        "🎶" => "Musical notes",
+        "🔗" => "Link",
+        "📌" => "Pushpin",
+        "✨" => "Sparkles",
+        "⚡" => "High voltage",
+        "⚠" => "Warning",
+        "ℹ" => "Information",
+        "◀" | "⬅" => "Previous",
+        "▶" | "➡" => "Next",
+        "⬆" => "Up arrow",
+        "⬇" => "Down arrow",
+        "🔄" => "Refresh",
+        "🗑" => "Delete",
+        "🧡" => "Orange heart",
+        "💛" => "Yellow heart",
+        "💚" => "Green heart",
+        "💙" => "Blue heart",
+        "💜" => "Purple heart",
+        "🖤" => "Black heart",
+        "🤍" => "White heart",
+        "🤎" => "Brown heart",
+        "💕" => "Two hearts",
+        "💞" => "Revolving hearts",
+        "💓" => "Beating heart",
+        "💗" => "Growing heart",
+        "💘" => "Heart with arrow",
+        "💝" => "Heart with ribbon",
+        "🫶" => "Heart hands",
+        "🥰" => "Smiling face with hearts",
+        "😘" => "Face blowing a kiss",
+        "😁" => "Beaming face with smiling eyes",
+        "😆" => "Grinning squinting face",
+        "🙂" => "Slightly smiling face",
+        "🙃" => "Upside-down face",
+        "😇" => "Smiling face with halo",
+        "🤩" => "Star-struck",
+        "😜" => "Winking face with tongue",
+        "🤪" => "Zany face",
+        "🤗" => "Hugging face",
+        "🤭" => "Face with hand over mouth",
+        "🤫" => "Shushing face",
+        "😏" => "Smirking face",
+        "😬" => "Grimacing face",
+        "😌" => "Relieved face",
+        "😔" => "Pensive face",
+        "😴" => "Sleeping face",
+        "🤯" => "Exploding head",
+        "😳" => "Flushed face",
+        "🥺" => "Pleading face",
+        "😮" => "Face with open mouth",
+        "😲" => "Astonished face",
+        "😤" => "Face with steam from nose",
+        "😠" => "Angry face",
+        "🤬" => "Face with symbols on mouth",
+        "😈" => "Smiling face with horns",
+        "💩" => "Pile of poo",
+        "👻" => "Ghost",
+        "👽" => "Alien",
+        "🤖" => "Robot",
+        "✌" => "Victory hand",
+        "🤞" => "Crossed fingers",
+        "🤟" => "Love-you gesture",
+        "🤘" => "Sign of the horns",
+        "🤙" => "Call me hand",
+        "🤝" => "Handshake",
+        "👀" => "Eyes",
+        "🫡" => "Saluting face",
+        "🫠" => "Melting face",
+        "🫣" => "Face with peeking eye",
+        "🔟" => "Keycap 10",
+        "🏳" => "White flag",
+        "🏴" => "Black flag",
+        "🏁" => "Chequered flag",
+        "🚩" => "Triangular flag",
+        "🏳\u{200d}🌈" => "Rainbow flag",
+        "🏳\u{200d}⚧" => "Transgender flag",
+        "🏴\u{200d}☠" => "Pirate flag",
+        "🎈" => "Balloon",
+        "🎁" => "Wrapped gift",
+        "🥇" => "First place medal",
+        "🥈" => "Second place medal",
+        "🥉" => "Third place medal",
+        "🎯" => "Bullseye",
+        "🍿" => "Popcorn",
+        "👑" => "Crown",
+        "💎" => "Gem stone",
+        "📢" => "Loudspeaker",
+        "📣" => "Megaphone",
+        _ => return None,
+    };
+    Some(extra.into())
 }
 
 pub fn emoji_aria_label(name: &str) -> String {
@@ -393,7 +646,40 @@ pub fn discord_emoji_el(
                 .font(type_label())
                 .color(fg_muted());
         }
-        return text(name.to_string()).font(type_small()).color(FG);
+        if let Some(ri) = parse_regional_indicator(name) {
+            return match ri {
+                RegionalIndicatorKind::Single(letter) => el()
+                    .key(format!("dc-ri-{letter}"))
+                    .size(size, size)
+                    .radius((size * 0.22).round().max(3.0))
+                    .fill(hex(0x3B88C3, 1.0))
+                    .center()
+                    .child(
+                        text(letter.to_string())
+                            .font(TextStyle::new((size * 0.66).round().max(10.0), 700.0))
+                            .color(Color::WHITE),
+                    ),
+                RegionalIndicatorKind::FlagPair(a, b) => {
+                    let badge_w = (size * 1.28).round().max(size + 4.0);
+                    el().key(format!("dc-flag-{a}{b}"))
+                        .size(badge_w, size)
+                        .radius((size * 0.22).round().max(3.0))
+                        .fill(hex(0x2B4C7E, 1.0))
+                        .border(1.0, FG.alpha(0.20))
+                        .center()
+                        .child(
+                            text(format!("{a}{b}"))
+                                .font(TextStyle::new((size * 0.50).round().max(9.0), 700.0))
+                                .color(Color::WHITE),
+                        )
+                }
+            };
+        }
+        return el().size(size, size).center().child(
+            text(name.to_string())
+                .font(TextStyle::new((size * 0.88).round().max(13.0), 400.0))
+                .color(FG),
+        );
     }
     text(":emoji:").font(type_label()).color(fg_muted())
 }

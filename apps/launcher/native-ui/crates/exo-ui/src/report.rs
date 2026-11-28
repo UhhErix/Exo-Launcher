@@ -132,19 +132,26 @@ pub fn layers(s: &AppState) -> Vec<El> {
         }
     };
 
-    let attach_row = row()
+    let attach_row = col()
         .w_full()
-        .justify_between()
-        .center_y()
-        .gap(12.0)
+        .gap(4.0)
         .child(
             row()
-                .gap(8.0)
+                .key("report-attach-row")
+                .w_full()
+                .justify_between()
                 .center_y()
+                .gap(12.0)
                 .child(text("Attach logs").font(type_control()).color(FG))
-                .child(toggle_link),
+                .child(attach_switch),
         )
-        .child(attach_switch);
+        .child(
+            row()
+                .key("report-show-logs-row")
+                .w_full()
+                .items_start()
+                .child(toggle_link),
+        );
 
     let contact_input = text_input(&s.wp4.report_contact, type_body())
         .key("report-contact-input")
@@ -307,4 +314,51 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .child(card);
 
     vec![host]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_dialog_separates_attach_logs_switch_row_from_show_whats_sent_button() {
+        let mut s = AppState::with_demo_games();
+        s.wp4_open_report();
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1440.0, 900.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (attach_rect, _) = rt
+            .presented("report-attach-row")
+            .expect("report-attach-row");
+        let (switch_rect, _) = rt
+            .presented("report-attach-logs")
+            .expect("report-attach-logs");
+        let (show_row_rect, _) = rt
+            .presented("report-show-logs-row")
+            .expect("report-show-logs-row");
+        let (show_btn_rect, _) = rt
+            .presented("report-toggle-preview")
+            .expect("report-toggle-preview");
+
+        assert!(
+            switch_rect[1] >= attach_rect[1] - 1.0
+                && switch_rect[1] + switch_rect[3] <= attach_rect[1] + attach_rect[3] + 1.0,
+            "Attach logs switch must sit inside the Attach logs row"
+        );
+        assert!(
+            show_row_rect[1] >= attach_rect[1] + attach_rect[3] - 1.0,
+            "Show what's sent must sit on its own row below Attach logs: attach={attach_rect:?}, show={show_row_rect:?}"
+        );
+        assert!(
+            show_btn_rect[1] >= attach_rect[1] + attach_rect[3] - 1.0,
+            "Show what's sent button must sit below Attach logs: attach={attach_rect:?}, btn={show_btn_rect:?}"
+        );
+    }
 }

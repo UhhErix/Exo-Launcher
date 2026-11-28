@@ -49,45 +49,21 @@ fn readable_emoji_name(raw: &str) -> String {
     if trimmed.is_empty() {
         return "Emoji".into();
     }
-    let stripped = trimmed.trim_end_matches('\u{fe0f}');
+    let stripped: String = trimmed
+        .chars()
+        .filter(|&c| c != '\u{fe0f}' && !('\u{1f3fb}'..='\u{1f3ff}').contains(&c))
+        .collect();
     for &(glyph, name) in QUICK_EMOJIS {
-        if glyph == trimmed || glyph.trim_end_matches('\u{fe0f}') == stripped {
+        let g_stripped: String = glyph
+            .chars()
+            .filter(|&c| c != '\u{fe0f}' && !('\u{1f3fb}'..='\u{1f3ff}').contains(&c))
+            .collect();
+        if glyph == trimmed || g_stripped == stripped {
             return name.into();
         }
     }
-    for &(_, items) in discord_pickers::UNICODE_EMOJI_GROUPS {
-        for &(glyph, name) in items {
-            if glyph == trimmed || glyph.trim_end_matches('\u{fe0f}') == stripped {
-                return name.into();
-            }
-        }
-    }
-    match stripped {
-        "✅" => return "Check mark".into(),
-        "❌" => return "Cross mark".into(),
-        "⭐" => return "Star".into(),
-        "🎉" => return "Party popper".into(),
-        "💯" => return "Hundred points".into(),
-        "🙏" => return "Folded hands".into(),
-        "😎" => return "Smiling face with sunglasses".into(),
-        "🤔" => return "Thinking face".into(),
-        "😭" => return "Loudly crying face".into(),
-        "💀" => return "Skull".into(),
-        "👏" => return "Clapping hands".into(),
-        "💪" => return "Flexed biceps".into(),
-        "🎮" => return "Video game".into(),
-        "🎵" => return "Musical note".into(),
-        "🔗" => return "Link".into(),
-        "📌" => return "Pushpin".into(),
-        "✨" => return "Sparkles".into(),
-        "⚡" => return "High voltage".into(),
-        "⚠" => return "Warning".into(),
-        "ℹ" => return "Information".into(),
-        "◀" | "⬅" => return "Previous".into(),
-        "▶" | "➡" => return "Next".into(),
-        "🔄" => return "Refresh".into(),
-        "🗑" => return "Delete".into(),
-        _ => {}
+    if let Some(name) = discord_pickers::unicode_emoji_readable_name(trimmed) {
+        return name;
     }
     let candidate = trimmed.split(':').next().unwrap_or(trimmed).trim();
     if !candidate.is_empty() && candidate.chars().any(|c| c.is_ascii_alphanumeric()) {
@@ -653,6 +629,54 @@ fn render_inline_gif_tile(
     tile
 }
 
+const EMBED_MEDIA_MAX_W: f32 = 400.0;
+const EMBED_MEDIA_MAX_H: f32 = 300.0;
+
+fn embed_media_request_dim(media: &exo_rpc::DiscordEmbedMedia, max_dim: f32) -> f32 {
+    match (media.width, media.height) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => (w.max(h) as f32).clamp(64.0, max_dim),
+        _ => max_dim,
+    }
+}
+
+fn embed_image_box_dims(
+    meta_w: Option<u32>,
+    meta_h: Option<u32>,
+    decoded: Option<[u32; 2]>,
+    max_w: f32,
+    max_h: f32,
+) -> (f32, f32) {
+    let natural = match (meta_w, meta_h) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as f32, h as f32)),
+        _ => decoded.and_then(|[w, h]| (w > 0 && h > 0).then_some((w as f32, h as f32))),
+    };
+    let Some((nw, nh)) = natural else {
+        return (max_w.min(240.0), max_h.min(180.0));
+    };
+    let factor = (max_w / nw).min(max_h / nh).min(1.0);
+    (
+        (nw * factor).round().clamp(32.0, max_w),
+        (nh * factor).round().clamp(32.0, max_h),
+    )
+}
+
+fn embed_has_chrome(embed: &DiscordEmbed) -> bool {
+    let has_author = embed
+        .author
+        .as_ref()
+        .and_then(|a| a.name.as_deref())
+        .or_else(|| embed.provider.as_ref().and_then(|p| p.name.as_deref()))
+        .is_some_and(|t| !t.is_empty());
+    let has_title = embed.title.as_deref().is_some_and(|t| !t.is_empty());
+    let has_desc = embed.description.as_deref().is_some_and(|t| !t.is_empty());
+    let has_footer = embed
+        .footer
+        .as_ref()
+        .and_then(|f| f.text.as_deref())
+        .is_some_and(|t| !t.is_empty());
+    has_author || has_title || has_desc || !embed.fields.is_empty() || has_footer
+}
+
 fn embed_card(
     s: &AppState,
     embed: &DiscordEmbed,
@@ -672,6 +696,90 @@ fn embed_card(
             gh,
             scale,
         );
+    }
+    if !embed_has_chrome(embed) && s.discord.settings_ext.user.inline_embed_media {
+        let picked = embed
+            .image
+            .as_ref()
+            .and_then(|m| {
+                m.proxy_url
+                    .as_deref()
+                    .or(m.url.as_deref())
+                    .filter(|u| !exo_rpc::remote_art::is_video_url(u))
+                    .map(|u| (m, u, "emb-img"))
+            })
+            .or_else(|| {
+                embed.thumbnail.as_ref().and_then(|m| {
+                    m.proxy_url
+                        .as_deref()
+                        .or(m.url.as_deref())
+                        .filter(|u| !exo_rpc::remote_art::is_video_url(u))
+                        .map(|u| (m, u, "emb-thumb"))
+                })
+            });
+        if let Some((media, url, prefix)) = picked {
+            let req_dim = embed_media_request_dim(media, EMBED_MEDIA_MAX_W);
+            let img = s.remote_image_sized(url, req_dim, scale);
+            let (mw, mh) = embed_image_box_dims(
+                media.width,
+                media.height,
+                img.as_ref().and_then(|i| i.size()),
+                EMBED_MEDIA_MAX_W,
+                EMBED_MEDIA_MAX_H,
+            );
+            let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
+            let lb_src = url.to_string();
+            let lb_orig = orig_c.clone();
+            let lb_cap = embed.title.clone().unwrap_or_default();
+            let lb_mid = format!("{prefix}:{msg_id}:{embed_idx}");
+            let mut tile = el()
+                .key(format!("dc-emb-media-{msg_id}-{embed_idx}"))
+                .role("button")
+                .label("Open image")
+                .focusable(true)
+                .w(mw)
+                .h(mh)
+                .radius(RADIUS_CARD)
+                .clip_rounded(RADIUS_CARD)
+                .fill(subtle_fill())
+                .border(1.0, hairline())
+                .cursor(Cursor::Pointer)
+                .hit()
+                .on_press(move |s: &mut AppState| {
+                    if let Some(cid) = s.active_chat_channel_id() {
+                        s.open_channel_media_lightbox(
+                            &cid,
+                            Some(&lb_mid),
+                            &lb_src,
+                            &lb_orig,
+                            &lb_cap,
+                            &lb_cap,
+                        );
+                    } else {
+                        s.open_discord_lightbox(
+                            vec![LightboxSlide {
+                                src: lb_src.clone(),
+                                original_url: lb_orig.clone(),
+                                caption: lb_cap.clone(),
+                                alt: lb_cap.clone(),
+                            }],
+                            0,
+                        );
+                    }
+                })
+                .on_secondary_press(move |s: &mut AppState, p, tx| {
+                    s.discord.chat.links.image_menu = Some(ImageMenuState {
+                        original_url: orig_c.clone(),
+                        x: p.x,
+                        y: p.y,
+                    });
+                    tx.focus_when_shown("dc-image-menu-copy", true);
+                });
+            if let Some(img) = img {
+                tile = tile.pixels_fit(img.pixels(), SurfaceFit::Fit);
+            }
+            return tile;
+        }
     }
     let ch_lookup = |id: &str| lookup_channel_name(s, id);
     let role_lookup = |id: &str| lookup_role(s, id);
@@ -800,18 +908,16 @@ fn embed_card(
         inner = inner.child(frow);
     }
     if s.discord.settings_ext.user.inline_embed_media
-        && let Some(url) = embed
-            .image
-            .as_ref()
-            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
+        && let Some(media) = embed.image.as_ref()
+        && let Some(url) = media
+            .proxy_url
+            .as_deref()
+            .or(media.url.as_deref())
             .filter(|u| !exo_rpc::remote_art::is_video_url(u))
-        && let Some(img) = s.remote_image_sized(url, 360.0, scale)
+        && let Some(img) = s.remote_image_sized(url, embed_media_request_dim(media, 360.0), scale)
     {
-        let orig_c = embed
-            .image
-            .as_ref()
-            .and_then(|m| m.url.clone())
-            .unwrap_or_else(|| url.to_string());
+        let (mw, mh) = embed_image_box_dims(media.width, media.height, img.size(), 360.0, 260.0);
+        let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
         let lb_src = url.to_string();
         let lb_orig = orig_c.clone();
         let lb_cap = embed.title.clone().unwrap_or_default();
@@ -820,8 +926,8 @@ fn embed_card(
             el().role("button")
                 .label("Open image")
                 .focusable(true)
-                .w(360.0)
-                .h(202.0)
+                .w(mw)
+                .h(mh)
                 .radius(RADIUS_SMALL)
                 .clip_rounded(RADIUS_SMALL)
                 .cursor(Cursor::Pointer)
@@ -859,27 +965,30 @@ fn embed_card(
                 .pixels_fit(img.pixels(), SurfaceFit::Fit),
         );
     } else if s.discord.settings_ext.user.inline_embed_media
-        && let Some(url) = embed
-            .thumbnail
-            .as_ref()
-            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
+        && let Some(media) = embed.thumbnail.as_ref()
+        && let Some(url) = media
+            .proxy_url
+            .as_deref()
+            .or(media.url.as_deref())
             .filter(|u| !exo_rpc::remote_art::is_video_url(u))
-        && let Some(img) = s.remote_image_sized(url, 240.0, scale)
+        && let Some(img) = s.remote_image_sized(url, embed_media_request_dim(media, 240.0), scale)
     {
-        let orig_c = embed
-            .thumbnail
-            .as_ref()
-            .and_then(|m| m.url.clone())
-            .unwrap_or_else(|| url.to_string());
+        let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
         let lb_src = url.to_string();
         let lb_orig = orig_c.clone();
         let lb_cap = embed.title.clone().unwrap_or_default();
         let lb_mid = format!("emb-thumb:{msg_id}:{embed_idx}");
         let has_copy = embed.title.is_some() || embed.description.is_some();
         let (tw, th) = if has_copy {
-            (112.0, 112.0)
+            embed_image_box_dims(media.width, media.height, img.size(), 112.0, 112.0)
         } else {
-            (300.0, 190.0)
+            embed_image_box_dims(
+                media.width,
+                media.height,
+                img.size(),
+                EMBED_MEDIA_MAX_W,
+                EMBED_MEDIA_MAX_H,
+            )
         };
         inner = inner.child(
             el().role("button")
@@ -2427,24 +2536,31 @@ fn hash_message_row_version(
             }
             continue;
         }
-        if let Some(url) = emb
-            .image
-            .as_ref()
-            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
-            .filter(|u| !exo_rpc::remote_art::is_video_url(u))
+        let media_only = !embed_has_chrome(emb);
+        if let Some(media) = emb.image.as_ref()
+            && let Some(url) = media
+                .proxy_url
+                .as_deref()
+                .or(media.url.as_deref())
+                .filter(|u| !exo_rpc::remote_art::is_video_url(u))
         {
-            s.remote_image_sized(url, 360.0, scale)
-                .is_some()
+            let max_dim = if media_only { EMBED_MEDIA_MAX_W } else { 360.0 };
+            let req_dim = embed_media_request_dim(media, max_dim);
+            s.remote_image_sized(url, req_dim, scale)
+                .map(|img| (true, img.size()))
                 .hash(&mut h);
         }
-        if let Some(url) = emb
-            .thumbnail
-            .as_ref()
-            .and_then(|m| m.proxy_url.as_deref().or(m.url.as_deref()))
-            .filter(|u| !exo_rpc::remote_art::is_video_url(u))
+        if let Some(media) = emb.thumbnail.as_ref()
+            && let Some(url) = media
+                .proxy_url
+                .as_deref()
+                .or(media.url.as_deref())
+                .filter(|u| !exo_rpc::remote_art::is_video_url(u))
         {
-            s.remote_image_sized(url, 240.0, scale)
-                .is_some()
+            let max_dim = if media_only { EMBED_MEDIA_MAX_W } else { 240.0 };
+            let req_dim = embed_media_request_dim(media, max_dim);
+            s.remote_image_sized(url, req_dim, scale)
+                .map(|img| (true, img.size()))
                 .hash(&mut h);
         }
     }
@@ -7451,5 +7567,281 @@ mod tests {
                 .expect("save discord compact proof png");
             }
         }
+    }
+
+    #[test]
+    fn regional_indicator_and_flag_reactions_render_tiles_and_accessible_names() {
+        use super::{readable_emoji_name, timeline_and_composer};
+        use exo_rpc::{DiscordReaction, DiscordReactionEmoji};
+
+        assert_eq!(readable_emoji_name("🇨"), "Regional indicator C");
+        assert_eq!(readable_emoji_name("🇺"), "Regional indicator U");
+        assert_eq!(readable_emoji_name("🇧"), "Regional indicator B");
+        assert_eq!(readable_emoji_name("🇪"), "Regional indicator E");
+        assert_eq!(readable_emoji_name("🇺🇸"), "Flag: United States");
+        assert_eq!(readable_emoji_name("🇯🇵"), "Flag: Japan");
+        assert_eq!(readable_emoji_name("🔥"), "Fire");
+        assert_eq!(readable_emoji_name("👍🏽"), "Thumbs up");
+        assert_eq!(readable_emoji_name("1️⃣"), "Keycap 1");
+        assert_eq!(readable_emoji_name("🍕"), "Pizza");
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-p5");
+        let make_rx = |glyph: &str, count: i32| DiscordReaction {
+            emoji: DiscordReactionEmoji {
+                id: None,
+                name: Some(glyph.into()),
+                animated: false,
+            },
+            count,
+            me: false,
+            ..Default::default()
+        };
+        let msg = DiscordMessage {
+            id: "msg-p5".into(),
+            channel_id: "ch-p5".into(),
+            author: DiscordUser {
+                id: "200001".into(),
+                username: "tester".into(),
+                global_name: Some("Tester".into()),
+                ..Default::default()
+            },
+            content: "Announcement".into(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            reactions: vec![
+                make_rx("🇨", 9),
+                make_rx("🇺", 9),
+                make_rx("🇧", 9),
+                make_rx("🇪", 9),
+                make_rx("🇺🇸", 3),
+                make_rx("🔥", 2),
+                make_rx("👍🏽", 1),
+            ],
+            ..Default::default()
+        };
+        s.discord
+            .chat
+            .messages_by_channel
+            .insert("ch-p5".into(), vec![msg]);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                rune::col().w_full().h_full().child(timeline_and_composer(
+                    st,
+                    "ch-p5",
+                    "Message".into(),
+                    "announcements".into(),
+                    "".into(),
+                    true,
+                    1.0,
+                ))
+            },
+            (920.0, 720.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        let a11y = rt.a11y_json();
+        for expected in [
+            "Regional indicator C, 9 reactions",
+            "Regional indicator U, 9 reactions",
+            "Regional indicator B, 9 reactions",
+            "Regional indicator E, 9 reactions",
+            "Flag: United States, 3 reactions",
+            "Fire, 2 reactions",
+            "Thumbs up, 1 reaction",
+        ] {
+            assert!(
+                a11y.contains(expected),
+                "missing accessible reaction name '{expected}' in {a11y}"
+            );
+        }
+        assert!(
+            !a11y.contains("Emoji, 9 reactions"),
+            "regional indicators must not fall back to generic 'Emoji, 9 reactions'"
+        );
+        for key in ["dc-ri-C", "dc-ri-U", "dc-ri-B", "dc-ri-E", "dc-flag-US"] {
+            assert!(
+                rt.find(key).is_some(),
+                "expected Twemoji-style tile '{key}' to be rendered"
+            );
+        }
+    }
+
+    #[test]
+    fn small_webp_image_embed_shrinks_frame_to_real_size_and_caps_large_embeds() {
+        use super::{
+            EMBED_MEDIA_MAX_H, EMBED_MEDIA_MAX_W, embed_image_box_dims, timeline_and_composer,
+        };
+        use exo_rpc::{DiscordEmbed, DiscordEmbedMedia};
+
+        assert_eq!(
+            embed_image_box_dims(
+                Some(150),
+                Some(190),
+                None,
+                EMBED_MEDIA_MAX_W,
+                EMBED_MEDIA_MAX_H
+            ),
+            (150.0, 190.0)
+        );
+        assert_eq!(
+            embed_image_box_dims(
+                None,
+                None,
+                Some([150, 190]),
+                EMBED_MEDIA_MAX_W,
+                EMBED_MEDIA_MAX_H
+            ),
+            (150.0, 190.0)
+        );
+        assert_eq!(
+            embed_image_box_dims(
+                Some(1200),
+                Some(900),
+                None,
+                EMBED_MEDIA_MAX_W,
+                EMBED_MEDIA_MAX_H
+            ),
+            (400.0, 300.0)
+        );
+
+        let dir = std::env::temp_dir().join(format!(
+            "exo-dc-small-webp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let small_url = "https://media.discordapp.net/attachments/1/2/small.webp".to_string();
+        let nometa_url = "https://media.discordapp.net/attachments/1/2/nometa.webp".to_string();
+        let large_url = "https://media.discordapp.net/attachments/1/2/large.webp".to_string();
+
+        let write_png = |url: &str, w: u32, h: u32| {
+            let mut bytes = Vec::new();
+            let img = image::RgbaImage::from_pixel(w, h, image::Rgba([90, 140, 210, 255]));
+            let mut cur = std::io::Cursor::new(&mut bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode png");
+            let path = exo_rpc::remote_art::cache_path_for(&dir, url);
+            std::fs::write(&path, &bytes).expect("write png");
+        };
+        write_png(&small_url, 150, 190);
+        write_png(&nometa_url, 150, 190);
+        write_png(&large_url, 1200, 900);
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.startup_disk_art.set(true);
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-webp");
+
+        let make_msg = |id: &str, url: &str, w: Option<u32>, h: Option<u32>| DiscordMessage {
+            id: id.into(),
+            channel_id: "ch-webp".into(),
+            author: DiscordUser {
+                id: "200001".into(),
+                username: "poster".into(),
+                global_name: Some("Poster".into()),
+                ..Default::default()
+            },
+            content: String::new(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            embeds: vec![DiscordEmbed {
+                kind: Some("image".into()),
+                image: Some(DiscordEmbedMedia {
+                    url: Some(url.into()),
+                    proxy_url: Some(url.into()),
+                    width: w,
+                    height: h,
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        s.discord.chat.messages_by_channel.insert(
+            "ch-webp".into(),
+            vec![
+                make_msg("m-small", &small_url, Some(150), Some(190)),
+                make_msg("m-nometa", &nometa_url, None, None),
+                make_msg("m-large", &large_url, Some(1200), Some(900)),
+            ],
+        );
+
+        let small_img = s
+            .remote_image_sized(&small_url, 190.0, 1.0)
+            .expect("small img");
+        small_img.wait().expect("decode small");
+        let nometa_img = s
+            .remote_image_sized(&nometa_url, EMBED_MEDIA_MAX_W, 1.0)
+            .expect("nometa img");
+        nometa_img.wait().expect("decode nometa");
+        let large_img = s
+            .remote_image_sized(&large_url, EMBED_MEDIA_MAX_W, 1.0)
+            .expect("large img");
+        large_img.wait().expect("decode large");
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                rune::col().w_full().h_full().child(timeline_and_composer(
+                    st,
+                    "ch-webp",
+                    "Message".into(),
+                    "gifs".into(),
+                    "".into(),
+                    true,
+                    1.0,
+                ))
+            },
+            (920.0, 1100.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+
+        let small_rect = rt
+            .presented("dc-emb-media-m-small-0")
+            .expect("small webp embed frame")
+            .0;
+        let nometa_rect = rt
+            .presented("dc-emb-media-m-nometa-0")
+            .expect("nometa webp embed frame")
+            .0;
+        let large_rect = rt
+            .presented("dc-emb-media-m-large-0")
+            .expect("large webp embed frame")
+            .0;
+        assert!(
+            (small_rect[2] - 150.0).abs() <= 2.0 && (small_rect[3] - 190.0).abs() <= 2.0,
+            "small 150x190 webp embed must shrink frame to 150x190, got {small_rect:?}"
+        );
+        assert!(
+            (nometa_rect[2] - 150.0).abs() <= 2.0 && (nometa_rect[3] - 190.0).abs() <= 2.0,
+            "metadata-less 150x190 webp embed must shrink frame to 150x190 after decode, got {nometa_rect:?}"
+        );
+        assert!(
+            (large_rect[2] - 400.0).abs() <= 2.0 && (large_rect[3] - 300.0).abs() <= 2.0,
+            "large 1200x900 embed must cap to 400x300, got {large_rect:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

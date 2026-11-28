@@ -234,23 +234,112 @@ internal sealed partial class StoreService
         if (Blank(html) is not { } text) return null;
         for (var pass = 0; pass < 2; pass++)
         {
-            text = AboutDropped().Replace(text, "");
+            text = AboutImg().Replace(text, m => KeepAboutImage(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+            text = AboutDroppedCode().Replace(text, "");
+            text = AboutDroppedMedia().Replace(text, "\n\u001e\n");
+            text = AboutItemOpen().Replace(text, "\n\u2022 ");
+            text = AboutItemClose().Replace(text, "");
             text = LineBreak().Replace(text, "\n");
             text = AboutItem().Replace(text, "\n\u2022 ");
             text = AboutBlock().Replace(text, "\n\n");
             text = AboutTag().Replace(text, "");
             text = Decoded(text) ?? "";
         }
-        var lines = text.Replace('\u00a0', ' ').Replace("\r", "").Split('\n').Select(line => Spaces().Replace(line, " ").Trim());
-        text = AboutGaps().Replace(string.Join('\n', lines), "\n\n").Trim();
+        var rawLines = text.Replace('\u00a0', ' ').Replace("\r", "").Split('\n')
+            .Select(line => Spaces().Replace(line, " ").Trim())
+            .ToList();
+        var merged = new List<string>(rawLines.Count);
+        var pendingBullet = false;
+        foreach (var line in rawLines)
+        {
+            if (line.Length == 0)
+            {
+                if (!pendingBullet) merged.Add("");
+                continue;
+            }
+            if (line == "\u2022")
+            {
+                pendingBullet = true;
+                continue;
+            }
+            if (line == "\u001e")
+            {
+                pendingBullet = false;
+                var back = merged.Count - 1;
+                while (back >= 0 && merged[back].Length == 0) back--;
+                if (back >= 0 && IsShortAboutCaption(merged[back]))
+                {
+                    merged.RemoveAt(back);
+                }
+                continue;
+            }
+            if (pendingBullet)
+            {
+                pendingBullet = false;
+                if (line.StartsWith("![image](", StringComparison.Ordinal))
+                {
+                    merged.Add(line);
+                }
+                else
+                {
+                    merged.Add(line.StartsWith("\u2022", StringComparison.Ordinal)
+                        ? "\u2022 " + line[1..].TrimStart()
+                        : "\u2022 " + line);
+                }
+                continue;
+            }
+            merged.Add(line);
+        }
+        text = AboutGaps().Replace(string.Join('\n', merged), "\n\n").Trim();
         if (text.Length <= AboutMost) return Blank(text);
         var cut = text[..AboutMost];
         var end = new[] { cut.LastIndexOf("\n", StringComparison.Ordinal), cut.LastIndexOf(". ", StringComparison.Ordinal) + 1 }.Max();
-        return (end > AboutMost / 2 ? cut[..end] : cut).TrimEnd() + "\u2026";
+        var sliced = (end > AboutMost / 2 ? cut[..end] : cut).TrimEnd();
+        var lastNl = sliced.LastIndexOf('\n');
+        var tail = lastNl >= 0 ? sliced[(lastNl + 1)..] : sliced;
+        if (tail.StartsWith("![image](", StringComparison.Ordinal) && !tail.EndsWith(')'))
+        {
+            sliced = lastNl > 0 ? sliced[..lastNl].TrimEnd() : "";
+        }
+        return Blank(sliced) is { } kept ? kept + "\u2026" : null;
     }
 
-    [GeneratedRegex(@"<\s*(script|style|noscript|iframe|video|svg)\b[^>]*>.*?<\s*/\s*\1\s*>|<\s*(img|source|input)\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex AboutDropped();
+    private static bool IsShortAboutCaption(string line) =>
+        line.Length is > 0 and <= 80 && !line.StartsWith("\u2022 ", StringComparison.Ordinal) && line.EndsWith(':');
+
+    private static string KeepAboutImage(string rawUrl)
+    {
+        var url = Blank(Decoded(rawUrl));
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return "\n\u001e\n";
+        var host = uri.Host.ToLowerInvariant();
+        var allowedHost = host is "steamcdn-a.akamaihd.net" or "store.steampowered.com" or "steamstatic.com"
+            || host.EndsWith(".steamstatic.com", StringComparison.Ordinal);
+        if (!allowedHost) return "\n\u001e\n";
+        var path = uri.AbsolutePath.ToLowerInvariant();
+        var allowedExt = path.EndsWith(".png", StringComparison.Ordinal)
+            || path.EndsWith(".jpg", StringComparison.Ordinal)
+            || path.EndsWith(".jpeg", StringComparison.Ordinal)
+            || path.EndsWith(".webp", StringComparison.Ordinal)
+            || path.EndsWith(".gif", StringComparison.Ordinal);
+        if (!allowedExt) return "\n\u001e\n";
+        return $"\n![image]({url})\n";
+    }
+
+    [GeneratedRegex(@"<\s*img\b[^>]*\bsrc\s*=\s*(?:""([^""]*)""|'([^']*)')[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutImg();
+
+    [GeneratedRegex(@"<\s*(script|style|noscript|iframe|svg)\b[^>]*>.*?<\s*/\s*\1\s*>|<\s*input\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutDroppedCode();
+
+    [GeneratedRegex(@"<\s*video\b[^>]*>.*?<\s*/\s*video\s*>|<\s*(img|source)\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutDroppedMedia();
+
+    [GeneratedRegex(@"<\s*li\b[^>]*>(?:\s*<\s*(?:p|div)\b[^>]*>)+", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutItemOpen();
+
+    [GeneratedRegex(@"(?:<\s*/\s*(?:p|div)\s*>\s*)+<\s*/\s*li\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutItemClose();
 
     [GeneratedRegex(@"<\s*li\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex AboutItem();

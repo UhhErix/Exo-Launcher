@@ -23,6 +23,27 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+pub const MUSIC_LIVE_WORD_CAP: usize = 48;
+
+pub fn lyric_word_color(w: &exo_rpc::LyricsWord, pos_ms: f64) -> Color {
+    let fg = exo_kit::FG;
+    if pos_ms >= w.end {
+        if w.bg { fg.alpha(0.84) } else { fg }
+    } else if pos_ms >= w.start {
+        let frac = ((pos_ms - w.start) / (w.end - w.start).max(40.0)).clamp(0.0, 1.0) as f32;
+        let a = if w.bg {
+            0.58 + 0.26 * frac
+        } else {
+            0.65 + 0.35 * frac
+        };
+        fg.alpha(a)
+    } else if w.bg {
+        fg.alpha(0.56)
+    } else {
+        fg.alpha(0.64)
+    }
+}
+
 const MUSIC_SNAPSHOT_FILENAME: &str = "rune-music-snapshot.json";
 
 fn read_music_snapshot(path: &Path) -> Option<MusicDiskSnapshot> {
@@ -977,6 +998,8 @@ pub struct MediaStateInner {
     pub music_recent: Vec<PlayerCard>,
     pub music_home_sections: Vec<PlayerSection>,
     pub music_home_frozen: bool,
+    pub music_home_pending: Option<Vec<PlayerSection>>,
+    pub music_recent_pending: Option<Vec<PlayerCard>>,
     pub music_page_data: Option<PlayerViewData>,
     pub music_page_loading: bool,
     pub music_page_error: Option<String>,
@@ -1023,9 +1046,9 @@ pub struct MediaStateInner {
     pub music_lyrics_active_idx: Option<usize>,
     pub music_lyrics_scrolled_idx: Option<usize>,
     pub music_lyrics_scroll_pending: bool,
-    pub music_lyrics_viewport_top: f32,
-    pub music_lyrics_viewport_h: f32,
+    pub music_lyrics_viewport_rect: Live<[f32; 4]>,
     pub music_lyrics_scroll_y: std::rc::Rc<Cell<f32>>,
+    pub music_live_word_colors: Vec<Live<Color>>,
     pub music_last_play_request: Option<String>,
     pub music_related_uri: String,
     pub music_related_sections: Vec<PlayerSection>,
@@ -1083,6 +1106,7 @@ pub struct MediaStateInner {
     pub music_sign_in_message: Option<String>,
     pub music_sign_in_status: Option<String>,
     pub music_home_loading: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub music_snapshot_reading: Option<MusicService>,
     pub music_warmed_at_s: f64,
     pub music_restarts_s: Vec<f64>,
@@ -1198,6 +1222,8 @@ impl MediaState {
                 music_recent: Vec::new(),
                 music_home_sections: Vec::new(),
                 music_home_frozen: false,
+                music_home_pending: None,
+                music_recent_pending: None,
                 music_page_data: None,
                 music_page_loading: false,
                 music_page_error: None,
@@ -1240,9 +1266,11 @@ impl MediaState {
                 music_lyrics_active_idx: None,
                 music_lyrics_scrolled_idx: None,
                 music_lyrics_scroll_pending: false,
-                music_lyrics_viewport_top: 0.0,
-                music_lyrics_viewport_h: 0.0,
+                music_lyrics_viewport_rect: Live::new([0.0; 4]),
                 music_lyrics_scroll_y: std::rc::Rc::new(Cell::new(0.0)),
+                music_live_word_colors: (0..MUSIC_LIVE_WORD_CAP)
+                    .map(|_| Live::new(exo_kit::FG))
+                    .collect(),
                 music_last_play_request: None,
                 music_related_uri: String::new(),
                 music_related_sections: Vec::new(),
@@ -2145,12 +2173,14 @@ impl AppState {
             .map(|p| p.join(MUSIC_SNAPSHOT_FILENAME))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn music_lists_filled(&self) -> bool {
         !self.media.music_home_sections.is_empty()
             || !self.media.music_library.is_empty()
             || !self.media.music_recent.is_empty()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn hydrate_music_snapshot(&mut self) {
         let service = self.media.music_service;
         if self.music_lists_filled() || self.media.music_snapshot_reading == Some(service) {
@@ -2178,6 +2208,7 @@ impl AppState {
         let _ = path;
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn apply_music_snapshot(
         &mut self,
         service: MusicService,
@@ -2204,6 +2235,9 @@ impl AppState {
         }
         self.media.music_home_sections = entry.home_sections;
         self.media.music_recent = entry.recent;
+        if !self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = true;
+        }
         self.media.music_library = entry.library;
         self.media.music_library_filters = entry.library_filters;
         self.media.music_library_top_filters = entry.library_top_filters;
@@ -2293,9 +2327,23 @@ impl AppState {
         if self.status == HostStatus::Standalone {
             return;
         }
-        self.media.music_home_frozen = false;
         self.sync_music_service_from_settings();
-        self.hydrate_music_snapshot();
+        if let Some(pending) = self.media.music_home_pending.take()
+            && !pending.is_empty()
+        {
+            self.media.music_home_sections = pending;
+        }
+        if let Some(pending) = self.media.music_recent_pending.take()
+            && !pending.is_empty()
+        {
+            self.media.music_recent = pending;
+        }
+        if self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = false;
+            self.media.music_home_loading = true;
+        } else {
+            self.media.music_home_frozen = true;
+        }
         if matches!(self.media.music_room_state, MusicRoomState::Error(_)) {
             self.media.music_room_state = MusicRoomState::Loading;
             self.media.music_room_message = None;
@@ -2708,8 +2756,20 @@ impl AppState {
                                 .and_then(|i| self.media.music_lyrics_lines.get(i))
                                 .is_some_and(|l| !l.words.is_empty());
                         if active_has_words {
-                            redraw = true;
-                            schedule(now_s + 1.0 / 30.0);
+                            if let Some(idx) = active
+                                && let Some(line) = self.media.music_lyrics_lines.get(idx)
+                            {
+                                for (wi, w) in line
+                                    .words
+                                    .iter()
+                                    .take(self.media.music_live_word_colors.len())
+                                    .enumerate()
+                                {
+                                    self.media.music_live_word_colors[wi]
+                                        .set(lyric_word_color(w, pos_ms));
+                                }
+                            }
+                            schedule(now_s + 0.08);
                         } else if let Some(next_ms) = self
                             .media
                             .music_lyrics_lines
@@ -2872,7 +2932,29 @@ impl AppState {
     pub fn apply_music_home_sections(&mut self, sections: Vec<PlayerSection>, explicit: bool) {
         if explicit || self.media.music_home_sections.is_empty() || !self.media.music_home_frozen {
             self.media.music_home_sections = sections;
+            self.media.music_home_pending = None;
+            if !self.media.music_home_sections.is_empty() {
+                self.media.music_home_frozen = true;
+            }
             self.save_music_snapshot();
+        } else {
+            let mut filled = false;
+            for cur in &mut self.media.music_home_sections {
+                if cur.items.is_empty()
+                    && let Some(inc) = sections
+                        .iter()
+                        .find(|s| s.title == cur.title && !s.items.is_empty())
+                {
+                    cur.items = inc.items.clone();
+                    filled = true;
+                }
+            }
+            if filled {
+                self.save_music_snapshot();
+            }
+            if !sections.is_empty() {
+                self.media.music_home_pending = Some(sections);
+            }
         }
         self.media.music_home_loading = false;
     }
@@ -2883,7 +2965,10 @@ impl AppState {
         }
         if explicit || self.media.music_recent.is_empty() || !self.media.music_home_frozen {
             self.media.music_recent = items;
+            self.media.music_recent_pending = None;
             self.save_music_snapshot();
+        } else if !items.is_empty() {
+            self.media.music_recent_pending = Some(items);
         }
     }
 

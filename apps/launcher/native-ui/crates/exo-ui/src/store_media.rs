@@ -203,6 +203,8 @@ impl AppState {
         self.store_ext.trailer_seen_frame = false;
         self.store_ext.trailer_known_dur = 0.0;
         self.store_ext.trailer_using_hls_fallback = false;
+        self.store_ext.trailer_a11y_sec.set(None);
+        self.store_ext.trailer_a11y_last_commit.set(0.0);
         self.store_ext.trailer_time_live.set("0:00");
         self.store_ext
             .trailer_progress_live
@@ -211,6 +213,7 @@ impl AppState {
 
     pub fn store_sync_trailer_for_game(&mut self) {
         self.store_stop_trailer();
+        self.store_ext.trailer_resume = None;
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
         let allow_trailers = self.status != HostStatus::Standalone;
@@ -224,15 +227,70 @@ impl AppState {
         }
     }
 
+    pub fn store_restore_trailer_on_return(&mut self) {
+        if self.status == HostStatus::Standalone
+            || self.store_ext.trailer_mf.is_some()
+            || self.store_ext.trailer_player.is_some()
+        {
+            return;
+        }
+        let Some(ShownMedia::Trailer(idx)) = self.store_ext.shown_media else {
+            return;
+        };
+        let Some(app_id) = self.store_game.as_ref().and_then(|g| {
+            g.media
+                .get(idx)
+                .filter(|m| media_has_source(m))
+                .map(|_| g.app_id.clone())
+        }) else {
+            return;
+        };
+        let resume = self
+            .store_ext
+            .trailer_resume
+            .as_ref()
+            .filter(|r| r.app_id == app_id && r.index == idx)
+            .cloned();
+        self.store_ext.trailer_resume = None;
+        let pos = resume.as_ref().map(|r| r.position).filter(|&t| t > 0.05);
+        let dur = resume.as_ref().map(|r| r.duration).filter(|&d| d > 0.0);
+        self.store_start_trailer_with(idx, false, pos, dur);
+    }
+
+    pub fn store_restore_or_sync_media(&mut self) {
+        let Some(ref g) = self.store_game else {
+            return;
+        };
+        match self.store_ext.shown_media {
+            Some(ShownMedia::Trailer(idx))
+                if self.status != HostStatus::Standalone
+                    && g.media.get(idx).is_some_and(media_has_source) =>
+            {
+                if self.store_ext.trailer_mf.is_none() && self.store_ext.trailer_player.is_none() {
+                    self.store_restore_trailer_on_return();
+                }
+            }
+            Some(ShownMedia::Screenshot(idx)) if idx < g.screenshots.len() => {}
+            _ => self.store_sync_trailer_for_game(),
+        }
+    }
+
     pub fn store_select_media(&mut self, shown: ShownMedia) {
         if self.store_ext.shown_media.as_ref() == Some(&shown) {
-            if let ShownMedia::Trailer(idx) = shown
-                && trailer_is_failed(self)
-            {
-                self.store_retry_trailer(idx);
+            if let ShownMedia::Trailer(idx) = shown {
+                if trailer_is_failed(self)
+                    || (self.status != HostStatus::Standalone
+                        && self.store_ext.trailer_mf.is_none()
+                        && self.store_ext.trailer_player.is_none())
+                {
+                    self.store_retry_trailer(idx);
+                } else if self.status != HostStatus::Standalone && !self.store_ext.trailer_playing {
+                    self.store_toggle_trailer_play();
+                }
             }
             return;
         }
+        self.store_ext.trailer_resume = None;
         self.store_stop_trailer();
         self.store_ext.shown_media = Some(shown.clone());
         if let ShownMedia::Trailer(idx) = shown {
@@ -241,6 +299,7 @@ impl AppState {
     }
 
     pub fn store_retry_trailer(&mut self, idx: usize) {
+        self.store_ext.trailer_resume = None;
         self.store_stop_trailer();
         self.store_ext.trailer_retry_seq = self.store_ext.trailer_retry_seq.wrapping_add(1);
         self.store_ext.shown_media = Some(ShownMedia::Trailer(idx));
@@ -248,6 +307,17 @@ impl AppState {
     }
 
     pub fn store_start_trailer(&mut self, idx: usize) {
+        let autoplay = !self.effective_reduce_motion();
+        self.store_start_trailer_with(idx, autoplay, None, None);
+    }
+
+    pub fn store_start_trailer_with(
+        &mut self,
+        idx: usize,
+        autoplay: bool,
+        initial_seek: Option<f64>,
+        initial_dur: Option<f64>,
+    ) {
         if self.status == HostStatus::Standalone {
             return;
         }
@@ -260,25 +330,29 @@ impl AppState {
         let Some((url, is_hls)) = chosen else {
             return;
         };
+        let want_play = autoplay && !self.effective_reduce_motion();
         self.store_ext.trailer_using_hls_fallback = is_hls;
         self.store_ext.trailer_seen_frame = false;
-        self.store_ext.trailer_known_dur = 0.0;
+        self.store_ext.trailer_known_dur = initial_dur
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .unwrap_or(0.0);
+        self.store_ext.trailer_a11y_sec.set(None);
+        self.store_ext.trailer_a11y_last_commit.set(0.0);
         self.store_ext.trailer_time_live.set("Loading…");
         self.store_ext
             .trailer_progress_live
             .set([0.0, 0.0, 0.0, 4.0]);
         let source = NativeMediaSource::classify(&url, None);
         if source.uses_mf_dcomp() {
-            let session = NativeMediaSession::start(
+            let session = NativeMediaSession::start_with_options(
                 source,
                 self.store_ext.trailer_muted,
+                want_play,
+                initial_seek,
+                initial_dur,
                 self.store_ext.waker.clone(),
             );
-            let reduce = self.effective_reduce_motion();
-            self.store_ext.trailer_playing = !reduce;
-            if reduce {
-                session.pause();
-            }
+            self.store_ext.trailer_playing = want_play;
             self.store_ext.trailer_mf = Some(Box::new(session));
             self.store_sync_trailer_live();
             return;
@@ -288,7 +362,10 @@ impl AppState {
         if let Some(ref waker) = self.store_ext.waker {
             player.set_waker(waker.clone());
         }
-        if !self.effective_reduce_motion() {
+        if let Some(seek_t) = initial_seek.filter(|t| t.is_finite() && *t > 0.05) {
+            player.seek(seek_t);
+        }
+        if want_play {
             player.play();
             self.store_ext.trailer_playing = true;
         } else {
@@ -298,7 +375,13 @@ impl AppState {
         self.store_sync_trailer_live();
     }
 
+    #[cfg(test)]
     pub fn store_poll_trailer_state(&mut self) -> bool {
+        let now = self.clock_now();
+        self.store_poll_trailer_state_at(now)
+    }
+
+    pub fn store_poll_trailer_state_at(&mut self, now: f64) -> bool {
         let mut changed = false;
         if let Some(ref p) = self.store_ext.trailer_player {
             if p.time() > 0.01 && !self.store_ext.trailer_seen_frame {
@@ -393,6 +476,23 @@ impl AppState {
                 self.store_sync_trailer_live();
             }
         }
+        let (cur_time, _, playing, _) = self.store_trailer_snapshot();
+        let cur_sec = cur_time.floor().max(0.0) as u64;
+        if changed {
+            self.store_ext.trailer_a11y_sec.set(Some(cur_sec));
+            self.store_ext.trailer_a11y_last_commit.set(now);
+        } else if playing {
+            let prev_sec = self.store_ext.trailer_a11y_sec.get();
+            let last_commit = self.store_ext.trailer_a11y_last_commit.get();
+            if prev_sec.is_none() {
+                self.store_ext.trailer_a11y_sec.set(Some(cur_sec));
+                self.store_ext.trailer_a11y_last_commit.set(now);
+            } else if prev_sec != Some(cur_sec) && (now - last_commit >= 1.0 || now < last_commit) {
+                self.store_ext.trailer_a11y_sec.set(Some(cur_sec));
+                self.store_ext.trailer_a11y_last_commit.set(now);
+                changed = true;
+            }
+        }
         changed
     }
 
@@ -419,7 +519,27 @@ impl AppState {
                 mf.play();
                 self.store_ext.trailer_playing = true;
             }
+        } else if self.status != HostStatus::Standalone
+            && let Some(ShownMedia::Trailer(idx)) = self.store_ext.shown_media
+        {
+            let resume = self.store_ext.trailer_resume.take().filter(|r| {
+                r.index == idx
+                    && self
+                        .store_game
+                        .as_ref()
+                        .is_some_and(|g| g.app_id == r.app_id)
+            });
+            let pos = resume.as_ref().map(|r| r.position).filter(|&t| t > 0.05);
+            let dur = resume.as_ref().map(|r| r.duration).filter(|&d| d > 0.0);
+            self.store_start_trailer_with(idx, true, pos, dur);
         }
+        let (cur_time, _, _, _) = self.store_trailer_snapshot();
+        self.store_ext
+            .trailer_a11y_sec
+            .set(Some(cur_time.floor().max(0.0) as u64));
+        self.store_ext
+            .trailer_a11y_last_commit
+            .set(self.clock_now());
         self.store_sync_trailer_live();
     }
 
@@ -445,6 +565,12 @@ impl AppState {
         } else if let Some(ref mf) = self.store_ext.trailer_mf {
             mf.seek(clamped);
         }
+        self.store_ext
+            .trailer_a11y_sec
+            .set(Some(clamped.floor().max(0.0) as u64));
+        self.store_ext
+            .trailer_a11y_last_commit
+            .set(self.clock_now());
         let label = format_trailer_time_label(clamped, dur, false);
         self.store_ext.trailer_time_live.set(label);
         let frac = if dur > 0.0 {
@@ -571,7 +697,7 @@ fn trailer_control_strip(
         },
     )
     .compact()
-    .busy(loading && cur_time <= 0.01 && dur <= 0.0)
+    .busy(loading && playing && cur_time <= 0.01 && dur <= 0.0)
     .on_press(|s: &mut AppState| s.store_toggle_trailer_play());
 
     let mute_btn = IconBtn::quiet(
@@ -670,6 +796,7 @@ fn trailer_control_strip(
             .font(type_small().features("'tnum' 1"))
             .color(FG.alpha(0.88))
             .align(Align::End)
+            .a11y_value(time_label)
             .live_text(&s.store_ext.trailer_time_live)
     };
 
@@ -900,12 +1027,29 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                                     }),
                             ),
                     );
-                } else if let Some(ref img) = poster_img {
-                    art_surface = art_surface
-                        .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                        .child(trailer_scrim());
                 } else {
-                    art_surface = art_surface.fill(BG);
+                    if let Some(ref img) = poster_img {
+                        art_surface = art_surface
+                            .pixels_fit(img.pixels(), SurfaceFit::Fill)
+                            .child(trailer_scrim());
+                    } else {
+                        art_surface = art_surface.fill(BG);
+                    }
+                    let (resume_t, resume_d) = s
+                        .store_ext
+                        .trailer_resume
+                        .as_ref()
+                        .filter(|r| r.app_id == game.app_id && r.index == trailer_idx)
+                        .map(|r| (r.position, r.duration))
+                        .unwrap_or((0.0, 0.0));
+                    stage_overlays.push(trailer_control_strip(
+                        s,
+                        false,
+                        s.store_ext.trailer_muted,
+                        resume_t,
+                        resume_d,
+                        false,
+                    ));
                 }
             } else {
                 art_surface = art_surface.fill(BG);
@@ -1847,10 +1991,14 @@ mod tests {
             track_w > 100.0,
             "expected measured track width, got {track_w}"
         );
+        if let Some(ref mf) = rt.state.store_ext.trailer_mf {
+            mf.set_test_time(6.0, 10);
+        }
+        rt.frame(0.016);
         let before = rune::commit_generation();
 
-        for step in 1..=10 {
-            let next_t = 5.0 + step as f64 * 2.0;
+        for step in 1..=9 {
+            let next_t = 6.0 + step as f64 * 0.8;
             if let Some(ref mf) = rt.state.store_ext.trailer_mf {
                 mf.set_test_time(next_t, step * 60);
             }
@@ -1860,24 +2008,202 @@ mod tests {
         assert_eq!(
             rune::commit_generation() - before,
             0,
-            "playing trailer time and progress updates must use live channels with zero commits"
+            "sub-second trailer updates must use live channels with zero commits"
         );
         assert_eq!(
             rt.state.store_ext.trailer_time_live.get().as_ref(),
-            "0:25 / 1:40"
+            "0:13 / 1:40"
         );
         assert!(
-            rt.state.store_ext.trailer_progress_live.get()[2] > track_w * 0.24,
+            rt.state.store_ext.trailer_progress_live.get()[2] > track_w * 0.12,
             "live progress bar width must advance with time"
         );
         assert!(rt.wake_deadline().is_some());
 
+        if let Some(ref mf) = rt.state.store_ext.trailer_mf {
+            mf.set_test_time(14.0, 600);
+        }
+        rt.frame(0.15);
+        assert_eq!(
+            rune::commit_generation() - before,
+            1,
+            "crossing 1s with a new whole second must commit once to refresh a11y readout"
+        );
+        let a11y_at_14 = rt.a11y_json();
+        assert!(
+            a11y_at_14.contains("0:14 / 1:40"),
+            "a11y tree must reflect live trailer time after 1s throttle: {a11y_at_14}"
+        );
+
+        if let Some(ref mf) = rt.state.store_ext.trailer_mf {
+            mf.set_test_time(16.0, 720);
+        }
         rt.update(|st, _| st.store_toggle_trailer_play());
         rt.frame(0.15);
         assert!(!rt.state.store_trailer_wants_poll());
         assert!(
             rt.wake_deadline().is_none(),
             "paused trailer must schedule no wakes"
+        );
+        let a11y_paused = rt.a11y_json();
+        assert!(
+            a11y_paused.contains("0:16 / 1:40"),
+            "pausing must immediately refresh a11y readout"
+        );
+
+        rt.update(|st, _| st.store_seek_trailer(45.0));
+        rt.frame(0.15);
+        let a11y_seek = rt.a11y_json();
+        assert!(
+            a11y_seek.contains("0:45 / 1:40"),
+            "seeking must immediately refresh a11y readout"
+        );
+    }
+
+    #[test]
+    fn store_trailer_and_title_survive_room_switch_and_play_works() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, ImageCache, Runtime};
+
+        let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 32 << 20);
+        let logo_img = cache.rgba(64, 32, vec![255u8; 64 * 32 * 4]);
+        let _ = logo_img.wait();
+
+        let mut s = AppState::with_demo_games();
+        s.status = HostStatus::Connected;
+        s.settings.reduce_motion = false;
+        s.image_cache = Some(cache);
+        let logo_url = StoreArt::steam_url("892970", "logo");
+        let logo_dim = bucket_dim(640.0);
+        let logo_key = format!(
+            "rem:{}@{logo_dim:.0}",
+            remote_art::canonical_cache_key(&logo_url)
+        );
+        s.images
+            .borrow_mut()
+            .insert(logo_key, Some(logo_img), CacheRoom::Store, logo_dim, 1.0);
+
+        s.switch_room(Room::Store);
+        s.open_store_game("892970");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "892970".into(),
+            name: "Valheim".into(),
+            media: vec![StoreMedia {
+                thumb: String::new(),
+                av1: Some("https://video.akamai.steamstatic.com/valheim/dash_av1.mpd".into()),
+                hls: Some("https://video.akamai.steamstatic.com/valheim/hls.m3u8".into()),
+            }],
+            ..Default::default()
+        });
+        s.store_ext.shown_media = Some(ShownMedia::Trailer(0));
+        s.store_ext.trailer_seen_frame = true;
+        s.store_ext.trailer_known_dur = 87.0;
+        s.store_ext.trailer_playing = true;
+        s.store_ext.trailer_mf = Some(Box::new(NativeMediaSession::for_test(
+            NativeMediaState::Playing,
+            12.4,
+            Some(87.0),
+        )));
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.presented("sg-title-892970").is_some());
+        assert!(rt.presented("sg-logo-892970").is_none());
+        assert!(rt.presented("sg-trailer-controls").is_some());
+
+        let (dx, dy) = rt.find("nav-devices").expect("nav-devices");
+        rt.pointer_move(dx, dy);
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        assert_eq!(rt.state.room, Room::Devices);
+        assert!(rt.state.store_ext.trailer_mf.is_none());
+        assert!(rt.state.store_ext.trailer_resume.is_some());
+
+        let (sx, sy) = rt.find("nav-store").expect("nav-store");
+        rt.pointer_move(sx, sy);
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+
+        assert_eq!(rt.state.room, Room::Store);
+        assert!(
+            rt.presented("sg-title-892970").is_some(),
+            "title must remain text on return"
+        );
+        assert!(
+            rt.presented("sg-logo-892970").is_none(),
+            "title must not swap to a logo image on return"
+        );
+        assert!(
+            rt.state.store_ext.trailer_mf.is_some(),
+            "returning to Store must restore a trailer session"
+        );
+        assert!(!rt.state.store_ext.trailer_playing);
+        assert!(
+            rt.presented("sg-trailer-controls").is_some(),
+            "trailer controls must be visible on return"
+        );
+        assert!(
+            rt.presented("sg-trailer-play").is_some(),
+            "Play trailer button must be presented on return"
+        );
+        let a11y_return = rt.a11y_json();
+        assert!(a11y_return.contains("Play trailer"));
+        assert!(
+            a11y_return.contains("0:12 / 1:27"),
+            "restored paused trailer must keep saved position: {a11y_return}"
+        );
+
+        let (px, py) = rt.find("sg-trailer-play").expect("sg-trailer-play");
+        rt.pointer_move(px, py);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(6.0 / 60.0);
+        rt.settle_all();
+        rt.frame(7.0 / 60.0);
+
+        assert!(
+            rt.state.store_ext.trailer_playing,
+            "pressing Play after room return must start playback"
+        );
+        assert!(
+            rt.state
+                .store_ext
+                .trailer_mf
+                .as_ref()
+                .is_some_and(|mf| mf.is_playing())
+        );
+        assert!(rt.a11y_json().contains("Pause trailer"));
+
+        rt.update(|st, _| st.switch_room(Room::Devices));
+        rt.frame(8.0 / 60.0);
+        rt.update(|st, _| st.switch_room(Room::Store));
+        rt.frame(9.0 / 60.0);
+        rt.settle_all();
+        rt.frame(10.0 / 60.0);
+        assert!(!rt.state.store_ext.trailer_playing);
+
+        let (tx, ty) = rt.find("sg-thumb-trailer-0").expect("sg-thumb-trailer-0");
+        rt.pointer_move(tx, ty);
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(11.0 / 60.0);
+        rt.settle_all();
+        rt.frame(12.0 / 60.0);
+        assert!(
+            rt.state.store_ext.trailer_playing,
+            "clicking Trailer 1 thumbnail after return must start playback"
         );
     }
 

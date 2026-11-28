@@ -1392,13 +1392,15 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let island_cap = island::capsule(s, scale);
 
     let top_fade = el()
+        .key("shell-top-fade")
+        .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(74.0)
+        .h(exo_kit::TITLEBAR_HEIGHT + 12.0)
         .linear_gradient(
             std::f32::consts::PI,
             [
-                (0.0, BG.alpha(0.42)),
-                (0.58, BG.alpha(0.16)),
+                (0.0, BG.alpha(1.0)),
+                (0.80, BG.alpha(0.98)),
                 (1.0, BG.alpha(0.0)),
             ],
         );

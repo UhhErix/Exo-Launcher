@@ -456,15 +456,334 @@ pub fn format_shop_price(amount: i64, currency: &str, exponent: i32) -> String {
 
 pub const MAX_SHOP_VIDEO_PLAYERS: usize = 2;
 const MAX_SHOP_STILL_DECODES: usize = 2;
+const MAX_SHOP_ANIM_DECODES: usize = 2;
+const MAX_SHOP_ANIM_CACHE_ENTRIES: usize = 24;
+const MAX_SHOP_ANIM_CACHE_BYTES: usize = 16 << 20;
+const MAX_SHOP_ANIM_FRAMES: usize = 96;
+const MAX_SHOP_ANIM_CLIP_BYTES: usize = 4 << 20;
 const MAX_SHOP_DETAIL_CACHE: usize = 64;
 const SHOP_TRY_ON_SECS: f64 = 8.0;
-const SHOP_EFFECT_FRAME_STEP_SECS: f64 = 1.0 / 24.0;
+const SHOP_ANIM_MAX_FPS: f64 = 24.0;
+const SHOP_ANIM_FRAME_STEP_SECS: f64 = 1.0 / SHOP_ANIM_MAX_FPS;
 
 #[derive(Clone)]
 pub enum ShopStillSlot {
     Loading,
     Ready(rune::Image),
     Failed,
+}
+
+#[derive(Clone)]
+pub struct ShopAnimFrame {
+    pub rgba: Vec<u8>,
+    pub end_secs: f64,
+}
+
+#[derive(Clone)]
+pub struct ShopAnimClip {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: rune::Pixels,
+    pub frames: std::sync::Arc<Vec<ShopAnimFrame>>,
+    pub period_secs: f64,
+    pub plays: Option<u32>,
+    pub decoded_bytes: usize,
+}
+
+impl ShopAnimClip {
+    fn from_decoded(decoded: DecodedShopAnim) -> Self {
+        let pixels = rune::Pixels::new();
+        if let Some(first) = decoded.frames.first() {
+            pixels.set(decoded.width, decoded.height, first.rgba.clone());
+        }
+        Self {
+            width: decoded.width,
+            height: decoded.height,
+            pixels,
+            frames: std::sync::Arc::new(decoded.frames),
+            period_secs: decoded.period_secs,
+            plays: decoded.plays,
+            decoded_bytes: decoded.decoded_bytes,
+        }
+    }
+
+    pub fn is_animated(&self) -> bool {
+        self.frames.len() > 1 && self.period_secs > 0.0
+    }
+
+    pub fn frame_index_at(&self, elapsed_secs: f64) -> Option<usize> {
+        if self.frames.is_empty() {
+            return None;
+        }
+        if !self.is_animated() {
+            return Some(0);
+        }
+        let t = elapsed_secs.max(0.0);
+        let play = (t / self.period_secs).floor();
+        if self.plays.is_some_and(|n| play >= f64::from(n)) {
+            return None;
+        }
+        let within = t - play * self.period_secs;
+        let idx = self
+            .frames
+            .partition_point(|f| f.end_secs <= within)
+            .min(self.frames.len() - 1);
+        Some(idx)
+    }
+}
+
+#[derive(Clone)]
+pub enum ShopAnimSlot {
+    Loading,
+    Ready(ShopAnimClip),
+    Failed,
+}
+
+struct DecodedShopAnim {
+    width: u32,
+    height: u32,
+    frames: Vec<ShopAnimFrame>,
+    period_secs: f64,
+    plays: Option<u32>,
+    decoded_bytes: usize,
+}
+
+#[cfg(windows)]
+struct ShopAnimJob {
+    cache_key: String,
+    url: String,
+    dir: std::path::PathBuf,
+    max_w: u32,
+    max_h: u32,
+    handle: rune::AppHandle<AppState>,
+}
+
+#[cfg(windows)]
+static SHOP_ANIM_QUEUE: LazyLock<Mutex<(VecDeque<ShopAnimJob>, usize)>> =
+    LazyLock::new(|| Mutex::new((VecDeque::new(), 0)));
+
+fn fit_within_box(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if w == 0 || h == 0 {
+        return (1, 1);
+    }
+    let mw = max_w.max(1);
+    let mh = max_h.max(1);
+    if w <= mw && h <= mh {
+        return (w, h);
+    }
+    let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64);
+    let nw = ((w as f64 * scale).round() as u32).clamp(1, mw);
+    let nh = ((h as f64 * scale).round() as u32).clamp(1, mh);
+    (nw, nh)
+}
+
+fn shop_anim_loop_plays(count: image::metadata::LoopCount, gif_style: bool) -> Option<u32> {
+    match count {
+        image::metadata::LoopCount::Infinite => None,
+        image::metadata::LoopCount::Finite(n) => {
+            let v = n.get();
+            Some(if gif_style { v.saturating_add(1) } else { v })
+        }
+    }
+}
+
+fn decimate_shop_anim_frames(
+    source_frames: image::Frames<'_>,
+    src_w: u32,
+    src_h: u32,
+    max_w: u32,
+    max_h: u32,
+    plays: Option<u32>,
+) -> Option<DecodedShopAnim> {
+    if src_w == 0 || src_h == 0 || src_w > 8192 || src_h > 8192 {
+        return None;
+    }
+    let (tw, th) = fit_within_box(src_w, src_h, max_w, max_h);
+    let frame_bytes = (tw as usize).saturating_mul(th as usize).saturating_mul(4);
+    if frame_bytes == 0 || frame_bytes > MAX_SHOP_ANIM_CLIP_BYTES {
+        return None;
+    }
+    let mut kept: Vec<ShopAnimFrame> = Vec::new();
+    let mut src_elapsed = 0.0_f64;
+    let mut next_keep = 0.0_f64;
+    let mut total_bytes = 0usize;
+    for next in source_frames {
+        let frame = match next {
+            Ok(f) => f,
+            Err(_) if !kept.is_empty() => break,
+            Err(_) => return None,
+        };
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let ms = f64::from(numer) / f64::from(denom.max(1));
+        let dur = if ms <= 10.0 { 0.1 } else { ms / 1000.0 };
+        let frame_start = src_elapsed;
+        src_elapsed += dur;
+        if !kept.is_empty() && frame_start + 1e-6 < next_keep {
+            if let Some(last) = kept.last_mut() {
+                last.end_secs = src_elapsed;
+            }
+            continue;
+        }
+        if kept.len() >= MAX_SHOP_ANIM_FRAMES
+            || total_bytes.saturating_add(frame_bytes) > MAX_SHOP_ANIM_CLIP_BYTES
+        {
+            if let Some(last) = kept.last_mut() {
+                last.end_secs = src_elapsed;
+            }
+            continue;
+        }
+        let buf = frame.into_buffer();
+        let resized = if buf.width() != tw || buf.height() != th {
+            image::imageops::resize(&buf, tw, th, image::imageops::FilterType::Triangle)
+        } else {
+            buf
+        };
+        let rgba = resized.into_raw();
+        total_bytes = total_bytes.saturating_add(rgba.len());
+        kept.push(ShopAnimFrame {
+            rgba,
+            end_secs: src_elapsed,
+        });
+        while next_keep <= frame_start + 1e-6 {
+            next_keep += SHOP_ANIM_FRAME_STEP_SECS;
+        }
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    let period_secs = kept.last().map_or(0.0, |f| f.end_secs);
+    Some(DecodedShopAnim {
+        width: tw,
+        height: th,
+        frames: kept,
+        period_secs,
+        plays,
+        decoded_bytes: total_bytes,
+    })
+}
+
+fn decode_shop_anim_frames(bytes: &[u8], max_w: u32, max_h: u32) -> Option<DecodedShopAnim> {
+    use image::{AnimationDecoder, ImageDecoder};
+    let mw = max_w.max(32);
+    let mh = max_h.max(32);
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && let Ok(dec) = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))
+        && dec.is_apng().unwrap_or(false)
+    {
+        let (w, h) = dec.dimensions();
+        if let Ok(apng) = dec.apng() {
+            let plays = shop_anim_loop_plays(apng.loop_count(), false);
+            return decimate_shop_anim_frames(apng.into_frames(), w, h, mw, mh, plays);
+        }
+    }
+    if bytes.len() > 12
+        && &bytes[..4] == b"RIFF"
+        && &bytes[8..12] == b"WEBP"
+        && let Ok(mut dec) = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes))
+        && dec.has_animation()
+    {
+        let _ = dec.set_background_color(image::Rgba([0, 0, 0, 0]));
+        let (w, h) = dec.dimensions();
+        let plays = shop_anim_loop_plays(dec.loop_count(), false);
+        return decimate_shop_anim_frames(dec.into_frames(), w, h, mw, mh, plays);
+    }
+    if bytes.starts_with(b"GIF8")
+        && let Ok(dec) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+    {
+        let (w, h) = dec.dimensions();
+        let plays = shop_anim_loop_plays(dec.loop_count(), true);
+        return decimate_shop_anim_frames(dec.into_frames(), w, h, mw, mh, plays);
+    }
+    let img = image::load_from_memory(bytes).ok()?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (tw, th) = fit_within_box(w, h, mw, mh);
+    let out = if w != tw || h != th {
+        image::imageops::resize(&rgba, tw, th, image::imageops::FilterType::Triangle)
+    } else {
+        rgba
+    };
+    let raw = out.into_raw();
+    let decoded_bytes = raw.len();
+    Some(DecodedShopAnim {
+        width: tw,
+        height: th,
+        frames: vec![ShopAnimFrame {
+            rgba: raw,
+            end_secs: 0.0,
+        }],
+        period_secs: 0.0,
+        plays: None,
+        decoded_bytes,
+    })
+}
+
+fn insert_shop_anim_slot(ad: &DiscordAdminState, key: String, slot: ShopAnimSlot) {
+    let mut map = ad.shop_anim_clips.borrow_mut();
+    let mut order = ad.shop_anim_clip_order.borrow_mut();
+    map.insert(key.clone(), slot);
+    order.retain(|k| k != &key);
+    order.push_back(key);
+    let total_bytes = |m: &HashMap<String, ShopAnimSlot>| -> usize {
+        m.values()
+            .map(|s| match s {
+                ShopAnimSlot::Ready(c) => c.decoded_bytes,
+                _ => 0,
+            })
+            .sum()
+    };
+    while map.len() > MAX_SHOP_ANIM_CACHE_ENTRIES
+        || (map.len() > 1 && total_bytes(&map) > MAX_SHOP_ANIM_CACHE_BYTES)
+    {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        map.remove(&oldest);
+    }
+}
+
+#[cfg(windows)]
+fn enqueue_shop_anim_decode(job: ShopAnimJob) {
+    let mut guard = SHOP_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.0.push_back(job);
+    if guard.1 >= MAX_SHOP_ANIM_DECODES {
+        return;
+    }
+    guard.1 += 1;
+    drop(guard);
+    let _ = std::thread::Builder::new()
+        .name("exo-shop-anim".into())
+        .spawn(|| {
+            loop {
+                let job = {
+                    let mut g = SHOP_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(next) = g.0.pop_front() else {
+                        g.1 = g.1.saturating_sub(1);
+                        return;
+                    };
+                    next
+                };
+                let decoded = exo_rpc::remote_art::fetch_cached_image(&job.url, &job.dir)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|bytes| decode_shop_anim_frames(&bytes, job.max_w, job.max_h));
+                let key = job.cache_key;
+                job.handle.update_if(move |s, _| {
+                    let slot = match decoded {
+                        Some(d) => ShopAnimSlot::Ready(ShopAnimClip::from_decoded(d)),
+                        None => ShopAnimSlot::Failed,
+                    };
+                    insert_shop_anim_slot(&s.discord.admin, key, slot);
+                    s.room == Room::Discord
+                        && s.discord.shop_open
+                        && (s.discord.admin.shop_hovered_card.is_some()
+                            || s.discord.admin.shop_focused_card.is_some()
+                            || s.discord.admin.shop_selected.is_some())
+                });
+            }
+        });
 }
 
 #[cfg(windows)]
@@ -578,15 +897,99 @@ pub struct ShopVideoPlayerEntry {
     pub last_playing: bool,
 }
 
+pub struct ShopAnimPlayback {
+    pub clip: ShopAnimClip,
+    pub started_at: Option<f64>,
+    pub shown_frame: usize,
+    pub finished: bool,
+}
+
 #[derive(Default)]
 pub struct ShopAnimPool {
     pub players: HashMap<String, ShopVideoPlayerEntry>,
+    pub anims: HashMap<String, ShopAnimPlayback>,
+    pub anim_next_tick: Option<f64>,
     pub seq: u64,
 }
 
 impl ShopAnimPool {
     pub fn active_count(&self) -> usize {
         self.players.len()
+    }
+
+    pub fn has_active_anims(&self) -> bool {
+        self.anims
+            .values()
+            .any(|a| a.clip.is_animated() && !a.finished)
+    }
+
+    pub fn bind_anim(&mut self, slot_key: &str, clip: &ShopAnimClip) {
+        if let Some(existing) = self.anims.get(slot_key)
+            && existing.clip.pixels.signature().0 == clip.pixels.signature().0
+        {
+            return;
+        }
+        if let Some(first) = clip.frames.first() {
+            clip.pixels.set(clip.width, clip.height, first.rgba.clone());
+        }
+        self.anims.insert(
+            slot_key.to_string(),
+            ShopAnimPlayback {
+                clip: clip.clone(),
+                started_at: None,
+                shown_frame: 0,
+                finished: !clip.is_animated(),
+            },
+        );
+    }
+
+    pub fn step_anims(&mut self, now: f64) -> Option<f64> {
+        let mut any_running = false;
+        let step_due = self.anim_next_tick.is_none_or(|due| now >= due);
+        for entry in self.anims.values_mut() {
+            if !entry.clip.is_animated() || entry.finished {
+                continue;
+            }
+            let started = *entry.started_at.get_or_insert(now);
+            if step_due {
+                match entry.clip.frame_index_at(now - started) {
+                    Some(idx) => {
+                        if idx != entry.shown_frame {
+                            entry.shown_frame = idx;
+                            if let Some(frame) = entry.clip.frames.get(idx) {
+                                entry.clip.pixels.set(
+                                    entry.clip.width,
+                                    entry.clip.height,
+                                    frame.rgba.clone(),
+                                );
+                            }
+                        }
+                        any_running = true;
+                    }
+                    None => {
+                        entry.finished = true;
+                    }
+                }
+            } else {
+                any_running = true;
+            }
+        }
+        if !any_running {
+            self.anim_next_tick = None;
+            return None;
+        }
+        if step_due {
+            let next = match self.anim_next_tick {
+                Some(prev) if prev + SHOP_ANIM_FRAME_STEP_SECS > now + 0.001 => {
+                    prev + SHOP_ANIM_FRAME_STEP_SECS
+                }
+                _ => now + SHOP_ANIM_FRAME_STEP_SECS,
+            };
+            self.anim_next_tick = Some(next);
+            Some(next)
+        } else {
+            self.anim_next_tick
+        }
     }
 
     pub fn acquire_video(&mut self, key: &str, url: &str, waker: Option<Waker>) -> Option<Player> {
@@ -596,9 +999,15 @@ impl ShopAnimPool {
         if let Some(entry) = self.players.get_mut(key) {
             if entry.url == url {
                 entry.last_used = seq;
-                entry.player.set_muted(true);
-                entry.player.set_looping(true);
-                if !matches!(entry.player.state(), PlayerState::Failed(_)) {
+                if !entry.player.muted() {
+                    entry.player.set_muted(true);
+                }
+                if !entry.player.looping() {
+                    entry.player.set_looping(true);
+                }
+                if !matches!(entry.player.state(), PlayerState::Failed(_))
+                    && !entry.player.is_playing()
+                {
                     entry.player.play();
                 }
                 return Some(entry.player.clone());
@@ -626,6 +1035,7 @@ impl ShopAnimPool {
             player.set_waker(w);
         }
         player.play();
+        let init_state = player.state();
         let out = player.clone();
         self.players.insert(
             key.to_string(),
@@ -633,8 +1043,8 @@ impl ShopAnimPool {
                 url: url.to_string(),
                 player,
                 last_used: seq,
-                last_failed: false,
-                last_playing: false,
+                last_failed: matches!(init_state, PlayerState::Failed(_)),
+                last_playing: matches!(init_state, PlayerState::Playing | PlayerState::Ready),
             },
         );
         Some(out)
@@ -654,17 +1064,21 @@ impl ShopAnimPool {
                 changed = true;
             }
         }
+        self.anims.retain(|k, _| k.starts_with(prefix));
+        if self.anims.is_empty() {
+            self.anim_next_tick = None;
+        }
         changed
     }
 
     pub fn pause_all(&mut self) -> bool {
-        if self.players.is_empty() {
-            return false;
-        }
+        let had_players = !self.players.is_empty();
         for (_, entry) in self.players.drain() {
             entry.player.pause();
         }
-        true
+        self.anims.clear();
+        self.anim_next_tick = None;
+        had_players
     }
 
     pub fn poll_state_changes(&mut self) -> bool {
@@ -1063,6 +1477,7 @@ struct ShopOwnerIdentity {
     banner_url: Option<String>,
     accent_color: Option<u32>,
     bio: String,
+    status_line: String,
 }
 
 impl ShopOwnerIdentity {
@@ -1136,22 +1551,26 @@ impl ShopOwnerIdentity {
             }
         });
         let accent_color = acct.and_then(|a| a.accent_color);
-        let bio = acct
-            .map(|a| a.bio.trim())
-            .filter(|b| !b.is_empty())
-            .or_else(|| {
-                s.discord
-                    .custom_status
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|b| !b.is_empty())
-            })
-            .unwrap_or(match status.as_str() {
-                "idle" => "Idle",
-                "dnd" => "Do not disturb",
-                "offline" | "invisible" => "Offline",
-                _ => "Online",
-            })
+        let fallback_status = match status.as_str() {
+            "idle" => "Idle",
+            "dnd" => "Do not disturb",
+            "offline" | "invisible" => "Offline",
+            _ => "Online",
+        };
+        let custom_status = s
+            .discord
+            .custom_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|b| !b.is_empty());
+        let account_bio = acct.map(|a| a.bio.trim()).filter(|b| !b.is_empty());
+        let bio = account_bio
+            .or(custom_status)
+            .unwrap_or(fallback_status)
+            .to_string();
+        let status_line = custom_status
+            .or(account_bio)
+            .unwrap_or(fallback_status)
             .to_string();
         Self {
             name,
@@ -1161,6 +1580,7 @@ impl ShopOwnerIdentity {
             banner_url,
             accent_color,
             bio,
+            status_line,
         }
     }
 }
@@ -1294,7 +1714,7 @@ fn shop_owner_avatar_base(
         .center();
     let av_dim = if size <= 56.0 { 64.0 } else { 128.0 };
     if let Some(ref url) = owner.avatar_url
-        && let Some(img) = s.remote_image_in_room(url, av_dim, scale, CacheRoom::Discord)
+        && let Some(img) = s.discord_remote_image_sized(url, av_dim, scale)
         && img.is_ready()
         && img.error().is_none()
     {
@@ -1454,30 +1874,122 @@ fn shop_load_still_chain(
     (None, true)
 }
 
-fn shop_load_item_image(
+fn shop_load_anim_chain(
+    s: &AppState,
+    urls: &[&str],
+    max_w: u32,
+    max_h: u32,
+) -> (Option<ShopAnimClip>, bool) {
+    let mw = max_w.clamp(32, 384);
+    let mh = max_h.clamp(32, 384);
+    for &url in urls {
+        if !url.starts_with("https://")
+            || url.contains(".exo-launcher.local")
+            || exo_rpc::remote_art::parse_allowed_https(url).is_none()
+        {
+            continue;
+        }
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let anim_key = format!("shop-anim:{canonical}@{mw}x{mh}");
+        let cached = s
+            .discord
+            .admin
+            .shop_anim_clips
+            .borrow()
+            .get(&anim_key)
+            .cloned();
+        match cached {
+            Some(ShopAnimSlot::Ready(clip)) => return (Some(clip), false),
+            Some(ShopAnimSlot::Failed) => continue,
+            Some(ShopAnimSlot::Loading) => return (None, false),
+            None => {}
+        }
+
+        #[cfg(windows)]
+        if let (Some(dir), Some(handle)) = (s.remote_cache_dir.clone(), s.handle.clone()) {
+            insert_shop_anim_slot(&s.discord.admin, anim_key.clone(), ShopAnimSlot::Loading);
+            enqueue_shop_anim_decode(ShopAnimJob {
+                cache_key: anim_key,
+                url: url.to_string(),
+                dir,
+                max_w: mw,
+                max_h: mh,
+                handle,
+            });
+            return (None, false);
+        }
+
+        if let Some(ref dir) = s.remote_cache_dir {
+            let cached_path = exo_rpc::remote_art::cache_path_for(dir, url);
+            #[cfg(test)]
+            let path = if !cached_path.is_file()
+                && let Some(fetcher) = s.test_remote_fetcher.as_ref()
+                && let Some(fetched) = fetcher(url, dir)
+            {
+                fetched
+            } else {
+                cached_path
+            };
+            #[cfg(not(test))]
+            let path = cached_path;
+            if path.is_file()
+                && let Ok(bytes) = std::fs::read(&path)
+                && let Some(decoded) = decode_shop_anim_frames(&bytes, mw, mh)
+            {
+                let clip = ShopAnimClip::from_decoded(decoded);
+                insert_shop_anim_slot(
+                    &s.discord.admin,
+                    anim_key,
+                    ShopAnimSlot::Ready(clip.clone()),
+                );
+                return (Some(clip), false);
+            }
+        }
+        insert_shop_anim_slot(&s.discord.admin, anim_key, ShopAnimSlot::Failed);
+    }
+    (None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_load_item_pixels(
     s: &AppState,
     item: &DiscordShopItem,
     prod_sku: &str,
-    dim: f32,
+    anim_slot_key: &str,
+    display_w: f32,
+    display_h: f32,
     animate: bool,
     scale: f32,
-) -> (Option<rune::Image>, bool) {
+) -> (Option<rune::Pixels>, bool, bool) {
+    let sc = scale.clamp(1.0, 2.5);
+    let still_dim = display_w.max(display_h).max(32.0);
     let static_cands = shop_item_static_candidates(item, prod_sku);
     let static_refs: Vec<&str> = static_cands.iter().map(String::as_str).collect();
-    let (static_img, static_failed) = shop_load_still_chain(s, &static_refs, dim, scale);
+    let (static_img, static_failed) = shop_load_still_chain(s, &static_refs, still_dim, scale);
 
+    let mut anim_failed = false;
     if animate {
         let anim_cands = shop_item_animated_image_candidates(item, prod_sku);
         let anim_refs: Vec<&str> = anim_cands.iter().map(String::as_str).collect();
-        if let Some(anim_img) = s
-            .remote_image_chain(&anim_refs, dim, scale, CacheRoom::Discord)
-            .filter(|img| img.is_ready() && img.error().is_none())
-        {
-            return (Some(anim_img), false);
+        let max_w = (display_w * sc).ceil().clamp(32.0, 384.0) as u32;
+        let max_h = (display_h * sc).ceil().clamp(32.0, 384.0) as u32;
+        let (clip_opt, failed) = shop_load_anim_chain(s, &anim_refs, max_w, max_h);
+        anim_failed = failed;
+        if let Some(clip) = clip_opt {
+            s.discord
+                .admin
+                .shop_anim_pool
+                .borrow_mut()
+                .bind_anim(anim_slot_key, &clip);
+            return (Some(clip.pixels), false, false);
         }
     }
 
-    (static_img, static_failed)
+    (
+        static_img.map(|img| img.pixels().clone()),
+        anim_failed,
+        static_failed,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1486,6 +1998,7 @@ fn shop_avatar_with_decoration(
     owner: &ShopOwnerIdentity,
     prod_sku: &str,
     dec_item: &DiscordShopItem,
+    anim_slot_key: &str,
     av_size: f32,
     status_ring_bg: Option<Color>,
     animate: bool,
@@ -1494,13 +2007,22 @@ fn shop_avatar_with_decoration(
     let mut wrap = shop_owner_avatar_base(s, owner, av_size, status_ring_bg, scale);
     let dec_sz = (av_size * 1.2).round();
     let off = -((dec_sz - av_size) * 0.5);
-    let (img, failed) = shop_load_item_image(s, dec_item, prod_sku, 180.0, animate, scale);
-    if let Some(dec_img) = img {
+    let (pix, _, failed) = shop_load_item_pixels(
+        s,
+        dec_item,
+        prod_sku,
+        anim_slot_key,
+        dec_sz,
+        dec_sz,
+        animate,
+        scale,
+    );
+    if let Some(dec_pix) = pix {
         wrap = wrap.child(
             el().pin(Some(off), Some(off), None, None)
                 .size(dec_sz, dec_sz)
                 .inert()
-                .pixels_fit(dec_img.pixels(), SurfaceFit::Fit),
+                .pixels_fit(&dec_pix, SurfaceFit::Fit),
         );
     } else if failed {
         wrap = wrap.child(
@@ -1520,6 +2042,7 @@ fn shop_decoration_stage(
     owner: &ShopOwnerIdentity,
     prod: &DiscordShopProduct,
     dec_item: &DiscordShopItem,
+    slot_prefix: &str,
     stage_h: f32,
     av_size: f32,
     animate: bool,
@@ -1530,11 +2053,13 @@ fn shop_decoration_stage(
         Some(dec_item),
         el().w_full().h(stage_h).fill(subtle_fill()).center(),
     );
+    let dec_slot = format!("{slot_prefix}:dec");
     let (av, failed) = shop_avatar_with_decoration(
         s,
         owner,
         &prod.sku_id,
         dec_item,
+        &dec_slot,
         av_size,
         Some(BG),
         animate,
@@ -1607,6 +2132,7 @@ fn shop_nameplate_row(
     }
 
     let mut video_playing = false;
+    let mut video_player: Option<Player> = None;
     if animate
         && let Some(video_url) = shop_nameplate_video_url(plate_item)
         && let Some(player) = s.discord.admin.shop_anim_pool.borrow_mut().acquire_video(
@@ -1614,30 +2140,49 @@ fn shop_nameplate_row(
             &video_url,
             s.store_ext.waker.clone(),
         )
-        && matches!(player.state(), PlayerState::Ready | PlayerState::Playing)
     {
-        video_playing = true;
-        card = card.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .opacity(0.68)
-                .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
-                .inert()
-                .video(&player, SurfaceFit::Fill),
-        );
+        if matches!(player.state(), PlayerState::Ready | PlayerState::Playing) {
+            video_playing = true;
+            card = card.child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .opacity(0.68)
+                    .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
+                    .inert()
+                    .video(&player, SurfaceFit::Fill),
+            );
+        } else {
+            video_player = Some(player);
+        }
     }
 
-    let (img, failed) = if video_playing {
-        (None, false)
+    let display_w = if compact { 260.0 } else { 360.0 };
+    let (pix, anim_failed, failed) = if video_playing {
+        (None, false, false)
     } else {
-        shop_load_item_image(s, plate_item, prod_sku, 256.0, animate, scale)
+        shop_load_item_pixels(
+            s,
+            plate_item,
+            prod_sku,
+            player_slot_key,
+            display_w,
+            row_h,
+            animate,
+            scale,
+        )
     };
-    if let Some(plate_img) = img {
+    if anim_failed
+        && let Some(player) = video_player
+        && !matches!(player.state(), PlayerState::Failed(_))
+    {
+        player.preload();
+    }
+    if let Some(plate_pix) = pix {
         card = card.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .opacity(0.62)
                 .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
                 .inert()
-                .pixels_fit(plate_img.pixels(), SurfaceFit::Fill),
+                .pixels_fit(&plate_pix, SurfaceFit::Fill),
         );
     }
 
@@ -1657,7 +2202,7 @@ fn shop_nameplate_row(
     let sub = if failed {
         "Nameplate preview unavailable".to_string()
     } else {
-        owner.bio.clone()
+        owner.status_line.clone()
     };
 
     card = card
@@ -1789,6 +2334,42 @@ fn shop_effect_active_layer_urls<'a>(
     active
 }
 
+fn shop_effect_next_transition_ms(layers: &[DiscordShopEffectLayer], clock_ms: f64) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    let mut consider = |t: f64| {
+        if t.is_finite() && t > clock_ms + 0.5 {
+            best = Some(best.map_or(t, |cur| cur.min(t)));
+        }
+    };
+    for layer in layers {
+        if layer.src.trim().is_empty() {
+            continue;
+        }
+        if clock_ms < layer.start {
+            consider(layer.start);
+            continue;
+        }
+        if !layer.looping {
+            if layer.duration > 0.0 && clock_ms <= layer.start + layer.duration {
+                consider(layer.start + layer.duration + 1.0);
+            }
+            continue;
+        }
+        if layer.loop_delay > 0.0 && layer.duration > 0.0 {
+            let span = layer.duration + layer.loop_delay;
+            let elapsed = (clock_ms - layer.start).max(0.0);
+            let cycle = (elapsed / span).floor();
+            let within = elapsed - cycle * span;
+            if within <= layer.duration {
+                consider(layer.start + cycle * span + layer.duration + 1.0);
+            } else {
+                consider(layer.start + (cycle + 1.0) * span);
+            }
+        }
+    }
+    best
+}
+
 #[allow(clippy::too_many_arguments)]
 fn shop_effect_profile_card(
     s: &AppState,
@@ -1796,6 +2377,7 @@ fn shop_effect_profile_card(
     prod: &DiscordShopProduct,
     effect_item: &DiscordShopItem,
     dec_item: Option<&DiscordShopItem>,
+    slot_prefix: &str,
     card_h: f32,
     av_sz: f32,
     detailed: bool,
@@ -1824,14 +2406,16 @@ fn shop_effect_profile_card(
 
     let av_top = (banner_h - av_sz * 0.55).max(8.0);
     let av_node = if let Some(dec) = dec_item {
+        let dec_slot = format!("{slot_prefix}:effdec");
         shop_avatar_with_decoration(
             s,
             owner,
             &prod.sku_id,
             dec,
+            &dec_slot,
             av_sz,
             Some(surface_card()),
-            animate,
+            false,
             scale,
         )
         .0
@@ -1903,20 +2487,30 @@ fn shop_effect_profile_card(
         );
 
     let layers = shop_resolved_effect_layers(s, prod, effect_item);
+    let sc = scale.clamp(1.0, 2.5);
+    let eff_w = if detailed { 320.0 } else { 220.0 };
+    let eff_max_w = (eff_w * sc).ceil().clamp(64.0, 384.0) as u32;
+    let eff_max_h = (card_h * sc).ceil().clamp(64.0, 384.0) as u32;
     let mut painted_layer = false;
     if animate && !layers.is_empty() {
         let clock_ms = s.discord.admin.shop_effect_clock_ms;
-        for layer in shop_effect_active_layer_urls(layers, clock_ms) {
+        for (li, layer) in shop_effect_active_layer_urls(layers, clock_ms)
+            .into_iter()
+            .enumerate()
+        {
             let src = layer.src.trim();
-            if let Some(img) = s
-                .remote_image_in_room(src, 256.0, scale, CacheRoom::Discord)
-                .filter(|i| i.is_ready() && i.error().is_none())
-            {
+            if let (Some(clip), _) = shop_load_anim_chain(s, &[src], eff_max_w, eff_max_h) {
+                let layer_slot = format!("{slot_prefix}:eff:{li}");
+                s.discord
+                    .admin
+                    .shop_anim_pool
+                    .borrow_mut()
+                    .bind_anim(&layer_slot, &clip);
                 painted_layer = true;
                 let mut layer_el = el()
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .inert()
-                    .pixels_fit(img.pixels(), SurfaceFit::Fill);
+                    .pixels_fit(&clip.pixels, SurfaceFit::Fill);
                 if let Some(ref pos) = layer.position
                     && (pos.x.abs() > 0.5 || pos.y.abs() > 0.5)
                 {
@@ -1925,23 +2519,33 @@ fn shop_effect_profile_card(
                     layer_el = el()
                         .pin(Some(dx), Some(dy), Some(0.0), Some(0.0))
                         .inert()
-                        .pixels_fit(img.pixels(), SurfaceFit::Fit);
+                        .pixels_fit(&clip.pixels, SurfaceFit::Fit);
                 }
                 card = card.child(layer_el);
             }
         }
     }
 
-    let (fallback_img, failed) = if painted_layer {
-        (None, false)
+    let (fallback_pix, _, failed) = if painted_layer {
+        (None, false, false)
     } else {
-        shop_load_item_image(s, effect_item, &prod.sku_id, 256.0, animate, scale)
+        let eff_slot = format!("{slot_prefix}:eff:fb");
+        shop_load_item_pixels(
+            s,
+            effect_item,
+            &prod.sku_id,
+            &eff_slot,
+            eff_w,
+            card_h,
+            animate,
+            scale,
+        )
     };
-    if let Some(eff_img) = fallback_img {
+    if let Some(eff_pix) = fallback_pix {
         card = card.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .inert()
-                .pixels_fit(eff_img.pixels(), SurfaceFit::Fill),
+                .pixels_fit(&eff_pix, SurfaceFit::Fill),
         );
     } else if failed && !painted_layer {
         card = card.child(
@@ -1967,6 +2571,7 @@ fn shop_effect_stage(
     owner: &ShopOwnerIdentity,
     prod: &DiscordShopProduct,
     effect_item: &DiscordShopItem,
+    slot_prefix: &str,
     stage_h: f32,
     av_sz: f32,
     detailed: bool,
@@ -1988,6 +2593,7 @@ fn shop_effect_stage(
                 prod,
                 effect_item,
                 None,
+                slot_prefix,
                 inner_h,
                 av_sz,
                 detailed,
@@ -2017,18 +2623,8 @@ fn shop_bundle_stage(
     let inner_h = (stage_h - pad * 2.0).max(120.0);
     let mut split = row().w_full().h(inner_h).gap(12.0).center_y();
 
-    let mut anim_slots_used = 0usize;
-    let mut take_anim = || -> bool {
-        if animate && anim_slots_used < MAX_SHOP_VIDEO_PLAYERS {
-            anim_slots_used += 1;
-            true
-        } else {
-            false
-        }
-    };
-
     if let Some(dec_item) = dec {
-        let dec_anim = take_anim();
+        let dec_slot = format!("{player_slot_prefix}:dec");
         let av_sz = if detailed {
             if plate.is_some() && eff.is_some() {
                 78.0
@@ -2045,9 +2641,10 @@ fn shop_bundle_stage(
             owner,
             &prod.sku_id,
             dec_item,
+            &dec_slot,
             av_sz,
             Some(BG),
-            dec_anim,
+            animate,
             scale,
         );
         let mut left = col()
@@ -2065,7 +2662,6 @@ fn shop_bundle_stage(
         if let Some(plate_item) = plate
             && eff.is_some()
         {
-            let plate_anim = take_anim();
             let slot_key = format!("{player_slot_prefix}:plate");
             let (plate_row, _) = shop_nameplate_row(
                 s,
@@ -2074,7 +2670,7 @@ fn shop_bundle_stage(
                 plate_item,
                 &slot_key,
                 if detailed { 60.0 } else { 54.0 },
-                plate_anim,
+                animate,
                 scale,
             );
             left = left.child(plate_row);
@@ -2083,7 +2679,6 @@ fn shop_bundle_stage(
     }
 
     if let Some(eff_item) = eff {
-        let eff_anim = take_anim();
         split = split.child(
             el().grow(if plate.is_some() && dec.is_some() {
                 1.22
@@ -2098,15 +2693,15 @@ fn shop_bundle_stage(
                 prod,
                 eff_item,
                 dec,
+                player_slot_prefix,
                 inner_h,
                 if detailed { 50.0 } else { 40.0 },
                 detailed,
-                eff_anim,
+                animate,
                 scale,
             )),
         );
     } else if let Some(plate_item) = plate {
-        let plate_anim = take_anim();
         let slot_key = format!("{player_slot_prefix}:plate");
         let (plate_row, _) = shop_nameplate_row(
             s,
@@ -2115,7 +2710,7 @@ fn shop_bundle_stage(
             plate_item,
             &slot_key,
             if detailed { 62.0 } else { 56.0 },
-            plate_anim,
+            animate,
             scale,
         );
         split = split.child(
@@ -2165,6 +2760,7 @@ fn shop_product_preview_stage(
             owner,
             prod,
             item,
+            slot_key,
             if detailed { 286.0 } else { 156.0 },
             if detailed { 120.0 } else { 82.0 },
             animate,
@@ -2175,6 +2771,7 @@ fn shop_product_preview_stage(
             owner,
             prod,
             item,
+            slot_key,
             if detailed { 286.0 } else { 196.0 },
             if detailed { 66.0 } else { 48.0 },
             detailed,
@@ -2598,7 +3195,9 @@ pub struct DiscordAdminState {
     pub shop_query: TextEdit,
     pub shop_selected: Option<DiscordShopProduct>,
     pub shop_hovered_card: Option<String>,
+    pub shop_hovered_product: Option<DiscordShopProduct>,
     pub shop_focused_card: Option<String>,
+    pub shop_focused_product: Option<DiscordShopProduct>,
     pub shop_detail_playing: bool,
     pub shop_buy_confirm: bool,
     pub shop_try_on: Option<ShopTryOn>,
@@ -2608,6 +3207,8 @@ pub struct DiscordAdminState {
     pub shop_product_details: HashMap<String, DiscordShopProduct>,
     pub shop_product_inflight: HashSet<String>,
     pub shop_anim_pool: RefCell<ShopAnimPool>,
+    pub shop_anim_clips: RefCell<HashMap<String, ShopAnimSlot>>,
+    pub shop_anim_clip_order: RefCell<VecDeque<String>>,
     pub shop_still_images: RefCell<HashMap<String, ShopStillSlot>>,
     pub shop_worn_decoration: Option<String>,
     pub shop_worn_effect: Option<String>,
@@ -2712,7 +3313,9 @@ impl DiscordAdminState {
             shop_query: TextEdit::default(),
             shop_selected: None,
             shop_hovered_card: None,
+            shop_hovered_product: None,
             shop_focused_card: None,
+            shop_focused_product: None,
             shop_detail_playing: false,
             shop_buy_confirm: false,
             shop_try_on: None,
@@ -2722,6 +3325,8 @@ impl DiscordAdminState {
             shop_product_details: HashMap::new(),
             shop_product_inflight: HashSet::new(),
             shop_anim_pool: RefCell::new(ShopAnimPool::default()),
+            shop_anim_clips: RefCell::new(HashMap::new()),
+            shop_anim_clip_order: RefCell::new(VecDeque::new()),
             shop_still_images: RefCell::new(HashMap::new()),
             shop_worn_decoration: None,
             shop_worn_effect: None,
@@ -2738,15 +3343,19 @@ impl DiscordAdminState {
 
     pub fn pause_shop_animations(&mut self) {
         self.shop_hovered_card = None;
+        self.shop_hovered_product = None;
         self.shop_focused_card = None;
+        self.shop_focused_product = None;
         self.shop_anim_pool.borrow_mut().pause_all();
         self.shop_effect_active_sku = None;
         self.shop_effect_clock_ms = 0.0;
     }
 
     pub fn has_active_shop_timers(&self) -> bool {
+        let pool = self.shop_anim_pool.borrow();
         self.shop_try_on.is_some()
-            || self.shop_anim_pool.borrow().active_count() > 0
+            || pool.active_count() > 0
+            || pool.has_active_anims()
             || self.shop_effect_active_sku.is_some()
     }
 
@@ -3870,6 +4479,16 @@ impl AppState {
     }
 
     pub fn load_discord_shop(&mut self, force: bool) {
+        if self.status == HostStatus::Connected {
+            if !self.discord.settings_ext.user_loaded {
+                self.load_discord_user_settings();
+            }
+            if self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
+        }
         if self.discord.admin.shop_catalog.is_some() && !force {
             return;
         }
@@ -3948,6 +4567,7 @@ impl AppState {
         self.discord.admin.shop_buy_confirm = false;
         self.discord.admin.shop_detail_playing = false;
         self.discord.admin.shop_hovered_card = None;
+        self.discord.admin.shop_hovered_product = None;
         self.discord.admin.shop_anim_pool.borrow_mut().pause_all();
         self.discord.admin.shop_effect_active_sku = None;
         self.discord.admin.shop_effect_clock_ms = 0.0;
@@ -3989,6 +4609,7 @@ impl AppState {
         self.discord.admin.shop_buy_confirm = false;
         self.discord.admin.shop_detail_playing = false;
         self.discord.admin.shop_hovered_card = None;
+        self.discord.admin.shop_hovered_product = None;
         self.discord.admin.shop_anim_pool.borrow_mut().pause_all();
         self.discord.admin.shop_effect_active_sku = None;
         self.discord.admin.shop_effect_clock_ms = 0.0;
@@ -4049,15 +4670,33 @@ impl AppState {
     ) {
         if hovered {
             self.discord.admin.shop_hovered_card = Some(card_key.to_string());
-            if let Some(eff) = product_all_items(prod)
-                .into_iter()
-                .find(|i| i.kind == 1 && i.effects.is_empty())
-            {
+            self.discord.admin.shop_hovered_product = Some(prod.clone());
+            if let Some(eff) = product_all_items(prod).into_iter().find(|i| i.kind == 1) {
                 let eff_sku = eff.sku_id.clone();
-                self.fetch_shop_product_details(&eff_sku);
+                let has_layers = !shop_resolved_effect_layers(self, prod, eff).is_empty();
+                let needs_fetch = eff.effects.is_empty();
+                if has_layers {
+                    if self.discord.admin.shop_effect_active_sku.as_deref()
+                        != Some(eff_sku.as_str())
+                    {
+                        self.discord.admin.shop_effect_active_sku = Some(eff_sku.clone());
+                        self.discord.admin.shop_effect_started_at = self.clock_now();
+                        self.discord.admin.shop_effect_clock_ms = 0.0;
+                    }
+                } else {
+                    self.discord.admin.shop_effect_active_sku = None;
+                    self.discord.admin.shop_effect_clock_ms = 0.0;
+                }
+                if needs_fetch {
+                    self.fetch_shop_product_details(&eff_sku);
+                }
+            } else {
+                self.discord.admin.shop_effect_active_sku = None;
+                self.discord.admin.shop_effect_clock_ms = 0.0;
             }
         } else if self.discord.admin.shop_hovered_card.as_deref() == Some(card_key) {
             self.discord.admin.shop_hovered_card = None;
+            self.discord.admin.shop_hovered_product = None;
             if self.discord.admin.shop_focused_card.is_none()
                 && self.discord.admin.shop_selected.is_none()
             {
@@ -4072,6 +4711,7 @@ impl AppState {
         if self.discord.admin.shop_focused_card.take().is_none() {
             return false;
         }
+        self.discord.admin.shop_focused_product = None;
         if self.discord.admin.shop_hovered_card.is_none()
             && self.discord.admin.shop_selected.is_none()
         {
@@ -4126,12 +4766,30 @@ impl AppState {
 
         let (next_key, next_prod) = nav[r][c].clone();
         self.discord.admin.shop_focused_card = Some(next_key.clone());
+        self.discord.admin.shop_focused_product = Some(next_prod.clone());
         if let Some(eff) = product_all_items(&next_prod)
             .into_iter()
-            .find(|i| i.kind == 1 && i.effects.is_empty())
+            .find(|i| i.kind == 1)
         {
             let eff_sku = eff.sku_id.clone();
-            self.fetch_shop_product_details(&eff_sku);
+            let has_layers = !shop_resolved_effect_layers(self, &next_prod, eff).is_empty();
+            let needs_fetch = eff.effects.is_empty();
+            if has_layers {
+                if self.discord.admin.shop_effect_active_sku.as_deref() != Some(eff_sku.as_str()) {
+                    self.discord.admin.shop_effect_active_sku = Some(eff_sku.clone());
+                    self.discord.admin.shop_effect_started_at = self.clock_now();
+                    self.discord.admin.shop_effect_clock_ms = 0.0;
+                }
+            } else {
+                self.discord.admin.shop_effect_active_sku = None;
+                self.discord.admin.shop_effect_clock_ms = 0.0;
+            }
+            if needs_fetch {
+                self.fetch_shop_product_details(&eff_sku);
+            }
+        } else {
+            self.discord.admin.shop_effect_active_sku = None;
+            self.discord.admin.shop_effect_clock_ms = 0.0;
         }
         tx.focus(next_key.clone(), true);
         tx.scroll_into_view(next_key);
@@ -4204,9 +4862,11 @@ impl AppState {
 
         if !in_shop || !focused {
             if self.discord.admin.shop_hovered_card.take().is_some() {
+                self.discord.admin.shop_hovered_product = None;
                 changed = true;
             }
             if self.discord.admin.shop_focused_card.take().is_some() {
+                self.discord.admin.shop_focused_product = None;
                 changed = true;
             }
             if self.discord.admin.shop_anim_pool.borrow_mut().pause_all() {
@@ -4226,34 +4886,48 @@ impl AppState {
             changed = true;
         }
 
-        let (active_prefix, active_product): (Option<String>, Option<DiscordShopProduct>) =
-            if let Some(ref sel) = self.discord.admin.shop_selected {
-                let play = !reduced || self.discord.admin.shop_detail_playing;
-                if play {
-                    (Some(format!("dlg:{}", sel.sku_id)), Some(sel.clone()))
-                } else {
-                    (None, None)
-                }
-            } else if !reduced {
-                let card_key = self
-                    .discord
-                    .admin
-                    .shop_hovered_card
-                    .clone()
-                    .or_else(|| self.discord.admin.shop_focused_card.clone());
-                let prod = card_key.as_deref().and_then(|k| {
-                    shop_grid_nav_rows(self)
-                        .into_iter()
-                        .flatten()
-                        .find_map(|(ck, p)| (ck == k).then_some(p))
-                });
-                match (card_key, prod) {
-                    (Some(k), Some(p)) => (Some(k), Some(p)),
-                    _ => (None, None),
-                }
+        if self.discord.admin.shop_hovered_card.is_some()
+            && self.discord.admin.shop_hovered_product.is_none()
+            && let Some(ref hk) = self.discord.admin.shop_hovered_card
+        {
+            let found = shop_grid_nav_rows(self)
+                .into_iter()
+                .flatten()
+                .find_map(|(ck, p)| (ck == *hk).then_some(p));
+            self.discord.admin.shop_hovered_product = found;
+        }
+        if self.discord.admin.shop_focused_card.is_some()
+            && self.discord.admin.shop_focused_product.is_none()
+            && let Some(ref fk) = self.discord.admin.shop_focused_card
+        {
+            let found = shop_grid_nav_rows(self)
+                .into_iter()
+                .flatten()
+                .find_map(|(ck, p)| (ck == *fk).then_some(p));
+            self.discord.admin.shop_focused_product = found;
+        }
+
+        let active_prefix: Option<String> = if let Some(ref sel) = self.discord.admin.shop_selected
+        {
+            let play = !reduced || self.discord.admin.shop_detail_playing;
+            play.then(|| format!("dlg:{}", sel.sku_id))
+        } else if !reduced {
+            if let (Some(k), Some(_)) = (
+                self.discord.admin.shop_hovered_card.as_deref(),
+                self.discord.admin.shop_hovered_product.as_ref(),
+            ) {
+                Some(k.to_string())
+            } else if let (Some(k), Some(_)) = (
+                self.discord.admin.shop_focused_card.as_deref(),
+                self.discord.admin.shop_focused_product.as_ref(),
+            ) {
+                Some(k.to_string())
             } else {
-                (None, None)
-            };
+                None
+            }
+        } else {
+            None
+        };
 
         {
             let mut pool = self.discord.admin.shop_anim_pool.borrow_mut();
@@ -4264,6 +4938,9 @@ impl AppState {
                 if pool.poll_state_changes() {
                     changed = true;
                 }
+                if let Some(next_anim_at) = pool.step_anims(now) {
+                    tx.wake_at(next_anim_at);
+                }
             } else if pool.pause_all() {
                 changed = true;
             }
@@ -4271,42 +4948,56 @@ impl AppState {
 
         let prev_clock_ms = self.discord.admin.shop_effect_clock_ms;
         let next_clock_ms = ((now - self.discord.admin.shop_effect_started_at) * 1000.0).max(0.0);
-        let effect_timing: Option<(String, bool, f64, bool)> =
-            active_product.as_ref().and_then(|prod| {
+        let effect_timing: Option<(String, bool, Option<f64>)> = {
+            let prod_ref = if self.discord.admin.shop_selected.is_some() {
+                let play = !reduced || self.discord.admin.shop_detail_playing;
+                play.then_some(self.discord.admin.shop_selected.as_ref())
+                    .flatten()
+            } else if !reduced {
+                self.discord.admin.shop_hovered_product.as_ref().or(self
+                    .discord
+                    .admin
+                    .shop_focused_product
+                    .as_ref())
+            } else {
+                None
+            };
+            prod_ref.and_then(|prod| {
                 let eff = product_all_items(prod).into_iter().find(|i| i.kind == 1)?;
                 let layers = shop_resolved_effect_layers(self, prod, eff);
                 if layers.is_empty() {
                     return None;
                 }
-                let loops = layers.iter().any(|l| l.looping);
-                let max_end = layers
-                    .iter()
-                    .map(|l| l.start + l.duration.max(0.0))
-                    .fold(0.0_f64, f64::max);
-                let signature = |clock: f64| -> Vec<usize> {
-                    shop_effect_active_layer_urls(layers, clock)
-                        .into_iter()
-                        .map(|l| std::ptr::from_ref(l) as usize)
-                        .collect()
-                };
-                let layers_changed = signature(prev_clock_ms) != signature(next_clock_ms);
-                Some((eff.sku_id.clone(), loops, max_end, layers_changed))
-            });
+                let prev_active = shop_effect_active_layer_urls(layers, prev_clock_ms);
+                let next_active = shop_effect_active_layer_urls(layers, next_clock_ms);
+                let layers_changed = prev_active.len() != next_active.len()
+                    || prev_active
+                        .iter()
+                        .zip(next_active.iter())
+                        .any(|(a, b)| !std::ptr::eq(*a, *b));
+                let next_transition = shop_effect_next_transition_ms(layers, next_clock_ms);
+                Some((eff.sku_id.clone(), layers_changed, next_transition))
+            })
+        };
 
-        if let Some((sku, loops, max_end, layers_changed)) = effect_timing {
+        if let Some((sku, layers_changed, next_transition_ms)) = effect_timing {
             if self.discord.admin.shop_effect_active_sku.as_deref() != Some(sku.as_str()) {
                 self.discord.admin.shop_effect_active_sku = Some(sku);
                 self.discord.admin.shop_effect_started_at = now;
                 self.discord.admin.shop_effect_clock_ms = 0.0;
                 changed = true;
+                if let Some(next_ms) = next_transition_ms {
+                    tx.wake_at(now + (next_ms / 1000.0).max(SHOP_ANIM_FRAME_STEP_SECS));
+                }
             } else {
                 self.discord.admin.shop_effect_clock_ms = next_clock_ms;
                 if layers_changed {
                     changed = true;
                 }
-            }
-            if loops || self.discord.admin.shop_effect_clock_ms <= max_end {
-                tx.wake_at(now + SHOP_EFFECT_FRAME_STEP_SECS);
+                if let Some(next_ms) = next_transition_ms {
+                    let wake_at = self.discord.admin.shop_effect_started_at + (next_ms / 1000.0);
+                    tx.wake_at(wake_at.max(now + SHOP_ANIM_FRAME_STEP_SECS));
+                }
             }
         } else if self.discord.admin.shop_effect_active_sku.take().is_some() {
             self.discord.admin.shop_effect_clock_ms = 0.0;
@@ -5758,6 +6449,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         .on_hover_change(|st: &mut AppState, inside, _| {
             if !inside && st.discord.admin.shop_hovered_card.is_some() {
                 st.discord.admin.shop_hovered_card = None;
+                st.discord.admin.shop_hovered_product = None;
                 if st.discord.admin.shop_focused_card.is_none()
                     && st.discord.admin.shop_selected.is_none()
                 {
@@ -9376,9 +10068,9 @@ mod tests {
 
     fn render_shop_proof_inner() {
         use exo_rpc::{
-            DiscordAccount, DiscordMe, DiscordPaymentChoice, DiscordShopCategory,
-            DiscordShopCountryPrices, DiscordShopEffectLayer, DiscordShopPrice,
-            DiscordShopPriceEntry, DiscordShopStyles, DiscordShopTierPrices,
+            DiscordAccount, DiscordPaymentChoice, DiscordShopCategory, DiscordShopCountryPrices,
+            DiscordShopEffectLayer, DiscordShopPrice, DiscordShopPriceEntry, DiscordShopStyles,
+            DiscordShopTierPrices,
         };
         use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
         use std::sync::Arc;
@@ -9804,7 +10496,7 @@ mod tests {
             s.discord.status.signed_in = true;
             s.discord.status.state = "connected".into();
             s.discord.shop_open = true;
-            s.discord.home.me = Some(DiscordMe {
+            s.discord.home.me = Some(exo_rpc::DiscordMe {
                 id: "demo-me".into(),
                 name: "Nova".into(),
                 avatar: Some(demo_avatar_url.into()),
@@ -10444,5 +11136,772 @@ mod tests {
             card_r[2],
             scroll_r[2]
         );
+    }
+
+    fn test_crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    fn push_png_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) {
+        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        out.extend_from_slice(tag);
+        out.extend_from_slice(payload);
+        let mut crc_buf = Vec::with_capacity(4 + payload.len());
+        crc_buf.extend_from_slice(tag);
+        crc_buf.extend_from_slice(payload);
+        out.extend_from_slice(&test_crc32(&crc_buf).to_be_bytes());
+    }
+
+    fn encode_test_apng(
+        w: u32,
+        h: u32,
+        frames: u32,
+        delay_num: u16,
+        delay_den: u16,
+        seed: u8,
+    ) -> Vec<u8> {
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+
+        let mut ihdr = Vec::with_capacity(13);
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        push_png_chunk(&mut out, b"IHDR", &ihdr);
+
+        let mut actl = Vec::with_capacity(8);
+        actl.extend_from_slice(&frames.to_be_bytes());
+        actl.extend_from_slice(&0u32.to_be_bytes());
+        push_png_chunk(&mut out, b"acTL", &actl);
+
+        let stride = 1 + (w as usize) * 4;
+        let mut raw = vec![0u8; stride * (h as usize)];
+        let mut seq = 0u32;
+        for f in 0..frames {
+            let r = seed.wrapping_add((f * 7) as u8);
+            let g = seed.wrapping_mul(3).wrapping_add((f * 11) as u8);
+            let b = 200u8.wrapping_sub((f * 5) as u8);
+            for y in 0..h as usize {
+                let row = y * stride;
+                raw[row] = 0;
+                for x in 0..w as usize {
+                    let off = row + 1 + x * 4;
+                    raw[off] = r.wrapping_add((x & 0x1f) as u8);
+                    raw[off + 1] = g.wrapping_add((y & 0x1f) as u8);
+                    raw[off + 2] = b;
+                    raw[off + 3] = 220;
+                }
+            }
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+            enc.write_all(&raw).expect("zlib write");
+            let compressed = enc.finish().expect("zlib finish");
+
+            let mut fctl = Vec::with_capacity(26);
+            fctl.extend_from_slice(&seq.to_be_bytes());
+            seq += 1;
+            fctl.extend_from_slice(&w.to_be_bytes());
+            fctl.extend_from_slice(&h.to_be_bytes());
+            fctl.extend_from_slice(&0u32.to_be_bytes());
+            fctl.extend_from_slice(&0u32.to_be_bytes());
+            fctl.extend_from_slice(&delay_num.to_be_bytes());
+            fctl.extend_from_slice(&delay_den.to_be_bytes());
+            fctl.push(0);
+            fctl.push(0);
+            push_png_chunk(&mut out, b"fcTL", &fctl);
+
+            if f == 0 {
+                push_png_chunk(&mut out, b"IDAT", &compressed);
+            } else {
+                let mut fdat = Vec::with_capacity(4 + compressed.len());
+                fdat.extend_from_slice(&seq.to_be_bytes());
+                seq += 1;
+                fdat.extend_from_slice(&compressed);
+                push_png_chunk(&mut out, b"fdAT", &fdat);
+            }
+        }
+        push_png_chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[cfg(windows)]
+    fn bench_process_cpu_secs() -> f64 {
+        use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let mut create = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        unsafe {
+            let _ = GetProcessTimes(
+                GetCurrentProcess(),
+                &mut create,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            );
+        }
+        let k = (u64::from(kernel.dwHighDateTime) << 32) | u64::from(kernel.dwLowDateTime);
+        let u = (u64::from(user.dwHighDateTime) << 32) | u64::from(user.dwLowDateTime);
+        (k.saturating_add(u)) as f64 * 1e-7
+    }
+
+    #[cfg(not(windows))]
+    fn bench_process_cpu_secs() -> f64 {
+        0.0
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_shop_hover_playback_cpu() {
+        let dir = std::env::temp_dir().join(format!("exo-dc-shop-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create bench dir");
+
+        let dec_apng = encode_test_apng(320, 320, 60, 1, 60, 40);
+        let plate_apng = encode_test_apng(600, 120, 60, 1, 60, 90);
+        let eff_layer_1 = encode_test_apng(450, 450, 60, 1, 60, 140);
+        let eff_layer_2 = encode_test_apng(450, 450, 60, 1, 60, 190);
+        let still_png = encode_test_apng(160, 160, 1, 1, 1, 20);
+
+        let hold_dec_sku = "bench-hold-dec";
+        let hold_plate_sku = "bench-hold-plate";
+        let bunny_dec_sku = "bench-bunny-dec";
+        let bunny_plate_sku = "bench-bunny-plate";
+        let bunny_eff_sku = "bench-bunny-eff";
+        let eff_url_1 = "https://cdn.discordapp.com/assets/profile_effects/bench_bunny_l1.png";
+        let eff_url_2 = "https://cdn.discordapp.com/assets/profile_effects/bench_bunny_l2.png";
+
+        let write_cached = |url: &str, bytes: &[u8]| {
+            let p = exo_rpc::remote_art::cache_path_for(&dir, url);
+            std::fs::write(&p, bytes).expect("write cached art");
+        };
+        for sku in [hold_dec_sku, bunny_dec_sku] {
+            write_cached(
+                &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/static"),
+                &still_png,
+            );
+            write_cached(
+                &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/animated"),
+                &dec_apng,
+            );
+        }
+        for sku in [hold_plate_sku, bunny_plate_sku] {
+            write_cached(
+                &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/static"),
+                &still_png,
+            );
+            write_cached(
+                &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/animated"),
+                &plate_apng,
+            );
+        }
+        write_cached(
+            &format!(
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/{bunny_eff_sku}/static"
+            ),
+            &still_png,
+        );
+        write_cached(
+            &format!(
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/{bunny_eff_sku}/animated"
+            ),
+            &eff_layer_1,
+        );
+        write_cached(eff_url_1, &eff_layer_1);
+        write_cached(eff_url_2, &eff_layer_2);
+
+        let hold_bundle = DiscordShopProduct {
+            sku_id: "bench-hold-me".into(),
+            name: "Hold Me <3 Bundle".into(),
+            kind: 1000,
+            bundled_products: vec![
+                DiscordShopProduct {
+                    sku_id: "bench-hold-dec-p".into(),
+                    name: "Hold Me Dec".into(),
+                    kind: 0,
+                    items: vec![DiscordShopItem {
+                        kind: 0,
+                        sku_id: hold_dec_sku.into(),
+                        asset: Some("a_hold_dec".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DiscordShopProduct {
+                    sku_id: "bench-hold-plate-p".into(),
+                    name: "Hold Me Plate".into(),
+                    kind: 2,
+                    items: vec![DiscordShopItem {
+                        kind: 2,
+                        sku_id: hold_plate_sku.into(),
+                        asset: Some("nameplates/hold/".into()),
+                        palette: Some("crimson".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let bunny_bundle = DiscordShopProduct {
+            sku_id: "bench-bunny-rawr".into(),
+            name: "Bunny Rawr Bundle".into(),
+            kind: 1000,
+            bundled_products: vec![
+                DiscordShopProduct {
+                    sku_id: "bench-bunny-dec-p".into(),
+                    name: "Bunny Dec".into(),
+                    kind: 0,
+                    items: vec![DiscordShopItem {
+                        kind: 0,
+                        sku_id: bunny_dec_sku.into(),
+                        asset: Some("a_bunny_dec".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DiscordShopProduct {
+                    sku_id: "bench-bunny-plate-p".into(),
+                    name: "Bunny Plate".into(),
+                    kind: 2,
+                    items: vec![DiscordShopItem {
+                        kind: 2,
+                        sku_id: bunny_plate_sku.into(),
+                        asset: Some("nameplates/bunny/".into()),
+                        palette: Some("sky".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DiscordShopProduct {
+                    sku_id: "bench-bunny-eff-p".into(),
+                    name: "Bunny Eff".into(),
+                    kind: 1,
+                    items: vec![DiscordShopItem {
+                        kind: 1,
+                        sku_id: bunny_eff_sku.into(),
+                        effects: vec![
+                            DiscordShopEffectLayer {
+                                src: eff_url_1.into(),
+                                looping: true,
+                                start: 0.0,
+                                duration: 2000.0,
+                                z_index: 1,
+                                ..Default::default()
+                            },
+                            DiscordShopEffectLayer {
+                                src: eff_url_2.into(),
+                                looping: true,
+                                start: 0.0,
+                                duration: 2000.0,
+                                z_index: 2,
+                                ..Default::default()
+                            },
+                        ],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let mut categories = Vec::new();
+        let mut first_products = vec![hold_bundle, bunny_bundle];
+        for i in 0..18 {
+            first_products.push(DiscordShopProduct {
+                sku_id: format!("bench-cat0-p{i}"),
+                name: format!("Catalog Item {i}"),
+                kind: 0,
+                items: vec![DiscordShopItem {
+                    kind: 0,
+                    sku_id: format!("bench-cat0-i{i}"),
+                    asset: Some(format!("a_cat0_{i}")),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+        }
+        categories.push(exo_rpc::DiscordShopCategory {
+            sku_id: "bench-cat-0".into(),
+            name: "Featured".into(),
+            products: first_products,
+            ..Default::default()
+        });
+        for c in 1..12 {
+            let mut prods = Vec::new();
+            for i in 0..20 {
+                let k = i % 3;
+                prods.push(DiscordShopProduct {
+                    sku_id: format!("bench-cat{c}-p{i}"),
+                    name: format!("Collection {c} Item {i}"),
+                    kind: k,
+                    items: vec![DiscordShopItem {
+                        kind: k,
+                        sku_id: format!("bench-cat{c}-i{i}"),
+                        asset: Some(format!("a_c{c}_{i}")),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            }
+            categories.push(exo_rpc::DiscordShopCategory {
+                sku_id: format!("bench-cat-{c}"),
+                name: format!("Category {c}"),
+                products: prods,
+                ..Default::default()
+            });
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.chrome.top_bar_width = 1296.0;
+        s.chrome.window_height = 808.0;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.test_remote_fetcher = Some(std::sync::Arc::new(|url, cache_dir| {
+            let p = exo_rpc::remote_art::cache_path_for(cache_dir, url);
+            p.is_file().then_some(p)
+        }));
+        s.switch_room(Room::Discord);
+        s.discord.shop_open = true;
+        s.discord.admin.shop_tab = ShopTab::Featured;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog { categories });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.5),
+        );
+        rt.poll = Some(|st, now, tx| st.tick_art(now, tx));
+        rt.set_system_reduced_motion(false);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        for _ in 0..6 {
+            rt.frame(1.0 / 60.0);
+        }
+
+        for (label, card_key) in [
+            ("Hold Me <3 Bundle", "dc-shop-card-bench-hold-me"),
+            ("Bunny Rawr Bundle", "dc-shop-card-bench-bunny-rawr"),
+        ] {
+            let (cx, cy) = rt.find(card_key).expect("find bundle card");
+            let hover_wall_0 = std::time::Instant::now();
+            let hover_cpu_0 = bench_process_cpu_secs();
+            rt.pointer_move(cx, cy);
+            for _ in 0..16 {
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            for _ in 0..20 {
+                rt.frame(1.0 / 60.0);
+            }
+            let hover_wall_ms = hover_wall_0.elapsed().as_secs_f64() * 1000.0;
+            let hover_cpu_ms = (bench_process_cpu_secs() - hover_cpu_0) * 1000.0;
+
+            let commits_before = rt.stats.commits;
+            let sim_start = rt.clock;
+            let sim_end = sim_start + 5.0;
+            let mut frames = 0usize;
+            let mut dirty_atlas_frames = 0usize;
+            let wall_0 = std::time::Instant::now();
+            let cpu_0 = bench_process_cpu_secs();
+            while rt.clock < sim_end {
+                let next = rt
+                    .wake_deadline()
+                    .map(|d| (d + 1e-6).max(rt.clock + 1.0 / 120.0))
+                    .unwrap_or(sim_end)
+                    .min(sim_end);
+                let dt = (next - rt.clock).max(1.0 / 120.0);
+                let _ = rt.frame(dt);
+                if rt.images.pages.iter().any(|p| p.dirty.is_some()) {
+                    dirty_atlas_frames += 1;
+                    for p in &mut rt.images.pages {
+                        p.dirty = None;
+                    }
+                }
+                frames += 1;
+                if frames > 2000 {
+                    break;
+                }
+            }
+            let wall_ms = wall_0.elapsed().as_secs_f64() * 1000.0;
+            let cpu_ms = (bench_process_cpu_secs() - cpu_0) * 1000.0;
+            let commits_delta = rt.stats.commits.saturating_sub(commits_before);
+            let fps = frames as f64 / 5.0;
+            let atlas_fps = dirty_atlas_frames as f64 / 5.0;
+            let anim_decoded_bytes: usize = rt
+                .state
+                .discord
+                .admin
+                .shop_anim_clips
+                .borrow()
+                .values()
+                .map(|slot| match slot {
+                    ShopAnimSlot::Ready(c) => c.decoded_bytes,
+                    _ => 0,
+                })
+                .sum();
+            let decoded_kib =
+                (rt.state.images.borrow().total_bytes() + anim_decoded_bytes) as f64 / 1024.0;
+            println!(
+                "BENCH_SHOP [{label}] hover_decode_wall={hover_wall_ms:.2}ms hover_decode_cpu={hover_cpu_ms:.2}ms decoded={decoded_kib:.0}KiB | 5s: frames={frames} ({fps:.1} fps) atlas_uploads={dirty_atlas_frames} ({atlas_fps:.1} fps) commits={commits_delta} wall={wall_ms:.2}ms cpu={cpu_ms:.2}ms"
+            );
+            rt.pointer_move(8.0, 8.0);
+            for _ in 0..4 {
+                rt.frame(1.0 / 60.0);
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shop_hover_bundle_with_nameplate_video_and_effect_has_zero_commits_after_first() {
+        let dir = std::env::temp_dir().join(format!(
+            "exo-dc-shop-hover-zero-commit-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let dec_apng = encode_test_apng(320, 320, 60, 1, 60, 33);
+        let plate_apng = encode_test_apng(600, 120, 60, 1, 60, 77);
+        let eff_apng = encode_test_apng(450, 450, 60, 1, 60, 121);
+        let still_png = encode_test_apng(160, 160, 1, 1, 1, 15);
+
+        let dec_sku = "zc-dec-1";
+        let plate_sku = "zc-plate-1";
+        let eff_sku = "zc-eff-1";
+        let eff_layer_url = "https://cdn.discordapp.com/assets/profile_effects/zc_layer.png";
+
+        let write_cached = |url: &str, bytes: &[u8]| {
+            let p = exo_rpc::remote_art::cache_path_for(&dir, url);
+            std::fs::write(&p, bytes).expect("write cached art");
+        };
+        write_cached(
+            &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{dec_sku}/static"),
+            &still_png,
+        );
+        write_cached(
+            &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{dec_sku}/animated"),
+            &dec_apng,
+        );
+        write_cached(
+            &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{plate_sku}/static"),
+            &still_png,
+        );
+        write_cached(
+            &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{plate_sku}/animated"),
+            &plate_apng,
+        );
+        write_cached(
+            &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{eff_sku}/static"),
+            &still_png,
+        );
+        write_cached(eff_layer_url, &eff_apng);
+
+        let bundle = DiscordShopProduct {
+            sku_id: "zc-bundle-1".into(),
+            name: "Bunny Rawr Bundle".into(),
+            kind: 1000,
+            bundled_products: vec![
+                DiscordShopProduct {
+                    sku_id: "zc-dec-p".into(),
+                    name: "Bunny Dec".into(),
+                    kind: 0,
+                    items: vec![DiscordShopItem {
+                        kind: 0,
+                        sku_id: dec_sku.into(),
+                        asset: Some("a_zc_dec".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DiscordShopProduct {
+                    sku_id: "zc-plate-p".into(),
+                    name: "Bunny Nameplate".into(),
+                    kind: 2,
+                    items: vec![DiscordShopItem {
+                        kind: 2,
+                        sku_id: plate_sku.into(),
+                        asset: Some("nameplates/zc/".into()),
+                        palette: Some("sky".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DiscordShopProduct {
+                    sku_id: "zc-eff-p".into(),
+                    name: "Bunny Effect".into(),
+                    kind: 1,
+                    items: vec![DiscordShopItem {
+                        kind: 1,
+                        sku_id: eff_sku.into(),
+                        effects: vec![DiscordShopEffectLayer {
+                            src: eff_layer_url.into(),
+                            looping: true,
+                            start: 0.0,
+                            duration: 2000.0,
+                            z_index: 1,
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.chrome.top_bar_width = 1296.0;
+        s.chrome.window_height = 808.0;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.test_remote_fetcher = Some(std::sync::Arc::new(|url, cache_dir| {
+            let p = exo_rpc::remote_art::cache_path_for(cache_dir, url);
+            p.is_file().then_some(p)
+        }));
+        s.switch_room(Room::Discord);
+        s.discord.shop_open = true;
+        s.discord.admin.shop_tab = ShopTab::Featured;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![exo_rpc::DiscordShopCategory {
+                sku_id: "zc-cat".into(),
+                name: "Featured".into(),
+                products: vec![bundle],
+                ..Default::default()
+            }],
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.5),
+        );
+        rt.poll = Some(|st, now, tx| st.tick_art(now, tx));
+        rt.set_system_reduced_motion(false);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+
+        let (cx, cy) = rt
+            .find("dc-shop-card-zc-bundle-1")
+            .expect("mounted bundle card");
+        let commits_before_hover = rt.stats.commits;
+        rt.pointer_move(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.stats.commits > commits_before_hover,
+            "hovering bundle card must perform the initial commit"
+        );
+        assert_eq!(
+            rt.state.discord.admin.shop_hovered_card.as_deref(),
+            Some("dc-shop-card-zc-bundle-1")
+        );
+        assert!(
+            rt.state
+                .discord
+                .admin
+                .shop_anim_pool
+                .borrow()
+                .active_count()
+                >= 1,
+            "nameplate video slot must be acquired on hover"
+        );
+        assert!(
+            rt.state
+                .discord
+                .admin
+                .shop_anim_pool
+                .borrow()
+                .has_active_anims(),
+            "animated clips must be bound on hover"
+        );
+        assert_eq!(
+            rt.state.discord.admin.shop_effect_active_sku.as_deref(),
+            Some(eff_sku)
+        );
+
+        let commits_after_first = rt.stats.commits;
+        let sim_start = rt.clock;
+        let sim_end = sim_start + 5.0;
+        let mut frames = 0usize;
+        let mut atlas_uploads = 0usize;
+        while rt.clock < sim_end {
+            let next = rt
+                .wake_deadline()
+                .map(|d| (d + 1e-6).max(rt.clock + 1.0 / 120.0))
+                .unwrap_or(sim_end)
+                .min(sim_end);
+            let dt = (next - rt.clock).max(1.0 / 120.0);
+            let _ = rt.frame(dt);
+            if rt.images.pages.iter().any(|p| p.dirty.is_some()) {
+                atlas_uploads += 1;
+                for p in &mut rt.images.pages {
+                    p.dirty = None;
+                }
+            }
+            frames += 1;
+            if frames > 1000 {
+                break;
+            }
+        }
+
+        let commits_during_5s = rt.stats.commits.saturating_sub(commits_after_first);
+        assert_eq!(
+            commits_during_5s, 0,
+            "5s of hovered bundle playback with nameplate video + profile effect must produce zero view commits after the first"
+        );
+        assert!(
+            frames <= 155,
+            "5s playback must be capped at 24..30 fps (got {frames} frames = {:.1} fps)",
+            frames as f64 / 5.0
+        );
+        assert!(
+            atlas_uploads >= 60 && atlas_uploads <= 155,
+            "animated frames must advance at capped 24..30 fps (got {atlas_uploads} atlas uploads in 5s)"
+        );
+
+        {
+            let clips = rt.state.discord.admin.shop_anim_clips.borrow();
+            assert!(!clips.is_empty());
+            for (k, slot) in clips.iter() {
+                if let ShopAnimSlot::Ready(clip) = slot {
+                    assert!(
+                        clip.width <= 384 && clip.height <= 384,
+                        "clip {k} decoded larger than display size: {}x{}",
+                        clip.width,
+                        clip.height
+                    );
+                    assert!(
+                        clip.frames.len() <= 26,
+                        "60fps 1s source clip {k} must be decimated to <=24fps (got {} frames)",
+                        clip.frames.len()
+                    );
+                }
+            }
+        }
+
+        rt.pointer_move(8.0, 8.0);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(rt.state.discord.admin.shop_hovered_card.is_none());
+        assert!(
+            !rt.state
+                .discord
+                .admin
+                .shop_anim_pool
+                .borrow()
+                .has_active_anims()
+        );
+        assert!(rt.wake_deadline().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shop_classic_layout_shows_owner_avatar_and_custom_status_without_layout_switch() {
+        let dir = std::env::temp_dir().join(format!(
+            "exo-shop-classic-owner-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let avatar_url =
+            "https://cdn.discordapp.com/avatars/77/owner.webp?size=256&quality=lossless"
+                .to_string();
+        let disk_path = exo_rpc::remote_art::cache_path_for(&dir, &avatar_url);
+        let mut png_bytes = Vec::new();
+        {
+            let img = image::RgbaImage::from_pixel(128, 128, image::Rgba([64, 180, 220, 255]));
+            let mut cur = std::io::Cursor::new(&mut png_bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode png");
+        }
+        std::fs::write(&disk_path, &png_bytes).expect("write avatar png");
+
+        let mut s = AppState::with_demo_games();
+        s.settings.discord_layout = Some("classic".into());
+        s.settings.reduce_motion = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.switch_room(Room::Discord);
+        s.discord.shop_open = true;
+        s.discord.custom_status = Some("Testing Shop status".into());
+        s.discord.home.me = Some(exo_rpc::DiscordMe {
+            id: "77".into(),
+            name: "Erix".into(),
+            avatar: Some(avatar_url.clone()),
+            status: Some("online".into()),
+            look: None,
+        });
+
+        let owner = ShopOwnerIdentity::from_state(&s);
+        assert_eq!(owner.status_line, "Testing Shop status");
+        assert_eq!(owner.avatar_url.as_deref(), Some(avatar_url.as_str()));
+
+        let canonical = exo_rpc::remote_art::canonical_cache_key(&avatar_url);
+        s.images
+            .borrow_mut()
+            .mark_failed(format!("rem-url:{canonical}"), CacheRoom::Discord);
+
+        let av64 = s
+            .discord_remote_image_sized(&avatar_url, 64.0, 1.0)
+            .expect("64px owner avatar recovers");
+        av64.wait().expect("decode 64px");
+        let av128 = s
+            .discord_remote_image_sized(&avatar_url, 128.0, 1.0)
+            .expect("128px owner avatar recovers");
+        av128.wait().expect("decode 128px");
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        for step in 0..4 {
+            rt.frame(step as f64 / 60.0);
+            rt.settle_all();
+        }
+        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
+        assert!(
+            rt.state
+                .discord_remote_image_sized(&avatar_url, 64.0, 1.0)
+                .is_some()
+        );
+        assert!(
+            rt.state
+                .discord_remote_image_sized(&avatar_url, 128.0, 1.0)
+                .is_some()
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

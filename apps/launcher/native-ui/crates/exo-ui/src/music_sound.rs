@@ -1,6 +1,7 @@
 use crate::media_state::{
     ListenAlongFriend, ListenAlongStatus, MusicMenu, MusicNav, MusicPanel, NowPlayingTab,
-    can_listen_along, format_ago_ms, lyrics_active_index, lyrics_gaps, now_epoch_ms,
+    can_listen_along, format_ago_ms, lyric_word_color, lyrics_active_index, lyrics_gaps,
+    now_epoch_ms,
 };
 use crate::music::{
     glass_secondary, open_music_immersion, render_art, render_art_image, shelf_section,
@@ -20,7 +21,7 @@ use exo_kit::{
 };
 use exo_rpc::{PlayerCard, PlayerTrack, SpotifyAudio};
 use rune::{
-    Align, Cursor, El, GrowthSpec, Phase, ScrollSpec, Side, Span, SpringPair, Transition, col,
+    Align, Cursor, El, GrowthSpec, Phase, ScrollSpec, Side, SpringPair, Transition, col,
     edit_access, el, row, text, text_input,
 };
 use serde_json::json;
@@ -397,55 +398,31 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
             && synced
             && is_active
             && !line.words.is_empty()
+            && line.words.len() <= s.media.music_live_word_colors.len()
             && let Some(pos) = pos_ms
         {
-            let mut full = String::new();
-            let mut spans = Vec::with_capacity(line.words.len());
+            let mut word_row = row().w_full().min_w(0.0).flex_wrap().items_end();
             for (wi, w) in line.words.iter().enumerate() {
-                if wi > 0
-                    && !full.ends_with(char::is_whitespace)
-                    && !w.text.starts_with(char::is_whitespace)
-                {
-                    full.push(' ');
+                let mut piece = String::new();
+                if wi > 0 && !w.text.starts_with(char::is_whitespace) {
+                    piece.push(' ');
                 }
-                let start_b = full.len();
-                full.push_str(&w.text);
-                let end_b = full.len();
-                let word_color = if pos >= w.end {
-                    if w.bg { FG.alpha(0.84) } else { FG }
-                } else if pos >= w.start {
-                    let frac =
-                        ((pos - w.start) / (w.end - w.start).max(40.0)).clamp(0.0, 1.0) as f32;
-                    let a = if w.bg {
-                        0.58 + 0.26 * frac
-                    } else {
-                        0.65 + 0.35 * frac
-                    };
-                    FG.alpha(a)
-                } else if w.bg {
-                    FG.alpha(0.56)
+                piece.push_str(&w.text);
+                let live_col = &s.media.music_live_word_colors[wi];
+                live_col.set(lyric_word_color(w, pos));
+                let word_font = if w.bg {
+                    rune::TextStyle::new(scaled(20.0), font.weight)
                 } else {
-                    FG.alpha(0.64)
+                    font
                 };
-                let mut sp = Span::new(start_b, end_b).color(word_color);
-                if w.bg {
-                    sp.size = Some(scaled(20.0));
-                } else if pos >= w.start && pos < w.end {
-                    sp.weight = Some(700.0);
-                }
-                spans.push(sp);
+                word_row = word_row.child(
+                    text(piece)
+                        .font(word_font)
+                        .color(FG)
+                        .live_text_color(live_col),
+                );
             }
-            if full.is_empty() {
-                text(" ").font(font).color(color).w_full().min_w(0.0).wrap()
-            } else {
-                text(full)
-                    .font(font)
-                    .color(color)
-                    .spans(spans)
-                    .w_full()
-                    .min_w(0.0)
-                    .wrap()
-            }
+            word_row
         } else {
             let display = if line.text.is_empty() {
                 " ".to_string()
@@ -487,11 +464,11 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                 .child(line_el);
             if large && is_active {
                 btn = btn.on_layout_tx(|s: &mut AppState, r, tx| {
-                    let vp_h = s.media.music_lyrics_viewport_h;
-                    if s.media.music_lyrics_scroll_pending && vp_h > 1.0 {
+                    let vp = s.media.music_lyrics_viewport_rect.get();
+                    if s.media.music_lyrics_scroll_pending && vp[3] > 1.0 {
                         let cur_scroll = s.media.music_lyrics_scroll_y.get();
-                        let content_y = cur_scroll + (r[1] - s.media.music_lyrics_viewport_top);
-                        let target_y = (content_y + r[3] * 0.5 - vp_h * 0.40).max(0.0);
+                        let content_y = cur_scroll + (r[1] - vp[1]);
+                        let target_y = (content_y + r[3] * 0.5 - vp[3] * 0.40).max(0.0);
                         s.media.music_lyrics_scroll_pending = false;
                         tx.scroll_to("music-immersion-lyrics", 0.0, target_y);
                     }

@@ -998,6 +998,16 @@ impl AppState {
         }
         self.discord.from_snapshot = true;
         self.discord.loaded = true;
+        if let Some(u) = self
+            .discord
+            .home
+            .me
+            .as_ref()
+            .and_then(|m| m.avatar.as_deref())
+            .map(str::to_string)
+        {
+            self.clear_discord_image_failure(&u);
+        }
         self.prefetch_discord_images();
         true
     }
@@ -1092,6 +1102,12 @@ impl AppState {
             if !self.discord.settings_ext.user_loaded {
                 self.load_discord_user_settings();
             }
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
     }
@@ -1108,6 +1124,12 @@ impl AppState {
             self.refresh_discord_home();
             if !self.discord.settings_ext.user_loaded {
                 self.load_discord_user_settings();
+            }
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
             }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
@@ -1139,6 +1161,12 @@ impl AppState {
                             }
                             if !already_refreshed || !s.discord.settings_ext.user_loaded {
                                 s.load_discord_user_settings();
+                            }
+                            if s.discord.shop_open
+                                && s.discord.settings_ext.account.is_none()
+                                && !s.discord.settings_ext.account_loading
+                            {
+                                s.load_discord_account();
                             }
                         }
                     }
@@ -1216,6 +1244,16 @@ impl AppState {
                         s.discord.home = home;
                         s.discord.from_snapshot = false;
                         s.discord.loaded = true;
+                        if let Some(u) = s
+                            .discord
+                            .home
+                            .me
+                            .as_ref()
+                            .and_then(|m| m.avatar.as_deref())
+                            .map(str::to_string)
+                        {
+                            s.clear_discord_image_failure(&u);
+                        }
                         if s.discord.active_dm_id.is_none() {
                             s.discord.active_dm_id = s.default_dm_id();
                         }
@@ -2685,6 +2723,12 @@ impl AppState {
         }
         if became_ready {
             self.load_discord_user_settings();
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
             if self.room == Room::Discord {
                 self.discord.last_ready_refresh_at = Some(Instant::now());
                 self.refresh_discord_home();
@@ -2969,6 +3013,21 @@ impl AppState {
         urls
     }
 
+    pub(crate) fn clear_discord_image_failure(&self, url: &str) {
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let url_fail_key = format!("rem-url:{canonical}");
+        let mut images = self.images.borrow_mut();
+        if images.is_failed(&url_fail_key) {
+            images.remove(&url_fail_key);
+        }
+        for dim in [64.0_f32, 128.0_f32] {
+            let key = format!("rem:{canonical}@{dim:.0}");
+            if images.is_failed(&key) {
+                images.remove(&key);
+            }
+        }
+    }
+
     pub fn discord_remote_image(&self, url: &str, scale: f32) -> Option<rune::Image> {
         self.discord_remote_image_sized(url, 360.0, scale)
     }
@@ -2982,10 +3041,38 @@ impl AppState {
         let dim = crate::image_cache::bucket_dim(max_dim);
         let canonical = exo_rpc::remote_art::canonical_cache_key(url);
         let cache_key = format!("rem:{canonical}@{dim:.0}");
-        if let Some(cache) = self.image_cache.as_ref() {
-            if let Some(Some(img)) = self.images.borrow_mut().get(&cache_key, Some(cache))
+        let is_self_avatar = self
+            .discord
+            .home
+            .me
+            .as_ref()
+            .and_then(|m| m.avatar.as_deref())
+            .is_some_and(|m| m == url || exo_rpc::remote_art::canonical_cache_key(m) == canonical);
+        let fallback_smaller = |cache: &rune::ImageCache| -> Option<rune::Image> {
+            if dim <= 64.0 {
+                return None;
+            }
+            let small_key = format!("rem:{canonical}@64");
+            let small = self.images.borrow_mut().get(&small_key, Some(cache));
+            if let Some(Some(img)) = small
+                && img.is_ready()
                 && img.error().is_none()
             {
+                return Some(img);
+            }
+            None
+        };
+        if let Some(cache) = self.image_cache.as_ref() {
+            let primary = self.images.borrow_mut().get(&cache_key, Some(cache));
+            if let Some(Some(img)) = primary
+                && img.error().is_none()
+            {
+                if img.is_ready() {
+                    return Some(img);
+                }
+                if let Some(small) = fallback_smaller(cache) {
+                    return Some(small);
+                }
                 return Some(img);
             }
             for alt_dim in [64.0_f32, 128.0_f32] {
@@ -2993,32 +3080,49 @@ impl AppState {
                     continue;
                 }
                 let alt_key = format!("rem:{canonical}@{alt_dim:.0}");
-                if let Some(Some(img)) = self.images.borrow_mut().get(&alt_key, Some(cache))
+                let alt = self.images.borrow_mut().get(&alt_key, Some(cache));
+                if let Some(Some(img)) = alt
                     && img.error().is_none()
                 {
                     return Some(img);
                 }
             }
-            if (self.images.borrow().is_hot_evicted(&cache_key)
-                || self.discord.warmed_image_urls.contains(url))
-                && let Some(dir) = self.remote_cache_dir.as_ref()
-            {
+            let can_read_disk = self.images.borrow().is_hot_evicted(&cache_key)
+                || self.discord.warmed_image_urls.contains(url)
+                || self.discord.warmed_image_urls.contains(&canonical)
+                || is_self_avatar;
+            if can_read_disk && let Some(dir) = self.remote_cache_dir.as_ref() {
                 let path = exo_rpc::remote_art::cache_path_for(dir, url);
                 if path.is_file() && exo_rpc::remote_art::cached_file_is_valid_image(&path) {
-                    return self.land_remote_image(
+                    self.clear_discord_image_failure(url);
+                    let landed = self.land_remote_image(
                         url,
                         dim,
                         scale,
                         crate::image_cache::CacheRoom::Discord,
                         path,
                     );
+                    if let Some(ref img) = landed
+                        && !img.is_ready()
+                        && let Some(small) = fallback_smaller(cache)
+                    {
+                        return Some(small);
+                    }
+                    return landed;
                 }
             }
         }
-        if self.discord.prefetching_urls.contains(url) {
-            return None;
+        if self.discord.prefetching_urls.contains(url)
+            || self.discord.prefetching_urls.contains(&canonical)
+        {
+            return self.image_cache.as_ref().and_then(fallback_smaller);
         }
-        self.remote_image_in_room(url, max_dim, scale, crate::image_cache::CacheRoom::Discord)
+        let fetched =
+            self.remote_image_in_room(url, max_dim, scale, crate::image_cache::CacheRoom::Discord);
+        if fetched.is_some() {
+            return fetched;
+        }
+        self.image_cache.as_ref().and_then(fallback_smaller)
     }
 
     pub fn prefetch_discord_images(&mut self) {
@@ -3078,15 +3182,23 @@ impl AppState {
     }
 
     fn land_discord_prefetch(&mut self, batch: Vec<(String, Option<PathBuf>)>) -> bool {
-        let mut warmed = false;
+        let mut any_changed = false;
         for (u, path) in batch {
-            self.discord.prefetching_urls.remove(&u);
+            let was_prefetching = self.discord.prefetching_urls.remove(&u);
+            let canonical = exo_rpc::remote_art::canonical_cache_key(&u);
             if path.is_some() {
+                self.clear_discord_image_failure(&u);
                 self.discord.warmed_image_urls.insert(u);
-                warmed = true;
+                self.discord.warmed_image_urls.insert(canonical);
+                any_changed = true;
+            } else {
+                self.discord.prefetched_urls.remove(&u);
+                if was_prefetching {
+                    any_changed = true;
+                }
             }
         }
-        warmed && self.room == Room::Discord
+        any_changed && self.room == Room::Discord
     }
 
     pub fn preload_discord_images_sync(&self, scale: f32) {
@@ -3475,5 +3587,72 @@ mod tests {
 
         app.discord.place = DiscordPlace::Servers;
         assert!(app.handle_discord_members("g-exo"));
+    }
+
+    #[test]
+    fn classic_layout_self_avatar_recovers_from_failure_and_prefetch_without_layout_switch() {
+        let dir = temp_cache_dir("self-avatar-classic");
+        let me_url =
+            "https://cdn.discordapp.com/avatars/42/selfhash.webp?size=256&quality=lossless"
+                .to_string();
+        let disk_path = exo_rpc::remote_art::cache_path_for(&dir, &me_url);
+        let mut png_bytes = Vec::new();
+        {
+            let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([88, 160, 240, 255]));
+            let mut cur = std::io::Cursor::new(&mut png_bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode avatar png");
+        }
+        std::fs::write(&disk_path, &png_bytes).expect("write avatar png");
+
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.settings.discord_layout = Some("classic".into());
+        app.discord.shop_open = true;
+        app.remote_cache_dir = Some(dir.clone());
+        app.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        app.discord.home.me = Some(DiscordMe {
+            id: "42".into(),
+            name: "Erix".into(),
+            avatar: Some(me_url.clone()),
+            status: Some("online".into()),
+            look: None,
+        });
+
+        let canonical = exo_rpc::remote_art::canonical_cache_key(&me_url);
+        app.images.borrow_mut().mark_failed(
+            format!("rem-url:{canonical}"),
+            crate::image_cache::CacheRoom::Discord,
+        );
+        app.images.borrow_mut().mark_failed(
+            format!("rem:{canonical}@128"),
+            crate::image_cache::CacheRoom::Discord,
+        );
+        app.discord.prefetched_urls.insert(me_url.clone());
+        app.discord.prefetching_urls.insert(me_url.clone());
+
+        let should_rebuild_on_fail = app.land_discord_prefetch(vec![(me_url.clone(), None)]);
+        assert!(should_rebuild_on_fail);
+        assert!(!app.discord.prefetching_urls.contains(&me_url));
+        assert!(!app.discord.prefetched_urls.contains(&me_url));
+
+        let img_panel = app
+            .discord_remote_image_sized(&me_url, 64.0, 1.0)
+            .expect("me_panel avatar must recover from disk without layout switch");
+        img_panel.wait().expect("decode 64px avatar");
+        assert!(img_panel.error().is_none());
+
+        let img_shop = app
+            .discord_remote_image_sized(&me_url, 128.0, 1.0)
+            .expect("shop preview avatar must recover at 128px without layout switch");
+        img_shop.wait().expect("decode 128px avatar");
+        assert!(img_shop.error().is_none());
+        assert!(
+            !app.images
+                .borrow()
+                .is_failed(&format!("rem-url:{canonical}"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

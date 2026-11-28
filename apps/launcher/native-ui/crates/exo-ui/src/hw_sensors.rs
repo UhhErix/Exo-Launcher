@@ -1035,11 +1035,23 @@ impl AppState {
     }
 }
 
+pub(crate) fn format_chart_age(secs: u64) -> String {
+    let secs = secs.max(1);
+    if secs < 60 {
+        format!("{secs} s ago")
+    } else if secs.is_multiple_of(60) {
+        format!("{} min ago", secs / 60)
+    } else {
+        format!("{} min {} s ago", secs / 60, secs % 60)
+    }
+}
+
 pub(crate) fn five_min_graph_view(
     series: &[Option<f64>],
     label: &str,
     range: (f64, f64),
     tone: LiveTone,
+    interval_secs: f64,
 ) -> El {
     let valid_count = series
         .iter()
@@ -1048,9 +1060,8 @@ pub(crate) fn five_min_graph_view(
     if valid_count < MIN_LIVE_SPARK_POINTS {
         return el().key("five-min-graph-waiting").h(0.0);
     }
-    let cap = LIVE_HISTORY_CAP.max(2);
-    let first_slot = cap.saturating_sub(series.len());
-    let x_of = |i: usize| (first_slot + i) as f32;
+    let n = series.len().max(2);
+    let x_of = |i: usize| i as f32;
     let span = (range.1 - range.0).max(f64::EPSILON);
     let y_of = |v: f64| (0.9 - ((v - range.0) / span).clamp(0.0, 1.0) * 0.8) as f32;
     let stroke_color = match tone {
@@ -1058,10 +1069,10 @@ pub(crate) fn five_min_graph_view(
         LiveTone::Warn => warn(),
         LiveTone::Bad => bad(),
     };
-    let mut shape = Shape::new().view_box((cap - 1) as f32, 1.0);
+    let mut shape = Shape::new().view_box((n - 1) as f32, 1.0);
     shape = shape.line(
         [0.0, 0.92],
-        [(cap - 1) as f32, 0.92],
+        [(n - 1) as f32, 0.92],
         1.0,
         LineCap::Butt,
         float_line(),
@@ -1089,6 +1100,15 @@ pub(crate) fn five_min_graph_view(
             stroke_color,
         );
     }
+    let step = if interval_secs.is_finite() && interval_secs > 0.0 {
+        interval_secs
+    } else {
+        1.0
+    };
+    let oldest_secs = ((series.len().saturating_sub(1)) as f64 * step)
+        .round()
+        .max(1.0) as u64;
+    let oldest_label = format_chart_age(oldest_secs);
     col()
         .w_full()
         .gap(4.0)
@@ -1103,7 +1123,12 @@ pub(crate) fn five_min_graph_view(
             row()
                 .w_full()
                 .justify_between()
-                .child(text("5 min ago").font(type_small()).color(fg_muted()))
+                .child(
+                    text(oldest_label)
+                        .key("five-min-graph-age")
+                        .font(type_small())
+                        .color(fg_muted()),
+                )
                 .child(text("Now").font(type_small()).color(fg_muted())),
         )
 }
@@ -2470,5 +2495,57 @@ mod tests {
             (bindings.spark_offsets[len - 2].get()[1] - LIVE_SPARK_H).abs() < 0.01,
             "None gap must stay completely blank rather than drawing a stub"
         );
+    }
+
+    #[test]
+    fn exo_ai_chart_labels_real_oldest_sample_age_and_spans_available_samples() {
+        assert_eq!(format_chart_age(1), "1 s ago");
+        assert_eq!(format_chart_age(44), "44 s ago");
+        assert_eq!(format_chart_age(70), "1 min 10 s ago");
+        assert_eq!(format_chart_age(300), "5 min ago");
+
+        let partial: Vec<Option<f64>> = (0..45).map(|i| Some(20.0 + (i as f64) * 0.5)).collect();
+        let mut rt = rune::Runtime::new(
+            partial,
+            |series, _| {
+                five_min_graph_view(
+                    series,
+                    "Processor load",
+                    (0.0, 100.0),
+                    LiveTone::Normal,
+                    1.0,
+                )
+            },
+            (400.0, 160.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("44 s ago"),
+            "partial chart must label the real age of the oldest sample: {a11y}"
+        );
+        assert!(
+            !a11y.contains("5 min ago"),
+            "partial chart must not claim 5 min ago when only 45s of samples exist: {a11y}"
+        );
+
+        let full: Vec<Option<f64>> = (0..301).map(|i| Some(30.0 + (i % 20) as f64)).collect();
+        let mut rt_full = rune::Runtime::new(
+            full,
+            |series, _| {
+                five_min_graph_view(
+                    series,
+                    "Processor load",
+                    (0.0, 100.0),
+                    LiveTone::Normal,
+                    1.0,
+                )
+            },
+            (400.0, 160.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt_full.frame(0.0);
+        assert!(rt_full.a11y_json().contains("5 min ago"));
     }
 }

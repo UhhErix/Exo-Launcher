@@ -318,4 +318,16 @@ public sealed class UpscalerModTests : IDisposable
         Assert.Contains(all.Files!, file => file.FileName == "amd_fidelityfx_dx12.dll" && file.State == "skipped");
         Assert.Contains(all.Files!, file => file.FileName == "libxess.dll" && file.State == "restored");
     }
+
+    [Fact]
+    public void FrameGenOnlyMarkerBesideDlssSuperResolutionDoesNotClaimSuperResolution()
+    {
+        Marker(@"Game\dlssg_sm86.ini");
+        Dll(@"Game\nvngx_dlss.dll");
+        Dll(@"Game\nvngx_dlssg.dll");
+
+        var service = Service();
+        Assert.Null(Scanned(service, @"Game\nvngx_dlss.dll").Mod);
+        Assert.Equal("DLSSG SM86", Scanned(service, @"Game\nvngx_dlssg.dll").Mod);
+    }
 }

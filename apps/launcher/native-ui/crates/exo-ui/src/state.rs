@@ -1783,6 +1783,11 @@ impl AppState {
         self.clock_secs
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_clock_secs(&mut self, now: f64) {
+        self.clock_secs = now;
+    }
+
     pub fn alloc_notice_id(&mut self) -> u64 {
         let id = self.next_notice_id;
         self.next_notice_id = self.next_notice_id.saturating_add(1);
@@ -3103,7 +3108,10 @@ impl AppState {
         remote_art::parse_allowed_https(url)?;
         if self.remote_disk_ready.borrow().contains(&canonical) {
             let path = remote_art::cache_path_for(dir, url);
-            return self.land_remote_image(url, dim, scale, room, path);
+            if path.is_file() {
+                return self.land_remote_image(url, dim, scale, room, path);
+            }
+            self.remote_disk_ready.borrow_mut().remove(&canonical);
         }
         if self.startup_disk_art.get() {
             let path = remote_art::cache_path_for(dir, url);
@@ -3500,6 +3508,10 @@ impl AppState {
                     self.store_game = None;
                     self.store_offers = None;
                     self.store_search_results = None;
+                    self.store_ext.game_loading = false;
+                    self.store_ext.offers_loading = false;
+                    self.store_ext.reviews_loading = false;
+                    self.store_ext.search_pending = false;
                 }
                 CacheRoom::Pc => {
                     self.pc.app_icons.clear();

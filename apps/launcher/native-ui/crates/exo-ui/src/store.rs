@@ -28,7 +28,7 @@ pub fn dedupe_tiles(items: &[StoreTile]) -> Vec<StoreTile> {
     let mut seen = HashSet::with_capacity(items.len());
     let mut out = Vec::with_capacity(items.len());
     for tile in items {
-        if seen.insert(tile.app_id.as_str()) {
+        if tile.app_id.is_empty() || seen.insert(tile.app_id.as_str()) {
             out.push(tile.clone());
         }
     }
@@ -880,6 +880,15 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
     )
 }
 
+pub fn hero_height_for_window(window_height: f32) -> f32 {
+    let win_h = if window_height > 1.0 {
+        window_height
+    } else {
+        800.0
+    };
+    (win_h * 0.52).clamp(380.0, 560.0)
+}
+
 pub fn hero_side_list_visible_count(hero_h: f32) -> usize {
     let list_h = (hero_h - 18.0).max(0.0);
     let header_h = 26.0;
@@ -888,19 +897,33 @@ pub fn hero_side_list_visible_count(hero_h: f32) -> usize {
     (((list_h - header_h + gap) / (row_h + gap)).floor() as isize).max(1) as usize
 }
 
+pub fn hero_visible_count(total: usize, viewport_w: f32, window_height: f32) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    let show_side_list = total >= 4 && viewport_w >= 860.0;
+    if show_side_list {
+        hero_side_list_visible_count(hero_height_for_window(window_height)).min(total)
+    } else {
+        total
+    }
+}
+
 fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
     let gamepad = s.input_mode == InputMode::Gamepad;
     let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
     let count = hero_items.len();
-    let active_idx = s.store_hero_index % count;
+    let show_side_list = count >= 4 && s.store_viewport_width() >= 860.0;
+    let hero_h = hero_height_for_window(s.chrome.window_height);
+    let visible_count = hero_visible_count(count, s.store_viewport_width(), s.chrome.window_height)
+        .max(1)
+        .min(count);
+    let active_idx = s.store_hero_index % visible_count;
     let hero = &hero_items[active_idx];
     let hero_img = best_hero_image(s, hero, scale);
     let hero_wished = s.store_is_wished(&hero.app_id, hero.wished);
     let logo_url = StoreArt::steam_url(&hero.app_id, "logo");
     let logo_img = s.remote_image_sized(&logo_url, 640.0, scale);
-    let show_side_list = count >= 4 && s.store_viewport_width() >= 860.0;
-
-    let hero_h = (s.chrome.window_height * 0.52).clamp(380.0, 560.0);
     let hero_tile = hero.clone();
     let hero_flight = format!("store:hero:{}", hero.app_id);
 
@@ -1050,13 +1073,13 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         )
         .child(copy_col);
 
-    let hero_dots = (count >= 2 && !show_side_list).then(|| {
+    let hero_dots = (visible_count >= 2 && !show_side_list).then(|| {
         row()
             .key("store-hero-dots")
             .pin(None, None, Some(24.0), Some(22.0))
             .gap(4.0)
             .center_y()
-            .children((0..count).map(|i| {
+            .children((0..visible_count).map(|i| {
                 let on = i == active_idx;
                 let item_name = &hero_items[i].name;
                 el().key(format!("hero-pip-{i}"))
@@ -1109,18 +1132,16 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
 
     if show_side_list {
         let turns = !s.effective_reduce_motion();
-        let visible_picks = hero_side_list_visible_count(hero_h).min(count);
-        let start = if active_idx < visible_picks {
-            0
-        } else {
-            (active_idx + 1).saturating_sub(visible_picks)
-        };
-        let end = (start + visible_picks).min(count);
-        let pick_rows = hero_items[start..end]
+        let row_gap = 6.0;
+        let scroll_avail = (hero_h - 42.0).max(76.0);
+        let pick_h = ((scroll_avail - row_gap * (visible_count.saturating_sub(1) as f32))
+            / visible_count as f32)
+            .floor()
+            .max(76.0);
+        let pick_rows = hero_items[..visible_count]
             .iter()
             .enumerate()
-            .map(|(offset, item)| {
-                let i = start + offset;
+            .map(|(i, item)| {
                 let is_on = i == active_idx;
                 let thumb_img = best_pick_image(s, item, scale);
                 let mut thumb = el()
@@ -1186,7 +1207,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .press_on_down()
                     .press_scale(PRESS_SCALE)
                     .w_full()
-                    .h(76.0)
+                    .h(pick_h)
                     .px(8.0)
                     .py(7.0)
                     .gap(12.0)
@@ -1213,21 +1234,24 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     })
                     .child(thumb)
                     .child(meta_col);
-                if is_on && turns && count > 1 {
+                if is_on && turns && visible_count > 1 {
                     pick = pick.child(
                         row()
                             .key("store-hero-step-indicator")
                             .pin(Some(10.0), None, Some(10.0), Some(0.0))
                             .h(2.0)
                             .gap(3.0)
-                            .children((0..count).map(|step| {
-                                el().grow(1.0).min_w(0.0).h(2.0).radius(RADIUS_PILL).fill(
-                                    if step <= active_idx {
+                            .children((0..visible_count).map(|step| {
+                                el().key(format!("store-hero-step-{step}"))
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .h(2.0)
+                                    .radius(RADIUS_PILL)
+                                    .fill(if step <= active_idx {
                                         FG.alpha(0.55)
                                     } else {
                                         FG.alpha(0.16)
-                                    },
-                                )
+                                    })
                             })),
                     );
                 }
@@ -1254,7 +1278,8 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .center_y()
                     .child(text("Featured").font(type_label()).color(fg_faint()))
                     .child(
-                        text(format!("{}/{}", active_idx + 1, count))
+                        text(format!("{}/{}", active_idx + 1, visible_count))
+                            .key("store-hero-counter")
                             .font(type_label().features("'tnum' 1"))
                             .color(fg_faint()),
                     ),
@@ -1265,7 +1290,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .gap(6.0)
+                    .gap(row_gap)
                     .children(pick_rows),
             );
         hero_row = hero_row.child(side_list);
@@ -1956,24 +1981,37 @@ mod tests {
 
     #[test]
     fn store_hero_side_list_shows_only_fully_fitting_picks_at_1280x800() {
-        let mut s = AppState::with_demo_games();
-        s.switch_room(Room::Store);
-        let hero_items: Vec<StoreTile> = (0..6)
-            .map(|i| StoreTile {
-                app_id: format!("7700{i}"),
-                name: format!("Featured Pick {i}"),
-                price_text: Some("$29.99".into()),
+        let make_state = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Store);
+            s.settings.reduce_motion = false;
+            s.chrome.window_focused = true;
+            s.pc.mouse_panel_window_visible = true;
+            s.store_ext.room_visible_since = None;
+            let hero_items: Vec<StoreTile> = (0..6)
+                .map(|i| StoreTile {
+                    app_id: format!("7700{i}"),
+                    name: format!("Featured Pick {i}"),
+                    price_text: Some("$29.99".into()),
+                    ..Default::default()
+                })
+                .collect();
+            s.store_home = Some(exo_rpc::StoreHome {
+                ok: true,
+                hero: hero_items,
+                shelves: Vec::new(),
                 ..Default::default()
-            })
-            .collect();
-        s.store_home = Some(exo_rpc::StoreHome {
-            ok: true,
-            hero: hero_items,
-            shelves: Vec::new(),
-            ..Default::default()
-        });
+            });
+            s
+        };
 
-        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            make_state(),
+            shell::view,
+            (1296.0, 808.0),
+            Env::new(true, 1.0),
+        );
+        rt.poll = Some(|st, now, tx| st.store_tick_with_tx(now, Some(tx)));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -1982,9 +2020,10 @@ mod tests {
             .presented("store-hero-side-list")
             .expect("store-hero-side-list");
         let expected_fit = hero_side_list_visible_count(side_rect[3]);
-        assert_eq!(expected_fit, 4, "4 picks fit fully at 1280x800");
+        assert_eq!(expected_fit, 4, "4 picks fit fully at 1296x808");
 
         let side_bottom = side_rect[1] + side_rect[3];
+        let mut last_bottom = 0.0_f32;
         for i in 0..expected_fit {
             let (pick_rect, _) = rt
                 .presented(&format!("hero-dot-{i}"))
@@ -1993,25 +2032,60 @@ mod tests {
                 pick_rect[1] >= side_rect[1] && pick_rect[1] + pick_rect[3] <= side_bottom - 1.0,
                 "pick {i} clipped outside side list: pick={pick_rect:?} side={side_rect:?}"
             );
+            last_bottom = pick_rect[1] + pick_rect[3];
         }
         assert!(
-            rt.presented("hero-dot-4").is_none(),
-            "5th pick must not render clipped at 1280x800"
+            side_bottom - last_bottom <= 16.0,
+            "side list must not leave a large blank gap below the last pick: side_bottom={side_bottom} last_bottom={last_bottom}"
         );
+        assert!(rt.presented("hero-dot-4").is_none());
         assert!(rt.presented("hero-dot-5").is_none());
 
-        rt.update(|s, _| s.store_select_hero(5));
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-        let (pick5, _) = rt
-            .presented("hero-dot-5")
-            .expect("active 6th pick slides into visible window");
-        assert!(
-            pick5[1] + pick5[3] <= side_bottom - 1.0,
-            "slid-in pick 5 must fit inside side list: pick5={pick5:?} side={side_rect:?}"
+        assert!(rt.a11y_json().contains("1/4"));
+        assert!(!rt.a11y_json().contains("/6"));
+        for step in 0..4 {
+            assert!(rt.presented(&format!("store-hero-step-{step}")).is_some());
+        }
+        assert!(rt.presented("store-hero-step-4").is_none());
+
+        let mut visited = vec![rt.state.store_hero_index];
+        for _ in 0..4 {
+            rt.frame(crate::store_page::HERO_ROTATE_SECS + 0.1);
+            visited.push(rt.state.store_hero_index);
+        }
+        assert_eq!(
+            visited,
+            vec![0, 1, 2, 3, 0],
+            "rotation at 1296x808 must cycle exactly across the 4 visible picks"
         );
-        assert!(rt.presented("hero-dot-0").is_none());
+        assert!(rt.a11y_json().contains("1/4"));
+
+        let mut rt_hd = Runtime::new(
+            make_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt_hd.poll = Some(|st, now, tx| st.store_tick_with_tx(now, Some(tx)));
+        rt_hd.frame(0.0);
+        rt_hd.settle_all();
+        rt_hd.frame(1.0 / 60.0);
+
+        for i in 0..6 {
+            assert!(rt_hd.presented(&format!("hero-dot-{i}")).is_some());
+            assert!(rt_hd.presented(&format!("store-hero-step-{i}")).is_some());
+        }
+        assert!(rt_hd.a11y_json().contains("1/6"));
+        let mut visited_hd = vec![rt_hd.state.store_hero_index];
+        for _ in 0..6 {
+            rt_hd.frame(crate::store_page::HERO_ROTATE_SECS + 0.1);
+            visited_hd.push(rt_hd.state.store_hero_index);
+        }
+        assert_eq!(
+            visited_hd,
+            vec![0, 1, 2, 3, 4, 5, 0],
+            "rotation at 1920x1080 must cycle across all 6 visible picks"
+        );
     }
 
     #[test]

@@ -501,6 +501,37 @@ impl AppState {
                                     s.discord.settings_ext.profile_bio_input =
                                         TextEdit::new(&me.bio);
                                 }
+                                let mut backfilled_avatar: Option<String> = None;
+                                if let Some(ref mut home_me) = s.discord.home.me
+                                    && home_me
+                                        .avatar
+                                        .as_deref()
+                                        .map(str::trim)
+                                        .is_none_or(str::is_empty)
+                                    && let Some(av) = me
+                                        .avatar
+                                        .as_deref()
+                                        .map(str::trim)
+                                        .filter(|u| !u.is_empty())
+                                {
+                                    let resolved = if av.starts_with("https://") {
+                                        Some(av.to_string())
+                                    } else if !me.id.is_empty() {
+                                        Some(format!(
+                                            "https://cdn.discordapp.com/avatars/{}/{av}.webp?size=256&quality=lossless",
+                                            me.id
+                                        ))
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(url) = resolved {
+                                        home_me.avatar = Some(url.clone());
+                                        backfilled_avatar = Some(url);
+                                    }
+                                }
+                                if let Some(ref url) = backfilled_avatar {
+                                    s.clear_discord_image_failure(url);
+                                }
                                 s.discord.settings_ext.account = Some(me);
                                 s.discord.settings_ext.account_error = None;
                             }

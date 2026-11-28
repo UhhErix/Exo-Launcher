@@ -595,7 +595,19 @@ enum SessionCmd {
 }
 
 impl NativeMediaSession {
+    #[allow(dead_code)]
     pub fn start(source: NativeMediaSource, muted: bool, waker: Option<Waker>) -> Self {
+        Self::start_with_options(source, muted, true, None, None, waker)
+    }
+
+    pub fn start_with_options(
+        source: NativeMediaSource,
+        muted: bool,
+        autoplay: bool,
+        initial_seek: Option<f64>,
+        initial_dur: Option<f64>,
+        waker: Option<Waker>,
+    ) -> Self {
         let surface = NativeSurface::new();
         if let Some(ref w) = waker {
             surface.set_waker(w.clone());
@@ -603,9 +615,15 @@ impl NativeMediaSession {
         #[cfg(windows)]
         surface.seed_opaque_mask(16, 9);
 
+        let start_pos = initial_seek
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .unwrap_or(0.0);
+        let known_dur = initial_dur.filter(|d| d.is_finite() && *d > 0.0);
         let shared = Arc::new(Mutex::new(SharedSessionState {
             state: NativeMediaState::Loading,
-            desired_playing: true,
+            desired_playing: autoplay,
+            duration: known_dur,
+            current_time: start_pos,
             muted,
             ..Default::default()
         }));
@@ -641,10 +659,23 @@ impl NativeMediaSession {
                 let hwnd = ev.hwnd;
                 let w = ev.rect[2].max(320);
                 let h = ev.rect[3].max(180);
+                let seek_at_start = (start_pos > 0.05).then_some(start_pos);
                 let _ = std::thread::Builder::new()
                     .name("exo-mf-native-media".into())
                     .spawn(move || {
-                        win_mf::run_session_thread(src, hwnd, w, h, muted, surf, st, sd, wk, rx);
+                        win_mf::run_session_thread(
+                            src,
+                            hwnd,
+                            w,
+                            h,
+                            muted,
+                            seek_at_start,
+                            surf,
+                            st,
+                            sd,
+                            wk,
+                            rx,
+                        );
                     });
             })));
 
@@ -800,9 +831,28 @@ impl NativeMediaSession {
 
     #[allow(dead_code)]
     pub fn seek(&self, secs: f64) {
+        let clamped = {
+            let mut g = self.shared.lock().unwrap();
+            let target = match g.duration {
+                Some(d) if d.is_finite() && d > 0.0 => secs.clamp(0.0, d),
+                _ => secs.max(0.0),
+            };
+            g.current_time = target;
+            if g.state == NativeMediaState::Ended {
+                g.state = if g.desired_playing {
+                    NativeMediaState::Playing
+                } else {
+                    NativeMediaState::Paused
+                };
+            }
+            target
+        };
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
-            let _ = tx.send(SessionCmd::Seek(secs.max(0.0)));
+            let _ = tx.send(SessionCmd::Seek(clamped));
+        }
+        if let Some(ref w) = self.waker {
+            w();
         }
     }
 
@@ -1637,6 +1687,7 @@ mod win_mf {
         width: i32,
         height: i32,
         muted: bool,
+        initial_seek: Option<f64>,
         surface: NativeSurface,
         shared: Arc<Mutex<SharedSessionState>>,
         shutdown: Arc<AtomicBool>,
@@ -1702,6 +1753,7 @@ mod win_mf {
                 width,
                 height,
                 muted,
+                initial_seek,
                 &surface,
                 &shared,
                 &shutdown,
@@ -1727,6 +1779,7 @@ mod win_mf {
         width: i32,
         height: i32,
         muted: bool,
+        initial_seek: Option<f64>,
         surface: &NativeSurface,
         shared: &Arc<Mutex<SharedSessionState>>,
         shutdown: &Arc<AtomicBool>,
@@ -2119,18 +2172,46 @@ mod win_mf {
                 }
             };
 
-        let init_count = 3.min(total_segs);
-        for idx in 0..init_count {
-            if shutdown.load(Ordering::SeqCst) {
-                return Ok(());
+        let start_seek = initial_seek.and_then(|raw_t| {
+            if !raw_t.is_finite() || raw_t <= 0.05 {
+                return None;
             }
-            let _ = append_segment(idx, &mut appended, &mut hard_end)?;
-        }
-        if hard_end <= init_count && !eos_signaled {
-            unsafe {
-                let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+            let clamped = match parsed.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
+                Some(d) => raw_t.clamp(0.0, d),
+                None => raw_t.max(0.0),
+            };
+            (clamped > 0.05).then_some(clamped)
+        });
+        if let Some(seek_t) = start_seek {
+            let target_seg = ((seek_t / seg_dur).floor() as usize).min(hard_end.saturating_sub(1));
+            let seek_end = (target_seg + 3).min(hard_end);
+            for idx in target_seg..seek_end {
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let _ = append_segment(idx, &mut appended, &mut hard_end)?;
             }
-            eos_signaled = true;
+            if seek_end >= hard_end && !eos_signaled && (target_seg..hard_end).all(|i| appended[i])
+            {
+                unsafe {
+                    let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                }
+                eos_signaled = true;
+            }
+        } else {
+            let init_count = 3.min(total_segs);
+            for idx in 0..init_count {
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let _ = append_segment(idx, &mut appended, &mut hard_end)?;
+            }
+            if hard_end <= init_count && !eos_signaled {
+                unsafe {
+                    let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                }
+                eos_signaled = true;
+            }
         }
 
         let mut current_dst = RECT {
@@ -2141,6 +2222,10 @@ mod win_mf {
         };
         let want_play = shared.lock().unwrap().desired_playing;
         unsafe {
+            if let Some(seek_t) = start_seek {
+                let _ = engine.SetCurrentTime(seek_t);
+                shared.lock().unwrap().current_time = seek_t;
+            }
             let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
             if want_play {
                 let _ = engine.Play();

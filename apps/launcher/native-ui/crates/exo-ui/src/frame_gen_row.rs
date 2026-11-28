@@ -139,9 +139,44 @@ pub fn view(s: &AppState, game: &Game) -> El {
                 .or_else(|| d.routes.first())
         }
     });
+    let mut selectable_routes: Vec<&FrameGenRoute> = Vec::new();
+    if let Some(d) = fg {
+        let mut seen_native_kinds: Vec<&str> = Vec::new();
+        for r in &d.routes {
+            if !r.selectable || r.kind == "unavailable" {
+                continue;
+            }
+            if r.tier == "native" {
+                if seen_native_kinds.contains(&r.kind.as_str()) {
+                    continue;
+                }
+                seen_native_kinds.push(r.kind.as_str());
+            }
+            selectable_routes.push(r);
+        }
+    }
+    let has_toggleable = selectable_routes.iter().any(|r| r.tier != "native");
+    let show_options =
+        !selectable_routes.is_empty() && (has_toggleable || selectable_routes.len() > 1);
+    let selected_label = selected.map(|r| route_short_label(Some(r)));
     let tag = selected
         .filter(|r| r.selectable && r.kind != "unavailable" && (r.active || r.tier == "native"))
-        .map(|r| route_short_label(Some(r)));
+        .map(|r| {
+            if show_options {
+                "Active".to_string()
+            } else {
+                route_short_label(Some(r))
+            }
+        });
+    let display_sub_text = if show_options && selected_label.as_deref() == Some(sub_text.as_str()) {
+        if selected.is_some_and(|r| r.tier == "native") {
+            "Using the game’s built-in frame generation".to_string()
+        } else {
+            "Active".to_string()
+        }
+    } else {
+        sub_text
+    };
     let offline_note = offline_note_for(fg);
     let pending_risk = s
         .frame_gen_pending_risk
@@ -160,7 +195,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
                 .wrap(),
         )
         .child(
-            text(sub_text)
+            text(display_sub_text)
                 .key("gp-fg-word")
                 .font(type_small())
                 .color(sub_color)
@@ -207,22 +242,16 @@ pub fn view(s: &AppState, game: &Game) -> El {
     });
 
     let options = fg.and_then(|d| {
-        let selectable: Vec<&FrameGenRoute> = d
-            .routes
-            .iter()
-            .filter(|r| r.selectable && r.kind != "unavailable")
-            .collect();
-        let has_toggleable = selectable.iter().any(|r| r.tier != "native");
-        if selectable.is_empty() || (!has_toggleable && selectable.len() <= 1) {
+        if !show_options {
             return None;
         }
         let is_off = d.state == "off" || d.selected_route_id == "off";
-        let active_non_native = selectable
+        let active_non_native = selectable_routes
             .iter()
             .find(|r| r.tier != "native" && r.active)
             .map(|r| r.id.as_str());
         let mut chips: Vec<El> = Vec::new();
-        for rt in selectable {
+        for rt in &selectable_routes {
             let active = !is_off
                 && match active_non_native {
                     Some(active_id) => rt.id == active_id,
@@ -736,5 +765,73 @@ mod tests {
         click_key(&mut rt, "gp-fg-route-off");
         assert_eq!(rt.state.game_frame_gen.as_ref().unwrap().state, "off");
         assert!(rt.presented("gp-fg-auto").is_none());
+    }
+
+    #[test]
+    fn frame_gen_row_lists_built_in_fsr3_only_once() {
+        let mut state = AppState::with_demo_games();
+        let mut dlssg = sample_route(
+            "mod_dlssg",
+            "mod",
+            "mod_dlssg",
+            "NVIDIA DLSS FG",
+            "Off · NVIDIA DLSS FG ready",
+        );
+        dlssg.status = "off".into();
+        dlssg.active = false;
+        let mut opti = sample_route(
+            "mod_optiscaler",
+            "mod",
+            "mod_optiscaler",
+            "OptiScaler FG",
+            "Off · OptiScaler FG ready",
+        );
+        opti.status = "off".into();
+        opti.active = false;
+        state.game_frame_gen = Some(GameFrameGen {
+            ok: true,
+            best_route_id: "native_fsr".into(),
+            selected_route_id: "native_fsr".into(),
+            state: "native".into(),
+            word: "Built into the game · FSR 3".into(),
+            routes: vec![
+                sample_route(
+                    "native_fsr",
+                    "native",
+                    "native_fsr",
+                    "Built into the game · FSR 3",
+                    "Built into the game · FSR 3",
+                ),
+                sample_route(
+                    "native_fsr_dup",
+                    "native",
+                    "native_fsr",
+                    "Built into the game · FSR 3",
+                    "Built into the game · FSR 3",
+                ),
+                dlssg,
+                opti,
+            ],
+            ..Default::default()
+        });
+        let mut rt = rune::Runtime::new(
+            state,
+            |s, _| view(s, &s.games[0]),
+            (640.0, 400.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+
+        let a11y = rt.a11y_json();
+        assert_eq!(
+            a11y.matches("Built into the game · FSR 3").count(),
+            1,
+            "Frame generation row must display Built into the game · FSR 3 only once: {a11y}"
+        );
+        assert_eq!(
+            a11y.matches("FSR 3").count(),
+            1,
+            "Frame generation row must list FSR 3 only once: {a11y}"
+        );
     }
 }

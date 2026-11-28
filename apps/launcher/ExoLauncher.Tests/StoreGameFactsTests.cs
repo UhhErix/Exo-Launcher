@@ -150,4 +150,30 @@ public sealed class StoreGameFactsTests
         Assert.True(text.Length <= StoreService.AboutMost + 1);
         Assert.EndsWith(".\u2026", text);
     }
+
+    [Fact]
+    public void About_keeps_paragraph_bullets_inline_drops_orphan_video_captions_and_keeps_allowed_steam_images()
+    {
+        var html = """
+            <p class="bb_paragraph">A 1-4 player fishing game.</p>
+            <p class="bb_paragraph"><strong>Here is a gif:</strong></p>
+            <p class="bb_paragraph"><span class="bb_img_ctn"><video class="bb_img" poster="https://shared.akamai.steamstatic.com/a.poster.avif"><source src="https://shared.akamai.steamstatic.com/a.webm"></video></span></p>
+            <p class="bb_paragraph"><strong>What you do in the game:</strong></p>
+            <ul class="bb_ul"><li><p class="bb_paragraph">Fish fish, kill fish, sell fish</p></li><li><p class="bb_paragraph">Fight bosses</p></li></ul>
+            <p class="bb_paragraph"><strong>Screenshot preview:</strong></p>
+            <p class="bb_paragraph"><img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png?t=1" /></p>
+            <p class="bb_paragraph"><strong>Another one:</strong></p>
+            <p class="bb_paragraph"><span class="bb_img_ctn"><video class="bb_img"><source src="https://shared.akamai.steamstatic.com/b.mp4"></video></span></p>
+            """;
+
+        var text = StoreService.AboutText(html);
+
+        Assert.NotNull(text);
+        Assert.Contains("What you do in the game:\n\n\u2022 Fish fish, kill fish, sell fish\n\u2022 Fight bosses", text);
+        Assert.DoesNotContain("\u2022\n", text);
+        Assert.DoesNotContain("Here is a gif:", text);
+        Assert.DoesNotContain("Another one:", text);
+        Assert.Contains("Screenshot preview:", text);
+        Assert.Contains("![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png?t=1)", text);
+    }
 }

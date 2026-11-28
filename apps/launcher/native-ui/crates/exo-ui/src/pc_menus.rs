@@ -1731,11 +1731,13 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         )
         .child(hero);
     if show_graph {
+        let interval = s.pc.hw_sensors_ui.live.active_interval_secs.unwrap_or(1.0);
         body = body.child(five_min_graph_view(
             &series,
             graph_label,
             range,
             bindings.tone,
+            interval,
         ));
     }
 

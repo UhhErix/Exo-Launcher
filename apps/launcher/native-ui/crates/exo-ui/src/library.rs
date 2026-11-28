@@ -384,7 +384,6 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
     let mut card = el()
         .key(hover_key)
         .role("button")
-        .checked(active)
         .label(if active {
             format!("Open {}", game.title)
         } else {
@@ -4004,5 +4003,64 @@ mod tests {
             assert!(node.supports_action(rune::accesskit::Action::Click));
             assert!(node.is_expanded().is_none());
         }
+    }
+
+    #[test]
+    fn library_home_tiles_expose_invoke_pattern_and_select_without_launching() {
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Library;
+        s.library_all_games = false;
+        let g0 = s.games[0].id.clone();
+        let g1 = s.games[1].id.clone();
+        let g1_title = s.games[1].title.clone();
+        s.selected_game_id = Some(g0);
+
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        let expected_label = format!("Select {g1_title}");
+        let (_, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == rune::accesskit::Role::Button
+                    && n.label() == Some(expected_label.as_str())
+            })
+            .unwrap_or_else(|| panic!("missing Library home tile {expected_label}"));
+        assert!(
+            node.supports_action(rune::accesskit::Action::Click),
+            "Library home tile must support Click/Invoke"
+        );
+        assert!(
+            node.toggled().is_none(),
+            "Library home tile must not set toggled state that replaces UIA InvokePattern"
+        );
+        assert!(
+            node.is_expanded().is_none(),
+            "Library home tile must not set expanded state"
+        );
+
+        let tile_key = format!("tile-{g1}");
+        assert!(
+            rt.accessibility_action(&tile_key, rune::accesskit::Action::Click, None),
+            "invoking unselected Library tile must succeed"
+        );
+        rt.frame(2.0 / 60.0);
+        assert_eq!(
+            rt.state.selected_game_id.as_deref(),
+            Some(g1.as_str()),
+            "invoking unselected Library tile must select it"
+        );
+        assert!(
+            rt.state.open_game_id.is_none(),
+            "invoking unselected Library tile must not open the game page"
+        );
+        assert!(
+            !rt.state.games[1].is_running,
+            "invoking Library tile must never launch the game"
+        );
     }
 }

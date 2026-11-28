@@ -1954,7 +1954,7 @@ fn immersion_level_bars(s: &AppState, accent: Color) -> El {
                 el().absolute(0.0, 0.0)
                     .radius(MUSIC_LEVEL_BAR_W * 0.5)
                     .fill(accent.alpha(alpha))
-                    .live_rect(live_bar.smooth(SPRING_QUICK)),
+                    .live_rect(live_bar),
             ),
         );
     }
@@ -2227,23 +2227,20 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 ),
         );
     if level_live {
-        bg_field = bg_field
-            .origin(0.5, 0.45)
-            .live_scale(s.media.music_live_bg_scale.smooth(SPRING_QUICK))
-            .child(
-                el().key("music-immerse-bg-bloom")
-                    .a11y_hidden()
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .linear_gradient(
-                        std::f32::consts::PI * 0.85,
-                        [
-                            (0.0, palette.accent.alpha(0.45)),
-                            (0.46, palette.primary.alpha(0.28)),
-                            (1.0, TRANSPARENT),
-                        ],
-                    )
-                    .live_opacity(s.media.music_live_bg_glow.smooth(SPRING_QUICK)),
-            );
+        bg_field = bg_field.child(
+            el().key("music-immerse-bg-bloom")
+                .a11y_hidden()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .linear_gradient(
+                    std::f32::consts::PI * 0.85,
+                    [
+                        (0.0, palette.accent.alpha(0.45)),
+                        (0.46, palette.primary.alpha(0.28)),
+                        (1.0, TRANSPARENT),
+                    ],
+                )
+                .live_opacity(&s.media.music_live_bg_glow),
+        );
     }
     bg_field = bg_field.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -2329,8 +2326,8 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 .fill(palette.accent.alpha(0.18))
                 .shadow(0.0, 44.0, palette.accent.alpha(0.72))
                 .origin(0.5, 0.5)
-                .live_opacity(s.media.music_live_ring_opacity.smooth(SPRING_QUICK))
-                .live_scale(s.media.music_live_ring_scale.smooth(SPRING_QUICK)),
+                .live_opacity(&s.media.music_live_ring_opacity)
+                .live_scale(&s.media.music_live_ring_scale),
         );
     }
     art_frame = art_frame.child(art_card);
@@ -2380,8 +2377,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             })
             .on_scroll_offset(move |pos| scroll_y_cell.set(pos.offset[1]))
             .on_layout_tx(|s: &mut AppState, r, tx| {
-                s.media.music_lyrics_viewport_top = r[1];
-                s.media.music_lyrics_viewport_h = r[3];
+                s.media.music_lyrics_viewport_rect.set(r);
                 tx.live_only();
             })
             .child(lyrics_view(s, true));
@@ -7014,6 +7010,238 @@ mod tests {
         assert_eq!(
             rt.state.media.music_last_play_request.as_deref(),
             Some("spotify:track:fallback-1")
+        );
+    }
+
+    #[test]
+    fn music_home_opens_with_skeleton_freezes_first_real_data_and_applies_later_refresh_on_next_visit()
+     {
+        let mut s = AppState::default();
+        s.status = crate::state::HostStatus::Connected;
+        s.room = Room::Music;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_home_sections.clear();
+        s.media.music_recent.clear();
+
+        s.load_music_room();
+        assert!(
+            s.media.music_home_loading,
+            "opening Music Home with empty shelves must show loading skeleton"
+        );
+        assert!(s.media.music_home_sections.is_empty());
+        assert!(!s.media.music_home_frozen);
+
+        let first_real = vec![
+            PlayerSection {
+                title: "Jump back in".into(),
+                items: vec![PlayerCard {
+                    uri: "spotify:album:first-1".into(),
+                    title: "First Real Album".into(),
+                    kind: "album".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            PlayerSection {
+                title: "New releases".into(),
+                items: vec![],
+                ..Default::default()
+            },
+        ];
+        s.apply_music_home_sections(first_real, false);
+        assert!(!s.media.music_home_loading);
+        assert!(
+            s.media.music_home_frozen,
+            "first real Home shelves must freeze immediately"
+        );
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title,
+            "First Real Album"
+        );
+
+        let late_background = vec![
+            PlayerSection {
+                title: "Jump back in".into(),
+                items: vec![PlayerCard {
+                    uri: "spotify:album:late-1".into(),
+                    title: "Late Swapped Album".into(),
+                    kind: "album".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            PlayerSection {
+                title: "New releases".into(),
+                items: vec![PlayerCard {
+                    uri: "spotify:album:fill-empty".into(),
+                    title: "Filled Empty Shelf".into(),
+                    kind: "album".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ];
+        s.apply_music_home_sections(late_background, false);
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title, "First Real Album",
+            "background update must not replace already-populated shelf"
+        );
+        assert_eq!(
+            s.media.music_home_sections[1].items.len(),
+            1,
+            "background update may fill an empty shelf"
+        );
+        assert_eq!(
+            s.media.music_home_sections[1].items[0].title,
+            "Filled Empty Shelf"
+        );
+        assert!(s.media.music_home_pending.is_some());
+
+        s.load_music_room();
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title, "Late Swapped Album",
+            "pending fresh Home shelves must apply on the next visit"
+        );
+        assert!(s.media.music_home_pending.is_none());
+        assert!(s.media.music_home_frozen);
+
+        let explicit = vec![PlayerSection {
+            title: "Jump back in".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:album:explicit-1".into(),
+                title: "Explicit Refresh Album".into(),
+                kind: "album".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        s.apply_music_home_sections(explicit, true);
+        assert_eq!(
+            s.media.music_home_sections[0].items[0].title,
+            "Explicit Refresh Album"
+        );
+    }
+
+    #[test]
+    fn music_immersion_five_seconds_playback_has_zero_per_frame_commits() {
+        let mut s = sample_playing_state();
+        s.room = Room::Music;
+        s.media.music_immersion = true;
+        s.media.music_track_uri = "spotify:track:imm-cpu".into();
+        s.media.music_lyrics_uri = "spotify:track:imm-cpu".into();
+        s.media.music_lyrics_synced = true;
+        s.media.music_lyrics_lines = vec![
+            exo_rpc::LyricsLine {
+                start: 500.0,
+                text: "Starlight I will be chasing a starlight tonight".into(),
+                words: vec![
+                    exo_rpc::LyricsWord {
+                        start: 500.0,
+                        end: 1400.0,
+                        text: "Starlight".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 1400.0,
+                        end: 2100.0,
+                        text: "I".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 2100.0,
+                        end: 2900.0,
+                        text: "will".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 2900.0,
+                        end: 3700.0,
+                        text: "be".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 3700.0,
+                        end: 4800.0,
+                        text: "chasing".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 4800.0,
+                        end: 5600.0,
+                        text: "a".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 5600.0,
+                        end: 6500.0,
+                        text: "starlight".into(),
+                        bg: false,
+                    },
+                    exo_rpc::LyricsWord {
+                        start: 6500.0,
+                        end: 7500.0,
+                        text: "tonight".into(),
+                        bg: false,
+                    },
+                ],
+                agent: None,
+            },
+            exo_rpc::LyricsLine {
+                start: 9000.0,
+                text: "Next verse starts well after five seconds".into(),
+                words: vec![],
+                agent: None,
+            },
+        ];
+        if let Some(ref mut pb) = s.media.playback {
+            pb.status = "playing".into();
+            pb.position_ms = Some(1000);
+            pb.duration_ms = Some(240_000);
+        }
+        s.media.music_clock_s = 0.0;
+        s.media.music_playback_anchor_s = 0.0;
+        assert!(
+            s.apply_music_level(&serde_json::json!({ "peak": 0.55, "available": true })),
+            "initial audio level mounts eq once"
+        );
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
+            st.music_tick_with_tx(now, Some(tx))
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let commits_before = rt.stats.commits;
+        let word4_before = rt.state.media.music_live_word_colors[4].get();
+        let wall = std::time::Instant::now();
+        for step in 1..=300 {
+            if step % 6 == 0 {
+                let peak = 0.25 + 0.55 * ((step as f64) * 0.21).sin().abs();
+                let needs_commit = rt.state.apply_music_level(&serde_json::json!({
+                    "peak": peak,
+                    "available": true
+                }));
+                assert!(
+                    !needs_commit,
+                    "steady-state audio level packet must not request a view commit"
+                );
+            }
+            rt.frame(1.0 / 60.0);
+        }
+        let elapsed_ms = wall.elapsed().as_secs_f64() * 1000.0;
+        let commits_delta = rt.stats.commits.saturating_sub(commits_before);
+        let word4_after = rt.state.media.music_live_word_colors[4].get();
+        eprintln!("MUSIC_IMMERSION_5S commits={commits_delta} frames=300 wall_ms={elapsed_ms:.2}");
+        assert_eq!(
+            commits_delta, 0,
+            "5s of immersive playback with karaoke words and audio levels must perform zero view commits"
+        );
+        assert_ne!(
+            word4_before, word4_after,
+            "live word color channel must still animate karaoke progress without committing views"
         );
     }
 }

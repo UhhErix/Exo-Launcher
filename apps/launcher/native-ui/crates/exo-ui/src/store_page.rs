@@ -1,11 +1,12 @@
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone, Room};
 use crate::store::{
-    STORE_SHELF_STRIDE, STORE_TILE_GAP, dedupe_tiles, render_price, store_shelf_row,
+    STORE_SHELF_STRIDE, STORE_TILE_GAP, dedupe_tiles, hero_visible_count, render_price,
+    store_shelf_row,
 };
 use crate::store_engine::ExternalUrlDecision;
 use crate::store_media::{
-    MEDIA_STRIP_RESERVE, ShownMedia, media_has_source, media_stage_max_height, media_viewer,
-    media_wait,
+    MEDIA_STRIP_RESERVE, RemoteImageStatus, ShownMedia, media_has_source, media_stage_max_height,
+    media_viewer, media_wait, remote_image_status,
 };
 use exo_kit::{
     BG, BadgeTone, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER,
@@ -24,7 +25,7 @@ use exo_rpc::{
 };
 use exo_rpc::{
     Game, StoreArt, StoreGame, StoreHome, StoreOffer, StoreOtherOffers, StoreRecentReviews,
-    StoreSaleEvent, StoreTile, types::format_cents,
+    StoreSaleEvent, StoreTile, remote_art, types::format_cents,
 };
 use rune::{
     Cursor, El, Key, Live, LiveText, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
@@ -63,6 +64,20 @@ const SPEC_PARTS: [(&str, &str); 7] = [
     ("Network", "Network"),
 ];
 
+#[derive(Clone, Debug)]
+pub struct TrailerResume {
+    pub app_id: String,
+    pub index: usize,
+    pub position: f64,
+    pub duration: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AboutBlock {
+    Text(String),
+    Image(String),
+}
+
 pub struct StoreExtraState {
     pub waker: Option<Waker>,
     pub seed: Option<StoreTile>,
@@ -72,6 +87,7 @@ pub struct StoreExtraState {
     pub recent_reviews: Option<StoreRecentReviews>,
     pub reviews_loading: bool,
     pub reviews_failed: bool,
+    pub offers_loading: bool,
     pub offers_failed: bool,
     pub shown_media: Option<ShownMedia>,
     pub trailer_player: Option<rune_media::Player>,
@@ -81,6 +97,9 @@ pub struct StoreExtraState {
     pub trailer_using_hls_fallback: bool,
     pub trailer_seen_frame: bool,
     pub trailer_known_dur: f64,
+    pub trailer_resume: Option<TrailerResume>,
+    pub trailer_a11y_sec: Cell<Option<u64>>,
+    pub trailer_a11y_last_commit: Cell<f64>,
     pub trailer_time_live: LiveText,
     pub trailer_progress_live: Live<[f32; 4]>,
     pub trailer_track_width: Cell<f32>,
@@ -140,6 +159,7 @@ impl Default for StoreExtraState {
             recent_reviews: None,
             reviews_loading: false,
             reviews_failed: false,
+            offers_loading: false,
             offers_failed: false,
             shown_media: None,
             trailer_player: None,
@@ -149,6 +169,9 @@ impl Default for StoreExtraState {
             trailer_using_hls_fallback: false,
             trailer_seen_frame: false,
             trailer_known_dur: 0.0,
+            trailer_resume: None,
+            trailer_a11y_sec: Cell::new(None),
+            trailer_a11y_last_commit: Cell::new(0.0),
             trailer_time_live: LiveText::new("0:00"),
             trailer_progress_live: Live::new([0.0, 0.0, 0.0, 4.0]),
             trailer_track_width: Cell::new(0.0),
@@ -312,6 +335,9 @@ pub fn sanitize_store_offer(offer: &mut StoreOffer) {
 pub fn sanitize_store_game(game: &mut StoreGame) {
     decode_in_place(&mut game.name);
     decode_opt_in_place(&mut game.description);
+    if let Some(ref mut desc) = game.description {
+        *desc = normalize_about_description(desc);
+    }
     decode_opt_in_place(&mut game.released);
     decode_vec_in_place(&mut game.developers);
     decode_vec_in_place(&mut game.publishers);
@@ -621,6 +647,179 @@ pub fn languages_text(languages: &[String]) -> String {
     } else {
         format!("{} languages", languages.len())
     }
+}
+
+pub fn is_allowed_about_image_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || remote_art::parse_allowed_https(trimmed).is_none()
+        || remote_art::is_video_url(trimmed)
+    {
+        return false;
+    }
+    let base = trimmed
+        .split('?')
+        .next()
+        .unwrap_or(trimmed)
+        .split('#')
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    !base.ends_with(".avif")
+}
+
+fn parse_markdown_image_line(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("![")?;
+    let (_, after) = rest.split_once("](")?;
+    let url = after.strip_suffix(')')?.trim();
+    (!url.is_empty()).then_some(url)
+}
+
+fn is_short_colon_caption(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.is_empty()
+        && !trimmed.contains('\n')
+        && !trimmed.starts_with("• ")
+        && trimmed.ends_with(':')
+        && trimmed.chars().count() <= 80
+}
+
+fn strip_trailing_short_caption(para: &mut String) -> bool {
+    if is_short_colon_caption(para) {
+        para.clear();
+        return true;
+    }
+    if let Some((head, tail)) = para.rsplit_once('\n')
+        && is_short_colon_caption(tail)
+    {
+        *para = head.trim_end().to_string();
+        return true;
+    }
+    false
+}
+
+pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
+    enum RawItem {
+        Text(String),
+        Image(String),
+        DroppedMedia,
+    }
+
+    let mut items: Vec<RawItem> = Vec::new();
+    let mut para_lines: Vec<String> = Vec::new();
+    let mut pending_bullet = false;
+
+    let flush_para = |lines: &mut Vec<String>, out: &mut Vec<RawItem>| {
+        if !lines.is_empty() {
+            out.push(RawItem::Text(lines.join("\n")));
+            lines.clear();
+        }
+    };
+
+    for raw_line in raw.replace('\r', "").split('\n') {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            if !pending_bullet {
+                flush_para(&mut para_lines, &mut items);
+            }
+            continue;
+        }
+        if line == "•" {
+            pending_bullet = true;
+            continue;
+        }
+        if let Some(url) = parse_markdown_image_line(line) {
+            pending_bullet = false;
+            flush_para(&mut para_lines, &mut items);
+            if is_allowed_about_image_url(url) {
+                items.push(RawItem::Image(url.to_string()));
+            } else {
+                items.push(RawItem::DroppedMedia);
+            }
+            continue;
+        }
+        if pending_bullet {
+            pending_bullet = false;
+            if let Some(stripped) = line.strip_prefix("• ").or_else(|| line.strip_prefix('•')) {
+                para_lines.push(format!("• {}", stripped.trim_start()));
+            } else {
+                para_lines.push(format!("• {line}"));
+            }
+            continue;
+        }
+        if let Some(stripped) = line.strip_prefix('•')
+            && !line.starts_with("• ")
+        {
+            let rest = stripped.trim_start();
+            if rest.is_empty() {
+                pending_bullet = true;
+            } else {
+                para_lines.push(format!("• {rest}"));
+            }
+            continue;
+        }
+        para_lines.push(line.to_string());
+    }
+    flush_para(&mut para_lines, &mut items);
+
+    let mut cleaned: Vec<AboutBlock> = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            RawItem::Text(t) => {
+                if t.starts_with("• ")
+                    && let Some(AboutBlock::Text(prev)) = cleaned.last_mut()
+                    && prev
+                        .lines()
+                        .last()
+                        .is_some_and(|last| last.starts_with("• "))
+                {
+                    prev.push('\n');
+                    prev.push_str(&t);
+                } else {
+                    cleaned.push(AboutBlock::Text(t));
+                }
+            }
+            RawItem::Image(url) => cleaned.push(AboutBlock::Image(url)),
+            RawItem::DroppedMedia => {
+                if let Some(AboutBlock::Text(prev)) = cleaned.last_mut() {
+                    strip_trailing_short_caption(prev);
+                    if prev.is_empty() {
+                        cleaned.pop();
+                    }
+                }
+            }
+        }
+    }
+
+    let mut i = cleaned.len();
+    while i > 0 {
+        i -= 1;
+        let drop_caption = match cleaned.get(i) {
+            Some(AboutBlock::Text(t)) if is_short_colon_caption(t) => match cleaned.get(i + 1) {
+                None => true,
+                Some(AboutBlock::Text(next)) => is_short_colon_caption(next),
+                Some(AboutBlock::Image(_)) => false,
+            },
+            _ => false,
+        };
+        if drop_caption {
+            cleaned.remove(i);
+        }
+    }
+
+    cleaned
+}
+
+pub fn normalize_about_description(raw: &str) -> String {
+    let blocks = parse_about_blocks(raw);
+    let mut parts: Vec<String> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        match block {
+            AboutBlock::Text(t) => parts.push(t),
+            AboutBlock::Image(u) => parts.push(format!("![image]({u})")),
+        }
+    }
+    parts.join("\n\n")
 }
 
 pub fn format_sale_notice(ev: &StoreSaleEvent) -> String {
@@ -1119,6 +1318,7 @@ impl AppState {
     }
 
     pub fn store_load_game_full(&mut self, app_id: &str) {
+        self.store_ext.trailer_resume = None;
         self.store_stop_trailer();
         self.store_offers = None;
         self.store_ext.recent_reviews = None;
@@ -1172,6 +1372,7 @@ impl AppState {
             self.store_offers = Some(offers);
             self.store_ext.recent_reviews = Some(reviews);
             self.store_ext.game_loading = false;
+            self.store_ext.offers_loading = false;
             self.store_ext.reviews_loading = false;
             self.store_sync_trailer_for_game();
             return;
@@ -1181,6 +1382,7 @@ impl AppState {
         let cached = self.store_peek_cached_game(app_id, now);
         self.store_game = cached.clone();
         self.store_ext.game_loading = cached.is_none();
+        self.store_ext.offers_loading = true;
         self.store_ext.reviews_loading = true;
         if cached.is_some() {
             self.store_sync_trailer_for_game();
@@ -1227,6 +1429,7 @@ impl AppState {
                 METHOD_STORE_GAME_OFFERS,
                 json!({ "appId": app_id }),
                 |s, res: Result<StoreOtherOffers, String>| {
+                    s.store_ext.offers_loading = false;
                     if let Ok(mut offers) = res
                         && offers.ok
                     {
@@ -1268,6 +1471,7 @@ impl AppState {
             self.cancel_inflight("store.gameOffers");
             self.cancel_inflight("store.gameReviews");
         }
+        self.store_ext.trailer_resume = None;
         self.store_stop_trailer();
         self.store_game = None;
         self.store_offers = None;
@@ -1278,6 +1482,7 @@ impl AppState {
         self.store_ext.recent_reviews = None;
         self.store_ext.reviews_loading = false;
         self.store_ext.reviews_failed = false;
+        self.store_ext.offers_loading = false;
         self.store_ext.offers_failed = false;
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
@@ -1526,8 +1731,21 @@ impl AppState {
         self.push_notice(msg, NoticeTone::Neutral);
     }
 
+    pub fn store_hero_visible_count(&self) -> usize {
+        let total = self
+            .store_home
+            .as_ref()
+            .map_or(0, |h| dedupe_tiles(&h.hero).len());
+        hero_visible_count(
+            total,
+            self.store_viewport_width(),
+            self.chrome.window_height,
+        )
+    }
+
     pub fn store_select_hero(&mut self, idx: usize) {
-        self.store_hero_index = idx;
+        let visible = self.store_hero_visible_count();
+        self.store_hero_index = if visible > 0 { idx % visible } else { idx };
         self.store_ext.hero_elapsed = 0.0;
         self.store_ext.hero_timer_start = self.clock_now();
     }
@@ -1545,13 +1763,202 @@ impl AppState {
         self.load_store_wishlist();
     }
 
+    fn store_fetch_game_offers_only(&mut self, app_id: &str) {
+        if self.status == HostStatus::Standalone {
+            if self.store_offers.is_none() {
+                self.store_offers = Some(StoreOtherOffers {
+                    ok: true,
+                    ..Default::default()
+                });
+            }
+            self.store_ext.offers_loading = false;
+            return;
+        }
+        self.store_ext.offers_loading = true;
+        #[cfg(windows)]
+        self.call_host_replaceable(
+            "store.gameOffers",
+            METHOD_STORE_GAME_OFFERS,
+            json!({ "appId": app_id }),
+            |s, res: Result<StoreOtherOffers, String>| {
+                s.store_ext.offers_loading = false;
+                if let Ok(mut offers) = res
+                    && offers.ok
+                {
+                    sanitize_store_other_offers(&mut offers);
+                    s.store_ext.offers_failed = false;
+                    s.store_offers = Some(offers);
+                } else {
+                    s.store_ext.offers_failed = true;
+                    s.store_offers = Some(StoreOtherOffers::default());
+                }
+            },
+        );
+        #[cfg(not(windows))]
+        let _ = app_id;
+    }
+
+    fn store_reload_evicted_game(&mut self, app_id: &str) {
+        self.store_ext.game_error = None;
+        if self.status == HostStatus::Standalone {
+            let seed = self.store_ext.seed.clone();
+            let (g, offers, reviews) = demo_store_game(app_id, seed);
+            self.store_game = Some(g);
+            if self.store_offers.is_none() {
+                self.store_offers = Some(offers);
+            }
+            if self.store_ext.recent_reviews.is_none() {
+                self.store_ext.recent_reviews = Some(reviews);
+            }
+            self.store_ext.game_loading = false;
+            self.store_ext.offers_loading = false;
+            self.store_ext.reviews_loading = false;
+            self.store_restore_or_sync_media();
+            return;
+        }
+
+        let now = self.clock_now();
+        let cached = self.store_peek_cached_game(app_id, now);
+        self.store_game = cached.clone();
+        self.store_ext.game_loading = cached.is_none();
+        if cached.is_some() {
+            self.store_restore_or_sync_media();
+        }
+
+        #[cfg(windows)]
+        {
+            if cached.is_none() {
+                self.call_host_replaceable(
+                    "store.game",
+                    METHOD_STORE_GAME,
+                    json!({ "appId": app_id }),
+                    |s, res: Result<StoreGame, String>| {
+                        s.store_ext.game_loading = false;
+                        match res {
+                            Ok(mut g) if g.ok => {
+                                sanitize_store_game(&mut g);
+                                let now = s.clock_now();
+                                s.store_keep_cached_game(g.clone(), now);
+                                s.store_game = Some(g);
+                                s.store_ext.game_error = None;
+                                s.store_restore_or_sync_media();
+                            }
+                            Ok(g) => {
+                                s.store_game = None;
+                                s.store_ext.game_error = Some(friendly_store_error(
+                                    g.message.as_deref(),
+                                    "Exo couldn’t reach the store. Try again.",
+                                ));
+                            }
+                            Err(err) => {
+                                eprintln!("[exo-ui:store.game] {err}");
+                                s.store_game = None;
+                                s.store_ext.game_error =
+                                    Some("Exo couldn’t reach the store. Try again.".into());
+                            }
+                        }
+                    },
+                );
+            }
+
+            if self.store_offers.is_none()
+                && !self.store_ext.offers_loading
+                && !self.store_ext.offers_failed
+            {
+                self.store_fetch_game_offers_only(app_id);
+            }
+
+            if self.store_ext.recent_reviews.is_none()
+                && !self.store_ext.reviews_loading
+                && !self.store_ext.reviews_failed
+            {
+                self.store_ext.reviews_loading = true;
+                self.call_host_replaceable(
+                    "store.gameReviews",
+                    METHOD_STORE_GAME_REVIEWS,
+                    json!({ "appId": app_id }),
+                    |s, res: Result<StoreRecentReviews, String>| {
+                        s.store_ext.reviews_loading = false;
+                        if let Ok(mut rev) = res
+                            && rev.ok
+                        {
+                            sanitize_store_recent_reviews(&mut rev);
+                            s.store_ext.reviews_failed = false;
+                            s.store_ext.recent_reviews = Some(rev);
+                        } else {
+                            s.store_ext.reviews_failed = true;
+                            s.store_ext.recent_reviews = None;
+                        }
+                    },
+                );
+            }
+        }
+    }
+
+    pub fn store_recover_evicted_view(&mut self) -> bool {
+        if let Some(app_id) = self.store_ext.seed.as_ref().map(|t| t.app_id.clone()) {
+            if self.store_game.is_none()
+                && !self.store_ext.game_loading
+                && self.store_ext.game_error.is_none()
+            {
+                self.store_reload_evicted_game(&app_id);
+                return true;
+            }
+            if self.store_game.is_some()
+                && self.store_offers.is_none()
+                && !self.store_ext.offers_loading
+                && !self.store_ext.offers_failed
+            {
+                self.store_fetch_game_offers_only(&app_id);
+                return true;
+            }
+            return false;
+        }
+        if self.store_has_page_open() {
+            return false;
+        }
+        let q = self.store_query.text.trim().to_string();
+        if q.len() >= 2
+            && self.store_search_results.is_none()
+            && !self.store_ext.search_pending
+            && self.store_ext.search_error.is_none()
+            && self.store_ext.search_due_at.is_none()
+        {
+            self.store_run_search_now(q);
+            return true;
+        }
+        if self.store_home.is_none() && !self.store_loading && self.store_ext.home_error.is_none() {
+            self.load_store_home(false);
+            return true;
+        }
+        false
+    }
+
     pub fn store_on_room_enter(&mut self) {
         self.store_ext.room_visible_since = Some(self.clock_now());
         self.store_ext.hover_warm = None;
+        let _ = self.store_recover_evicted_view();
+        self.store_restore_trailer_on_return();
         self.store_wake();
     }
 
     pub fn store_on_room_leave(&mut self) {
+        if let Some(ref g) = self.store_game
+            && let Some(ShownMedia::Trailer(idx)) = self.store_ext.shown_media
+        {
+            let (cur_time, dur, _, _) = self.store_trailer_snapshot();
+            let saved_dur = if dur > 0.0 {
+                dur
+            } else {
+                self.store_ext.trailer_known_dur
+            };
+            self.store_ext.trailer_resume = Some(TrailerResume {
+                app_id: g.app_id.clone(),
+                index: idx,
+                position: cur_time.max(0.0),
+                duration: saved_dur.max(0.0),
+            });
+        }
         self.store_stop_trailer();
         self.store_ext.room_visible_since = None;
         self.store_ext.hover_warm = None;
@@ -1766,8 +2173,12 @@ impl AppState {
                 .map(|g| g.anti_cheat_class),
         );
 
+        if self.room == Room::Store && self.store_recover_evicted_view() {
+            changed = true;
+        }
+
         if self.store_ext.trailer_player.is_some() || self.store_ext.trailer_mf.is_some() {
-            if self.store_poll_trailer_state() {
+            if self.store_poll_trailer_state_at(now) {
                 changed = true;
             }
             if self.store_trailer_wants_poll() {
@@ -1823,7 +2234,11 @@ impl AppState {
             }
         }
 
-        let hero_count = self.store_home.as_ref().map_or(0, |h| h.hero.len());
+        let hero_count = self.store_hero_visible_count();
+        if hero_count > 0 && self.store_hero_index >= hero_count {
+            self.store_hero_index %= hero_count;
+            changed = true;
+        }
         let searching = self.store_query.text.trim().len() >= 2;
         let can_rotate = self.room == Room::Store
             && self.store_tab == 0
@@ -1882,29 +2297,15 @@ fn focus_ring_style(gamepad: bool) -> (f32, f32, rune::Color) {
     }
 }
 
-fn game_title_slot(s: &AppState, app_id: &str, name: &str, scale: f32, compact: bool) -> El {
-    let logo_url = StoreArt::steam_url(app_id, "logo");
-    let logo_img = s
-        .remote_image_sized(&logo_url, 640.0, scale)
-        .filter(|img| img.is_ready() && img.error().is_none() && img.size().is_some());
-    if let Some(img) = logo_img {
-        row().w_full().items_center().child(
-            el().key(format!("sg-logo-{app_id}"))
-                .w_full()
-                .max_w(320.0)
-                .h(scaled(64.0))
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        )
-    } else {
-        col().w_full().min_w(0.0).child(
-            text(name.to_string())
-                .key(format!("sg-title-{app_id}"))
-                .font(if compact { type_title() } else { type_page() })
-                .color(FG)
-                .w_full()
-                .max_lines(2),
-        )
-    }
+fn game_title_slot(app_id: &str, name: &str, compact: bool) -> El {
+    col().w_full().min_w(0.0).child(
+        text(name.to_string())
+            .key(format!("sg-title-{app_id}"))
+            .font(if compact { type_title() } else { type_page() })
+            .color(FG)
+            .w_full()
+            .max_lines(2),
+    )
 }
 
 fn tag_pills_row(tags: Option<&[String]>) -> Option<El> {
@@ -2265,7 +2666,7 @@ fn buy_panel(
     panel.children(wish_err_row)
 }
 
-fn about_card(game: Option<&StoreGame>) -> El {
+fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
     let mut card = page_card(Some("About"), None)
         .key("sg-about")
         .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
@@ -2282,7 +2683,35 @@ fn about_card(game: Option<&StoreGame>) -> El {
         }
         Some(g) => {
             let desc = g.description.as_deref().unwrap_or("").trim();
-            if desc.is_empty() {
+            let blocks = parse_about_blocks(desc);
+            enum ResolvedAbout {
+                Text(String),
+                ImageReady(usize, rune::Image),
+                ImageLoading(usize),
+            }
+            let mut resolved: Vec<ResolvedAbout> = Vec::with_capacity(blocks.len());
+            for (idx, block) in blocks.into_iter().enumerate() {
+                match block {
+                    AboutBlock::Text(t) => resolved.push(ResolvedAbout::Text(t)),
+                    AboutBlock::Image(url) => match remote_image_status(s, &url, 600.0, scale) {
+                        RemoteImageStatus::Ready(img) => {
+                            resolved.push(ResolvedAbout::ImageReady(idx, img));
+                        }
+                        RemoteImageStatus::Loading => {
+                            resolved.push(ResolvedAbout::ImageLoading(idx));
+                        }
+                        RemoteImageStatus::Failed => {
+                            if let Some(ResolvedAbout::Text(prev)) = resolved.last_mut() {
+                                strip_trailing_short_caption(prev);
+                                if prev.is_empty() {
+                                    resolved.pop();
+                                }
+                            }
+                        }
+                    },
+                }
+            }
+            if resolved.is_empty() {
                 card = card.child(
                     text("No description available.")
                         .font(type_body())
@@ -2291,13 +2720,49 @@ fn about_card(game: Option<&StoreGame>) -> El {
                         .wrap(),
                 );
             } else {
-                card = card.child(
-                    text(desc.to_string())
-                        .font(type_body().lh(scaled(20.0)))
-                        .color(FG)
-                        .w_full()
-                        .wrap(),
-                );
+                let mut body = col().w_full().gap(10.0);
+                for item in resolved {
+                    match item {
+                        ResolvedAbout::Text(t) => {
+                            body = body.child(
+                                text(t)
+                                    .font(type_body().lh(scaled(20.0)))
+                                    .color(FG)
+                                    .w_full()
+                                    .wrap(),
+                            );
+                        }
+                        ResolvedAbout::ImageReady(idx, img) => {
+                            let aspect = img
+                                .size()
+                                .filter(|&[w, h]| w > 0 && h > 0)
+                                .map(|[w, h]| (w as f32 / h as f32).clamp(0.75, 4.0))
+                                .unwrap_or(16.0 / 9.0);
+                            body = body.child(
+                                el().key(format!("sg-about-img-{idx}"))
+                                    .w_full()
+                                    .aspect_ratio(aspect)
+                                    .max_h(220.0)
+                                    .radius(RADIUS_SMALL)
+                                    .continuous_corners()
+                                    .clip_rounded(RADIUS_SMALL)
+                                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
+                            );
+                        }
+                        ResolvedAbout::ImageLoading(idx) => {
+                            body = body.child(
+                                el().key(format!("sg-about-img-wait-{idx}"))
+                                    .role("status")
+                                    .label("Loading image")
+                                    .w_full()
+                                    .h(120.0)
+                                    .radius(RADIUS_SMALL)
+                                    .fill(subtle_fill()),
+                            );
+                        }
+                    }
+                }
+                card = card.child(body);
             }
         }
     }
@@ -2766,7 +3231,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .key("sg-right-col")
         .gap(12.0)
         .child(row().w_full().items_start().child(back_btn))
-        .child(game_title_slot(s, app_id, name, scale, right_w < 420.0))
+        .child(game_title_slot(app_id, name, right_w < 420.0))
         .children(tag_pills_row(game.map(|g| g.tags.as_slice())))
         .child(buy_panel(
             s,
@@ -2778,7 +3243,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             gamepad,
         ));
     if !terminal_error {
-        right_col = right_col.child(about_card(game));
+        right_col = right_col.child(about_card(s, game, scale));
     }
 
     let top_row = if stack_cols {
@@ -3920,5 +4385,322 @@ mod tests {
         assert!(a11y.contains("Meets Minimum"));
         assert!(!a11y.contains("Runs at Recommended"));
         assert!(!a11y.contains("Runs it well"));
+    }
+
+    #[test]
+    fn evicted_store_game_page_recovers_on_return_and_never_stays_skeleton() {
+        use crate::shell;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::with_demo_games();
+        s.set_clock_secs(10.0);
+        s.switch_room(Room::Store);
+        s.open_store_game("4001890");
+        s.store_ext.seed = Some(StoreTile {
+            app_id: "4001890".into(),
+            name: "How to Fish".into(),
+            price_text: Some("$7.99".into()),
+            ..Default::default()
+        });
+        s.store_ext.recent_reviews = Some(StoreRecentReviews {
+            ok: true,
+            word: Some("Overwhelmingly Positive".into()),
+            percent: Some(98),
+            count: 22600,
+        });
+        assert!(s.store_game.is_some());
+
+        s.set_clock_secs(20.0);
+        s.switch_room(Room::Devices);
+        assert!(s.prune_inactive_rooms(1200.0, false));
+        assert!(s.store_game.is_none());
+        assert!(s.store_offers.is_none());
+        assert!(s.store_ext.seed.is_some());
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (sx, sy) = rt.find("nav-store").expect("nav-store");
+        rt.pointer_move(sx, sy);
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        assert!(
+            rt.state.store_game.is_some(),
+            "returning to Store after room eviction must reload the open game page"
+        );
+        assert!(
+            rt.presented("sg-media-wait-stage").is_none(),
+            "evicted game page must not remain stuck on grey media skeleton"
+        );
+        assert!(!rt.a11y_json().contains("Loading description"));
+
+        let mut s_conn = AppState::with_demo_games();
+        s_conn.status = HostStatus::Connected;
+        s_conn.set_clock_secs(10.0);
+        s_conn.switch_room(Room::Store);
+        s_conn.store_ext.seed = Some(StoreTile {
+            app_id: "4001890".into(),
+            name: "How to Fish".into(),
+            price_text: Some("$7.99".into()),
+            ..Default::default()
+        });
+        let full_game = StoreGame {
+            ok: true,
+            app_id: "4001890".into(),
+            name: "How to Fish".into(),
+            description: Some("Catch fish and fight bosses.".into()),
+            ..Default::default()
+        };
+        s_conn.store_keep_cached_game(full_game.clone(), 10.0);
+        s_conn.store_game = Some(full_game);
+        s_conn.set_clock_secs(20.0);
+        s_conn.switch_room(Room::Library);
+        assert!(s_conn.prune_inactive_rooms(1200.0, false));
+        assert!(s_conn.store_game.is_none());
+        assert!(!s_conn.store_ext.game_loading);
+
+        s_conn.set_clock_secs(1205.0);
+        s_conn.switch_room(Room::Store);
+        assert!(
+            s_conn.store_ext.game_loading,
+            "connected host return after 20 min must restart store.game fetch instead of staying idle on skeletons"
+        );
+
+        let mut s_search = AppState::with_demo_games();
+        s_search.set_clock_secs(10.0);
+        s_search.switch_room(Room::Store);
+        s_search.store_query.text = "cyber".into();
+        s_search.store_ext.search_observed_query = "cyber".into();
+        s_search.store_run_search_now("cyber".into());
+        assert!(s_search.store_search_results.is_some());
+        s_search.set_clock_secs(20.0);
+        s_search.switch_room(Room::Library);
+        assert!(s_search.prune_inactive_rooms(1200.0, false));
+        assert!(s_search.store_search_results.is_none());
+        s_search.set_clock_secs(1205.0);
+        s_search.switch_room(Room::Store);
+        assert!(
+            s_search.store_search_results.is_some(),
+            "returning to Store after eviction must recover search results"
+        );
+    }
+
+    #[test]
+    fn about_card_inlines_bullets_renders_allowed_images_and_drops_orphan_captions() {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use crate::shell;
+        use rune::{Env, ImageCache, Runtime};
+
+        let raw_about = "A 1-4 player physics based fishing simulator.\n\nHere is a gif:\n\nWhat you do in the game:\n\n•\n\nFish fish, kill fish, sell fish\n\n•\n\nFight bosses\n\nCombat preview:\n\n![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png)\n\nBroken preview:\n\n![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/broken.png)\n\nDisallowed host:\n\n![image](https://evil.example/pic.png)\n\nAnother one:\n\nThree why not:\n\nOk four:";
+
+        let blocks = parse_about_blocks(raw_about);
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, AboutBlock::Text(t) if t.contains("• Fish fish, kill fish, sell fish\n• Fight bosses"))),
+            "bullets must sit inline with their item text: {blocks:?}"
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| matches!(b, AboutBlock::Text(t) if t == "What you do in the game:")),
+            "list heading before real bullets must stay: {blocks:?}"
+        );
+        for orphan in [
+            "Here is a gif:",
+            "Disallowed host:",
+            "Another one:",
+            "Three why not:",
+            "Ok four:",
+        ] {
+            assert!(
+                !blocks
+                    .iter()
+                    .any(|b| matches!(b, AboutBlock::Text(t) if t.contains(orphan))),
+                "orphan caption {orphan:?} must be dropped: {blocks:?}"
+            );
+        }
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            AboutBlock::Image(u) if u.ends_with("/preview.png")
+        )));
+
+        let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 32 << 20);
+        let preview_img = cache.rgba(320, 180, vec![180u8; 320 * 180 * 4]);
+        let _ = preview_img.wait();
+
+        let mut s = AppState::with_demo_games();
+        s.image_cache = Some(cache);
+        let mut game = StoreGame {
+            ok: true,
+            app_id: "4001890".into(),
+            name: "How to Fish".into(),
+            description: Some(raw_about.into()),
+            screenshots: vec!["https://shared.akamai.steamstatic.com/s0.jpg".into()],
+            ..Default::default()
+        };
+        sanitize_store_game(&mut game);
+        s.switch_room(Room::Store);
+        s.open_store_game("4001890");
+        s.store_game = Some(game);
+
+        let dim = bucket_dim(600.0);
+        let ok_url = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png";
+        let ok_key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(ok_url));
+        let bad_url = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/broken.png";
+        let bad_key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(bad_url));
+        {
+            let mut imgs = s.images.borrow_mut();
+            imgs.insert(ok_key, Some(preview_img), CacheRoom::Store, dim, 1.0);
+            imgs.insert(bad_key, None, CacheRoom::Store, dim, 1.0);
+        }
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("• Fish fish, kill fish, sell fish"));
+        assert!(a11y.contains("What you do in the game:"));
+        assert!(a11y.contains("Combat preview:"));
+        assert!(!a11y.contains("Here is a gif:"));
+        assert!(!a11y.contains("Broken preview:"));
+        assert!(!a11y.contains("Another one:"));
+        assert!(!a11y.contains("Ok four:"));
+        assert!(!a11y.contains("•\n"));
+
+        let img_rect = (0..10)
+            .find_map(|i| rt.presented(&format!("sg-about-img-{i}")))
+            .map(|(r, _)| r)
+            .expect("allowed description image must be presented");
+        assert!(
+            img_rect[2] > 100.0 && img_rect[3] > 50.0 && img_rect[3] <= 221.0,
+            "description image must render at a sensible bounded size: {img_rect:?}"
+        );
+    }
+
+    #[test]
+    fn scrolled_store_page_has_opaque_top_bar_backing_above_scrolled_content() {
+        use crate::shell;
+        use rune::{Env, Runtime};
+
+        let long_about = (0..30)
+            .map(|i| format!("Paragraph {i}: detailed gameplay text that scrolls beneath the top bar when reading."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.open_store_game("4001890");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "4001890".into(),
+            name: "How to Fish".into(),
+            description: Some(long_about),
+            screenshots: vec!["https://shared.akamai.steamstatic.com/s0.jpg".into()],
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.update(|_, tx| {
+            tx.scroll_to_instant("room-store-scroll", 0.0, 320.0);
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        let (fade_rect, fade_op) = rt
+            .presented("shell-top-fade")
+            .expect("shell-top-fade backing must be presented over scrolled Store page");
+        assert!(fade_op > 0.99);
+        assert!(fade_rect[0].abs() <= 1.0);
+        assert!(fade_rect[1].abs() <= 1.0);
+        assert!(fade_rect[2] >= 1295.0);
+        assert!(
+            fade_rect[3] >= TITLEBAR_HEIGHT,
+            "top bar backing must cover full titlebar height: {fade_rect:?}"
+        );
+
+        let (tools_rect, _) = rt
+            .presented("titlebar-tools")
+            .expect("titlebar-tools presented");
+        let (nav_rect, _) = rt.presented("nav-capsule").expect("nav-capsule presented");
+        let fade_idx = rt
+            .instances
+            .iter()
+            .position(|inst| {
+                inst.rect[0] <= 1.0
+                    && inst.rect[1] <= 1.0
+                    && inst.rect[2] >= 1295.0
+                    && (inst.rect[3] - fade_rect[3]).abs() <= 1.0
+            })
+            .expect("shell-top-fade draw instance");
+        let nav_idx = rt
+            .instances
+            .iter()
+            .rposition(|inst| {
+                inst.rect[0] >= nav_rect[0] - 2.0
+                    && inst.rect[0] + inst.rect[2] <= nav_rect[0] + nav_rect[2] + 2.0
+                    && inst.rect[1] >= nav_rect[1] - 2.0
+                    && inst.rect[1] + inst.rect[3] <= nav_rect[1] + nav_rect[3] + 2.0
+            })
+            .expect("nav-capsule child draw instance");
+        let tools_idx = rt
+            .instances
+            .iter()
+            .rposition(|inst| {
+                inst.rect[0] >= tools_rect[0] - 2.0
+                    && inst.rect[0] + inst.rect[2] <= tools_rect[0] + tools_rect[2] + 2.0
+                    && inst.rect[1] >= tools_rect[1] - 2.0
+                    && inst.rect[1] + inst.rect[3] <= tools_rect[1] + tools_rect[3] + 2.0
+            })
+            .expect("titlebar-tools child draw instance");
+        let (about_rect, _) = rt.presented("sg-about").expect("sg-about presented");
+        let about_last_idx = rt
+            .instances
+            .iter()
+            .rposition(|inst| {
+                (inst.rect[0] - about_rect[0]).abs() <= 2.0
+                    && (inst.rect[1] - about_rect[1]).abs() <= 2.0
+                    && (inst.rect[2] - about_rect[2]).abs() <= 2.0
+            })
+            .expect("sg-about draw instance");
+        assert!(
+            about_last_idx < fade_idx,
+            "scrolled About card must paint before shell-top-fade: about_last_idx={about_last_idx} fade_idx={fade_idx}"
+        );
+        let scrolled_under_bar = rt
+            .instances
+            .iter()
+            .take(fade_idx)
+            .any(|inst| inst.rect[1] < TITLEBAR_HEIGHT - 4.0 && inst.rect[0] > 40.0);
+        assert!(
+            scrolled_under_bar,
+            "scrolled Store content must actually pass beneath the top bar in this test"
+        );
+        assert!(
+            fade_idx < nav_idx && fade_idx < tools_idx,
+            "top bar scrim must paint beneath top-bar controls: fade_idx={fade_idx} nav_idx={nav_idx} tools_idx={tools_idx}"
+        );
+        let page_content_after_fade = rt
+            .instances
+            .iter()
+            .skip(fade_idx + 1)
+            .any(|inst| inst.rect[1] > TITLEBAR_HEIGHT + 4.0);
+        assert!(
+            !page_content_after_fade,
+            "only top-bar elements may paint after shell-top-fade"
+        );
     }
 }
