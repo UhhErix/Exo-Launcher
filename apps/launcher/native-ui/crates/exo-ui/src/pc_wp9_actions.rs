@@ -1,8 +1,8 @@
 use crate::pc_actions::parse_shader_snap_games;
 use crate::pc_state::{
     AutoClearedEntry, AutoTuneStageId, AutoTuneStageStatus, BloatAppInfo,
-    DriverInstallOverlayState, RemovedAppEntry, best_steps_list, compute_initial_auto_tune_stages,
-    format_bytes, has_interrupts_work, leftover_cleared_line, trim_stop,
+    DriverInstallOverlayState, RemovedAppEntry, compute_initial_auto_tune_stages, format_bytes,
+    has_interrupts_work, leftover_cleared_line, trim_stop,
 };
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
@@ -146,14 +146,16 @@ impl AppState {
                 }
             });
 
-            let branch = self.pc.gpu_driver_branch.clone();
             let h = handle.clone();
             rpc.call::<_, DriverState>(
                 METHOD_GPU_DRIVER,
-                &json!({ "action": "state", "branch": branch }),
+                &json!({ "action": "state" }),
                 move |res| {
                     if let Ok(drv) = res {
                         h.update(move |s, _| {
+                            if let Some(ref b) = drv.branch {
+                                s.pc.gpu_driver_branch = b.clone();
+                            }
                             s.pc.gpu_driver = Some(drv);
                             s.refresh_auto_tune_stages_if_idle();
                         });
@@ -325,6 +327,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn run_system_tuning_migrate(&mut self) {
         if self.pc.tuning_busy.is_some() {
             return;
@@ -1028,6 +1031,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn autopilot_remove_rule(&mut self, field: &str, name: &str) {
         let Some(ref ap) = self.pc.autopilot else {
             return;
@@ -1069,6 +1073,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn autopilot_toggle_memory_integrity(&mut self, turn_on_tweak: bool) {
         self.pc.armed_confirm = None;
         self.pc.autopilot_error = None;
@@ -1137,6 +1142,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn run_system_tuning_item(&mut self, key: &str, on: bool) {
         if self.pc.tuning_busy.is_some() {
             return;
@@ -1177,101 +1183,7 @@ impl AppState {
         }
     }
 
-    pub fn run_best_setup_all(&mut self) {
-        if self.pc.best_setup_running.is_some() {
-            return;
-        }
-        let pending: Vec<(&'static str, String)> = best_steps_list(&self.pc, &self.settings)
-            .into_iter()
-            .filter(|s| !s.done)
-            .map(|s| (s.key, s.what))
-            .collect();
-        if pending.is_empty() {
-            return;
-        }
-        self.pc.best_setup_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            std::thread::spawn(move || {
-                let mut failures: Vec<String> = Vec::new();
-                for (key, what) in pending {
-                    handle.update(move |s, _| s.pc.best_setup_running = Some(key.into()));
-                    let problem: Option<String> = match key {
-                        "power" => call_sync::<PcHealth>(
-                            &rpc,
-                            METHOD_SYSTEM_HEALTH,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "profile" => call_sync::<GpuProfile>(
-                            &rpc,
-                            METHOD_GPU_PROFILE,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "network" => call_sync::<PcHealth>(
-                            &rpc,
-                            METHOD_SYSTEM_HEALTH,
-                            &json!({ "action": "network" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "system" => call_sync::<SystemTuningState>(
-                            &rpc,
-                            METHOD_SYSTEM_TUNING,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "drives" => call_sync::<DrivesReply>(
-                            &rpc,
-                            METHOD_SYSTEM_DRIVES,
-                            &json!({ "action": "all" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "hdr" => match call_sync::<LauncherSettings>(
-                            &rpc,
-                            METHOD_SETTINGS_SET,
-                            &json!({ "hdrForGames": true }),
-                        ) {
-                            Ok(ns) => {
-                                handle.update(move |s, _| s.settings = ns);
-                                None
-                            }
-                            Err(_) => Some("Not saved".into()),
-                        },
-                        "frameGen" => match call_sync::<LauncherSettings>(
-                            &rpc,
-                            METHOD_SETTINGS_SET,
-                            &json!({ "frameGenEverywhere": true }),
-                        ) {
-                            Ok(ns) => {
-                                handle.update(move |s, _| s.settings = ns);
-                                None
-                            }
-                            Err(_) => Some("Not saved".into()),
-                        },
-                        _ => None,
-                    };
-                    if let Some(p) = problem {
-                        failures.push(format!("{what}: {}", trim_stop(&p)));
-                    }
-                }
-                handle.update(move |s, _| {
-                    s.pc.best_setup_running = None;
-                    if !failures.is_empty() {
-                        s.pc.best_setup_error =
-                            Some(format!("{}. Try again.", failures.join(". ")));
-                    }
-                    s.load_pc_exo_ai();
-                });
-            });
-        }
-    }
-
+    #[allow(dead_code)]
     pub fn run_interrupts_action(&mut self, action: &str, device: Option<&str>) {
         self.pc.interrupts_error = None;
         #[cfg(windows)]
@@ -1301,56 +1213,6 @@ impl AppState {
         }
     }
 
-    pub fn run_gpu_profile_action(&mut self, action: &str) {
-        self.pc.gpu_profile_error = None;
-        let vendor = self.pc.gpu_profile.as_ref().and_then(|p| p.vendor.clone());
-        let chosen_ll = self.pc.gpu_low_latency_choice.take();
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let mut body = serde_json::Map::new();
-            body.insert("action".into(), json!(action));
-            if action == "apply" {
-                match vendor.as_deref() {
-                    Some("nvidia") => {
-                        body.insert("lowLatency".into(), json!("on"));
-                    }
-                    Some("intel") => {
-                        let ll = chosen_ll
-                            .or_else(|| {
-                                self.pc
-                                    .gpu_profile
-                                    .as_ref()
-                                    .and_then(|p| p.low_latency.clone())
-                            })
-                            .unwrap_or_else(|| "on".into());
-                        body.insert("lowLatency".into(), json!(ll));
-                    }
-                    _ => {}
-                }
-            }
-            rpc.call::<_, GpuProfile>(METHOD_GPU_PROFILE, &Value::Object(body), move |res| {
-                handle.update(move |s, _| match res {
-                    Ok(gp) => {
-                        if !gp.ok {
-                            s.pc.gpu_profile_error = Some(
-                                gp.message
-                                    .as_deref()
-                                    .map(trim_stop)
-                                    .filter(|m| !m.is_empty())
-                                    .unwrap_or_else(|| {
-                                        "The driver did not answer. Try again.".into()
-                                    }),
-                            );
-                        }
-                        s.pc.gpu_profile = Some(gp);
-                        s.refresh_auto_tune_stages_if_idle();
-                    }
-                    Err(_) => s.pc.gpu_profile_error = Some("Not changed. Try again.".into()),
-                });
-            });
-        }
-    }
-
     pub fn set_gpu_driver_branch(&mut self, branch: &str) {
         self.pc.gpu_driver_branch = branch.to_string();
         self.pc.gpu_driver_error = None;
@@ -1363,6 +1225,9 @@ impl AppState {
                 move |res| {
                     if let Ok(drv) = res {
                         handle.update(move |s, _| {
+                            if let Some(ref br) = drv.branch {
+                                s.pc.gpu_driver_branch = br.clone();
+                            }
                             s.pc.gpu_driver = Some(drv);
                             s.refresh_auto_tune_stages_if_idle();
                         });

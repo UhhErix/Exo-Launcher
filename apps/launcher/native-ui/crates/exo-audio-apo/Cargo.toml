@@ -3,6 +3,7 @@ name = "exo-audio-apo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "System-wide audio processing object and registration helper for Exo Launcher"
 
 [lib]
 name = "exo_apo"

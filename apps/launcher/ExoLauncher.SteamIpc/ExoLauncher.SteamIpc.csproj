@@ -24,6 +24,13 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <AssemblyName>ExoLauncher.SteamIpc</AssemblyName>
     <RootNamespace>ExoLauncher.SteamIpc</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('..\ExoLauncher\Assets\ExoLauncher.ico')">..\ExoLauncher\Assets\ExoLauncher.ico</ApplicationIcon>
+    <Product>Exo Launcher</Product>
+    <AssemblyTitle>Exo Launcher Steam helper</AssemblyTitle>
+    <Company>Exo</Company>
+    <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
+    <Description>Steam client IPC helper for Exo Launcher.</Description>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>

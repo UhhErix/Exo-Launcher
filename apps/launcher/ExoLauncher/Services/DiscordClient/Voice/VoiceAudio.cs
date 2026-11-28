@@ -82,8 +82,12 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
             LiveAudio.Begin();
         }
         if (capture && render) _echo ??= EchoCanceller.Create();
-        if (capture && VoiceProcessing.Current.LoopbackEcho && Volatile.Read(ref _echo) is not null)
-            _loopback ??= new LoopbackEchoReference(frame => Volatile.Read(ref _echo)?.Render(frame, silent: false));
+        if (capture && Volatile.Read(ref _echo) is not null)
+        {
+            _onHead = AudioDevices.OnYourHead(App.Services.Settings.Shared.DiscordOutputDevice);
+            if (!_onHead)
+                _loopback ??= new LoopbackEchoReference(frame => Volatile.Read(ref _echo)?.Render(frame, silent: false));
+        }
         if (capture)
         {
             _voice ??= new Thread(Hand) { IsBackground = true, Name = "Exo voice", Priority = ThreadPriority.Highest };
@@ -130,7 +134,7 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
     {
         var processing = VoiceProcessing.Current;
         var echo = Volatile.Read(ref _echo);
-        var cancel = echo is not null && (!_onHead || processing.LoopbackEcho) && processing.EchoCancellation;
+        var cancel = echo is not null && !_onHead && processing.EchoCancellation;
         if (echo is not null && (cancel != EchoCancelling || !_echoSaid))
         {
             (EchoCancelling, _echoSaid) = (cancel, true);
@@ -204,15 +208,12 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
     /// </summary>
     internal void Play(uint ssrc, float[] frame, float gain = 1f, bool level = true)
     {
-        var settings = App.Services.Settings.Shared;
-        var even = level && EvensVoices && settings.DiscordEvenVoices;
-        // The leveling under its own lock (a speaker's frames come from the receive thread or their own cleaner's, one
-        // leveler each), and the frame is still the caller's: the speakers' thread never waits on either to mix.
+        var even = level && EvensVoices;
         if (even)
         {
             lock (_levelGate)
             {
-                _leveling.Process(ssrc, frame, settings.DiscordVoiceTargetLufs);
+                _leveling.Process(ssrc, frame, VoiceLeveling.DefaultTargetLufs);
                 if (!_evenSaid) AppLog.Info("Discord voice: leveling each voice on BS.1770 LUFS (Level voices).");
                 _evenSaid = true;
             }
@@ -317,6 +318,7 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
                 AppLog.Info($"Discord voice: microphone opened. Exo reads it as {format.SamplesPerSec} Hz, {sample}, {format.Channels} channels; the device runs at {native}. Windows converts between them.");
             }
             if (captureSide) Effects(client, processing.NoiseSuppression && !exoCleans);
+            else TagAudioSession(client);
             using var ready = new AutoResetEvent(false);
             Marshal.ThrowExceptionForHR(client.SetEventHandle(ready.SafeWaitHandle.DangerousGetHandle()));
             Marshal.ThrowExceptionForHR(client.GetBufferSize(out var bufferFrames));
@@ -339,6 +341,24 @@ internal sealed unsafe partial class VoiceAudio : IDisposable
     private static void Release(object? com)
     {
         if (com is not null && Marshal.IsComObject(com)) Marshal.ReleaseComObject(com);
+    }
+
+    private static void TagAudioSession(IAudioClient client)
+    {
+        var iid = typeof(IAudioSessionControl).GUID;
+        if (client.GetService(ref iid, out var service) != 0 || service is not IAudioSessionControl session)
+        {
+            Release(service);
+            return;
+        }
+        try
+        {
+            var ctx = EventContext;
+            session.SetDisplayName("Exo Launcher", ref ctx);
+            if (Environment.ProcessPath is { Length: > 0 } exePath)
+                session.SetIconPath(exePath + ",0", ref ctx);
+        }
+        finally { Release(session); }
     }
 
     private static void RawStream(object client)

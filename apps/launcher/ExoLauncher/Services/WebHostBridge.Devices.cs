@@ -66,11 +66,11 @@ public sealed partial class WebHostBridge
             mic = Given("mic") is { } mic ? ReadAudioEndpoint(mic) : null,
             voice = new
             {
-                custom = s.DiscordInputProfile == "custom",
-                noise = !s.DiscordNoiseSuppression ? "off" : s.DiscordNoiseSuppressionKind,
+                custom = false,
+                noise = "exo",
                 pushToTalk = s.DiscordPushToTalk,
-                sensitivity = s.DiscordAutoSensitivity ? (int?)null : s.DiscordSensitivity,
-                focus = s.DiscordVoiceFocus,
+                sensitivity = (int?)null,
+                focus = false,
             },
         };
     }

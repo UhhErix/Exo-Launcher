@@ -127,7 +127,7 @@ internal sealed partial class DiscordCache
     internal sealed record RoleStyle(int Color, int Position, string Name, bool Hoist, bool Managed = false, string? Icon = null, string? Emoji = null);
 
     internal sealed record VoiceMember(string ChannelId, string Name, string? Avatar, bool Mute, bool Deaf, bool Video = false, bool Stream = false,
-        bool ServerMute = false, bool ServerDeaf = false, bool Suppress = false, string? RequestToSpeak = null);
+        bool ServerMute = false, bool ServerDeaf = false, bool Suppress = false, string? RequestToSpeak = null, bool NameKnown = true);
 
     internal sealed record User(string Id, string Name, string? Avatar, string? Username = null, Look? Look = null, bool Bot = false);
 
@@ -505,7 +505,7 @@ internal sealed partial class DiscordCache
                             if (ReadVoice(vs) is { } vm) { pguild.Voice[vsUid] = vm; voiceChanged = true; }
                             else if (pguild.Voice.Remove(vsUid)) voiceChanged = true;
                         }
-                        if (voiceChanged) events.Add(("discord.changed", new { guildId = pg, voice = true }));
+                        if (voiceChanged) events.Add(("discord.changed", new { guildId = pg, voice = true, inVoice = InVoice(pguild), voiceChannels = VoiceSummary(pguild) }));
                     }
                     break;
                 case "READY_SUPPLEMENTAL":
@@ -533,7 +533,7 @@ internal sealed partial class DiscordCache
                                     : suppPrev.Count != suppGuildObj.VoiceActivities.Count || suppPrev.Any(kv => !suppGuildObj.VoiceActivities.TryGetValue(kv.Key, out var cur) || cur != kv.Value);
                                 suppVoiceChanged |= actChanged;
                             }
-                            if (suppVoiceChanged) events.Add(("discord.changed", new { guildId = suppGuildId, voice = true }));
+                            if (suppVoiceChanged) events.Add(("discord.changed", new { guildId = suppGuildId, voice = true, inVoice = InVoice(suppGuildObj), voiceChannels = VoiceSummary(suppGuildObj) }));
                         }
                         events.Add(("discord.changed", new { guildId = (string?)null, friends = true }));
                         break;
@@ -676,7 +676,7 @@ internal sealed partial class DiscordCache
                         if (arrived > 0) events.Add(("discord.colors", new GuildChanged(cg)));
                         // Someone in voice among them: their nickname now shows in the voice list.
                         if (Array(d, "members").Any(m => m.TryGetProperty("user", out var mu) && Str(mu, "id") is { } mid && cguild.Voice.ContainsKey(mid)))
-                            events.Add(("discord.changed", new { guildId = cg, voice = true, inVoice = InVoice(cguild) }));
+                            events.Add(("discord.changed", new { guildId = cg, voice = true, inVoice = InVoice(cguild), voiceChannels = VoiceSummary(cguild) }));
                     }
                     break;
                 case "VOICE_STATE_UPDATE":
@@ -685,7 +685,7 @@ internal sealed partial class DiscordCache
                         if (d.TryGetProperty("member", out var voiceMember) && voiceMember.ValueKind == JsonValueKind.Object) RememberMember(vguild, voiceMember);
                         if (ReadVoice(d) is { } member) vguild.Voice[vu] = member;
                         else vguild.Voice.Remove(vu);
-                        events.Add(("discord.changed", new { guildId = vg, voice = true, inVoice = InVoice(vguild) }));
+                        events.Add(("discord.changed", new { guildId = vg, voice = true, inVoice = InVoice(vguild), voiceChannels = VoiceSummary(vguild) }));
                     }
                     else if (Str(d, "guild_id") is null && Str(d, "user_id") is { } cu)
                     {
@@ -1004,6 +1004,7 @@ internal sealed partial class DiscordCache
                     unread = !IsMuted(g.Id) && AnyUnread(g),
                     mentions = MentionsIn(g),
                     inVoice = InVoice(g),
+                    voiceChannels = VoiceSummary(g),
                 };
             }).ToList();
             // The server list as Discord shows it: servers that are here or unavailable (a folder of one server is still a folder).
@@ -1013,9 +1014,73 @@ internal sealed partial class DiscordCache
         }
     }
 
-    /// <summary>How many people are in the server's voice channels the user can see (the rail's voice mark).</summary>
+    private const int VoiceSummaryChannelCap = 6;
+    private const int VoiceSummaryMemberCap = 8;
+
     private int InVoice(Guild guild) =>
         guild.Voice.Values.Count(v => guild.Channels.TryGetValue(v.ChannelId, out var c) && (Perms(c) & ViewChannel) != 0);
+
+    private object[] VoiceSummary(Guild guild)
+    {
+        if (guild.Voice.Count == 0) return System.Array.Empty<object>();
+        var byChannel = new Dictionary<string, List<KeyValuePair<string, VoiceMember>>>();
+        foreach (var entry in guild.Voice)
+        {
+            if (!guild.Channels.TryGetValue(entry.Value.ChannelId, out var ch) || !IsVoice(ch.Type) || (Perms(ch) & ViewChannel) == 0)
+                continue;
+            if (!byChannel.TryGetValue(ch.Id, out var list)) byChannel[ch.Id] = list = [];
+            list.Add(entry);
+        }
+        if (byChannel.Count == 0) return System.Array.Empty<object>();
+        var result = new List<object>(Math.Min(byChannel.Count, VoiceSummaryChannelCap));
+        foreach (var ch in byChannel.Keys
+            .Select(id => guild.Channels[id])
+            .OrderBy(c => c.Position)
+            .ThenBy(c => Snowflake(c.Id))
+            .Take(VoiceSummaryChannelCap))
+        {
+            var entries = byChannel[ch.Id];
+            var everyone = EveryonePerms(guild, ch);
+            var locked = (everyone & ViewChannel) == 0 || (everyone & Connect) == 0;
+            var named = new List<object>(Math.Min(entries.Count, VoiceSummaryMemberCap));
+            foreach (var v in entries)
+            {
+                if (named.Count >= VoiceSummaryMemberCap) break;
+                var resolvedName = guild.Members.TryGetValue(v.Key, out var known) && !string.IsNullOrWhiteSpace(known.Nick)
+                    ? known.Nick
+                    : (v.Value.NameKnown && !string.IsNullOrWhiteSpace(v.Value.Name)
+                        ? v.Value.Name
+                        : (_users.GetValueOrDefault(v.Key)?.Name is { Length: > 0 } cachedName ? cachedName : null));
+                if (resolvedName is null) continue;
+                var avatar = (_users.ContainsKey(v.Key) || v.Key == Me?.Id) ? Avatar(v.Key) : null;
+                named.Add(new
+                {
+                    id = v.Key,
+                    name = resolvedName,
+                    avatar,
+                    mute = v.Value.Mute,
+                    deaf = v.Value.Deaf,
+                    video = v.Value.Video,
+                    stream = v.Value.Stream,
+                    serverMute = v.Value.ServerMute,
+                    serverDeaf = v.Value.ServerDeaf,
+                    suppress = v.Value.Suppress,
+                    requestToSpeak = v.Value.RequestToSpeak,
+                });
+            }
+            result.Add(new
+            {
+                id = ch.Id,
+                name = ch.Name ?? "",
+                kind = ch.Type == 13 ? "stage" : "voice",
+                locked,
+                userLimit = ch.UserLimit > 0 ? ch.UserLimit : (int?)null,
+                memberCount = entries.Count,
+                members = named.ToArray(),
+            });
+        }
+        return result.ToArray();
+    }
 
     /// <summary>A server's channels the user can see, in Discord's order: loose channels, then each category with its own.</summary>
     internal object Channels(string guildId)
@@ -1422,7 +1487,7 @@ internal sealed partial class DiscordCache
         }
         return new VoiceMember(channel, name ?? "Someone", Avatar(user),
             Bool(v, "self_mute") || Bool(v, "mute"), Bool(v, "self_deaf") || Bool(v, "deaf"), Bool(v, "self_video"), Bool(v, "self_stream"), Bool(v, "mute"), Bool(v, "deaf"),
-            Bool(v, "suppress"), Str(v, "request_to_speak_timestamp"));
+            Bool(v, "suppress"), Str(v, "request_to_speak_timestamp"), name is not null);
     }
 
     /// <summary>Whether the user may set this voice channel's status (in it, with Set Voice Channel Status) or clear it (Manage Channels).</summary>

@@ -3,9 +3,9 @@ use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
     BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
     ListRow, MENU_ROW_MIN_H, MENU_ROW_PAD_X, PAGE_GAP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT,
-    SPRING_QUICK, Switch, TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint,
-    fg_muted, focus_ring_color, glass_still_control_fill, hairline, hover_fill, icon_check,
+    ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, Switch,
+    TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint, fg_muted,
+    focus_ring_color, glass_still_control_fill, hairline, hover_fill, icon_check,
     icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart, icon_search, list_card,
     page_frame, pressed_fill, selected_fill, slider_drag_fraction, slider_range, slider_track,
     status_badge, type_body, type_read, type_small,
@@ -97,10 +97,8 @@ impl AudioEqUiState {
                 library: Vec::new(),
                 night: exo_rpc::EqNightState {
                     on: false,
-                    start: "22:00".into(),
-                    end: "07:00".into(),
-                    sync: true,
                     now: false,
+                    source: "windows_night_light".into(),
                 },
                 others: Vec::new(),
                 guess: None,
@@ -253,39 +251,91 @@ pub fn sound_label(sound: &str) -> &'static str {
     }
 }
 
-pub fn noise_label(noise: &str) -> String {
-    match noise {
-        "exo" => "Exo Voice".into(),
-        "standard" => "Standard".into(),
-        "off" => "Off".into(),
-        other => other.to_string(),
+pub const DEFAULT_NIGHT_START_MIN: u16 = 21 * 60;
+pub const DEFAULT_NIGHT_END_MIN: u16 = 7 * 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NightScheduleSource {
+    WindowsNightLight,
+    SunsetToSunrise,
+    Fixed,
+}
+
+impl NightScheduleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WindowsNightLight => "windows_night_light",
+            Self::SunsetToSunrise => "sunset_to_sunrise",
+            Self::Fixed => "fixed",
+        }
     }
 }
 
-pub fn half_hour_slots() -> Vec<(String, String)> {
-    (0..48)
-        .map(|i| {
-            let hour = i / 2;
-            let minute = if i % 2 == 1 { 30 } else { 0 };
-            let value = format!("{hour:02}:{minute:02}");
-            let h12 = if hour % 12 == 0 { 12 } else { hour % 12 };
-            let ampm = if hour < 12 { "AM" } else { "PM" };
-            let label = format!("{h12}:{minute:02} {ampm}");
-            (value, label)
-        })
-        .collect()
+fn local_minutes_now() -> u16 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let local = exo_rpc::local_time::to_local_date(secs);
+    ((local.hour % 24) * 60 + (local.min % 60)) as u16
 }
 
-pub fn format_time_slot(val: &str) -> String {
-    let mut parts = val.split(':');
-    if let (Some(h), Some(m)) = (parts.next(), parts.next())
-        && let (Ok(hour), Ok(minute)) = (h.parse::<u32>(), m.parse::<u32>())
-    {
-        let h12 = if hour % 12 == 0 { 12 } else { hour % 12 };
-        let ampm = if hour < 12 { "AM" } else { "PM" };
-        return format!("{h12}:{minute:02} {ampm}");
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NightSchedule {
+    pub source: NightScheduleSource,
+    pub active: bool,
+}
+
+pub fn in_night_hours(now_min: u16, start_min: u16, end_min: u16) -> bool {
+    start_min == end_min
+        || if start_min < end_min {
+            now_min >= start_min && now_min < end_min
+        } else {
+            now_min >= start_min || now_min < end_min
+        }
+}
+
+pub fn resolve_night_schedule(
+    now_min: u16,
+    windows_night_light_on: bool,
+    windows_night_light_schedule: Option<(u16, u16)>,
+    sun: Option<(u16, u16)>,
+) -> NightSchedule {
+    if windows_night_light_on {
+        return NightSchedule {
+            source: NightScheduleSource::WindowsNightLight,
+            active: true,
+        };
     }
-    val.to_string()
+    if let Some((start, end)) = windows_night_light_schedule {
+        return NightSchedule {
+            source: NightScheduleSource::WindowsNightLight,
+            active: in_night_hours(now_min, start, end),
+        };
+    }
+    if let Some((sunset, sunrise)) = sun {
+        return NightSchedule {
+            source: NightScheduleSource::SunsetToSunrise,
+            active: in_night_hours(now_min, sunset, sunrise),
+        };
+    }
+    NightSchedule {
+        source: NightScheduleSource::Fixed,
+        active: in_night_hours(now_min, DEFAULT_NIGHT_START_MIN, DEFAULT_NIGHT_END_MIN),
+    }
+}
+
+pub fn night_schedule_detail(night: &exo_rpc::EqNightState) -> String {
+    let base = match night.source.as_str() {
+        "windows_night_light" => "Follows Windows Night light",
+        "sunset_to_sunrise" => "On from sunset to sunrise",
+        _ => "On from 9 PM to 7 AM",
+    };
+    if night.on && night.now {
+        format!("{base} · On now")
+    } else {
+        base.into()
+    }
 }
 
 pub fn filter_headphones<'a>(list: &'a [EqHeadphone], query: &str) -> Vec<&'a EqHeadphone> {
@@ -1002,15 +1052,12 @@ impl AppState {
                     "night" => {
                         if let Some(on) = extra.get("on").and_then(|v| v.as_bool()) {
                             eq.night.on = on;
-                        }
-                        if let Some(sync) = extra.get("sync").and_then(|v| v.as_bool()) {
-                            eq.night.sync = sync;
-                        }
-                        if let Some(start) = extra.get("start").and_then(|v| v.as_str()) {
-                            eq.night.start = start.to_string();
-                        }
-                        if let Some(end) = extra.get("end").and_then(|v| v.as_str()) {
-                            eq.night.end = end.to_string();
+                            let schedule =
+                                resolve_night_schedule(local_minutes_now(), false, None, None);
+                            eq.night.now = on && schedule.active;
+                            if eq.night.source.is_empty() {
+                                eq.night.source = schedule.source.as_str().into();
+                            }
                         }
                     }
                     "headphone" => {
@@ -1761,12 +1808,10 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
     }
     let night = &eq.night;
     let on = night.on;
-    let sync = night.sync;
     let busy_night = s.pc.audio_ui.eq_busy_row.as_deref() == Some("night");
-    let busy_hours = s.pc.audio_ui.eq_busy_row.as_deref() == Some("hours");
-    let mut rows = vec![device_row(
+    Some(vec![device_row(
         "Softer highs at night",
-        (night.on && night.now).then(|| "On now".into()),
+        Some(night_schedule_detail(night)),
         eq_error_for(s, "night"),
         Some(device_switch_press(
             "eq-night-toggle",
@@ -1775,171 +1820,7 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
             busy_night,
             move |s: &mut AppState| s.eq_act("night", "night", json!({ "on": !on })),
         )),
-    )];
-
-    if on {
-        rows.push(device_row(
-            "Follow Windows Night light",
-            None,
-            None,
-            Some(device_switch_press(
-                "eq-night-sync",
-                "Follow Windows Night light",
-                sync,
-                busy_night,
-                move |s: &mut AppState| s.eq_act("night", "night", json!({ "sync": !sync })),
-            )),
-        ));
-        if !sync {
-            let start_open = s.pc.audio_ui.open_picker.as_deref() == Some("night-start");
-            let end_open = s.pc.audio_ui.open_picker.as_deref() == Some("night-end");
-            let start_target = format!("eq-time-s-{}", night.start);
-            let end_target = format!("eq-time-e-{}", night.end);
-            let mut start_btn = Btn::secondary("eq-night-start", format_time_slot(&night.start))
-                .disabled(busy_hours)
-                .expanded(start_open)
-                .on_press_tx(move |s: &mut AppState, tx| {
-                    if start_open {
-                        s.pc.audio_ui.open_picker = None;
-                    } else {
-                        s.pc.audio_ui.open_picker = Some("night-start".into());
-                        tx.focus(start_target.clone(), true);
-                    }
-                });
-            if start_open {
-                start_btn = start_btn.on_key(|s: &mut AppState, ev, _| {
-                    if ev.key == Key::Escape {
-                        s.pc.audio_ui.open_picker = None;
-                        true
-                    } else {
-                        false
-                    }
-                });
-            }
-            let mut end_btn = Btn::secondary("eq-night-end", format_time_slot(&night.end))
-                .disabled(busy_hours)
-                .expanded(end_open)
-                .on_press_tx(move |s: &mut AppState, tx| {
-                    if end_open {
-                        s.pc.audio_ui.open_picker = None;
-                    } else {
-                        s.pc.audio_ui.open_picker = Some("night-end".into());
-                        tx.focus(end_target.clone(), true);
-                    }
-                });
-            if end_open {
-                end_btn = end_btn.on_key(|s: &mut AppState, ev, _| {
-                    if ev.key == Key::Escape {
-                        s.pc.audio_ui.open_picker = None;
-                        true
-                    } else {
-                        false
-                    }
-                });
-            }
-            rows.push(device_row(
-                "Hours",
-                None,
-                eq_error_for(s, "hours"),
-                Some(
-                    row()
-                        .gap(ROW_CONTROL_GAP)
-                        .center_y()
-                        .child(start_btn)
-                        .child(text("to").font(type_small()).color(fg_muted()))
-                        .child(end_btn),
-                ),
-            ));
-
-            if start_open || end_open {
-                let is_start = start_open;
-                let trigger_key = if is_start {
-                    "eq-night-start"
-                } else {
-                    "eq-night-end"
-                };
-                let current_val = if is_start {
-                    night.start.as_str()
-                } else {
-                    night.end.as_str()
-                };
-                let mut list = col()
-                    .key("eq-time-picker")
-                    .w_full()
-                    .max_h(180.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .gap(2.0);
-                for (val, lbl) in half_hour_slots() {
-                    let selected = val == current_val;
-                    let v_clone = val.clone();
-                    let aria = lbl.clone();
-                    let mut opt = row()
-                        .key(format!(
-                            "eq-time-{}-{val}",
-                            if is_start { "s" } else { "e" }
-                        ))
-                        .role("button")
-                        .label(aria)
-                        .checked(selected)
-                        .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                        .hit()
-                        .press_on_down()
-                        .press_scale(ROW_PRESS_SCALE)
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .min_h(MENU_ROW_MIN_H)
-                        .px(MENU_ROW_PAD_X)
-                        .gap(8.0)
-                        .justify_between()
-                        .center_y()
-                        .radius(RADIUS_SMALL)
-                        .fill(if selected {
-                            selected_fill()
-                        } else {
-                            TRANSPARENT
-                        })
-                        .hover(hover_fill())
-                        .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
-                        .on_press_tx(move |s: &mut AppState, tx| {
-                            s.pc.audio_ui.open_picker = None;
-                            tx.focus(trigger_key, true);
-                            if is_start {
-                                s.eq_act("hours", "night", json!({ "start": v_clone }));
-                            } else {
-                                s.eq_act("hours", "night", json!({ "end": v_clone }));
-                            }
-                        })
-                        .child(text(lbl).font(type_small()).color(FG));
-                    if selected {
-                        opt = opt.child(icon_check(13.0, FG));
-                    }
-                    list = list.child(opt);
-                }
-                rows.push(
-                    col()
-                        .w_full()
-                        .px(ROW_PAD_X)
-                        .py(ROW_PAD_Y)
-                        .on_key(move |s: &mut AppState, ev, tx| {
-                            if ev.key == Key::Escape {
-                                s.pc.audio_ui.open_picker = None;
-                                tx.focus(trigger_key, true);
-                                true
-                            } else {
-                                false
-                            }
-                        })
-                        .child(list),
-                );
-            }
-        }
-    }
-    Some(rows)
+    )])
 }
 
 fn endpoint_panel(
@@ -2184,22 +2065,12 @@ fn endpoint_panel(
 
 fn voice_panel(s: &AppState) -> Option<El> {
     let voice = &s.pc.audio.as_ref()?.voice;
-    let noise_text = if voice.custom {
-        noise_label(&voice.noise)
-    } else {
-        "Exo Voice".into()
-    };
-    let noise_tone = if voice.noise != "off" {
-        BadgeTone::Good
-    } else {
-        BadgeTone::Neutral
-    };
-    let mut rows = vec![
+    let rows = vec![
         device_row(
-            "Noise suppression",
+            "Exo cleans your microphone automatically.",
             None,
             None,
-            Some(status_badge(noise_text, noise_tone)),
+            None,
         ),
         device_row(
             "Talks by",
@@ -2215,37 +2086,6 @@ fn voice_panel(s: &AppState) -> Option<El> {
             )),
         ),
     ];
-    if !voice.push_to_talk {
-        let sens = match voice.sensitivity {
-            Some(db) => format!("{db:.0} dB"),
-            None => "Automatic".into(),
-        };
-        rows.push(device_row(
-            "Input sensitivity",
-            None,
-            None,
-            Some(status_badge(sens, BadgeTone::Neutral)),
-        ));
-    }
-    if voice.custom {
-        rows.push(device_row(
-            "Voice Focus",
-            None,
-            None,
-            Some(status_badge(
-                if voice.focus {
-                    "On".into()
-                } else {
-                    "Off".into()
-                },
-                if voice.focus {
-                    BadgeTone::Good
-                } else {
-                    BadgeTone::Neutral
-                },
-            )),
-        ));
-    }
     Some(device_panel("Exo Voice", rows))
 }
 
@@ -2382,12 +2222,152 @@ mod tests {
     }
 
     #[test]
-    fn half_hour_slots_cover_24_hours() {
-        let slots = half_hour_slots();
-        assert_eq!(slots.len(), 48);
-        assert_eq!(slots[0], ("00:00".into(), "12:00 AM".into()));
-        assert_eq!(slots[24], ("12:00".into(), "12:00 PM".into()));
-        assert_eq!(slots[47], ("23:30".into(), "11:30 PM".into()));
+    fn night_schedule_resolution_and_legacy_settings_compatibility() {
+        let nl_on_day = resolve_night_schedule(14 * 60, true, None, Some((19 * 60, 6 * 60)));
+        assert_eq!(nl_on_day.source, NightScheduleSource::WindowsNightLight);
+        assert!(nl_on_day.active);
+
+        let nl_sched_in =
+            resolve_night_schedule(22 * 60, false, Some((21 * 60 + 30, 6 * 60 + 30)), None);
+        assert_eq!(nl_sched_in.source, NightScheduleSource::WindowsNightLight);
+        assert!(nl_sched_in.active);
+
+        let nl_sched_out =
+            resolve_night_schedule(13 * 60, false, Some((21 * 60 + 30, 6 * 60 + 30)), None);
+        assert_eq!(nl_sched_out.source, NightScheduleSource::WindowsNightLight);
+        assert!(!nl_sched_out.active);
+
+        let sun_in =
+            resolve_night_schedule(20 * 60, false, None, Some((18 * 60 + 45, 6 * 60 + 15)));
+        assert_eq!(sun_in.source, NightScheduleSource::SunsetToSunrise);
+        assert!(sun_in.active);
+
+        let sun_out =
+            resolve_night_schedule(10 * 60, false, None, Some((18 * 60 + 45, 6 * 60 + 15)));
+        assert_eq!(sun_out.source, NightScheduleSource::SunsetToSunrise);
+        assert!(!sun_out.active);
+
+        assert_eq!(
+            resolve_night_schedule(20 * 60 + 59, false, None, None),
+            NightSchedule {
+                source: NightScheduleSource::Fixed,
+                active: false,
+            }
+        );
+        assert_eq!(
+            resolve_night_schedule(21 * 60, false, None, None),
+            NightSchedule {
+                source: NightScheduleSource::Fixed,
+                active: true,
+            }
+        );
+        assert_eq!(
+            resolve_night_schedule(2 * 60, false, None, None),
+            NightSchedule {
+                source: NightScheduleSource::Fixed,
+                active: true,
+            }
+        );
+        assert_eq!(
+            resolve_night_schedule(6 * 60 + 59, false, None, None),
+            NightSchedule {
+                source: NightScheduleSource::Fixed,
+                active: true,
+            }
+        );
+        assert_eq!(
+            resolve_night_schedule(7 * 60, false, None, None),
+            NightSchedule {
+                source: NightScheduleSource::Fixed,
+                active: false,
+            }
+        );
+
+        let legacy: exo_rpc::EqNightState = serde_json::from_str(
+            r#"{"on":true,"start":"23:30","end":"05:00","sync":false,"now":false}"#,
+        )
+        .expect("legacy custom night hours deserialize cleanly");
+        assert!(legacy.on);
+        assert!(!legacy.now);
+        assert!(legacy.source.is_empty());
+
+        assert_eq!(
+            night_schedule_detail(&exo_rpc::EqNightState {
+                on: false,
+                now: false,
+                source: "windows_night_light".into(),
+            }),
+            "Follows Windows Night light"
+        );
+        assert_eq!(
+            night_schedule_detail(&exo_rpc::EqNightState {
+                on: true,
+                now: true,
+                source: "windows_night_light".into(),
+            }),
+            "Follows Windows Night light · On now"
+        );
+        assert_eq!(
+            night_schedule_detail(&exo_rpc::EqNightState {
+                on: true,
+                now: false,
+                source: "sunset_to_sunrise".into(),
+            }),
+            "On from sunset to sunrise"
+        );
+        assert_eq!(
+            night_schedule_detail(&exo_rpc::EqNightState {
+                on: true,
+                now: false,
+                source: "fixed".into(),
+            }),
+            "On from 9 PM to 7 AM"
+        );
+    }
+
+    #[test]
+    fn night_shift_keeps_only_on_off_switch_and_plain_detail_line() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        if let Some(ref mut eq) = s.pc.audio_ui.eq {
+            eq.night.on = true;
+            eq.night.now = false;
+            eq.night.source = "windows_night_light".into();
+        }
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        assert!(rt.find("eq-night-toggle").is_some());
+        assert!(rt.presented("set-sub-Softer highs at night").is_some());
+        assert_eq!(
+            night_schedule_detail(&rt.state.pc.audio_ui.eq.as_ref().unwrap().night),
+            "Follows Windows Night light"
+        );
+        assert!(rt.find("eq-night-sync").is_none());
+        assert!(rt.find("eq-night-start").is_none());
+        assert!(rt.find("eq-night-end").is_none());
+        assert!(rt.presented("eq-time-picker").is_none());
+
+        rt.update(|s, _| {
+            if let Some(ref mut eq) = s.pc.audio_ui.eq {
+                eq.night.source = "sunset_to_sunrise".into();
+            }
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("set-sub-Softer highs at night").is_some());
+        assert_eq!(
+            night_schedule_detail(&rt.state.pc.audio_ui.eq.as_ref().unwrap().night),
+            "On from sunset to sunrise"
+        );
+        assert!(rt.find("eq-night-sync").is_none());
+        assert!(rt.find("eq-night-start").is_none());
+        assert!(rt.find("eq-night-end").is_none());
     }
 
     #[test]
@@ -2526,7 +2506,6 @@ mod tests {
         s.pc.audio_ui = AudioEqUiState::demo();
         if let Some(ref mut eq) = s.pc.audio_ui.eq {
             eq.night.on = true;
-            eq.night.sync = false;
         }
         s.pc.audio_ui.headphones_list = Some(vec![EqHeadphone {
             id: "long-iem".into(),
@@ -2576,25 +2555,9 @@ mod tests {
             "Escape closes format picker"
         );
         assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:out"));
-
-        let (tx, ty) = rt.find("eq-night-start").expect("night start time trigger");
-        rt.pointer_down(tx, ty);
-        rt.pointer_up(tx, ty);
-        rt.frame(5.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.audio_ui.open_picker.as_deref(),
-            Some("night-start")
-        );
-        rt.key(KeyEvent {
-            key: Key::Escape,
-            mods: Mods::default(),
-        });
-        rt.frame(6.0 / 60.0);
-        assert!(
-            rt.state.pc.audio_ui.open_picker.is_none(),
-            "Escape closes Night Shift time picker"
-        );
-        assert_eq!(rt.state.pc.selected_device_id.as_deref(), Some("dev:out"));
+        assert!(rt.find("eq-night-sync").is_none());
+        assert!(rt.find("eq-night-start").is_none());
+        assert!(rt.find("eq-night-end").is_none());
     }
 
     #[test]
@@ -2621,5 +2584,58 @@ mod tests {
             sub_rect[0] + sub_rect[2] <= btn_rect[0] + 1.0,
             "long row detail ({sub_rect:?}) must not run under control ({btn_rect:?})"
         );
+    }
+
+    #[test]
+    fn exo_voice_panel_shows_plain_status_and_only_real_choices() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:out".into());
+        s.pc.audio_ui = AudioEqUiState::demo();
+        s.pc.audio = Some(exo_rpc::AudioReadReply {
+            ok: true,
+            output: Some(exo_rpc::AudioEndpoint {
+                volume: Some(80),
+                muted: Some(false),
+                format: Some(exo_rpc::AudioFormatInfo {
+                    rate: 48000,
+                    bits: 24,
+                    channels: 2,
+                }),
+            }),
+            mic: Some(exo_rpc::AudioEndpoint {
+                volume: Some(90),
+                muted: Some(false),
+                format: None,
+            }),
+            voice: exo_rpc::AudioVoiceInfo {
+                custom: true,
+                noise: "off".into(),
+                push_to_talk: false,
+                sensitivity: Some(-42.0),
+                focus: true,
+            },
+        });
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Exo cleans your microphone automatically."));
+        assert!(a11y.contains("Talks by"));
+        assert!(a11y.contains("Voice activity"));
+        for removed in ["Noise suppression", "Input sensitivity", "Voice Focus"] {
+            assert!(
+                !a11y.contains(removed),
+                "{removed:?} must not appear in Exo Voice card"
+            );
+        }
+        assert!(rt.find("aud-mute-out").is_some());
+        assert!(rt.find("aud-vol-slider-out").is_some());
     }
 }

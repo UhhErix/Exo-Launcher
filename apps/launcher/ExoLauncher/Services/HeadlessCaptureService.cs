@@ -33,6 +33,8 @@ internal sealed class HeadlessCaptureService : IDisposable
     private List<string>? _reelWaiting;
     private bool _reelStoppedByGame;
     private bool _subscribed;
+    private int _shrinkRunning;
+    private string? _shrinkPath;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatusEx
@@ -128,6 +130,7 @@ internal sealed class HeadlessCaptureService : IDisposable
     {
         if (HostMode.IsDisposable || Addon is not { } addon) return;
         addon.Start();
+        _ = Task.Run(EnforceCaptureLimits);
     }
 
     internal void MicChanged()
@@ -170,7 +173,11 @@ internal sealed class HeadlessCaptureService : IDisposable
     {
         _ = Task.Run(async () =>
         {
-            if (state.IsRunning) StopReelForGame();
+            if (state.IsRunning)
+            {
+                StopReelForGame();
+                CancelShrink();
+            }
             await SyncGameAsync().ConfigureAwait(false);
         });
     }
@@ -312,6 +319,7 @@ internal sealed class HeadlessCaptureService : IDisposable
                     };
                 }
                 SaveIndex();
+                _ = Task.Run(EnforceCaptureLimits);
                 if (MapItem(path) is { } item)
                     publish?.Invoke("capture.saved", new { item, edit = string.Equals(kind, "snip", StringComparison.OrdinalIgnoreCase) });
                 break;
@@ -454,6 +462,7 @@ internal sealed class HeadlessCaptureService : IDisposable
         try { SaveSettings(); }
         catch { return new { ok = false, message = "Could not save capture settings." }; }
         await ConfigureAsync().ConfigureAwait(false);
+        _ = Task.Run(EnforceCaptureLimits);
         return new { ok = error is null, message = error, present = CaptureAddon.Present, folder = CaptureFolder, state = StateDto(), settings = SettingsDto() };
     }
 
@@ -539,6 +548,8 @@ internal sealed class HeadlessCaptureService : IDisposable
             case "reveal":
                 Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
                 return new { ok = true };
+            case "shrink":
+                return StartManualShrink(path, rel);
             case "copy":
                 if (Addon is not { } addon) return new { ok = false, message = "Exo Capture is not installed." };
                 var method = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "copyImage" : "copy";
@@ -870,6 +881,158 @@ internal sealed class HeadlessCaptureService : IDisposable
         if (name.Length > 80) name = name[..80].TrimEnd(' ', '.');
         return name.Length == 0 ? "Capture" : name;
     }
+
+    private void ForgetCapture(string path, string relative)
+    {
+        lock (_gate)
+        {
+            Index.Remove(relative);
+            Config.Favourites.RemoveAll(f => string.Equals(f, relative, StringComparison.OrdinalIgnoreCase));
+        }
+        try { DeletionGate.DeleteFile(Path.Combine(ThumbsDir, CaptureId(Path.GetFullPath(path)) + ".jpg")); } catch { }
+        SaveIndex();
+        try { SaveSettings(); } catch { }
+    }
+
+    internal void EnforceCaptureLimits()
+    {
+        if (HostMode.IsDisposable) return;
+        int keepDays, keepGb;
+        HashSet<string> indexed, favourites;
+        lock (_gate)
+        {
+            var s = Config;
+            keepDays = s.KeepDays;
+            keepGb = s.KeepGb;
+            if (keepDays <= 0 && keepGb <= 0) return;
+            indexed = new HashSet<string>(Index.Keys, StringComparer.OrdinalIgnoreCase);
+            favourites = new HashSet<string>(s.Favourites, StringComparer.OrdinalIgnoreCase);
+        }
+        try
+        {
+            var files = new List<(string Relative, DateTime CreatedUtc, long Length)>();
+            var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in EnumerateFiles())
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || RelativePath(info.FullName) is not { } relative) continue;
+                files.Add((relative, info.CreationTimeUtc, info.Length));
+                paths[relative] = info.FullName;
+            }
+            int removed = 0;
+            foreach (var relative in MainWindow.CapturesPastLimit(files, indexed, favourites, keepDays, keepGb, DateTime.UtcNow))
+            {
+                if (!MainWindow.RecycleFile(paths[relative])) { AppLog.Debug("Capture limit: could not recycle a capture."); continue; }
+                ForgetCapture(paths[relative], relative);
+                removed++;
+            }
+            if (removed > 0) AppLog.Info($"Capture storage limit moved {removed} old capture(s) to the Recycle Bin.");
+        }
+        catch (Exception ex) { AppLog.Warn("Capture storage limit: " + ex.Message); }
+    }
+
+    private void CancelShrink()
+    {
+        var path = Volatile.Read(ref _shrinkPath);
+        if (path is null || _addon is not { } addon) return;
+        _ = addon.CallAsync("shrink.cancel", new JsonObject { ["input"] = path }, CancellationToken.None)
+            .ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private string? ShrinkBlocked() =>
+        CaptureShrink.Blocked(
+            _gameId is not null || MainWindow.RunningLibraryGames().Count > 0,
+            Volatile.Read(ref _lastState)?["recording"]?.GetValue<bool>() == true);
+
+    private object StartManualShrink(string path, string relative)
+    {
+        if (!path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) return new { ok = false, message = "Only recordings can be made smaller." };
+        if (Addon is null) return new { ok = false, message = "Exo Capture is not installed." };
+        if (Volatile.Read(ref _shrinkRunning) == 1) return new { ok = false, message = "Exo is already making a recording smaller." };
+        if (ShrinkBlocked() is { } why) return new { ok = false, message = why };
+        _ = Task.Run(async () =>
+        {
+            try { await ShrinkSingleAsync(path, relative).ConfigureAwait(false); }
+            catch (Exception ex) { AppLog.Warn("Capture shrink: " + ex.GetType().Name + ": " + ex.Message); }
+        });
+        return new { ok = true, message = "Making it smaller. This takes a few minutes; Exo says when it is done." };
+    }
+
+    private async Task ShrinkSingleAsync(string path, string relative)
+    {
+        if (Interlocked.CompareExchange(ref _shrinkRunning, 1, 0) != 0) return;
+        try
+        {
+            if (Addon is not { } addon || ShrinkBlocked() is { } why)
+            {
+                SaidShrink(path, ShrinkBlocked() ?? "Exo Capture is not installed.");
+                return;
+            }
+            if (!File.Exists(path))
+            {
+                SaidShrink(path, "The recording is gone.");
+                return;
+            }
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            Volatile.Write(ref _shrinkPath, path);
+            JsonNode? reply = null;
+            try
+            {
+                foreach (var target in new[] { 70, 90 })
+                {
+                    reply = await addon.CallAsync("shrink", new JsonObject { ["input"] = path, ["codec"] = "auto", ["targetQuality"] = target }, cts.Token).ConfigureAwait(false);
+                    if (reply?["skipped"]?.GetValue<string>() != "quality-loss") break;
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (InvalidOperationException ex)
+            {
+                AppLog.Warn("Capture shrink: " + ex.Message);
+                SaidShrink(path, ex.Message);
+                return;
+            }
+            finally { Volatile.Write(ref _shrinkPath, null); }
+            var skipped = reply?["skipped"]?.GetValue<string>();
+            if (reply?["ok"]?.GetValue<bool>() != true)
+            {
+                skipped ??= "unknown";
+                if (!CaptureShrink.Later(skipped)) RememberShrink(relative, skipped);
+                SaidShrink(path, CaptureShrink.Say(skipped));
+                return;
+            }
+            var output = reply["output"]?.GetValue<string>();
+            var before = new FileInfo(path).Length;
+            if (output is null || RelativePath(output) is null || !output.EndsWith(".shrink.mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                AppLog.Warn("Capture shrink: the add-on named an output outside the captures folder.");
+                return;
+            }
+            var problem = CaptureShrink.Replace(path, output, MainWindow.RecycleFile);
+            if (problem is not null)
+            {
+                try { DeletionGate.DeleteFile(output); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                SaidShrink(path, problem);
+                return;
+            }
+            RememberShrink(relative, CaptureShrink.DoneMark);
+            var after = new FileInfo(path).Length;
+            AppLog.Info($"Capture shrink: a recording went from {before / 1_048_576} MB to {after / 1_048_576} MB.");
+            Volatile.Read(ref _publishEvent)?.Invoke("capture.shrunk", new { id = CaptureId(Path.GetFullPath(path)), item = MapItem(path), before, after, message = (string?)null });
+        }
+        finally { Interlocked.Exchange(ref _shrinkRunning, 0); }
+    }
+
+    private void RememberShrink(string relative, string mark)
+    {
+        lock (_gate)
+        {
+            if (Index.TryGetValue(relative, out var meta)) meta.Shrink = mark;
+        }
+        SaveIndex();
+    }
+
+    private void SaidShrink(string path, string message) =>
+        Volatile.Read(ref _publishEvent)?.Invoke("capture.shrunk", new { id = CaptureId(Path.GetFullPath(path)), item = (object?)null, before = 0L, after = 0L, message });
 
     public void Dispose()
     {

@@ -402,23 +402,6 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if library_state::handle_library_key(s, ev, tx) {
         return true;
     }
-    if s.store_ext.lightbox_index.is_some() {
-        match ev.key {
-            Key::Escape => {
-                s.store_close_lightbox();
-                return true;
-            }
-            Key::Left => {
-                s.store_step_lightbox(-1);
-                return true;
-            }
-            Key::Right => {
-                s.store_step_lightbox(1);
-                return true;
-            }
-            _ => {}
-        }
-    }
     if music::handle_key(s, ev, tx) {
         return true;
     }

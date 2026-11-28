@@ -1792,7 +1792,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .justify_between()
             .center_y()
             .gap(10.0)
-            .child(avatar_box(
+            .child(crate::discord::avatar_box_animated(
                 s,
                 avatar_url.as_deref(),
                 &display_name,
@@ -1800,6 +1800,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 av_size * 0.5,
                 status_dot,
                 false,
+                true,
                 scale,
             ))
             .child(actions),

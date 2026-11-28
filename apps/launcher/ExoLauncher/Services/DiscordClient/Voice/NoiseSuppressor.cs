@@ -123,6 +123,8 @@ internal sealed unsafe class NoiseSuppressor : IDisposable
     private bool _light;
     private bool _failed;
 
+    internal bool Failed => _failed;
+
     /// <summary>How long its runs take, and so whether it runs light (<see cref="Overload"/>).</summary>
     internal Overload Load { get; } = new();
 

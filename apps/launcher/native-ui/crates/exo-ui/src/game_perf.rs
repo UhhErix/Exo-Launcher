@@ -1,13 +1,14 @@
 use crate::game_actions::{
-    LineWord, frame_gen_word, optimize_word, shader_word, trim_stop, upscaler_line_word,
-    upscaler_view,
+    GamePerfSheet, LineWord, frame_gen_word, optimize_word, shader_word, trim_stop,
+    upscaler_line_word, upscaler_view,
 };
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_PANEL, RADIUS_SMALL,
-    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, SelectTrigger, Switch, TRANSPARENT, bad, fg_muted,
-    float_line, focus_ring_color, good, hover_fill, icon_chevron_right, pressed_fill,
-    select_trigger, type_section, type_small, type_title,
+    BadgeTone, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow,
+    RADIUS_PANEL, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
+    SelectTrigger, Switch, TRANSPARENT, bad, fg_muted, float_line, focus_ring_color, good,
+    hover_fill, icon_chevron_right, list_card, modal_host, pressed_fill, scaled, select_trigger,
+    status_badge, type_body, type_section, type_small, type_title,
 };
 use exo_rpc::Game;
 use rune::{Cursor, El, SpringPair, Transition, col, el, row, text};
@@ -200,7 +201,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
             },
-            |st, _| st.open_game_system_page("upscalers"),
+            |st, _| st.open_game_perf_sheet(GamePerfSheet::Upscalers),
         ));
     } else if let Some(ref dlss) = s.game_page.dlss {
         let failed = dlss.ok == Some(false);
@@ -226,7 +227,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
             },
-            |st, _| st.open_game_system_page("upscalers"),
+            |st, _| st.open_game_perf_sheet(GamePerfSheet::Upscalers),
         ));
     }
 
@@ -247,7 +248,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
                 control: None,
             },
-            |st, _| st.open_game_system_page("shaders"),
+            |st, _| st.open_game_perf_sheet(GamePerfSheet::Shaders),
         ));
     }
 
@@ -496,4 +497,558 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 .child(text("Performance & graphics").font(type_title()).color(FG)),
         )
         .children(rows)
+}
+
+pub fn perf_sheet_overlay(s: &AppState, game: &Game) -> Option<El> {
+    let sheet = s.game_page.perf_sheet?;
+    match sheet {
+        GamePerfSheet::Upscalers => Some(upscalers_sheet(s, game)),
+        GamePerfSheet::Shaders => Some(shaders_sheet(s, game)),
+    }
+}
+
+fn upscalers_sheet(s: &AppState, game: &Game) -> El {
+    let dlss = s.game_page.dlss.as_ref();
+    let view = upscaler_view(dlss);
+    let busy = s.game_page.props_busy.as_deref();
+    let updating = busy == Some("upscalers");
+    let restoring = busy == Some("restore");
+    let consenting = busy == Some("consent");
+    let gid = game.id.clone();
+
+    let mut body_items: Vec<El> = vec![
+        text(game.title.clone())
+            .font(type_small())
+            .color(fg_muted())
+            .w_full()
+            .wrap(),
+    ];
+
+    if s.game_page.dlss_loading && dlss.is_none() {
+        body_items.push(
+            text("Checking upscaler files in this game…")
+                .font(type_body())
+                .color(fg_muted()),
+        );
+    } else if let Some(d) = dlss {
+        if d.ok == Some(false) {
+            let msg = trim_stop(d.message.as_deref());
+            let err = if msg.is_empty() {
+                "Could not check the upscaler files. Reopen this game to try again.".to_string()
+            } else {
+                msg
+            };
+            body_items.push(text(err).font(type_small()).color(bad()).w_full().wrap());
+        } else if d.items.is_empty() {
+            body_items.push(
+                text("No upscaler files were found in this game.")
+                    .font(type_body())
+                    .color(fg_muted())
+                    .w_full()
+                    .wrap(),
+            );
+        } else {
+            let rows: Vec<El> = d
+                .items
+                .iter()
+                .map(|item| {
+                    let name = item
+                        .display_name
+                        .as_deref()
+                        .filter(|v| !v.trim().is_empty())
+                        .unwrap_or(&item.file_name);
+                    let cur = item.current_version.as_deref().unwrap_or("Unknown");
+                    let detail = match (item.state.as_deref(), item.latest_version.as_deref()) {
+                        (Some("outdated"), Some(latest)) if !latest.is_empty() => {
+                            format!("{cur} → {latest} · {}", item.file_name)
+                        }
+                        _ => format!("{cur} · {}", item.file_name),
+                    };
+                    let (badge_text, tone) = match item.state.as_deref() {
+                        Some("outdated") => ("Update available", BadgeTone::Warn),
+                        Some("current" | "newer") => ("Up to date", BadgeTone::Good),
+                        Some("mod") => ("Mod", BadgeTone::Neutral),
+                        _ => ("Found", BadgeTone::Neutral),
+                    };
+                    ListRow::new(name)
+                        .detail(Some(&detail))
+                        .control(status_badge(badge_text.into(), tone))
+                        .build()
+                })
+                .collect();
+            body_items.push(list_card(None, None, rows));
+        }
+
+        if view.locked && view.consent.as_deref() != Some("never") {
+            let ac = view.anti_cheat_name.as_deref().unwrap_or("anti-cheat");
+            let gid_allow = gid.clone();
+            body_items.push(list_card(
+                None,
+                None,
+                vec![
+                    ListRow::new(format!("Uses {ac}"))
+                        .detail(Some(
+                            "Exo leaves upscaler files untouched in protected games unless you allow updates.",
+                        ))
+                        .control(
+                            Btn::secondary("gp-upscalers-allow", "Allow updates")
+                                .compact()
+                                .disabled(game.is_running || busy.is_some())
+                                .busy(consenting)
+                                .on_press(move |st: &mut AppState| {
+                                    st.dlss_consent_game(&gid_allow, true, false);
+                                }),
+                        )
+                        .build(),
+                ],
+            ));
+        }
+    }
+
+    for key in ["upscalers", "restore", "consent"] {
+        if let Some(note) = s.game_page.props_notes.get(key)
+            && !note.text.trim().is_empty()
+        {
+            body_items.push(
+                text(note.text.clone())
+                    .font(type_small())
+                    .color(if note.bad { bad() } else { good() })
+                    .w_full()
+                    .wrap(),
+            );
+        }
+    }
+
+    let can_restore = dlss.is_some_and(|d| d.items.iter().any(|it| it.can_restore == Some(true)));
+    let can_update = view.updatable > 0 && !view.locked;
+    let mut footer = row()
+        .w_full()
+        .px(20.0)
+        .py(14.0)
+        .gap(ROW_CONTROL_GAP)
+        .justify_end()
+        .center_y();
+    if can_restore {
+        let gid_r = gid.clone();
+        footer = footer.child(
+            Btn::secondary("gp-upscalers-restore", "Restore original")
+                .disabled(game.is_running || busy.is_some())
+                .busy(restoring)
+                .on_press(move |st: &mut AppState| st.dlss_restore_game(&gid_r)),
+        );
+    }
+    footer = footer.child(
+        Btn::secondary("gp-upscalers-done", "Close")
+            .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
+    );
+    if can_update {
+        let gid_u = gid.clone();
+        footer = footer.child(
+            Btn::primary("gp-upscalers-update", "Update all")
+                .disabled(game.is_running || busy.is_some())
+                .busy(updating)
+                .on_press(move |st: &mut AppState| st.dlss_update_all_game(&gid_u)),
+        );
+    }
+
+    let mut host = modal_host("gp-upscalers-sheet", |st: &mut AppState| {
+        st.close_game_perf_sheet();
+    })
+    .title("Upscalers")
+    .return_focus("gp-perf-upscalers")
+    .surface(ExoGlass::Sheet)
+    .width(scaled(540.0))
+    .max_h(scaled(620.0))
+    .footer(footer);
+    for item in body_items {
+        host = host.child(item);
+    }
+    host.build()
+}
+
+fn shaders_sheet(s: &AppState, game: &Game) -> El {
+    let sh = s.game_page.shaders.as_ref();
+    let busy = s.game_page.props_busy.as_deref() == Some("shaders");
+    let gid = game.id.clone();
+
+    let status_word = sh
+        .and_then(shader_word)
+        .map(|w| w.text)
+        .unwrap_or_else(|| "Checking…".into());
+    let badge_tone = match sh.map(|x| x.state.as_str()) {
+        Some("warmed") => BadgeTone::Good,
+        Some("stale") => BadgeTone::Warn,
+        Some("error") => BadgeTone::Bad,
+        _ => BadgeTone::Neutral,
+    };
+    let estimate =
+        s.pc.shader_games
+            .iter()
+            .find(|g| g.id == game.id)
+            .and_then(|g| g.message.clone());
+    let detail = sh
+        .and_then(|x| x.reason.as_deref())
+        .filter(|r| !r.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| estimate.map(|e| format!("Estimated compile time: {e}")))
+        .unwrap_or_else(|| match sh.map(|x| x.state.as_str()) {
+            Some("warmed") => "Shaders are ready for this game.".into(),
+            Some("ready" | "record" | "stale") => {
+                "Compiling shaders ahead of time reduces hitching when you play.".into()
+            }
+            _ => "Shader status for this game.".into(),
+        });
+
+    let mut body_items: Vec<El> = vec![
+        text(game.title.clone())
+            .font(type_small())
+            .color(fg_muted())
+            .w_full()
+            .wrap(),
+        list_card(
+            None,
+            None,
+            vec![
+                ListRow::new("Shader cache")
+                    .detail(Some(&detail))
+                    .control(status_badge(status_word, badge_tone))
+                    .build(),
+            ],
+        ),
+    ];
+
+    if let Some(note) = s.game_page.props_notes.get("shaders")
+        && !note.text.trim().is_empty()
+    {
+        body_items.push(
+            text(note.text.clone())
+                .font(type_small())
+                .color(if note.bad { bad() } else { good() })
+                .w_full()
+                .wrap(),
+        );
+    }
+
+    let can_compile = sh.is_some_and(|x| matches!(x.state.as_str(), "ready" | "record" | "stale"));
+    let mut footer = row()
+        .w_full()
+        .px(20.0)
+        .py(14.0)
+        .gap(ROW_CONTROL_GAP)
+        .justify_end()
+        .center_y()
+        .child(
+            Btn::secondary("gp-shaders-done", "Close")
+                .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
+        );
+    if can_compile {
+        footer = footer.child(
+            Btn::primary("gp-shaders-compile", "Compile shaders")
+                .disabled(game.is_running || busy)
+                .busy(busy)
+                .on_press(move |st: &mut AppState| st.prepare_game_shaders(&gid)),
+        );
+    }
+
+    let mut host = modal_host("gp-shaders-sheet", |st: &mut AppState| {
+        st.close_game_perf_sheet();
+    })
+    .title("Shaders")
+    .return_focus("gp-perf-shaders")
+    .surface(ExoGlass::Sheet)
+    .width(scaled(500.0))
+    .max_h(scaled(520.0))
+    .footer(footer);
+    for item in body_items {
+        host = host.child(item);
+    }
+    host.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::game_actions::GamePerfSheet;
+    use crate::shell;
+    use crate::state::{AppState, Room};
+    use exo_rpc::{DlssStatus, DlssStatusItem, ShaderStatus};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    #[test]
+    fn upscalers_and_shaders_rows_open_per_game_sheets_over_game_page() {
+        let mut s = AppState::with_demo_games();
+        s.open_game_page("demo:cyberpunk");
+        s.game_page.dlss = Some(DlssStatus {
+            ok: Some(true),
+            items: vec![DlssStatusItem {
+                key: "dlss".into(),
+                file_name: "nvngx_dlss.dll".into(),
+                display_name: Some("DLSS".into()),
+                current_version: Some("310.1.0".into()),
+                latest_version: Some("310.2.1".into()),
+                state: Some("outdated".into()),
+                can_update: Some(true),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        s.game_page.shaders = Some(ShaderStatus {
+            ok: true,
+            state: "ready".into(),
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (ux, uy) = rt.find("gp-perf-upscalers").expect("gp-perf-upscalers");
+        rt.pointer_move(ux, uy);
+        rt.pointer_down(ux, uy);
+        rt.pointer_up(ux, uy);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        assert_eq!(rt.state.open_game_id.as_deref(), Some("demo:cyberpunk"));
+        assert_eq!(rt.state.room, Room::Library);
+        assert_eq!(
+            rt.state.game_page.perf_sheet,
+            Some(GamePerfSheet::Upscalers)
+        );
+        assert!(rt.presented("gp-upscalers-sheet").is_some());
+        assert!(rt.presented("gp-upscalers-update").is_some());
+
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(rt.state.game_page.perf_sheet.is_none());
+        assert_eq!(rt.state.open_game_id.as_deref(), Some("demo:cyberpunk"));
+
+        let (sx, sy) = rt.find("gp-perf-shaders").expect("gp-perf-shaders");
+        rt.pointer_move(sx, sy);
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(6.0 / 60.0);
+        rt.settle_all();
+        rt.frame(7.0 / 60.0);
+
+        assert_eq!(rt.state.open_game_id.as_deref(), Some("demo:cyberpunk"));
+        assert_eq!(rt.state.room, Room::Library);
+        assert_eq!(rt.state.game_page.perf_sheet, Some(GamePerfSheet::Shaders));
+        assert!(rt.presented("gp-shaders-sheet").is_some());
+        assert!(rt.presented("gp-shaders-compile").is_some());
+    }
+
+    #[test]
+    #[ignore]
+    fn render_qa_d_proofs() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        };
+
+        let make_upscalers = || {
+            let mut s = AppState::with_demo_games();
+            s.open_game_page("demo:cyberpunk");
+            s.game_page.dlss = Some(DlssStatus {
+                ok: Some(true),
+                items: vec![
+                    DlssStatusItem {
+                        key: "dlss".into(),
+                        file_name: "nvngx_dlss.dll".into(),
+                        display_name: Some("DLSS".into()),
+                        current_version: Some("310.1.0".into()),
+                        latest_version: Some("310.2.1".into()),
+                        state: Some("outdated".into()),
+                        can_update: Some(true),
+                        ..Default::default()
+                    },
+                    DlssStatusItem {
+                        key: "xess".into(),
+                        file_name: "libxess.dll".into(),
+                        display_name: Some("XeSS".into()),
+                        current_version: Some("2.0.1.0".into()),
+                        latest_version: Some("2.0.1.0".into()),
+                        state: Some("current".into()),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            });
+            s.open_game_perf_sheet(GamePerfSheet::Upscalers);
+            s
+        };
+
+        let make_shaders = || {
+            let mut s = AppState::with_demo_games();
+            s.open_game_page("demo:cyberpunk");
+            s.game_page.shaders = Some(ShaderStatus {
+                ok: true,
+                state: "ready".into(),
+                ..Default::default()
+            });
+            s.open_game_perf_sheet(GamePerfSheet::Shaders);
+            s
+        };
+
+        let make_devices = |with_late: bool| {
+            let mut s = AppState::default();
+            s.switch_room(Room::Devices);
+            if let Some(ref mut list) = s.pc.devices {
+                if !with_late {
+                    list.devices.retain(|d| d.kind != "controller");
+                }
+                let devs = list.devices.clone();
+                s.pc.record_device_order(&devs);
+            }
+            s
+        };
+
+        let make_captures = || {
+            let mut s = AppState::with_demo_games();
+            s.media.captures_open = true;
+            s
+        };
+
+        let make_startup = |expanded: bool| {
+            let mut s = AppState::default();
+            s.switch_room(Room::Apps);
+            s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+            s.pc.startup_list = Some(exo_rpc::StartupListReply {
+                ok: true,
+                message: None,
+                extras: 0,
+                items: vec![
+                    exo_rpc::StartupItem {
+                        id: "run:edge-installer".into(),
+                        name: "Microsoft Edge Installer".into(),
+                        publisher: Some("Microsoft Corporation".into()),
+                        command: "\"C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\setup.exe\" --msedgewebview --silent".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        locked: true,
+                        ..Default::default()
+                    },
+                    exo_rpc::StartupItem {
+                        id: "run:synara".into(),
+                        name: "SynaraFusionGateway".into(),
+                        command: "C:\\Users\\Erix\\AppData\\Roaming\\Synara\\gateway.exe".into(),
+                        source: "run".into(),
+                        enabled: true,
+                        ..Default::default()
+                    },
+                ],
+                removed: Vec::new(),
+            });
+            if expanded {
+                s.pc.startup_details_open
+                    .insert("run:edge-installer".into());
+            }
+            s
+        };
+
+        let make_key_empty = || {
+            let mut s = AppState::with_demo_games();
+            s.key_modal_open = true;
+            s.key_preview = Some(exo_rpc::KeyPreview {
+                ok: true,
+                looks_like_key: false,
+                store: Some(String::new()),
+                key: None,
+            });
+            s
+        };
+
+        let make_downloads_empty = || {
+            let mut s = AppState::with_demo_games();
+            s.downloads.open = true;
+            s.downloads.loading = false;
+            s.downloads.list = Some(crate::downloads::DownloadsList::default());
+            s
+        };
+
+        for (tag, dims) in [("1280x800", (1280, 800)), ("1920x1080", (1920, 1080))] {
+            capture(
+                &format!("01-upscalers-sheet-{tag}.png"),
+                dims,
+                make_upscalers(),
+            );
+            capture(&format!("02-shaders-sheet-{tag}.png"), dims, make_shaders());
+            capture(
+                &format!("03-devices-before-{tag}.png"),
+                dims,
+                make_devices(false),
+            );
+            capture(
+                &format!("04-devices-after-{tag}.png"),
+                dims,
+                make_devices(true),
+            );
+            capture(
+                &format!("05-captures-first-frame-{tag}.png"),
+                dims,
+                make_captures(),
+            );
+            capture(
+                &format!("06-startup-collapsed-{tag}.png"),
+                dims,
+                make_startup(false),
+            );
+            capture(
+                &format!("07-startup-expanded-{tag}.png"),
+                dims,
+                make_startup(true),
+            );
+            capture(
+                &format!("08-key-dialog-empty-{tag}.png"),
+                dims,
+                make_key_empty(),
+            );
+            capture(
+                &format!("09-downloads-empty-{tag}.png"),
+                dims,
+                make_downloads_empty(),
+            );
+        }
+    }
 }

@@ -248,9 +248,23 @@ export function DiagnoseView() {
         ) : (
           <div className="m-row m-core-row">
             <span className="m-row-label">
-              No USB controllers reported
-              <span className="m-row-value">USB controller topology loads from the Exo host.</span>
+              Exo couldn’t read the USB layout on this PC.
+              <span className="m-row-value">USB controllers didn’t report back yet.</span>
             </span>
+            <button
+              type="button"
+              className="m-button"
+              disabled={measuring || !!busyFix}
+              onClick={() => {
+                setError(null)
+                void fetchStatus().then(
+                  next => setState(next),
+                  e => setError(e instanceof Error ? e.message : 'Exo couldn’t read the USB layout on this PC.'),
+                )
+              }}
+            >
+              Try again
+            </button>
           </div>
         )}
       </Panel>

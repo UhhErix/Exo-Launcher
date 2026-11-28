@@ -16,10 +16,10 @@ use exo_rpc::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
-use rune::{Image, Live, LiveText, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, Pixels, Player, TextEdit};
 use serde_json::{Value, json};
-use std::cell::Cell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -466,6 +466,10 @@ pub enum MusicMenu {
         in_folder: bool,
         anchor_key: String,
     },
+    CardMore {
+        card: PlayerCard,
+        point: (f32, f32),
+    },
     PageMore {
         anchor_key: String,
     },
@@ -594,6 +598,305 @@ impl std::ops::DerefMut for MediaState {
     }
 }
 
+pub const MUSIC_LEVEL_BAR_COUNT: usize = 16;
+pub const MUSIC_LEVEL_BAR_W: f32 = 4.0;
+pub const MUSIC_LEVEL_BAR_MAX_H: f32 = 34.0;
+pub const MUSIC_LEVEL_BAR_MIN_H: f32 = 4.0;
+pub const MUSIC_IMMERSION_CHROME_IDLE_S: f64 = 4.0;
+const COVER_PALETTE_CACHE_CAP: usize = 48;
+
+#[derive(Clone)]
+pub struct CoverPalette {
+    pub primary: Color,
+    pub secondary: Color,
+    pub accent: Color,
+    pub ambient: Color,
+    pub blurred: Option<Pixels>,
+}
+
+pub fn music_level_bar_rect(level: f32) -> [f32; 4] {
+    let clamped = if level.is_finite() {
+        level.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let shaped = clamped.powf(0.72);
+    let h = MUSIC_LEVEL_BAR_MIN_H + (MUSIC_LEVEL_BAR_MAX_H - MUSIC_LEVEL_BAR_MIN_H) * shaped;
+    [0.0, MUSIC_LEVEL_BAR_MAX_H - h, MUSIC_LEVEL_BAR_W, h]
+}
+
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let h = if delta <= 1e-5 {
+        0.0
+    } else if (max - r).abs() <= 1e-5 {
+        60.0 * (((g - b) / delta).rem_euclid(6.0))
+    } else if (max - g).abs() <= 1e-5 {
+        60.0 * (((b - r) / delta) + 2.0)
+    } else {
+        60.0 * (((r - g) / delta) + 4.0)
+    };
+    let s = if max <= 1e-5 { 0.0 } else { delta / max };
+    (h, s, max)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
+    let h = h.rem_euclid(360.0);
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r1, g1, b1) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+    )
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn srgb_color(r: f32, g: f32, b: f32) -> Color {
+    Color {
+        r: srgb_to_linear(r),
+        g: srgb_to_linear(g),
+        b: srgb_to_linear(b),
+        a: 1.0,
+    }
+}
+
+fn tune_palette_color(r: f32, g: f32, b: f32, min_v: f32, max_v: f32, sat_scale: f32) -> Color {
+    let (h, s, v) = rgb_to_hsv(r, g, b);
+    let s2 = (s * sat_scale).clamp(0.0, 0.88);
+    let v2 = v.clamp(min_v, max_v);
+    let (rr, gg, bb) = hsv_to_rgb(h, s2, v2);
+    srgb_color(rr, gg, bb)
+}
+
+fn box_blur_rgba(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
+    let mut tmp = vec![0u8; src.len()];
+    let mut dst = vec![0u8; src.len()];
+    let span = (radius * 2 + 1) as u32;
+    for y in 0..h {
+        let row_off = y * w;
+        for x in 0..w {
+            let mut acc = [0u32; 4];
+            for dx in -(radius as isize)..=(radius as isize) {
+                let sx = (x as isize + dx).clamp(0, (w - 1) as isize) as usize;
+                let idx = (row_off + sx) * 4;
+                acc[0] += u32::from(src[idx]);
+                acc[1] += u32::from(src[idx + 1]);
+                acc[2] += u32::from(src[idx + 2]);
+                acc[3] += u32::from(src[idx + 3]);
+            }
+            let out = (row_off + x) * 4;
+            tmp[out] = (acc[0] / span) as u8;
+            tmp[out + 1] = (acc[1] / span) as u8;
+            tmp[out + 2] = (acc[2] / span) as u8;
+            tmp[out + 3] = (acc[3] / span) as u8;
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = [0u32; 4];
+            for dy in -(radius as isize)..=(radius as isize) {
+                let sy = (y as isize + dy).clamp(0, (h - 1) as isize) as usize;
+                let idx = (sy * w + x) * 4;
+                acc[0] += u32::from(tmp[idx]);
+                acc[1] += u32::from(tmp[idx + 1]);
+                acc[2] += u32::from(tmp[idx + 2]);
+                acc[3] += u32::from(tmp[idx + 3]);
+            }
+            let out = (y * w + x) * 4;
+            dst[out] = (acc[0] / span) as u8;
+            dst[out + 1] = (acc[1] / span) as u8;
+            dst[out + 2] = (acc[2] / span) as u8;
+            dst[out + 3] = (acc[3] / span) as u8;
+        }
+    }
+    dst
+}
+
+fn build_preblurred_cover(w: u32, h: u32, rgba: &[u8]) -> Option<Pixels> {
+    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+        return None;
+    }
+    const OUT_DIM: usize = 48;
+    let sw = w as usize;
+    let sh = h as usize;
+    let mut small = vec![0u8; OUT_DIM * OUT_DIM * 4];
+    for oy in 0..OUT_DIM {
+        let y0 = oy * sh / OUT_DIM;
+        let y1 = ((oy + 1) * sh / OUT_DIM).max(y0 + 1).min(sh);
+        for ox in 0..OUT_DIM {
+            let x0 = ox * sw / OUT_DIM;
+            let x1 = ((ox + 1) * sw / OUT_DIM).max(x0 + 1).min(sw);
+            let mut acc = [0u64; 3];
+            let mut count = 0u64;
+            let step_y = ((y1 - y0) / 4).max(1);
+            let step_x = ((x1 - x0) / 4).max(1);
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    let idx = (y * sw + x) * 4;
+                    acc[0] += u64::from(rgba[idx]);
+                    acc[1] += u64::from(rgba[idx + 1]);
+                    acc[2] += u64::from(rgba[idx + 2]);
+                    count += 1;
+                    x += step_x;
+                }
+                y += step_y;
+            }
+            let n = count.max(1);
+            let out = (oy * OUT_DIM + ox) * 4;
+            small[out] = (acc[0] / n) as u8;
+            small[out + 1] = (acc[1] / n) as u8;
+            small[out + 2] = (acc[2] / n) as u8;
+            small[out + 3] = 255;
+        }
+    }
+    let b1 = box_blur_rgba(&small, OUT_DIM, OUT_DIM, 4);
+    let b2 = box_blur_rgba(&b1, OUT_DIM, OUT_DIM, 4);
+    let mut b3 = box_blur_rgba(&b2, OUT_DIM, OUT_DIM, 3);
+    for px in b3.as_chunks_mut::<4>().0 {
+        let r = f32::from(px[0]) / 255.0;
+        let g = f32::from(px[1]) / 255.0;
+        let b = f32::from(px[2]) / 255.0;
+        let (hh, ss, vv) = rgb_to_hsv(r, g, b);
+        let (rr, gg, bb) = hsv_to_rgb(hh, (ss * 1.15).min(0.92), (vv * 0.62).clamp(0.03, 0.42));
+        px[0] = (rr * 255.0).round() as u8;
+        px[1] = (gg * 255.0).round() as u8;
+        px[2] = (bb * 255.0).round() as u8;
+        px[3] = 255;
+    }
+    let pixels = Pixels::new();
+    pixels.set(OUT_DIM as u32, OUT_DIM as u32, b3);
+    Some(pixels)
+}
+
+pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
+    let fallback = CoverPalette {
+        primary: srgb_color(0.14, 0.16, 0.22),
+        secondary: srgb_color(0.08, 0.09, 0.14),
+        accent: srgb_color(0.72, 0.76, 0.86),
+        ambient: srgb_color(0.10, 0.11, 0.16),
+        blurred: None,
+    };
+    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+        return fallback;
+    }
+    const BUCKETS: usize = 18;
+    const GRID: usize = 32;
+    let sw = w as usize;
+    let sh = h as usize;
+    let mut buckets = [(0.0f64, 0.0f64, 0.0f64, 0.0f64); BUCKETS];
+    let mut avg = [0.0f64; 4];
+    for gy in 0..GRID {
+        let y = (gy * sh + sh / 2) / GRID;
+        let y = y.min(sh - 1);
+        for gx in 0..GRID {
+            let x = (gx * sw + sw / 2) / GRID;
+            let x = x.min(sw - 1);
+            let idx = (y * sw + x) * 4;
+            if rgba[idx + 3] < 32 {
+                continue;
+            }
+            let r = f32::from(rgba[idx]) / 255.0;
+            let g = f32::from(rgba[idx + 1]) / 255.0;
+            let b = f32::from(rgba[idx + 2]) / 255.0;
+            avg[0] += f64::from(r);
+            avg[1] += f64::from(g);
+            avg[2] += f64::from(b);
+            avg[3] += 1.0;
+            let (hue, sat, val) = rgb_to_hsv(r, g, b);
+            let chroma_w =
+                sat.powf(1.35) * (0.25 + 0.75 * val) * (1.0 - (val - 0.55).abs().min(0.55) * 0.45);
+            if chroma_w > 0.025 {
+                let bi = ((hue / (360.0 / BUCKETS as f32)).floor() as usize) % BUCKETS;
+                let w64 = f64::from(chroma_w);
+                buckets[bi].0 += f64::from(r) * w64;
+                buckets[bi].1 += f64::from(g) * w64;
+                buckets[bi].2 += f64::from(b) * w64;
+                buckets[bi].3 += w64;
+            }
+        }
+    }
+    let blurred = build_preblurred_cover(w, h, rgba);
+    let mut ranked: Vec<(usize, f64)> = buckets
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.3 > 0.25)
+        .map(|(i, b)| (i, b.3))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let mut chosen: Vec<(usize, (f32, f32, f32))> = Vec::with_capacity(3);
+    for (bi, _) in ranked {
+        let far_enough = chosen.iter().all(|(prev, _)| {
+            let d = bi.abs_diff(*prev);
+            d.min(BUCKETS - d) >= 2
+        });
+        if far_enough {
+            let b = buckets[bi];
+            chosen.push((
+                bi,
+                ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32),
+            ));
+            if chosen.len() == 3 {
+                break;
+            }
+        }
+    }
+
+    if chosen.is_empty() {
+        let n = avg[3].max(1.0);
+        let r = (avg[0] / n) as f32;
+        let g = (avg[1] / n) as f32;
+        let b = (avg[2] / n) as f32;
+        return CoverPalette {
+            primary: tune_palette_color(r, g, b, 0.16, 0.26, 0.85),
+            secondary: tune_palette_color(r, g, b, 0.09, 0.17, 0.70),
+            accent: tune_palette_color(r, g, b, 0.68, 0.84, 0.65),
+            ambient: tune_palette_color(r, g, b, 0.11, 0.19, 0.75),
+            blurred,
+        };
+    }
+
+    let c0 = chosen[0].1;
+    let c1 = chosen.get(1).map(|(_, c)| *c).unwrap_or_else(|| {
+        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
+        hsv_to_rgb((h + 32.0) % 360.0, (s * 0.85).clamp(0.15, 0.85), v * 0.75)
+    });
+    let c2 = chosen.get(2).map(|(_, c)| *c).unwrap_or_else(|| {
+        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
+        hsv_to_rgb((h + 325.0) % 360.0, (s * 0.75).clamp(0.12, 0.78), v * 0.65)
+    });
+
+    CoverPalette {
+        primary: tune_palette_color(c0.0, c0.1, c0.2, 0.22, 0.36, 1.05),
+        secondary: tune_palette_color(c1.0, c1.1, c1.2, 0.13, 0.26, 0.95),
+        accent: tune_palette_color(c0.0, c0.1, c0.2, 0.66, 0.86, 0.88),
+        ambient: tune_palette_color(c2.0, c2.1, c2.2, 0.10, 0.20, 0.90),
+        blurred,
+    }
+}
+
 pub struct MediaStateInner {
     pub music_service: MusicService,
     pub music_room_state: MusicRoomState,
@@ -603,15 +906,33 @@ pub struct MediaStateInner {
     pub music_panel: Option<MusicPanel>,
     pub music_immersion: bool,
     pub music_immersion_return_focus: Option<String>,
+    pub music_immersion_drawer: Option<MusicPanel>,
     pub playback: Option<MusicPlayback>,
     pub music_playback_anchor_s: f64,
     pub music_clock_s: f64,
     pub music_live_pos_text: LiveText,
+    pub music_live_rem_text: LiveText,
     pub music_live_bar_fill: Live<[f32; 4]>,
     pub music_live_bar_thumb: Live<[f32; 2]>,
     pub music_live_imm_fill: Live<[f32; 4]>,
     pub music_live_imm_thumb: Live<[f32; 2]>,
     pub music_live_imm_width: Cell<f32>,
+    pub music_immersion_palettes: RefCell<HashMap<String, CoverPalette>>,
+    pub music_immersion_palette_pending: RefCell<HashSet<String>>,
+    pub music_level_watching: Cell<bool>,
+    #[cfg(test)]
+    pub music_level_watch_log: RefCell<Vec<bool>>,
+    pub music_level_available: bool,
+    pub music_level_smoothed: f32,
+    pub music_level_history: [f32; MUSIC_LEVEL_BAR_COUNT],
+    pub music_live_bg_scale: Live<f32>,
+    pub music_live_bg_glow: Live<f32>,
+    pub music_live_ring_opacity: Live<f32>,
+    pub music_live_ring_scale: Live<f32>,
+    pub music_live_bars: [Live<[f32; 4]>; MUSIC_LEVEL_BAR_COUNT],
+    pub music_live_imm_chrome_opacity: Live<f32>,
+    pub music_immersion_last_activity_s: Cell<f64>,
+    pub music_immersion_chrome_faded: Cell<bool>,
     pub current_art_key: Option<String>,
     pub current_art: Option<Image>,
     pub music_volume: f64,
@@ -797,10 +1118,12 @@ impl MediaState {
                 music_panel: None,
                 music_immersion: false,
                 music_immersion_return_focus: None,
+                music_immersion_drawer: None,
                 playback: None,
                 music_playback_anchor_s: 0.0,
                 music_clock_s: 0.0,
                 music_live_pos_text: LiveText::new("0:00"),
+                music_live_rem_text: LiveText::new("–:––"),
                 music_live_bar_fill: Live::new([0.0, 0.0, 0.0, exo_kit::SLIDER_TRACK]),
                 music_live_bar_thumb: Live::new([
                     0.0,
@@ -812,6 +1135,22 @@ impl MediaState {
                     (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
                 ]),
                 music_live_imm_width: Cell::new(264.0),
+                music_immersion_palettes: RefCell::new(HashMap::new()),
+                music_immersion_palette_pending: RefCell::new(HashSet::new()),
+                music_level_watching: Cell::new(false),
+                #[cfg(test)]
+                music_level_watch_log: RefCell::new(Vec::new()),
+                music_level_available: false,
+                music_level_smoothed: 0.0,
+                music_level_history: [0.0; MUSIC_LEVEL_BAR_COUNT],
+                music_live_bg_scale: Live::new(1.0),
+                music_live_bg_glow: Live::new(0.0),
+                music_live_ring_opacity: Live::new(0.0),
+                music_live_ring_scale: Live::new(1.0),
+                music_live_bars: std::array::from_fn(|_| Live::new(music_level_bar_rect(0.0))),
+                music_live_imm_chrome_opacity: Live::new(1.0),
+                music_immersion_last_activity_s: Cell::new(0.0),
+                music_immersion_chrome_faded: Cell::new(false),
                 current_art_key: None,
                 current_art: None,
                 music_volume: 0.75,
@@ -1290,6 +1629,8 @@ impl MediaState {
             _ => 0.0,
         };
         self.music_live_pos_text.set(format_time_clock(pos_ms));
+        self.music_live_rem_text
+            .set(format_remaining_clock(pos_ms, dur_ms));
         let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
         self.music_live_bar_fill.set(bar_fill);
         self.music_live_bar_thumb.set(bar_thumb);
@@ -1297,6 +1638,17 @@ impl MediaState {
         let (imm_fill, imm_thumb) = slider_live_geometry(imm_w, frac);
         self.music_live_imm_fill.set(imm_fill);
         self.music_live_imm_thumb.set(imm_thumb);
+    }
+
+    pub fn reset_music_level_motion(&self) {
+        self.music_live_bg_scale.set(1.0);
+        self.music_live_bg_glow.set(0.0);
+        self.music_live_ring_opacity.set(0.0);
+        self.music_live_ring_scale.set(1.0);
+        let rest = music_level_bar_rect(0.0);
+        for bar in &self.music_live_bars {
+            bar.set(rest);
+        }
     }
 }
 
@@ -1543,6 +1895,18 @@ pub fn format_time_clock(ms: Option<f64>) -> String {
     };
     let secs = (v / 1000.0).floor() as u64;
     format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+pub fn format_remaining_clock(pos_ms: Option<f64>, dur_ms: Option<i64>) -> String {
+    match (pos_ms, dur_ms) {
+        (Some(p), Some(d)) if p.is_finite() && d > 0 => {
+            let rem_ms = (d as f64 - p).max(0.0);
+            let secs = (rem_ms / 1000.0).ceil() as u64;
+            format!("-{}:{:02}", secs / 60, secs % 60)
+        }
+        (None, Some(d)) if d > 0 => format_time_clock(Some(d as f64)),
+        _ => "–:––".into(),
+    }
 }
 
 pub fn format_ago_ms(at_ms: i64, now_ms: i64) -> String {
@@ -2000,6 +2364,7 @@ impl AppState {
             / 1000.0;
         self.media.music_playback_anchor_s = (now - age_s).max(0.0);
         self.media.sync_live_music_progress();
+        self.sync_music_level_watch();
 
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             self.listen_along_on_playback();
@@ -2007,10 +2372,166 @@ impl AppState {
 
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
             self.load_music_player_state();
-            if self.media.music_panel == Some(MusicPanel::Queue) {
+            if self.media.music_panel == Some(MusicPanel::Queue) || self.media.music_immersion {
                 self.load_music_queue();
             }
         }
+    }
+
+    pub fn should_watch_music_level(&self) -> bool {
+        self.room == Room::Music
+            && self.media.music_immersion
+            && self.chrome.window_focused
+            && self.media.playback.as_ref().is_some_and(|p| p.is_playing())
+            && self.media.music_elsewhere_device_id.is_none()
+            && !self.effective_reduce_motion()
+    }
+
+    pub fn sync_music_level_watch(&self) {
+        let want = self.should_watch_music_level();
+        let prev = self.media.music_level_watching.get();
+        if want != prev {
+            self.media.music_level_watching.set(want);
+            #[cfg(test)]
+            self.media.music_level_watch_log.borrow_mut().push(want);
+            if !want {
+                self.media.reset_music_level_motion();
+            }
+            #[cfg(windows)]
+            if self.status == HostStatus::Connected {
+                self.call_host_async(
+                    "music.levelWatch",
+                    json!({ "on": want }),
+                    |_, _: Result<Value, String>| {},
+                );
+            }
+        } else if !want {
+            self.media.reset_music_level_motion();
+        }
+    }
+
+    pub fn apply_music_level(&mut self, data: &Value) -> bool {
+        if !self.should_watch_music_level() {
+            self.sync_music_level_watch();
+            return false;
+        }
+        let available = data
+            .get("available")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !available {
+            let was = self.media.music_level_available;
+            self.media.music_level_available = false;
+            self.media.music_level_smoothed = 0.0;
+            self.media.music_level_history = [0.0; MUSIC_LEVEL_BAR_COUNT];
+            self.media.reset_music_level_motion();
+            return was;
+        }
+        let raw = data
+            .get("peak")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let prev = self.media.music_level_smoothed;
+        let alpha = if raw > prev { 0.48 } else { 0.16 };
+        let smoothed = (prev + (raw - prev) * alpha).clamp(0.0, 1.0);
+        self.media.music_level_smoothed = smoothed;
+        self.media.music_level_history.rotate_left(1);
+        self.media.music_level_history[MUSIC_LEVEL_BAR_COUNT - 1] = raw.max(smoothed * 0.85);
+        self.media.music_live_bg_scale.set(1.0 + smoothed * 0.042);
+        self.media.music_live_bg_glow.set(smoothed * 0.34);
+        self.media
+            .music_live_ring_opacity
+            .set(0.14 + smoothed * 0.68);
+        self.media.music_live_ring_scale.set(1.0 + smoothed * 0.032);
+        for (bar, &lvl) in self
+            .media
+            .music_live_bars
+            .iter()
+            .zip(self.media.music_level_history.iter())
+        {
+            bar.set(music_level_bar_rect(lvl));
+        }
+        let was = self.media.music_level_available;
+        self.media.music_level_available = true;
+        !was
+    }
+
+    pub fn wake_immersion_controls(&self, tx: Option<&mut rune::Tx>) {
+        self.media
+            .music_immersion_last_activity_s
+            .set(self.media.music_clock_s);
+        self.media.music_immersion_chrome_faded.set(false);
+        self.media.music_live_imm_chrome_opacity.set(1.0);
+        if let Some(t) = tx {
+            t.live_only();
+        }
+    }
+
+    pub fn ensure_immersion_palette(
+        &self,
+        track_key: &str,
+        art: Option<&Image>,
+    ) -> Option<CoverPalette> {
+        if track_key.is_empty() {
+            return None;
+        }
+        if let Some(pal) = self.media.music_immersion_palettes.borrow().get(track_key) {
+            return Some(pal.clone());
+        }
+        let img = art?;
+        #[cfg(windows)]
+        if let Some(handle) = self.handle.clone() {
+            {
+                let mut pending = self.media.music_immersion_palette_pending.borrow_mut();
+                if !pending.insert(track_key.to_string()) {
+                    return None;
+                }
+            }
+            let pixels = img.pixels().clone();
+            let key = track_key.to_string();
+            let _ = std::thread::Builder::new()
+                .name("exo-cover-palette".into())
+                .spawn(move || {
+                    let (w, h, rgba) = pixels.to_rgba8();
+                    if w == 0 || h == 0 || rgba.is_empty() {
+                        handle.update_if(move |s, _| {
+                            s.media
+                                .music_immersion_palette_pending
+                                .borrow_mut()
+                                .remove(&key);
+                            false
+                        });
+                        return;
+                    }
+                    let palette = extract_cover_palette(w, h, &rgba);
+                    handle.update(move |s, _| {
+                        s.media
+                            .music_immersion_palette_pending
+                            .borrow_mut()
+                            .remove(&key);
+                        let mut cache = s.media.music_immersion_palettes.borrow_mut();
+                        if cache.len() >= COVER_PALETTE_CACHE_CAP {
+                            cache.clear();
+                        }
+                        cache.insert(key, palette);
+                    });
+                });
+            return None;
+        }
+        let (w, h, rgba) = img.pixels().to_rgba8();
+        if w == 0 || h == 0 || rgba.is_empty() {
+            return None;
+        }
+        let palette = extract_cover_palette(w, h, &rgba);
+        let mut cache = self.media.music_immersion_palettes.borrow_mut();
+        if cache.len() >= COVER_PALETTE_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(track_key.to_string(), palette.clone());
+        Some(palette)
     }
 
     #[cfg(test)]
@@ -2121,12 +2642,40 @@ impl AppState {
             }
         }
 
+        self.sync_music_level_watch();
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
             let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
             let focused = self.chrome.window_focused;
+            let reduced = self.effective_reduce_motion();
             if playing && focused {
                 self.media.sync_live_music_progress();
                 schedule(now_s.floor() + 1.0);
+            }
+            if self.media.music_immersion {
+                let can_fade = playing
+                    && focused
+                    && !reduced
+                    && self.media.music_immersion_drawer.is_none()
+                    && !self.media.music_seek_dragging
+                    && !self.media.music_volume_dragging;
+                if can_fade {
+                    let fade_at = self.media.music_immersion_last_activity_s.get()
+                        + MUSIC_IMMERSION_CHROME_IDLE_S;
+                    if now_s >= fade_at {
+                        self.media.music_immersion_chrome_faded.set(true);
+                        self.media.music_live_imm_chrome_opacity.set(0.0);
+                    } else {
+                        self.media.music_immersion_chrome_faded.set(false);
+                        self.media.music_live_imm_chrome_opacity.set(1.0);
+                        schedule(fade_at);
+                    }
+                } else {
+                    self.media.music_immersion_chrome_faded.set(false);
+                    self.media.music_live_imm_chrome_opacity.set(1.0);
+                }
+            } else {
+                self.media.music_immersion_chrome_faded.set(false);
+                self.media.music_live_imm_chrome_opacity.set(1.0);
             }
             if playing && focused && self.media.music_immersion {
                 if self.media.music_lyrics_synced && !self.media.music_lyrics_lines.is_empty() {
@@ -2140,7 +2689,7 @@ impl AppState {
                         redraw = true;
                     }
                     if let Some(pos_ms) = pos_ms {
-                        let active_has_words = !self.settings.reduce_motion
+                        let active_has_words = !reduced
                             && active
                                 .and_then(|i| self.media.music_lyrics_lines.get(i))
                                 .is_some_and(|l| !l.words.is_empty());
@@ -4832,6 +5381,216 @@ impl AppState {
         self.music_seek_ms((pos + delta_ms).max(0.0));
         true
     }
+}
+
+#[derive(Debug, Clone)]
+pub enum MusicFallbackPlay {
+    Context(String),
+    Track {
+        uri: String,
+        title: String,
+        artist: String,
+        context: Option<String>,
+        index: Option<usize>,
+    },
+    Card(PlayerCard),
+}
+
+impl AppState {
+    pub fn music_fallback_play_target(&self) -> Option<MusicFallbackPlay> {
+        if let Some(ref last) = self.media.music_last_play_request
+            && !last.is_empty()
+        {
+            if last.contains(":track:") {
+                return Some(MusicFallbackPlay::Track {
+                    uri: last.clone(),
+                    title: self
+                        .media
+                        .music_player_title
+                        .clone()
+                        .unwrap_or_else(|| "Last played".into()),
+                    artist: String::new(),
+                    context: None,
+                    index: None,
+                });
+            }
+            return Some(MusicFallbackPlay::Context(last.clone()));
+        }
+        if let Some(t) = self
+            .media
+            .music_queue_history
+            .iter()
+            .find(|t| !t.uri.is_empty())
+        {
+            return Some(MusicFallbackPlay::Track {
+                uri: t.uri.clone(),
+                title: t.title.clone(),
+                artist: t.artist_line(),
+                context: None,
+                index: None,
+            });
+        }
+        match &self.media.music_nav {
+            MusicNav::Songs => {
+                if let Some((idx, t)) = self
+                    .media
+                    .music_songs_tracks
+                    .iter()
+                    .enumerate()
+                    .find(|(_, t)| !t.uri.is_empty())
+                {
+                    return Some(MusicFallbackPlay::Track {
+                        uri: t.uri.clone(),
+                        title: t.title.clone(),
+                        artist: t.artist_line(),
+                        context: None,
+                        index: Some(idx),
+                    });
+                }
+            }
+            MusicNav::Collection { uri, .. } => {
+                if let Some(ref data) = self.media.music_page_data
+                    && let Some((idx, t)) = data
+                        .tracks
+                        .iter()
+                        .enumerate()
+                        .find(|(_, t)| !t.uri.is_empty())
+                {
+                    return Some(MusicFallbackPlay::Track {
+                        uri: t.uri.clone(),
+                        title: t.title.clone(),
+                        artist: t.artist_line(),
+                        context: (!uri.is_empty()).then(|| uri.clone()),
+                        index: Some(idx),
+                    });
+                }
+                if !uri.is_empty() {
+                    return Some(MusicFallbackPlay::Context(uri.clone()));
+                }
+            }
+            MusicNav::Search => {
+                if let Some(ref data) = self.media.music_page_data {
+                    if let Some(t) = data.tracks.iter().find(|t| !t.uri.is_empty()) {
+                        return Some(MusicFallbackPlay::Track {
+                            uri: t.uri.clone(),
+                            title: t.title.clone(),
+                            artist: t.artist_line(),
+                            context: None,
+                            index: None,
+                        });
+                    }
+                    if let Some(card) = data
+                        .sections
+                        .iter()
+                        .flat_map(|sec| sec.items.iter())
+                        .find(|c| !c.uri.is_empty() && c.kind != "folder")
+                    {
+                        return Some(MusicFallbackPlay::Card(card.clone()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(card) = self
+            .media
+            .music_recent
+            .iter()
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        if let Some(card) = self
+            .media
+            .music_home_sections
+            .iter()
+            .flat_map(|sec| sec.items.iter())
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        if let Some(card) = self
+            .media
+            .music_library
+            .iter()
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        None
+    }
+
+    pub fn music_transport_toggle(&mut self) {
+        if self.media.playback.as_ref().is_some_and(|p| p.has_track()) {
+            self.music_control("toggle");
+            return;
+        }
+        let Some(target) = self.music_fallback_play_target() else {
+            return;
+        };
+        let standalone = self.status == HostStatus::Standalone;
+        match target {
+            MusicFallbackPlay::Card(card) => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title: card.title.clone(),
+                        artist: card.subtitle.clone(),
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_card(&card);
+            }
+            MusicFallbackPlay::Track {
+                uri,
+                title,
+                artist,
+                context,
+                index,
+            } => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title,
+                        artist,
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_uri(&uri, context.as_deref(), index);
+            }
+            MusicFallbackPlay::Context(ctx) => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title: self
+                            .media
+                            .music_player_title
+                            .clone()
+                            .unwrap_or_else(|| "Playing".into()),
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_context(&ctx);
+            }
+        }
+    }
 
     pub fn music_control(&mut self, action: &str) {
         let wire_action = if action == "prev" { "previous" } else { action };
@@ -4851,6 +5610,7 @@ impl AppState {
                 _ => {}
             }
         }
+        self.sync_music_level_watch();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, MusicControlReply>(
@@ -5062,6 +5822,17 @@ impl AppState {
                     match res {
                         Ok(list) => {
                             s.media.captures_ui.list_failed = false;
+                            let scale = s.effective_scale();
+                            for item in list.items.iter().take(15) {
+                                let src =
+                                    item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
+                                        (item.kind == "image" && !item.url.is_empty())
+                                            .then_some(item.url.as_str())
+                                    });
+                                if let Some(u) = src {
+                                    let _ = s.capture_thumb_image(u, scale);
+                                }
+                            }
                             s.media.capture_items = list.items;
                         }
                         Err(_) => {

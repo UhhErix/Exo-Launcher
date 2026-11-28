@@ -112,10 +112,14 @@ fn apply_button_surface(
         BtnKind::Danger if armed => (danger_armed_hover_fill(), danger_armed_press_fill()),
         BtnKind::Danger => (danger_hover_fill(), danger_press_fill()),
     };
-    styled
+    let mut out = styled
         .hover(hover)
         .press(press)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(SPRING_QUICK, SPRING_BASE);
+    if kind == BtnKind::Quiet {
+        out = out.focus_fill(hover_fill());
+    }
+    out
 }
 
 pub struct Btn {

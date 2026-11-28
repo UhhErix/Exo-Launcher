@@ -229,7 +229,7 @@ impl NativeMouseUiState {
         if let Some(dev_mut) = self.active_device_mut() {
             dev_mut.config = target.clone();
         }
-        self.auto_engine.set_applied_state(target);
+        self.auto_engine.set_applied_state(target.clone());
         self.total_writes = self.total_writes.saturating_add(1);
         match persistence {
             WritePersistence::VolatileRam => {
@@ -237,6 +237,13 @@ impl NativeMouseUiState {
                 self.notice = None;
             }
             WritePersistence::CommitFlash => {
+                if let Some(prof) = self
+                    .profiles
+                    .iter_mut()
+                    .find(|p| p.id == self.active_profile_id)
+                {
+                    prof.config = target;
+                }
                 self.dirty_flash = false;
                 self.notice = Some("Saved profile to your mouse.".into());
             }
@@ -351,7 +358,10 @@ impl AppState {
             self.pc.mouse_ui.select_device(idx);
         }
 
-        if self.status != HostStatus::Standalone && !self.pc.mouse_ui.profiles_loaded {
+        if !use_host_panel
+            && self.status != HostStatus::Standalone
+            && !self.pc.mouse_ui.profiles_loaded
+        {
             self.load_mouse_profiles_from_host();
         }
     }

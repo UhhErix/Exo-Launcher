@@ -40,6 +40,28 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use exo_rpc::{RequestId, RpcClient};
 
+#[derive(Clone, Debug)]
+pub enum RemoteImageStatus {
+    Loaded(Image),
+    Loading,
+    Failed,
+}
+
+#[cfg(test)]
+pub(crate) type TestRemoteFetcher =
+    Arc<dyn Fn(&str, &std::path::Path) -> Option<PathBuf> + Send + Sync>;
+
+#[cfg(test)]
+struct TestRemoteCompletion {
+    url: String,
+    inflight_key: String,
+    key_owned: String,
+    dim: f32,
+    scale: f32,
+    room: CacheRoom,
+    fetched: Option<PathBuf>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputMode {
     #[default]
@@ -203,7 +225,7 @@ impl LibraryChip {
                 .is_some_and(|t| now_ms - t < PLAYED_LATELY_MS),
             Self::NotPlayed => !has_played(g),
             Self::FamilyShared => g.family_shared,
-            Self::Store(store) => g.store == *store || g.stores.iter().any(|s| s == store),
+            Self::Store(store) => g.store == *store,
         }
     }
 }
@@ -362,13 +384,7 @@ pub fn library_chip_options(games: &[Game], now_ms: i64) -> Vec<LibraryChip> {
     out.push(LibraryChip::Friends);
     let mut stores: Vec<String> = games
         .iter()
-        .flat_map(|g| {
-            if g.stores.is_empty() {
-                vec![g.store.clone()]
-            } else {
-                g.stores.clone()
-            }
-        })
+        .map(|g| g.store.clone())
         .filter(|s| !s.is_empty())
         .collect();
     stores.sort();
@@ -451,16 +467,8 @@ fn library_chip_options_indices(
     let mut stores: Vec<String> = Vec::new();
     for &idx in indices {
         let g = &games[idx];
-        if g.stores.is_empty() {
-            if !g.store.is_empty() {
-                stores.push(g.store.clone());
-            }
-        } else {
-            for st in &g.stores {
-                if !st.is_empty() {
-                    stores.push(st.clone());
-                }
-            }
+        if !g.store.is_empty() {
+            stores.push(g.store.clone());
         }
     }
     stores.sort();
@@ -622,6 +630,15 @@ pub enum OpenDropdown {
     GameFolder,
     GameAntiCheat,
     GameUpscalerStop,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameGenPendingRisk {
+    pub game_id: String,
+    pub route_id: String,
+    pub route_label: String,
+    pub warning: String,
+    pub anti_cheat: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -925,6 +942,10 @@ fn controller_state_significant_change(
         || prev.r2.abs_diff(next.r2) >= 4
 }
 
+fn remote_url_fail_key(canonical: &str) -> String {
+    format!("rem-url:{canonical}")
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn light_logo_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let decoded = image::load_from_memory(bytes).ok()?;
@@ -998,6 +1019,8 @@ pub struct AppState {
     pub game_frame_gen: Option<GameFrameGen>,
     pub frame_gen_auto_tried: std::collections::HashSet<String>,
     pub frame_gen_busy: bool,
+    pub frame_gen_pending_risk: Option<FrameGenPendingRisk>,
+    pub frame_gen_error: Option<String>,
     pub props_open: bool,
     pub game_props_tab: usize,
     pub props_launch_opts: TextEdit,
@@ -1049,6 +1072,7 @@ pub struct AppState {
     pub room_left_at: HashMap<CacheRoom, f64>,
     pub discord_dirty_while_closed: bool,
     remote_inflight: RefCell<HashSet<String>>,
+    remote_disk_ready: RefCell<HashSet<String>>,
     logo_tone_checked: RefCell<HashSet<String>>,
     pub(crate) startup_disk_art: Cell<bool>,
     pub any_game_running: bool,
@@ -1056,6 +1080,10 @@ pub struct AppState {
     library_snapshot: RefCell<Option<Rc<LibrarySnapshot>>>,
     #[cfg(test)]
     pub library_snapshot_builds: Cell<usize>,
+    #[cfg(test)]
+    pub(crate) test_remote_fetcher: Option<TestRemoteFetcher>,
+    #[cfg(test)]
+    test_remote_completions: RefCell<VecDeque<TestRemoteCompletion>>,
     deck_hover_handoff: RefCell<Option<(String, f64)>>,
     tile_hover_lifts: RefCell<HashMap<String, rune::Live<[f32; 2]>>>,
     last_controller_commit: Option<Instant>,
@@ -1162,6 +1190,8 @@ impl AppState {
             }),
             frame_gen_auto_tried: std::collections::HashSet::new(),
             frame_gen_busy: false,
+            frame_gen_pending_risk: None,
+            frame_gen_error: None,
             props_open: false,
             game_props_tab: 0,
             props_launch_opts: TextEdit::default(),
@@ -1193,7 +1223,7 @@ impl AppState {
                 keep_awake_downloads: true,
                 achievement_banners: true,
                 fps_counter: true,
-                fps_counter_position: Some("top-right".into()),
+                fps_counter_position: Some("right".into()),
                 hdr_for_games: true,
                 auto_update_upscalers: true,
                 ..LauncherSettings::default()
@@ -1224,6 +1254,7 @@ impl AppState {
             room_left_at: HashMap::new(),
             discord_dirty_while_closed: false,
             remote_inflight: RefCell::new(HashSet::new()),
+            remote_disk_ready: RefCell::new(HashSet::new()),
             logo_tone_checked: RefCell::new(HashSet::new()),
             startup_disk_art: Cell::new(false),
             any_game_running: false,
@@ -1231,6 +1262,10 @@ impl AppState {
             library_snapshot: RefCell::new(None),
             #[cfg(test)]
             library_snapshot_builds: Cell::new(0),
+            #[cfg(test)]
+            test_remote_fetcher: None,
+            #[cfg(test)]
+            test_remote_completions: RefCell::new(VecDeque::new()),
             deck_hover_handoff: RefCell::new(None),
             tile_hover_lifts: RefCell::new(HashMap::new()),
             last_controller_commit: None,
@@ -1301,6 +1336,8 @@ impl AppState {
             game_frame_gen: None,
             frame_gen_auto_tried: std::collections::HashSet::new(),
             frame_gen_busy: false,
+            frame_gen_pending_risk: None,
+            frame_gen_error: None,
             props_open: false,
             game_props_tab: 0,
             props_launch_opts: TextEdit::default(),
@@ -1352,6 +1389,7 @@ impl AppState {
             room_left_at: HashMap::new(),
             discord_dirty_while_closed: false,
             remote_inflight: RefCell::new(HashSet::new()),
+            remote_disk_ready: RefCell::new(HashSet::new()),
             logo_tone_checked: RefCell::new(HashSet::new()),
             startup_disk_art: Cell::new(false),
             any_game_running: false,
@@ -1359,6 +1397,10 @@ impl AppState {
             library_snapshot: RefCell::new(None),
             #[cfg(test)]
             library_snapshot_builds: Cell::new(0),
+            #[cfg(test)]
+            test_remote_fetcher: None,
+            #[cfg(test)]
+            test_remote_completions: RefCell::new(VecDeque::new()),
             deck_hover_handoff: RefCell::new(None),
             tile_hover_lifts: RefCell::new(HashMap::new()),
             last_controller_commit: None,
@@ -1771,6 +1813,9 @@ impl AppState {
                 self.room_left_at.insert(prev_cache_room, self.clock_secs);
             }
             self.room_left_at.remove(&next_cache_room);
+            self.images
+                .borrow_mut()
+                .clear_failed_for_room(next_cache_room);
         }
         if room != self.room {
             self.room_dir = if room.tab_index() >= self.room.tab_index() {
@@ -1795,6 +1840,7 @@ impl AppState {
             self.stop_controller_watch();
         }
         if self.room == Room::Discord && room != Room::Discord {
+            self.pause_all_discord_gifs();
             if self.discord.signin.is_some() {
                 self.cancel_discord_signin();
             }
@@ -2015,6 +2061,12 @@ impl AppState {
         self.settings
             .ui_prefs
             .insert("exo.musicWebService".into(), serde_json::json!(svc_id));
+        if let Some(ref mut wp) = self.wp4.web_prefs {
+            wp.music_service = Some(svc_id.to_string());
+        }
+        if let Some(ref mut pc_wp) = self.pc.web_preferences {
+            pc_wp.music_service = Some(svc_id.to_string());
+        }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, LauncherSettings>(
@@ -2025,6 +2077,13 @@ impl AppState {
                         handle.update(move |s, _| {
                             s.settings = set;
                             s.sync_music_service_from_settings();
+                            let synced = s.media.music_service.id().to_string();
+                            if let Some(ref mut wp) = s.wp4.web_prefs {
+                                wp.music_service = Some(synced.clone());
+                            }
+                            if let Some(ref mut pc_wp) = s.pc.web_preferences {
+                                pc_wp.music_service = Some(synced);
+                            }
                         });
                     }
                 },
@@ -2139,6 +2198,23 @@ impl AppState {
             .unwrap_or("")
             .to_string();
         self.settings = settings;
+        if let Some(style) = self
+            .settings
+            .ui_prefs
+            .get("exo.discordRoleStyle")
+            .and_then(|v| v.as_str())
+            && matches!(style, "username" | "dot" | "hidden")
+        {
+            self.discord.settings_ext.role_style = style.to_string();
+        }
+        if let Some(rm) = self
+            .settings
+            .ui_prefs
+            .get("exo.discordReduceMotion")
+            .and_then(|v| v.as_bool())
+        {
+            self.discord.settings_ext.reduce_motion = rm;
+        }
         if let Some(mode) = self.settings.sort_mode.as_deref() {
             self.sort = LibrarySort::from_id(mode);
         }
@@ -2647,7 +2723,10 @@ impl AppState {
                 }
                 let canonical = remote_art::canonical_cache_key(&cand.url);
                 let remote_key = format!("rem:{canonical}@{dim:.0}");
-                if self.images.borrow().is_failed(&remote_key) {
+                let url_fail_key = remote_url_fail_key(&canonical);
+                if self.images.borrow().is_failed(&remote_key)
+                    || self.images.borrow().is_failed(&url_fail_key)
+                {
                     continue;
                 }
                 if dim < 480.0 {
@@ -2667,7 +2746,9 @@ impl AppState {
                 {
                     return Some(img);
                 }
-                if self.images.borrow().is_failed(&remote_key) {
+                if self.images.borrow().is_failed(&remote_key)
+                    || self.images.borrow().is_failed(&url_fail_key)
+                {
                     continue;
                 }
                 waiting_remote = true;
@@ -2717,7 +2798,9 @@ impl AppState {
             }
             let canonical = remote_art::canonical_cache_key(url);
             let key = format!("rem:{canonical}@{dim:.0}");
-            if self.images.borrow().is_failed(&key) {
+            let url_fail_key = remote_url_fail_key(&canonical);
+            if self.images.borrow().is_failed(&key) || self.images.borrow().is_failed(&url_fail_key)
+            {
                 continue;
             }
             if let Some(img) = self.remote_image_in_room(url, dim, scale, room)
@@ -2725,7 +2808,8 @@ impl AppState {
             {
                 return Some(img);
             }
-            if self.images.borrow().is_failed(&key) {
+            if self.images.borrow().is_failed(&key) || self.images.borrow().is_failed(&url_fail_key)
+            {
                 continue;
             }
             return None;
@@ -2919,6 +3003,63 @@ impl AppState {
         self.remote_image_in_room(url, max_dim, scale, self.current_cache_room())
     }
 
+    pub fn remote_image_status(&self, url: &str, max_dim: f32, scale: f32) -> RemoteImageStatus {
+        self.remote_image_status_in_room(url, max_dim, scale, self.current_cache_room())
+    }
+
+    pub fn remote_image_status_in_room(
+        &self,
+        url: &str,
+        max_dim: f32,
+        scale: f32,
+        room: CacheRoom,
+    ) -> RemoteImageStatus {
+        if let Some(img) = self.remote_image_in_room(url, max_dim, scale, room) {
+            return RemoteImageStatus::Loaded(img);
+        }
+        let Some(cache) = self.image_cache.as_ref() else {
+            return RemoteImageStatus::Loading;
+        };
+        if remote_art::parse_allowed_https(url).is_none() {
+            return RemoteImageStatus::Failed;
+        }
+        let dim = bucket_dim(max_dim);
+        let canonical = remote_art::canonical_cache_key(url);
+        if self.remote_inflight.borrow().contains(&canonical) {
+            return RemoteImageStatus::Loading;
+        }
+        let cache_key = format!("rem:{canonical}@{dim:.0}");
+        let url_fail_key = remote_url_fail_key(&canonical);
+        if self.images.borrow().is_failed(&url_fail_key) {
+            return RemoteImageStatus::Failed;
+        }
+        match self.images.borrow_mut().get(&cache_key, Some(cache)) {
+            Some(Some(img)) if img.error().is_none() => RemoteImageStatus::Loaded(img),
+            Some(_) => RemoteImageStatus::Failed,
+            None => RemoteImageStatus::Loading,
+        }
+    }
+
+    pub fn retry_remote_image(&mut self, url: &str, max_dim: f32) {
+        let dim = bucket_dim(max_dim);
+        let canonical = remote_art::canonical_cache_key(url);
+        let cache_key = format!("rem:{canonical}@{dim:.0}");
+        let url_fail_key = remote_url_fail_key(&canonical);
+        {
+            let mut images = self.images.borrow_mut();
+            images.remove(&cache_key);
+            images.remove(&url_fail_key);
+        }
+        self.remote_inflight.borrow_mut().remove(&canonical);
+        self.remote_disk_ready.borrow_mut().remove(&canonical);
+        if let Some(ref dir) = self.remote_cache_dir {
+            let path = remote_art::cache_path_for(dir, url);
+            if path.is_file() {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
     pub fn remote_image_in_room(
         &self,
         url: &str,
@@ -2931,25 +3072,66 @@ impl AppState {
         let dim = bucket_dim(max_dim);
         let canonical = remote_art::canonical_cache_key(url);
         let cache_key = format!("rem:{canonical}@{dim:.0}");
+        let url_fail_key = remote_url_fail_key(&canonical);
         let existing = self.images.borrow_mut().get(&cache_key, Some(cache));
         if let Some(existing) = existing {
             if let Some(ref img) = existing
                 && img.error().is_some()
             {
-                self.images
-                    .borrow_mut()
-                    .insert(cache_key, None, room, dim, scale);
+                let mut images = self.images.borrow_mut();
+                images.mark_failed(cache_key, room);
+                images.mark_failed(url_fail_key, room);
+                drop(images);
+                self.remote_disk_ready.borrow_mut().remove(&canonical);
+                if let Some(ref dir) = self.remote_cache_dir {
+                    let path = remote_art::cache_path_for(dir, url);
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
                 return None;
             }
             return existing;
         }
+        if self.images.borrow().is_failed(&url_fail_key) {
+            return None;
+        }
+        if self.images.borrow().is_hot_evicted(&cache_key) {
+            return None;
+        }
         let dir = self.remote_cache_dir.as_ref()?;
         remote_art::parse_allowed_https(url)?;
+        if self.remote_disk_ready.borrow().contains(&canonical) {
+            let path = remote_art::cache_path_for(dir, url);
+            return self.land_remote_image(url, dim, scale, room, path);
+        }
         if self.startup_disk_art.get() {
             let path = remote_art::cache_path_for(dir, url);
             if path.is_file() {
-                return self.land_remote_image(url, dim, scale, room, path);
+                if remote_art::cached_file_is_valid_image(&path) {
+                    return self.land_remote_image(url, dim, scale, room, path);
+                }
+                let _ = std::fs::remove_file(&path);
             }
+        }
+        #[cfg(test)]
+        if let Some(fetcher) = self.test_remote_fetcher.as_ref().cloned() {
+            let mut inflight = self.remote_inflight.borrow_mut();
+            if inflight.len() < 16 && inflight.insert(canonical.clone()) {
+                let fetched = fetcher(url, dir);
+                self.test_remote_completions
+                    .borrow_mut()
+                    .push_back(TestRemoteCompletion {
+                        url: url.to_string(),
+                        inflight_key: canonical,
+                        key_owned: cache_key,
+                        dim,
+                        scale,
+                        room,
+                        fetched,
+                    });
+            }
+            return None;
         }
         #[cfg(windows)]
         if let Some(handle) = self.handle.clone() {
@@ -2964,26 +3146,53 @@ impl AppState {
                     .spawn(move || {
                         let fetched = remote_art::fetch_cached_image(&url_owned, &dir_owned);
                         handle.update_if(move |s, _| {
-                            s.remote_inflight.borrow_mut().remove(&inflight_key);
-                            let room_active =
-                                room == CacheRoom::Global || s.current_cache_room() == room;
-                            if let Some(p) = fetched
-                                && s.image_cache.is_some()
-                            {
-                                return room_active
-                                    && s.land_remote_image(&url_owned, dim, scale, room, p)
-                                        .is_some();
-                            }
-                            s.images
-                                .borrow_mut()
-                                .insert(key_owned, None, room, dim, scale);
-                            room_active
+                            s.finish_remote_image_fetch(
+                                &url_owned,
+                                &inflight_key,
+                                key_owned,
+                                dim,
+                                scale,
+                                room,
+                                fetched,
+                            )
                         });
                     })
                     .ok();
             }
         }
         None
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_remote_image_fetch(
+        &mut self,
+        url: &str,
+        inflight_key: &str,
+        key_owned: String,
+        dim: f32,
+        scale: f32,
+        room: CacheRoom,
+        fetched: Option<PathBuf>,
+    ) -> bool {
+        self.remote_inflight.borrow_mut().remove(inflight_key);
+        let room_active = room == CacheRoom::Global || self.current_cache_room() == room;
+        if let Some(p) = fetched
+            && self.image_cache.is_some()
+        {
+            if self.land_remote_image(url, dim, scale, room, p).is_some() {
+                let mut ready = self.remote_disk_ready.borrow_mut();
+                if ready.len() >= 2048 {
+                    ready.clear();
+                }
+                ready.insert(inflight_key.to_string());
+            }
+            return room_active;
+        }
+        let url_fail_key = remote_url_fail_key(inflight_key);
+        let mut images = self.images.borrow_mut();
+        let newly_failed = images.mark_failed(key_owned, room);
+        let newly_url_failed = images.mark_failed(url_fail_key, room);
+        room_active && (newly_failed || newly_url_failed)
     }
 
     pub(crate) fn land_remote_image(
@@ -2996,8 +3205,24 @@ impl AppState {
     ) -> Option<Image> {
         let cache = self.image_cache.as_ref()?;
         let dim = bucket_dim(max_dim);
-        let cache_key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(url));
-        let img = cache.file_capped(path, dim, scale);
+        let canonical = remote_art::canonical_cache_key(url);
+        let cache_key = format!("rem:{canonical}@{dim:.0}");
+        let img = cache.file_capped(&path, dim, scale);
+        if img.error().is_some() {
+            let mut images = self.images.borrow_mut();
+            images.mark_failed(cache_key, room);
+            images.mark_failed(remote_url_fail_key(&canonical), room);
+            drop(images);
+            self.remote_disk_ready.borrow_mut().remove(&canonical);
+            if self
+                .remote_cache_dir
+                .as_ref()
+                .is_some_and(|dir| path.starts_with(dir))
+            {
+                let _ = std::fs::remove_file(&path);
+            }
+            return None;
+        }
         self.images
             .borrow_mut()
             .insert(cache_key, Some(img.clone()), room, dim, scale);
@@ -3290,6 +3515,40 @@ impl AppState {
     }
 
     pub fn tick_art(&mut self, now: f64, tx: &mut Tx) -> bool {
+        #[cfg(test)]
+        let test_fetch_changed = {
+            let completions: Vec<TestRemoteCompletion> = self
+                .test_remote_completions
+                .borrow_mut()
+                .drain(..)
+                .collect();
+            let mut any_changed = false;
+            for c in completions {
+                if self.finish_remote_image_fetch(
+                    &c.url,
+                    &c.inflight_key,
+                    c.key_owned,
+                    c.dim,
+                    c.scale,
+                    c.room,
+                    c.fetched,
+                ) {
+                    any_changed = true;
+                }
+            }
+            any_changed
+        };
+        #[cfg(not(test))]
+        let test_fetch_changed = false;
+        let discord_changed = if self.room == Room::Discord {
+            let media = self.tick_discord_media(now, tx);
+            let shop = self.tick_discord_shop(now, tx);
+            media || shop
+        } else if self.discord.admin.has_active_shop_timers() {
+            self.tick_discord_shop(now, tx)
+        } else {
+            false
+        };
         let (settled, waiting) = self
             .images
             .borrow_mut()
@@ -3310,12 +3569,12 @@ impl AppState {
                 return true;
             }
             tx.wake_at(self.last_art_commit + ART_SETTLE_POLL_SECS);
-            return false;
+            return discord_changed || test_fetch_changed;
         }
         if waiting {
             tx.wake_at(now + ART_SETTLE_POLL_SECS);
         }
-        false
+        discord_changed || test_fetch_changed
     }
 
     pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
@@ -3344,11 +3603,14 @@ impl AppState {
         self.open_game_id = Some(id.to_string());
         self.props_open = false;
         self.frame_gen_busy = false;
+        self.frame_gen_pending_risk = None;
+        self.frame_gen_error = None;
         self.game_props_tab = 0;
         self.uninstall_confirm = false;
         self.armed_confirm = None;
         self.exit_select_mode();
         self.game_page.selected_variant_id = None;
+        self.game_page.perf_sheet = None;
         if self.status != HostStatus::Standalone {
             self.game_frame_gen = None;
         }
@@ -3398,36 +3660,191 @@ impl AppState {
         self.set_game_frame_gen(id, &route);
     }
 
+    pub fn request_game_frame_gen(&mut self, id: &str, route: &str) {
+        if self.frame_gen_busy {
+            return;
+        }
+        self.frame_gen_error = None;
+        if route == "off" {
+            self.frame_gen_pending_risk = None;
+            self.set_game_frame_gen_with_risk(id, "off", false, None);
+            return;
+        }
+        let chosen = self
+            .game_frame_gen
+            .as_ref()
+            .and_then(|fg| fg.routes.iter().find(|r| r.id == route))
+            .cloned();
+        if let Some(target) = chosen
+            && target.requires_risk_confirm
+        {
+            let game_title = self
+                .games
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.title.as_str())
+                .filter(|t| !t.is_empty())
+                .unwrap_or("This game");
+            let ac = target
+                .anti_cheat
+                .as_deref()
+                .filter(|a| !a.is_empty())
+                .unwrap_or("anti-cheat");
+            let route_label = crate::frame_gen_row::route_short_label(Some(&target));
+            let warning = target
+                .risk_warning
+                .filter(|w| !w.is_empty())
+                .unwrap_or_else(|| {
+                    format!(
+                        "{game_title} runs {ac}. It may object to modified files and your account could be actioned."
+                    )
+                });
+            self.frame_gen_pending_risk = Some(FrameGenPendingRisk {
+                game_id: id.to_string(),
+                route_id: target.id,
+                route_label,
+                warning,
+                anti_cheat: target.anti_cheat,
+            });
+            return;
+        }
+        self.frame_gen_pending_risk = None;
+        self.set_game_frame_gen_with_risk(id, route, false, None);
+    }
+
+    pub fn confirm_game_frame_gen_risk(&mut self) {
+        if self.frame_gen_busy {
+            return;
+        }
+        let Some(pending) = self.frame_gen_pending_risk.take() else {
+            return;
+        };
+        self.set_game_frame_gen_with_risk(
+            &pending.game_id,
+            &pending.route_id,
+            true,
+            pending.anti_cheat.as_deref(),
+        );
+    }
+
+    pub fn cancel_game_frame_gen_risk(&mut self) {
+        self.frame_gen_pending_risk = None;
+        self.frame_gen_error = None;
+    }
+
     pub fn set_game_frame_gen(&mut self, id: &str, route: &str) {
+        self.set_game_frame_gen_with_risk(id, route, false, None);
+    }
+
+    pub fn set_game_frame_gen_with_risk(
+        &mut self,
+        id: &str,
+        route: &str,
+        accept_risk: bool,
+        anti_cheat: Option<&str>,
+    ) {
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             self.frame_gen_busy = true;
+            self.frame_gen_error = None;
             let gid = id.to_string();
-            rpc.call::<_, GameFrameGen>(
-                METHOD_GAME_FRAME_GEN,
-                &json!({ "id": gid, "route": route }),
-                move |res| {
-                    handle.update_if(move |s, _| {
-                        let was_busy = s.frame_gen_busy;
-                        s.frame_gen_busy = false;
-                        if s.open_game_id.as_deref() == Some(gid.as_str())
-                            && let Ok(fg) = res
-                            && !fg.routes.is_empty()
-                        {
-                            s.game_frame_gen = Some(fg);
-                            return true;
+            let mut payload = json!({ "id": gid, "route": route });
+            if accept_risk {
+                payload["acceptRisk"] = json!(true);
+                if let Some(ac) = anti_cheat.filter(|s| !s.is_empty()) {
+                    payload["antiCheat"] = json!(ac);
+                }
+            }
+            rpc.call::<_, GameFrameGen>(METHOD_GAME_FRAME_GEN, &payload, move |res| {
+                handle.update_if(move |s, _| {
+                    let was_busy = s.frame_gen_busy;
+                    s.frame_gen_busy = false;
+                    if s.open_game_id.as_deref() == Some(gid.as_str()) {
+                        match res {
+                            Ok(fg) => {
+                                let ok = fg.ok;
+                                let msg = fg.message.clone();
+                                if !fg.routes.is_empty() {
+                                    s.game_frame_gen = Some(fg);
+                                }
+                                s.frame_gen_error = if ok {
+                                    None
+                                } else {
+                                    Some(msg.filter(|m| !m.is_empty()).unwrap_or_else(|| {
+                                        "Could not change frame generation. Try again.".into()
+                                    }))
+                                };
+                                return true;
+                            }
+                            Err(_) => {
+                                s.frame_gen_error =
+                                    Some("Could not change frame generation. Try again.".into());
+                                return true;
+                            }
                         }
-                        was_busy
-                    });
-                },
-            );
+                    }
+                    was_busy
+                });
+            });
             return;
         }
-        if let Some(ref mut fg) = self.game_frame_gen
-            && let Some(found) = fg.routes.iter().find(|rt| rt.id == route)
-        {
-            fg.selected_route_id = found.id.clone();
-            fg.word = found.summary.clone();
+        if let Some(ref mut fg) = self.game_frame_gen {
+            if route == "off" {
+                for rt in &mut fg.routes {
+                    if rt.tier != "native" {
+                        rt.active = false;
+                        if rt.tier == "mod" {
+                            rt.status = "off".into();
+                        }
+                    }
+                }
+                fg.selected_route_id = "off".into();
+                fg.state = "off".into();
+                fg.word = "Off".into();
+                fg.good = false;
+                fg.bad = false;
+                return;
+            }
+            if accept_risk {
+                for rt in &mut fg.routes {
+                    if rt.requires_risk_confirm
+                        && (anti_cheat.is_none() || rt.anti_cheat.as_deref() == anti_cheat)
+                    {
+                        rt.requires_risk_confirm = false;
+                    }
+                }
+            }
+            let mut next_state = None;
+            let mut next_word = None;
+            let mut next_good = false;
+            for rt in &mut fg.routes {
+                let matched = rt.id == route;
+                rt.active = matched;
+                if matched {
+                    rt.status = "active".into();
+                    next_state = Some(match rt.tier.as_str() {
+                        "mod" => "on",
+                        "driver" => "driver",
+                        "external" => "external",
+                        _ => "native",
+                    });
+                    next_word = Some(if rt.tier == "mod" {
+                        rt.label.clone()
+                    } else {
+                        rt.summary.clone()
+                    });
+                    next_good = rt.tier == "mod" || rt.tier == "driver" || rt.tier == "external";
+                } else if rt.tier == "mod" {
+                    rt.status = "off".into();
+                }
+            }
+            if let (Some(st), Some(word)) = (next_state, next_word) {
+                fg.selected_route_id = route.to_string();
+                fg.state = st.into();
+                fg.word = word;
+                fg.good = next_good;
+                fg.bad = false;
+            }
         }
     }
 
@@ -3440,10 +3857,13 @@ impl AppState {
         self.open_game_id = None;
         self.props_open = false;
         self.frame_gen_busy = false;
+        self.frame_gen_pending_risk = None;
+        self.frame_gen_error = None;
         self.uninstall_confirm = false;
         self.armed_confirm = None;
         self.game_page.pending_choice = None;
         self.game_page.selected_variant_id = None;
+        self.game_page.perf_sheet = None;
         self.game_page.move_poll_due = None;
     }
 
@@ -3621,6 +4041,10 @@ impl AppState {
         self.chrome.window_focused = focused;
         crate::gamepad::set_window_focused(focused);
         if changed {
+            self.sync_discord_gif_focus(focused);
+            if !focused {
+                self.discord.admin.pause_shop_animations();
+            }
             self.notify_host_window_state();
         }
     }
@@ -3712,6 +4136,11 @@ impl AppState {
                         self.open_game_page_from(&id, Some(flight_id), tx);
                         tx.focus("gp-play", true);
                     }
+                } else if self.room == Room::Discord
+                    && self.discord.shop_open
+                    && self.discord.admin.shop_selected.is_none()
+                    && self.open_focused_shop_card()
+                {
                 } else if let Some(g) = self.open_game().cloned()
                     && g.installed
                 {
@@ -3792,6 +4221,21 @@ impl AppState {
                     tx.scroll_into_view(focus_key);
                     return;
                 }
+                if self.room == Room::Discord
+                    && self.discord.shop_open
+                    && self.discord.admin.shop_selected.is_none()
+                {
+                    let (dx, dy) = match action {
+                        GamepadAction::Left => (-1, 0),
+                        GamepadAction::Right => (1, 0),
+                        GamepadAction::Up => (0, -1),
+                        GamepadAction::Down => (0, 1),
+                        _ => (0, 0),
+                    };
+                    if self.step_shop_grid_focus(dx, dy, tx) {
+                        return;
+                    }
+                }
                 let backward = matches!(action, GamepadAction::Left | GamepadAction::Up);
                 tx.send_key(rune::KeyEvent {
                     key: rune::Key::Tab,
@@ -3836,6 +4280,9 @@ impl AppState {
         }
         if self.chrome.gamepad_paused {
             self.chrome.gamepad_paused = false;
+            return true;
+        }
+        if self.frame_gen_pending_risk.take().is_some() {
             return true;
         }
         if !(self.lib.folder_sheet.is_some() && self.is_confirm_armed("folder-sheet-discard"))
@@ -3926,7 +4373,7 @@ impl AppState {
             return true;
         }
         if self.settings_open {
-            self.close_settings();
+            self.dismiss_settings_escape();
             return true;
         }
         if self.setup.beat.is_some() {
@@ -3945,7 +4392,7 @@ impl AppState {
             return true;
         }
         if self.room == Room::Discord && self.discord.settings_open {
-            self.close_discord_settings_clean();
+            self.dismiss_discord_settings_escape();
             return true;
         }
         if self.room == Room::Discord && self.discord.status_menu_open {
@@ -3972,6 +4419,9 @@ impl AppState {
         if self.room == Room::Discord
             && self.discord.chat.drawer != crate::discord_chat_state::ChatDrawer::None
         {
+            if self.discord.chat.drawer == crate::discord_chat_state::ChatDrawer::Search {
+                return self.dismiss_discord_search_escape();
+            }
             self.discord.chat.drawer = crate::discord_chat_state::ChatDrawer::None;
             return true;
         }
@@ -4037,9 +4487,28 @@ impl AppState {
             self.decline_discord_call(&cid);
             return true;
         }
+        if self.game_page.perf_sheet.take().is_some() {
+            return true;
+        }
         if self.open_game_id.is_some() {
             self.close_game_page();
             return true;
+        }
+        if self.room == Room::Library {
+            if !self.library_search.text.is_empty() {
+                self.library_search.text.clear();
+                self.library_search.sync_invariants();
+                if self.library_all_games {
+                    tx.focus("all-games-search-input", false);
+                } else if self.library_search_open {
+                    tx.focus("library-search-input", false);
+                }
+                return true;
+            }
+            if !self.library_all_games && self.library_search_open {
+                self.library_search_open = false;
+                return true;
+            }
         }
         if self.room == Room::Library && self.library_all_games {
             self.close_all_games();
@@ -4085,6 +4554,45 @@ impl AppState {
             self.notice_last_synced = None;
         }
         false
+    }
+
+    pub fn dismiss_settings_escape(&mut self) {
+        if self.open_dropdown.is_some() {
+            self.close_dropdown();
+            return;
+        }
+        if self.media.captures_ui.settings_open_choice.take().is_some() {
+            return;
+        }
+        if self.media.captures_ui.listening_hotkey.take().is_some() {
+            return;
+        }
+        if self.wp4.download_hours_open {
+            self.wp4.download_hours_open = false;
+            return;
+        }
+        if self.wp4.account_menu_store.take().is_some() {
+            return;
+        }
+        self.close_settings();
+    }
+
+    pub fn dismiss_discord_settings_escape(&mut self) {
+        if self.discord.settings_ext.device_menu.take().is_some() {
+            return;
+        }
+        if self.discord.settings_ext.recording_keybind.take().is_some() {
+            return;
+        }
+        if self.discord.settings_ext.logout_confirm {
+            self.discord.settings_ext.logout_confirm = false;
+            return;
+        }
+        if self.discord.settings_ext.devices_view {
+            self.discord.settings_ext.devices_view = false;
+            return;
+        }
+        self.close_discord_settings_clean();
     }
 
     pub fn infer_notice_tone(text: &str) -> NoticeTone {
@@ -6779,7 +7287,7 @@ mod library_sort_and_confirm_tests {
         s.room = Room::Devices;
         s.pc.selected_device_id = Some("dev:audio".into());
         s.pc.audio_ui.headphone_picker_open = true;
-        s.pc.audio_ui.open_picker = Some("night-start".into());
+        s.pc.audio_ui.open_picker = Some("audio-fmt-out".into());
         s.pc.controller_ui.open_choice = Some("vibration".into());
         s.open_profile_editor(None);
         if let Some(ref mut ed) = s.pc.controller_ui.profile_editor {
@@ -6825,5 +7333,683 @@ mod library_sort_and_confirm_tests {
         s.switch_room_without_history(Room::Library);
         assert!(!s.discord.settings_ext.mic_test_active);
         assert!(!s.discord.settings_ext.mic_monitor_on);
+    }
+
+    #[test]
+    fn shop_mixed_art_reaches_idle_without_refetch_loop() {
+        use exo_rpc::{
+            DiscordShopCatalog, DiscordShopCategory, DiscordShopItem, DiscordShopProduct,
+        };
+        use std::sync::Mutex;
+
+        thread_local! {
+            static SHOP_REPRO_REBUILDS: Cell<usize> = const { Cell::new(0) };
+        }
+        fn counted_shop_view(st: &AppState, cx: &mut rune::Cx<AppState>) -> rune::El {
+            SHOP_REPRO_REBUILDS.with(|c| c.set(c.get() + 1));
+            crate::shell::view(st, cx)
+        }
+        SHOP_REPRO_REBUILDS.with(|c| c.set(0));
+
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-shop-repro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let valid_png = tiny_png();
+        let corrupt_bytes = b"\x89PNG\r\n\x1a\ncorrupt-payload-not-decodable".to_vec();
+        let fetch_counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let counts_cb = Arc::clone(&fetch_counts);
+
+        let mut products = Vec::new();
+        for i in 0..450usize {
+            let item = match i % 3 {
+                0 => DiscordShopItem {
+                    kind: 0,
+                    sku_id: format!("100000{i:04}"),
+                    asset: Some(format!("a_ok_{i:04}")),
+                    ..Default::default()
+                },
+                1 => DiscordShopItem {
+                    kind: 1,
+                    sku_id: format!("200000{i:04}"),
+                    thumbnail_preview_src: Some(format!(
+                        "https://cdn.discordapp.com/assets/shop/fail_{i:04}.png"
+                    )),
+                    ..Default::default()
+                },
+                _ => DiscordShopItem {
+                    kind: 2,
+                    sku_id: format!("300000{i:04}"),
+                    asset: Some(format!("nameplates/bad_{i:04}/")),
+                    ..Default::default()
+                },
+            };
+            products.push(DiscordShopProduct {
+                sku_id: format!("prod-{i:04}"),
+                name: format!("Collectible {i:04}"),
+                kind: 0,
+                items: vec![item],
+                ..Default::default()
+            });
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.remote_cache_dir = Some(cache_dir.clone());
+        s.install_waker(Arc::new(|| {}));
+        s.room = Room::Discord;
+        s.discord.shop_open = true;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![DiscordShopCategory {
+                sku_id: "cat-featured".into(),
+                name: "Featured".into(),
+                products,
+                ..Default::default()
+            }],
+        });
+        s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+            let mut map = counts_cb.lock().expect("lock");
+            *map.entry(url.to_string()).or_insert(0) += 1;
+            drop(map);
+            if url.contains("fail_") || url.contains("/200000") {
+                return None;
+            }
+            let path = remote_art::cache_path_for(dir, url);
+            if url.contains("bad_") || url.contains("/300000") {
+                let _ = std::fs::write(&path, &corrupt_bytes);
+                return Some(path);
+            }
+            let _ = std::fs::write(&path, &valid_png);
+            Some(path)
+        }));
+
+        let mut rt = rune::Runtime::new(
+            s,
+            counted_shop_view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut Tx| {
+            let notices = st.sync_and_tick_notices(now, tx);
+            let art = st.tick_art(now, tx);
+            let typing = st.tick_discord_typing(now, tx);
+            notices || art || typing
+        });
+
+        let gen0 = rune::commit_generation();
+        rt.frame(0.0);
+        let mut commits_before_last_sec = 0u64;
+        for step in 1..=300usize {
+            if step == 240 {
+                commits_before_last_sec = rune::commit_generation() - gen0;
+            }
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        let total_commits = rune::commit_generation() - gen0;
+        let last_sec_commits = total_commits - commits_before_last_sec;
+        let total_rebuilds = SHOP_REPRO_REBUILDS.with(Cell::get);
+        let wake = rt.wake_deadline();
+        let pending_completions = rt.state.test_remote_completions.borrow().len();
+        let counts = fetch_counts.lock().expect("lock").clone();
+        let unique_urls = counts.len();
+        let total_fetches: usize = counts.values().sum();
+        let max_per_url = counts.values().copied().max().unwrap_or(0);
+        let multi_fetched = counts.values().filter(|&&c| c > 1).count();
+
+        eprintln!(
+            "SHOP_REPRO commits={total_commits} last_sec_commits={last_sec_commits} rebuilds={total_rebuilds} unique_urls={unique_urls} total_fetches={total_fetches} max_per_url={max_per_url} multi_fetched={multi_fetched} wake={wake:?} pending_completions={pending_completions}"
+        );
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
+
+        assert!(
+            max_per_url <= 1,
+            "URL fetched repeatedly: max_per_url={max_per_url}, total_fetches={total_fetches}, unique_urls={unique_urls}, commits={total_commits}, last_sec_commits={last_sec_commits}"
+        );
+        assert_eq!(
+            last_sec_commits, 0,
+            "commits did not settle in last second: last_sec_commits={last_sec_commits}, total_commits={total_commits}"
+        );
+        assert_eq!(pending_completions, 0);
+        assert!(
+            wake.is_none(),
+            "runtime stayed awake after settling: wake={wake:?}"
+        );
+    }
+
+    #[test]
+    fn unvirtualized_over_budget_remote_images_do_not_thrash_or_loop() {
+        use std::sync::Mutex;
+
+        fn unvirtualized_grid_view(st: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
+            let mut grid = rune::col().w_full();
+            for i in 0..450usize {
+                let url = match i % 3 {
+                    0 => format!("https://cdn.discordapp.com/assets/shop/unvirt_ok_{i:04}.png"),
+                    1 => format!("https://cdn.discordapp.com/assets/shop/unvirt_fail_{i:04}.png"),
+                    _ => format!("https://cdn.discordapp.com/assets/shop/unvirt_bad_{i:04}.png"),
+                };
+                let _ = st.remote_image_sized(&url, 88.0, 1.0);
+                grid = grid.child(rune::el().size(8.0, 8.0));
+            }
+            grid
+        }
+
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-unvirt-thrash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let valid_png = tiny_png();
+        let corrupt_bytes = b"\x89PNG\r\n\x1a\ncorrupt-payload-not-decodable".to_vec();
+        let fetch_counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let counts_cb = Arc::clone(&fetch_counts);
+
+        let mut s = AppState::with_demo_games();
+        s.remote_cache_dir = Some(cache_dir.clone());
+        s.install_waker(Arc::new(|| {}));
+        s.room = Room::Discord;
+        s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+            let mut map = counts_cb.lock().expect("lock");
+            *map.entry(url.to_string()).or_insert(0) += 1;
+            drop(map);
+            if url.contains("unvirt_fail_") {
+                return None;
+            }
+            let path = remote_art::cache_path_for(dir, url);
+            if url.contains("unvirt_bad_") {
+                let _ = std::fs::write(&path, &corrupt_bytes);
+                return Some(path);
+            }
+            let _ = std::fs::write(&path, &valid_png);
+            Some(path)
+        }));
+
+        let mut rt = rune::Runtime::new(
+            s,
+            unvirtualized_grid_view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut Tx| st.tick_art(now, tx));
+
+        let gen0 = rune::commit_generation();
+        rt.frame(0.0);
+        let mut commits_before_last_sec = 0u64;
+        for step in 1..=300usize {
+            if step == 240 {
+                commits_before_last_sec = rune::commit_generation() - gen0;
+            }
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let total_commits = rune::commit_generation() - gen0;
+        let last_sec_commits = total_commits - commits_before_last_sec;
+        let counts = fetch_counts.lock().expect("lock").clone();
+        let max_per_url = counts.values().copied().max().unwrap_or(0);
+        let wake = rt.wake_deadline();
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
+
+        assert_eq!(counts.len(), 450);
+        assert_eq!(max_per_url, 1);
+        assert_eq!(last_sec_commits, 0);
+        assert_eq!(rt.state.images.borrow().pending_len(), 0);
+        assert!(wake.is_none(), "expected idle wake=None, got {wake:?}");
+    }
+
+    #[test]
+    fn remote_image_failure_backoff_explicit_retry_room_reentry_and_cooldown() {
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-retry-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let valid_png = tiny_png();
+        let corrupt_bytes = b"\x89PNG\r\n\x1a\ntruncated".to_vec();
+        let succeed_now = Arc::new(AtomicBool::new(false));
+        let succeed_cb = Arc::clone(&succeed_now);
+        let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let counts_cb = Arc::clone(&counts);
+
+        const URL_FAIL: &str = "https://cdn.discordapp.com/assets/shop/retry_http.png";
+        const URL_CORRUPT: &str = "https://cdn.discordapp.com/assets/shop/retry_corrupt.png";
+
+        let mut s = AppState::with_demo_games();
+        s.remote_cache_dir = Some(cache_dir.clone());
+        s.install_waker(Arc::new(|| {}));
+        s.room = Room::Discord;
+        s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+            let mut m = counts_cb.lock().expect("lock");
+            *m.entry(url.to_string()).or_insert(0) += 1;
+            drop(m);
+            let path = remote_art::cache_path_for(dir, url);
+            if succeed_cb.load(Ordering::Relaxed) {
+                let _ = std::fs::write(&path, &valid_png);
+                return Some(path);
+            }
+            if url.contains("retry_http") {
+                return None;
+            }
+            let _ = std::fs::write(&path, &corrupt_bytes);
+            Some(path)
+        }));
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                let _ = st.remote_image_sized(URL_FAIL, 88.0, 1.0);
+                let _ = st.remote_image_sized(URL_CORRUPT, 88.0, 1.0);
+                rune::el().size(64.0, 64.0)
+            },
+            (640.0, 480.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut Tx| st.tick_art(now, tx));
+
+        rt.frame(0.0);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        assert_eq!(counts.lock().expect("lock").get(URL_FAIL).copied(), Some(1));
+        assert_eq!(
+            counts.lock().expect("lock").get(URL_CORRUPT).copied(),
+            Some(1)
+        );
+        assert!(
+            !remote_art::cache_path_for(&cache_dir, URL_CORRUPT).exists(),
+            "corrupt cached file must be deleted on decode failure"
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "expected idle wake=None, got {:?}",
+            rt.wake_deadline()
+        );
+
+        rt.update(|st, _| {
+            let _ = st.remote_image_sized(URL_FAIL, 88.0, 1.0);
+            let _ = st.remote_image_sized(URL_CORRUPT, 88.0, 1.0);
+        });
+        for _ in 0..20 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(counts.lock().expect("lock").get(URL_FAIL).copied(), Some(1));
+        assert_eq!(
+            counts.lock().expect("lock").get(URL_CORRUPT).copied(),
+            Some(1)
+        );
+
+        succeed_now.store(true, Ordering::Relaxed);
+        rt.update(|st, _| st.retry_remote_image(URL_FAIL, 88.0));
+        for _ in 0..45 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(counts.lock().expect("lock").get(URL_FAIL).copied(), Some(2));
+        assert_eq!(
+            counts.lock().expect("lock").get(URL_CORRUPT).copied(),
+            Some(1)
+        );
+        let ready_fail = rt.state.remote_image_sized(URL_FAIL, 88.0, 1.0);
+        assert!(
+            ready_fail
+                .as_ref()
+                .is_some_and(|i| i.is_ready() && i.error().is_none())
+        );
+
+        rt.update(|st, _| {
+            st.switch_room_without_history(Room::Library);
+            st.switch_room_without_history(Room::Discord);
+        });
+        for _ in 0..45 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            counts.lock().expect("lock").get(URL_CORRUPT).copied(),
+            Some(2)
+        );
+        let ready_corrupt = rt.state.remote_image_sized(URL_CORRUPT, 88.0, 1.0);
+        assert!(
+            ready_corrupt
+                .as_ref()
+                .is_some_and(|i| i.is_ready() && i.error().is_none())
+        );
+
+        let url_cool = "https://cdn.discordapp.com/assets/shop/retry_http_cool.png";
+        succeed_now.store(false, Ordering::Relaxed);
+        let _ = rt.state.remote_image_sized(url_cool, 88.0, 1.0);
+        for _ in 0..20 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(counts.lock().expect("lock").get(url_cool).copied(), Some(1));
+        rt.state.images.borrow_mut().expire_failures_for_test();
+        succeed_now.store(true, Ordering::Relaxed);
+        let _ = rt.state.remote_image_sized(url_cool, 88.0, 1.0);
+        for _ in 0..45 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(counts.lock().expect("lock").get(url_cool).copied(), Some(2));
+        let ready_cool = rt.state.remote_image_sized(url_cool, 88.0, 1.0);
+        assert!(
+            ready_cool
+                .as_ref()
+                .is_some_and(|i| i.is_ready() && i.error().is_none())
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "expected idle wake=None after cooldown retry, got {:?}",
+            rt.wake_deadline()
+        );
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn remote_image_chain_advances_once_across_failed_and_corrupt_candidates() {
+        use std::sync::Mutex;
+
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-chain-advance-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let valid_png = tiny_png();
+        let corrupt_bytes = b"\x89PNG\r\n\x1a\ntruncated".to_vec();
+        let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let counts_cb = Arc::clone(&counts);
+
+        const C0: &str = "https://cdn.discordapp.com/assets/shop/chain_http_fail.png";
+        const C1: &str = "https://cdn.discordapp.com/assets/shop/chain_corrupt.png";
+        const C2: &str = "https://cdn.discordapp.com/assets/shop/chain_good.png";
+
+        let mut s = AppState::with_demo_games();
+        s.remote_cache_dir = Some(cache_dir.clone());
+        s.install_waker(Arc::new(|| {}));
+        s.room = Room::Discord;
+        s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+            let mut m = counts_cb.lock().expect("lock");
+            *m.entry(url.to_string()).or_insert(0) += 1;
+            drop(m);
+            if url == C0 {
+                return None;
+            }
+            let path = remote_art::cache_path_for(dir, url);
+            if url == C1 {
+                let _ = std::fs::write(&path, &corrupt_bytes);
+                return Some(path);
+            }
+            let _ = std::fs::write(&path, &valid_png);
+            Some(path)
+        }));
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                let _ = st.remote_image_chain(&[C0, C1, C2], 180.0, 1.0, CacheRoom::Discord);
+                rune::el().size(64.0, 64.0)
+            },
+            (640.0, 480.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut Tx| st.tick_art(now, tx));
+
+        rt.frame(0.0);
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        let map = counts.lock().expect("lock").clone();
+        assert_eq!(map.get(C0).copied(), Some(1));
+        assert_eq!(map.get(C1).copied(), Some(1));
+        assert_eq!(map.get(C2).copied(), Some(1));
+        let final_img = rt
+            .state
+            .remote_image_chain(&[C0, C1, C2], 180.0, 1.0, CacheRoom::Discord);
+        assert!(
+            final_img
+                .as_ref()
+                .is_some_and(|i| i.is_ready() && i.error().is_none())
+        );
+        assert!(rt.wake_deadline().is_none());
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn all_main_rooms_reach_idle_with_failing_and_undecodable_images() {
+        use exo_rpc::{
+            DiscordDm, DiscordFriend, DiscordShopCatalog, DiscordShopCategory, DiscordShopItem,
+            DiscordShopProduct, MusicPlayback, PlayerCard, PlayerSection, StoreArt, StoreHome,
+            StoreShelf, StoreTile,
+        };
+        use std::sync::Mutex;
+
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-all-rooms-idle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let valid_png = tiny_png();
+        let corrupt_bytes = b"\x89PNG\r\n\x1a\ncorrupt-payload-not-decodable".to_vec();
+
+        let make_url = |tag: &str, i: usize| -> String {
+            match i % 3 {
+                0 => format!("https://cdn.discordapp.com/assets/guard/{tag}_ok_{i:02}.png"),
+                1 => format!("https://cdn.discordapp.com/assets/guard/{tag}_fail_{i:02}.png"),
+                _ => format!("https://cdn.discordapp.com/assets/guard/{tag}_bad_{i:02}.png"),
+            }
+        };
+
+        let run_room = |label: &str, configure: &dyn Fn(&mut AppState)| {
+            let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+            let counts_cb = Arc::clone(&counts);
+            let ok_png = valid_png.clone();
+            let bad_png = corrupt_bytes.clone();
+
+            let mut s = AppState::with_demo_games();
+            s.remote_cache_dir = Some(cache_dir.clone());
+            s.install_waker(Arc::new(|| {}));
+            s.chrome.top_bar_width = 1280.0;
+            s.chrome.window_height = 800.0;
+            s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+                let mut m = counts_cb.lock().expect("lock");
+                *m.entry(url.to_string()).or_insert(0) += 1;
+                drop(m);
+                if url.contains("_fail_") {
+                    return None;
+                }
+                let path = remote_art::cache_path_for(dir, url);
+                if url.contains("_bad_") {
+                    let _ = std::fs::write(&path, &bad_png);
+                    return Some(path);
+                }
+                let _ = std::fs::write(&path, &ok_png);
+                Some(path)
+            }));
+            configure(&mut s);
+
+            let mut rt = rune::Runtime::new(
+                s,
+                crate::shell::view,
+                (1280.0, 800.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut Tx| {
+                let notices = st.sync_and_tick_notices(now, tx);
+                let art = st.tick_art(now, tx);
+                let typing = st.tick_discord_typing(now, tx);
+                notices || art || typing
+            });
+
+            let gen0 = rune::commit_generation();
+            rt.frame(0.0);
+            let mut commits_before_last_sec = 0u64;
+            for step in 1..=300usize {
+                if step == 240 {
+                    commits_before_last_sec = rune::commit_generation() - gen0;
+                }
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let total_commits = rune::commit_generation() - gen0;
+            let last_sec_commits = total_commits - commits_before_last_sec;
+            let map = counts.lock().expect("lock").clone();
+            let max_per_url = map.values().copied().max().unwrap_or(0);
+            let wake = rt.wake_deadline();
+
+            assert!(
+                !map.is_empty(),
+                "room {label} should have exercised remote_image fetches"
+            );
+            assert!(
+                max_per_url <= 1,
+                "room {label} refetched a URL: max_per_url={max_per_url}, total_commits={total_commits}"
+            );
+            assert_eq!(
+                last_sec_commits, 0,
+                "room {label} kept committing in last second: last_sec_commits={last_sec_commits}, total_commits={total_commits}"
+            );
+            assert_eq!(
+                rt.state.images.borrow().pending_len(),
+                0,
+                "room {label} left pending image watches"
+            );
+            assert!(
+                wake.is_none(),
+                "room {label} stayed awake after 5s: wake={wake:?}"
+            );
+        };
+
+        run_room("library", &|s| {
+            s.room = Room::Library;
+            s.library_all_games = true;
+            for (i, g) in s.games.iter_mut().enumerate() {
+                g.cover_url = Some(make_url("lib_cov", i));
+                g.hero_url = Some(make_url("lib_hero", i));
+            }
+        });
+
+        run_room("store", &|s| {
+            s.room = Room::Store;
+            let tiles: Vec<StoreTile> = (0..18usize)
+                .map(|i| StoreTile {
+                    app_id: format!("app-{i}"),
+                    name: format!("Store Game {i}"),
+                    art: Some(StoreArt {
+                        poster: Some(make_url("st_post", i)),
+                        header: Some(make_url("st_hdr", i)),
+                        hero: Some(make_url("st_hero", i)),
+                        capsule: Some(make_url("st_cap", i)),
+                    }),
+                    ..Default::default()
+                })
+                .collect();
+            s.store_home = Some(StoreHome {
+                ok: true,
+                hero: tiles[..3].to_vec(),
+                shelves: vec![StoreShelf {
+                    id: "shelf-1".into(),
+                    title: "Featured".into(),
+                    items: tiles,
+                }],
+                ..Default::default()
+            });
+        });
+
+        run_room("music", &|s| {
+            s.room = Room::Music;
+            s.media.music_room_state = crate::media_state::MusicRoomState::Running;
+            s.media.playback = Some(MusicPlayback {
+                provider: "spotify".into(),
+                status: "paused".into(),
+                title: "Night Drive".into(),
+                artist: "Synth".into(),
+                album: "Horizon".into(),
+                artwork_url: Some(make_url("mus_pb", 1)),
+                ..Default::default()
+            });
+            let cards: Vec<PlayerCard> = (0..12usize)
+                .map(|i| PlayerCard {
+                    uri: format!("spotify:album:{i}"),
+                    kind: "album".into(),
+                    title: format!("Album {i}"),
+                    subtitle: "Artist".into(),
+                    image: make_url("mus_card", i),
+                    ..Default::default()
+                })
+                .collect();
+            s.media.music_library = cards.clone();
+            s.media.music_home_sections = vec![PlayerSection {
+                title: "Jump back in".into(),
+                items: cards,
+                ..Default::default()
+            }];
+        });
+
+        run_room("discord_shop", &|s| {
+            s.room = Room::Discord;
+            s.discord.status.signed_in = true;
+            s.discord.status.state = "connected".into();
+            s.discord.shop_open = true;
+            let products: Vec<DiscordShopProduct> = (0..36usize)
+                .map(|i| DiscordShopProduct {
+                    sku_id: format!("guard-sku-{i}"),
+                    name: format!("Shop Item {i}"),
+                    kind: (i % 3) as i32,
+                    items: vec![DiscordShopItem {
+                        kind: (i % 3) as i32,
+                        sku_id: format!("guard-item-{i}"),
+                        thumbnail_preview_src: Some(make_url("dc_shop", i)),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .collect();
+            s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+                categories: vec![DiscordShopCategory {
+                    sku_id: "cat-guard".into(),
+                    name: "Featured".into(),
+                    products,
+                    ..Default::default()
+                }],
+            });
+        });
+
+        run_room("discord_friends", &|s| {
+            s.room = Room::Discord;
+            s.discord.status.signed_in = true;
+            s.discord.status.state = "connected".into();
+            s.discord.shop_open = false;
+            s.discord.friends = (0..12usize)
+                .map(|i| DiscordFriend {
+                    id: format!("fr-{i}"),
+                    name: format!("Friend {i}"),
+                    kind: "friend".into(),
+                    status: "online".into(),
+                    avatar: Some(make_url("dc_fr", i)),
+                    ..Default::default()
+                })
+                .collect();
+            s.discord.home.dms = (0..12usize)
+                .map(|i| DiscordDm {
+                    id: format!("dm-{i}"),
+                    name: format!("DM {i}"),
+                    avatar: Some(make_url("dc_dm", i)),
+                    ..Default::default()
+                })
+                .collect();
+        });
+
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 }

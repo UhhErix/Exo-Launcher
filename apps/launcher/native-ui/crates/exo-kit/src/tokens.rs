@@ -206,11 +206,11 @@ pub fn subtle_fill() -> Color {
 }
 
 pub fn primary_hover_fill() -> Color {
-    FG.alpha(0.92)
+    BG.alpha(0.10)
 }
 
 pub fn primary_press_fill() -> Color {
-    FG.alpha(0.84)
+    BG.alpha(0.18)
 }
 
 pub fn danger_fill() -> Color {
@@ -545,5 +545,25 @@ mod tests {
                 .any(|id| folder_color_mix_black(id, 0.22) == fill)
         );
         assert_eq!(fill, avatar_palette_fill("Ada"));
+    }
+
+    #[test]
+    fn primary_hover_and_press_tokens_visibly_darken_solid_white() {
+        let h = primary_hover_fill();
+        let p = primary_press_fill();
+        let hover_lum = FG.r * (1.0 - h.a) + h.r * h.a;
+        let press_lum = FG.r * (1.0 - p.a) + p.r * p.a;
+        assert!(
+            h.a > 0.05 && hover_lum < 0.95,
+            "hover must darken FG: {h:?}"
+        );
+        assert!(
+            p.a > h.a && press_lum < hover_lum,
+            "press must darken further than hover: hover={h:?} press={p:?}"
+        );
+        assert!(
+            press_lum > 0.70,
+            "darkened primary fill must keep strong contrast with black ink: {press_lum}"
+        );
     }
 }

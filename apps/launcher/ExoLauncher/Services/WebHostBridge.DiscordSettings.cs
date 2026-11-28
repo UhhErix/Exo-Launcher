@@ -448,29 +448,29 @@ public sealed partial class WebHostBridge
         var (captureMode, serviceDisabled) = CaptureServiceHealth.CurrentStatus();
         return new
         {
-            inputProfile = VoiceProcessing.From(settings).Profile,
-            noiseSuppression = settings.DiscordNoiseSuppression,
-            noiseSuppressionKind = settings.DiscordNoiseSuppressionKind,
-            voiceTier = VoiceTierPolicy.NormalizeTier(settings.DiscordVoiceTier),
-            voiceIsolation = settings.DiscordVoiceIsolation,
-            loopbackEchoCancellation = settings.DiscordLoopbackEchoCancellation,
+            inputProfile = "exo",
+            noiseSuppression = true,
+            noiseSuppressionKind = "exo",
+            voiceTier = "auto",
+            voiceIsolation = false,
+            loopbackEchoCancellation = false,
             voiceModelReady = VoiceModels.BaselineReady(),
             voiceHqModelReady = VoiceModels.HighQualityReady(),
             voiceIsolationReady = VoiceModels.VoxLockReady(),
             myVoiceModelReady = SpeakerModel.Ready(),
-            othersNoiseSuppression = settings.DiscordOthersNoiseSuppression,
-            onlyMyVoice = settings.DiscordOnlyMyVoice,
+            othersNoiseSuppression = true,
+            onlyMyVoice = Voiceprint.Learned,
             myVoiceLearned = Voiceprint.Learned,
             myVoiceSeconds = Voiceprint.Learned ? Voiceprint.Seconds : 0,
-            evenVoices = settings.DiscordEvenVoices,
-            voiceTargetLufs = settings.DiscordVoiceTargetLufs,
-            micAutoGain = settings.DiscordMicAutoGain,
-            echoCancellation = settings.DiscordEchoCancellation,
-            voiceFocus = settings.DiscordVoiceFocus,
+            evenVoices = true,
+            voiceTargetLufs = (int)VoiceLeveling.DefaultTargetLufs,
+            micAutoGain = false,
+            echoCancellation = true,
+            voiceFocus = false,
             pushToTalk = settings.DiscordPushToTalk,
             pttDelay = settings.DiscordPttDelay,
-            autoSensitivity = settings.DiscordAutoSensitivity,
-            sensitivity = settings.DiscordSensitivity,
+            autoSensitivity = true,
+            sensitivity = -60,
             attenuation = settings.DiscordAttenuation,
             attenuateSelf = settings.DiscordAttenuateSelf,
             attenuateOthers = settings.DiscordAttenuateOthers,
@@ -492,23 +492,8 @@ public sealed partial class WebHostBridge
 
     internal static void ApplyClientSettings(AppSettings s, JsonElement p, bool hasParams, string? profile, List<DiscordKeybind>? keybinds)
     {
-        if (profile is not null) s.DiscordInputProfile = profile;
-        if (ReadBool(p, hasParams, "noiseSuppression") is { } ns) s.DiscordNoiseSuppression = ns;
-        if (ReadString(p, hasParams, "noiseSuppressionKind") is { } kind && kind is "exo" or "exo-dfn3" or "krisp" or "ai" or "standard") s.DiscordNoiseSuppressionKind = kind == "krisp" ? "exo" : kind;
-        if (ReadString(p, hasParams, "voiceTier") is { } tier) s.DiscordVoiceTier = VoiceTierPolicy.NormalizeTier(tier);
-        if (ReadBool(p, hasParams, "voiceIsolation") is { } iso) s.DiscordVoiceIsolation = iso;
-        if (ReadBool(p, hasParams, "loopbackEchoCancellation") is { } loopback) s.DiscordLoopbackEchoCancellation = loopback;
-        if (ReadBool(p, hasParams, "othersNoiseSuppression") is { } forOthers) s.DiscordOthersNoiseSuppression = forOthers;
-        if (ReadBool(p, hasParams, "onlyMyVoice") is { } onlyMine) s.DiscordOnlyMyVoice = onlyMine;
-        if (ReadBool(p, hasParams, "evenVoices") is { } even) s.DiscordEvenVoices = even;
-        if (ReadDouble(p, hasParams, "voiceTargetLufs") is { } targetLufs) s.DiscordVoiceTargetLufs = (int)Math.Clamp(Math.Round(targetLufs), (int)DiscordClient.Voice.VoiceLeveling.MinTargetLufs, (int)DiscordClient.Voice.VoiceLeveling.MaxTargetLufs);
-        if (ReadBool(p, hasParams, "micAutoGain") is { } micAgc) s.DiscordMicAutoGain = micAgc;
-        if (ReadBool(p, hasParams, "echoCancellation") is { } ec) s.DiscordEchoCancellation = ec;
-        if (ReadBool(p, hasParams, "voiceFocus") is { } vf) s.DiscordVoiceFocus = vf;
         if (ReadBool(p, hasParams, "pushToTalk") is { } ptt) s.DiscordPushToTalk = ptt;
         if (ReadDouble(p, hasParams, "pttDelay") is { } delay) s.DiscordPttDelay = (int)Math.Clamp(delay, 0, 2000);
-        if (ReadBool(p, hasParams, "autoSensitivity") is { } auto) s.DiscordAutoSensitivity = auto;
-        if (ReadDouble(p, hasParams, "sensitivity") is { } db) s.DiscordSensitivity = (int)Math.Clamp(db, -100, 0);
         if (ReadDouble(p, hasParams, "attenuation") is { } att) s.DiscordAttenuation = (int)Math.Clamp(att, 0, 100);
         if (ReadBool(p, hasParams, "attenuateSelf") is { } self) s.DiscordAttenuateSelf = self;
         if (ReadBool(p, hasParams, "attenuateOthers") is { } others) s.DiscordAttenuateOthers = others;

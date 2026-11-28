@@ -508,30 +508,26 @@ public sealed class VoiceLoudnessSettingsTests
         Assert.Contains("DiscordVoiceTargetLufs", AccountSyncMap.DeviceSettings);
         Assert.Contains("DiscordMicAutoGain", AccountSyncMap.DeviceSettings);
 
-        using (var doc = JsonDocument.Parse("""{"evenVoices":false,"voiceTargetLufs":-24,"micAutoGain":true}"""))
-            WebHostBridge.ApplyClientSettings(settings, doc.RootElement, true, null, null);
-        Assert.False(settings.DiscordEvenVoices);
-        Assert.Equal(-24, settings.DiscordVoiceTargetLufs);
-        Assert.True(settings.DiscordMicAutoGain);
+        using (var doc = JsonDocument.Parse("""{"evenVoices":false,"voiceTargetLufs":-24,"micAutoGain":true,"noiseSuppression":false,"echoCancellation":false,"autoSensitivity":false,"pushToTalk":true,"pttDelay":150}"""))
+            WebHostBridge.ApplyClientSettings(settings, doc.RootElement, true, "custom", null);
+        Assert.True(settings.DiscordEvenVoices);
+        Assert.Equal(-20, settings.DiscordVoiceTargetLufs);
+        Assert.False(settings.DiscordMicAutoGain);
+        Assert.True(settings.DiscordNoiseSuppression);
+        Assert.True(settings.DiscordEchoCancellation);
+        Assert.True(settings.DiscordAutoSensitivity);
+        Assert.True(settings.DiscordPushToTalk);
+        Assert.Equal(150, settings.DiscordPttDelay);
 
-        using (var lowDoc = JsonDocument.Parse("""{"voiceTargetLufs":-40}"""))
-            WebHostBridge.ApplyClientSettings(settings, lowDoc.RootElement, true, null, null);
-        Assert.Equal(-26, settings.DiscordVoiceTargetLufs);
-
-        using (var highDoc = JsonDocument.Parse("""{"voiceTargetLufs":-6}"""))
-            WebHostBridge.ApplyClientSettings(settings, highDoc.RootElement, true, null, null);
-        Assert.Equal(-14, settings.DiscordVoiceTargetLufs);
-
-        var cloned = SettingsService.Clone(settings);
-        Assert.Equal(settings.DiscordEvenVoices, cloned.DiscordEvenVoices);
-        Assert.Equal(settings.DiscordVoiceTargetLufs, cloned.DiscordVoiceTargetLufs);
-        Assert.Equal(settings.DiscordMicAutoGain, cloned.DiscordMicAutoGain);
-
-        var json = JsonSerializer.Serialize(settings);
-        var restored = JsonSerializer.Deserialize<AppSettings>(json)!;
-        Assert.Equal(settings.DiscordEvenVoices, restored.DiscordEvenVoices);
-        Assert.Equal(settings.DiscordVoiceTargetLufs, restored.DiscordVoiceTargetLufs);
-        Assert.Equal(settings.DiscordMicAutoGain, restored.DiscordMicAutoGain);
+        var legacyJson = """{"DiscordEvenVoices":false,"DiscordVoiceTargetLufs":-24,"DiscordMicAutoGain":true,"DiscordNoiseSuppression":false,"DiscordInputProfile":"custom"}""";
+        var restored = JsonSerializer.Deserialize<AppSettings>(legacyJson)!;
+        Assert.False(restored.DiscordEvenVoices);
+        Assert.Equal(-24, restored.DiscordVoiceTargetLufs);
+        Assert.True(restored.DiscordMicAutoGain);
+        var effective = VoiceProcessing.From(restored);
+        Assert.Equal("exo", effective.Profile);
+        Assert.True(effective.NoiseSuppression);
+        Assert.False(effective.MicAutoGain);
     }
 }
 

@@ -4,14 +4,18 @@ use crate::store::{
     store_shelf_row,
 };
 use crate::store_engine::ExternalUrlDecision;
-use crate::store_media::{ShownMedia, media_viewer, media_wait};
+use crate::store_media::{
+    MEDIA_STRIP_RESERVE, ShownMedia, media_has_source, media_stage_max_height, media_viewer,
+    media_wait,
+};
 use exo_kit::{
-    BG, BadgeTone, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE,
-    SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass, bad, divider, fg_faint, fg_muted, focus_ring_color,
-    good, hover_fill, icon_arrow_right, icon_bookmark, icon_check, icon_chevron_left, icon_close,
-    icon_external, page_card, pressed_fill, primary_hover_fill, primary_press_fill, scaled,
-    spinner, status_badge, subtle_fill, type_body, type_control, type_page, type_read, type_small,
+    BG, BadgeTone, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, bad, card_border, divider, fg_muted, focus_ring_color,
+    glass_still_control_fill, good, hover_fill, icon_arrow_right, icon_bookmark, icon_check,
+    icon_chevron_left, icon_close, icon_external, page_card, pressed_fill, primary_hover_fill,
+    primary_press_fill, scaled, spinner, status_badge, subtle_fill, type_body, type_control,
+    type_page, type_read, type_small, type_title,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -24,8 +28,8 @@ use exo_rpc::{
     StoreTile, types::format_cents,
 };
 use rune::{
-    Cursor, El, Live, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Waker, col,
-    el, row, text,
+    Cursor, El, Key, Live, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Waker,
+    col, el, row, text,
 };
 #[cfg(windows)]
 use serde_json::json;
@@ -80,6 +84,7 @@ pub struct StoreExtraState {
     pub trailer_retry_seq: u64,
     pub lightbox_index: Option<usize>,
     pub lightbox_return_key: Option<String>,
+    pub page_needs_focus: bool,
     pub screenshot_retry_seq: u64,
     pub wishlist: Vec<StoreTile>,
     pub wishlist_loaded: bool,
@@ -144,6 +149,7 @@ impl Default for StoreExtraState {
             trailer_retry_seq: 0,
             lightbox_index: None,
             lightbox_return_key: None,
+            page_needs_focus: false,
             screenshot_retry_seq: 0,
             wishlist: Vec::new(),
             wishlist_loaded: false,
@@ -957,6 +963,7 @@ impl AppState {
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
+        self.store_ext.page_needs_focus = true;
         self.store_ext.offer_busy.clear();
         self.store_ext.offer_errors.clear();
         self.store_ext.gg_opening = false;
@@ -1107,6 +1114,7 @@ impl AppState {
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
+        self.store_ext.page_needs_focus = false;
         self.store_ext.offer_busy.clear();
         self.store_ext.offer_errors.clear();
         self.store_ext.gg_opening = false;
@@ -1706,44 +1714,46 @@ fn focus_ring_style(gamepad: bool) -> (f32, f32, rune::Color) {
     }
 }
 
-fn hero_logo_slot(s: &AppState, app_id: &str, name: &str, scale: f32) -> El {
+fn game_title_slot(s: &AppState, app_id: &str, name: &str, scale: f32, compact: bool) -> El {
     let logo_url = StoreArt::steam_url(app_id, "logo");
-    let logo_img = s.remote_image_sized(&logo_url, 640.0, scale);
-    let mut slot = row().w_full().h(80.0).items_end();
+    let logo_img = s
+        .remote_image_sized(&logo_url, 640.0, scale)
+        .filter(|img| img.is_ready() && img.error().is_none() && img.size().is_some());
     if let Some(img) = logo_img {
-        slot = slot.child(
+        row().w_full().items_center().child(
             el().key(format!("sg-logo-{app_id}"))
                 .w_full()
-                .max_w(440.0)
-                .h(80.0)
+                .max_w(320.0)
+                .h(scaled(64.0))
                 .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        );
+        )
     } else {
-        slot = slot.child(
+        col().w_full().min_w(0.0).child(
             text(name.to_string())
-                .font(type_page())
+                .key(format!("sg-title-{app_id}"))
+                .font(if compact { type_title() } else { type_page() })
                 .color(FG)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        );
+                .w_full()
+                .max_lines(2),
+        )
     }
-    slot
 }
 
-fn tag_pills_row(tags: Option<&[String]>) -> El {
-    let mut bar = row()
-        .w_full()
-        .min_h(scaled(26.0))
-        .gap(8.0)
-        .flex_wrap()
-        .center_y();
-    if let Some(list) = tags {
-        for tag in list.iter().take(8) {
-            bar = bar.child(status_badge(tag.clone(), BadgeTone::Neutral));
-        }
+fn tag_pills_row(tags: Option<&[String]>) -> Option<El> {
+    let list = tags.filter(|list| !list.is_empty())?;
+    let mut bar = row().w_full().gap(6.0).flex_wrap().center_y();
+    for tag in list.iter().take(8) {
+        bar = bar.child(status_badge(tag.clone(), BadgeTone::Neutral));
     }
-    bar
+    Some(bar)
+}
+
+fn offer_store_key(offer: &StoreOffer) -> String {
+    if offer.store.is_empty() {
+        offer.display_name()
+    } else {
+        offer.store.clone()
+    }
 }
 
 fn offer_row_button(
@@ -1754,11 +1764,7 @@ fn offer_row_button(
     soon: bool,
     gamepad: bool,
 ) -> El {
-    let store_key = if offer.store.is_empty() {
-        offer.display_name()
-    } else {
-        offer.store.clone()
-    };
+    let store_key = offer_store_key(offer);
     let display_name = offer.display_name();
     let label = if primary {
         if soon {
@@ -1808,7 +1814,7 @@ fn offer_row_button(
             offer.price_text.as_deref(),
             None,
             false,
-            true,
+            false,
         )
     };
 
@@ -1863,7 +1869,10 @@ fn offer_row_button(
                 .hover_motion(SPRING_QUICK, SPRING_BASE);
         }
     } else {
-        btn = apply_glass(btn.grow(1.0), ExoGlass::Control);
+        btn = btn
+            .grow(1.0)
+            .fill(glass_still_control_fill())
+            .border(1.0, card_border());
         if interactive {
             btn = btn
                 .hover(hover_fill())
@@ -1900,13 +1909,12 @@ fn buy_panel(
     s: &AppState,
     seed: &StoreTile,
     game: Option<&StoreGame>,
+    steam_offers: &[StoreOffer],
     owned: Option<&Game>,
     wished: bool,
     gamepad: bool,
-    panel_w: Option<f32>,
 ) -> El {
     let soon = game.map_or(seed.soon, |g| g.coming_soon);
-    let loading = game.is_none() && s.store_ext.game_error.is_none();
     let tile_for_wish = seed.clone();
     let wish_next = !wished;
     let wish_retry_tile = seed.clone();
@@ -1924,7 +1932,6 @@ fn buy_panel(
     } else {
         icon_bookmark(14.0, FG)
     })
-    .glass(true)
     .checked(wished)
     .busy(s.store_ext.wishlist_busy)
     .on_press(move |s: &mut AppState| {
@@ -1951,7 +1958,6 @@ fn buy_panel(
             .child(
                 Btn::secondary("sg-wishlist-retry", "Try again")
                     .compact()
-                    .glass(true)
                     .busy(s.store_ext.wishlist_busy)
                     .on_press(move |s: &mut AppState| {
                         s.store_toggle_wishlist(retry_tile.clone(), wish_next);
@@ -1959,11 +1965,7 @@ fn buy_panel(
             )
     });
 
-    let mut panel = col().gap(8.0);
-    panel = match panel_w {
-        Some(w) => panel.w(w),
-        None => panel.w_full(),
-    };
+    let mut panel = col().w_full().gap(8.0);
 
     if let Some(lib_game) = owned {
         let gid = lib_game.id.clone();
@@ -2004,38 +2006,9 @@ fn buy_panel(
         if wished {
             panel = panel.child(row().mt(4.0).gap(8.0).child(wish_btn));
         }
-        if !seed.similar_to.is_empty() {
-            let names = seed
-                .similar_to
-                .iter()
-                .filter(|n| !n.trim().is_empty())
-                .take(3)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            if !names.is_empty() {
-                panel = panel.child(
-                    col().w_full().min_w(0.0).child(
-                        text(format!("Similar to {names}"))
-                            .key("sg-similar-to")
-                            .font(type_small())
-                            .color(fg_muted())
-                            .w_full()
-                            .wrap(),
-                    ),
-                );
-            }
-        }
         return panel.children(wish_err_row);
     }
 
-    let steam_offers: Vec<StoreOffer> = if let Some(g) = game {
-        g.offers.clone()
-    } else if loading {
-        vec![seed_offer(seed)]
-    } else {
-        Vec::new()
-    };
     let free = game.is_some_and(|g| g.free) || (game.is_none() && seed.free);
     let app_id = game.map_or(seed.app_id.as_str(), |g| g.app_id.as_str());
     let game_name = game.map_or(seed.name.as_str(), |g| g.name.as_str());
@@ -2052,10 +2025,13 @@ fn buy_panel(
         },
     )
     .icon(icon_external(14.0, FG))
-    .glass(true)
     .busy(s.store_ext.gg_opening)
     .disabled(!gg_valid)
     .on_press(move |s: &mut AppState| s.store_open_external_url(gg_url.clone()));
+
+    for off in steam_offers {
+        panel = panel.child(offer_row_button(s, off, true, free, soon, gamepad));
+    }
 
     let others: Vec<&StoreOffer> = s
         .store_offers
@@ -2079,69 +2055,15 @@ fn buy_panel(
         }
         panel = panel.child(others_row);
     }
-    for off in &steam_offers {
-        panel = panel.child(offer_row_button(s, off, true, free, soon, gamepad));
-    }
-
-    let lowest_currency = steam_offers
-        .first()
-        .and_then(|o| o.currency.as_deref())
-        .or(seed.currency.as_deref())
-        .or(Some("USD"));
-    let lowest_el = s
-        .store_offers
-        .as_ref()
-        .and_then(|o| o.lowest.as_ref())
-        .filter(|low| low.final_cents > 0)
-        .map(|low| {
-            let price = format_cents(low.final_cents, lowest_currency);
-            let label = match low.formatted_date() {
-                Some(date) => format!("Lowest ever {price} · {date}"),
-                None => format!("Lowest ever {price}"),
-            };
-            text(label)
-                .key("sg-lowest-ever")
-                .font(type_small())
-                .color(fg_muted())
-                .w_full()
-                .wrap()
-        });
 
     let tools_row = row()
         .w_full()
-        .mt(4.0)
         .gap(8.0)
         .center_y()
         .flex_wrap()
         .child(wish_btn)
         .child(gg_btn);
     panel = panel.child(tools_row);
-    if let Some(low_el) = lowest_el {
-        panel = panel.child(col().w_full().min_w(0.0).child(low_el));
-    }
-
-    if !seed.similar_to.is_empty() {
-        let names = seed
-            .similar_to
-            .iter()
-            .filter(|n| !n.trim().is_empty())
-            .take(3)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
-        if !names.is_empty() {
-            panel = panel.child(
-                col().w_full().min_w(0.0).child(
-                    text(format!("Similar to {names}"))
-                        .key("sg-similar-to")
-                        .font(type_small())
-                        .color(fg_muted())
-                        .w_full()
-                        .wrap(),
-                ),
-            );
-        }
-    }
 
     if let Some(ref msg) = s.store_ext.gg_error {
         panel = panel.child(
@@ -2163,7 +2085,6 @@ fn buy_panel(
                 .child(
                     Btn::secondary("sg-ggdeals-retry", "Try again")
                         .compact()
-                        .glass(true)
                         .busy(s.store_ext.gg_opening)
                         .disabled(!gg_valid)
                         .on_press(move |s: &mut AppState| {
@@ -2196,27 +2117,18 @@ fn about_card(game: Option<&StoreGame>) -> El {
             if desc.is_empty() {
                 card = card.child(
                     text("No description available.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_body())
+                        .color(FG)
                         .w_full()
                         .wrap(),
                 );
             } else {
                 card = card.child(
-                    col()
-                        .key("sg-about-scroll")
+                    text(desc.to_string())
+                        .font(type_body().lh(scaled(20.0)))
+                        .color(FG)
                         .w_full()
-                        .max_h(260.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(
-                            text(desc.to_string())
-                                .font(type_body().lh(scaled(20.0)))
-                                .color(FG)
-                                .w_full()
-                                .wrap(),
-                        ),
+                        .wrap(),
                 );
             }
         }
@@ -2228,6 +2140,9 @@ fn facts_card(
     game: Option<&StoreGame>,
     recent: Option<&StoreRecentReviews>,
     reviews_loading: bool,
+    offers: Option<&StoreOtherOffers>,
+    offers_failed: bool,
+    lowest_currency: Option<&str>,
 ) -> El {
     let release_label = if game.is_some_and(|g| g.coming_soon) {
         "Release"
@@ -2244,7 +2159,24 @@ fn facts_card(
                 .unwrap_or_default(),
         )
     };
-    let cells: [(&str, Option<String>); 10] = [
+    let lowest_val = if offers.is_none() && !offers_failed && game.is_none_or(|g| !g.free) {
+        None
+    } else {
+        Some(
+            offers
+                .and_then(|o| o.lowest.as_ref())
+                .filter(|low| low.final_cents > 0)
+                .map(|low| {
+                    let price = format_cents(low.final_cents, lowest_currency);
+                    match low.formatted_date() {
+                        Some(date) => format!("{price} · {date}"),
+                        None => price,
+                    }
+                })
+                .unwrap_or_default(),
+        )
+    };
+    let cells: [(&str, Option<String>); 11] = [
         (
             "Reviews",
             fact(|g| score_text(g.review_word.as_deref(), g.review_percent, g.review_count)),
@@ -2277,6 +2209,7 @@ fn facts_card(
             "Copy protection",
             fact(|g| g.drm.clone().unwrap_or_default()),
         ),
+        ("Lowest price", lowest_val),
     ];
 
     let mut grid = col().w_full().gap(14.0);
@@ -2310,12 +2243,12 @@ fn facts_card(
                     );
                 }
                 Some(val) if val.trim().is_empty() => {
-                    cell = cell.child(text("—").font(type_small()).color(fg_faint()));
+                    cell = cell.child(text("—").font(type_body()).color(fg_muted()));
                 }
                 Some(val) => {
                     cell = cell.child(
                         text(val.clone())
-                            .font(type_small())
+                            .font(type_body())
                             .color(FG)
                             .w_full()
                             .wrap(),
@@ -2323,6 +2256,9 @@ fn facts_card(
                 }
             }
             r = r.child(cell);
+        }
+        for _ in row_cells.len()..5 {
+            r = r.child(el().grow(1.0).min_w(0.0));
         }
         grid = grid.child(r);
     }
@@ -2345,20 +2281,20 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
         _ => None,
     });
 
-    let part_w = if narrow { 64.0 } else { 88.0 };
-    let col_gap = if narrow { 8.0 } else { 10.0 };
+    let part_w = if narrow { 80.0 } else { 140.0 };
+    let col_gap = if narrow { 10.0 } else { 20.0 };
 
     let header_row = row()
         .w_full()
         .gap(col_gap)
         .pb(4.0)
         .items_start()
-        .child(text("Part").font(type_small()).color(fg_faint()).w(part_w))
+        .child(text("Part").font(type_small()).color(fg_muted()).w(part_w))
         .child(
             col().grow(1.0).min_w(0.0).child(
                 text("Minimum")
                     .font(type_small())
-                    .color(fg_faint())
+                    .color(fg_muted())
                     .w_full()
                     .wrap(),
             ),
@@ -2367,7 +2303,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
             col().grow(1.0).min_w(0.0).child(
                 text("Recommended")
                     .font(type_small())
-                    .color(fg_faint())
+                    .color(fg_muted())
                     .w_full()
                     .wrap(),
             ),
@@ -2376,7 +2312,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
             col().grow(1.0).min_w(0.0).child(
                 text("This PC")
                     .font(type_small())
-                    .color(fg_faint())
+                    .color(fg_muted())
                     .w_full()
                     .wrap(),
             ),
@@ -2439,8 +2375,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 Some("recommended") => good(),
                 Some("minimum") if !both => good(),
                 Some("below") => bad(),
-                Some(_) => FG,
-                None => fg_muted(),
+                _ => FG,
             };
             let mark = match meets {
                 Some("below") => Some(icon_close(12.0, bad())),
@@ -2451,11 +2386,11 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
             let cell_text = |val: Option<&str>| -> El {
                 col().grow(1.0).min_w(0.0).child(match val {
                     Some(v) => text(v.to_string())
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_body())
+                        .color(FG)
                         .w_full()
                         .wrap(),
-                    None => text("—").font(type_small()).color(fg_faint()),
+                    None => text("—").font(type_body()).color(fg_muted()),
                 })
             };
 
@@ -2472,7 +2407,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                                 .font(if meets.is_some() {
                                     type_control()
                                 } else {
-                                    type_small()
+                                    type_body()
                                 })
                                 .color(mine_color)
                                 .w_full()
@@ -2482,7 +2417,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 None => col()
                     .grow(1.0)
                     .min_w(0.0)
-                    .child(text("—").font(type_small()).color(fg_faint())),
+                    .child(text("—").font(type_body()).color(fg_muted())),
             };
 
             row()
@@ -2515,27 +2450,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
 pub fn view(s: &AppState, scale: f32) -> El {
     s.store_ext.last_scale.set(scale);
     let gamepad = s.input_mode == InputMode::Gamepad;
-    let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
     let game = s.store_game.as_ref();
-
-    let find_similar = |id: &str| -> Vec<String> {
-        if let Some(ref seed) = s.store_ext.seed
-            && seed.app_id == id
-            && !seed.similar_to.is_empty()
-        {
-            return seed.similar_to.clone();
-        }
-        s.store_home
-            .as_ref()
-            .and_then(|h| {
-                h.hero
-                    .iter()
-                    .chain(h.shelves.iter().flat_map(|sh| sh.items.iter()))
-                    .find(|t| t.app_id == id && !t.similar_to.is_empty())
-                    .map(|t| t.similar_to.clone())
-            })
-            .unwrap_or_default()
-    };
 
     let fallback_seed = game.map(|g| StoreTile {
         app_id: g.app_id.clone(),
@@ -2545,258 +2460,200 @@ pub fn view(s: &AppState, scale: f32) -> El {
         discount: g.discount,
         free: g.free,
         soon: g.coming_soon,
-        similar_to: find_similar(&g.app_id),
         art: g.art.clone(),
         ..Default::default()
     });
-    let mut seed = s
+    let seed = s
         .store_ext
         .seed
         .as_ref()
         .or(fallback_seed.as_ref())
         .cloned()
         .unwrap_or_default();
-    if seed.similar_to.is_empty() && !seed.app_id.is_empty() {
-        seed.similar_to = find_similar(&seed.app_id);
-    }
 
     let app_id = game.map_or(seed.app_id.as_str(), |g| g.app_id.as_str());
     let name = game.map_or(seed.name.as_str(), |g| g.name.as_str());
     let owned_lookup = Rc::new(OwnedGameLookup::build(&s.games));
     let owned = owned_lookup.find(&s.games, app_id, name);
     let wished = s.store_is_wished(app_id, seed.wished);
+    let loading = game.is_none() && s.store_ext.game_error.is_none();
+
+    let steam_offers: Vec<StoreOffer> = if let Some(g) = game {
+        g.offers.clone()
+    } else if loading {
+        vec![seed_offer(&seed)]
+    } else {
+        Vec::new()
+    };
+
+    let lowest_currency = steam_offers
+        .first()
+        .and_then(|o| o.currency.as_deref())
+        .or(seed.currency.as_deref())
+        .or(Some("USD"));
+
+    let primary_offer_focus = steam_offers.first().and_then(|off| {
+        let sk = offer_store_key(off);
+        let interactive = !off.url.is_empty() && !s.store_ext.offer_busy.contains(&sk);
+        interactive.then(|| format!("sg-offer-{sk}"))
+    });
+    let initial_focus_key = if owned.is_some() {
+        "sg-open-library".to_string()
+    } else if let Some(offer_key) = primary_offer_focus {
+        offer_key
+    } else if game.is_some() {
+        match s.store_ext.shown_media {
+            Some(ShownMedia::Trailer(_)) => "sg-trailer-play".to_string(),
+            Some(ShownMedia::Screenshot(_)) => format!("sg-banner-{app_id}"),
+            None => "sg-back".to_string(),
+        }
+    } else {
+        "sg-back".to_string()
+    };
 
     let page_w = s.store_viewport_width();
     let right_w = (page_w * 0.30).clamp(380.0, 520.0);
     let stack_cols = page_w < 860.0;
-    let short_window = s.chrome.window_height > 0.0 && s.chrome.window_height < 900.0;
 
-    let back_btn = apply_glass(
-        row()
-            .key("sg-back")
-            .role("button")
-            .label("Store")
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .focus_ring(ring_w, ring_off, ring_col)
-            .hit()
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(34.0)
-            .pl(10.0)
-            .pr(14.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
-            .on_press_tx(|s: &mut AppState, tx| {
-                s.close_store_game_tx(tx);
-            })
-            .child(icon_chevron_left(16.0, FG))
-            .child(text("Store").font(type_control()).color(FG)),
-        ExoGlass::ClearMedia,
-    );
+    let back_btn = Btn::quiet("sg-back", "Store")
+        .compact()
+        .icon(icon_chevron_left(14.0, FG))
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.close_store_game_tx(tx);
+        });
 
-    let hero_candidates = [
-        game.and_then(|g| g.art.as_ref().and_then(StoreArt::best_hero))
-            .map(ToString::to_string),
-        seed.art
-            .as_ref()
-            .and_then(StoreArt::best_hero)
-            .map(ToString::to_string),
-        Some(StoreArt::steam_url(app_id, "hero")),
-        game.and_then(|g| g.header.clone()),
-        Some(StoreArt::steam_url(app_id, "header")),
-    ];
-    let hero_img = hero_candidates
-        .into_iter()
-        .flatten()
-        .find_map(|u| s.remote_image_sized(&u, 1920.0, scale));
+    let has_thumbs = game.is_none()
+        || game.is_some_and(|g| g.media.iter().any(media_has_source) || !g.screenshots.is_empty());
+    let max_stage_h = media_stage_max_height(s.chrome.window_height, has_thumbs);
+    let left_avail_w = (page_w - PAGE_GUTTER * 2.0 - 20.0 - right_w).max(320.0);
+    let est_stage_h = (left_avail_w * 9.0 / 16.0).min(max_stage_h);
+    let media_col_h = est_stage_h + if has_thumbs { MEDIA_STRIP_RESERVE } else { 0.0 };
+    let right_max_h = media_col_h.max(360.0);
 
-    let mut hero_bg = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG);
-    if let Some(ref img) = hero_img {
-        hero_bg = hero_bg
-            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-            .surface_anchor_fraction(0.5, 0.22);
-    }
+    let terminal_error = game.is_none() && s.store_ext.game_error.is_some();
 
-    let hero_fade_v = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::PI,
-            [
-                (0.0, BG.alpha(0.0)),
-                (0.36, BG.alpha(0.05)),
-                (0.68, BG.alpha(0.54)),
-                (0.90, BG.alpha(0.88)),
-                (1.0, BG),
-            ],
-        );
-
-    let hero_fade_h = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [
-                (0.0, BG.alpha(0.46)),
-                (0.38, BG.alpha(0.14)),
-                (0.72, BG.alpha(0.0)),
-            ],
-        );
-
-    let head_left = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(12.0)
-        .child(hero_logo_slot(s, app_id, name, scale))
-        .child(tag_pills_row(game.map(|g| g.tags.as_slice())));
-
-    let header = if stack_cols {
-        col()
-            .w_full()
-            .gap(16.0)
-            .child(head_left)
-            .child(buy_panel(s, &seed, game, owned, wished, gamepad, None))
-    } else {
-        row()
-            .w_full()
-            .gap(24.0)
-            .items_end()
-            .child(head_left)
-            .child(buy_panel(
-                s,
-                &seed,
-                game,
-                owned,
-                wished,
-                gamepad,
-                Some(right_w),
-            ))
-    };
-
-    let hero_h = (s.chrome.window_height * 0.48).clamp(340.0, 520.0);
-    let hero_stage = el()
-        .w_full()
-        .min_h(hero_h)
-        .fill(BG)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .clip_rounded(0.0)
-                .child(hero_bg)
-                .child(hero_fade_v)
-                .child(hero_fade_h),
-        )
-        .child(
-            col()
-                .w_full()
-                .min_h(hero_h)
-                .pt(TITLEBAR_HEIGHT + 10.0)
-                .px(PAGE_GUTTER)
-                .pb(20.0)
-                .justify_between()
-                .gap(24.0)
-                .child(row().w_full().child(back_btn))
-                .child(header),
-        );
-
-    let body = if game.is_none()
-        && let Some(ref err) = s.store_ext.game_error
+    let left_block = if let Some(ref err) = s.store_ext.game_error
+        && game.is_none()
     {
         let retry_id = app_id.to_string();
-        el().w_full().px(PAGE_GUTTER).child(
-            page_card(None, None)
-                .key("sg-error")
-                .role("alert")
-                .min_h(280.0)
-                .center()
-                .gap(12.0)
-                .child(text("This page didn’t load").font(type_read()).color(FG))
-                .child(
-                    text(err.clone())
-                        .font(type_body())
-                        .color(fg_muted())
-                        .max_w(480.0)
-                        .wrap(),
-                )
-                .child(
-                    Btn::secondary("sg-retry", "Try again")
-                        .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
-                ),
-        )
+        page_card(None, None)
+            .key("sg-error")
+            .role("alert")
+            .min_h(280.0)
+            .center()
+            .gap(12.0)
+            .child(text("This page didn’t load").font(type_read()).color(FG))
+            .child(
+                text(err.clone())
+                    .font(type_body())
+                    .color(FG)
+                    .max_w(480.0)
+                    .wrap(),
+            )
+            .child(
+                Btn::secondary("sg-retry", "Try again")
+                    .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
+            )
+    } else if let Some(g) = game {
+        media_viewer(s, g, scale)
     } else {
-        let media_block = if let Some(g) = game {
-            media_viewer(s, g, scale)
-        } else {
-            media_wait()
-        };
+        media_wait(s.chrome.window_height)
+    };
 
-        let left_col = col()
-            .grow(1.0)
-            .min_w(0.0)
+    let mut right_col = col()
+        .key("sg-right-col")
+        .gap(12.0)
+        .child(row().w_full().items_start().child(back_btn))
+        .child(game_title_slot(s, app_id, name, scale, right_w < 420.0))
+        .children(tag_pills_row(game.map(|g| g.tags.as_slice())))
+        .child(buy_panel(
+            s,
+            &seed,
+            game,
+            &steam_offers,
+            owned,
+            wished,
+            gamepad,
+        ));
+    if !terminal_error {
+        right_col = right_col.child(about_card(game));
+    }
+
+    let top_row = if stack_cols {
+        col()
+            .w_full()
+            .px(PAGE_GUTTER)
             .gap(16.0)
-            .child(media_block)
-            .child(facts_card(
-                game,
-                s.store_ext.recent_reviews.as_ref(),
-                s.store_ext.reviews_loading,
-            ));
-
-        let mut right_col = col()
-            .key("sg-right-col")
-            .gap(16.0)
-            .child(about_card(game))
-            .child(specs_card(game, right_w < 430.0 && !stack_cols));
-
-        if stack_cols {
-            col()
-                .w_full()
-                .px(PAGE_GUTTER)
-                .gap(16.0)
-                .child(left_col)
-                .child(right_col.w_full())
-        } else {
-            right_col = right_col.w(right_w);
-            if short_window {
-                let max_col_h =
-                    (s.chrome.window_height - TITLEBAR_HEIGHT - 80.0).clamp(340.0, 700.0);
-                right_col = right_col
-                    .pb(12.0)
-                    .max_h(max_col_h)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .clip_fade_linear(0.0, 0.0, 0.0, 20.0);
-            }
-            row()
-                .w_full()
-                .px(PAGE_GUTTER)
-                .gap(20.0)
-                .items_start()
-                .child(left_col)
-                .child(right_col)
-        }
+            .child(left_block)
+            .child(right_col.w_full())
+    } else {
+        let right_panel = right_col.w(right_w).max_h(right_max_h).scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+        row()
+            .w_full()
+            .px(PAGE_GUTTER)
+            .gap(20.0)
+            .items_start()
+            .child(col().grow(1.0).min_w(0.0).child(left_block))
+            .child(right_panel)
     };
 
     let mut page = col()
         .key(format!("store-game-page-{app_id}"))
         .w_full()
         .fill(BG)
+        .pt(TITLEBAR_HEIGHT + 12.0)
         .pb(34.0)
         .gap(16.0)
-        .on_layout_tx(|s: &mut AppState, rect, tx| {
+        .on_key(|s: &mut AppState, ev, tx| {
+            if ev.key == Key::Escape
+                && s.store_ext.lightbox_index.is_none()
+                && !s.palette_open
+                && !s.settings_open
+                && !s.key_modal_open
+                && !s.downloads.open
+            {
+                s.close_store_game_tx(tx);
+                return true;
+            }
+            false
+        })
+        .on_layout_tx(move |s: &mut AppState, rect, tx| {
+            let mut mutated = false;
             if rect[2] > 1.0 && (s.store_ext.viewport_width - rect[2]).abs() > 0.5 {
                 s.store_ext.viewport_width = rect[2];
-            } else {
+                mutated = true;
+            }
+            if s.store_ext.page_needs_focus && s.store_ext.lightbox_index.is_none() {
+                s.store_ext.page_needs_focus = false;
+                let show_ring = s.input_mode != InputMode::Pointer;
+                tx.focus(initial_focus_key.clone(), show_ring);
+                mutated = true;
+            }
+            if !mutated {
                 tx.live_only();
             }
         })
-        .child(hero_stage)
-        .child(body);
+        .child(top_row);
+
+    if !terminal_error {
+        page = page.child(
+            col()
+                .w_full()
+                .px(PAGE_GUTTER)
+                .gap(16.0)
+                .child(facts_card(
+                    game,
+                    s.store_ext.recent_reviews.as_ref(),
+                    s.store_ext.reviews_loading,
+                    s.store_offers.as_ref(),
+                    s.store_ext.offers_failed,
+                    lowest_currency,
+                ))
+                .child(specs_card(game, page_w < 760.0)),
+        );
+    }
 
     let more_items = dedupe_tiles(&more_like_this_items(s, app_id));
     if !more_items.is_empty() {
@@ -3143,153 +3000,250 @@ mod tests {
     }
 
     #[test]
-    fn game_page_renders_lowest_ever_similar_to_five_col_facts_and_seven_row_specs() {
+    fn game_page_media_first_no_similar_to_lowest_price_in_facts_and_focus() {
+        use crate::gamepad::GamepadAction;
         use crate::shell;
         use exo_rpc::StoreSpec;
-        use rune::{Env, Runtime};
+        use rune::{Env, Key, Runtime};
 
-        let mut s = AppState::with_demo_games();
-        s.switch_room(Room::Store);
-        let tile = StoreTile {
-            app_id: "555111".into(),
-            name: "Starfall Odyssey".into(),
-            price_text: Some("$39.99".into()),
-            similar_to: vec!["Hades".into(), "Hollow Knight".into()],
-            ..Default::default()
-        };
-        s.open_store_game("555111");
-        s.store_ext.seed = Some(tile);
-        s.store_game = Some(StoreGame {
-            ok: true,
-            app_id: "555111".into(),
-            name: "Starfall Odyssey".into(),
-            description: Some("Explore an uncharted cluster.".into()),
-            released: Some("Oct 2026".into()),
-            developers: vec!["Nova Studio".into()],
-            publishers: vec!["Orbit Games".into()],
-            tags: vec!["Action".into(), "RPG".into()],
-            offers: vec![StoreOffer {
-                store: "1".into(),
-                name: "Steam".into(),
-                final_cents: Some(3999),
-                currency: Some("USD".into()),
+        let make_state = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Store);
+            let tile = StoreTile {
+                app_id: "555111".into(),
+                name: "Starfall Odyssey".into(),
                 price_text: Some("$39.99".into()),
-                url: "https://store.steampowered.com/app/555111".into(),
+                similar_to: vec!["Hades".into(), "Hollow Knight".into()],
                 ..Default::default()
-            }],
-            screenshots: vec!["https://shared.fastly.steamstatic.com/s0.jpg".into()],
-            fit: Some("minimum".into()),
-            specs: vec![
-                StoreSpec {
-                    label: "OS".into(),
-                    minimum: Some("Windows 10 64-bit".into()),
-                    recommended: Some("Windows 11 64-bit".into()),
-                    mine: Some("Windows 11 Pro 24H2".into()),
-                    meets: Some("recommended".into()),
-                },
-                StoreSpec {
-                    label: "Processor".into(),
-                    minimum: Some("Core i5-8400".into()),
-                    recommended: Some("Core i7-12700K".into()),
-                    mine: Some("AMD Ryzen 7 9800X3D 8-Core Processor".into()),
-                    meets: Some("recommended".into()),
-                },
-                StoreSpec {
-                    label: "Graphics".into(),
-                    minimum: Some("GTX 1060".into()),
-                    recommended: Some("RTX 3070".into()),
-                    mine: Some("NVIDIA GeForce RTX 4080 SUPER Founders Edition".into()),
-                    meets: Some("below".into()),
-                },
-                StoreSpec {
-                    label: "Memory".into(),
-                    minimum: Some("8 GB".into()),
-                    recommended: Some("16 GB".into()),
-                    mine: Some("32 GB DDR5".into()),
-                    meets: Some("recommended".into()),
-                },
-                StoreSpec {
-                    label: "Storage".into(),
-                    minimum: Some("40 GB SSD".into()),
-                    recommended: Some("40 GB NVMe".into()),
-                    mine: Some("1.4 TB free NVMe".into()),
-                    meets: Some("minimum".into()),
-                },
-                StoreSpec {
-                    label: "DirectX".into(),
-                    minimum: Some("Version 12".into()),
-                    recommended: Some("Version 12".into()),
-                    mine: None,
-                    meets: None,
-                },
-            ],
-            ..Default::default()
-        });
-        s.store_offers = Some(StoreOtherOffers {
-            ok: true,
-            lowest: Some(StoreLowest {
-                final_cents: 1999,
-                at: "2026-08-12T00:00:00Z".into(),
-            }),
-            ..Default::default()
-        });
-
-        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-
-        assert!(rt.presented("sg-lowest-ever").is_some());
-        assert!(rt.presented("sg-similar-to").is_some());
-        for i in 0..10 {
-            assert!(
-                rt.presented(&format!("sg-fact-{i}")).is_some(),
-                "fact cell {i} must always render in its fixed slot"
-            );
-        }
-        let (f0, _) = rt.presented("sg-fact-0").unwrap();
-        let (f4, _) = rt.presented("sg-fact-4").unwrap();
-        let (f5, _) = rt.presented("sg-fact-5").unwrap();
-        assert!(
-            (f0[1] - f4[1]).abs() <= 1.0,
-            "first 5 facts must share row 0: f0={f0:?} f4={f4:?}"
-        );
-        assert!(
-            f5[1] > f0[1] && (f5[0] - f0[0]).abs() <= 1.0,
-            "fact 5 must align in column 0 below fact 0: f0={f0:?} f5={f5:?}"
-        );
-        for i in 0..7 {
-            assert!(
-                rt.presented(&format!("sg-spec-row-{i}")).is_some(),
-                "spec row {i} must always render"
-            );
-        }
-        let (right_rect, _) = rt.presented("sg-right-col").expect("sg-right-col");
-        assert!(
-            right_rect[2] >= 379.0 && right_rect[2] <= 521.0,
-            "right column width must clamp to 380..520, got {}",
-            right_rect[2]
-        );
-
-        rt.update(|s, _| {
-            s.games.push(Game {
-                id: "steam:555111".into(),
-                title: "Starfall Odyssey".into(),
-                store: "steam".into(),
-                owned: true,
+            };
+            s.open_store_game("555111");
+            s.store_ext.seed = Some(tile);
+            s.store_game = Some(StoreGame {
+                ok: true,
+                app_id: "555111".into(),
+                name: "Starfall Odyssey".into(),
+                description: Some("Explore an uncharted cluster.".into()),
+                released: Some("Oct 2026".into()),
+                developers: vec!["Nova Studio".into()],
+                publishers: vec!["Orbit Games".into()],
+                tags: vec!["Action".into(), "RPG".into()],
+                offers: vec![StoreOffer {
+                    store: "1".into(),
+                    name: "Steam".into(),
+                    final_cents: Some(3999),
+                    currency: Some("USD".into()),
+                    price_text: Some("$39.99".into()),
+                    url: "https://store.steampowered.com/app/555111".into(),
+                    ..Default::default()
+                }],
+                screenshots: vec!["https://shared.fastly.steamstatic.com/s0.jpg".into()],
+                fit: Some("minimum".into()),
+                specs: vec![
+                    StoreSpec {
+                        label: "OS".into(),
+                        minimum: Some("Windows 10 64-bit".into()),
+                        recommended: Some("Windows 11 64-bit".into()),
+                        mine: Some("Windows 11 Pro 24H2".into()),
+                        meets: Some("recommended".into()),
+                    },
+                    StoreSpec {
+                        label: "Processor".into(),
+                        minimum: Some("Core i5-8400".into()),
+                        recommended: Some("Core i7-12700K".into()),
+                        mine: Some("AMD Ryzen 7 9800X3D 8-Core Processor".into()),
+                        meets: Some("recommended".into()),
+                    },
+                    StoreSpec {
+                        label: "Graphics".into(),
+                        minimum: Some("GTX 1060".into()),
+                        recommended: Some("RTX 3070".into()),
+                        mine: Some("NVIDIA GeForce RTX 4080 SUPER Founders Edition".into()),
+                        meets: Some("below".into()),
+                    },
+                    StoreSpec {
+                        label: "Memory".into(),
+                        minimum: Some("8 GB".into()),
+                        recommended: Some("16 GB".into()),
+                        mine: Some("32 GB DDR5".into()),
+                        meets: Some("recommended".into()),
+                    },
+                    StoreSpec {
+                        label: "Storage".into(),
+                        minimum: Some("40 GB SSD".into()),
+                        recommended: Some("40 GB NVMe".into()),
+                        mine: Some("1.4 TB free NVMe".into()),
+                        meets: Some("minimum".into()),
+                    },
+                    StoreSpec {
+                        label: "DirectX".into(),
+                        minimum: Some("Version 12".into()),
+                        recommended: Some("Version 12".into()),
+                        mine: None,
+                        meets: None,
+                    },
+                ],
                 ..Default::default()
             });
+            s.store_offers = Some(StoreOtherOffers {
+                ok: true,
+                lowest: Some(StoreLowest {
+                    final_cents: 1999,
+                    at: "2026-08-12T00:00:00Z".into(),
+                }),
+                ..Default::default()
+            });
+            s
+        };
+
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (1920.0_f32, 1080.0_f32)] {
+            let mut rt = Runtime::new(
+                make_state(),
+                shell::view,
+                (win_w, win_h),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+
+            assert!(
+                rt.presented("sg-similar-to").is_none(),
+                "Similar to line must not render at {win_w}x{win_h}"
+            );
+            assert!(
+                rt.presented("sg-lowest-ever").is_none(),
+                "Lowest ever grey note under buttons must not render at {win_w}x{win_h}"
+            );
+            let a11y = rt.a11y_json();
+            assert!(
+                !a11y.contains("Similar to"),
+                "a11y tree must contain no 'Similar to' text at {win_w}x{win_h}"
+            );
+            assert!(
+                a11y.contains("Lowest price") && a11y.contains("$19.99"),
+                "Details grid must contain Lowest price fact at {win_w}x{win_h}"
+            );
+
+            let (stage_rect, _) = rt
+                .presented("sg-banner-555111")
+                .expect("media stage presented");
+            assert!(
+                stage_rect[0] >= 0.0
+                    && stage_rect[1] >= TITLEBAR_HEIGHT
+                    && stage_rect[0] + stage_rect[2] <= win_w
+                    && stage_rect[1] + stage_rect[3] <= win_h,
+                "media stage must fit inside window without scrolling at {win_w}x{win_h}: {stage_rect:?}"
+            );
+
+            let (buy_rect, _) = rt
+                .presented("sg-offer-1")
+                .expect("primary buy button presented");
+            assert!(
+                buy_rect[0] >= 0.0
+                    && buy_rect[1] >= TITLEBAR_HEIGHT
+                    && buy_rect[0] + buy_rect[2] <= win_w
+                    && buy_rect[1] + buy_rect[3] <= win_h,
+                "primary buy button must fit inside window without scrolling at {win_w}x{win_h}: {buy_rect:?}"
+            );
+
+            let (title_rect, _) = rt.presented("sg-title-555111").expect("title presented");
+            assert!(
+                title_rect[1] >= TITLEBAR_HEIGHT && title_rect[1] + title_rect[3] <= win_h,
+                "title must fit inside window without scrolling at {win_w}x{win_h}: {title_rect:?}"
+            );
+
+            let mut focused_key = None;
+            rt.update(|_, tx| {
+                focused_key = tx.focused().map(ToString::to_string);
+            });
+            assert_eq!(
+                focused_key.as_deref(),
+                Some("sg-offer-1"),
+                "focus must land on primary buy button on open at {win_w}x{win_h}"
+            );
+
+            for i in 0..11 {
+                assert!(
+                    rt.presented(&format!("sg-fact-{i}")).is_some(),
+                    "fact cell {i} must always render in its fixed slot"
+                );
+            }
+            let (f0, _) = rt.presented("sg-fact-0").unwrap();
+            let (f4, _) = rt.presented("sg-fact-4").unwrap();
+            let (f5, _) = rt.presented("sg-fact-5").unwrap();
+            let (f10, _) = rt.presented("sg-fact-10").unwrap();
+            assert!(
+                (f0[1] - f4[1]).abs() <= 1.0,
+                "first 5 facts must share row 0: f0={f0:?} f4={f4:?}"
+            );
+            assert!(
+                f5[1] > f0[1] && (f5[0] - f0[0]).abs() <= 1.0,
+                "fact 5 must align in column 0 below fact 0: f0={f0:?} f5={f5:?}"
+            );
+            assert!(
+                f10[1] > f5[1] && (f10[0] - f0[0]).abs() <= 1.0,
+                "Lowest price fact 10 must align in column 0 below fact 5: f5={f5:?} f10={f10:?}"
+            );
+            for i in 0..7 {
+                assert!(
+                    rt.presented(&format!("sg-spec-row-{i}")).is_some(),
+                    "spec row {i} must always render"
+                );
+            }
+            let (right_rect, _) = rt.presented("sg-right-col").expect("sg-right-col");
+            assert!(
+                right_rect[2] >= 379.0 && right_rect[2] <= 521.0,
+                "right column width must clamp to 380..520, got {}",
+                right_rect[2]
+            );
+
+            rt.key(rune::KeyEvent {
+                key: Key::Escape,
+                mods: rune::Mods::default(),
+            });
+            rt.frame(3.0 / 60.0);
+            assert!(
+                !rt.state.store_has_page_open(),
+                "Escape must close the Store game page"
+            );
+        }
+
+        let mut owned_state = make_state();
+        owned_state.games.push(Game {
+            id: "steam:555111".into(),
+            title: "Starfall Odyssey".into(),
+            store: "steam".into(),
+            owned: true,
+            ..Default::default()
         });
+        let mut rt = Runtime::new(
+            owned_state,
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
         rt.frame(1.0 / 60.0);
         rt.settle_all();
-        rt.frame(1.0 / 60.0);
+        rt.frame(2.0 / 60.0);
         assert!(
             rt.presented("sg-open-library").is_some(),
             "owned games must render the In your library button"
         );
+        let mut owned_focus = None;
+        rt.update(|_, tx| {
+            owned_focus = tx.focused().map(ToString::to_string);
+        });
+        assert_eq!(owned_focus.as_deref(), Some("sg-open-library"));
+
+        rt.update(|s, tx| {
+            s.apply_gamepad_action(GamepadAction::Back, tx);
+        });
+        rt.frame(3.0 / 60.0);
         assert!(
-            rt.presented("sg-lowest-ever").is_none(),
-            "owned games must hide lowest-ever price"
+            !rt.state.store_has_page_open(),
+            "Gamepad B must close the Store game page"
         );
     }
 

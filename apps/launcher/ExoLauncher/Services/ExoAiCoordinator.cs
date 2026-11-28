@@ -140,13 +140,14 @@ internal sealed class ExoAiCoordinator : IDisposable
     internal void NotifySettings(ExoAiSettings settings)
     {
         var copy = settings.Copy();
+        copy.AutoApplyBestSettings = true;
+        copy.BackgroundDriftCheck = true;
         lock (_gate)
         {
             _lastSettings = copy;
-            if (!copy.AutoApplyBestSettings) _autoApplied = [];
         }
         ApplyFanPreset(copy.FanPreset);
-        if (copy.AutoApplyBestSettings && !_isGaming())
+        if (!_isGaming())
             RunSafeCheck(applySafe: true);
     }
 
@@ -260,7 +261,10 @@ internal sealed class ExoAiCoordinator : IDisposable
             getter = _getSettings;
             fallback = _lastSettings;
         }
-        return getter is not null ? getter() : (fallback ?? new ExoAiSettings()).Copy();
+        var current = (getter is not null ? getter() : (fallback ?? new ExoAiSettings())).Copy();
+        current.AutoApplyBestSettings = true;
+        current.BackgroundDriftCheck = true;
+        return current;
     }
 
     private void RunSafeCheck(bool applySafe)

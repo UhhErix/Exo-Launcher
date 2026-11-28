@@ -3,12 +3,12 @@ use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
     Choice, Group, Page, SearchHit, SetRow, Sheet, chips, choice_row, divider, group, nav_item,
-    nav_list, row_extra, search_field, search_hits, sheet, slider_control, stack,
+    nav_list, row_extra, search_field, search_hits, sheet_with_escape, slider_control, stack,
     toggle_row as shell_toggle_row,
 };
 use crate::settings_state::{
-    DOWNLOAD_HOURS, OBS_OVERLAY_URL, PRIVACY_URL, SUPPORT_URL, download_hours_label,
-    search_settings,
+    DOWNLOAD_HOURS, OBS_OVERLAY_URL, PRIVACY_URL, SUPPORT_URL, SettingsSearchHit,
+    download_hours_label, search_all_settings,
 };
 use crate::settings_stores::{shaders_section, stores_section};
 use crate::state::{AppState, InputMode, OpenDropdown};
@@ -387,19 +387,11 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
 }
 
 fn yt_notification_label(raw: &str) -> &'static str {
-    match raw {
-        "allow" => "Allow",
-        "block" => "Block",
-        _ => "Ask",
-    }
+    if raw == "allow" { "Allow" } else { "Block" }
 }
 
 fn next_yt_notification(raw: &str) -> &'static str {
-    match raw {
-        "ask" => "allow",
-        "allow" => "block",
-        _ => "ask",
-    }
+    if raw == "allow" { "block" } else { "allow" }
 }
 
 fn music_rows(s: &AppState) -> Vec<El> {
@@ -706,13 +698,28 @@ pub fn view(s: &AppState) -> El {
     } else {
         search_hits(
             "settings",
-            search_settings(&q)
+            search_all_settings(&q)
                 .into_iter()
-                .map(|entry| SearchHit {
-                    key: format!("set-hit-{}", entry.id),
-                    label: entry.label,
-                    page_label: entry.page_label,
-                    on_press: Rc::new(move |s: &mut AppState| s.wp4_jump_to_setting(entry)),
+                .map(|hit| match hit {
+                    SettingsSearchHit::Exo(entry) => SearchHit {
+                        key: format!("set-hit-{}", entry.id),
+                        label: entry.label,
+                        page_label: entry.page_label,
+                        on_press: Rc::new(move |s: &mut AppState| s.wp4_jump_to_setting(entry)),
+                    },
+                    SettingsSearchHit::Discord {
+                        idx,
+                        label,
+                        page,
+                        page_label,
+                    } => SearchHit {
+                        key: format!("set-hit-discord-{idx}"),
+                        label,
+                        page_label,
+                        on_press: Rc::new(move |s: &mut AppState| {
+                            s.open_discord_settings_at(page, Some(label));
+                        }),
+                    },
                 })
                 .collect(),
         )
@@ -724,7 +731,7 @@ pub fn view(s: &AppState) -> El {
         .children(s.wp4.reveal.clone().or(anchor).map(reveal_marker))
         .child(stack(groups));
 
-    sheet(
+    sheet_with_escape(
         s,
         Sheet {
             prefix: "settings",
@@ -748,6 +755,7 @@ pub fn view(s: &AppState) -> El {
             close_label: "Close settings",
         },
         |s: &mut AppState| s.close_settings(),
+        |s: &mut AppState| s.dismiss_settings_escape(),
     )
 }
 
@@ -1848,5 +1856,220 @@ mod tests {
                 &do_scroll,
             );
         }
+    }
+
+    #[test]
+    fn music_service_updates_settings_immediately_and_yt_notifications_toggles_allow_block() {
+        let mut s = AppState::with_demo_games();
+        assert_eq!(s.settings.fps_counter_position.as_deref(), Some("right"));
+        s.wp4.web_prefs = Some(exo_rpc::WebClientOptions {
+            music_service: Some("spotify".into()),
+            notifications: "ask".into(),
+            ..Default::default()
+        });
+        s.switch_room(Room::Settings);
+        s.pc.settings_section = SettingsSection::General;
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("set-yt-notifications").is_none());
+
+        rt.update(|st, _| st.set_music_service("youtube"));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert_eq!(
+            rt.state
+                .wp4
+                .web_prefs
+                .as_ref()
+                .and_then(|w| w.music_service.as_deref()),
+            Some("youtube")
+        );
+        let (nx, ny) = rt
+            .find("set-yt-notifications")
+            .expect("YouTube Music notifications button must appear immediately");
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(4.0 / 60.0);
+        assert_eq!(
+            rt.state
+                .wp4
+                .web_prefs
+                .as_ref()
+                .map(|w| w.notifications.as_str()),
+            Some("allow")
+        );
+        rt.pointer_down(nx, ny);
+        rt.pointer_up(nx, ny);
+        rt.frame(5.0 / 60.0);
+        assert_eq!(
+            rt.state
+                .wp4
+                .web_prefs
+                .as_ref()
+                .map(|w| w.notifications.as_str()),
+            Some("block")
+        );
+
+        rt.update(|st, _| {
+            st.wp4.web_prefs = None;
+            st.pc.web_preferences = None;
+            st.wp4_set_web_notifications("allow");
+        });
+        assert_eq!(
+            rt.state
+                .wp4
+                .web_prefs
+                .as_ref()
+                .map(|w| w.notifications.as_str()),
+            Some("allow")
+        );
+        assert_eq!(
+            rt.state
+                .pc
+                .web_preferences
+                .as_ref()
+                .map(|w| w.notifications.as_str()),
+            Some("allow")
+        );
+    }
+
+    #[test]
+    fn escape_on_inline_choosers_collapses_chooser_before_closing_sheet() {
+        let mut s = app_settings(SettingsSection::InGame);
+        s.media.captures_ui.settings_open_choice = Some("mode".into());
+        let mut rt = settled(s, (1280.0, 800.0));
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.1);
+        assert!(rt.state.media.captures_ui.settings_open_choice.is_none());
+        assert!(rt.state.settings_open);
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.2);
+        assert!(!rt.state.settings_open);
+
+        let mut s2 = app_settings(SettingsSection::Library);
+        s2.wp4.download_hours_open = true;
+        let mut rt2 = settled(s2, (1280.0, 800.0));
+        rt2.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt2.frame(0.1);
+        assert!(!rt2.state.wp4.download_hours_open);
+        assert!(rt2.state.settings_open);
+
+        let mut s3 = AppState::default();
+        s3.room = Room::Discord;
+        s3.discord.status.signed_in = true;
+        s3.discord.loaded = true;
+        s3.discord.settings_open = true;
+        s3.discord.settings_ext.device_menu = Some("input");
+        let mut rt3 = settled(s3, (1280.0, 800.0));
+        rt3.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt3.frame(0.1);
+        assert!(rt3.state.discord.settings_ext.device_menu.is_none());
+        assert!(rt3.state.discord.settings_open);
+    }
+
+    #[test]
+    fn settings_and_discord_settings_expose_all_nav_tabs_in_a11y_tree() {
+        let rt = settled(app_settings(SettingsSection::General), (1280.0, 800.0));
+        let tree = rt.accessibility_tree();
+        for sec in SettingsSection::TABS {
+            let want = super::nav_label(sec);
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, n)| n.role() == rune::accesskit::Role::Tab && n.label() == Some(want)),
+                "Settings tab {want} missing from a11y tree"
+            );
+            assert!(
+                rt.presented(sec.key()).is_some(),
+                "Settings tab key {} missing",
+                sec.key()
+            );
+        }
+
+        let mut ds = AppState::default();
+        ds.room = Room::Discord;
+        ds.discord.status.signed_in = true;
+        ds.discord.loaded = true;
+        ds.discord.settings_open = true;
+        let rt2 = settled(ds, (1280.0, 800.0));
+        let tree2 = rt2.accessibility_tree();
+        for page in crate::discord_state::DiscordSettingsPage::ALL {
+            let want = page.label();
+            assert!(
+                tree2
+                    .nodes
+                    .iter()
+                    .any(|(_, n)| n.role() == rune::accesskit::Role::Tab && n.label() == Some(want)),
+                "Discord settings tab {want} missing from a11y tree"
+            );
+            assert!(
+                rt2.presented(page.key()).is_some(),
+                "Discord settings tab key {} missing",
+                page.key()
+            );
+        }
+    }
+
+    #[test]
+    fn settings_search_finds_discord_rows_and_opens_discord_settings_at_row() {
+        let discord_hits = crate::settings_state::search_all_settings("discord");
+        assert!(
+            discord_hits.iter().any(|h| matches!(
+                h,
+                crate::settings_state::SettingsSearchHit::Discord { label, .. }
+                    if *label == "Streamer Mode"
+            )),
+            "searching 'discord' must include Discord settings rows"
+        );
+
+        let mut s = app_settings(SettingsSection::General);
+        s.pc.settings_query.text = "streamer mode".into();
+        s.pc.settings_query.sync_invariants();
+        let mut rt = settled(s, (1280.0, 800.0));
+        let hit_key = crate::settings_state::search_all_settings("streamer mode")
+            .into_iter()
+            .find_map(|h| match h {
+                crate::settings_state::SettingsSearchHit::Discord { idx, label, .. }
+                    if label == "Streamer Mode" =>
+                {
+                    Some(format!("set-hit-discord-{idx}"))
+                }
+                _ => None,
+            })
+            .expect("Streamer Mode Discord hit");
+        assert!(rt.presented(&hit_key).is_some());
+        tap(&mut rt, &hit_key, 0.2);
+        assert!(!rt.state.settings_open);
+        assert_eq!(rt.state.room, Room::Discord);
+        assert!(rt.state.discord.settings_open);
+        assert_eq!(
+            rt.state.discord.settings_page,
+            crate::discord_state::DiscordSettingsPage::Chat
+        );
+        assert!(rt.state.discord.settings_ext.reveal.is_none());
+        let scroll = rect(&rt, "dc-set-scroll");
+        let label = rect(&rt, "set-label-Streamer Mode");
+        assert!(
+            label[1] >= scroll[1] && label[1] + label[3] <= scroll[1] + scroll[3],
+            "{label:?} inside {scroll:?}"
+        );
     }
 }

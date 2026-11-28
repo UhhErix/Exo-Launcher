@@ -255,13 +255,30 @@ fn build_menu_rows<S: 'static>(
                 }
 
                 if !disabled {
+                    let item_hover = if danger {
+                        crate::tokens::danger_hover_fill()
+                    } else if is_sub_open {
+                        crate::tokens::subtle_fill()
+                    } else {
+                        hover_fill()
+                    };
+                    let item_press = if danger {
+                        crate::tokens::danger_press_fill()
+                    } else {
+                        pressed_fill()
+                    };
+                    let item_focus = if danger {
+                        crate::tokens::danger_fill()
+                    } else {
+                        selected_fill()
+                    };
                     item_row = item_row
                         .press_on_down()
                         .press_scale(ROW_PRESS_SCALE)
-                        .hover(hover_fill())
-                        .press(pressed_fill())
+                        .hover(item_hover)
+                        .press(item_press)
                         .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .focus_fill(selected_fill())
+                        .focus_fill(item_focus)
                         .focus_ring(
                             if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
                             if gamepad_focus {

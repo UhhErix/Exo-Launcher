@@ -277,6 +277,25 @@ pub struct DiscordDm {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiscordVoiceChannelSummary {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub user_limit: Option<i32>,
+    #[serde(default)]
+    pub member_count: i32,
+    #[serde(default)]
+    pub members: Vec<DiscordVoiceMember>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DiscordGuild {
     #[serde(default)]
     pub id: String,
@@ -294,6 +313,8 @@ pub struct DiscordGuild {
     pub banner: Option<String>,
     #[serde(default)]
     pub in_voice: i32,
+    #[serde(default)]
+    pub voice_channels: Vec<DiscordVoiceChannelSummary>,
     #[serde(default)]
     pub owner: bool,
     #[serde(default)]
@@ -743,6 +764,8 @@ pub struct DiscordChangedEvent {
     #[serde(default)]
     pub in_voice: Option<i32>,
     #[serde(default)]
+    pub voice_channels: Option<Vec<DiscordVoiceChannelSummary>>,
+    #[serde(default)]
     pub friends: bool,
 }
 
@@ -795,10 +818,28 @@ pub struct DiscordUser {
 }
 
 impl DiscordUser {
+    pub fn has_animated_avatar(&self) -> bool {
+        self.avatar.as_deref().is_some_and(|h| {
+            h.starts_with("a_") || crate::remote_art::is_animated_discord_avatar_url(h)
+        })
+    }
+
     pub fn avatar_url(&self) -> Option<String> {
+        self.avatar_url_animated(false)
+    }
+
+    pub fn avatar_url_animated(&self, animated: bool) -> Option<String> {
         let hash = self.avatar.as_deref().filter(|s| !s.is_empty())?;
         if hash.starts_with("https://") {
-            return Some(hash.to_string());
+            return Some(crate::remote_art::discord_avatar_url_for_motion(
+                hash, animated,
+            ));
+        }
+        if animated && hash.starts_with("a_") {
+            return Some(format!(
+                "https://cdn.discordapp.com/avatars/{}/{}.gif?size=128",
+                self.id, hash
+            ));
         }
         Some(format!(
             "https://cdn.discordapp.com/avatars/{}/{}.webp?size=128&quality=lossless",
@@ -854,6 +895,16 @@ impl DiscordAttachment {
             || lower.ends_with(".jpeg")
             || lower.ends_with(".webp")
             || lower.ends_with(".gif")
+    }
+
+    pub fn is_gif(&self) -> bool {
+        if let Some(ct) = self.content_type.as_deref()
+            && ct.eq_ignore_ascii_case("image/gif")
+        {
+            return true;
+        }
+        let lower = self.filename.to_ascii_lowercase();
+        lower.ends_with(".gif") || crate::remote_art::is_gif_url(self.best_image_url())
     }
 
     pub fn best_image_url(&self) -> &str {
@@ -2237,6 +2288,40 @@ pub struct DiscordShopTierPrices {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordShopEffectPos {
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordShopEffectSrc {
+    #[serde(default)]
+    pub src: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DiscordShopEffectLayer {
+    #[serde(default)]
+    pub src: String,
+    #[serde(rename = "loop", default)]
+    pub looping: bool,
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default)]
+    pub duration: f64,
+    #[serde(rename = "loopDelay", alias = "loop_delay", default)]
+    pub loop_delay: f64,
+    #[serde(rename = "zIndex", alias = "z_index", default)]
+    pub z_index: i32,
+    #[serde(default)]
+    pub position: Option<DiscordShopEffectPos>,
+    #[serde(rename = "randomizedSources", alias = "randomized_sources", default)]
+    pub randomized_sources: Vec<DiscordShopEffectSrc>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct DiscordShopItem {
     #[serde(rename = "type", default)]
     pub kind: i32,
@@ -2247,11 +2332,25 @@ pub struct DiscordShopItem {
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
+    pub title: Option<String>,
+    #[serde(rename = "accessibilityLabel", alias = "accessibility_label", default)]
+    pub accessibility_label: Option<String>,
+    #[serde(default)]
     pub palette: Option<String>,
-    #[serde(rename = "thumbnailPreviewSrc", default)]
+    #[serde(
+        rename = "thumbnailPreviewSrc",
+        alias = "thumbnail_preview_src",
+        default
+    )]
     pub thumbnail_preview_src: Option<String>,
-    #[serde(rename = "staticFrameSrc", default)]
+    #[serde(rename = "staticFrameSrc", alias = "static_frame_src", default)]
     pub static_frame_src: Option<String>,
+    #[serde(rename = "reducedMotionSrc", alias = "reduced_motion_src", default)]
+    pub reduced_motion_src: Option<String>,
+    #[serde(rename = "animationType", alias = "animation_type", default)]
+    pub animation_type: Option<i32>,
+    #[serde(default)]
+    pub effects: Vec<DiscordShopEffectLayer>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -2671,5 +2770,57 @@ mod tests {
         assert_eq!(parsed.blocked.len(), 1);
         assert_eq!(parsed.accounts.len(), 1);
         assert_eq!(parsed.unreads.len(), 1);
+    }
+
+    #[test]
+    fn discord_shop_item_deserializes_effect_layers_and_preview_fields() {
+        let raw = r#"{
+            "type": 1,
+            "sku_id": "eff-900",
+            "title": "Starlight Veil",
+            "accessibilityLabel": "Glowing purple starlight ribbons",
+            "thumbnailPreviewSrc": "https://cdn.discordapp.com/assets/profile_effects/900_thumb.png",
+            "staticFrameSrc": "https://cdn.discordapp.com/assets/profile_effects/900_static.png",
+            "reducedMotionSrc": "https://cdn.discordapp.com/assets/profile_effects/900_rm.png",
+            "animationType": 2,
+            "effects": [
+                {
+                    "src": "https://cdn.discordapp.com/assets/profile_effects/900_intro.png",
+                    "loop": false,
+                    "start": 0,
+                    "duration": 1200,
+                    "zIndex": 1,
+                    "position": { "x": 10.0, "y": 24.0 }
+                },
+                {
+                    "src": "https://cdn.discordapp.com/assets/profile_effects/900_loop.png",
+                    "loop": true,
+                    "start": 400,
+                    "duration": 2400,
+                    "loopDelay": 500,
+                    "zIndex": 2,
+                    "randomizedSources": [{ "src": "https://cdn.discordapp.com/assets/profile_effects/900_alt.png" }]
+                }
+            ]
+        }"#;
+        let item: DiscordShopItem = serde_json::from_str(raw).expect("parse shop item");
+        assert_eq!(item.kind, 1);
+        assert_eq!(item.sku_id, "eff-900");
+        assert_eq!(item.title.as_deref(), Some("Starlight Veil"));
+        assert_eq!(
+            item.accessibility_label.as_deref(),
+            Some("Glowing purple starlight ribbons")
+        );
+        assert_eq!(item.animation_type, Some(2));
+        assert_eq!(item.effects.len(), 2);
+        assert!(!item.effects[0].looping);
+        assert_eq!(
+            item.effects[0].position.as_ref().map(|p| (p.x, p.y)),
+            Some((10.0, 24.0))
+        );
+        assert!(item.effects[1].looping);
+        assert_eq!(item.effects[1].loop_delay, 500.0);
+        assert_eq!(item.effects[1].z_index, 2);
+        assert_eq!(item.effects[1].randomized_sources.len(), 1);
     }
 }

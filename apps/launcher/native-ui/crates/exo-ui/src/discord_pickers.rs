@@ -6,7 +6,7 @@ use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size, dc_scroll_fade,
     dc_window_bounds,
 };
-use crate::state::{AppState, HostStatus};
+use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
     BG, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
     PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE,
@@ -18,8 +18,8 @@ use exo_kit::{
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
-    Cursor, El, GrowthSpec, Key, ScrollSpec, SpringPair, SurfaceFit, TextEdit, Transition, col,
-    edit_access, el, row, text, text_input,
+    Cursor, El, GrowthSpec, Key, PlayerState, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
+    Transition, canvas, col, edit_access, el, row, text, text_input,
 };
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -175,64 +175,113 @@ pub fn emoji_aria_label(name: &str) -> String {
 }
 
 pub fn emoji_cdn_url(id: &str, animated: bool, size: u32) -> String {
-    let anim = if animated { "&animated=true" } else { "" };
-    format!("https://cdn.discordapp.com/emojis/{id}.webp?size={size}&quality=lossless{anim}")
+    if animated {
+        format!("https://cdn.discordapp.com/emojis/{id}.gif?size={size}&quality=lossless")
+    } else {
+        format!("https://cdn.discordapp.com/emojis/{id}.webp?size={size}&quality=lossless")
+    }
 }
 
 pub fn reaction_emoji_el(s: &AppState, emoji: &exo_rpc::DiscordReactionEmoji, scale: f32) -> El {
+    reaction_emoji_el_with_hover(s, emoji, false, scale)
+}
+
+pub fn reaction_emoji_el_with_hover(
+    s: &AppState,
+    emoji: &exo_rpc::DiscordReactionEmoji,
+    hovered: bool,
+    scale: f32,
+) -> El {
     let custom = emoji.id.as_deref().filter(|id| !id.is_empty());
-    if let Some(id) = custom
-        && let Some(img) = s.remote_image_sized(&emoji_cdn_url(id, false, 48), 18.0, scale)
-    {
-        return el()
-            .size(18.0, 18.0)
-            .pixels_fit(img.pixels(), SurfaceFit::Fit);
+    if let Some(id) = custom {
+        let want_anim = emoji.animated && s.discord_emoji_should_animate(hovered);
+        let img = if want_anim {
+            s.remote_image_sized(&emoji_cdn_url(id, true, 48), 18.0, scale)
+                .or_else(|| s.remote_image_sized(&emoji_cdn_url(id, false, 48), 18.0, scale))
+        } else {
+            s.remote_image_sized(&emoji_cdn_url(id, false, 48), 18.0, scale)
+        };
+        if let Some(img) = img {
+            return el()
+                .size(18.0, 18.0)
+                .pixels_fit(img.pixels(), SurfaceFit::Fit);
+        }
     }
     text(emoji.display()).font(type_small()).color(FG)
 }
 
-pub fn sticker_cdn_url(id: &str, format: i32, size: u32) -> String {
-    let ext = if format == 4 { "gif" } else { "png" };
-    format!("https://media.discordapp.net/stickers/{id}.{ext}?size={size}")
+pub fn sticker_cdn_url_for_motion(
+    id: &str,
+    format: i32,
+    size: u32,
+    animated: bool,
+) -> Option<String> {
+    match format {
+        3 => None,
+        4 => {
+            if animated {
+                Some(format!(
+                    "https://media.discordapp.net/stickers/{id}.gif?size={size}"
+                ))
+            } else {
+                Some(format!(
+                    "https://media.discordapp.net/stickers/{id}.gif?size={size}&format=webp"
+                ))
+            }
+        }
+        2 => {
+            if animated {
+                Some(format!(
+                    "https://media.discordapp.net/stickers/{id}.png?size={size}"
+                ))
+            } else {
+                Some(format!(
+                    "https://media.discordapp.net/stickers/{id}.png?size={size}&passthrough=false"
+                ))
+            }
+        }
+        _ => Some(format!(
+            "https://media.discordapp.net/stickers/{id}.png?size={size}"
+        )),
+    }
 }
 
 fn gif_preview_url(g: &DiscordGif) -> Option<String> {
-    let raw = g
-        .preview
-        .as_deref()
-        .filter(|u| !u.trim().is_empty())
-        .or_else(|| g.gif_src.as_deref().filter(|u| !u.trim().is_empty()))
-        .or_else(|| (!g.src.trim().is_empty()).then_some(g.src.as_str()))?;
-    Some(exo_rpc::remote_art::normalize_gif_image_url(raw))
+    let media = exo_rpc::remote_art::classify_picker_gif(
+        &g.src,
+        g.preview.as_deref(),
+        g.gif_src.as_deref(),
+        2,
+    );
+    media.poster_url.or(media.hover_gif_url)
 }
 
 pub(crate) fn show_gif_picker_tab(s: &AppState) -> bool {
+    if s.status == HostStatus::Connected {
+        return true;
+    }
     let picker = &s.discord.chat.picker;
-    let has_loaded_art = picker.gifs.iter().any(|g| gif_preview_url(g).is_some())
+    picker.gifs.iter().any(|g| gif_preview_url(g).is_some())
         || picker
             .gif_favorites
             .iter()
-            .any(|g| !g.src.trim().is_empty());
-    if has_loaded_art {
-        return true;
-    }
-    s.status == HostStatus::Connected
-        && (picker.gifs_loading
-            || !picker.gif_favorites_loaded
-            || !picker.query.text.trim().is_empty())
+            .any(|g| !g.src.trim().is_empty())
 }
 
 pub(crate) fn show_sticker_picker_tab(s: &AppState) -> bool {
-    let picker = &s.discord.chat.picker;
-    let has_raster = picker
-        .stickers
-        .iter()
-        .any(|g| g.stickers.iter().any(|st| st.format != 3));
-    if has_raster {
+    if s.status == HostStatus::Connected {
         return true;
     }
-    s.status == HostStatus::Connected
-        && (picker.stickers_loading || picker.stickers_guild_id.is_none())
+    let picker = &s.discord.chat.picker;
+    picker.stickers.iter().any(|g| {
+        g.stickers.iter().any(|st| {
+            st.format != 3
+                || picker
+                    .sticker_lottie_json
+                    .get(&st.id)
+                    .is_some_and(Option::is_some)
+        })
+    })
 }
 
 fn tab_pill(key: &str, label: &str, active: bool) -> Chip {
@@ -242,8 +291,12 @@ fn tab_pill(key: &str, label: &str, active: bool) -> Chip {
 fn close_expression_picker(s: &mut AppState) {
     s.discord.chat.picker.open_for_composer = false;
     s.discord.chat.picker.open_for_reaction = None;
+    s.discord.chat.picker.hovered_gif_key = None;
+    s.discord.chat.picker.hovered_sticker_id = None;
+    s.discord.chat.picker.gifs_search_due_at = None;
     s.discord.chat.emoji_picker_for = None;
     s.discord.chat.composer_emoji_open = false;
+    s.clear_picker_gif_player();
 }
 
 pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
@@ -368,7 +421,10 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                     .single_line()
                     .color(FG)
                     .placeholder(search_placeholder, fg_muted())
-                    .on_edit(edit_access(|s: &mut AppState| {
+                    .on_edit(edit_access(move |s: &mut AppState| {
+                        if tab == ExpressionTab::Gif {
+                            s.schedule_gif_search();
+                        }
                         &mut s.discord.chat.picker.query
                     }))
                     .on_submit(move |s: &mut AppState, _| {
@@ -383,7 +439,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
     match tab {
         ExpressionTab::Emoji => {
             box_el = box_el.child(emoji_tab_body(s, for_reaction.as_deref(), inner_w, scale));
-            box_el = box_el.child(emoji_footer_bar(s));
+            box_el = box_el.child(emoji_footer_bar(s, scale));
         }
         ExpressionTab::Gif => {
             box_el = box_el.child(gif_tab_body(s, scale));
@@ -447,29 +503,31 @@ fn find_custom_emoji_by_id(s: &AppState, id: &str) -> Option<CustomEmojiRowItem>
     None
 }
 
-fn resolve_preview_emoji(s: &AppState) -> (String, String, Option<&'static str>) {
+fn resolve_preview_emoji(
+    s: &AppState,
+) -> (String, String, Option<&'static str>, Option<(String, bool)>) {
     if let Some(ref hovered) = s.discord.chat.picker.hovered_name {
         if let Some(ch) = unicode_char_by_name(hovered) {
-            return (hovered.clone(), hovered.clone(), Some(ch));
+            return (hovered.clone(), hovered.clone(), Some(ch), None);
         }
         if let Some(em) = find_custom_emoji_by_id(s, hovered) {
-            return (em.id, em.name, None);
+            return (em.id.clone(), em.name, None, Some((em.id, em.animated)));
         }
-        return (hovered.clone(), hovered.clone(), None);
+        return (hovered.clone(), hovered.clone(), None, None);
     }
     if let Some(first_fav) = s.discord.chat.picker.emoji_favorites.first() {
         if let Some(ch) = unicode_char_by_name(first_fav) {
-            return (first_fav.clone(), first_fav.clone(), Some(ch));
+            return (first_fav.clone(), first_fav.clone(), Some(ch), None);
         }
         if let Some(em) = find_custom_emoji_by_id(s, first_fav) {
-            return (em.id, em.name, None);
+            return (em.id.clone(), em.name, None, Some((em.id, em.animated)));
         }
     }
-    ("grinning".into(), "grinning".into(), Some("😀"))
+    ("grinning".into(), "grinning".into(), Some("😀"), None)
 }
 
-fn emoji_footer_bar(s: &AppState) -> El {
-    let (fav_key, display_name, glyph) = resolve_preview_emoji(s);
+fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
+    let (fav_key, display_name, glyph, custom_preview) = resolve_preview_emoji(s);
     let is_fav = s
         .discord
         .chat
@@ -486,6 +544,20 @@ fn emoji_footer_bar(s: &AppState) -> El {
     let mut left = row().grow(1.0).min_w(0.0).gap(6.0).center_y();
     if let Some(ch) = glyph {
         left = left.child(text(ch).font(type_body()).color(FG));
+    } else if let Some((cid, animated)) = custom_preview {
+        let animate = animated && s.discord_emoji_should_animate(true);
+        let img = if animate {
+            s.remote_image_sized(&emoji_cdn_url(&cid, true, 48), 22.0, scale)
+                .or_else(|| s.remote_image_sized(&emoji_cdn_url(&cid, false, 48), 22.0, scale))
+        } else {
+            s.remote_image_sized(&emoji_cdn_url(&cid, false, 48), 22.0, scale)
+        };
+        if let Some(img) = img {
+            left = left.child(
+                el().size(20.0, 20.0)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
+            );
+        }
     }
     left = left.child(
         text(format!(":{display_name}:"))
@@ -702,7 +774,10 @@ fn custom_emoji_tile(
     scale: f32,
 ) -> El {
     let locked = !em.native;
-    let url = emoji_cdn_url(&em.id, em.animated, 48);
+    let is_hovered = s.discord.chat.picker.hovered_name.as_deref() == Some(em.id.as_str());
+    let still_url = emoji_cdn_url(&em.id, false, 48);
+    let anim_url = (em.animated && s.discord_emoji_should_animate(is_hovered))
+        .then(|| emoji_cdn_url(&em.id, true, 48));
     let em_key = em.id.clone();
     let em_name = em.name.clone();
     let em_text = format!(
@@ -734,19 +809,24 @@ fn custom_emoji_tile(
         .hit()
         .motion(SPRING_QUICK);
 
+    let img = anim_url
+        .as_deref()
+        .and_then(|u| s.remote_image_sized(u, 26.0, scale))
+        .or_else(|| s.remote_image_sized(&still_url, 26.0, scale));
+    if let Some(img) = img {
+        btn = btn.child(
+            el().size(26.0, 26.0)
+                .pixels_fit(img.pixels(), SurfaceFit::Fit),
+        );
+    } else {
+        btn = btn.child(
+            text(format!(":{}", em.name.chars().take(3).collect::<String>()))
+                .font(type_label())
+                .color(fg_muted()),
+        );
+    }
+
     if !locked {
-        if let Some(img) = s.remote_image_sized(&url, 26.0, scale) {
-            btn = btn.child(
-                el().size(26.0, 26.0)
-                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
-            );
-        } else {
-            btn = btn.child(
-                text(format!(":{}", em.name.chars().take(3).collect::<String>()))
-                    .font(type_label())
-                    .color(fg_muted()),
-            );
-        }
         let fav_k = em_key.clone();
         let key_fav = em_key.clone();
         let hover_k = em_key.clone();
@@ -757,8 +837,12 @@ fn custom_emoji_tile(
             .press_on_down()
             .press_scale(PRESS_SCALE)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .on_hover(move |s: &mut AppState| {
-                s.discord.chat.picker.hovered_name = Some(hover_k.clone());
+            .on_hover_change(move |s: &mut AppState, on, _| {
+                if on {
+                    s.discord.chat.picker.hovered_name = Some(hover_k.clone());
+                } else if s.discord.chat.picker.hovered_name.as_deref() == Some(hover_k.as_str()) {
+                    s.discord.chat.picker.hovered_name = None;
+                }
             })
             .on_key(move |s: &mut AppState, ev, _| {
                 if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("f") || t == "*") {
@@ -929,8 +1013,12 @@ fn unicode_emoji_tile(
 #[derive(Clone)]
 struct GifRowItem {
     idx: usize,
+    key: String,
     url: String,
-    thumb: String,
+    raw_src: String,
+    poster: Option<String>,
+    hover_video: Option<String>,
+    hover_gif: Option<String>,
     title: String,
     width: u32,
     height: u32,
@@ -939,10 +1027,23 @@ struct GifRowItem {
 fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -> El {
     let url_pick = item.url.clone();
     let url_star = item.url.clone();
-    let src_star = item.thumb.clone();
+    let src_star = item.raw_src.clone();
     let gw = item.width;
     let gh = item.height;
+    let hovered = s.discord.chat.picker.hovered_gif_key.as_deref() == Some(item.key.as_str());
+    let can_animate = hovered && s.chrome.window_focused && !s.discord_reduce_motion();
 
+    let poster_status = item
+        .poster
+        .as_deref()
+        .map(|u| s.remote_image_status(u, 190.0, scale));
+    let poster_img = match &poster_status {
+        Some(RemoteImageStatus::Loaded(img)) => Some(img.clone()),
+        _ => None,
+    };
+    let poster_failed = matches!(poster_status, Some(RemoteImageStatus::Failed));
+
+    let hover_key = item.key.clone();
     let mut card_btn = el()
         .key(format!("dc-gif-{}", item.idx))
         .role("button")
@@ -963,10 +1064,92 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         .hit()
         .press_on_down()
         .press_scale(ROW_PRESS_SCALE)
+        .on_hover_change(move |s: &mut AppState, on, _| {
+            if on {
+                s.discord.chat.picker.hovered_gif_key = Some(hover_key.clone());
+            } else if s.discord.chat.picker.hovered_gif_key.as_deref() == Some(hover_key.as_str()) {
+                s.discord.chat.picker.hovered_gif_key = None;
+                s.clear_picker_gif_player();
+            }
+        })
         .on_press(move |s: &mut AppState| s.send_direct_gif(&url_pick));
 
-    if let Some(img) = s.remote_image_sized(&item.thumb, 190.0, scale) {
-        card_btn = card_btn.pixels_fit(img.pixels(), SurfaceFit::Fill);
+    let mut rendered_media = false;
+    if can_animate {
+        if let Some(ref vurl) = item.hover_video
+            && let Some(player) = s.acquire_picker_gif_player(&item.key, vurl)
+            && !matches!(player.state(), PlayerState::Failed(_))
+        {
+            let mut vid = el().w_full().h_full().video(&player, SurfaceFit::Fill);
+            if let Some(ref pimg) = poster_img {
+                vid = vid.video_poster(pimg.pixels().clone());
+            }
+            card_btn = card_btn.child(vid);
+            rendered_media = true;
+        }
+        if !rendered_media
+            && let Some(ref gurl) = item.hover_gif
+            && let Some(img) = s.remote_image_sized(gurl, 190.0, scale)
+        {
+            card_btn = card_btn.pixels_fit(img.pixels(), SurfaceFit::Fill);
+            rendered_media = true;
+        }
+    }
+    if !rendered_media {
+        if let Some(ref pimg) = poster_img {
+            card_btn = card_btn.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
+            rendered_media = true;
+        } else if let Some(ref gurl) = item.hover_gif
+            && item.poster.is_none()
+            && let Some(img) = s.remote_image_sized(gurl, 190.0, scale)
+        {
+            let still = s.static_frame_pixels(&img);
+            card_btn = card_btn.pixels_fit(&still, SurfaceFit::Fill);
+            rendered_media = true;
+        }
+    }
+
+    if !rendered_media {
+        if poster_failed {
+            let retry_poster = item.poster.clone();
+            let retry_gif = item.hover_gif.clone();
+            card_btn = card_btn.center().child(
+                col()
+                    .gap(4.0)
+                    .center()
+                    .px(8.0)
+                    .child(
+                        text(item.title.clone())
+                            .font(type_label())
+                            .color(fg_muted())
+                            .truncate(),
+                    )
+                    .child(
+                        Btn::secondary(format!("dc-gif-retry-{}", item.idx), "Retry").on_press(
+                            move |s: &mut AppState| {
+                                if let Some(ref p) = retry_poster {
+                                    s.retry_remote_image(p, 190.0);
+                                }
+                                if let Some(ref g) = retry_gif {
+                                    s.retry_remote_image(g, 190.0);
+                                }
+                            },
+                        ),
+                    ),
+            );
+        } else {
+            card_btn = card_btn.center().child(
+                text(if item.title.is_empty() {
+                    "GIF".to_string()
+                } else {
+                    item.title.clone()
+                })
+                .font(type_label())
+                .color(fg_muted())
+                .px(8.0)
+                .truncate(),
+            );
+        }
     }
 
     let star_btn = el()
@@ -1023,6 +1206,8 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
         .on_press(|s: &mut AppState| {
             s.discord.chat.picker.gif_tab = GifTab::Trending;
             s.discord.chat.picker.query = TextEdit::default();
+            s.discord.chat.picker.hovered_gif_key = None;
+            s.clear_picker_gif_player();
             s.search_discord_gifs(None);
         }),
         tab_pill(
@@ -1033,6 +1218,8 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
         .on_press(|s: &mut AppState| {
             s.discord.chat.picker.gif_tab = GifTab::Favorites;
             s.discord.chat.picker.query = TextEdit::default();
+            s.discord.chat.picker.hovered_gif_key = None;
+            s.clear_picker_gif_player();
             s.ensure_gif_favorites_loaded();
         }),
     ]));
@@ -1045,13 +1232,20 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
             .iter()
             .filter(|g| !g.src.trim().is_empty())
             .enumerate()
-            .map(|(idx, g)| GifRowItem {
-                idx,
-                url: g.url.clone(),
-                thumb: exo_rpc::remote_art::normalize_gif_image_url(&g.src),
-                title: "Favorite GIF".into(),
-                width: g.width,
-                height: g.height,
+            .map(|(idx, g)| {
+                let media = exo_rpc::remote_art::classify_picker_gif(&g.src, None, None, g.format);
+                GifRowItem {
+                    idx,
+                    key: format!("fav:{}:{}", idx, g.url),
+                    url: g.url.clone(),
+                    raw_src: g.src.clone(),
+                    poster: media.poster_url,
+                    hover_video: media.hover_video_url,
+                    hover_gif: media.hover_gif_url,
+                    title: "Favorite GIF".into(),
+                    width: g.width,
+                    height: g.height,
+                }
             })
             .collect()
     } else {
@@ -1060,18 +1254,39 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
             .picker
             .gifs
             .iter()
-            .filter_map(|g| {
-                let thumb = gif_preview_url(g)?;
-                Some((g, thumb))
+            .filter(|g| {
+                !g.src.trim().is_empty()
+                    || g.preview.as_deref().is_some_and(|u| !u.trim().is_empty())
+                    || g.gif_src.as_deref().is_some_and(|u| !u.trim().is_empty())
             })
             .enumerate()
-            .map(|(idx, (g, thumb))| GifRowItem {
-                idx,
-                url: g.url.clone(),
-                thumb,
-                title: g.title.clone().unwrap_or_else(|| "GIF".into()),
-                width: g.width,
-                height: g.height,
+            .map(|(idx, g)| {
+                let media = exo_rpc::remote_art::classify_picker_gif(
+                    &g.src,
+                    g.preview.as_deref(),
+                    g.gif_src.as_deref(),
+                    2,
+                );
+                let raw_src = if !g.src.trim().is_empty() {
+                    g.src.clone()
+                } else {
+                    g.gif_src
+                        .clone()
+                        .or_else(|| g.preview.clone())
+                        .unwrap_or_default()
+                };
+                GifRowItem {
+                    idx,
+                    key: format!("gif:{}:{}", idx, g.url),
+                    url: g.url.clone(),
+                    raw_src,
+                    poster: media.poster_url,
+                    hover_video: media.hover_video_url,
+                    hover_gif: media.hover_gif_url,
+                    title: g.title.clone().unwrap_or_else(|| "GIF".into()),
+                    width: g.width,
+                    height: g.height,
+                }
             })
             .collect()
     };
@@ -1087,6 +1302,23 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
     }
 
     if items.is_empty() {
+        if !on_favorites && let Some(ref err) = s.discord.chat.picker.gifs_error {
+            return root.child(
+                col()
+                    .grow(1.0)
+                    .w_full()
+                    .py(24.0)
+                    .gap(10.0)
+                    .center()
+                    .child(text(err.clone()).font(type_small()).color(bad()))
+                    .child(Btn::secondary("dc-gif-reload", "Retry").on_press(
+                        |s: &mut AppState| {
+                            let q = s.discord.chat.picker.query.text.trim().to_string();
+                            s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                        },
+                    )),
+            );
+        }
         let empty = if on_favorites {
             "Star a GIF to keep it here."
         } else if searching {
@@ -1108,6 +1340,7 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
     let count = pairs.len();
     let pairs_keys = Rc::clone(&pairs);
     let pairs_build = Rc::clone(&pairs);
+    let pairs_vis = Rc::clone(&pairs);
 
     root.child(
         col()
@@ -1156,7 +1389,33 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
                             }
                             r
                         },
-                    ),
+                    )
+                    .on_visible_rows(move |s: &mut AppState, range| {
+                        if s.discord.chat.gif_pool.borrow().picker_player.is_none() {
+                            return false;
+                        }
+                        let start = range.start.min(pairs_vis.len());
+                        let end = range.end.min(pairs_vis.len());
+                        let visible_keys: HashSet<&str> = pairs_vis[start..end]
+                            .iter()
+                            .flat_map(|pair| pair.iter().map(|g| g.key.as_str()))
+                            .collect();
+                        if s.discord
+                            .chat
+                            .gif_pool
+                            .borrow_mut()
+                            .prune_picker_outside_keys(&visible_keys)
+                            && s.discord
+                                .chat
+                                .picker
+                                .hovered_gif_key
+                                .as_deref()
+                                .is_some_and(|k| !visible_keys.contains(k))
+                        {
+                            s.discord.chat.picker.hovered_gif_key = None;
+                        }
+                        false
+                    }),
             ),
     )
 }
@@ -1190,6 +1449,19 @@ impl StickerVirtualRow {
     }
 }
 
+fn sticker_visible_in_picker(s: &AppState, st_id: &str, format: i32) -> bool {
+    if format != 3 {
+        return true;
+    }
+    s.status == HostStatus::Connected
+        || s.discord
+            .chat
+            .picker
+            .sticker_lottie_json
+            .get(st_id)
+            .is_some_and(Option::is_some)
+}
+
 fn build_sticker_virtual_rows(s: &AppState, cols: usize) -> Vec<StickerVirtualRow> {
     let q = s.discord.chat.picker.query.text.trim().to_lowercase();
     let mut rows = Vec::new();
@@ -1201,7 +1473,7 @@ fn build_sticker_virtual_rows(s: &AppState, cols: usize) -> Vec<StickerVirtualRo
                 if let Some(st) = group
                     .stickers
                     .iter()
-                    .find(|st| &st.id == fav_id && st.format != 3)
+                    .find(|st| &st.id == fav_id && sticker_visible_in_picker(s, &st.id, st.format))
                 {
                     favs.push(StickerRowItem {
                         id: st.id.clone(),
@@ -1232,7 +1504,10 @@ fn build_sticker_virtual_rows(s: &AppState, cols: usize) -> Vec<StickerVirtualRo
         let matching: Vec<StickerRowItem> = group
             .stickers
             .iter()
-            .filter(|st| st.format != 3 && (q.is_empty() || st.name.to_lowercase().contains(&q)))
+            .filter(|st| {
+                sticker_visible_in_picker(s, &st.id, st.format)
+                    && (q.is_empty() || st.name.to_lowercase().contains(&q))
+            })
             .map(|st| StickerRowItem {
                 id: st.id.clone(),
                 name: st.name.clone(),
@@ -1276,8 +1551,10 @@ fn render_sticker_tile(
     let fav_id = st.id.clone();
     let key_fav_id = st.id.clone();
     let star_id = st.id.clone();
+    let hover_id = st.id.clone();
     let prefix = if is_fav_section { "fav-" } else { "" };
-    let url = sticker_cdn_url(&st.id, st.format, 96);
+    let hovered = s.discord.chat.picker.hovered_sticker_id.as_deref() == Some(st.id.as_str());
+    let animate = matches!(st.format, 2 | 4) && s.discord_sticker_should_animate(hovered);
 
     let mut tile = col()
         .key(format!("dc-st-{prefix}{}", st.id))
@@ -1300,13 +1577,48 @@ fn render_sticker_tile(
         .hit()
         .motion(SPRING_QUICK);
 
-    if let Some(img) = s.remote_image_sized(&url, 64.0, scale) {
-        tile = tile.child(
-            el().size(64.0, 64.0)
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        );
+    if st.format == 3 {
+        s.queue_lottie_sticker_fetch(&st.id);
+        if let Some(shape) = s.lottie_sticker_shape(&st.id) {
+            tile = tile.child(canvas(shape).size(64.0, 64.0));
+        } else {
+            tile = tile.child(
+                el().size(64.0, 64.0)
+                    .radius(8.0)
+                    .fill(BG)
+                    .border(1.0, hairline())
+                    .center()
+                    .child(text("Sticker").font(type_label()).color(fg_muted())),
+            );
+        }
     } else {
-        tile = tile.child(el().size(64.0, 64.0).radius(8.0).fill(BG));
+        let still_url = sticker_cdn_url_for_motion(&st.id, st.format, 96, false);
+        let anim_url = animate
+            .then(|| sticker_cdn_url_for_motion(&st.id, st.format, 96, true))
+            .flatten();
+        let img = anim_url
+            .as_deref()
+            .and_then(|u| s.remote_image_sized(u, 64.0, scale))
+            .or_else(|| {
+                still_url
+                    .as_deref()
+                    .and_then(|u| s.remote_image_sized(u, 64.0, scale))
+            });
+        if let Some(img) = img {
+            tile = tile.child(
+                el().size(64.0, 64.0)
+                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
+            );
+        } else {
+            tile = tile.child(
+                el().size(64.0, 64.0)
+                    .radius(8.0)
+                    .fill(BG)
+                    .border(1.0, hairline())
+                    .center()
+                    .child(text("Sticker").font(type_label()).color(fg_muted())),
+            );
+        }
     }
 
     tile = tile.child(
@@ -1325,6 +1637,15 @@ fn render_sticker_tile(
             .press_on_down()
             .press_scale(PRESS_SCALE)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .on_hover_change(move |s: &mut AppState, on, _| {
+                if on {
+                    s.discord.chat.picker.hovered_sticker_id = Some(hover_id.clone());
+                } else if s.discord.chat.picker.hovered_sticker_id.as_deref()
+                    == Some(hover_id.as_str())
+                {
+                    s.discord.chat.picker.hovered_sticker_id = None;
+                }
+            })
             .on_key(move |s: &mut AppState, ev, _| {
                 if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("f") || t == "*") {
                     s.toggle_sticker_favorite(&key_fav_id);
@@ -2404,5 +2725,435 @@ mod tests {
         rt.pointer_up(20.0, 20.0);
         rt.frame(2.0 / 60.0);
         assert!(!rt.state.discord.chat.picker.open_for_composer);
+    }
+
+    #[test]
+    fn emoji_and_sticker_cdn_urls_respect_motion_and_format() {
+        assert_eq!(
+            emoji_cdn_url("12345", false, 48),
+            "https://cdn.discordapp.com/emojis/12345.webp?size=48&quality=lossless"
+        );
+        assert_eq!(
+            emoji_cdn_url("12345", true, 48),
+            "https://cdn.discordapp.com/emojis/12345.gif?size=48&quality=lossless"
+        );
+        assert_eq!(
+            sticker_cdn_url_for_motion("99", 1, 160, false).as_deref(),
+            Some("https://media.discordapp.net/stickers/99.png?size=160")
+        );
+        assert_eq!(
+            sticker_cdn_url_for_motion("99", 2, 160, false).as_deref(),
+            Some("https://media.discordapp.net/stickers/99.png?size=160&passthrough=false")
+        );
+        assert_eq!(
+            sticker_cdn_url_for_motion("99", 2, 160, true).as_deref(),
+            Some("https://media.discordapp.net/stickers/99.png?size=160")
+        );
+        assert_eq!(
+            sticker_cdn_url_for_motion("99", 4, 160, false).as_deref(),
+            Some("https://media.discordapp.net/stickers/99.gif?size=160&format=webp")
+        );
+        assert_eq!(
+            sticker_cdn_url_for_motion("99", 4, 160, true).as_deref(),
+            Some("https://media.discordapp.net/stickers/99.gif?size=160")
+        );
+        assert_eq!(sticker_cdn_url_for_motion("99", 3, 160, false), None);
+    }
+
+    #[test]
+    fn connected_picker_keeps_tabs_and_requests_visible_cell_previews() {
+        use std::sync::Arc;
+
+        let mut s = AppState::default();
+        s.status = HostStatus::Connected;
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.image_cache = Some(rune::ImageCache::new(Arc::new(|| {})));
+        s.discord.chat.picker.gif_favorites_loaded = true;
+        s.discord.chat.picker.gifs_error = Some("Couldn’t load GIFs. Try again.".into());
+        assert!(show_gif_picker_tab(&s));
+        assert!(show_sticker_picker_tab(&s));
+
+        s.discord.chat.picker.open_for_composer = true;
+        s.discord.chat.picker.tab = ExpressionTab::Gif;
+        s.discord.chat.picker.gifs_error = None;
+        for i in 0..20 {
+            s.discord.chat.picker.gifs.push(DiscordGif {
+                id: format!("g-{i}"),
+                title: Some(format!("Dance {i}")),
+                url: format!("https://tenor.com/view/dance-{i}"),
+                src: format!("https://media.tenor.com/id{i}AAAPo/dance-{i}.mp4"),
+                gif_src: None,
+                preview: None,
+                width: 320,
+                height: 200,
+            });
+        }
+        let dir = std::env::temp_dir().join(format!("exo-gif-picker-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let poster0 = "https://media.tenor.com/id0AAAAe/dance-0.png";
+        let poster_path = exo_rpc::remote_art::cache_path_for(&dir, poster0);
+        let tiny_png: &[u8] = &[
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H',
+            b'D', b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, b'I', b'D', b'A', b'T', 0x78,
+            0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
+            0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let _ = std::fs::write(&poster_path, tiny_png);
+        s.remote_cache_dir = Some(dir.clone());
+        s.startup_disk_art.set(true);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| {
+                el().w_full()
+                    .h_full()
+                    .children(expression_picker_popover(st, 1.0))
+            },
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("dc-gif-0").is_some());
+        assert!(rt.find("dc-gif-1").is_some());
+        assert!(
+            rt.find("dc-gif-18").is_none(),
+            "off-screen GIF cells must remain virtualized until scrolled into view"
+        );
+        let loaded_key = format!("rem:{poster0}@{:.0}", crate::image_cache::bucket_dim(190.0));
+        assert!(
+            rt.state
+                .images
+                .borrow_mut()
+                .get(&loaded_key, rt.state.image_cache.as_ref())
+                .is_some(),
+            "visible GIF cell must load its derived Tenor poster preview"
+        );
+
+        assert!(
+            rt.state
+                .discord
+                .chat
+                .gif_pool
+                .borrow()
+                .picker_player
+                .is_none(),
+            "idle GIF picker must hold zero video players"
+        );
+        rt.update(|st, _| {
+            let _ = st.acquire_picker_gif_player(
+                "gif:0:https://tenor.com/view/dance-0",
+                "https://media.tenor.com/id0AAAP1/dance-0.mp4",
+            );
+            assert!(st.discord.chat.gif_pool.borrow().picker_player.is_some());
+            st.switch_expression_tab(ExpressionTab::Sticker);
+            st.discord.chat.picker.stickers = vec![DiscordStickerGroup {
+                id: "pack:1".into(),
+                name: "Wumpus".into(),
+                icon: None,
+                usable: true,
+                stickers: vec![DiscordSticker {
+                    id: "lottie-42".into(),
+                    name: "Wave".into(),
+                    format: 3,
+                }],
+            }];
+        });
+        assert!(
+            rt.state
+                .discord
+                .chat
+                .gif_pool
+                .borrow()
+                .picker_player
+                .is_none(),
+            "switching away from GIF tab must immediately drop the picker player"
+        );
+        rt.frame(2.0 / 60.0);
+        assert!(rt.find("dc-st-lottie-42").is_some());
+        assert!(
+            rt.state
+                .discord
+                .chat
+                .picker
+                .pending_lottie_fetches
+                .borrow()
+                .iter()
+                .any(|id| id == "lottie-42"),
+            "visible Lottie sticker cell must queue an on-demand Lottie JSON fetch"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "writes GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_discord_gif_and_picker_proof() {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use crate::state::Room;
+        use exo_rpc::{
+            DiscordAttachment, DiscordEmbed, DiscordEmbedMedia, DiscordStickerItem, DiscordUser,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use std::sync::Arc;
+
+        let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
+            return;
+        };
+        let out_dir = std::path::PathBuf::from(out_dir);
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let make_grad = |cache: &rune::ImageCache,
+                         w: u32,
+                         h: u32,
+                         r0: u8,
+                         g0: u8,
+                         b0: u8,
+                         r1: u8,
+                         g1: u8,
+                         b1: u8|
+         -> rune::Image {
+            use image::ImageEncoder;
+            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let tx = x as f32 / (w - 1).max(1) as f32;
+                    let ty = y as f32 / (h - 1).max(1) as f32;
+                    let r = (f32::from(r0) * (1.0 - tx) + f32::from(r1) * tx) as u8;
+                    let g = (f32::from(g0) * (1.0 - ty) + f32::from(g1) * ty) as u8;
+                    let b = (f32::from(b0) * (1.0 - tx) + f32::from(b1) * ty) as u8;
+                    rgba.extend_from_slice(&[r, g, b, 255]);
+                }
+            }
+            let mut png = Vec::new();
+            image::codecs::png::PngEncoder::new(&mut png)
+                .write_image(&rgba, w, h, image::ExtendedColorType::Rgba8)
+                .expect("encode gradient png");
+            let img = cache.load(png);
+            let _ = img.wait();
+            img
+        };
+
+        let poster_ok = "https://images-ext-1.discordapp.net/external/ok/https/media.tenor.com/okAAAAe/wave.png?format=webp";
+        let poster_fail = "https://images-ext-1.discordapp.net/external/fail/https/media.tenor.com/failAAAAe/clip.png?format=webp";
+        let att_fail = "https://media.discordapp.net/attachments/1/2/broken.gif";
+        let att_fail_still = "https://media.discordapp.net/attachments/1/2/broken.gif?format=webp";
+        let emoji_url = emoji_cdn_url("555111", false, 48);
+
+        let lottie_wumpus = r#"{"w":120,"h":120,"ip":0,"op":60,"layers":[{"ty":4,"ip":0,"op":60,"ks":{"o":{"a":0,"k":100},"p":{"a":0,"k":[44,54]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},"shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[14,18]}},{"ty":"fl","c":{"a":0,"k":[0.98,0.98,1,1]},"o":{"a":0,"k":100}}]},{"ty":4,"ip":0,"op":60,"ks":{"o":{"a":0,"k":100},"p":{"a":0,"k":[76,54]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},"shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[14,18]}},{"ty":"fl","c":{"a":0,"k":[0.98,0.98,1,1]},"o":{"a":0,"k":100}}]},{"ty":4,"ip":0,"op":60,"ks":{"o":{"a":0,"k":100},"p":{"a":0,"k":[60,60]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},"shapes":[{"ty":"el","p":{"a":0,"k":[0,4]},"s":{"a":0,"k":[84,74]}},{"ty":"fl","c":{"a":0,"k":[0.45,0.52,0.96,1]},"o":{"a":0,"k":100}}]}]}"#;
+
+        for (w, h, tag) in [
+            (1920u32, 1080u32, "1920x1080"),
+            (1280u32, 800u32, "1280x800"),
+        ] {
+            let mut s = AppState::default();
+            s.status = HostStatus::Connected;
+            s.room = Room::Discord;
+            s.chrome.window_focused = true;
+            s.chrome.top_bar_width = w as f32;
+            s.chrome.window_height = h as f32;
+            s.settings.reduce_motion = true;
+            let cache = rune::ImageCache::new(Arc::new(|| {}));
+            s.install_waker(Arc::new(|| {}));
+            s.discord.active_dm_id = Some("dm-proof".into());
+
+            let dim320 = bucket_dim(320.0);
+            let dim190 = bucket_dim(190.0);
+            let dim22 = bucket_dim(22.0);
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim320:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(poster_ok)
+                ),
+                Some(make_grad(&cache, 160, 100, 55, 130, 235, 165, 90, 245)),
+                CacheRoom::Discord,
+                dim320,
+                1.0,
+            );
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim320:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(poster_fail)
+                ),
+                Some(make_grad(&cache, 160, 100, 45, 55, 70, 90, 60, 65)),
+                CacheRoom::Discord,
+                dim320,
+                1.0,
+            );
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim320:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(att_fail_still)
+                ),
+                None,
+                CacheRoom::Discord,
+                dim320,
+                1.0,
+            );
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim320:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(att_fail)
+                ),
+                None,
+                CacheRoom::Discord,
+                dim320,
+                1.0,
+            );
+            s.images.borrow_mut().insert(
+                format!(
+                    "rem:{}@{dim22:.0}",
+                    exo_rpc::remote_art::canonical_cache_key(&emoji_url)
+                ),
+                Some(make_grad(&cache, 64, 64, 255, 200, 50, 245, 110, 40)),
+                CacheRoom::Discord,
+                dim22,
+                1.0,
+            );
+
+            for i in 0..6 {
+                let p_url = format!("https://media.tenor.com/proof{i}AAAAe/clip-{i}.png");
+                s.discord.chat.picker.gifs.push(DiscordGif {
+                    id: format!("g-{i}"),
+                    title: Some(format!("Clip {i}")),
+                    url: format!("https://tenor.com/view/clip-{i}"),
+                    src: format!("https://media.tenor.com/proof{i}AAAPo/clip-{i}.mp4"),
+                    gif_src: None,
+                    preview: None,
+                    width: 320,
+                    height: 200,
+                });
+                let c0 = ((i * 41 + 40) % 210) as u8;
+                let c1 = ((i * 67 + 90) % 210) as u8;
+                s.images.borrow_mut().insert(
+                    format!(
+                        "rem:{}@{dim190:.0}",
+                        exo_rpc::remote_art::canonical_cache_key(&p_url)
+                    ),
+                    Some(make_grad(&cache, 160, 100, c0, 90, 180, 180, c1, 110)),
+                    CacheRoom::Discord,
+                    dim190,
+                    1.0,
+                );
+            }
+            s.image_cache = Some(cache);
+
+            s.discord
+                .chat
+                .picker
+                .sticker_lottie_json
+                .insert("lottie-proof".into(), Some(lottie_wumpus.into()));
+            s.discord.chat.picker.open_for_composer = true;
+            s.discord.chat.picker.tab = ExpressionTab::Gif;
+
+            let msg = DiscordMessage {
+                id: "msg-proof-1".into(),
+                channel_id: "dm-proof".into(),
+                author: DiscordUser {
+                    id: "42".into(),
+                    username: "ada".into(),
+                    global_name: Some("Ada".into()),
+                    avatar: None,
+                    bot: false,
+                },
+                content: "Look at this GIF <:spark:555111>".into(),
+                embeds: vec![DiscordEmbed {
+                    kind: Some("gifv".into()),
+                    title: Some("Wave".into()),
+                    url: Some("https://tenor.com/view/wave-1".into()),
+                    video: Some(DiscordEmbedMedia {
+                        url: Some("https://media.tenor.com/okAAAPo/wave.mp4".into()),
+                        proxy_url: None,
+                        width: Some(320),
+                        height: Some(200),
+                    }),
+                    thumbnail: Some(DiscordEmbedMedia {
+                        url: Some("https://media.tenor.com/okAAAAe/wave.png".into()),
+                        proxy_url: Some("https://images-ext-1.discordapp.net/external/ok/https/media.tenor.com/okAAAAe/wave.png".into()),
+                        width: Some(320),
+                        height: Some(200),
+                    }),
+                    ..Default::default()
+                }],
+                attachments: vec![DiscordAttachment {
+                    id: "att-fail-1".into(),
+                    filename: "broken.gif".into(),
+                    url: att_fail.into(),
+                    proxy_url: Some(att_fail.into()),
+                    content_type: Some("image/gif".into()),
+                    width: Some(260),
+                    height: Some(150),
+                    ..Default::default()
+                }],
+                sticker_items: vec![DiscordStickerItem {
+                    id: "lottie-proof".into(),
+                    name: "Wumpus".into(),
+                    format_type: 3,
+                }],
+                ..Default::default()
+            };
+            s.discord
+                .chat
+                .messages_by_channel
+                .insert("dm-proof".into(), vec![msg]);
+
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = rune::Runtime::with_text(
+                s,
+                |st: &AppState, _cx| {
+                    el().w_full()
+                        .h_full()
+                        .fill(BG)
+                        .child(crate::discord_chat::timeline_and_composer(
+                            st,
+                            "dm-proof",
+                            "Message Ada".into(),
+                            "Ada".into(),
+                            "Direct message".into(),
+                            true,
+                            1.0,
+                        ))
+                        .children(expression_picker_popover(st, 1.0))
+                },
+                (w as f32, h as f32),
+                rune::Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let rgba = target.read(&gpu.device);
+            let out_path = out_dir.join(format!("discord-gifs-picker-{tag}.png"));
+            image::save_buffer(&out_path, &rgba, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        }
     }
 }

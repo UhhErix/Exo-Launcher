@@ -483,6 +483,7 @@ fn next_layer_id() -> u64 {
 #[derive(Default)]
 struct SharedSessionState {
     state: NativeMediaState,
+    desired_playing: bool,
     error: Option<String>,
     opm_status: Option<String>,
     duration: Option<f64>,
@@ -494,6 +495,7 @@ struct SharedSessionState {
 pub struct NativeMediaSession {
     surface: NativeSurface,
     shared: Arc<Mutex<SharedSessionState>>,
+    waker: Option<Waker>,
     #[cfg(windows)]
     cmd_tx: Arc<Mutex<Option<std::sync::mpsc::Sender<SessionCmd>>>>,
     #[cfg(windows)]
@@ -521,6 +523,7 @@ impl NativeMediaSession {
 
         let shared = Arc::new(Mutex::new(SharedSessionState {
             state: NativeMediaState::Loading,
+            desired_playing: true,
             muted,
             ..Default::default()
         }));
@@ -537,7 +540,7 @@ impl NativeMediaSession {
             let cmd_cb = Arc::clone(&cmd_tx);
             let started_cb = Arc::clone(&started);
             let shutdown_cb = Arc::clone(&shutdown);
-            let waker_cb = waker;
+            let waker_cb = waker.clone();
 
             surface.set_external_host(Some(Arc::new(move |ev: ExternalHostEvent| {
                 if let Some(tx) = cmd_cb.lock().unwrap().as_ref() {
@@ -566,6 +569,7 @@ impl NativeMediaSession {
             Self {
                 surface,
                 shared,
+                waker,
                 cmd_tx,
                 shutdown,
             }
@@ -574,7 +578,36 @@ impl NativeMediaSession {
         #[cfg(not(windows))]
         {
             let _ = source;
-            Self { surface, shared }
+            Self {
+                surface,
+                shared,
+                waker,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        state: NativeMediaState,
+        current_time: f64,
+        duration: Option<f64>,
+    ) -> Self {
+        let surface = NativeSurface::new();
+        let shared = Arc::new(Mutex::new(SharedSessionState {
+            state,
+            desired_playing: state == NativeMediaState::Playing,
+            current_time,
+            duration,
+            ..Default::default()
+        }));
+        Self {
+            surface,
+            shared,
+            waker: None,
+            #[cfg(windows)]
+            cmd_tx: Arc::new(Mutex::new(None)),
+            #[cfg(windows)]
+            shutdown: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -584,6 +617,12 @@ impl NativeMediaSession {
 
     pub fn state(&self) -> NativeMediaState {
         self.shared.lock().unwrap().state
+    }
+
+    pub fn is_playing(&self) -> bool {
+        let g = self.shared.lock().unwrap();
+        g.state == NativeMediaState::Playing
+            || (g.state == NativeMediaState::Loading && g.desired_playing)
     }
 
     #[allow(dead_code)]
@@ -617,16 +656,36 @@ impl NativeMediaSession {
     }
 
     pub fn play(&self) {
+        {
+            let mut g = self.shared.lock().unwrap();
+            g.desired_playing = true;
+            if g.state == NativeMediaState::Paused {
+                g.state = NativeMediaState::Playing;
+            }
+        }
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
             let _ = tx.send(SessionCmd::Play);
         }
+        if let Some(ref w) = self.waker {
+            w();
+        }
     }
 
     pub fn pause(&self) {
+        {
+            let mut g = self.shared.lock().unwrap();
+            g.desired_playing = false;
+            if g.state == NativeMediaState::Playing {
+                g.state = NativeMediaState::Paused;
+            }
+        }
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
             let _ = tx.send(SessionCmd::Pause);
+        }
+        if let Some(ref w) = self.waker {
+            w();
         }
     }
 
@@ -1880,13 +1939,15 @@ mod win_mf {
         };
         let init_bytes = http_get(&parsed.video.init_url)?;
         append_bytes(&v_buf, &buf_state, &init_bytes)?;
-        for seg_url in parsed.video.segment_urls.iter().take(4) {
+        let init_count = 4.min(parsed.video.segment_urls.len());
+        for seg_url in parsed.video.segment_urls.iter().take(init_count) {
             if shutdown.load(Ordering::SeqCst) {
                 return Ok(());
             }
             let seg_bytes = http_get(seg_url)?;
             append_bytes(&v_buf, &buf_state, &seg_bytes)?;
         }
+        let mut next_seg = init_count;
 
         let dst = RECT {
             left: 0,
@@ -1894,9 +1955,14 @@ mod win_mf {
             right: width.max(16),
             bottom: height.max(16),
         };
+        let want_play = shared.lock().unwrap().desired_playing;
         unsafe {
             let _ = engine_ex.UpdateVideoStream(None, Some(&dst), None);
-            let _ = engine.Play();
+            if want_play {
+                let _ = engine.Play();
+            } else {
+                let _ = engine.Pause();
+            }
         }
 
         if let Ok(swapchain_handle) = unsafe { engine_ex.GetVideoSwapchainHandle() }
@@ -1915,7 +1981,14 @@ mod win_mf {
                 shared.lock().unwrap().opm_status = Some(format!("{status:?}"));
             }
         }
-        shared.lock().unwrap().state = NativeMediaState::Playing;
+        {
+            let mut g = shared.lock().unwrap();
+            g.state = if g.desired_playing {
+                NativeMediaState::Playing
+            } else {
+                NativeMediaState::Paused
+            };
+        }
         if let Some(w) = waker {
             w();
         }
@@ -1926,18 +1999,39 @@ mod win_mf {
             }
             match rx.recv_timeout(Duration::from_millis(60)) {
                 Ok(SessionCmd::Play) => unsafe {
+                    if engine.IsEnded().as_bool() {
+                        let _ = engine.SetCurrentTime(0.0);
+                    }
                     let _ = engine.Play();
-                    shared.lock().unwrap().state = NativeMediaState::Playing;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        g.desired_playing = true;
+                        g.state = NativeMediaState::Playing;
+                    }
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::Pause) => unsafe {
                     let _ = engine.Pause();
-                    shared.lock().unwrap().state = NativeMediaState::Paused;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        g.desired_playing = false;
+                        g.state = NativeMediaState::Paused;
+                    }
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::SetMuted(m)) => unsafe {
                     let _ = engine.SetMuted(m);
                 },
                 Ok(SessionCmd::Seek(t)) => unsafe {
                     let _ = engine.SetCurrentTime(t);
+                    shared.lock().unwrap().current_time = t;
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::Resize(w, h)) => unsafe {
                     let r = RECT {
@@ -1954,12 +2048,37 @@ mod win_mf {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     let t = unsafe { engine.GetCurrentTime() };
                     let d = unsafe { engine.GetDuration() };
-                    let mut g = shared.lock().unwrap();
-                    if t.is_finite() {
-                        g.current_time = t;
+                    let mut notify = false;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        if t.is_finite() {
+                            if (t - g.current_time).abs() >= 0.05 {
+                                notify = true;
+                            }
+                            g.current_time = t;
+                        }
+                        if d.is_finite() && d > 0.0 {
+                            if g.duration != Some(d) {
+                                notify = true;
+                            }
+                            g.duration = Some(d);
+                        }
                     }
-                    if d.is_finite() && d > 0.0 {
-                        g.duration = Some(d);
+                    if notify && let Some(w) = waker {
+                        w();
+                    }
+                    if next_seg < parsed.video.segment_urls.len()
+                        && !shutdown.load(Ordering::SeqCst)
+                    {
+                        let seg_url = &parsed.video.segment_urls[next_seg];
+                        if let Ok(seg_bytes) = http_get(seg_url)
+                            && !shutdown.load(Ordering::SeqCst)
+                        {
+                            let _ = append_bytes(&v_buf, &buf_state, &seg_bytes);
+                            next_seg += 1;
+                        } else {
+                            next_seg = parsed.video.segment_urls.len();
+                        }
                     }
                 }
             }

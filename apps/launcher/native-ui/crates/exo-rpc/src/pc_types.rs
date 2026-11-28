@@ -1996,6 +1996,8 @@ pub struct DriverState {
     #[serde(default)]
     pub vendor: Option<String>,
     #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
     pub card: Option<String>,
     #[serde(default)]
     pub installed: Option<String>,

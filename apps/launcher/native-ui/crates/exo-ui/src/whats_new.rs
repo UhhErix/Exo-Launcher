@@ -4,11 +4,15 @@ use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
     Btn, ExoGlass, FG, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, SPRING_QUICK,
     TITLEBAR_HEIGHT, activity_bar, bad, exo_glass, fg_muted, glass_panel, icon_app_window,
-    icon_chat, icon_download, icon_folder, icon_gamepad, icon_hard_drive, icon_key, icon_library,
-    icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes, icon_play, icon_refresh,
-    icon_scissors, icon_search, icon_server, icon_settings, icon_shield, icon_sparkles, icon_store,
-    icon_trash, icon_volume, icon_zap, modal_card_transition, scaled, scrim_fill, selected_fill,
-    type_body, type_section, type_small, type_title,
+    icon_bell, icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download, icon_film,
+    icon_folder, icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive, icon_hash,
+    icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
+    icon_maximize, icon_megaphone, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes,
+    icon_pause, icon_refresh, icon_scissors, icon_screen_share, icon_search, icon_send,
+    icon_server, icon_settings, icon_shield, icon_sliders, icon_smile, icon_sparkles, icon_star,
+    icon_store, icon_trash, icon_users, icon_volume, icon_volume_low, icon_wrench, icon_zap,
+    modal_card_transition, scaled, scrim_fill, selected_fill, type_body, type_section, type_small,
+    type_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, SpringPair, Transition, col, el, row, text};
@@ -1052,34 +1056,111 @@ impl AppState {
     }
 }
 
+fn whats_new_icon_id(name: &str) -> &'static str {
+    match name {
+        "Library" => "library",
+        "Home" => "home",
+        "StoreBag" => "store",
+        "Chats" => "chat",
+        "Forum" => "megaphone",
+        "Members" => "users",
+        "MusicNotes" => "music",
+        "Volume" => "volume",
+        "VolumeLow" => "volume_low",
+        "Headphones" => "headphones",
+        "Mouse" => "mouse",
+        "Settings" => "settings",
+        "Calibrate" => "sliders",
+        "Controller" => "gamepad",
+        "Performance" => "zap",
+        "FrameGen" => "cpu",
+        "GraphicsCard" => "wrench",
+        "Download" => "download",
+        "AppUpdate" | "Refresh" => "refresh",
+        "Drive" | "Compress" => "hard_drive",
+        "Folder" => "folder",
+        "FolderOpen" => "folder_plus",
+        "Monitor" => "monitor",
+        "AntiCheat" => "shield",
+        "Encrypted" => "lock",
+        "Mic" => "mic",
+        "Key" => "key",
+        "Notes" => "notes",
+        "Scissors" => "scissors",
+        "Search" => "search",
+        "Server" => "server",
+        "Trash" | "CleanUp" => "trash",
+        "Live" => "screen_share",
+        "Record" => "film",
+        "ThisPc" => "app_window",
+        "Info" => "info",
+        "Gift" => "gift",
+        "Hash" => "hash",
+        "Smile" => "smile",
+        "Maximize" => "maximize",
+        "LinkPreview" => "link",
+        "ImageUpload" | "Cover" => "camera",
+        "Suspend" => "pause",
+        "Calendar" => "bell",
+        "EyeOff" => "bell_off",
+        "Mail" => "send",
+        "SelectMany" => "grid",
+        "Appearance" => "star",
+        _ => "sparkles",
+    }
+}
+
 fn whats_new_icon(name: &str) -> El {
     let sz = 20.0;
-    match name {
-        "Library" => icon_library(sz, FG),
-        "StoreBag" => icon_store(sz, FG),
-        "Chats" | "Forum" | "Members" => icon_chat(sz, FG),
-        "MusicNotes" | "Volume" => icon_music(sz, FG),
-        "Mouse" => icon_mouse(sz, FG),
-        "Settings" | "Calibrate" => icon_settings(sz, FG),
-        "Controller" => icon_gamepad(sz, FG),
-        "Performance" | "FrameGen" => icon_zap(sz, FG),
-        "Download" | "AppUpdate" => icon_download(sz, FG),
-        "Drive" => icon_hard_drive(sz, FG),
-        "Folder" | "FolderOpen" => icon_folder(sz, FG),
-        "Monitor" => icon_monitor(sz, FG),
-        "AntiCheat" | "Encrypted" => icon_shield(sz, FG),
-        "Mic" => icon_mic(sz, FG),
-        "Key" => icon_key(sz, FG),
-        "Notes" => icon_notes(sz, FG),
-        "Scissors" => icon_scissors(sz, FG),
-        "Search" => icon_search(sz, FG),
-        "Server" => icon_server(sz, FG),
-        "Trash" | "CleanUp" => icon_trash(sz, FG),
-        "Refresh" => icon_refresh(sz, FG),
-        "Live" | "Record" => icon_play(sz, FG),
-        "ThisPc" => icon_app_window(sz, FG),
-        "VolumeLow" => icon_volume(sz, FG),
-        "Home" => icon_library(sz, FG),
+    match whats_new_icon_id(name) {
+        "library" => icon_library(sz, FG),
+        "home" => icon_home(sz, FG),
+        "store" => icon_store(sz, FG),
+        "chat" => icon_chat(sz, FG),
+        "megaphone" => icon_megaphone(sz, FG),
+        "users" => icon_users(sz, FG),
+        "music" => icon_music(sz, FG),
+        "volume" => icon_volume(sz, FG),
+        "volume_low" => icon_volume_low(sz, FG),
+        "headphones" => icon_headphones(sz, FG),
+        "mouse" => icon_mouse(sz, FG),
+        "settings" => icon_settings(sz, FG),
+        "sliders" => icon_sliders(sz, FG),
+        "gamepad" => icon_gamepad(sz, FG),
+        "zap" => icon_zap(sz, FG),
+        "cpu" => icon_cpu(sz, FG),
+        "wrench" => icon_wrench(sz, FG),
+        "download" => icon_download(sz, FG),
+        "refresh" => icon_refresh(sz, FG),
+        "hard_drive" => icon_hard_drive(sz, FG),
+        "folder" => icon_folder(sz, FG),
+        "folder_plus" => icon_folder_plus(sz, FG),
+        "monitor" => icon_monitor(sz, FG),
+        "shield" => icon_shield(sz, FG),
+        "lock" => icon_lock(sz, FG),
+        "mic" => icon_mic(sz, FG),
+        "key" => icon_key(sz, FG),
+        "notes" => icon_notes(sz, FG),
+        "scissors" => icon_scissors(sz, FG),
+        "search" => icon_search(sz, FG),
+        "server" => icon_server(sz, FG),
+        "trash" => icon_trash(sz, FG),
+        "screen_share" => icon_screen_share(sz, FG),
+        "film" => icon_film(sz, FG),
+        "app_window" => icon_app_window(sz, FG),
+        "info" => icon_info(sz, FG),
+        "gift" => icon_gift(sz, FG),
+        "hash" => icon_hash(sz, FG),
+        "smile" => icon_smile(sz, FG),
+        "maximize" => icon_maximize(sz, FG),
+        "link" => icon_link(sz, FG),
+        "camera" => icon_camera(sz, FG),
+        "pause" => icon_pause(sz, FG),
+        "bell" => icon_bell(sz, FG),
+        "bell_off" => icon_bell_off(sz, FG),
+        "send" => icon_send(sz, FG),
+        "grid" => icon_grid(sz, FG),
+        "star" => icon_star(sz, FG),
         _ => icon_sparkles(sz, FG),
     }
 }
@@ -1620,5 +1701,30 @@ mod tests {
         let a = full_changelog_cached("3.30.2");
         let b = full_changelog_cached("3.30.2");
         assert!(Arc::ptr_eq(&a, &b));
+    }
+
+    #[test]
+    fn whats_new_latest_release_uses_distinct_sensible_icons() {
+        let releases = bundled_releases();
+        let latest = releases.first().expect("latest release");
+        let mut seen = std::collections::HashSet::new();
+        for item in &latest.items {
+            let icon_id = whats_new_icon_id(&item.icon);
+            assert!(
+                seen.insert(icon_id),
+                "unrelated items in latest release share icon {icon_id}: {}",
+                item.title
+            );
+        }
+        assert_ne!(whats_new_icon_id("Live"), whats_new_icon_id("Record"));
+        assert_ne!(
+            whats_new_icon_id("Performance"),
+            whats_new_icon_id("FrameGen")
+        );
+        assert_ne!(
+            whats_new_icon_id("AntiCheat"),
+            whats_new_icon_id("Encrypted")
+        );
+        assert_eq!(whats_new_icon_id("Info"), "info");
     }
 }

@@ -9,10 +9,10 @@ use exo_kit::{
     fg_faint, fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill, glass_rim,
     glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera, icon_check,
     icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film, icon_gallery,
-    icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors,
-    icon_settings, icon_sparkles, icon_star, icon_star_filled, icon_trash, icon_volume,
-    icon_volume_off, list_card, modal_card_transition, popover_transition_for, pressed_fill,
-    progress_bar_fill, scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge,
+    icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors,
+    icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume, icon_volume_off,
+    list_card, modal_card_transition, popover_transition_for, pressed_fill, progress_bar_fill,
+    scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge, subtle_fill,
     switch_pill, type_body, type_control, type_label, type_page, type_section, type_small,
     type_title, warn,
 };
@@ -833,6 +833,7 @@ impl AppState {
             }
             if let Some(v) = patch.get("folder").and_then(|v| v.as_str()) {
                 cfg.folder = v.to_string();
+                self.art_base.captures_dir = Some(v.to_string());
             }
         }
         if self.status == HostStatus::Standalone {
@@ -850,6 +851,16 @@ impl AppState {
                                     .clone()
                                     .unwrap_or_else(|| "Exo couldn’t save that. Try again.".into()),
                             ));
+                        }
+                        if let Some(folder) =
+                            st.folder.as_deref().filter(|f| !f.is_empty()).or_else(|| {
+                                st.settings
+                                    .as_ref()
+                                    .map(|c| c.folder.as_str())
+                                    .filter(|f| !f.is_empty())
+                            })
+                        {
+                            s.art_base.captures_dir = Some(folder.to_string());
                         }
                         if st.settings.is_some() || st.state.is_some() {
                             s.media.capture_status = Some(st);
@@ -1032,9 +1043,14 @@ impl AppState {
     }
 
     pub fn dismiss_captures_layer(&mut self) -> bool {
+        if self.media.captures_ui.listening_hotkey.is_some() {
+            self.media.captures_ui.listening_hotkey = None;
+            return true;
+        }
         if !self.media.captures_open {
             return false;
         }
+        self.wake_top_bar_from_input();
         if self.media.lightbox.is_open() {
             self.media.lightbox.close();
             return true;
@@ -1048,10 +1064,6 @@ impl AppState {
                 return true;
             }
             self.close_snip_editor();
-            return true;
-        }
-        if self.media.captures_ui.listening_hotkey.is_some() {
-            self.media.captures_ui.listening_hotkey = None;
             return true;
         }
         if self.media.captures_ui.send_dialog.open {
@@ -1091,15 +1103,6 @@ impl AppState {
     }
 
     pub fn handle_captures_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        if !self.media.captures_open {
-            return false;
-        }
-        if self.media.lightbox.is_open() {
-            return false;
-        }
-        if self.media.snip_editor.is_some() {
-            return self.handle_snip_editor_key(ev, tx);
-        }
         if let Some(field) = self.media.captures_ui.listening_hotkey.clone() {
             if ev.key == Key::Escape {
                 self.media.captures_ui.listening_hotkey = None;
@@ -1107,16 +1110,26 @@ impl AppState {
             }
             if let Some(combo) = combo_from_key_event(ev) {
                 self.media.captures_ui.listening_hotkey = None;
-                let patch = match field.as_str() {
-                    "saveReplayKeys" => json!({ "saveReplayKeys": combo }),
-                    "recordKeys" => json!({ "recordKeys": combo }),
-                    "snipKeys" => json!({ "snipKeys": combo }),
+                let (row_key, patch) = match field.as_str() {
+                    "saveReplayKeys" => ("saveReplayKeys", json!({ "saveReplayKeys": combo })),
+                    "recordKeys" => ("recordKeys", json!({ "recordKeys": combo })),
+                    "snipKeys" => ("snipKeys", json!({ "snipKeys": combo })),
                     _ => return true,
                 };
-                self.capture_save_settings_patch("hotkey", patch);
+                self.capture_save_settings_patch(row_key, patch);
                 return true;
             }
             return true;
+        }
+        if !self.media.captures_open {
+            return false;
+        }
+        self.wake_top_bar_from_input();
+        if self.media.lightbox.is_open() {
+            return false;
+        }
+        if self.media.snip_editor.is_some() {
+            return self.handle_snip_editor_key(ev, tx);
         }
         if self.media.captures_ui.send_dialog.open {
             if ev.key == Key::Escape {
@@ -1243,7 +1256,7 @@ fn popover_row(
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .hover(hover_fill())
-            .focus_highlight(hover_fill())
+            .focus_fill(selected_fill())
             .press(pressed_fill())
             .hover_motion(SPRING_QUICK, SPRING_BASE)
             .focus_ring(
@@ -1413,30 +1426,41 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
 }
 
 fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>) -> El {
-    let thumb = item
-        .thumb
-        .as_deref()
-        .and_then(|u| s.capture_thumb_image(u, scale));
+    let thumb_src =
+        item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
+            (item.kind == "image" && !item.url.is_empty()).then_some(item.url.as_str())
+        });
+    let thumb = thumb_src
+        .and_then(|u| s.capture_thumb_image(u, scale))
+        .filter(|img| img.is_ready() && img.error().is_none());
     let selecting = s.media.captures_ui.selection.as_ref();
     let is_selected = selecting.is_some_and(|set| set.contains(&item.id));
+
+    let placeholder = el()
+        .key(format!("cap-card-placeholder-{}", item.id))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(subtle_fill())
+        .center()
+        .child(if item.kind == "video" {
+            icon_film(24.0, fg_muted())
+        } else {
+            icon_camera(24.0, fg_muted())
+        });
 
     let mut preview = el()
         .w_full()
         .aspect_ratio(16.0 / 9.0)
         .radius(RADIUS_SMALL)
-        .clip_rounded(RADIUS_SMALL);
+        .clip_rounded(RADIUS_SMALL)
+        .fill(art_surface_fill())
+        .border(1.0, card_border());
     if let Some(img) = thumb {
-        preview = preview.pixels_fit(img.pixels(), SurfaceFit::Fill);
+        preview = preview.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pixels_fit(img.pixels(), SurfaceFit::Fill),
+        );
     } else {
-        preview = preview
-            .fill(art_surface_fill())
-            .border(1.0, card_border())
-            .center()
-            .child(if item.kind == "video" {
-                icon_film(24.0, fg_muted())
-            } else {
-                icon_camera(24.0, fg_muted())
-            });
+        preview = preview.child(placeholder);
     }
 
     let mut overlay = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
@@ -1477,6 +1501,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                     .radius(RADIUS_PILL)
                     .fill(glass_plate_fill())
                     .hover(glass_panel_fill())
+                    .hover_alone()
                     .press(BG)
                     .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .motion(SPRING_QUICK)
@@ -1508,14 +1533,14 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
+        .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .grow(1.0)
         .min_w(0.0)
         .radius(RADIUS_SMALL)
+        .continuous_corners()
         .fill(TRANSPARENT)
-        .hover(hover_fill())
-        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_MOVE)
         .on_press(move |s: &mut AppState| {
@@ -1536,7 +1561,15 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
     if is_selected {
         card = card.outline(2.0, 2.0, FG);
     }
-    card.child(preview.child(overlay))
+    let hover_sheen = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
+        .fill(hover_fill())
+        .border(1.0, FG.alpha(0.18))
+        .group_opacity(0.0, 1.0)
+        .inert();
+    card.child(preview.child(hover_sheen).child(overlay))
 }
 
 fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
@@ -1863,8 +1896,16 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             .on_press(move |s: &mut AppState| s.capture_clip_export(&id_trim, "trim")),
         );
 
+    let video_cursor = if s.top_bar_hides_video_cursor() {
+        Cursor::Hidden
+    } else {
+        Cursor::Default
+    };
     let stage = if let Some(ref player) = s.media.clip_player {
-        el().w_full()
+        el().key("clip-ed-video")
+            .hit()
+            .cursor(video_cursor)
+            .w_full()
             .grow(1.0)
             .min_h(0.0)
             .radius(RADIUS_PANEL)
@@ -1873,7 +1914,10 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             .border(1.0, card_border())
             .video(player, SurfaceFit::Fit)
     } else {
-        el().w_full()
+        el().key("clip-ed-video")
+            .hit()
+            .cursor(video_cursor)
+            .w_full()
             .grow(1.0)
             .min_h(0.0)
             .radius(RADIUS_PANEL)
@@ -2192,9 +2236,9 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
     let is_fav = item.favourite;
 
     let info_btn = if ui.viewer_info_open {
-        IconBtn::primary("cap-viewer-info", "Info", icon_sparkles(14.0, PRIMARY_FG))
+        IconBtn::primary("cap-viewer-info", "Info", icon_info(14.0, PRIMARY_FG))
     } else {
-        IconBtn::secondary("cap-viewer-info", "Info", icon_sparkles(14.0, FG))
+        IconBtn::secondary("cap-viewer-info", "Info", icon_info(14.0, FG))
     }
     .checked(ui.viewer_info_open)
     .on_press(|s: &mut AppState| {
@@ -2295,6 +2339,11 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         );
 
     let stage = if item.kind == "video" {
+        let video_cursor = if s.top_bar_hides_video_cursor() {
+            Cursor::Hidden
+        } else {
+            Cursor::Default
+        };
         if let Some(ref player) = s.media.clip_player {
             col()
                 .grow(1.0)
@@ -2304,7 +2353,10 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 .gap(10.0)
                 .items_center()
                 .child(
-                    el().w_full()
+                    el().key("cap-viewer-video")
+                        .hit()
+                        .cursor(video_cursor)
+                        .w_full()
                         .grow(1.0)
                         .min_h(0.0)
                         .radius(RADIUS_PANEL)
@@ -2349,7 +2401,10 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 )
         } else {
             el().grow(1.0).min_w(0.0).h_full().padding(16.0).child(
-                el().w_full()
+                el().key("cap-viewer-video")
+                    .hit()
+                    .cursor(video_cursor)
+                    .w_full()
                     .h_full()
                     .radius(RADIUS_PANEL)
                     .fill(art_surface_fill())
@@ -2843,8 +2898,8 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
             let k = keys_label(keys);
             if k.is_empty() { "Set".into() } else { k }
         };
-        let err: Option<String> =
-            (!ok).then(|| "Another app already uses these keys. Pick others.".into());
+        let err: Option<String> = settings_err_for(s, field)
+            .or_else(|| (!ok).then(|| "Another app already uses these keys. Pick others.".into()));
         rec_rows.push(crate::settings::set_row(
             label,
             None,
@@ -3285,6 +3340,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
 
         let header = row()
             .w_full()
+            .h(70.0)
             .px(20.0)
             .pt(20.0)
             .pb(14.0)
@@ -3583,10 +3639,21 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .surface_color(glass_panel_fill())
             .text_color(FG)
             .border_color(glass_rim())
+            .on_index_change(|s: &mut AppState, _, _| s.wake_top_bar_from_input())
+            .on_close(|s: &mut AppState, _| s.wake_top_bar_from_input())
             .build(s)
             .map(|viewer| {
+                let viewer = viewer
+                    .modal_live(["top-bar", "top-bar-drag-strip"])
+                    .on_pointer_move_local(|s: &mut AppState, p, tx| {
+                        s.note_top_bar_pointer_move(p.window_y, tx);
+                    });
                 el().key("captures-lightbox-frame")
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .on_key(|s: &mut AppState, _, _| {
+                        s.wake_top_bar_from_input();
+                        false
+                    })
                     .child(viewer)
             })
         }
@@ -3602,9 +3669,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .modal(false, |s: &mut AppState| {
             s.dismiss_captures_layer();
         })
-        .modal_live(["top-bar"])
+        .modal_live(["top-bar", "top-bar-drag-strip"])
         .modal_scrim(scrim_fill())
         .focus_return("top-capture-btn")
+        .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            s.note_top_bar_pointer_move(p.window_y, tx);
+        })
+        .on_key(|s: &mut AppState, _, _| {
+            s.wake_top_bar_from_input();
+            false
+        })
         .child(
             el().key("captures-sheet-scrim")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -3635,6 +3709,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .continuous_corners()
                         .clip_rounded(RADIUS_SHEET)
                         .hit()
+                        .on_press(|_: &mut AppState| {})
                         .cursor(Cursor::Default)
                         .liquid_glass(exo_glass(ExoGlass::Sheet))
                         .transition(modal_card_transition())
@@ -4410,5 +4485,159 @@ mod tests {
                 size,
             );
         }
+    }
+
+    #[test]
+    fn capture_hotkey_recording_works_inside_settings_and_folder_updates_art_base() {
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.switch_room(crate::state::Room::Settings);
+        s.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        assert!(!s.media.captures_open);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mut t = 2.0 / 60.0;
+        let mut clicked = false;
+        for _ in 0..12 {
+            if let Some((rect, _)) = rt.presented("cap-hk-saveReplayKeys") {
+                let hx = rect[0] + rect[2] * 0.5;
+                let hy = rect[1] + rect[3] * 0.5;
+                if rt.element_at(hx, hy).is_some() && rt.contains("cap-hk-saveReplayKeys", hx, hy) {
+                    rt.pointer_move(hx, hy);
+                    rt.pointer_down(hx, hy);
+                    rt.pointer_up(hx, hy);
+                    rt.frame(t);
+                    clicked = true;
+                    break;
+                }
+            }
+            rt.wheel_xy(1100.0, 540.0, 0.0, -240.0);
+            rt.frame(t);
+            t += 1.0 / 60.0;
+            rt.settle_all();
+        }
+        assert!(clicked, "Save replay hotkey button must be clickable");
+        assert_eq!(
+            rt.state.media.captures_ui.listening_hotkey.as_deref(),
+            Some("saveReplayKeys")
+        );
+
+        let ev = KeyEvent {
+            key: Key::Text("r".into()),
+            mods: rune::Mods {
+                ctrl: true,
+                shift: true,
+                ..Default::default()
+            },
+        };
+        rt.update(|st, tx| {
+            assert!(st.handle_captures_key(&ev, tx));
+        });
+        assert!(rt.state.media.captures_ui.listening_hotkey.is_none());
+        assert_eq!(
+            rt.state
+                .media
+                .capture_status
+                .as_ref()
+                .and_then(|c| c.settings.as_ref())
+                .map(|c| c.save_replay_keys.as_str()),
+            Some("Ctrl+Shift+R")
+        );
+
+        rt.state.media.captures_ui.listening_hotkey = Some("snipKeys".into());
+        assert!(rt.state.dismiss_captures_layer());
+        assert!(rt.state.media.captures_ui.listening_hotkey.is_none());
+
+        rt.state
+            .capture_save_settings_patch("folder", json!({ "folder": "D:\\CapturesNew" }));
+        assert_eq!(
+            rt.state.art_base.captures_dir.as_deref(),
+            Some("D:\\CapturesNew")
+        );
+    }
+
+    #[test]
+    fn captures_sheet_reserves_card_size_shows_placeholder_and_empty_space_does_not_close() {
+        let mut s = AppState::with_demo_games();
+        s.media.captures_open = true;
+        let first_id = s.media.capture_items[0].id.clone();
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let card_rect = rt
+            .presented(&format!("cap-card-{first_id}"))
+            .expect("capture card on first frame")
+            .0;
+        assert!(card_rect[2] > 100.0 && card_rect[3] > 50.0);
+        assert!(
+            rt.presented(&format!("cap-card-placeholder-{first_id}"))
+                .is_some(),
+            "placeholder must be shown until thumbnail is ready"
+        );
+
+        let sheet_rect = rt.presented("captures-sheet").expect("captures-sheet").0;
+        let empty_x = sheet_rect[0] + sheet_rect[2] - 40.0;
+        let empty_y = sheet_rect[1] + sheet_rect[3] - 40.0;
+        rt.pointer_move(empty_x, empty_y);
+        rt.pointer_down(empty_x, empty_y);
+        rt.pointer_up(empty_x, empty_y);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.state.media.captures_open,
+            "clicking empty space inside captures sheet must not close it"
+        );
+
+        rt.pointer_move(4.0, 100.0);
+        rt.pointer_down(4.0, 100.0);
+        rt.pointer_up(4.0, 100.0);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(!rt.state.media.captures_open);
+    }
+
+    #[test]
+    fn captures_viewer_info_button_uses_info_icon() {
+        let mut s = AppState::with_demo_games();
+        s.media.captures_open = true;
+        let first_id = s.media.capture_items[0].id.clone();
+        s.media.open_capture_id = Some(first_id);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("cap-viewer-info").is_some());
+        let src = include_str!("captures.rs");
+        let info_block = src
+            .split("let info_btn =")
+            .nth(1)
+            .and_then(|rest| rest.split("let bar =").next())
+            .expect("info_btn block");
+        assert!(info_block.contains("icon_info("));
+        assert!(!info_block.contains("icon_sparkles("));
     }
 }

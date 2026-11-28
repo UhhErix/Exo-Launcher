@@ -1,5 +1,12 @@
 use rune::{Image, ImageCache};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+const FAILED_BACKOFF_BASE: Duration = Duration::from_secs(120);
+const FAILED_BACKOFF_MAX: Duration = Duration::from_secs(900);
+const MAX_FAILED_ENTRIES: usize = 4096;
+const HOT_EVICT_COOLDOWN: Duration = Duration::from_secs(10);
+const MAX_HOT_EVICT_ENTRIES: usize = 2048;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CacheRoom {
@@ -64,14 +71,31 @@ struct CacheEntry {
 }
 
 struct PendingWatch {
+    key: String,
     image: Image,
     room: CacheRoom,
+}
+
+struct FailedEntry {
+    room: CacheRoom,
+    failed_at: Instant,
+    cooldown: Duration,
+    attempts: u32,
+    last_used: u64,
+    stage: usize,
+}
+
+struct HotEvictEntry {
+    room: CacheRoom,
+    evicted_at: Instant,
 }
 
 const MAX_PENDING_WATCH: usize = 1024;
 
 pub struct ImageLruCache {
     entries: HashMap<String, CacheEntry>,
+    failed: HashMap<String, FailedEntry>,
+    hot_evicted: HashMap<String, HotEvictEntry>,
     total_bytes: usize,
     max_bytes: usize,
     max_entries: usize,
@@ -90,6 +114,8 @@ impl ImageLruCache {
     pub fn new(max_bytes: usize, max_entries: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            failed: HashMap::new(),
+            hot_evicted: HashMap::new(),
             total_bytes: 0,
             max_bytes: max_bytes.max(1 << 20),
             max_entries: max_entries.max(8),
@@ -139,6 +165,26 @@ impl ImageLruCache {
         self.pending.len()
     }
 
+    #[cfg(test)]
+    pub fn failed_len(&self) -> usize {
+        self.failed
+            .values()
+            .filter(|e| e.failed_at.elapsed() < e.cooldown)
+            .count()
+    }
+
+    #[cfg(test)]
+    pub fn expire_failures_for_test(&mut self) {
+        for entry in self.failed.values_mut() {
+            entry.cooldown = Duration::ZERO;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn expire_hot_evictions_for_test(&mut self) {
+        self.hot_evicted.clear();
+    }
+
     #[allow(dead_code)]
     pub fn settle_pending(&mut self) -> (bool, bool) {
         let before = self.pending.len();
@@ -167,7 +213,24 @@ impl ImageLruCache {
     }
 
     pub fn is_failed(&self, key: &str) -> bool {
-        matches!(self.entries.get(key), Some(e) if e.image.is_none())
+        self.failed
+            .get(key)
+            .is_some_and(|e| e.failed_at.elapsed() < e.cooldown)
+            || matches!(self.entries.get(key), Some(e) if e.image.is_none())
+    }
+
+    pub fn is_hot_evicted(&self, key: &str) -> bool {
+        (self.entries.len() >= self.max_entries || self.total_bytes >= self.max_bytes)
+            && self
+                .hot_evicted
+                .get(key)
+                .is_some_and(|e| e.evicted_at.elapsed() < HOT_EVICT_COOLDOWN)
+    }
+
+    pub fn mark_failed(&mut self, key: String, room: CacheRoom) -> bool {
+        let was_failed = self.is_failed(&key);
+        self.insert_staged(key, None, 0, room, 0.0, 1.0);
+        !was_failed
     }
 
     fn next_tick(&mut self) -> u64 {
@@ -177,9 +240,8 @@ impl ImageLruCache {
 
     pub fn get(&mut self, key: &str, cache: Option<&ImageCache>) -> Option<Option<Image>> {
         let tick = self.next_tick();
-        let mut needs_evict = false;
-        let out = {
-            let entry = self.entries.get_mut(key)?;
+        if let Some(entry) = self.entries.get_mut(key) {
+            let mut needs_evict = false;
             entry.last_used = tick;
             if let Some(ref img) = entry.image {
                 if let Some(ic) = cache {
@@ -202,16 +264,27 @@ impl ImageLruCache {
                     needs_evict = self.total_bytes > self.max_bytes;
                 }
             }
-            entry.image.clone()
-        };
-        if needs_evict {
-            self.evict_to_budget(Some(key));
+            let out = entry.image.clone();
+            if needs_evict {
+                self.evict_to_budget(Some(key));
+            }
+            return Some(out);
         }
-        Some(out)
+        if let Some(entry) = self.failed.get_mut(key)
+            && entry.failed_at.elapsed() < entry.cooldown
+        {
+            entry.last_used = tick;
+            return Some(None);
+        }
+        None
     }
 
     pub fn stage(&self, key: &str) -> usize {
-        self.entries.get(key).map_or(0, |e| e.stage)
+        self.entries
+            .get(key)
+            .map(|e| e.stage)
+            .or_else(|| self.failed.get(key).map(|e| e.stage))
+            .unwrap_or(0)
     }
 
     pub fn insert(
@@ -235,36 +308,56 @@ impl ImageLruCache {
         scale: f32,
     ) {
         let tick = self.next_tick();
-        if let Some(img) = image.as_ref()
-            && self.pending.len() < MAX_PENDING_WATCH
-        {
+        let Some(img) = image else {
+            if let Some(old) = self.entries.remove(&key) {
+                self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            }
+            self.pending.retain(|w| w.key != key);
+            self.hot_evicted.remove(&key);
+            let prev_attempts = self.failed.get(&key).map_or(0, |e| e.attempts);
+            let attempts = prev_attempts.saturating_add(1).min(4);
+            let shift = attempts.saturating_sub(1).min(3);
+            let cooldown = FAILED_BACKOFF_BASE
+                .checked_mul(1u32 << shift)
+                .unwrap_or(FAILED_BACKOFF_MAX)
+                .min(FAILED_BACKOFF_MAX);
+            self.failed.insert(
+                key,
+                FailedEntry {
+                    room,
+                    failed_at: Instant::now(),
+                    cooldown,
+                    attempts,
+                    last_used: tick,
+                    stage,
+                },
+            );
+            self.evict_failed_to_budget();
+            return;
+        };
+        self.failed.remove(&key);
+        self.hot_evicted.remove(&key);
+        self.pending.retain(|w| w.key != key);
+        if self.pending.len() < MAX_PENDING_WATCH {
             self.pending.push(PendingWatch {
+                key: key.clone(),
                 image: img.clone(),
                 room,
             });
         }
-        let pending_est = if image.is_some() {
-            estimate_pending_bytes(dim_pt, scale)
-        } else {
+        let pending_est = estimate_pending_bytes(dim_pt, scale);
+        let actual = img.decoded_bytes();
+        let bytes = if actual > 0 {
+            actual
+        } else if img.error().is_some() {
             0
-        };
-        let bytes = match image.as_ref() {
-            Some(img) => {
-                let actual = img.decoded_bytes();
-                if actual > 0 {
-                    actual
-                } else if img.error().is_some() {
-                    0
-                } else {
-                    pending_est
-                }
-            }
-            None => 0,
+        } else {
+            pending_est
         };
         if let Some(old) = self.entries.insert(
             key.clone(),
             CacheEntry {
-                image,
+                image: Some(img),
                 room,
                 last_used: tick,
                 bytes,
@@ -299,9 +392,25 @@ impl ImageLruCache {
         self.evict_to_budget(None);
     }
 
+    pub fn remove(&mut self, key: &str) {
+        if let Some(old) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+        }
+        self.failed.remove(key);
+        self.hot_evicted.remove(key);
+        self.pending.retain(|w| w.key != key);
+    }
+
+    pub fn clear_failed_for_room(&mut self, room: CacheRoom) {
+        self.failed.retain(|_, e| e.room != room);
+        self.hot_evicted.retain(|_, e| e.room != room);
+    }
+
     pub fn evict_room(&mut self, room: CacheRoom) -> usize {
         let before = self.entries.len();
         self.entries.retain(|_, e| e.room != room);
+        self.failed.retain(|_, e| e.room != room);
+        self.hot_evicted.retain(|_, e| e.room != room);
         self.pending.retain(|w| w.room != room);
         self.recompute_bytes();
         before.saturating_sub(self.entries.len())
@@ -309,12 +418,28 @@ impl ImageLruCache {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.failed.clear();
+        self.hot_evicted.clear();
         self.pending.clear();
         self.total_bytes = 0;
     }
 
     fn recompute_bytes(&mut self) {
         self.total_bytes = self.entries.values().map(|e| e.bytes).sum();
+    }
+
+    fn evict_failed_to_budget(&mut self) {
+        while self.failed.len() > MAX_FAILED_ENTRIES {
+            let victim = self
+                .failed
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, _)| k.clone());
+            let Some(k) = victim else {
+                break;
+            };
+            self.failed.remove(&k);
+        }
     }
 
     fn evict_to_budget(&mut self, protect: Option<&str>) {
@@ -343,6 +468,25 @@ impl ImageLruCache {
             };
             if let Some(old) = self.entries.remove(&k) {
                 self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+                self.pending.retain(|w| w.key != k);
+                if old.room != CacheRoom::Global
+                    && self.tick.saturating_sub(old.last_used)
+                        <= (self.max_entries as u64).saturating_add(64)
+                {
+                    if self.hot_evicted.len() >= MAX_HOT_EVICT_ENTRIES {
+                        self.hot_evicted
+                            .retain(|_, e| e.evicted_at.elapsed() < HOT_EVICT_COOLDOWN);
+                    }
+                    if self.hot_evicted.len() < MAX_HOT_EVICT_ENTRIES {
+                        self.hot_evicted.insert(
+                            k,
+                            HotEvictEntry {
+                                room: old.room,
+                                evicted_at: Instant::now(),
+                            },
+                        );
+                    }
+                }
             }
         }
     }
@@ -427,5 +571,87 @@ mod tests {
         assert_eq!(lru.pending_len(), 1);
         lru.evict_room(CacheRoom::Store);
         assert_eq!(lru.pending_len(), 0);
+    }
+
+    #[test]
+    fn remove_evicts_single_key_and_preserves_siblings() {
+        let ic = ImageCache::new(Arc::new(|| {}));
+        let mut lru = ImageLruCache::default();
+        let img_a = ic.rgba(2, 2, vec![10; 16]);
+        let img_b = ic.rgba(2, 2, vec![20; 16]);
+        let _ = img_a.wait();
+        let _ = img_b.wait();
+        lru.insert("st-a".into(), Some(img_a), CacheRoom::Store, 64.0, 1.0);
+        lru.insert("st-b".into(), Some(img_b), CacheRoom::Store, 64.0, 1.0);
+        assert_eq!(lru.len(), 2);
+        assert_eq!(lru.pending_len(), 2);
+        let bytes_before = lru.total_bytes();
+
+        lru.remove("st-a");
+        assert_eq!(lru.len(), 1);
+        assert_eq!(lru.pending_len(), 1);
+        assert!(lru.total_bytes() < bytes_before);
+        assert!(lru.get("st-a", Some(&ic)).is_none());
+        assert!(lru.get("st-b", Some(&ic)).is_some());
+    }
+
+    #[test]
+    fn failed_entries_stay_out_of_lru_budget_and_support_retry_paths() {
+        let ic = ImageCache::new(Arc::new(|| {}));
+        let mut lru = ImageLruCache::new(64 << 20, 16);
+        for i in 0..16 {
+            let img = ic.rgba(4, 4, vec![(i * 10) as u8; 64]);
+            let _ = img.wait();
+            lru.insert(format!("ok-{i}"), Some(img), CacheRoom::Discord, 64.0, 1.0);
+        }
+        assert_eq!(lru.len(), 16);
+
+        for i in 0..128 {
+            assert!(lru.mark_failed(format!("fail-dc-{i}"), CacheRoom::Discord));
+        }
+        assert!(lru.mark_failed("fail-store-0".into(), CacheRoom::Store));
+        assert_eq!(lru.len(), 16);
+        assert_eq!(lru.failed_len(), 129);
+        assert!(!lru.mark_failed("fail-dc-0".into(), CacheRoom::Discord));
+        assert!(matches!(lru.get("fail-dc-0", Some(&ic)), Some(None)));
+        assert!(lru.get("ok-0", Some(&ic)).flatten().is_some());
+
+        lru.remove("fail-dc-0");
+        assert!(!lru.is_failed("fail-dc-0"));
+        assert!(lru.get("fail-dc-0", Some(&ic)).is_none());
+
+        lru.clear_failed_for_room(CacheRoom::Discord);
+        assert!(!lru.is_failed("fail-dc-1"));
+        assert!(lru.is_failed("fail-store-0"));
+
+        lru.expire_failures_for_test();
+        assert!(!lru.is_failed("fail-store-0"));
+        assert!(lru.get("fail-store-0", Some(&ic)).is_none());
+    }
+
+    #[test]
+    fn evict_to_budget_prunes_pending_and_guards_hot_evictions() {
+        let ic = ImageCache::new(Arc::new(|| {}));
+        let mut lru = ImageLruCache::new(64 << 20, 8);
+        for i in 0..12 {
+            let img = ic.rgba(4, 4, vec![(i * 15) as u8; 64]);
+            lru.insert(format!("k-{i}"), Some(img), CacheRoom::Discord, 64.0, 1.0);
+        }
+        assert_eq!(lru.len(), 8);
+        assert_eq!(lru.pending_len(), 8);
+        assert!(lru.is_hot_evicted("k-0"));
+        lru.expire_hot_evictions_for_test();
+        assert!(!lru.is_hot_evicted("k-0"));
+    }
+
+    #[test]
+    fn insert_staged_deduplicates_pending_watches_by_key() {
+        let ic = ImageCache::new(Arc::new(|| {}));
+        let mut lru = ImageLruCache::default();
+        let a = ic.rgba(2, 2, vec![10; 16]);
+        let b = ic.rgba(2, 2, vec![20; 16]);
+        lru.insert("dup".into(), Some(a), CacheRoom::Discord, 64.0, 1.0);
+        lru.insert("dup".into(), Some(b), CacheRoom::Discord, 64.0, 1.0);
+        assert_eq!(lru.pending_len(), 1);
     }
 }

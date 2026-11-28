@@ -833,4 +833,13 @@ public sealed class FpsCounterTests
         Assert.False(FpsOverlay.CanUseLiquidGlass(highContrast: true, backdropSupported: true));
         Assert.False(FpsOverlay.CanUseLiquidGlass(highContrast: false, backdropSupported: false));
     }
+
+    [Fact]
+    public void LiveReading_CapturesFpsLowAndTickForHubFallback()
+    {
+        var reading = new FpsCounter.LiveReading(144, 118, 12_345);
+        Assert.Equal(144, reading.Fps);
+        Assert.Equal(118, reading.Low);
+        Assert.Equal(12_345, reading.TickMs);
+    }
 }

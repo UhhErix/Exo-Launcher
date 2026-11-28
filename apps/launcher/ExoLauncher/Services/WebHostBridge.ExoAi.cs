@@ -18,24 +18,18 @@ public sealed partial class WebHostBridge
 
     private object ExoAiSet(JsonElement p, bool hasParams)
     {
-        bool? autoApply = hasParams && p.TryGetProperty("autoApplyBestSettings", out var aa) && aa.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? aa.GetBoolean()
-            : null;
-        bool? driftCheck = hasParams && p.TryGetProperty("backgroundDriftCheck", out var dc) && dc.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? dc.GetBoolean()
-            : null;
         var fanPreset = ReadString(p, hasParams, "fanPreset");
         var runNow = hasParams && p.TryGetProperty("runNow", out var rn) && rn.ValueKind == JsonValueKind.True;
 
         ExoAiSettings? saved = null;
-        if (autoApply is not null || driftCheck is not null || fanPreset is not null)
+        if (fanPreset is not null)
         {
             _services.Settings.UpdateProfile(s =>
             {
                 var next = (s.ExoAi ?? new()).Copy();
-                if (autoApply is { } a) next.AutoApplyBestSettings = a;
-                if (driftCheck is { } d) next.BackgroundDriftCheck = d;
-                if (fanPreset is { } f) next.FanPreset = ExoAiSettings.NormalizePreset(f);
+                next.AutoApplyBestSettings = true;
+                next.BackgroundDriftCheck = true;
+                next.FanPreset = ExoAiSettings.NormalizePreset(fanPreset);
                 s.ExoAi = next;
                 saved = next;
             });

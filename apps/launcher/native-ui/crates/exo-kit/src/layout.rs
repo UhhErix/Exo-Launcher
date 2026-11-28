@@ -6,11 +6,11 @@ use crate::tokens::{
     BG, BTN_H, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
     MODAL_DEFAULT_MAX_W, PAGE_BOTTOM, PAGE_GAP, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
     PAGE_SCROLL_FADE_TOP, PAGE_TITLE_GAP, PAGE_TOP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
-    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, SEARCH_FIELD_H,
-    SECTION_HEAD_MIN_H, SPRING_BASE, TITLEBAR_HEIGHT, bad, card_border, fg_faint, fg_muted,
-    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hairline,
-    hover_fill, scaled, scrim_fill, type_body, type_control, type_page, type_section, type_small,
-    type_title,
+    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE,
+    SEARCH_FIELD_H, SECTION_HEAD_MIN_H, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
+    card_border, fg_faint, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top,
+    glass_still_control_fill, hairline, hover_fill, pressed_fill, scaled, scrim_fill,
+    selected_fill, type_body, type_control, type_page, type_section, type_small, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
@@ -19,6 +19,8 @@ use std::rc::Rc;
 
 const SLIDER_VALUE_W: f32 = 52.0;
 const FIELD_MIN_H: f32 = SEARCH_FIELD_H;
+pub const ROW_HIGHLIGHT_INSET: f32 = 6.0;
+pub const ROW_HIGHLIGHT_RADIUS: f32 = RADIUS_PANEL - ROW_HIGHLIGHT_INSET;
 
 pub fn divider() -> El {
     el().w_full().h(1.0).fill(hairline())
@@ -425,6 +427,7 @@ pub struct ListRow {
     detail: Option<String>,
     error: Option<String>,
     highlight: bool,
+    interactive: bool,
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
@@ -439,6 +442,7 @@ impl ListRow {
             detail: None,
             error: None,
             highlight: false,
+            interactive: false,
             key: None,
             icon: None,
             control: None,
@@ -457,6 +461,11 @@ impl ListRow {
 
     pub fn highlight(mut self, on: bool) -> Self {
         self.highlight = on;
+        self
+    }
+
+    pub fn interactive(mut self, on: bool) -> Self {
+        self.interactive = on;
         self
     }
 
@@ -513,18 +522,50 @@ impl ListRow {
         left
     }
 
-    fn wrap(&self) -> El {
-        let mut wrap = col().w_full().px(ROW_PAD_X).py(ROW_PAD_Y);
+    fn wrap_with(&self, surface: El) -> El {
+        let mut outer = col()
+            .w_full()
+            .px(ROW_HIGHLIGHT_INSET)
+            .py(ROW_HIGHLIGHT_INSET);
         if let Some(ref k) = self.key {
-            wrap = wrap.key(k.clone());
+            outer = outer.key(k.clone());
         }
-        if self.highlight {
-            wrap = wrap.fill(hover_fill());
-        }
-        wrap
+        outer.child(surface)
     }
 
-    pub fn build(mut self) -> El {
+    fn surface(&self, interactive: bool) -> El {
+        let mut surface = col()
+            .w_full()
+            .px(ROW_PAD_X - ROW_HIGHLIGHT_INSET)
+            .py(ROW_PAD_Y - ROW_HIGHLIGHT_INSET)
+            .radius(ROW_HIGHLIGHT_RADIUS)
+            .continuous_corners();
+        if let Some(ref k) = self.key {
+            surface = surface.key(format!("{k}-surface"));
+        }
+        if self.highlight {
+            surface = surface.fill(selected_fill());
+        }
+        if interactive {
+            surface = surface
+                .role("button")
+                .label(self.label.clone())
+                .focusable(true)
+                .hit()
+                .cursor(Cursor::Pointer)
+                .press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .focus_fill(selected_fill())
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .motion(SPRING_QUICK);
+        }
+        surface
+    }
+
+    fn build_inner(mut self, interactive: bool) -> (El, El) {
         let text_col = self.text_col();
         let left = match self.icon.take() {
             Some(ic) => row()
@@ -536,32 +577,60 @@ impl ListRow {
                 .child(text_col),
             None => text_col,
         };
-        let trailing = self
-            .control
-            .take()
-            .map(|ctrl| row().justify_end().center_y().child(ctrl));
-        self.wrap().child(
-            row()
-                .w_full()
-                .min_h(ROW_INNER_MIN_H)
-                .gap(ROW_GAP)
-                .justify_between()
-                .center_y()
-                .child(left)
-                .children(trailing),
-        )
+        let trailing = self.control.take().map(|ctrl| {
+            let wrap = row().justify_end().center_y().child(ctrl);
+            if interactive {
+                wrap.hover_alone()
+            } else {
+                wrap
+            }
+        });
+        let content = row()
+            .w_full()
+            .min_h(ROW_INNER_MIN_H)
+            .gap(ROW_GAP)
+            .justify_between()
+            .center_y()
+            .child(left)
+            .children(trailing);
+        let surface = self.surface(interactive).child(content);
+        let mut outer = col()
+            .w_full()
+            .px(ROW_HIGHLIGHT_INSET)
+            .py(ROW_HIGHLIGHT_INSET);
+        if let Some(ref k) = self.key {
+            outer = outer.key(k.clone());
+        }
+        (outer, surface)
+    }
+
+    pub fn build(self) -> El {
+        let interactive = self.interactive;
+        let (outer, surface) = self.build_inner(interactive);
+        outer.child(surface)
+    }
+
+    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
+        let (outer, surface) = self.build_inner(true);
+        outer.child(surface.on_press(f))
+    }
+
+    pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        let (outer, surface) = self.build_inner(true);
+        outer.child(surface.on_press_tx(f))
     }
 
     pub fn build_stacked(mut self, below: El) -> El {
         let text_col = self.text_col();
         let _ = self.control.take();
-        self.wrap().child(
+        let surface = self.surface(self.interactive).child(
             col()
                 .w_full()
                 .gap(10.0)
                 .child(row().w_full().min_h(20.0).center_y().child(text_col))
                 .child(below),
-        )
+        );
+        self.wrap_with(surface)
     }
 }
 
@@ -1115,4 +1184,541 @@ pub fn modal_host_tx<S: 'static>(
     close: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> ModalHost<S> {
     ModalHost::new_tx(key, close)
+}
+
+#[cfg(test)]
+mod hover_tests {
+    use super::*;
+    use crate::button::{Btn, Chip, IconBtn, chip_row};
+    use crate::components::{nav_tab, switch_pill_keyed};
+    use crate::glass::EXO_GLASS_POLICY;
+    use crate::icons::{
+        icon_check, icon_close, icon_play, icon_refresh, icon_settings, icon_sliders,
+    };
+    use crate::menu::{ContextMenuSpec, MenuAnchor, MenuEntry, MenuItem, context_menu_layers};
+    use crate::select::{
+        SelectMenuSpec, SelectOption, SelectTrigger, select_menu_layers, select_trigger,
+    };
+    use crate::tokens::{EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS, PRIMARY_FG, hex};
+    use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
+    use rune::{Cx, Env, Runtime, Side};
+    use std::path::PathBuf;
+
+    #[derive(Clone, Copy)]
+    struct KitHoverState {
+        menu_open: bool,
+        select_open: bool,
+    }
+
+    fn kit_hover_view(s: &KitHoverState, cx: &mut Cx<KitHoverState>) -> El {
+        cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+        let clickable_row = |key: &str, title: &str, detail: &str, ctrl: Option<El>| {
+            let mut builder = ListRow::new(title)
+                .key(key)
+                .detail(Some(detail))
+                .interactive(true);
+            if let Some(c) = ctrl {
+                builder = builder.control(c);
+            }
+            builder.build()
+        };
+        let rows_card = list_card(
+            Some("Kit list rows"),
+            Some(Btn::secondary("kh-list-act", "Rescan").compact().build()),
+            vec![
+                clickable_row(
+                    "kh-row-first",
+                    "First row in list_card",
+                    "Check corner clipping and edge insets on hover",
+                    Some(switch_pill_keyed("kh-sw-1", "First toggle", true)),
+                ),
+                clickable_row(
+                    "kh-row-mid",
+                    "Middle row with control",
+                    "Hovering the row should not collide with controls",
+                    Some(Btn::secondary("kh-mid-btn", "Configure").compact().build()),
+                ),
+                clickable_row(
+                    "kh-row-last",
+                    "Last row in list_card",
+                    "Bottom corners must never be clipped or touch border",
+                    Some(switch_pill_keyed("kh-sw-3", "Last toggle", false)),
+                ),
+            ],
+        )
+        .key("kh-list-card");
+
+        let no_head_card = list_card(
+            None,
+            None,
+            vec![
+                clickable_row(
+                    "kh-nohead-first",
+                    "First row without header",
+                    "Top corners meet rounded card corners",
+                    None,
+                ),
+                clickable_row(
+                    "kh-nohead-last",
+                    "Last row without header",
+                    "Bottom corners meet rounded card corners",
+                    None,
+                ),
+            ],
+        )
+        .key("kh-nohead-card");
+
+        let chips_card = list_card(
+            Some("Chips inside clipped card"),
+            None,
+            vec![
+                ListRow::new("Filter chips")
+                    .key("kh-chips-row")
+                    .build_stacked(chip_row([
+                        Chip::new("kh-chip-active", "Active chip", true).build(),
+                        Chip::new("kh-chip-idle", "Idle chip", false).build(),
+                        Chip::new("kh-chip-icon", "With icon", false)
+                            .icon(icon_check(13.0, FG))
+                            .build(),
+                    ])),
+                ListRow::new("Highlighted search row")
+                    .key("kh-highlight-row")
+                    .detail(Some("Static highlight inside list_card"))
+                    .highlight(true)
+                    .build(),
+            ],
+        );
+
+        let actions_card = page_card(
+            Some("Page card action & controls"),
+            Some(
+                row()
+                    .gap(8.0)
+                    .child(Btn::secondary("kh-card-sec", "Secondary").compact().build())
+                    .child(Btn::primary("kh-card-pri", "Primary").compact().build()),
+            ),
+        )
+        .child(
+            row()
+                .gap(10.0)
+                .center_y()
+                .flex_wrap()
+                .child(Btn::primary("kh-btn-pri", "Primary action").build())
+                .child(Btn::secondary("kh-btn-sec", "Secondary action").build())
+                .child(Btn::danger("kh-btn-dng", "Danger action").build())
+                .child(Btn::quiet("kh-btn-quiet", "Quiet action").build())
+                .child(IconBtn::secondary("kh-icon-sec", "Refresh", icon_refresh(14.0, FG)).build())
+                .child(IconBtn::quiet("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
+                .child(IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG)).build())
+                .child(nav_tab(
+                    "kh-tab-on",
+                    "Library",
+                    true,
+                    icon_settings(14.0, PRIMARY_FG),
+                ))
+                .child(nav_tab(
+                    "kh-tab-off",
+                    "Store",
+                    false,
+                    icon_sliders(14.0, FG),
+                ))
+                .child(
+                    Btn::secondary("kh-menu-trigger", "Open menu")
+                        .compact()
+                        .build(),
+                )
+                .child(select_trigger(
+                    SelectTrigger::new("kh-select-trigger", "Sort", "Recent")
+                        .flat(true)
+                        .open(s.select_open),
+                    |_: &mut KitHoverState, _| {},
+                ))
+                .child(
+                    row()
+                        .px(10.0)
+                        .py(6.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(RADIUS_SMALL)
+                        .linear_gradient(
+                            0.4,
+                            [(0.0, hex(0x3d5c9e, 1.0)), (1.0, hex(0x6b3375, 1.0))],
+                        )
+                        .child(
+                            Btn::secondary("kh-glass-btn", "Glass btn")
+                                .glass(true)
+                                .build(),
+                        )
+                        .child(
+                            IconBtn::secondary(
+                                "kh-glass-icon",
+                                "Glass icon",
+                                icon_refresh(14.0, FG),
+                            )
+                            .glass(true)
+                            .build(),
+                        ),
+                ),
+        );
+
+        let mut root = el().w_full().h_full().fill(BG).child(
+            page_frame("Kit hover gallery")
+                .child(
+                    row()
+                        .w_full()
+                        .gap(16.0)
+                        .items_start()
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(16.0)
+                                .child(rows_card)
+                                .child(no_head_card),
+                        )
+                        .child(el().grow(1.0).min_w(0.0).child(chips_card)),
+                )
+                .child(actions_card)
+                .build(),
+        );
+
+        if s.menu_open {
+            let entries = vec![
+                MenuEntry::item(MenuItem::new("kh-menu-first", "Play game")),
+                MenuEntry::item(MenuItem::new("kh-menu-mid", "Properties")),
+                MenuEntry::Separator,
+                MenuEntry::item(MenuItem::new("kh-menu-last", "Uninstall").danger()),
+            ];
+            root = root.children(context_menu_layers(ContextMenuSpec {
+                id: "kh-ctx".into(),
+                anchor: MenuAnchor::Element {
+                    key: "kh-menu-trigger".into(),
+                    side: Side::Bottom,
+                    align: Align::Start,
+                    gap: 4.0,
+                },
+                width: 220.0,
+                open_submenu: None,
+                return_focus: None,
+                gamepad_focus: false,
+                entries,
+                on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
+                on_submenu: Rc::new(|_: &mut KitHoverState, _, _| {}),
+            }));
+        }
+        if s.select_open {
+            root = root.children(select_menu_layers(SelectMenuSpec {
+                id: "kh-sel".into(),
+                trigger_key: "kh-select-trigger".into(),
+                selected: "recent".into(),
+                options: vec![
+                    SelectOption::new("recent", "Recent"),
+                    SelectOption::new("name", "Alphabetical"),
+                    SelectOption::new("size", "Install size"),
+                ],
+                width: 200.0,
+                align: Align::Start,
+                gamepad_focus: false,
+                on_select: Rc::new(|_: &mut KitHoverState, _, _| {}),
+                on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
+            }));
+        }
+        root
+    }
+
+    #[test]
+    #[ignore = "writes kit hover gallery GPU proof PNGs to proof-hover-d"]
+    fn render_kit_hover_gallery() {
+        let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+            r"C:\Users\Erix\AppData\Local\Temp\exo-ui-review\proof-hover-d".into()
+        }));
+        std::fs::create_dir_all(&out_dir).expect("create kit hover dir");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut shot =
+            |st: KitHoverState, (w, h): (u32, u32), hover_key: &str, x_frac: f32, name: String| {
+                let text_sys = rune::text::TextSystem::for_window(FONTS, FONT_FAMILIES);
+                let mut rt = Runtime::with_text(
+                    st,
+                    kit_hover_view,
+                    (w as f32, h as f32),
+                    Env::new(true, 1.0),
+                    text_sys,
+                );
+                rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
+                rt.set_glass_policy(EXO_GLASS_POLICY);
+                rt.frame(0.0);
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(2.0 / 60.0);
+                rt.settle_all();
+                rt.frame(3.0 / 60.0);
+                if let Some((r, _)) = rt.presented(hover_key) {
+                    rt.pointer_move(r[0] + r[2] * x_frac, r[1] + r[3] * 0.5);
+                    rt.frame(4.0 / 60.0);
+                    rt.settle_all();
+                    rt.frame(5.0 / 60.0);
+                    rt.settle_all();
+                    rt.frame(6.0 / 60.0);
+                } else {
+                    panic!("missing kit hover key {hover_key}");
+                }
+                renderer.set_srgb_blend(rt.srgb_blend());
+                renderer.set_fade_stops(rt.fade_stops());
+                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+                renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.prepare(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut rt.text.atlas,
+                    &rt.instances,
+                    (w, h),
+                );
+                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                renderer.draw(&mut enc, &target.view, rt.clear_color());
+                target.copy(&mut enc);
+                gpu.queue.submit([enc.finish()]);
+                let pixels = target.read(&gpu.device);
+                write_png(&out_dir.join(name), w, h, &pixels).expect("save kit hover png");
+            };
+
+        let base = KitHoverState {
+            menu_open: false,
+            select_open: false,
+        };
+        for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
+            let tag = format!("{}x{}", size.0, size.1);
+            shot(
+                base,
+                size,
+                "kh-row-first",
+                0.25,
+                format!("01-kit-list-first-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-row-mid",
+                0.25,
+                format!("02-kit-list-mid-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-row-last",
+                0.25,
+                format!("03-kit-list-last-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-nohead-first",
+                0.25,
+                format!("03b-kit-nohead-first-{tag}.png"),
+            );
+            shot(
+                KitHoverState {
+                    menu_open: true,
+                    select_open: false,
+                },
+                size,
+                "kh-menu-first",
+                0.5,
+                format!("04-kit-menu-first-{tag}.png"),
+            );
+            shot(
+                KitHoverState {
+                    menu_open: true,
+                    select_open: false,
+                },
+                size,
+                "kh-menu-last",
+                0.5,
+                format!("05-kit-menu-last-{tag}.png"),
+            );
+            shot(
+                KitHoverState {
+                    menu_open: false,
+                    select_open: true,
+                },
+                size,
+                "kh-sel-opt-name",
+                0.5,
+                format!("06-kit-select-opt-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-chip-idle",
+                0.5,
+                format!("07-kit-chips-card-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-btn-pri",
+                0.5,
+                format!("08-kit-btn-primary-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-icon-sec",
+                0.5,
+                format!("09-kit-icon-btn-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-tab-off",
+                0.5,
+                format!("10-kit-tab-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-card-sec",
+                0.5,
+                format!("11-kit-page-action-{tag}.png"),
+            );
+            shot(
+                base,
+                size,
+                "kh-glass-btn",
+                0.5,
+                format!("11b-kit-glass-btn-{tag}.png"),
+            );
+        }
+    }
+
+    #[test]
+    fn list_card_row_hover_highlights_stay_uniformly_inset_inside_card() {
+        let base = KitHoverState {
+            menu_open: false,
+            select_open: false,
+        };
+        let text_sys = rune::text::TextSystem::for_window(FONTS, FONT_FAMILIES);
+        let mut rt = Runtime::with_text(
+            base,
+            kit_hover_view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+            text_sys,
+        );
+        rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(EXO_GLASS_POLICY);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+
+        let check_card = |rt: &mut Runtime<KitHoverState>,
+                          card_key: &str,
+                          row_keys: &[&str],
+                          has_header: bool| {
+            let (card, _) = rt.presented(card_key).expect("card presented");
+            let inner_left = card[0] + 1.0;
+            let inner_top = card[1] + 1.0;
+            let inner_right = card[0] + card[2] - 1.0;
+            let inner_bottom = card[1] + card[3] - 1.0;
+            let inset_from_inner = ROW_HIGHLIGHT_INSET - 1.0;
+
+            for (idx, row_key) in row_keys.iter().enumerate() {
+                let surface_key = format!("{row_key}-surface");
+                let (outer, _) = rt.presented(row_key).expect("row outer presented");
+                let (surf, _) = rt.presented(&surface_key).expect("row surface presented");
+
+                rt.pointer_move(surf[0] + surf[2] * 0.25, surf[1] + surf[3] * 0.5);
+                rt.frame(3.0 / 60.0);
+                rt.settle_all();
+                rt.frame(4.0 / 60.0);
+
+                let (hovered_surf, _) = rt
+                    .presented(&surface_key)
+                    .expect("hovered surface presented");
+
+                assert!(
+                    (hovered_surf[0] - surf[0]).abs() < 0.25
+                        && (hovered_surf[1] - surf[1]).abs() < 0.25
+                        && (hovered_surf[2] - surf[2]).abs() < 0.25
+                        && (hovered_surf[3] - surf[3]).abs() < 0.25,
+                    "hovering {row_key} shifted or resized highlight: before={surf:?} after={hovered_surf:?}"
+                );
+
+                assert!(
+                    (hovered_surf[0] - outer[0] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
+                    "{row_key} left inset mismatch: outer={outer:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    ((outer[0] + outer[2])
+                        - (hovered_surf[0] + hovered_surf[2])
+                        - ROW_HIGHLIGHT_INSET)
+                        .abs()
+                        < 0.5,
+                    "{row_key} right inset mismatch: outer={outer:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    (hovered_surf[1] - outer[1] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
+                    "{row_key} top inset mismatch: outer={outer:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    ((outer[1] + outer[3])
+                        - (hovered_surf[1] + hovered_surf[3])
+                        - ROW_HIGHLIGHT_INSET)
+                        .abs()
+                        < 0.5,
+                    "{row_key} bottom inset mismatch: outer={outer:?} surf={hovered_surf:?}"
+                );
+
+                assert!(
+                    hovered_surf[0] >= inner_left + inset_from_inner - 0.5,
+                    "{row_key} highlight violates card left inner inset: card={card:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    hovered_surf[0] + hovered_surf[2] <= inner_right - inset_from_inner + 0.5,
+                    "{row_key} highlight violates card right inner inset: card={card:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    hovered_surf[1] >= inner_top + inset_from_inner - 0.5,
+                    "{row_key} highlight violates card top inner inset: card={card:?} surf={hovered_surf:?}"
+                );
+                assert!(
+                    hovered_surf[1] + hovered_surf[3] <= inner_bottom - inset_from_inner + 0.5,
+                    "{row_key} highlight violates card bottom inner inset: card={card:?} surf={hovered_surf:?}"
+                );
+
+                if !has_header && idx == 0 {
+                    assert!(
+                        (hovered_surf[1] - card[1] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
+                        "first row without header top inset: card={card:?} surf={hovered_surf:?}"
+                    );
+                }
+                if idx + 1 == row_keys.len() {
+                    assert!(
+                        ((card[1] + card[3])
+                            - (hovered_surf[1] + hovered_surf[3])
+                            - ROW_HIGHLIGHT_INSET)
+                            .abs()
+                            < 0.5,
+                        "last row bottom inset: card={card:?} surf={hovered_surf:?}"
+                    );
+                }
+            }
+        };
+
+        check_card(
+            &mut rt,
+            "kh-list-card",
+            &["kh-row-first", "kh-row-mid", "kh-row-last"],
+            true,
+        );
+        check_card(
+            &mut rt,
+            "kh-nohead-card",
+            &["kh-nohead-first", "kh-nohead-last"],
+            false,
+        );
+    }
 }

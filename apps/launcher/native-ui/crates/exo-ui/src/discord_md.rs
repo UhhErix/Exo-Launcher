@@ -7,8 +7,19 @@ use exo_kit::{
 };
 pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
 use exo_rpc::DiscordUser;
-use rune::{Color, Cursor, El, Link, LinkPaint, Span, TextStyle, col, el, row, text};
+use rune::{
+    Color, Cursor, El, InlineImage, Link, LinkPaint, Pixels, Span, TextStyle, col, el, row, text,
+};
 use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineCustomEmoji {
+    pub start: usize,
+    pub end: usize,
+    pub id: String,
+    pub name: String,
+    pub animated: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct ParsedInline {
@@ -16,6 +27,7 @@ pub struct ParsedInline {
     pub spans: Vec<Span>,
     pub strikes: Vec<(usize, usize)>,
     pub links: Vec<(usize, usize, String)>,
+    pub custom_emojis: Vec<InlineCustomEmoji>,
     pub has_spoiler: bool,
 }
 
@@ -111,6 +123,7 @@ pub(crate) fn parse_inline_with_lookup<'a>(
         spans: Vec::new(),
         strikes: Vec::new(),
         links: Vec::new(),
+        custom_emojis: Vec::new(),
         has_spoiler: false,
     };
     let cx = InlineCx {
@@ -324,16 +337,27 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                 i = i + 2 + close_rel;
                 continue;
             }
-            if let Some(rest) = token.strip_prefix("a:").or_else(|| token.strip_prefix(':'))
-                && let Some((ename, _)) = rest.split_once(':')
+            let custom_em = if let Some(rest) = token.strip_prefix("a:") {
+                Some((true, rest))
+            } else {
+                token.strip_prefix(':').map(|rest| (false, rest))
+            };
+            if let Some((animated, rest)) = custom_em
+                && let Some((ename, eid)) = rest.split_once(':')
                 && !ename.is_empty()
+                && !eid.is_empty()
+                && eid.chars().all(|c| c.is_ascii_digit())
             {
                 let start = out.plain.len();
                 out.plain.push_str(&format!(":{ename}:"));
                 let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
-                sp.color = Some(FG);
-                out.spans.push(sp);
+                out.custom_emojis.push(InlineCustomEmoji {
+                    start,
+                    end,
+                    id: eid.to_string(),
+                    name: ename.to_string(),
+                    animated,
+                });
                 i = i + 2 + close_rel;
                 continue;
             }
@@ -431,19 +455,113 @@ fn push_url(out: &mut ParsedInline, url: &str) {
     out.links.push((start, end, url.to_string()));
 }
 
+pub(crate) fn extract_custom_emojis(content: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let bytes = content.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == b'<'
+            && let Some(close_rel) = content[i + 1..].find('>')
+        {
+            let token = &content[i + 1..i + 1 + close_rel];
+            let pair = if let Some(rest) = token.strip_prefix("a:") {
+                Some((true, rest))
+            } else {
+                token.strip_prefix(':').map(|rest| (false, rest))
+            };
+            if let Some((animated, rest)) = pair
+                && let Some((ename, eid)) = rest.split_once(':')
+                && !ename.is_empty()
+                && !eid.is_empty()
+                && eid.chars().all(|c| c.is_ascii_digit())
+            {
+                let id_s = eid.to_string();
+                if !out.iter().any(|(k, a)| k == &id_s && *a == animated) {
+                    out.push((id_s, animated));
+                }
+                i = i + 2 + close_rel;
+                continue;
+            }
+        }
+        let ch = content[i..].chars().next().unwrap_or(' ');
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub(crate) fn is_custom_emoji_only_message(content: &str) -> bool {
+    let mut rest = content.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    let mut count = 0usize;
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let Some(after_lt) = rest.strip_prefix('<') else {
+            return false;
+        };
+        let Some(close) = after_lt.find('>') else {
+            return false;
+        };
+        let token = &after_lt[..close];
+        let body = token.strip_prefix("a:").or_else(|| token.strip_prefix(':'));
+        let Some(body) = body else {
+            return false;
+        };
+        let Some((name, id)) = body.split_once(':') else {
+            return false;
+        };
+        if name.is_empty() || id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        count += 1;
+        if count > 27 {
+            return false;
+        }
+        rest = &after_lt[close + 1..];
+    }
+    count > 0
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_inline_text<'a>(
     line: &str,
     mentions: &[DiscordUser],
     channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
     role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
     style: TextStyle,
     color: Color,
     msg_id: &str,
     reveal_spoilers: bool,
+    jumbo_emoji: bool,
 ) -> El {
-    let parsed =
+    let mut parsed =
         parse_inline_with_lookup(line, mentions, channel_lookup, role_lookup, reveal_spoilers);
+    let emoji_px = if jumbo_emoji {
+        40.0
+    } else {
+        (style.size * 1.35).clamp(18.0, 26.0)
+    };
+    let ascent = if jumbo_emoji { 34.0 } else { emoji_px * 0.80 };
+    let descent = if jumbo_emoji { 6.0 } else { emoji_px * 0.20 };
+    let mut inline_imgs: Vec<(std::ops::Range<usize>, InlineImage)> = Vec::new();
+    for em in &parsed.custom_emojis {
+        if let Some(pixels) = emoji_resolver(&em.id, em.animated, emoji_px) {
+            inline_imgs.push((
+                em.start..em.end,
+                InlineImage::new(pixels, emoji_px, ascent, descent),
+            ));
+        } else {
+            let mut sp = Span::new(em.start, em.end).bg(subtle_fill(), 2.0);
+            sp.color = Some(FG);
+            parsed.spans.push(sp);
+        }
+    }
     let mut t = text(parsed.plain)
         .font(style)
         .color(color)
@@ -453,6 +571,9 @@ fn render_inline_text<'a>(
         .span_radius(4.0);
     if !parsed.spans.is_empty() {
         t = t.spans(parsed.spans);
+    }
+    for (range, img) in inline_imgs {
+        t = t.inline_image(range, img);
     }
     for (a, b) in parsed.strikes {
         t = t.strike(a, b, None);
@@ -526,9 +647,32 @@ pub(crate) fn render_markdown_with_lookup<'a>(
     msg_id: &str,
     reveal_spoilers: bool,
 ) -> El {
+    let no_emoji = |_: &str, _: bool, _: f32| None;
+    render_markdown_rich(
+        content,
+        mentions,
+        channel_lookup,
+        role_lookup,
+        &no_emoji,
+        msg_id,
+        reveal_spoilers,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_markdown_rich<'a>(
+    content: &str,
+    mentions: &[DiscordUser],
+    channel_lookup: &dyn Fn(&str) -> Option<&'a str>,
+    role_lookup: &dyn Fn(&str) -> Option<ResolvedRole<'a>>,
+    emoji_resolver: &dyn Fn(&str, bool, f32) -> Option<Pixels>,
+    msg_id: &str,
+    reveal_spoilers: bool,
+) -> El {
     if content.is_empty() {
         return el();
     }
+    let jumbo = is_custom_emoji_only_message(content);
     let mut blocks = col().w_full().gap(6.0);
     let lines: Vec<&str> = content.lines().collect();
     let mut idx = 0usize;
@@ -592,10 +736,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                         mentions,
                         channel_lookup,
                         role_lookup,
+                        emoji_resolver,
                         type_body(),
                         fg_muted(),
                         msg_id,
                         reveal_spoilers,
+                        false,
                     ))),
             );
             continue;
@@ -607,10 +753,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                emoji_resolver,
                 type_label(),
                 fg_faint(),
                 msg_id,
                 reveal_spoilers,
+                false,
             ));
             idx += 1;
             continue;
@@ -621,10 +769,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                emoji_resolver,
                 type_section(),
                 FG,
                 msg_id,
                 reveal_spoilers,
+                false,
             ));
             idx += 1;
             continue;
@@ -635,10 +785,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                emoji_resolver,
                 type_title(),
                 FG,
                 msg_id,
                 reveal_spoilers,
+                false,
             ));
             idx += 1;
             continue;
@@ -649,10 +801,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                emoji_resolver,
                 type_title(),
                 FG,
                 msg_id,
                 reveal_spoilers,
+                false,
             ));
             idx += 1;
             continue;
@@ -681,10 +835,12 @@ pub(crate) fn render_markdown_with_lookup<'a>(
                 mentions,
                 channel_lookup,
                 role_lookup,
+                emoji_resolver,
                 type_body(),
                 FG,
                 msg_id,
                 reveal_spoilers,
+                jumbo,
             ));
         }
     }
@@ -897,5 +1053,41 @@ mod tests {
             .expect("fallback role span");
         assert_eq!(fallback_span.color, Some(md_mention_fg()));
         assert_eq!(fallback_span.bg, Some(md_mention_bg()));
+    }
+
+    #[test]
+    fn custom_emoji_extracts_and_resolves_inline_images() {
+        let extracted = extract_custom_emojis("hi <:wave:111> and <a:party:222> <:wave:111>");
+        assert_eq!(
+            extracted,
+            vec![("111".to_string(), false), ("222".to_string(), true)]
+        );
+        assert!(is_custom_emoji_only_message("<:wave:111> <a:party:222>"));
+        assert!(!is_custom_emoji_only_message("hello <:wave:111>"));
+
+        let no_ch = |_: &str| None;
+        let no_role = |_: &str| None;
+        let seen = std::cell::RefCell::new(Vec::new());
+        let resolver = |id: &str, animated: bool, px: f32| {
+            seen.borrow_mut()
+                .push((id.to_string(), animated, px > 28.0));
+            None
+        };
+        let _ = render_markdown_rich(
+            "<:wave:111> <a:party:222>",
+            &[],
+            &no_ch,
+            &no_role,
+            &resolver,
+            "m1",
+            true,
+        );
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                ("111".to_string(), false, true),
+                ("222".to_string(), true, true),
+            ]
+        );
     }
 }

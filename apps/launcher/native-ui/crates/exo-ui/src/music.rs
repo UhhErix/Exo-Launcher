@@ -1,38 +1,53 @@
 use crate::media_state::{
-    MUSIC_BAR_SEEK_W, MusicMenu, MusicNav, MusicPanel, MusicRoomState, MusicService,
-    format_time_clock,
+    CoverPalette, MUSIC_BAR_SEEK_W, MUSIC_LEVEL_BAR_COUNT, MUSIC_LEVEL_BAR_MAX_H,
+    MUSIC_LEVEL_BAR_W, MusicMenu, MusicNav, MusicPanel, MusicRoomState, MusicService,
+    format_remaining_clock, format_time_clock,
 };
 use crate::music_pages::{
     browse_page, discography_page, error_view, list_page, music_wait_room, playlist_sheet_overlay,
     room_state_replaces_chrome, search_page, sign_in_view, songs_page, wait_view,
 };
-use crate::music_sound::{lyrics_view, music_menus_overlay, side_panel, song_artists_row};
+use crate::music_sound::{
+    devices_panel, lyrics_view, music_menus_overlay, queue_panel, side_panel, song_artists_row,
+};
 use crate::state::{AppState, Room};
 use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
     GLASS_CONTAINER_SPACING, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
     RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SEARCH_FIELD_H, SLIDER_HIT,
-    SLIDER_THUMB, SLIDER_TRACK, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, SPRING_SMOOTH,
-    SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, art_surface_fill, bad, card_border,
-    fg_faint, fg_muted, float_line, focus_ring_color, glass_capsule, good, hover_fill, icon_back,
-    icon_chevron_left, icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_home,
-    icon_list_music, icon_maximize, icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play,
-    icon_plus, icon_queue, icon_radio, icon_repeat, icon_shuffle, icon_skip_back,
-    icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off, pressed_fill,
-    scrim_fill, search_field, section_head, select_trigger, selected_fill, slider_drag_fraction,
-    slider_track, surface_card, text_field, track_fill, type_body, type_control, type_page,
-    type_small, type_title,
+    SLIDER_THUMB, SLIDER_THUMB_REST_SCALE, SLIDER_TRACK, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK,
+    SPRING_SMOOTH, SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, art_surface_fill, bad,
+    card_border, fg_faint, fg_muted, float_line, focus_ring_color, glass_capsule, glass_rim_top,
+    good, hover_fill, icon_back, icon_chevron_left, icon_close, icon_compass, icon_disc,
+    icon_folder, icon_four_point_sparkle, icon_home, icon_list_music, icon_maximize, icon_monitor,
+    icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play, icon_plus, icon_queue,
+    icon_radio, icon_repeat, icon_shuffle, icon_skip_back, icon_skip_forward, icon_video,
+    icon_volume, icon_volume_low, icon_volume_off, pressed_fill, scrim_fill, search_field,
+    section_head, select_trigger, selected_fill, slider_drag_fraction, slider_track, surface_card,
+    text_field, track_fill, type_body, type_control, type_label, type_page, type_small, type_title,
 };
-use exo_rpc::{PlayerCard, PlayerLink, PlayerSection};
+use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
-    Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, Phase, ScrollSpec, SpringPair, SurfaceFit,
-    Transition, Tx, col, edit_access, el, oklch, row, text, text_input,
+    Anim, Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, Phase, ScrollSpec, SpringPair,
+    SurfaceFit, TextStyle, Transition, Tx, col, edit_access, el, oklch, row, text, text_input,
 };
+use serde_json::json;
 use std::borrow::Cow;
+use std::time::Duration;
 
 const SIDEBAR_W: f32 = 272.0;
 const TRANSPORT_BAR_CLEARANCE: f32 = 116.0;
-const MINI_SEEK_HIT: f32 = SLIDER_THUMB;
+const MINI_SEEK_HIT: f32 = 9.0;
+const MINI_SEEK_TRACK: f32 = 3.0;
+const MINI_SEEK_THUMB: f32 = 9.0;
+const MINI_MAX_W: f32 = 520.0;
+const MINI_FULL_MIN_W: f32 = 340.0;
+const MINI_MEDIUM_MIN_W: f32 = 160.0;
+const MINI_MEDIUM_TRANSPORT_MIN_W: f32 = 256.0;
+const MINI_SMALL_MUTE_MIN_W: f32 = 92.0;
+const MINI_SMALL_MIN_W: f32 = 64.0;
+const MINI_TINY_MIN_W: f32 = 36.0;
+const MINI_ART_SIZE: f32 = 28.0;
 
 pub(crate) fn glass_secondary() -> Color {
     FG.alpha(0.84)
@@ -42,11 +57,18 @@ pub(crate) fn open_music_immersion(s: &mut AppState, tx: &mut Tx, return_key: &s
     if !s.media.music_immersion {
         s.media.music_immersion = true;
         s.media.music_immersion_return_focus = Some(return_key.to_string());
+        s.media.music_immersion_drawer = None;
         s.media.music_lyrics_scrolled_idx = None;
+        s.wake_immersion_controls(None);
+        s.wake_top_bar_from_input();
         s.media.sync_live_music_progress();
+        s.sync_music_level_watch();
         if !s.media.music_track_uri.is_empty() {
             let uri = s.media.music_track_uri.clone();
             s.load_music_lyrics(&uri);
+        }
+        if s.media.music_queue_data.is_none() {
+            s.load_music_queue();
         }
         tx.focus("music-immersion-close", false);
     }
@@ -55,8 +77,12 @@ pub(crate) fn open_music_immersion(s: &mut AppState, tx: &mut Tx, return_key: &s
 pub(crate) fn close_music_immersion(s: &mut AppState, tx: &mut Tx) {
     if s.media.music_immersion {
         s.media.music_immersion = false;
+        s.media.music_immersion_drawer = None;
         s.media.music_lyrics_scrolled_idx = None;
+        s.wake_immersion_controls(None);
+        s.wake_top_bar_from_input();
         s.media.sync_live_music_progress();
+        s.sync_music_level_watch();
         let target = s
             .media
             .music_immersion_return_focus
@@ -210,30 +236,83 @@ fn nav_row(key: &str, label: &str, icon: El, active: bool, target: MusicNav) -> 
         )
 }
 
-fn mini_seek_track(width: f32, fraction: f32, dragging: bool, disabled: bool) -> El {
+thread_local! {
+    static MINI_SEEK_GROWTH: Live<f32> = Live::new(1.0);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MiniStep {
+    Full,
+    Medium,
+    Small,
+    Tiny,
+    Hidden,
+}
+
+impl MiniStep {
+    pub(crate) fn from_available(avail: f32) -> Self {
+        if avail >= MINI_FULL_MIN_W {
+            Self::Full
+        } else if avail >= MINI_MEDIUM_MIN_W {
+            Self::Medium
+        } else if avail >= MINI_SMALL_MIN_W {
+            Self::Small
+        } else if avail >= MINI_TINY_MIN_W {
+            Self::Tiny
+        } else {
+            Self::Hidden
+        }
+    }
+}
+
+pub(crate) fn mini_fallback_width(top_bar_width: f32, slot: crate::state::MiniBarSlot) -> f32 {
+    if top_bar_width > 0.0 {
+        let nav_w = if top_bar_width < 1260.0 { 604.0 } else { 646.0 };
+        let tools_w = 193.0;
+        let nav_right = top_bar_width * 0.5 + nav_w * 0.5;
+        let tools_left = top_bar_width - GAP - tools_w;
+        (tools_left - nav_right - 12.0 - GAP).max(0.0)
+    } else {
+        match slot {
+            crate::state::MiniBarSlot::Inline => 416.0,
+            crate::state::MiniBarSlot::Medium => 196.0,
+            crate::state::MiniBarSlot::Compact => 96.0,
+            crate::state::MiniBarSlot::Hidden => 0.0,
+        }
+    }
+}
+
+fn mini_seek_track(
+    width: f32,
+    fraction: f32,
+    dragging: bool,
+    disabled: bool,
+    reduced_motion: bool,
+) -> El {
     let frac = if fraction.is_finite() {
         fraction.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let len = width.max(SLIDER_THUMB);
+    let len = width.max(MINI_SEEK_THUMB);
     let filled = len * frac;
-    let r = SLIDER_THUMB * 0.5;
+    let r = MINI_SEEK_THUMB * 0.5;
     let thumb_at = filled.clamp(r, (len - r).max(r)) - r;
-    let bar_at = (MINI_SEEK_HIT - SLIDER_TRACK) * 0.5;
+    let bar_at = (MINI_SEEK_HIT - MINI_SEEK_TRACK) * 0.5;
+    let thumb_y = (MINI_SEEK_HIT - MINI_SEEK_THUMB) * 0.5;
 
     let fill = el()
         .radius(RADIUS_PILL)
         .fill(FG)
         .motion(SPRING_QUICK)
         .w(filled)
-        .h(SLIDER_TRACK);
+        .h(MINI_SEEK_TRACK);
     let bar = el()
         .key("bar")
         .a11y_hidden()
         .absolute(0.0, bar_at)
         .w(len)
-        .h(SLIDER_TRACK)
+        .h(MINI_SEEK_TRACK)
         .radius(RADIUS_PILL)
         .clip_rounded(RADIUS_PILL)
         .fill(track_fill())
@@ -259,19 +338,27 @@ fn mini_seek_track(width: f32, fraction: f32, dragging: bool, disabled: bool) ->
         return root.child(bar.dim(DISABLED_ALPHA));
     }
 
+    let growth = MINI_SEEK_GROWTH.with(Clone::clone);
     let thumb = el()
         .key("thumb")
         .a11y_hidden()
-        .absolute(thumb_at, 0.0)
-        .size(SLIDER_THUMB, SLIDER_THUMB)
+        .absolute(thumb_at, thumb_y)
+        .size(MINI_SEEK_THUMB, MINI_SEEK_THUMB)
         .radius(RADIUS_PILL)
         .fill(FG)
         .border(1.0, float_line())
         .motion(SPRING_QUICK)
-        .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
+        .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
+        .live_scale(growth.smooth_with(Anim::INSTANT).rest(SPRING_BASE));
 
     root.hover_group()
         .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .on_hover_change_any(move |inside, tx| {
+            if inside && !reduced_motion {
+                growth.pulse(SLIDER_THUMB_REST_SCALE, 1.0, Duration::ZERO);
+            }
+            tx.live_only();
+        })
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(bar)
         .child(thumb)
@@ -334,7 +421,7 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
                     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .radius(art_r)
                     .fill(scrim_fill())
-                    .hover(scrim_fill())
+                    .hover(hover_fill())
                     .press(pressed_fill())
                     .center()
                     .group_opacity(0.0, 1.0)
@@ -752,6 +839,7 @@ fn recent_grid(s: &AppState, scale: f32) -> El {
             let uri = card.uri.clone();
             let kind = card.kind.clone();
             let title = card.title.clone();
+            let card_menu = card.clone();
             el().hover_group()
                 .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .w_full()
@@ -786,6 +874,12 @@ fn recent_grid(s: &AppState, scale: f32) -> El {
                         .motion(SPRING_QUICK)
                         .on_press(move |s: &mut AppState| {
                             s.music_open_card(uri.clone(), kind.clone(), title.clone());
+                        })
+                        .on_secondary_press(move |s: &mut AppState, p, _| {
+                            s.media.music_menu = Some(MusicMenu::CardMore {
+                                card: card_menu.clone(),
+                                point: (p.x, p.y),
+                            });
                         })
                         .child(render_art(
                             s,
@@ -890,6 +984,8 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
     let uri_meta = card.uri.clone();
     let kind_meta = card.kind.clone();
     let title_meta = card.title.clone();
+    let card_menu_art = card.clone();
+    let card_menu_meta = card.clone();
     let sub = if !card.subtitle.is_empty() {
         card.subtitle.as_str()
     } else if is_artist {
@@ -908,6 +1004,12 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
         .gap(4.0)
         .on_press(move |s: &mut AppState| {
             s.music_open_card(uri_meta.clone(), kind_meta.clone(), title_meta.clone());
+        })
+        .on_secondary_press(move |s: &mut AppState, p, _| {
+            s.media.music_menu = Some(MusicMenu::CardMore {
+                card: card_menu_meta.clone(),
+                point: (p.x, p.y),
+            });
         })
         .child(
             text(card.title.clone())
@@ -944,7 +1046,24 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
                         .on_press(move |s: &mut AppState| {
                             s.music_open_card(uri.clone(), kind.clone(), title.clone());
                         })
-                        .child(render_art(s, &card.image, None, art_r, is_liked, scale)),
+                        .on_secondary_press(move |s: &mut AppState, p, _| {
+                            s.media.music_menu = Some(MusicMenu::CardMore {
+                                card: card_menu_art.clone(),
+                                point: (p.x, p.y),
+                            });
+                        })
+                        .child(render_art(s, &card.image, None, art_r, is_liked, scale))
+                        .child(
+                            el().key(format!("music-card-hover-{idx}-{j}"))
+                                .a11y_hidden()
+                                .inert()
+                                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                                .radius(art_r)
+                                .fill(hover_fill())
+                                .border(1.0, glass_rim_top())
+                                .group_opacity(0.0, 1.0)
+                                .hover_motion(SPRING_QUICK, SPRING_BASE),
+                        ),
                 )
                 .child(
                     el().pin(None, None, Some(10.0), Some(10.0))
@@ -1478,13 +1597,22 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
     } else {
         40.0
     };
+    let can_play_now =
+        has_track || (prefix != "music-immersion" && s.music_fallback_play_target().is_some());
+    let play_label = if playing {
+        "Pause"
+    } else if can_play_now {
+        "Play"
+    } else {
+        "Nothing to play"
+    };
     let play_btn = primary_circle_play_btn(
         format!("{prefix}-toggle"),
-        if playing { "Pause" } else { "Play" },
+        play_label,
         play_size,
         playing,
-        !has_track,
-        |s: &mut AppState| s.music_control("toggle"),
+        !can_play_now,
+        |s: &mut AppState| s.music_transport_toggle(),
     );
 
     let next_btn = bar_icon_btn(
@@ -1562,6 +1690,12 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         );
     }
 
+    let bar_track_key = if !s.media.music_track_uri.is_empty() {
+        s.media.music_track_uri.as_str()
+    } else {
+        title
+    };
+
     let left = row()
         .grow(1.0)
         .min_w(0.0)
@@ -1573,7 +1707,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
                 .radius(RADIUS_SMALL)
                 .continuous_corners()
                 .clip_rounded(RADIUS_SMALL)
-                .matched("music-now-playing-art")
+                .matched(format!("music-now-playing-art-{bar_track_key}"))
                 .motion(SPRING_FLIGHT)
                 .child(render_art_image(
                     s.current_playback_art(scale),
@@ -1794,36 +1928,203 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         .child(pill)
 }
 
-fn immersion_eq_bars(playing: bool) -> El {
-    const HEIGHTS: [f32; 4] = [8.0, 14.0, 11.0, 7.0];
-    row()
+fn fallback_cover_palette(title: &str) -> CoverPalette {
+    let hue = crate::state::title_hue(title);
+    CoverPalette {
+        primary: oklch(0.24, 0.08, hue),
+        secondary: oklch(0.14, 0.048, (hue + 28.0) % 360.0),
+        accent: oklch(0.76, 0.11, hue),
+        ambient: oklch(0.11, 0.042, (hue + 320.0) % 360.0),
+        blurred: None,
+    }
+}
+
+fn immersion_level_bars(s: &AppState, accent: Color) -> El {
+    let mut bars = row()
         .key("music-immersion-eq")
         .a11y_hidden()
-        .h(16.0)
+        .h(MUSIC_LEVEL_BAR_MAX_H)
         .gap(3.0)
-        .items_end()
-        .children(HEIGHTS.into_iter().map(|h| {
-            el().w(3.0)
-                .h(if playing { h } else { 3.5 })
-                .radius(1.5)
-                .fill(if playing {
-                    FG.alpha(0.90)
-                } else {
-                    FG.alpha(0.55)
-                })
+        .items_end();
+    for (i, live_bar) in s.media.music_live_bars.iter().enumerate() {
+        let frac = (i as f32) / ((MUSIC_LEVEL_BAR_COUNT - 1) as f32);
+        let alpha = 0.56 + 0.36 * frac;
+        bars = bars.child(
+            el().w(MUSIC_LEVEL_BAR_W).h(MUSIC_LEVEL_BAR_MAX_H).child(
+                el().absolute(0.0, 0.0)
+                    .radius(MUSIC_LEVEL_BAR_W * 0.5)
+                    .fill(accent.alpha(alpha))
+                    .live_rect(live_bar.smooth(SPRING_QUICK)),
+            ),
+        );
+    }
+    bars
+}
+
+fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) -> El {
+    let mut cards = row().w_full().gap(10.0).justify_center();
+    for (i, track) in tracks.iter().enumerate() {
+        let uri = track.uri.clone();
+        let uid = track.uid.clone();
+        let can_skip = !uri.is_empty() || !uid.is_empty();
+        let mut card = row()
+            .key(format!("music-immersion-next-{i}"))
+            .grow(1.0)
+            .min_w(0.0)
+            .max_w(244.0)
+            .h(54.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .fill(Color::BLACK.alpha(0.34))
+            .border(1.0, FG.alpha(0.12))
+            .center_y()
+            .child(render_art(
+                s,
+                &track.image,
+                Some(36.0),
+                RADIUS_SMALL,
+                false,
+                scale,
+            ))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .child(
+                        text(track.title.clone())
+                            .font(type_control())
+                            .color(FG)
+                            .w_full()
+                            .truncate(),
+                    )
+                    .child(
+                        text(track.artist_line())
+                            .font(type_small())
+                            .color(glass_secondary())
+                            .w_full()
+                            .truncate(),
+                    ),
+            );
+        if can_skip {
+            card = card
+                .role("button")
+                .label(format!("Play next: {}", track.title))
+                .focusable(true)
+                .hit()
+                .cursor(Cursor::Pointer)
+                .press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .motion(SPRING_QUICK)
-        }))
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .on_press(move |s: &mut AppState| {
+                    s.wake_immersion_controls(None);
+                    if !uid.is_empty() {
+                        s.music_queue_edit("skipTo", json!({ "uri": uri, "uid": uid }));
+                    } else {
+                        s.music_play_uri(&uri, None, None);
+                    }
+                });
+        }
+        cards = cards.child(card);
+    }
+
+    col()
+        .key("music-immersion-up-next")
+        .w_full()
+        .max_w(756.0)
+        .gap(8.0)
+        .items_center()
+        .child(text("Up next").font(type_label()).color(FG.alpha(0.72)))
+        .child(cards)
+}
+
+fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: f32) -> El {
+    let title = match panel {
+        MusicPanel::Queue => "Queue",
+        MusicPanel::Devices => "Play on",
+        _ => panel.label(),
+    };
+    let body = match panel {
+        MusicPanel::Queue => queue_panel(s, scale),
+        MusicPanel::Devices => devices_panel(s),
+        _ => col(),
+    };
+    let drawer_h = (avail_h - 24.0).clamp(240.0, 420.0);
+
+    apply_glass(
+        col()
+            .key("music-immersion-drawer")
+            .w(360.0)
+            .h(drawer_h)
+            .padding(14.0)
+            .gap(10.0)
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .center_y()
+                    .child(text(title).font(type_title()).color(FG))
+                    .child(
+                        IconBtn::quiet(
+                            "music-immersion-drawer-close",
+                            "Close panel",
+                            icon_close(14.0, FG.alpha(0.86)),
+                        )
+                        .compact()
+                        .on_press(|s: &mut AppState| {
+                            s.media.music_immersion_drawer = None;
+                            s.wake_immersion_controls(None);
+                        }),
+                    ),
+            )
+            .child(
+                col()
+                    .key("music-immersion-drawer-scroll")
+                    .grow(1.0)
+                    .w_full()
+                    .min_h(0.0)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .child(body),
+            ),
+        ExoGlass::ClearMedia,
+    )
+    .transition(
+        Transition::offset(0.0, 16.0)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+    )
 }
 
 fn immersion_view(s: &AppState, scale: f32) -> El {
+    s.sync_music_level_watch();
     let pb = s.media.playback.as_ref().filter(|p| p.has_track());
     let playing = pb.is_some_and(|p| p.is_playing());
+    let focused = s.chrome.window_focused;
+    let reduced = s.effective_reduce_motion();
+    let level_live = s.media.music_level_available
+        && playing
+        && focused
+        && !reduced
+        && s.media.music_elsewhere_device_id.is_none();
+
     let title = s
         .media
         .music_player_title
         .as_deref()
         .or_else(|| pb.map(|p| p.title.as_str()))
         .unwrap_or("Nothing playing");
+    let album = pb.map(|p| p.album.as_str()).unwrap_or("");
     let track_key = if !s.media.music_track_uri.is_empty() {
         s.media.music_track_uri.as_str()
     } else {
@@ -1835,6 +2136,11 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     let has_lyrics = !s.media.music_track_uri.is_empty()
         && (!s.media.music_lyrics_lines.is_empty() || s.media.music_lyrics_loading);
 
+    let art_img = s.current_playback_art(scale);
+    let palette = s
+        .ensure_immersion_palette(track_key, art_img.as_ref())
+        .unwrap_or_else(|| fallback_cover_palette(title));
+
     let vp_w = if s.chrome.top_bar_width > 0.0 {
         s.chrome.top_bar_width
     } else {
@@ -1845,169 +2151,118 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     } else {
         720.0
     };
-    let stacked = has_lyrics && vp_w < 880.0;
+    let stacked = has_lyrics && vp_w < 900.0;
     let stage_px = if vp_w < 1100.0 { 28.0 } else { 56.0 };
-    let stage_gap = if vp_w < 1100.0 { 32.0 } else { 56.0 };
-    let stage_pt = TITLEBAR_HEIGHT + 20.0;
-    let stage_pb = 28.0;
-    let avail_h = (vp_h - stage_pt - stage_pb).max(360.0);
-    let max_art_for_h = (avail_h - 224.0).max(160.0);
-    let art_size: f32 = if stacked {
-        (avail_h * 0.28).clamp(140.0, 200.0)
-    } else if has_lyrics {
-        max_art_for_h.min(vp_w * 0.27).clamp(180.0, 360.0)
+    let stage_gap = if vp_w < 1100.0 { 32.0 } else { 64.0 };
+    let stage_pt = TITLEBAR_HEIGHT + 16.0;
+    let dock_h = 104.0;
+    let dock_bottom = 20.0;
+    let stage_pb = dock_h + dock_bottom + 24.0;
+    let avail_h = (vp_h - stage_pt - stage_pb).max(320.0);
+
+    let up_next: Vec<&PlayerTrack> = if !has_lyrics {
+        s.media
+            .music_queue_data
+            .as_ref()
+            .map(|q| q.queued.iter().chain(q.next.iter()).take(3).collect())
+            .unwrap_or_default()
     } else {
-        max_art_for_h.min(vp_w * 0.34).clamp(200.0, 420.0)
-    };
-    let control_w: f32 = if stacked {
-        (vp_w - stage_px * 2.0).clamp(340.0, 460.0)
-    } else if has_lyrics {
-        ((vp_w - stage_px * 2.0 - stage_gap) * 0.44)
-            .clamp(368.0, 460.0)
-            .max(art_size)
-    } else {
-        (vp_w - stage_px * 2.0).min(500.0).max(art_size.max(380.0))
+        Vec::new()
     };
 
-    let title_font = if avail_h < 580.0 {
+    let art_size: f32 = if stacked {
+        (avail_h * 0.30).clamp(140.0, 210.0)
+    } else if has_lyrics {
+        (avail_h - 144.0).min(vp_w * 0.25).clamp(190.0, 360.0)
+    } else {
+        let reserve = if up_next.is_empty() { 156.0 } else { 246.0 };
+        (avail_h - reserve).min(vp_w * 0.28).clamp(176.0, 380.0)
+    };
+    let left_col_w = if stacked {
+        (vp_w - stage_px * 2.0).clamp(320.0, 460.0)
+    } else {
+        art_size.max(320.0).min((vp_w - stage_px * 2.0) * 0.42)
+    };
+    let dock_w = (vp_w - stage_px * 2.0).clamp(620.0, 960.0);
+
+    let title_font = if avail_h < 500.0 {
         type_title()
     } else {
         type_page()
     };
     let time_font = type_small().features("'tnum' 1");
-    let hue = crate::state::title_hue(title);
-    let art_img = s.current_playback_art(scale);
 
-    let backdrop = el()
-        .key(format!("music-immerse-bg-{track_key}"))
+    let mut bg_field = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::PI * 0.78,
-            [
-                (0.0, oklch(0.16, 0.07, hue)),
-                (0.36, oklch(0.09, 0.038, (hue + 22.0) % 360.0)),
-                (0.70, oklch(0.038, 0.016, (hue + 48.0) % 360.0)),
-                (1.0, BG),
-            ],
+        .fill(BG);
+    if let Some(ref blurred) = palette.blurred {
+        bg_field = bg_field.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .opacity(0.42)
+                .pixels_fit(blurred, SurfaceFit::Fill),
+        );
+    }
+    bg_field = bg_field
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .linear_gradient(
+                    std::f32::consts::PI * 0.72,
+                    [
+                        (0.0, palette.primary.alpha(0.78)),
+                        (0.42, palette.secondary.alpha(0.56)),
+                        (0.76, palette.ambient.alpha(0.44)),
+                        (1.0, BG.alpha(0.92)),
+                    ],
+                ),
         )
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .linear_gradient(
-                    std::f32::consts::PI,
+                    std::f32::consts::PI * 1.18,
                     [
-                        (0.0, oklch(0.24, 0.08, hue).alpha(0.16)),
-                        (0.48, BG.alpha(0.24)),
-                        (1.0, BG.alpha(0.84)),
+                        (0.0, palette.ambient.alpha(0.36)),
+                        (0.48, TRANSPARENT),
+                        (1.0, palette.secondary.alpha(0.48)),
                     ],
                 ),
-        )
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_SMOOTH)));
-
-    let leave_btn = bar_icon_btn_tx(
-        "music-immersion-close",
-        "Leave full window",
-        icon_maximize(16.0, FG.alpha(0.90)),
-        false,
-        None,
-        false,
-        |s: &mut AppState, tx| close_music_immersion(s, tx),
-    );
-
-    let progress = row()
-        .w(control_w)
-        .gap(12.0)
-        .center_y()
-        .child(
-            text(format_time_clock(pos_ms))
-                .live_text(&s.media.music_live_pos_text)
-                .font(time_font)
-                .color(glass_secondary())
-                .w(40.0),
-        )
-        .child(seek_slider(
-            s,
-            "music-immersion-seek",
-            (control_w - 104.0).max(160.0),
-            pos_ms,
-            dur_ms,
-            can_seek,
-            true,
-        ))
-        .child(
-            text(format_time_clock(dur_ms.map(|d| d as f64)))
-                .font(time_font)
-                .color(glass_secondary())
-                .w(40.0),
         );
-
-    let muted = s.media.music_muted;
-    let vol_pct = format!(
-        "{}%",
-        if muted {
-            0
-        } else {
-            (s.media.music_volume * 100.0).round() as i32
-        }
-    );
-
-    let controls_dock = apply_glass(
-        row()
-            .key("music-immersion-controls")
-            .w(control_w)
-            .h(56.0)
-            .px(14.0)
-            .gap(8.0)
-            .radius(RADIUS_PILL)
-            .center_y()
+    if level_live {
+        bg_field = bg_field
+            .origin(0.5, 0.45)
+            .live_scale(s.media.music_live_bg_scale.smooth(SPRING_QUICK))
             .child(
-                row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .center_y()
-                    .child(verdict_controls(s, "music-immersion")),
-            )
-            .child(playback_controls(s, "music-immersion"))
-            .child(
-                row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .justify_end()
-                    .center_y()
-                    .child(leave_btn),
+                el().key("music-immerse-bg-bloom")
+                    .a11y_hidden()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .linear_gradient(
+                        std::f32::consts::PI * 0.85,
+                        [
+                            (0.0, palette.accent.alpha(0.45)),
+                            (0.46, palette.primary.alpha(0.28)),
+                            (1.0, TRANSPARENT),
+                        ],
+                    )
+                    .live_opacity(s.media.music_live_bg_glow.smooth(SPRING_QUICK)),
+            );
+    }
+    bg_field = bg_field.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .linear_gradient(
+                std::f32::consts::PI,
+                [
+                    (0.0, BG.alpha(0.18)),
+                    (0.55, BG.alpha(0.26)),
+                    (1.0, BG.alpha(0.82)),
+                ],
             ),
-        ExoGlass::ClearMedia,
     );
 
-    let volume_dock = apply_glass(
-        row()
-            .key("music-immersion-volume")
-            .h(36.0)
-            .px(12.0)
-            .gap(8.0)
-            .radius(RADIUS_PILL)
-            .center_y()
-            .child(bar_icon_btn(
-                "music-immersion-mute",
-                if muted { "Unmute music" } else { "Mute music" },
-                if muted {
-                    icon_volume_off(15.0, glass_secondary())
-                } else {
-                    icon_volume(15.0, FG.alpha(0.90))
-                },
-                true,
-                Some(muted),
-                false,
-                |s: &mut AppState| s.music_toggle_mute(),
-            ))
-            .child(volume_slider(s, "music-immersion", 116.0))
-            .child(
-                text(vol_pct)
-                    .font(time_font)
-                    .color(glass_secondary())
-                    .w(36.0),
-            ),
-        ExoGlass::ClearMedia,
-    );
+    let backdrop = el()
+        .key(format!("music-immerse-bg-{track_key}"))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .clip_rounded(0.0)
+        .transition(Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_SMOOTH)))
+        .child(bg_field);
 
     let art_radius = RADIUS_SHEET;
     let art_content = if art_img.is_some() {
@@ -2018,120 +2273,373 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .continuous_corners()
             .linear_gradient(
                 std::f32::consts::PI * 0.85,
-                [
-                    (0.0, oklch(0.20, 0.08, hue)),
-                    (0.65, oklch(0.09, 0.035, (hue + 28.0) % 360.0)),
-                    (1.0, BG),
-                ],
+                [(0.0, palette.primary), (0.65, palette.secondary), (1.0, BG)],
             )
             .center()
             .child(icon_music(56.0, FG.alpha(0.42)))
     };
-    let art_card = el()
+
+    let cover_transition = if reduced {
+        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    } else {
+        Transition::asymmetric(
+            Transition::offset(42.0, 0.0)
+                .combined(Transition::scale(0.92))
+                .combined(Transition::opacity()),
+            Transition::offset(-42.0, 0.0)
+                .combined(Transition::scale(0.92))
+                .combined(Transition::opacity()),
+        )
+        .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+    };
+
+    let mut art_card = el()
         .key(format!("music-immerse-art-{track_key}"))
         .size(art_size, art_size)
         .radius(art_radius)
         .continuous_corners()
         .clip_rounded(art_radius)
-        .matched("music-now-playing-art")
-        .scale(if playing { 1.0 } else { 0.94 })
+        .border(1.0, FG.alpha(0.14))
+        .shadow(18.0, 44.0, Color::BLACK.alpha(0.52))
+        .matched(format!("music-now-playing-art-{track_key}"))
         .motion(SPRING_FLIGHT)
-        .transition(Transition::scale(0.95).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)))
+        .transition(cover_transition)
         .child(art_content);
+    if !s.media.music_track_uri.is_empty() {
+        art_card = art_card
+            .hit()
+            .cursor(Cursor::Pointer)
+            .on_double_press(|s: &mut AppState| {
+                s.wake_immersion_controls(None);
+                s.music_toggle_like();
+            });
+    }
 
-    let title_row = row()
-        .w(control_w)
-        .gap(16.0)
-        .justify_between()
-        .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(4.0)
-                .child(text(title).font(title_font).color(FG).truncate())
-                .child(song_artists_row(s, pb, false, true)),
-        )
-        .child(immersion_eq_bars(playing));
+    let art_frame_size = art_size + 10.0;
+    let mut art_frame = el().size(art_frame_size, art_frame_size).center();
+    if level_live {
+        art_frame = art_frame.child(
+            el().key("music-immersion-glow-ring")
+                .a11y_hidden()
+                .absolute(0.0, 0.0)
+                .size(art_frame_size, art_frame_size)
+                .radius(art_radius + 5.0)
+                .continuous_corners()
+                .border(1.5, palette.accent.alpha(0.55))
+                .fill(palette.accent.alpha(0.18))
+                .shadow(0.0, 44.0, palette.accent.alpha(0.72))
+                .origin(0.5, 0.5)
+                .live_opacity(s.media.music_live_ring_opacity.smooth(SPRING_QUICK))
+                .live_scale(s.media.music_live_ring_scale.smooth(SPRING_QUICK)),
+        );
+    }
+    art_frame = art_frame.child(art_card);
 
-    let song_col = col()
-        .w(control_w)
-        .items_center()
-        .gap(if avail_h < 580.0 { 14.0 } else { 18.0 })
-        .glass_container(GLASS_CONTAINER_SPACING)
-        .child(art_card)
-        .child(col().w_full().gap(10.0).child(title_row).child(progress))
-        .child(controls_dock)
-        .child(volume_dock);
-
-    let stage = if stacked {
-        let mut stacked_stage = col()
+    let stage = if has_lyrics {
+        let mut meta_col = col()
             .w_full()
-            .h_full()
-            .pt(stage_pt)
-            .pb(stage_pb)
-            .px(stage_px)
-            .gap(20.0)
-            .items_center()
-            .child(song_col);
-        if has_lyrics {
-            stacked_stage = stacked_stage.child(
-                col()
-                    .key("music-immersion-lyrics")
+            .min_w(0.0)
+            .gap(4.0)
+            .child(text(title).font(title_font).color(FG).w_full().truncate())
+            .child(song_artists_row(s, pb, false, true));
+        if !album.is_empty() {
+            meta_col = meta_col.child(
+                text(album)
+                    .font(type_small())
+                    .color(FG.alpha(0.68))
                     .w_full()
-                    .max_w(640.0)
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .clip_fade(0.0, 36.0, 0.0, 36.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(lyrics_view(s, true)),
+                    .truncate(),
             );
         }
-        stacked_stage
+        let mut left_col = col()
+            .w(left_col_w)
+            .items_start()
+            .gap(if avail_h < 520.0 { 12.0 } else { 16.0 })
+            .child(art_frame)
+            .child(meta_col);
+        if level_live {
+            left_col = left_col.child(immersion_level_bars(s, palette.accent));
+        }
+
+        let lyrics_viewport = col()
+            .key("music-immersion-lyrics")
+            .grow(1.0)
+            .min_w(0.0)
+            .max_w(720.0)
+            .h_full()
+            .min_h(0.0)
+            .clip_fade(
+                0.0,
+                if stacked { 32.0 } else { 56.0 },
+                0.0,
+                if stacked { 32.0 } else { 56.0 },
+            )
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(lyrics_view(s, true));
+
+        if stacked {
+            col()
+                .w_full()
+                .h_full()
+                .pt(stage_pt)
+                .pb(stage_pb)
+                .px(stage_px)
+                .gap(16.0)
+                .items_center()
+                .child(left_col)
+                .child(lyrics_viewport.w_full())
+        } else {
+            row()
+                .w_full()
+                .h_full()
+                .pt(stage_pt)
+                .pb(stage_pb)
+                .px(stage_px)
+                .gap(stage_gap)
+                .justify_center()
+                .center_y()
+                .child(left_col)
+                .child(lyrics_viewport)
+        }
     } else {
-        let mut wide_stage = row()
+        let mut sub_row = row()
+            .gap(8.0)
+            .center_y()
+            .justify_center()
+            .child(song_artists_row(s, pb, false, true));
+        if !album.is_empty() {
+            sub_row = sub_row
+                .child(text("·").font(type_body()).color(FG.alpha(0.55)))
+                .child(
+                    text(album)
+                        .font(type_body())
+                        .color(FG.alpha(0.76))
+                        .truncate(),
+                );
+        }
+        let mut center_col = col()
             .w_full()
             .h_full()
             .pt(stage_pt)
             .pb(stage_pb)
             .px(stage_px)
-            .gap(stage_gap)
+            .gap(if avail_h < 520.0 { 14.0 } else { 20.0 })
+            .items_center()
             .justify_center()
-            .center_y()
-            .child(song_col);
-        if has_lyrics {
-            wide_stage = wide_stage.child(
+            .child(art_frame)
+            .child(
                 col()
-                    .key("music-immersion-lyrics")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .max_w(640.0)
-                    .h_full()
-                    .min_h(0.0)
-                    .clip_fade(0.0, 56.0, 0.0, 56.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(lyrics_view(s, true)),
+                    .max_w(720.0)
+                    .gap(6.0)
+                    .items_center()
+                    .child(text(title).font(title_font).color(FG).truncate())
+                    .child(sub_row),
             );
+        if level_live {
+            center_col = center_col.child(immersion_level_bars(s, palette.accent));
         }
-        wide_stage
+        if !up_next.is_empty() {
+            center_col = center_col.child(immersion_up_next_strip(s, &up_next, scale));
+        }
+        center_col
     };
 
-    el().key("music-immersion-room")
+    let seek_w = (dock_w - 40.0 - 118.0).max(200.0);
+    let progress = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(format_time_clock(pos_ms))
+                .live_text(&s.media.music_live_pos_text)
+                .font(time_font)
+                .color(FG.alpha(0.92))
+                .w(42.0),
+        )
+        .child(seek_slider(
+            s,
+            "music-immersion-seek",
+            seek_w,
+            pos_ms,
+            dur_ms,
+            can_seek,
+            true,
+        ))
+        .child(
+            row().w(48.0).justify_end().child(
+                text(format_remaining_clock(pos_ms, dur_ms))
+                    .live_text(&s.media.music_live_rem_text)
+                    .font(time_font)
+                    .color(FG.alpha(0.92)),
+            ),
+        );
+
+    let muted = s.media.music_muted;
+    let queue_open = s.media.music_immersion_drawer == Some(MusicPanel::Queue);
+    let devices_open = s.media.music_immersion_drawer == Some(MusicPanel::Devices);
+
+    let queue_btn = bar_icon_btn(
+        "music-immersion-queue",
+        "Queue",
+        icon_queue(16.0, if queue_open { good() } else { FG.alpha(0.88) }),
+        false,
+        Some(queue_open),
+        false,
+        |s: &mut AppState| {
+            s.wake_immersion_controls(None);
+            if s.media.music_immersion_drawer == Some(MusicPanel::Queue) {
+                s.media.music_immersion_drawer = None;
+            } else {
+                s.media.music_immersion_drawer = Some(MusicPanel::Queue);
+                s.load_music_queue();
+            }
+        },
+    );
+
+    let leave_btn = bar_icon_btn_tx(
+        "music-immersion-close",
+        "Exit immersive view",
+        icon_maximize(16.0, FG.alpha(0.92)),
+        false,
+        None,
+        false,
+        |s: &mut AppState, tx| close_music_immersion(s, tx),
+    );
+
+    let volume_group = row()
+        .key("music-immersion-volume")
+        .gap(4.0)
+        .center_y()
+        .child(bar_icon_btn(
+            "music-immersion-mute",
+            if muted { "Unmute music" } else { "Mute music" },
+            if muted {
+                icon_volume_off(15.0, glass_secondary())
+            } else {
+                icon_volume(15.0, FG.alpha(0.90))
+            },
+            true,
+            Some(muted),
+            false,
+            |s: &mut AppState| {
+                s.wake_immersion_controls(None);
+                s.music_toggle_mute();
+            },
+        ))
+        .child(volume_slider(s, "music-immersion", 84.0));
+
+    let mut right_tools = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .justify_end()
+        .gap(6.0)
+        .center_y()
+        .child(queue_btn);
+    if s.media.music_service.has_devices() {
+        right_tools = right_tools.child(bar_icon_btn(
+            "music-immersion-devices",
+            "Play on",
+            icon_monitor(16.0, if devices_open { good() } else { FG.alpha(0.88) }),
+            false,
+            Some(devices_open),
+            false,
+            |s: &mut AppState| {
+                s.wake_immersion_controls(None);
+                if s.media.music_immersion_drawer == Some(MusicPanel::Devices) {
+                    s.media.music_immersion_drawer = None;
+                } else {
+                    s.media.music_immersion_drawer = Some(MusicPanel::Devices);
+                    s.load_music_devices();
+                }
+            },
+        ));
+    }
+    right_tools = right_tools.child(volume_group).child(leave_btn);
+
+    let controls_row = row()
+        .key("music-immersion-controls")
+        .w_full()
+        .h(48.0)
+        .gap(12.0)
+        .center_y()
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .center_y()
+                .child(verdict_controls(s, "music-immersion")),
+        )
+        .child(playback_controls(s, "music-immersion"))
+        .child(right_tools);
+
+    let transport_dock = apply_glass(
+        col()
+            .key("music-immersion-dock")
+            .hit()
+            .on_pointer_move_local(|s: &mut AppState, _, tx| {
+                s.wake_immersion_controls(Some(tx));
+            })
+            .w(dock_w)
+            .h(dock_h)
+            .px(20.0)
+            .py(10.0)
+            .gap(6.0)
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .justify_center()
+            .child(progress)
+            .child(controls_row),
+        ExoGlass::ClearMedia,
+    );
+
+    let dock_layer = row()
+        .pin(Some(stage_px), None, Some(stage_px), Some(dock_bottom))
+        .justify_center()
+        .glass_container(GLASS_CONTAINER_SPACING)
+        .live_opacity(s.media.music_live_imm_chrome_opacity.smooth(SPRING_SMOOTH))
+        .child(transport_dock);
+
+    let mut root = el()
+        .key("music-immersion-room")
         .role("region")
         .label("Immersive player")
         .w_full()
         .h_full()
         .fill(BG)
+        .hit()
+        .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            let woke_bar = s.note_top_bar_pointer_move(p.window_y, tx);
+            s.wake_immersion_controls(if woke_bar { None } else { Some(tx) });
+        })
+        .on_key(|s: &mut AppState, _, _| {
+            s.wake_top_bar_from_input();
+            false
+        })
         .transition(Transition::scale(0.97).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)))
         .child(backdrop)
         .child(stage)
+        .child(dock_layer);
+
+    if let Some(drawer) = s.media.music_immersion_drawer {
+        root = root.child(
+            el().pin(
+                None,
+                None,
+                Some(stage_px),
+                Some(dock_h + dock_bottom + 12.0),
+            )
+            .child(immersion_drawer_panel(s, drawer, avail_h, scale)),
+        );
+    }
+
+    root
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
+    s.sync_music_level_watch();
     if room_state_replaces_chrome(&s.media.music_room_state) {
         let screen = match &s.media.music_room_state {
             MusicRoomState::SignedOut => sign_in_view(s, false),
@@ -2192,11 +2700,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
     root
 }
 
-pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) -> Option<El> {
-    use crate::state::MiniBarSlot;
-
-    if slot == MiniBarSlot::Hidden
-        || s.room == Room::Music
+pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
+    if s.room == Room::Music
         || s.setup.beat.is_some()
         || s.palette_open
         || s.key_modal_open
@@ -2208,67 +2713,159 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
     {
         return None;
     }
-    let track = s.media.playback.as_ref().filter(|p| p.has_track())?;
-    let playing = track.is_playing();
-    let duration_ms = track.duration_ms.unwrap_or(0);
-    let pos_ms = s.media.current_position_ms();
-    let live_progress = match (pos_ms, track.duration_ms) {
+
+    let step = MiniStep::from_available(available_w);
+    if step == MiniStep::Hidden {
+        return None;
+    }
+
+    let track = s.media.playback.as_ref().filter(|p| p.has_track());
+    if track.is_none() && s.media.music_room_state != MusicRoomState::Running {
+        return None;
+    }
+
+    let playing = track.is_some_and(|t| t.is_playing());
+    let duration_ms = track.and_then(|t| t.duration_ms).unwrap_or(0);
+    let pos_ms = track.and_then(|_| s.media.current_position_ms());
+    let live_progress = match (pos_ms, track.and_then(|t| t.duration_ms)) {
         (Some(pos), Some(dur)) if dur > 0 => (pos as f32 / dur as f32).clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let progress = s.chrome.mini_seek_preview.unwrap_or(live_progress);
-    let can_prev = track.can_prev;
-    let can_next = track.can_next;
-    let can_toggle = if playing {
-        track.can_pause
+    let progress = if track.is_some() {
+        s.chrome.mini_seek_preview.unwrap_or(live_progress)
     } else {
-        track.can_play
+        0.0
     };
-    let can_seek = track.can_seek && duration_ms > 0;
+    let can_prev = track.is_some_and(|t| t.can_prev);
+    let can_next = track.is_some_and(|t| t.can_next);
+    let can_toggle = track.is_some_and(|t| if playing { t.can_pause } else { t.can_play });
+    let can_seek = track.is_some_and(|t| t.can_seek) && duration_ms > 0;
 
-    let toggle_key = match slot {
-        MiniBarSlot::Compact => "mini-toggle-compact",
-        MiniBarSlot::Medium => "mini-toggle-medium",
-        _ => "mini-toggle",
+    let toggle_key = match step {
+        MiniStep::Full => "mini-toggle",
+        MiniStep::Medium => "mini-toggle-medium",
+        MiniStep::Small | MiniStep::Tiny => "mini-toggle-compact",
+        MiniStep::Hidden => "mini-toggle",
     };
-    let toggle_btn = IconBtn::quiet(
+    let toggle_icon = if playing {
+        icon_pause(14.0, FG)
+    } else {
+        el().pl(1.0).child(icon_play(14.0, FG))
+    };
+    let mut toggle_btn = IconBtn::quiet(
         toggle_key,
         if playing { "Pause music" } else { "Play music" },
-        if playing {
-            icon_pause(15.0, FG)
-        } else {
-            icon_play(15.0, FG)
-        },
+        toggle_icon,
     )
     .compact()
     .disabled(!can_toggle)
     .on_press(|s: &mut AppState| s.music_control("toggle"));
+    if can_toggle {
+        toggle_btn = toggle_btn.fill(selected_fill()).hover(track_fill());
+    }
 
-    let thumb = if let Some(img) = s.current_playback_art(scale) {
-        el().size(24.0, 24.0)
+    if step == MiniStep::Tiny {
+        return Some(
+            glass_capsule("music-mini-player")
+                .w(MINI_TINY_MIN_W)
+                .px(4.0)
+                .gap(0.0)
+                .clip_rounded(RADIUS_PILL)
+                .justify_center()
+                .on_hover_change(|s: &mut AppState, inside, _| {
+                    if inside {
+                        s.warm_music();
+                    }
+                })
+                .child(toggle_btn),
+        );
+    }
+
+    let thumb = if let Some(img) = track.and_then(|_| s.current_playback_art(scale)) {
+        el().size(MINI_ART_SIZE, MINI_ART_SIZE)
             .radius(RADIUS_SMALL)
             .clip_rounded(RADIUS_SMALL)
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
     } else {
-        el().size(24.0, 24.0)
+        el().size(MINI_ART_SIZE, MINI_ART_SIZE)
             .radius(RADIUS_SMALL)
             .fill(art_surface_fill())
             .center()
-            .child(icon_music(12.0, glass_secondary()))
+            .child(icon_music(14.0, fg_muted()))
     };
 
-    if slot == MiniBarSlot::Compact {
+    let open_label = match track {
+        Some(t) if !t.artist.is_empty() => format!("Open Music: {} by {}", t.title, t.artist),
+        Some(t) => format!("Open Music: {}", t.title),
+        None => "Open Music".to_string(),
+    };
+
+    let muted = s.media.music_muted || s.media.music_volume <= 0.001;
+    let vol_pct = if muted {
+        0
+    } else {
+        (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32
+    };
+    let vol_icon = if muted {
+        icon_volume_off(15.0, glass_secondary())
+    } else if vol_pct < 50 {
+        icon_volume_low(15.0, glass_secondary())
+    } else {
+        icon_volume(15.0, glass_secondary())
+    };
+
+    let full = step == MiniStep::Full;
+    let mut mute_btn = IconBtn::quiet(
+        "mini-mute",
+        if full {
+            if muted { "Unmute music" } else { "Mute music" }
+        } else {
+            "Music volume"
+        },
+        vol_icon,
+    )
+    .compact();
+    if full {
+        mute_btn = mute_btn.checked(muted);
+    } else {
+        mute_btn = mute_btn.expanded(s.chrome.mini_volume_open);
+    }
+    let mute_btn = mute_btn
+        .on_press(move |s: &mut AppState| {
+            if full {
+                s.music_toggle_mute();
+            } else {
+                s.chrome.mini_volume_open = !s.chrome.mini_volume_open;
+            }
+        })
+        .help(if full {
+            if muted {
+                "Unmute".to_string()
+            } else {
+                format!("Mute ({vol_pct}%)")
+            }
+        } else {
+            format!("Volume {vol_pct}%")
+        });
+
+    if step == MiniStep::Small {
+        let show_mute = available_w >= MINI_SMALL_MUTE_MIN_W;
+        let pill_w = if show_mute {
+            MINI_SMALL_MUTE_MIN_W
+        } else {
+            MINI_SMALL_MIN_W
+        };
         let open_btn = el()
             .key("mini-open-music")
             .role("button")
-            .label("Open Music")
+            .label(open_label)
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .size(28.0, 28.0)
+            .size(MINI_ART_SIZE, MINI_ART_SIZE)
             .radius(RADIUS_SMALL)
             .center()
             .hover(hover_fill())
@@ -2283,55 +2880,52 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
 
         return Some(
             glass_capsule("music-mini-player")
-                .px(4.0)
-                .gap(4.0)
+                .w(pill_w)
+                .px(3.0)
+                .gap(if show_mute { 1.0 } else { 2.0 })
+                .clip_rounded(RADIUS_PILL)
                 .on_hover_change(|s: &mut AppState, inside, _| {
                     if inside {
                         s.warm_music();
                     }
                 })
+                .child(open_btn)
                 .child(toggle_btn)
-                .child(open_btn),
+                .children(show_mute.then_some(mute_btn)),
         );
     }
 
-    let full = slot == MiniBarSlot::Inline;
-    let muted = s.media.music_muted || s.media.music_volume <= 0.001;
-    let vol_pct = (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32;
-    let vol_icon = if muted {
-        icon_volume_off(15.0, glass_secondary())
-    } else if vol_pct < 50 {
-        icon_volume_low(15.0, glass_secondary())
+    let pill_w = available_w.min(MINI_MAX_W).floor();
+    let show_skip = full || pill_w >= MINI_MEDIUM_TRANSPORT_MIN_W;
+    let vol_slider_w = if full {
+        let t = ((pill_w - MINI_FULL_MIN_W) / (MINI_MAX_W - MINI_FULL_MIN_W)).clamp(0.0, 1.0);
+        (64.0 + t * 20.0).round()
     } else {
-        icon_volume(15.0, glass_secondary())
+        0.0
     };
-
-    let mut mute_btn = IconBtn::quiet(
-        "mini-mute",
-        if muted { "Unmute music" } else { "Mute music" },
-        vol_icon,
-    )
-    .compact();
-    if full {
-        mute_btn = mute_btn.checked(muted);
+    let pad_l = 5.0;
+    let pad_r = if full { 10.0 } else { 4.0 };
+    let art_gap = if full { 8.0 } else { 6.0 };
+    let transport_gap = if full { 6.0 } else { 4.0 };
+    let transport_w = if show_skip { 28.0 * 3.0 + 4.0 } else { 28.0 };
+    let vol_gap = if full { 4.0 } else { 2.0 };
+    let vol_w = if full {
+        28.0 + 4.0 + vol_slider_w
     } else {
-        mute_btn = mute_btn.expanded(s.chrome.mini_volume_open);
-    }
-    let mute_btn = mute_btn.on_press(move |s: &mut AppState| {
-        if full {
-            s.music_toggle_mute();
-        } else {
-            s.chrome.mini_volume_open = !s.chrome.mini_volume_open;
-        }
-    });
+        28.0
+    };
+    let fixed_w =
+        pad_l + MINI_ART_SIZE + art_gap + transport_gap + transport_w + vol_gap + vol_w + pad_r;
+    let text_w = (pill_w - fixed_w).max(44.0);
+    let seek_w = (text_w - 8.0).max(MINI_SEEK_THUMB);
 
-    let controls = if full {
-        let prev_btn = IconBtn::quiet("mini-prev", "Previous song", icon_skip_back(15.0, FG))
+    let controls = if show_skip {
+        let prev_btn = IconBtn::quiet("mini-prev", "Previous song", icon_skip_back(14.0, FG))
             .compact()
             .disabled(!can_prev)
             .on_press(|s: &mut AppState| s.music_control("previous"));
 
-        let next_btn = IconBtn::quiet("mini-next", "Next song", icon_skip_forward(15.0, FG))
+        let next_btn = IconBtn::quiet("mini-next", "Next song", icon_skip_forward(14.0, FG))
             .compact()
             .disabled(!can_next)
             .on_press(|s: &mut AppState| s.music_control("next"));
@@ -2346,8 +2940,13 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
         row().center_y().child(toggle_btn)
     };
 
-    let lcd_w: f32 = if full { 132.0 } else { 80.0 };
-    let mut seek_bar = mini_seek_track(lcd_w, progress, s.chrome.mini_dragging_seek, !can_seek);
+    let mut seek_bar = mini_seek_track(
+        seek_w,
+        progress,
+        s.chrome.mini_dragging_seek,
+        !can_seek,
+        s.effective_reduce_motion(),
+    );
     if can_seek {
         seek_bar = seek_bar.on_drag(move |s: &mut AppState, d, _| {
             let frac = slider_drag_fraction(d, progress);
@@ -2377,97 +2976,121 @@ pub fn mini_player(s: &AppState, scale: f32, slot: crate::state::MiniBarSlot) ->
         );
     }
 
-    let track_btn = row()
+    let title_style = TextStyle {
+        weight: 500.0,
+        ..type_small().lh(12.5)
+    };
+    let single_title_style = TextStyle {
+        weight: if track.is_some() { 500.0 } else { 400.0 },
+        ..type_small().lh(15.0)
+    };
+    let artist_style = type_label().lh(10.5);
+
+    let mut title_btn = col()
         .key("mini-open-music")
         .role("button")
-        .label(format!("Open Music: {} by {}", track.title, track.artist))
+        .label(open_label)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(ROW_PRESS_SCALE)
-        .h(18.0)
-        .w(lcd_w)
-        .gap(6.0)
-        .center_y()
+        .w(text_w)
+        .h(23.0)
+        .px(4.0)
+        .justify_center()
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
-        .on_press(|s: &mut AppState| s.switch_room(Room::Music))
-        .child(
-            text(track.title.clone())
-                .font(type_control())
-                .color(FG)
-                .truncate(),
-        )
-        .children((full && !track.artist.is_empty()).then(|| {
-            text(track.artist.clone())
-                .font(type_small())
-                .color(glass_secondary())
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0)
-        }));
+        .on_press(|s: &mut AppState| s.switch_room(Room::Music));
 
-    let art_btn = el()
-        .key("mini-open-music-art")
-        .role("button")
-        .label("Open Music")
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+    match track {
+        Some(t) if full && !t.artist.is_empty() => {
+            title_btn = title_btn
+                .child(
+                    text(t.title.clone())
+                        .font(title_style)
+                        .color(FG)
+                        .w_full()
+                        .truncate(),
+                )
+                .child(
+                    text(t.artist.clone())
+                        .font(artist_style)
+                        .color(fg_muted())
+                        .w_full()
+                        .truncate(),
+                );
+        }
+        Some(t) => {
+            title_btn = title_btn.child(
+                text(t.title.clone())
+                    .font(single_title_style)
+                    .color(FG)
+                    .w_full()
+                    .truncate(),
+            );
+        }
+        None => {
+            title_btn = title_btn.child(
+                text("Nothing playing")
+                    .font(single_title_style)
+                    .color(fg_muted())
+                    .w_full()
+                    .truncate(),
+            );
+        }
+    }
+
+    let art_trigger = el()
+        .key("mini-art")
+        .a11y_hidden()
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .size(24.0, 24.0)
+        .size(MINI_ART_SIZE, MINI_ART_SIZE)
         .radius(RADIUS_SMALL)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
         .center()
+        .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.switch_room(Room::Music))
         .child(thumb);
 
-    let lcd = row()
+    let text_and_seek = col()
+        .w(text_w)
         .h(32.0)
-        .gap(8.0)
-        .pr(if full { 6.0 } else { 4.0 })
-        .center_y()
-        .child(art_btn)
-        .child(col().w(lcd_w).gap(0.0).child(track_btn).child(seek_bar));
+        .gap(0.0)
+        .child(title_btn)
+        .child(el().w(text_w).h(MINI_SEEK_HIT).px(4.0).child(seek_bar));
 
     let volume = if full {
-        let vol_slider = crate::shell::mini_volume_slider(s, "mini-volume-slider", 52.0);
-        row()
-            .gap(4.0)
-            .center_y()
-            .child(mute_btn)
-            .child(vol_slider)
-            .child(
-                text(format!("{vol_pct}%"))
-                    .font(type_small().features("'tnum' 1"))
-                    .color(glass_secondary())
-                    .w(28.0),
-            )
+        let vol_slider = crate::shell::mini_volume_slider(s, "mini-volume-slider", vol_slider_w);
+        row().gap(4.0).center_y().child(mute_btn).child(vol_slider)
     } else {
         row().center_y().child(mute_btn)
     };
 
     Some(
         glass_capsule("music-mini-player")
-            .px(if full { 6.0 } else { 5.0 })
-            .gap(6.0)
+            .w(pill_w)
+            .pl(pad_l)
+            .pr(pad_r)
+            .gap(0.0)
+            .clip_rounded(RADIUS_PILL)
             .on_hover_change(|s: &mut AppState, inside, _| {
                 if inside {
                     s.warm_music();
                 }
             })
+            .child(art_trigger)
+            .child(el().w(art_gap))
+            .child(text_and_seek)
+            .child(el().w(transport_gap))
             .child(controls)
-            .child(lcd)
+            .child(el().w(vol_gap))
             .child(volume),
     )
 }
@@ -2478,6 +3101,10 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.mods.logo {
         return false;
+    }
+    if s.media.music_immersion {
+        s.wake_immersion_controls(None);
+        s.wake_top_bar_from_input();
     }
     if ev.key == Key::Escape {
         if s.media.music_menu.is_some() {
@@ -2493,7 +3120,11 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if s.media.music_immersion {
-            close_music_immersion(s, tx);
+            if s.media.music_immersion_drawer.is_some() {
+                s.media.music_immersion_drawer = None;
+            } else {
+                close_music_immersion(s, tx);
+            }
             return true;
         }
         if s.media.music_panel.is_some() {
@@ -2517,6 +3148,14 @@ pub fn handle_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Key::Down => {
                 s.music_step_volume_pct(-5);
+                return true;
+            }
+            Key::Left => {
+                s.music_seek_by_ms(-5000.0);
+                return true;
+            }
+            Key::Right => {
+                s.music_seek_by_ms(5000.0);
                 return true;
             }
             _ => {}
@@ -2826,7 +3465,7 @@ mod tests {
             state.capture_menu_open = capture;
             state.library_more_open = !capture;
 
-            assert!(mini_player(&state, 1.0, crate::state::MiniBarSlot::Inline).is_some());
+            assert!(mini_player(&state, 1.0, 416.0).is_some());
 
             let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
             rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
@@ -2874,7 +3513,7 @@ mod tests {
         assert_eq!(rt.presented("mini-seek/thumb").expect("seek thumb").1, 0.0);
         assert_eq!(
             rt.presented("mini-seek/bar").expect("seek bar").0[3],
-            SLIDER_TRACK
+            MINI_SEEK_TRACK
         );
         if rt.find("mini-volume-slider").is_some() {
             assert_eq!(
@@ -3178,9 +3817,31 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert!(rt.presented("music-immersion-room").is_some());
-        assert!(rt.presented("music-immersion-eq").is_some());
+        assert!(
+            rt.presented("music-immersion-eq").is_none(),
+            "level visual must stay hidden when no real audio level has arrived"
+        );
         assert!(rt.presented("music-immersion-controls").is_some());
         assert!(rt.presented("music-lyric-0").is_some());
+
+        let mounted = rt
+            .state
+            .apply_music_level(&serde_json::json!({ "peak": 0.68, "available": true }));
+        assert!(mounted, "first available level sample should mount eq once");
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(rt.presented("music-immersion-eq").is_some());
+        assert!(rt.presented("music-immersion-glow-ring").is_some());
+
+        let steady_commit = rt
+            .state
+            .apply_music_level(&serde_json::json!({ "peak": 0.44, "available": true }));
+        assert!(
+            !steady_commit,
+            "steady-state level ticks must update live bindings with zero view commits"
+        );
+
         let blurs = rt
             .instances
             .iter()
@@ -3192,7 +3853,7 @@ mod tests {
         );
         let glass_count = rt.liquid_glass_frame().shapes.len();
         assert!(
-            (2..=exo_kit::EXO_MAX_BACKDROP_BLURS).contains(&glass_count),
+            (1..=exo_kit::EXO_MAX_BACKDROP_BLURS).contains(&glass_count),
             "expected real Liquid Glass controls in immersive mode, got {glass_count}"
         );
     }
@@ -3337,37 +3998,47 @@ mod tests {
             rt.settle_all();
             rt.frame(1.0);
 
+            let (dock, _) = rt
+                .presented("music-immersion-dock")
+                .expect("transport dock");
             let (controls, _) = rt
                 .presented("music-immersion-controls")
-                .expect("controls dock");
-            let (volume, _) = rt.presented("music-immersion-volume").expect("volume dock");
+                .expect("controls row");
+            let (volume, _) = rt
+                .presented("music-immersion-volume")
+                .expect("volume group");
             let (lyrics, _) = rt
                 .presented("music-immersion-lyrics")
                 .expect("lyrics viewport");
 
             assert!(
-                controls[0] >= 0.0
-                    && controls[0] + controls[2] <= w + 0.5
-                    && controls[1] + controls[3] <= h + 0.5,
-                "{w}x{h}: controls dock clipped outside viewport: {controls:?}"
+                dock[0] >= 0.0
+                    && dock[0] + dock[2] <= w + 0.5
+                    && dock[1] >= 0.0
+                    && dock[1] + dock[3] <= h + 0.5,
+                "{w}x{h}: transport dock clipped outside viewport: {dock:?}"
             );
             assert!(
-                volume[0] >= 0.0
-                    && volume[0] + volume[2] <= w + 0.5
-                    && volume[1] + volume[3] <= h + 0.5,
-                "{w}x{h}: volume dock clipped outside viewport: {volume:?}"
+                controls[0] >= dock[0] - 0.5
+                    && controls[0] + controls[2] <= dock[0] + dock[2] + 0.5
+                    && controls[1] >= dock[1] - 0.5
+                    && controls[1] + controls[3] <= dock[1] + dock[3] + 0.5,
+                "{w}x{h}: controls row clipped outside dock: controls={controls:?} dock={dock:?}"
             );
             assert!(
-                volume[1] >= controls[1] + controls[3] - 0.5,
-                "{w}x{h}: volume dock overlaps controls dock: controls={controls:?} volume={volume:?}"
+                volume[0] >= controls[0] - 0.5
+                    && volume[0] + volume[2] <= controls[0] + controls[2] + 0.5
+                    && volume[1] >= controls[1] - 0.5
+                    && volume[1] + volume[3] <= controls[1] + controls[3] + 0.5,
+                "{w}x{h}: volume group clipped outside controls row: volume={volume:?} controls={controls:?}"
             );
             assert!(
-                lyrics[0] >= controls[0] + controls[2] - 0.5
+                lyrics[0] >= 0.0
                     && lyrics[0] + lyrics[2] <= w + 0.5
                     && lyrics[1] >= TITLEBAR_HEIGHT
-                    && lyrics[1] + lyrics[3] <= h + 0.5
+                    && lyrics[1] + lyrics[3] <= dock[1] + 0.5
                     && lyrics[3] >= 360.0,
-                "{w}x{h}: lyrics viewport mis-sized or clipped: lyrics={lyrics:?} controls={controls:?}"
+                "{w}x{h}: lyrics viewport mis-sized or clipped: lyrics={lyrics:?} dock={dock:?}"
             );
 
             let button_keys = [
@@ -3378,6 +4049,8 @@ mod tests {
                 "music-immersion-toggle",
                 "music-immersion-next",
                 "music-immersion-repeat",
+                "music-immersion-queue",
+                "music-immersion-mute",
                 "music-immersion-close",
             ];
             let mut rects = Vec::new();
@@ -3442,6 +4115,7 @@ mod tests {
             rt.settle_all();
             rt.frame(1.0);
 
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
             renderer.set_srgb_blend(rt.srgb_blend());
             renderer.set_fade_stops(rt.fade_stops());
             renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
@@ -3453,6 +4127,7 @@ mod tests {
                 &rt.instances,
                 (w, h),
             );
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
             let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             renderer.draw(&mut enc, &target.view, rt.clear_color());
@@ -3630,6 +4305,9 @@ mod tests {
         s.media.music_nav = MusicNav::Songs;
         s.media.music_songs_loaded = true;
         s.media.music_songs_tracks.clear();
+        s.media.music_recent.clear();
+        s.media.music_home_sections.clear();
+        s.media.music_library.clear();
         s.media.music_panel = Some(MusicPanel::Jam);
         s.media.music_jam_loaded = true;
         s.media.music_jam_busy = true;
@@ -3863,16 +4541,24 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(1.0);
-        let mini_art = rt
+        let mini_open = rt
             .elements()
             .into_iter()
-            .find(|e| e.key.as_deref() == Some("mini-open-music-art"))
-            .expect("mini-open-music-art");
-        assert!(mini_art.focusable, "mini player art must be focusable");
+            .find(|e| e.key.as_deref() == Some("mini-open-music"))
+            .expect("mini-open-music");
         assert!(
-            mini_art.rect[2] >= 24.0 && mini_art.rect[3] >= 24.0,
-            "mini player art too small: {:?}",
-            mini_art.rect
+            mini_open.focusable,
+            "mini player open button must be focusable"
+        );
+        assert!(
+            mini_open.rect[2] >= 24.0 && mini_open.rect[3] >= 22.0,
+            "mini player open button too small: {:?}",
+            mini_open.rect
+        );
+        let (art_rect, _) = rt.presented("mini-art").expect("mini-art");
+        assert!(
+            art_rect[2] >= 28.0 && art_rect[3] >= 28.0,
+            "mini player art too small: {art_rect:?}"
         );
     }
 
@@ -4704,5 +5390,1490 @@ mod tests {
                 false,
             );
         }
+    }
+
+    #[test]
+    #[ignore = "writes top bar mini player GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_topbar_mini_player_proof() {
+        std::thread::Builder::new()
+            .name("topbar-mini-proof".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(render_topbar_mini_player_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_topbar_mini_player_proof_inner() {
+        use exo_rpc::MusicPlayback;
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use std::io::Cursor as IoCursor;
+        use std::path::PathBuf;
+
+        let out_dir = PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let prefix = std::env::var("EXO_PROOF_PREFIX").unwrap_or_default();
+
+        let cover_img = {
+            let mut rgba = image::RgbaImage::new(56, 56);
+            for y in 0..56u32 {
+                for x in 0..56u32 {
+                    let fx = x as f32 / 55.0;
+                    let fy = y as f32 / 55.0;
+                    let r = (36.0 + 185.0 * fx * (1.0 - fy * 0.45)).round() as u8;
+                    let g = (24.0 + 70.0 * (1.0 - fx) + 60.0 * fy).round() as u8;
+                    let b = (92.0 + 140.0 * (1.0 - fx * 0.35)).round() as u8;
+                    rgba.put_pixel(x, y, image::Rgba([r, g, b, 255]));
+                }
+            }
+            let mut png_bytes = Vec::new();
+            image::DynamicImage::ImageRgba8(rgba)
+                .write_to(&mut IoCursor::new(&mut png_bytes), image::ImageFormat::Png)
+                .expect("encode cover png");
+            let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+            let img = cache.load(png_bytes);
+            img.wait().expect("decode cover png");
+            img
+        };
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: &str, state: AppState, w: u32, h: u32| {
+            let mut rt = Runtime::new(
+                state,
+                shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0);
+
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(
+                out_dir.join(format!("{prefix}{name}")),
+                &pixels,
+                w,
+                h,
+                image::ColorType::Rgba8,
+            )
+            .expect("save proof png");
+        };
+
+        let playing_state = || {
+            let mut s = AppState::with_demo_games();
+            s.room = Room::Apps;
+            s.media.music_service = MusicService::Spotify;
+            s.media.music_room_state = MusicRoomState::Running;
+            s.media.music_volume = 0.78;
+            s.media.music_muted = false;
+            s.media.current_art = Some(cover_img.clone());
+            s.media.playback = Some(MusicPlayback {
+                status: "playing".into(),
+                title: "Midnight City".into(),
+                artist: "M83".into(),
+                album: "Hurry Up, We’re Dreaming".into(),
+                position_ms: Some(102_000),
+                duration_ms: Some(243_000),
+                can_play: true,
+                can_pause: true,
+                can_prev: true,
+                can_next: true,
+                can_seek: true,
+                ..Default::default()
+            });
+            s
+        };
+
+        for (w, h) in [(1280, 800), (1440, 900), (1920, 1080), (2560, 1440)] {
+            capture(&format!("playing-{w}x{h}.png"), playing_state(), w, h);
+        }
+
+        let mut idle = AppState::with_demo_games();
+        idle.room = Room::Apps;
+        idle.media.music_service = MusicService::Spotify;
+        idle.media.music_room_state = MusicRoomState::Running;
+        idle.media.music_volume = 0.78;
+        idle.media.music_muted = false;
+        idle.media.playback = None;
+        idle.media.current_art = None;
+        capture("nothing-playing-1920x1080.png", idle, 1920, 1080);
+    }
+
+    fn rects_intersect(a: [f32; 4], b: [f32; 4]) -> bool {
+        let eps = 0.25;
+        a[0] + a[2] > b[0] + eps
+            && b[0] + b[2] > a[0] + eps
+            && a[1] + a[3] > b[1] + eps
+            && b[1] + b[3] > a[1] + eps
+    }
+
+    fn sample_playing_state() -> AppState {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Apps;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_volume = 0.78;
+        s.media.music_muted = false;
+        s.media.playback = Some(exo_rpc::MusicPlayback {
+            status: "playing".into(),
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            album: "Hurry Up, We’re Dreaming".into(),
+            position_ms: Some(102_000),
+            duration_ms: Some(243_000),
+            can_play: true,
+            can_pause: true,
+            can_prev: true,
+            can_next: true,
+            can_seek: true,
+            ..Default::default()
+        });
+        s
+    }
+
+    #[test]
+    fn top_bar_mini_player_layout_steps_and_non_overlap_across_widths() {
+        let mut pill_w_1920 = 0.0_f32;
+        let mut pill_w_2560 = 0.0_f32;
+
+        for (vw, vh) in [
+            (1280.0_f32, 800.0_f32),
+            (1440.0, 900.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+        ] {
+            let mut rt = Runtime::new(
+                sample_playing_state(),
+                shell::view,
+                (vw, vh),
+                Env::new(true, 1.0),
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0);
+
+            let (search, _) = rt.presented("search-capsule").expect("search-capsule");
+            let (nav, _) = rt.presented("nav-capsule").expect("nav-capsule");
+            let (mini, _) = rt
+                .presented("music-mini-player")
+                .expect("music-mini-player");
+            let (tools, _) = rt.presented("titlebar-tools").expect("titlebar-tools");
+
+            let nav_center = nav[0] + nav[2] * 0.5;
+            assert!(
+                (nav_center - vw * 0.5).abs() < 1.5,
+                "nav not centered at {vw}: center={nav_center}"
+            );
+
+            let capsules = [
+                ("search", search),
+                ("nav", nav),
+                ("mini", mini),
+                ("tools", tools),
+            ];
+            for i in 0..capsules.len() {
+                for j in (i + 1)..capsules.len() {
+                    assert!(
+                        !rects_intersect(capsules[i].1, capsules[j].1),
+                        "capsules {} {:?} and {} {:?} intersected at {vw}",
+                        capsules[i].0,
+                        capsules[i].1,
+                        capsules[j].0,
+                        capsules[j].1
+                    );
+                }
+            }
+            assert!(
+                mini[0] >= nav[0] + nav[2] + 10.0,
+                "mini too close to nav at {vw}: nav={nav:?} mini={mini:?}"
+            );
+            assert!(
+                mini[0] + mini[2] <= tools[0] - GAP + 0.5,
+                "mini too close to tools at {vw}: mini={mini:?} tools={tools:?}"
+            );
+            assert!((mini[3] - 36.0).abs() < 0.5, "mini h={} at {vw}", mini[3]);
+            assert!(mini[1] + mini[3] <= 52.0, "mini exceeded top bar at {vw}");
+
+            let has_percent_text = rt.elements().into_iter().any(|e| {
+                let inside_mini = e.rect[0] >= mini[0] - 1.0
+                    && e.rect[0] + e.rect[2] <= mini[0] + mini[2] + 1.0
+                    && e.rect[1] >= mini[1] - 1.0
+                    && e.rect[1] + e.rect[3] <= mini[1] + mini[3] + 1.0;
+                inside_mini && e.text.as_deref().is_some_and(|t| t.contains('%'))
+            });
+            assert!(
+                !has_percent_text,
+                "volume percentage text must not appear in top bar mini player at {vw}"
+            );
+
+            if vw >= 1920.0 {
+                let (title, _) = rt.presented("mini-open-music").expect("mini-open-music");
+                let (seek, _) = rt.presented("mini-seek").expect("mini-seek");
+                assert!(
+                    !rects_intersect(title, seek) && title[1] + title[3] <= seek[1] + 0.1,
+                    "title {title:?} overlapped seek {seek:?} at {vw}"
+                );
+                assert!(rt.presented("mini-prev").is_some());
+                assert!(rt.presented("mini-toggle").is_some());
+                assert!(rt.presented("mini-next").is_some());
+                assert!(rt.presented("mini-mute").is_some());
+                assert!(rt.presented("mini-volume-slider").is_some());
+                let vol_el = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some("mini-volume-slider"))
+                    .expect("mini-volume-slider element");
+                assert_eq!(vol_el.role, "slider");
+                assert!(vol_el.focusable);
+                assert_eq!(
+                    vol_el.help.as_deref(),
+                    Some("Volume 78%"),
+                    "volume slider tooltip must report percent at {vw}"
+                );
+            } else if vw >= 1440.0 {
+                let (title, _) = rt.presented("mini-open-music").expect("mini-open-music");
+                let (seek, _) = rt.presented("mini-seek").expect("mini-seek");
+                assert!(
+                    !rects_intersect(title, seek) && title[1] + title[3] <= seek[1] + 0.1,
+                    "title {title:?} overlapped seek {seek:?} at {vw}"
+                );
+                assert!(rt.presented("mini-toggle-medium").is_some());
+                assert!(rt.presented("mini-mute").is_some());
+                assert!(rt.presented("mini-volume-slider").is_none());
+            } else {
+                assert!(rt.presented("mini-open-music").is_some());
+                assert!(rt.presented("mini-toggle-compact").is_some());
+                assert!(rt.presented("mini-mute").is_some());
+                assert!(rt.presented("mini-seek").is_none());
+                assert!(rt.presented("mini-volume-slider").is_none());
+            }
+
+            let glass_draws = rt
+                .instances
+                .iter()
+                .filter(|i| i.params[1] == rune::render::KIND_LIQUID_GLASS)
+                .count();
+            assert!(
+                glass_draws <= 9,
+                "top bar glass budget exceeded at {vw}: {glass_draws}"
+            );
+
+            if (vw - 1920.0).abs() < 1.0 {
+                pill_w_1920 = mini[2];
+            }
+            if (vw - 2560.0).abs() < 1.0 {
+                pill_w_2560 = mini[2];
+            }
+        }
+
+        assert!(
+            pill_w_1920 > 400.0,
+            "1920 pill width {pill_w_1920} must be wider than old fixed pill (~398px)"
+        );
+        assert!(
+            pill_w_2560 <= MINI_MAX_W + 0.5 && pill_w_2560 > pill_w_1920,
+            "2560 pill width {pill_w_2560} expected between {pill_w_1920} and {MINI_MAX_W}"
+        );
+    }
+
+    #[test]
+    fn top_bar_mini_player_tiny_hidden_nothing_playing_and_art_click() {
+        let mut rt_tiny = Runtime::new(
+            sample_playing_state(),
+            shell::view,
+            (1140.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt_tiny.frame(0.0);
+        rt_tiny.frame(1.0 / 60.0);
+        rt_tiny.settle_all();
+        rt_tiny.frame(1.0);
+        let (nav, _) = rt_tiny.presented("nav-capsule").expect("nav");
+        let (mini, _) = rt_tiny.presented("music-mini-player").expect("tiny mini");
+        let (tools, _) = rt_tiny.presented("titlebar-tools").expect("tools");
+        assert!(!rects_intersect(nav, mini));
+        assert!(!rects_intersect(mini, tools));
+        assert!(rt_tiny.presented("mini-toggle-compact").is_some());
+        assert!(rt_tiny.presented("mini-open-music").is_none());
+
+        let mut rt_hidden = Runtime::new(
+            sample_playing_state(),
+            shell::view,
+            (1100.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt_hidden.frame(0.0);
+        rt_hidden.frame(1.0 / 60.0);
+        rt_hidden.settle_all();
+        rt_hidden.frame(1.0);
+        assert!(rt_hidden.presented("music-mini-player").is_none());
+
+        let mut idle = sample_playing_state();
+        idle.media.playback = None;
+        let mut rt_idle = Runtime::new(idle, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt_idle.frame(0.0);
+        rt_idle.frame(1.0 / 60.0);
+        rt_idle.settle_all();
+        rt_idle.frame(1.0);
+        assert!(rt_idle.presented("music-mini-player").is_some());
+        let elems = rt_idle.elements();
+        assert!(
+            elems
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Nothing playing")),
+            "idle pill should show Nothing playing"
+        );
+        for (key, expected_role) in [
+            ("mini-prev", "button"),
+            ("mini-toggle", "button"),
+            ("mini-next", "button"),
+            ("mini-seek", "slider"),
+        ] {
+            let el = elems
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing idle control {key}"));
+            assert_eq!(el.role, expected_role, "{key} role mismatch");
+            assert!(
+                !el.focusable,
+                "{key} must not be focusable when nothing is playing"
+            );
+        }
+
+        let mut disconnected = sample_playing_state();
+        disconnected.media.playback = None;
+        disconnected.media.music_room_state = MusicRoomState::Loading;
+        let mut rt_disc = Runtime::new(
+            disconnected,
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt_disc.frame(0.0);
+        rt_disc.frame(1.0 / 60.0);
+        assert!(rt_disc.presented("music-mini-player").is_none());
+
+        let mut rt_art = Runtime::new(
+            sample_playing_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt_art.frame(0.0);
+        rt_art.frame(1.0 / 60.0);
+        rt_art.settle_all();
+        rt_art.frame(1.0);
+        let (art_x, art_y) = rt_art.find("mini-art").expect("mini-art");
+        rt_art.pointer_move(art_x, art_y);
+        rt_art.pointer_down(art_x, art_y);
+        rt_art.pointer_up(art_x, art_y);
+        rt_art.frame(2.0);
+        assert_eq!(rt_art.state.room, Room::Music);
+    }
+
+    #[test]
+    fn immersion_cover_palette_extracts_distinct_colours_and_static_blur() {
+        use crate::media_state::extract_cover_palette;
+
+        let w = 64u32;
+        let h = 64u32;
+        let mut vivid = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let idx = ((y * w + x) * 4) as usize;
+                if x < w / 2 {
+                    vivid[idx] = 220;
+                    vivid[idx + 1] = 36;
+                    vivid[idx + 2] = 92;
+                } else {
+                    vivid[idx] = 28;
+                    vivid[idx + 1] = 196;
+                    vivid[idx + 2] = 232;
+                }
+                vivid[idx + 3] = 255;
+            }
+        }
+        let pal = extract_cover_palette(w, h, &vivid);
+        let diff = (pal.primary.r - pal.secondary.r).abs()
+            + (pal.primary.g - pal.secondary.g).abs()
+            + (pal.primary.b - pal.secondary.b).abs();
+        assert!(
+            diff > 0.15,
+            "distinct cover halves should yield distinct primary/secondary colours, got diff={diff}"
+        );
+        let blurred = pal.blurred.expect("static pre-blurred Pixels");
+        let (bw, bh, brgba) = blurred.to_rgba8();
+        assert_eq!((bw, bh), (48, 48));
+        assert!(brgba.iter().any(|&v| v > 10));
+
+        let mono = vec![128u8; (w * h * 4) as usize];
+        let mono_pal = extract_cover_palette(w, h, &mono);
+        assert!(mono_pal.blurred.is_some());
+        assert!(mono_pal.primary.r >= 0.0 && mono_pal.primary.r <= 1.0);
+    }
+
+    #[test]
+    fn immersion_level_watch_gates_strictly_on_open_focus_play_local_and_motion() {
+        use exo_rpc::MusicPlayback;
+
+        let mut state = AppState::default();
+        state.room = Room::Music;
+        state.media.music_room_state = MusicRoomState::Running;
+        state.media.playback = Some(MusicPlayback {
+            title: "Starlight".into(),
+            artist: "Muse".into(),
+            status: "playing".into(),
+            position_ms: Some(10_000),
+            duration_ms: Some(240_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            ..Default::default()
+        });
+
+        state.media.music_immersion = false;
+        state.sync_music_level_watch();
+        assert!(
+            state.media.music_level_watch_log.borrow().is_empty(),
+            "must not request level watch when immersive view is closed"
+        );
+
+        state.media.music_immersion = true;
+        state.media.playback.as_mut().unwrap().status = "paused".into();
+        state.sync_music_level_watch();
+        assert!(
+            state.media.music_level_watch_log.borrow().is_empty(),
+            "must not request level watch when playback is paused"
+        );
+
+        state.media.playback.as_mut().unwrap().status = "playing".into();
+        state.chrome.window_focused = false;
+        state.sync_music_level_watch();
+        assert!(
+            state.media.music_level_watch_log.borrow().is_empty(),
+            "must not request level watch when window is unfocused"
+        );
+
+        state.chrome.window_focused = true;
+        state.media.music_elsewhere_device_id = Some("living-room".into());
+        state.sync_music_level_watch();
+        assert!(
+            state.media.music_level_watch_log.borrow().is_empty(),
+            "must not request level watch when playing on another device"
+        );
+
+        state.media.music_elsewhere_device_id = None;
+        state.settings.reduce_motion = true;
+        state.sync_music_level_watch();
+        assert!(
+            state.media.music_level_watch_log.borrow().is_empty(),
+            "must not request level watch when Reduce motion is enabled"
+        );
+
+        state.settings.reduce_motion = false;
+        state.sync_music_level_watch();
+        assert_eq!(*state.media.music_level_watch_log.borrow(), vec![true]);
+
+        state.media.playback.as_mut().unwrap().status = "paused".into();
+        state.sync_music_level_watch();
+        assert_eq!(
+            *state.media.music_level_watch_log.borrow(),
+            vec![true, false]
+        );
+        assert_eq!(state.media.music_live_bg_scale.get(), 1.0);
+        assert_eq!(state.media.music_live_bg_glow.get(), 0.0);
+        assert_eq!(state.media.music_live_ring_opacity.get(), 0.0);
+    }
+
+    #[test]
+    fn immersion_pausing_reduce_motion_and_unavailable_stop_all_animation() {
+        use exo_rpc::MusicPlayback;
+
+        let mut state = AppState::default();
+        state.room = Room::Music;
+        state.media.music_room_state = MusicRoomState::Running;
+        state.media.music_immersion = true;
+        state.media.music_track_uri = "am:songs:1".into();
+        state.media.playback = Some(MusicPlayback {
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            album: "Hurry Up, We're Dreaming".into(),
+            status: "playing".into(),
+            position_ms: Some(30_000),
+            duration_ms: Some(243_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.state
+            .apply_music_level(&serde_json::json!({ "peak": 0.72, "available": true }));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        assert!(rt.presented("music-immersion-eq").is_some());
+        assert!(rt.presented("music-immersion-glow-ring").is_some());
+        assert!(rt.presented("music-immerse-bg-bloom").is_some());
+        assert!(rt.state.media.music_live_bg_scale.get() > 1.0);
+
+        rt.state.music_control("pause");
+        let redraw = rt.state.music_tick(2.0);
+        assert!(!redraw);
+        assert_eq!(rt.state.media.music_live_bg_scale.get(), 1.0);
+        assert_eq!(rt.state.media.music_live_bg_glow.get(), 0.0);
+        assert_eq!(rt.state.media.music_live_ring_opacity.get(), 0.0);
+        rt.frame(2.0);
+        rt.settle_all();
+        rt.frame(3.0);
+        assert!(
+            rt.presented("music-immersion-eq").is_none(),
+            "pausing must hide animated level visual"
+        );
+        assert!(
+            rt.presented("music-immersion-glow-ring").is_none(),
+            "pausing must hide animated cover glow ring"
+        );
+
+        rt.state.music_control("play");
+        rt.state.settings.reduce_motion = true;
+        rt.state.sync_music_level_watch();
+        let rm_commit = rt
+            .state
+            .apply_music_level(&serde_json::json!({ "peak": 0.85, "available": true }));
+        assert!(!rm_commit);
+        assert_eq!(rt.state.media.music_live_bg_scale.get(), 1.0);
+        rt.frame(4.0);
+        rt.settle_all();
+        rt.frame(5.0);
+        assert!(
+            rt.presented("music-immersion-eq").is_none(),
+            "Reduce motion must show no animated level visual"
+        );
+        assert!(
+            rt.presented("music-immersion-glow-ring").is_none(),
+            "Reduce motion must show no animated cover glow ring"
+        );
+        assert!(
+            rt.presented("music-immerse-bg-bloom").is_none(),
+            "Reduce motion must show no animated backdrop bloom"
+        );
+
+        rt.state.settings.reduce_motion = false;
+        rt.state.sync_music_level_watch();
+        rt.state
+            .apply_music_level(&serde_json::json!({ "peak": 0.60, "available": true }));
+        let unavail_commit = rt
+            .state
+            .apply_music_level(&serde_json::json!({ "peak": 0.0, "available": false }));
+        assert!(unavail_commit);
+        rt.frame(6.0);
+        rt.settle_all();
+        rt.frame(7.0);
+        assert!(
+            rt.presented("music-immersion-eq").is_none(),
+            "unavailable level must show no level visual"
+        );
+    }
+
+    #[test]
+    fn immersion_interactions_up_next_auto_fade_and_drawer_escape() {
+        use exo_rpc::{MusicPlayback, PlayerArtist, PlayerTrack, PlayerViewData};
+
+        let mut state = AppState::default();
+        state.room = Room::Music;
+        state.media.music_service = MusicService::Spotify;
+        state.media.music_room_state = MusicRoomState::Running;
+        state.media.music_immersion = true;
+        state.media.music_track_uri = "spotify:track:t1".into();
+        state.media.music_volume = 0.50;
+        state.media.music_volume_known = true;
+        state.media.music_clock_s = 1.0;
+        state.media.music_immersion_last_activity_s.set(1.0);
+        state.media.playback = Some(MusicPlayback {
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            album: "Hurry Up, We're Dreaming".into(),
+            status: "playing".into(),
+            position_ms: Some(20_000),
+            duration_ms: Some(243_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            ..Default::default()
+        });
+        state.media.music_queue_data = Some(PlayerViewData {
+            queued: vec![
+                PlayerTrack {
+                    uri: "spotify:track:q1".into(),
+                    uid: "u1".into(),
+                    title: "Let It Happen".into(),
+                    artists: vec![PlayerArtist {
+                        name: "Tame Impala".into(),
+                        uri: String::new(),
+                    }],
+                    ..Default::default()
+                },
+                PlayerTrack {
+                    uri: "spotify:track:q2".into(),
+                    uid: "u2".into(),
+                    title: "Instant Crush".into(),
+                    artists: vec![PlayerArtist {
+                        name: "Daft Punk".into(),
+                        uri: String::new(),
+                    }],
+                    ..Default::default()
+                },
+                PlayerTrack {
+                    uri: "spotify:track:q3".into(),
+                    uid: "u3".into(),
+                    title: "Resonance".into(),
+                    artists: vec![PlayerArtist {
+                        name: "HOME".into(),
+                        uri: String::new(),
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.on_key = Some(handle_key);
+        rt.frame(1.0);
+        rt.settle_all();
+        rt.frame(1.1);
+
+        assert!(rt.presented("music-immersion-up-next").is_some());
+        assert!(rt.presented("music-immersion-next-0").is_some());
+        assert!(rt.presented("music-immersion-next-2").is_some());
+        assert!(rt.presented("music-immersion-devices").is_some());
+
+        let redraw = rt.state.music_tick(6.0);
+        assert!(!redraw, "controls fade must be live-only with zero redraw");
+        assert!(rt.state.media.music_immersion_chrome_faded.get());
+        assert_eq!(rt.state.media.music_live_imm_chrome_opacity.get(), 0.0);
+
+        rt.check_live_only(false);
+        let commits_before_move = rt.stats.commits;
+        rt.pointer_move(400.0, 400.0);
+        rt.frame(6.05);
+        assert!(!rt.state.media.music_immersion_chrome_faded.get());
+        assert_eq!(rt.state.media.music_live_imm_chrome_opacity.get(), 1.0);
+        assert_eq!(
+            rt.stats.commits, commits_before_move,
+            "waking faded controls on pointer move must take zero commits"
+        );
+
+        let before_pos = rt.state.media.current_position_ms().unwrap();
+        rt.key(KeyEvent {
+            key: Key::Right,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.06);
+        let after_right = rt.state.media.current_position_ms().unwrap();
+        assert!((after_right - (before_pos + 5000.0)).abs() < 200.0);
+
+        rt.key(KeyEvent {
+            key: Key::Left,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.07);
+        let after_left = rt.state.media.current_position_ms().unwrap();
+        assert!((after_left - before_pos).abs() < 200.0);
+
+        rt.key(KeyEvent {
+            key: Key::Up,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.08);
+        assert!((rt.state.media.music_volume - 0.55).abs() < 0.01);
+
+        rt.key(KeyEvent {
+            key: Key::Down,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.09);
+        assert!((rt.state.media.music_volume - 0.50).abs() < 0.01);
+
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.10);
+        assert!(!rt.state.media.playback.as_ref().unwrap().is_playing());
+
+        let (art_x, art_y) = rt
+            .find("music-immerse-art-spotify:track:t1")
+            .expect("cover art");
+        for _ in 0..2 {
+            rt.pointer_move(art_x, art_y);
+            rt.pointer_down(art_x, art_y);
+            rt.frame(1.0 / 120.0);
+            rt.pointer_up(art_x, art_y);
+            rt.frame(1.0 / 120.0);
+        }
+        assert!(
+            rt.state.media.music_liked,
+            "double press on immersive cover should like the track"
+        );
+
+        let (qx, qy) = rt.find("music-immersion-queue").expect("queue button");
+        rt.pointer_move(qx, qy);
+        rt.pointer_down(qx, qy);
+        rt.pointer_up(qx, qy);
+        rt.frame(6.30);
+        assert_eq!(
+            rt.state.media.music_immersion_drawer,
+            Some(MusicPanel::Queue)
+        );
+        assert!(rt.presented("music-immersion-drawer").is_some());
+
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.35);
+        assert_eq!(rt.state.media.music_immersion_drawer, None);
+        assert!(rt.state.media.music_immersion);
+
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(6.40);
+        assert!(!rt.state.media.music_immersion);
+    }
+
+    #[test]
+    #[ignore = "writes immersive music GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_immersive_proof() {
+        std::thread::Builder::new()
+            .name("immersive-proof".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(render_immersive_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_immersive_proof_inner() {
+        use crate::image_cache::CacheRoom;
+        use exo_rpc::{
+            LyricsLine, LyricsWord, MusicPlayback, PlayerArtist, PlayerTrack, PlayerViewData,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use std::io::Cursor as IoCursor;
+        use std::path::PathBuf;
+
+        let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+            std::env::temp_dir()
+                .join("exo-ui-review")
+                .join("proof-immersive-d")
+                .to_string_lossy()
+                .into_owned()
+        }));
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+
+        let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+        let make_cover =
+            |c1: [f32; 3], c2: [f32; 3], accent: [f32; 3], ring: bool| -> rune::Image {
+                let dim = 256u32;
+                let mut img = image::RgbaImage::new(dim, dim);
+                for y in 0..dim {
+                    for x in 0..dim {
+                        let fx = x as f32 / (dim - 1) as f32;
+                        let fy = y as f32 / (dim - 1) as f32;
+                        let diag = (fx * 0.55 + fy * 0.75).clamp(0.0, 1.0);
+                        let mut r = c1[0] * (1.0 - diag) + c2[0] * diag;
+                        let mut g = c1[1] * (1.0 - diag) + c2[1] * diag;
+                        let mut b = c1[2] * (1.0 - diag) + c2[2] * diag;
+                        let dx = fx - 0.5;
+                        let dy = fy - 0.46;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        let disc = (1.0 - (dist / 0.30).powf(2.4)).clamp(0.0, 1.0);
+                        if ring {
+                            let wave = ((dist * 26.0 - fy * 6.0).sin() * 0.5 + 0.5).powf(2.0);
+                            let blend = disc * (0.45 + 0.55 * wave);
+                            r = r * (1.0 - blend) + accent[0] * blend;
+                            g = g * (1.0 - blend) + accent[1] * blend;
+                            b = b * (1.0 - blend) + accent[2] * blend;
+                        } else {
+                            let stripe = if fy > 0.48 && ((fy * 28.0) as i32) % 2 == 0 {
+                                0.35
+                            } else {
+                                1.0
+                            };
+                            let blend = disc * stripe;
+                            r = r * (1.0 - blend) + accent[0] * blend;
+                            g = g * (1.0 - blend) + accent[1] * blend;
+                            b = b * (1.0 - blend) + accent[2] * blend;
+                        }
+                        img.put_pixel(
+                            x,
+                            y,
+                            image::Rgba([
+                                (r.clamp(0.0, 1.0) * 255.0) as u8,
+                                (g.clamp(0.0, 1.0) * 255.0) as u8,
+                                (b.clamp(0.0, 1.0) * 255.0) as u8,
+                                255,
+                            ]),
+                        );
+                    }
+                }
+                let mut png = Vec::new();
+                image::DynamicImage::ImageRgba8(img)
+                    .write_to(&mut IoCursor::new(&mut png), image::ImageFormat::Png)
+                    .expect("encode png");
+                let loaded = cache.load(png);
+                loaded.wait().expect("decode synthetic cover");
+                loaded
+            };
+
+        let cover_a = make_cover(
+            [0.14, 0.08, 0.34],
+            [0.58, 0.12, 0.44],
+            [0.22, 0.86, 0.96],
+            false,
+        );
+        let cover_b = make_cover(
+            [0.16, 0.05, 0.24],
+            [0.68, 0.24, 0.12],
+            [0.96, 0.68, 0.26],
+            true,
+        );
+        let cover_q1 = make_cover(
+            [0.06, 0.28, 0.34],
+            [0.12, 0.52, 0.56],
+            [0.76, 0.94, 0.88],
+            true,
+        );
+        let cover_q2 = make_cover(
+            [0.36, 0.12, 0.08],
+            [0.72, 0.34, 0.14],
+            [0.98, 0.82, 0.44],
+            false,
+        );
+        let cover_q3 = make_cover(
+            [0.10, 0.24, 0.16],
+            [0.22, 0.52, 0.36],
+            [0.78, 0.96, 0.68],
+            true,
+        );
+
+        let seed_up_next_covers = |state: &mut AppState| {
+            state.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+            for (url, img) in [
+                ("https://demo.exo/q1.png", &cover_q1),
+                ("https://demo.exo/q2.png", &cover_q2),
+                ("https://demo.exo/q3.png", &cover_q3),
+            ] {
+                let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+                for dim in [36.0f32, 48.0, 64.0, 96.0, 128.0] {
+                    state.images.borrow_mut().insert(
+                        format!("rem:{canonical}@{dim:.0}"),
+                        Some(img.clone()),
+                        CacheRoom::Music,
+                        dim,
+                        1.0,
+                    );
+                }
+            }
+        };
+
+        let feed_peaks = |state: &mut AppState| {
+            let peaks = [
+                0.22, 0.34, 0.28, 0.48, 0.62, 0.54, 0.40, 0.72, 0.86, 0.76, 0.58, 0.46, 0.66, 0.82,
+                0.70, 0.78,
+            ];
+            for p in peaks {
+                state.apply_music_level(&serde_json::json!({ "peak": p, "available": true }));
+            }
+        };
+
+        let base_state = |playing: bool, with_lyrics: bool, cover: &rune::Image| -> AppState {
+            let mut s = AppState::default();
+            s.room = Room::Music;
+            s.media.music_service = MusicService::Spotify;
+            s.media.music_room_state = MusicRoomState::Running;
+            s.media.music_immersion = true;
+            s.media.music_can_shuffle = true;
+            s.media.music_can_repeat = true;
+            s.media.music_liked = true;
+            s.media.music_volume = 0.74;
+            s.media.music_volume_known = true;
+            s.media.music_clock_s = 1.0;
+            s.media.music_immersion_last_activity_s.set(1.0);
+            s.media.music_playback_anchor_s = 1.0;
+            s.media.current_art = Some(cover.clone());
+            s.media.music_track_uri = if with_lyrics {
+                "spotify:track:midnight-city".into()
+            } else {
+                "spotify:track:let-it-happen".into()
+            };
+            s.media.music_player_title = Some(if with_lyrics {
+                "Midnight City".into()
+            } else {
+                "Let It Happen".into()
+            });
+            s.media.playback = Some(MusicPlayback {
+                title: if with_lyrics {
+                    "Midnight City".into()
+                } else {
+                    "Let It Happen".into()
+                },
+                artist: if with_lyrics {
+                    "M83".into()
+                } else {
+                    "Tame Impala".into()
+                },
+                album: if with_lyrics {
+                    "Hurry Up, We’re Dreaming".into()
+                } else {
+                    "Currents".into()
+                },
+                status: if playing { "playing" } else { "paused" }.into(),
+                position_ms: Some(if with_lyrics { 68_500 } else { 142_000 }),
+                duration_ms: Some(if with_lyrics { 243_000 } else { 467_000 }),
+                can_seek: true,
+                can_play: true,
+                can_pause: true,
+                can_prev: true,
+                can_next: true,
+                ..Default::default()
+            });
+            if with_lyrics {
+                s.media.music_lyrics_synced = true;
+                s.media.music_lyrics_lines = vec![
+                    LyricsLine {
+                        start: 52_000.0,
+                        text: "Waiting in a car".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 58_000.0,
+                        text: "Waiting for a ride in the dark".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 65_000.0,
+                        text: "The night city grows".into(),
+                        words: vec![
+                            LyricsWord {
+                                start: 65_000.0,
+                                end: 66_000.0,
+                                text: "The".into(),
+                                bg: false,
+                            },
+                            LyricsWord {
+                                start: 66_000.0,
+                                end: 67_600.0,
+                                text: "night".into(),
+                                bg: false,
+                            },
+                            LyricsWord {
+                                start: 67_600.0,
+                                end: 69_200.0,
+                                text: "city".into(),
+                                bg: false,
+                            },
+                            LyricsWord {
+                                start: 69_200.0,
+                                end: 71_000.0,
+                                text: "grows".into(),
+                                bg: false,
+                            },
+                        ],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 72_000.0,
+                        text: "Look at the horizon glow".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 79_000.0,
+                        text: "Waiting in a car".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 85_000.0,
+                        text: "Waiting for the right time".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 92_000.0,
+                        text: "The city is my church".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 98_000.0,
+                        text: "It wraps me in the sparkling twilight".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 105_000.0,
+                        text: "Waiting in a car".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                    LyricsLine {
+                        start: 112_000.0,
+                        text: "Waiting for a ride in the dark".into(),
+                        words: vec![],
+                        agent: None,
+                    },
+                ];
+            } else {
+                seed_up_next_covers(&mut s);
+                s.media.music_queue_data = Some(PlayerViewData {
+                    queued: vec![
+                        PlayerTrack {
+                            uri: "spotify:track:q1".into(),
+                            uid: "u1".into(),
+                            title: "The Less I Know The Better".into(),
+                            artists: vec![PlayerArtist {
+                                name: "Tame Impala".into(),
+                                uri: String::new(),
+                            }],
+                            image: "https://demo.exo/q1.png".into(),
+                            ..Default::default()
+                        },
+                        PlayerTrack {
+                            uri: "spotify:track:q2".into(),
+                            uid: "u2".into(),
+                            title: "Instant Crush".into(),
+                            artists: vec![PlayerArtist {
+                                name: "Daft Punk, Julian Casablancas".into(),
+                                uri: String::new(),
+                            }],
+                            image: "https://demo.exo/q2.png".into(),
+                            ..Default::default()
+                        },
+                        PlayerTrack {
+                            uri: "spotify:track:q3".into(),
+                            uid: "u3".into(),
+                            title: "Resonance".into(),
+                            artists: vec![PlayerArtist {
+                                name: "HOME".into(),
+                                uri: String::new(),
+                            }],
+                            image: "https://demo.exo/q3.png".into(),
+                            ..Default::default()
+                        },
+                    ],
+                    ..Default::default()
+                });
+            }
+            if playing {
+                feed_peaks(&mut s);
+            }
+            s
+        };
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut render_rt = |name: &str, rt: &mut Runtime<AppState>, w: u32, h: u32| {
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            let img = image::RgbaImage::from_raw(w, h, pixels).expect("rgba image");
+            let path = out_dir.join(name);
+            img.save(&path).expect("save png");
+        };
+
+        for (w, h, tag) in [
+            (1920u32, 1080u32, "1920x1080"),
+            (1280u32, 800u32, "1280x800"),
+        ] {
+            for (kind, state) in [
+                ("immersive-lyrics", base_state(true, true, &cover_a)),
+                ("immersive-no-lyrics", base_state(true, false, &cover_b)),
+                ("immersive-paused", base_state(false, true, &cover_a)),
+            ] {
+                let mut rt = Runtime::new(
+                    state,
+                    shell::view,
+                    (w as f32, h as f32),
+                    Env::new(true, 1.0),
+                );
+                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                rt.frame(0.0);
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(1.0);
+                render_rt(&format!("{kind}-{tag}.png"), &mut rt, w, h);
+            }
+
+            let mut rt = Runtime::new(
+                base_state(true, true, &cover_a),
+                shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0);
+
+            rt.state.media.music_track_uri = "spotify:track:let-it-happen".into();
+            rt.state.media.music_player_title = Some("Let It Happen".into());
+            rt.state.media.current_art = Some(cover_b.clone());
+            if let Some(ref mut pb) = rt.state.media.playback {
+                pb.title = "Let It Happen".into();
+                pb.artist = "Tame Impala".into();
+                pb.album = "Currents".into();
+                pb.position_ms = Some(12_000);
+                pb.duration_ms = Some(467_000);
+            }
+            rt.state.media.sync_live_music_progress();
+            rt.invalidate();
+            for _ in 0..7 {
+                rt.frame(1.0 / 60.0);
+            }
+            render_rt(&format!("immersive-track-change-{tag}.png"), &mut rt, w, h);
+        }
+    }
+
+    #[test]
+    fn music_transport_play_starts_sensible_item_or_disables_with_reason_when_empty() {
+        let mut empty = AppState::default();
+        empty.room = Room::Music;
+        empty.media.music_service = MusicService::Spotify;
+        empty.media.music_room_state = MusicRoomState::Running;
+        empty.media.music_nav = MusicNav::Home;
+        empty.media.playback = None;
+        empty.media.music_recent.clear();
+        empty.media.music_home_sections.clear();
+        empty.media.music_library.clear();
+        empty.media.music_songs_tracks.clear();
+        empty.media.music_page_data = None;
+
+        let mut rt_empty = Runtime::new(empty, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt_empty.frame(0.0);
+        rt_empty.settle_all();
+        rt_empty.frame(1.0 / 60.0);
+        let toggle_info = rt_empty
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("music-toggle"))
+            .expect("music-toggle");
+        assert!(
+            !toggle_info.focusable,
+            "empty transport play must be disabled"
+        );
+        let tree = rt_empty.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Nothing to play")),
+            "disabled transport play must expose Nothing to play label"
+        );
+
+        let mut populated = AppState::default();
+        populated.room = Room::Music;
+        populated.media.music_service = MusicService::Spotify;
+        populated.media.music_room_state = MusicRoomState::Running;
+        populated.media.music_nav = MusicNav::Home;
+        populated.media.playback = None;
+        populated.media.music_recent = vec![PlayerCard {
+            uri: "spotify:playlist:focus".into(),
+            title: "Deep Focus".into(),
+            kind: "playlist".into(),
+            ..Default::default()
+        }];
+        populated.media.music_home_sections.clear();
+        populated.media.music_library.clear();
+
+        let mut rt = Runtime::new(populated, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let toggle_ready = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("music-toggle"))
+            .expect("music-toggle ready");
+        assert!(
+            toggle_ready.focusable,
+            "transport play should be enabled when home has a playable card"
+        );
+        let (tx, ty) = rt.find("music-toggle").expect("music-toggle pos");
+        rt.pointer_down(tx, ty);
+        rt.pointer_up(tx, ty);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(
+            rt.state.media.music_last_play_request.as_deref(),
+            Some("spotify:playlist:focus")
+        );
+    }
+
+    #[test]
+    fn music_home_cards_open_context_menu_on_right_click() {
+        let mut s = AppState::default();
+        s.room = Room::Music;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_nav = MusicNav::Home;
+        s.media.music_recent = vec![PlayerCard {
+            uri: "spotify:playlist:recent-0".into(),
+            title: "Night Drive".into(),
+            kind: "playlist".into(),
+            ..Default::default()
+        }];
+        s.media.music_home_sections = vec![exo_rpc::PlayerSection {
+            title: "Jump back in".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:album:shelf-0".into(),
+                title: "Currents".into(),
+                kind: "album".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (rx, ry) = rt.find("music-recent-0").expect("music-recent-0");
+        rt.pointer_move(rx, ry);
+        rt.secondary_down(rx, ry);
+        rt.frame(2.0 / 60.0);
+        rt.secondary_up(rx, ry);
+        rt.frame(3.0 / 60.0);
+        assert!(
+            matches!(
+                rt.state.media.music_menu,
+                Some(crate::media_state::MusicMenu::CardMore { ref card, .. })
+                    if card.uri == "spotify:playlist:recent-0"
+            ),
+            "right-clicking recent card must open CardMore menu"
+        );
+
+        rt.update(|st, _| st.media.music_menu = None);
+        rt.frame(4.0 / 60.0);
+
+        let (sx, sy) = rt.find("music-card-0-0").expect("music-card-0-0");
+        rt.pointer_move(sx, sy);
+        rt.secondary_down(sx, sy);
+        rt.frame(5.0 / 60.0);
+        rt.secondary_up(sx, sy);
+        rt.frame(6.0 / 60.0);
+        assert!(
+            matches!(
+                rt.state.media.music_menu,
+                Some(crate::media_state::MusicMenu::CardMore { ref card, .. })
+                    if card.uri == "spotify:album:shelf-0"
+            ),
+            "right-clicking shelf card must open CardMore menu"
+        );
+    }
+
+    #[test]
+    fn immersion_dock_and_sliders_stay_clipped_with_no_stray_edge_strokes() {
+        use exo_rpc::MusicPlayback;
+
+        let mut s = AppState::default();
+        s.room = Room::Music;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_immersion = true;
+        s.media.music_volume = 0.75;
+        s.media.music_volume_known = true;
+        s.media.music_track_uri = "spotify:track:clip-check".into();
+        s.media.playback = Some(MusicPlayback {
+            title: "One More Time".into(),
+            artist: "Daft Punk".into(),
+            status: "playing".into(),
+            position_ms: Some(128_000),
+            duration_ms: Some(320_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            can_prev: true,
+            can_next: true,
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(rune::GlassPolicy::Glass);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (dock, _) = rt
+            .presented("music-immersion-dock")
+            .expect("music-immersion-dock");
+        let (seek_bar, _) = rt
+            .presented("music-immersion-seek/bar")
+            .expect("music-immersion-seek/bar");
+        let (vol_bar, _) = rt
+            .presented("music-immersion-vol-slider/bar")
+            .expect("music-immersion-vol-slider/bar");
+
+        assert!(
+            seek_bar[1] >= dock[1] + 8.0 && seek_bar[1] + seek_bar[3] <= dock[1] + dock[3] - 8.0,
+            "seek bar {seek_bar:?} must sit cleanly inside dock {dock:?}"
+        );
+        assert!(
+            seek_bar[0] >= dock[0] + 16.0 && seek_bar[0] + seek_bar[2] <= dock[0] + dock[2] - 16.0,
+            "seek bar {seek_bar:?} must not touch dock horizontal edges {dock:?}"
+        );
+        assert!(
+            vol_bar[1] >= dock[1] + 8.0 && vol_bar[1] + vol_bar[3] <= dock[1] + dock[3] - 8.0,
+            "volume bar {vol_bar:?} must sit cleanly inside dock {dock:?}"
+        );
+        assert!(
+            vol_bar[0] >= dock[0] + 16.0 && vol_bar[0] + vol_bar[2] <= dock[0] + dock[2] - 16.0,
+            "volume bar {vol_bar:?} must not touch dock horizontal edges {dock:?}"
+        );
+
+        let glass = rt.liquid_glass_frame();
+        let dock_shapes: Vec<_> = glass
+            .shapes
+            .iter()
+            .filter(|sh| sh.rect[1] > 500.0)
+            .collect();
+        assert_eq!(
+            dock_shapes.len(),
+            1,
+            "immersive dock must be a single ClearMedia glass surface, not stacked pills"
+        );
+        assert!(
+            dock_shapes[0].radii[0] <= exo_kit::RADIUS_SHEET + 0.5,
+            "immersive dock radius must be RADIUS_SHEET, not RADIUS_PILL: {:?}",
+            dock_shapes[0].radii
+        );
+    }
+
+    #[test]
+    fn shelf_card_hover_reveals_inert_sheen_without_size_change() {
+        let mut s = AppState::default();
+        s.room = Room::Music;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_home_sections = vec![PlayerSection {
+            title: "New this week".into(),
+            items: vec![PlayerCard {
+                uri: "spotify:album:hover-0".into(),
+                title: "Synth Horizon".into(),
+                subtitle: "Demo Artist".into(),
+                kind: "album".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (card_before, _) = rt.presented("music-card-0-0").expect("music-card-0-0");
+        let (hover_rest, op_rest) = rt
+            .presented("music-card-hover-0-0")
+            .expect("music-card-hover-0-0");
+        assert!(
+            op_rest <= 0.01,
+            "shelf card hover sheen must be hidden at rest, got {op_rest}"
+        );
+
+        let cx = hover_rest[0] + hover_rest[2] * 0.5;
+        let cy = hover_rest[1] + hover_rest[3] * 0.5;
+        rt.pointer_move(cx, cy);
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+
+        let (card_after, _) = rt
+            .presented("music-card-0-0")
+            .expect("music-card-0-0 hovered");
+        let (hover_lit, op_lit) = rt
+            .presented("music-card-hover-0-0")
+            .expect("music-card-hover-0-0 hovered");
+        assert!(
+            op_lit >= 0.99,
+            "shelf card hover sheen must reach full opacity on hover, got {op_lit}"
+        );
+        assert_eq!(
+            card_before, card_after,
+            "hovering shelf card must not change card size or position"
+        );
+        assert_eq!(
+            hover_rest, hover_lit,
+            "hover sheen rect must match cover rect without resizing"
+        );
+
+        rt.pointer_down(cx, cy);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            matches!(
+                rt.state.media.music_nav,
+                MusicNav::Collection { ref uri, .. } if uri == "spotify:album:hover-0"
+            ),
+            "inert hover sheen must not block pressing the shelf card"
+        );
     }
 }

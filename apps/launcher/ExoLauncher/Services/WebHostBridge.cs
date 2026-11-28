@@ -28,6 +28,7 @@ public sealed partial class WebHostBridge
     private readonly EarlyCancelTracker _earlyCancels = new();
     private readonly RpcTrace _trace = RpcTrace.Default;
     private readonly RpcWorkScheduler _rpcWork;
+    private readonly MusicLevelMonitor _musicLevel;
     private bool _detached;
     private int _backgroundMonitorsStarted;
     private Action<UpdateFlow.State>? _updaterStateChanged;
@@ -66,6 +67,7 @@ public sealed partial class WebHostBridge
         _services = services;
         _queue = queue;
         _rpcWork = new RpcWorkScheduler(lifetime: _bridgeLifetime.Token);
+        _musicLevel = new MusicLevelMonitor((peak, available) => PostEvent("music.level", new { peak, available }));
         SystemSpecs.WarmInBackground();
         // The adapter and the store opener start Steam without the bridge at hand; the waiting settings go in first.
         SteamPendingSettings.Attach(this);
@@ -323,6 +325,7 @@ public sealed partial class WebHostBridge
         try { Interlocked.Exchange(ref _keyWatchCts, null)?.Cancel(); } catch { }
         // A reloaded session never turns off the controller's live view it asked for (60 events a second, up to 10 minutes).
         StopWatch(Interlocked.Exchange(ref _controllerWatch, null));
+        _musicLevel.SetWatching(false);
         _services.MousePanel.Close();
     });
 
@@ -330,6 +333,7 @@ public sealed partial class WebHostBridge
     {
         if (_detached) return;
         Volatile.Write(ref _detached, true);
+        _musicLevel.Dispose();
         _services.MousePanel.Close();
         _services.HeadlessMusic.Detach();
         _services.HeadlessCapture.Detach();
@@ -890,6 +894,7 @@ public sealed partial class WebHostBridge
                     ReadString(paramsEl, hasParams, "query"), ReadString(paramsEl, hasParams, "text")).ConfigureAwait(false),
                 "music.signIn" => await _services.MusicEngine.SignInAsync(ReadString(paramsEl, hasParams, "service")).ConfigureAwait(false),
                 "music.warm" => await _services.MusicEngine.WarmAsync().ConfigureAwait(false),
+                "music.levelWatch" => HandleMusicLevelWatch(paramsEl, hasParams),
                 "shaders.addon" => await _rpcWork.RunAsync(method, _services.ShadersHost.Status, requestToken).ConfigureAwait(false),
                 "shaders.call" => await _services.ShadersHost.CallAsync(ReadString(paramsEl, hasParams, "method"),
                         hasParams && paramsEl.TryGetProperty("params", out var shadersParams) ? System.Text.Json.Nodes.JsonNode.Parse(shadersParams.GetRawText()) : null,
@@ -2724,7 +2729,7 @@ public sealed partial class WebHostBridge
             frameGenEverywhereCard,
             graphicsFeaturesBestSettings = s.GraphicsFeaturesBestSettings,
             hdrSdrGamma = s.HdrSdrGamma,
-            discordNoiseSuppression = s.DiscordNoiseSuppression,
+            discordNoiseSuppression = true,
             discordQuietWhilePlaying = s.DiscordQuietWhilePlaying,
             discordLayout = s.DiscordLayout,
             pauseDownloadsWhilePlaying = s.PauseDownloadsWhilePlaying,
@@ -2804,10 +2809,6 @@ public sealed partial class WebHostBridge
         if (p.TryGetProperty("graphicsFeaturesBestSettings", out var gfbs) &&
             (gfbs.ValueKind is JsonValueKind.True or JsonValueKind.False))
             graphicsFeaturesBestSettings = gfbs.GetBoolean();
-        bool? discordNoiseSuppression = null;
-        if (p.TryGetProperty("discordNoiseSuppression", out var dns) &&
-            (dns.ValueKind is JsonValueKind.True or JsonValueKind.False))
-            discordNoiseSuppression = dns.GetBoolean();
         bool? discordQuietWhilePlaying = null;
         if (p.TryGetProperty("discordQuietWhilePlaying", out var dq) &&
             (dq.ValueKind is JsonValueKind.True or JsonValueKind.False))
@@ -2839,7 +2840,6 @@ public sealed partial class WebHostBridge
             preferredGameSources: preferredGameSources,
             hdrForGames: hdrForGames,
             hdrSdrGamma: hdrSdrGamma,
-            discordNoiseSuppression: discordNoiseSuppression,
             discordQuietWhilePlaying: discordQuietWhilePlaying,
             discordLayout: discordLayout,
             whatsNewSeen: whatsNewSeen,
@@ -3690,13 +3690,21 @@ public sealed partial class WebHostBridge
         return new { ok = true };
     }
 
-    private static object HandleShellWindowFocus(JsonElement p, bool hasParams)
+    private object HandleMusicLevelWatch(JsonElement p, bool hasParams)
+    {
+        var on = ReadBool(p, hasParams, "on") ?? false;
+        _musicLevel.SetWatching(on);
+        return new { ok = true, active = on };
+    }
+
+    private object HandleShellWindowFocus(JsonElement p, bool hasParams)
     {
         nint hwnd = 0;
         if (hasParams && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("hwnd", out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt64(out var raw) && raw != 0)
             hwnd = (nint)raw;
         var active = ReadBool(p, hasParams, "active");
         HostWindow.SetNativeState(hwnd, active);
+        if (active == false) _musicLevel.SetWatching(false);
         if (active == true && DiscordClient.DiscordSession.Viewing is { } open) DiscordClient.DiscordSession.ClearNotices(open);
         return new { ok = true };
     }

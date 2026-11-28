@@ -543,9 +543,15 @@ public sealed partial class WebHostBridge
 
     private static async Task<object> DiscordGifsAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
-        if (DiscordSession.Current is not { } session) return new { ok = false };
+        if (DiscordSession.Current is not { } session) return new { ok = false, message = "Discord isn't connected." };
         var reply = await session.Rest.GifsAsync(ReadString(p, hasParams, "query"), ct).ConfigureAwait(false);
-        return new { ok = reply.Error is null, gifs = reply.Body };
+        JsonElement? gifs = reply.Body switch
+        {
+            { ValueKind: JsonValueKind.Array } arr => arr,
+            { ValueKind: JsonValueKind.Object } obj when obj.TryGetProperty("gifs", out var nested) && nested.ValueKind == JsonValueKind.Array => nested,
+            _ => null,
+        };
+        return new { ok = reply.Error is null, message = reply.Error, gifs };
     }
 
     /// <summary>The camera from this client: start (size and frame rate), one encoded frame, or stop.</summary>

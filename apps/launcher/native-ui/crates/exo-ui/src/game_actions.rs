@@ -1,5 +1,4 @@
-use crate::pc_state::PcTab;
-use crate::state::{AppState, HostStatus, NoticeAction, NoticeTone, Room};
+use crate::state::{AppState, HostStatus, NoticeAction, NoticeTone};
 use exo_rpc::{
     ActionResult, ArtworkMutationResponse, CompressProgressEvent, CompressState,
     CompressStateReply, DequeueReply, DlssNewerItem, DlssNewerReply, DlssRunResult, DlssStatus,
@@ -13,8 +12,8 @@ use exo_rpc::{
     METHOD_GAME_PROGRESS, METHOD_GAME_PROPERTIES, METHOD_GAME_PROPERTIES_SET, METHOD_GAME_REPAIR,
     METHOD_GAME_RESUME_DOWNLOAD, METHOD_GAME_SETTINGS, METHOD_GAME_STOP, METHOD_GAME_UNINSTALL,
     METHOD_GPU_GAME, METHOD_HDR_GAME, METHOD_HDR_STATE, METHOD_KEEP_STATUS, METHOD_SETTINGS_SET,
-    METHOD_SHADERS_STATUS, METHOD_SHELL_OPEN_URL, OpenUrlReply, PropertyChoice, ShaderStatus,
-    UninstallResponse,
+    METHOD_SHADERS_PREPARE_START, METHOD_SHADERS_STATUS, METHOD_SHELL_OPEN_URL, OpenUrlReply,
+    PropertyChoice, ShaderStatus, UninstallResponse,
 };
 use rune::{TextEdit, Tx};
 use serde_json::json;
@@ -45,6 +44,12 @@ pub enum ArtAction {
     Replace,
     Reset,
     Refetch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GamePerfSheet {
+    Upscalers,
+    Shaders,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,6 +172,7 @@ pub struct GamePageState {
     pub primary_busy: bool,
     pub status_msg: Option<String>,
     pub selected_variant_id: Option<String>,
+    pub perf_sheet: Option<GamePerfSheet>,
     pub move_poll_due: Option<f64>,
     pub move_poll_interval: f64,
     pub move_last_done: Option<u64>,
@@ -1834,10 +1840,142 @@ impl AppState {
         }
     }
 
-    pub fn open_game_system_page(&mut self, _page: &str) {
-        self.close_game_page();
-        self.switch_room(Room::ExoAi);
-        self.switch_pc_tab(PcTab::ExoAi);
+    pub fn open_game_perf_sheet(&mut self, sheet: GamePerfSheet) {
+        self.game_page.perf_sheet = Some(sheet);
+    }
+
+    pub fn close_game_perf_sheet(&mut self) {
+        self.game_page.perf_sheet = None;
+    }
+
+    pub fn dlss_update_all_game(&mut self, id: &str) {
+        self.game_page.set_note("upscalers", "", false);
+        if self.status == HostStatus::Standalone {
+            if let Some(ref mut dlss) = self.game_page.dlss {
+                for item in &mut dlss.items {
+                    if item.state.as_deref() == Some("outdated") || item.can_update == Some(true) {
+                        if let Some(ref latest) = item.latest_version {
+                            item.current_version = Some(latest.clone());
+                        }
+                        item.state = Some("current".into());
+                        item.can_update = Some(false);
+                        item.can_restore = Some(true);
+                    }
+                }
+            }
+            self.game_page
+                .set_note("upscalers", "Upscalers updated.", false);
+            return;
+        }
+        self.game_page.props_busy = Some("upscalers".into());
+        let epoch = self.game_page.generation;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let gid = id.to_string();
+            rpc.call::<_, DlssRunResult>(
+                METHOD_DLSS_UPDATE_ALL,
+                &json!({ "id": gid }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        if s.game_page.generation != epoch {
+                            return;
+                        }
+                        s.game_page.props_busy = None;
+                        s.game_page.dlss_invalidate(&gid);
+                        s.fetch_game_dlss_rpc(&gid, false, epoch);
+                        match res {
+                            Ok(r) => {
+                                let failed = r
+                                    .files
+                                    .iter()
+                                    .find(|f| f.state.as_deref() == Some("failed"));
+                                let bad = !r.ok || failed.is_some();
+                                let msg =
+                                    failed.and_then(|f| f.message.clone()).unwrap_or_else(|| {
+                                        if r.ok {
+                                            "Upscalers updated.".into()
+                                        } else {
+                                            r.message.unwrap_or_else(|| {
+                                                "Exo couldn’t update the upscalers. Try again."
+                                                    .into()
+                                            })
+                                        }
+                                    });
+                                s.game_page.set_note("upscalers", msg, bad);
+                            }
+                            Err(_) => {
+                                s.game_page.set_note(
+                                    "upscalers",
+                                    "Exo couldn’t update the upscalers. Try again.",
+                                    true,
+                                );
+                            }
+                        }
+                    });
+                },
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = (id, epoch);
+    }
+
+    pub fn prepare_game_shaders(&mut self, id: &str) {
+        self.game_page.set_note("shaders", "", false);
+        if self.status == HostStatus::Standalone {
+            if let Some(ref mut sh) = self.game_page.shaders {
+                sh.state = "warmed".into();
+                sh.reason = None;
+            }
+            self.game_page
+                .set_note("shaders", "Shader compilation started.", false);
+            return;
+        }
+        self.game_page.props_busy = Some("shaders".into());
+        let epoch = self.game_page.generation;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let gid = id.to_string();
+            rpc.call::<_, ActionResult>(
+                METHOD_SHADERS_PREPARE_START,
+                &json!({ "id": gid }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        if s.game_page.generation != epoch {
+                            return;
+                        }
+                        s.game_page.props_busy = None;
+                        s.fetch_game_shaders_rpc(&gid, epoch);
+                        match res {
+                            Ok(r) if r.ok => {
+                                let msg = r
+                                    .message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| "Shader compilation started.".into());
+                                s.game_page.set_note("shaders", msg, false);
+                            }
+                            Ok(r) => {
+                                let msg = r
+                                    .message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| {
+                                        "Exo couldn’t start shader compilation. Try again.".into()
+                                    });
+                                s.game_page.set_note("shaders", msg, true);
+                            }
+                            Err(_) => {
+                                s.game_page.set_note(
+                                    "shaders",
+                                    "Exo couldn’t start shader compilation. Try again.",
+                                    true,
+                                );
+                            }
+                        }
+                    });
+                },
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = (id, epoch);
     }
 
     pub fn set_game_window_mode(&mut self, mode: &str) {

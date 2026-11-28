@@ -43,7 +43,8 @@
         "owner": true,
         "unread": false,
         "mentions": 0,
-        "inVoice": 0
+        "inVoice": 0,
+        "voiceChannels": []
       }
     ],
     "rail": [

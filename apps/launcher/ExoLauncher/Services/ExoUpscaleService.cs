@@ -20,18 +20,6 @@ internal static class ExoUpscaleService
         bool banRiskConfirmed = false,
         bool officialOfflineMode = false)
     {
-        if (antiCheat.Kind == AntiCheatCheck.Kind.Unknown)
-        {
-            return new PolicyDecision(
-                Class: GameAntiCheatClass.CompetitivePvpOnline,
-                DrsOverrideAllowed: true,
-                SignedDllSwapAllowed: false,
-                FgBridgeAllowed: false,
-                RequiresBanRiskConfirmation: false,
-                RequiresOfflineNote: false,
-                WarningOrNote: null);
-        }
-
         var acClass = AntiCheatClass.Classify(game, antiCheat);
         return acClass switch
         {

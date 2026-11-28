@@ -82,14 +82,20 @@ pub enum AppsSubTab {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum PcPartMenu {
     Graphics,
     Display,
     Board,
     Cpu,
     Memory,
+    Drives,
     Network,
     Windows,
+    GpuLive,
+    DisplayLive,
+    Fps,
+    Sessions,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +176,7 @@ pub struct AutoTuneStageState {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct BloatAppInfo {
     pub id: String,
     pub name: String,
@@ -198,11 +205,13 @@ pub struct AutoClearedEntry {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub struct BiosVendorHints {
     pub secure_boot: &'static str,
     pub tpm: &'static str,
 }
 
+#[allow(dead_code)]
 pub fn bios_vendor_hints(motherboard: Option<&str>) -> Option<BiosVendorHints> {
     let lower = motherboard?.to_ascii_lowercase();
     if lower.contains("asus") || lower.contains("asustek") {
@@ -255,6 +264,7 @@ pub fn bios_vendor_hints(motherboard: Option<&str>) -> Option<BiosVendorHints> {
     }
 }
 
+#[allow(dead_code)]
 pub fn autopilot_active_summary(ap: &AutopilotState) -> String {
     if !ap.on {
         let mut parts =
@@ -305,6 +315,7 @@ pub fn autopilot_active_summary(ap: &AutopilotState) -> String {
     parts.join(" ")
 }
 
+#[allow(dead_code)]
 pub fn overview_health_items(health: Option<&PcHealth>) -> Vec<&PcHealthItem> {
     let Some(hp) = health else {
         return Vec::new();
@@ -322,6 +333,7 @@ pub fn overview_health_items(health: Option<&PcHealth>) -> Vec<&PcHealthItem> {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct BestStepInfo {
     pub key: &'static str,
     pub what: String,
@@ -341,6 +353,7 @@ pub struct DriverInstallOverlayState {
     pub not_restored: Vec<String>,
 }
 
+#[allow(dead_code)]
 pub struct SettingsAndPcState {
     pub settings_section: SettingsSection,
     pub settings_query: TextEdit,
@@ -359,7 +372,6 @@ pub struct SettingsAndPcState {
     pub tuning: Option<SystemTuningState>,
     pub hdr: Option<HdrState>,
     pub shaders: Option<ShadersAddonStatus>,
-    pub latency_running: bool,
 
     pub auto_tune: Option<AutoTuneState>,
     pub tune_errors: HashMap<String, String>,
@@ -378,7 +390,6 @@ pub struct SettingsAndPcState {
     pub interrupts_error: Option<String>,
     pub gpu_profile: Option<GpuProfile>,
     pub gpu_profile_error: Option<String>,
-    pub gpu_low_latency_choice: Option<String>,
     pub gpu_driver: Option<DriverState>,
     pub gpu_driver_branch: String,
     pub gpu_driver_progress: Option<DriverProgress>,
@@ -406,8 +417,6 @@ pub struct SettingsAndPcState {
     pub armed_confirm: Option<String>,
     pub autopilot_expanded_report: Option<String>,
     pub autopilot_error: Option<String>,
-    pub best_setup_running: Option<String>,
-    pub best_setup_error: Option<String>,
     pub network_busy: Option<String>,
     pub network_error: Option<(String, String)>,
     pub tuning_busy: Option<String>,
@@ -450,6 +459,7 @@ pub struct SettingsAndPcState {
     pub apps_only_unused: bool,
     pub apps_parts_open: bool,
     pub startup_bg_open: bool,
+    pub startup_details_open: HashSet<String>,
     pub apps_select_mode: bool,
     pub apps_picked: HashSet<String>,
     pub apps_run: Option<(usize, usize)>,
@@ -483,6 +493,7 @@ pub struct SettingsAndPcState {
     pub keyboard_backups: Vec<KeyboardBackupSummary>,
     pub devices_loading: bool,
     pub devices_error: Option<String>,
+    pub device_card_order: Vec<String>,
     pub device_images: HashMap<String, String>,
     pub eq_headphone: Option<EqHeadphone>,
     pub selected_device_id: Option<String>,
@@ -747,7 +758,6 @@ impl SettingsAndPcState {
                 message: Some("16 games precompiled".into()),
                 snapshot: None,
             }),
-            latency_running: false,
             auto_tune: Some(AutoTuneState {
                 ok: true,
                 message: None,
@@ -811,7 +821,6 @@ impl SettingsAndPcState {
                 ..Default::default()
             }),
             gpu_profile_error: None,
-            gpu_low_latency_choice: None,
             gpu_driver: None,
             gpu_driver_branch: "game".into(),
             gpu_driver_progress: None,
@@ -839,8 +848,6 @@ impl SettingsAndPcState {
             armed_confirm: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
-            best_setup_running: None,
-            best_setup_error: None,
             network_busy: None,
             network_error: None,
             tuning_busy: None,
@@ -998,6 +1005,7 @@ impl SettingsAndPcState {
             apps_only_unused: false,
             apps_parts_open: false,
             startup_bg_open: false,
+            startup_details_open: HashSet::new(),
             apps_select_mode: false,
             apps_picked: HashSet::new(),
             apps_run: None,
@@ -1248,6 +1256,7 @@ impl SettingsAndPcState {
             }],
             devices_loading: false,
             devices_error: None,
+            device_card_order: Vec::new(),
             device_images: HashMap::new(),
             eq_headphone: None,
             selected_device_id: None,
@@ -1309,6 +1318,23 @@ impl SettingsAndPcState {
         }
     }
 
+    pub fn record_device_order(&mut self, devices: &[PeripheralCard]) {
+        self.device_card_order
+            .retain(|id| devices.iter().any(|d| d.id == *id));
+        for kind in ["mouse", "keyboard", "audio", "controller"] {
+            for dev in devices {
+                if dev.kind == kind && !self.device_card_order.iter().any(|id| id == &dev.id) {
+                    self.device_card_order.push(dev.id.clone());
+                }
+            }
+        }
+        for dev in devices {
+            if !self.device_card_order.iter().any(|id| id == &dev.id) {
+                self.device_card_order.push(dev.id.clone());
+            }
+        }
+    }
+
     pub fn empty_for_host() -> Self {
         Self {
             settings_section: SettingsSection::General,
@@ -1327,7 +1353,6 @@ impl SettingsAndPcState {
             tuning: None,
             hdr: None,
             shaders: None,
-            latency_running: false,
             auto_tune: None,
             tune_errors: HashMap::new(),
             bloat_apps: Vec::new(),
@@ -1344,7 +1369,6 @@ impl SettingsAndPcState {
             interrupts_error: None,
             gpu_profile: None,
             gpu_profile_error: None,
-            gpu_low_latency_choice: None,
             gpu_driver: None,
             gpu_driver_branch: "game".into(),
             gpu_driver_progress: None,
@@ -1372,8 +1396,6 @@ impl SettingsAndPcState {
             armed_confirm: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
-            best_setup_running: None,
-            best_setup_error: None,
             network_busy: None,
             network_error: None,
             tuning_busy: None,
@@ -1415,6 +1437,7 @@ impl SettingsAndPcState {
             apps_only_unused: false,
             apps_parts_open: false,
             startup_bg_open: false,
+            startup_details_open: HashSet::new(),
             apps_select_mode: false,
             apps_picked: HashSet::new(),
             apps_run: None,
@@ -1445,6 +1468,7 @@ impl SettingsAndPcState {
             keyboard_backups: Vec::new(),
             devices_loading: false,
             devices_error: None,
+            device_card_order: Vec::new(),
             device_images: HashMap::new(),
             eq_headphone: None,
             selected_device_id: None,
@@ -2244,14 +2268,14 @@ mod wp9_tests {
             ..Default::default()
         }]);
         s.switch_room(Room::ExoAi);
-        s.pc.part_menu = Some(PcPartMenu::Board);
+        s.pc.part_menu = Some(PcPartMenu::Sessions);
 
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("board-restart-bios").is_some());
-        assert!(rt.find("ir-apply").is_some());
+        assert!(rt.find("exo-ai-sessions-body").is_some());
+        assert!(rt.find("ir-apply").is_none());
         assert!(rt.find("runtimes-install").is_some());
 
         rt.state.pc.part_menu = Some(PcPartMenu::Display);
@@ -2259,7 +2283,7 @@ mod wp9_tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("disp-best-disp1").is_some());
+        assert!(rt.find("disp-best-disp1").is_none());
         assert!(rt.find("disp-refresh").is_some());
 
         rt.state.pc.part_menu = None;
@@ -2466,14 +2490,14 @@ mod wp9_tests {
         );
 
         s.switch_room(Room::ExoAi);
-        s.pc.part_menu = Some(PcPartMenu::Board);
+        s.pc.part_menu = Some(PcPartMenu::Sessions);
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.find("pc-best-qos-steam:730").is_none());
         assert!(rt.find("ov-off-gamebar").is_none());
-        assert!(rt.find("sys-tuning-migrate").is_some());
+        assert!(rt.find("exo-ai-sessions-body").is_some());
     }
 
     #[test]

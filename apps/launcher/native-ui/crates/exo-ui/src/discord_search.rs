@@ -14,7 +14,7 @@ use exo_kit::{
     type_small,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
-use rune::{Cursor, El, ScrollSpec, col, edit_access, el, row, text, text_input};
+use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, row, text, text_input};
 
 fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn {
     if danger {
@@ -282,6 +282,9 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.chat.search_input
                     }))
+                    .on_input_key(|s: &mut AppState, ev, _| {
+                        ev.key == Key::Escape && s.dismiss_discord_search_escape()
+                    })
                     .on_submit(|s: &mut AppState, _| {
                         s.discord.chat.search.offset = 0;
                         s.run_discord_search();
@@ -1152,5 +1155,58 @@ mod tests {
         rt2.pointer_up(20.0, 100.0);
         rt2.frame(2.0 / 60.0);
         assert!(!rt2.state.discord.inbox_open);
+    }
+
+    #[test]
+    fn discord_search_drawer_escape_visibly_dismisses_on_first_press() {
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.chat.drawer = ChatDrawer::Search;
+        s.discord.chat.search.show_filters = true;
+        s.discord.chat.search_input.text = "hello".into();
+        s.discord.chat.search_input.sync_invariants();
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st, _| search_drawer(st, 1.0),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (ix, iy) = rt
+            .find("dc-chat-search-input")
+            .expect("dc-chat-search-input");
+        rt.pointer_down(ix, iy);
+        rt.pointer_up(ix, iy);
+        rt.frame(2.0 / 60.0);
+
+        rt.key(rune::KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(!rt.state.discord.chat.search.show_filters);
+        assert_eq!(rt.state.discord.chat.search_input.text, "hello");
+        assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::Search);
+
+        rt.key(rune::KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(4.0 / 60.0);
+        assert!(rt.state.discord.chat.search_input.text.is_empty());
+        assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::Search);
+
+        rt.key(rune::KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(5.0 / 60.0);
+        assert_eq!(rt.state.discord.chat.drawer, ChatDrawer::None);
     }
 }

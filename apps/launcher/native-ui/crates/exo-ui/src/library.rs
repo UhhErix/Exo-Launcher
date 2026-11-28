@@ -106,6 +106,29 @@ pub(crate) fn cover_surface(
     load_cover: bool,
     inactive_scrim: bool,
 ) -> El {
+    cover_surface_inner(
+        game,
+        s,
+        scale,
+        size,
+        dim_uninstalled,
+        load_cover,
+        inactive_scrim,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cover_surface_inner(
+    game: &Game,
+    s: &AppState,
+    scale: f32,
+    size: [f32; 2],
+    dim_uninstalled: bool,
+    load_cover: bool,
+    inactive_scrim: bool,
+    fade_caption_on_hover: bool,
+) -> El {
     let [w, h] = size;
     let hue = title_hue(&game.title);
     let preloaded = is_preloaded(game);
@@ -151,47 +174,56 @@ pub(crate) fn cover_surface(
         if dim {
             grad = grad.opacity(0.62);
         }
-        art = art.child(grad).child(
-            col()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .px(12.0)
-                .py(12.0)
-                .justify_end()
-                .child(
-                    text(game.title.clone())
-                        .font(type_section())
-                        .color(FG)
-                        .w_full()
-                        .wrap(),
-                ),
-        );
+        let mut fallback_caption = col()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .px(12.0)
+            .py(12.0)
+            .justify_end()
+            .inert()
+            .child(
+                text(game.title.clone())
+                    .font(type_section())
+                    .color(FG)
+                    .w_full()
+                    .wrap(),
+            );
+        if fade_caption_on_hover {
+            fallback_caption = fallback_caption
+                .key(format!("tile-caption-{}", game.id))
+                .group_opacity(1.0, 0.0);
+        }
+        art = art.child(grad).child(fallback_caption);
     }
 
     if dim && has_cover_img {
-        art = art.child(
-            col()
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .pt(28.0)
-                .px(10.0)
-                .pb(10.0)
-                .justify_end()
-                .linear_gradient(
-                    std::f32::consts::PI,
-                    [
-                        (0.0, BG.alpha(0.0)),
-                        (0.55, BG.alpha(0.72)),
-                        (1.0, BG.alpha(0.90)),
-                    ],
-                )
-                .inert()
-                .child(
-                    text(game.title.clone())
-                        .font(type_small())
-                        .color(FG)
-                        .w_full()
-                        .truncate(),
-                ),
-        );
+        let mut dim_caption = col()
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .pt(28.0)
+            .px(10.0)
+            .pb(10.0)
+            .justify_end()
+            .linear_gradient(
+                std::f32::consts::PI,
+                [
+                    (0.0, BG.alpha(0.0)),
+                    (0.55, BG.alpha(0.72)),
+                    (1.0, BG.alpha(0.90)),
+                ],
+            )
+            .inert()
+            .child(
+                text(game.title.clone())
+                    .font(type_small())
+                    .color(FG)
+                    .w_full()
+                    .truncate(),
+            );
+        if fade_caption_on_hover {
+            dim_caption = dim_caption
+                .key(format!("tile-caption-{}", game.id))
+                .group_opacity(1.0, 0.0);
+        }
+        art = art.child(dim_caption);
     }
 
     if inactive_scrim {
@@ -360,12 +392,11 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         })
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .size(DECK_CARD_W, DECK_CARD_H)
         .radius(RADIUS_CARD)
@@ -428,7 +459,16 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
                 s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
             }
         })
-        .child(art);
+        .child(art)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_CARD)
+                .continuous_corners()
+                .fill(hover_fill())
+                .border(1.0, FG.alpha(0.18))
+                .group_opacity(0.0, 1.0)
+                .inert(),
+        );
 
     if active {
         card = card.outline(1.5, 2.0, FG.alpha(0.78));
@@ -555,9 +595,19 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
     let lift = s.tile_hover_lift(&hover_key);
     let lift_hover = lift.clone();
     let preview_title = game.title.clone();
-    let art = cover_surface(game, s, scale, [card_w, card_h], !ctx_targeted, true, false)
-        .matched(flight_id.clone())
-        .motion(SPRING_FLIGHT);
+    let show_plate = !ctx_targeted && transfer.is_none();
+    let art = cover_surface_inner(
+        game,
+        s,
+        scale,
+        [card_w, card_h],
+        !ctx_targeted,
+        true,
+        false,
+        show_plate,
+    )
+    .matched(flight_id.clone())
+    .motion(SPRING_FLIGHT);
 
     let mut tile = el()
         .key(hover_key)
@@ -565,12 +615,11 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
         .label(game.title.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
         .size(card_w, card_h)
         .radius(RADIUS_CARD)
         .continuous_corners()
@@ -600,7 +649,16 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             s.input_mode = InputMode::Pointer;
             s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
         })
-        .child(art);
+        .child(art)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_CARD)
+                .continuous_corners()
+                .fill(hover_fill())
+                .border(1.0, FG.alpha(0.18))
+                .group_opacity(0.0, 1.0)
+                .inert(),
+        );
 
     if !selecting && !s.library_show_hidden && !s.settings.library_folders.is_empty() {
         tile = tile
@@ -2609,6 +2667,1166 @@ mod tests {
                 gp_props,
                 size,
                 420.0,
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "writes hover gallery GPU proof PNGs to proof-hover-d"]
+    fn render_hover_gallery_proof() {
+        std::thread::Builder::new()
+            .name("hover-gallery-proof".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(render_hover_gallery_proof_inner)
+            .expect("spawn hover gallery thread")
+            .join()
+            .expect("hover gallery render");
+    }
+
+    fn render_hover_gallery_proof_inner() {
+        use crate::devices_audio::AudioEqUiState;
+        use crate::discord_state::DiscordState;
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use crate::media_state::{MusicNav, MusicRoomState, MusicService};
+        use crate::state::Room;
+        use exo_kit::{
+            BG, Btn, Chip, ContextMenuSpec, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
+            ListRow, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PANEL, SelectMenuSpec,
+            SelectOption, SelectTrigger, chip_row, context_menu_layers, focus_ring_color,
+            icon_check, icon_close, icon_play, icon_refresh, icon_settings, icon_sliders,
+            list_card, nav_tab, page_card, page_frame, select_menu_layers, select_trigger,
+            switch_pill_keyed,
+        };
+        use exo_rpc::{
+            CaptureItem, LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard,
+            PlayerSection, PlayerTrack, remote_art,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::{Align, Cx, El, ImageCache, Side, el, row};
+        use std::path::PathBuf;
+        use std::rc::Rc;
+
+        let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+            r"C:\Users\Erix\AppData\Local\Temp\exo-ui-review\proof-hover-d".into()
+        }));
+        std::fs::create_dir_all(&out_dir).expect("create hover proof dir");
+
+        let make_art = |cache: &ImageCache,
+                        w: u32,
+                        h: u32,
+                        c0: [u8; 3],
+                        c1: [u8; 3],
+                        accent: [u8; 3]|
+         -> rune::Image {
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                let ty = y as f32 / (h.max(1) - 1).max(1) as f32;
+                for x in 0..w {
+                    let tx = x as f32 / (w.max(1) - 1).max(1) as f32;
+                    let dx = tx - 0.65;
+                    let dy = ty - 0.34;
+                    let glow = (1.0 - (dx * dx + dy * dy).sqrt() * 1.8).clamp(0.0, 1.0);
+                    let r = c0[0] as f32 * (1.0 - ty)
+                        + c1[0] as f32 * ty
+                        + accent[0] as f32 * glow * 0.6;
+                    let g = c0[1] as f32 * (1.0 - ty)
+                        + c1[1] as f32 * ty
+                        + accent[1] as f32 * glow * 0.6;
+                    let b = c0[2] as f32 * (1.0 - ty)
+                        + c1[2] as f32 * ty
+                        + accent[2] as f32 * glow * 0.6;
+                    let idx = ((y * w + x) * 4) as usize;
+                    rgba[idx] = r.clamp(0.0, 255.0) as u8;
+                    rgba[idx + 1] = g.clamp(0.0, 255.0) as u8;
+                    rgba[idx + 2] = b.clamp(0.0, 255.0) as u8;
+                    rgba[idx + 3] = 255;
+                }
+            }
+            let img = cache.rgba(w, h, rgba);
+            let _ = img.wait();
+            img
+        };
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let save_rt = |gpu: &Gpu,
+                       renderer: &mut Renderer,
+                       rt: &mut Runtime<AppState>,
+                       (w, h): (u32, u32),
+                       path: PathBuf| {
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save hover png");
+        };
+
+        let hover_and_save_app = |gpu: &Gpu,
+                                  renderer: &mut Renderer,
+                                  mut state: AppState,
+                                  (w, h): (u32, u32),
+                                  hover_key: &str,
+                                  x_frac: f32,
+                                  name: String| {
+            state.chrome.top_bar_width = w as f32;
+            state.chrome.window_height = h as f32;
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = Runtime::with_text(
+                state,
+                shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            if let Some((r, _)) = rt.presented(hover_key) {
+                let px = r[0] + r[2] * x_frac;
+                let py = r[1] + r[3] * 0.5;
+                rt.pointer_move(px, py);
+                rt.frame(4.0 / 60.0);
+                rt.settle_all();
+                rt.frame(5.0 / 60.0);
+                rt.settle_all();
+                rt.frame(6.0 / 60.0);
+            } else {
+                eprintln!("hover gallery missing key {hover_key} for {name}");
+            }
+            save_rt(gpu, renderer, &mut rt, (w, h), out_dir.join(name));
+        };
+
+        #[derive(Clone, Copy)]
+        struct KitHoverState {
+            menu_open: bool,
+            select_open: bool,
+        }
+
+        fn kit_hover_view(s: &KitHoverState, cx: &mut Cx<KitHoverState>) -> El {
+            cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
+            let clickable_row = |key: &str, title: &str, detail: &str, ctrl: Option<El>| {
+                let mut builder = ListRow::new(title)
+                    .key(key)
+                    .detail(Some(detail))
+                    .interactive(true);
+                if let Some(c) = ctrl {
+                    builder = builder.control(c);
+                }
+                builder.build()
+            };
+            let rows_card = list_card(
+                Some("Kit list rows"),
+                Some(Btn::secondary("kh-list-act", "Rescan").compact().build()),
+                vec![
+                    clickable_row(
+                        "kh-row-first",
+                        "First row in list_card",
+                        "Check corner clipping and edge insets on hover",
+                        Some(switch_pill_keyed("kh-sw-1", "First toggle", true)),
+                    ),
+                    clickable_row(
+                        "kh-row-mid",
+                        "Middle row with control",
+                        "Hovering the row should not collide with controls",
+                        Some(Btn::secondary("kh-mid-btn", "Configure").compact().build()),
+                    ),
+                    clickable_row(
+                        "kh-row-last",
+                        "Last row in list_card",
+                        "Bottom corners must never be clipped or touch border",
+                        Some(switch_pill_keyed("kh-sw-3", "Last toggle", false)),
+                    ),
+                ],
+            )
+            .key("kh-list-card");
+
+            let chips_card = list_card(
+                Some("Chips inside clipped card"),
+                None,
+                vec![
+                    ListRow::new("Filter chips")
+                        .key("kh-chips-row")
+                        .build_stacked(chip_row([
+                            Chip::new("kh-chip-active", "Active chip", true).build(),
+                            Chip::new("kh-chip-idle", "Idle chip", false).build(),
+                            Chip::new("kh-chip-icon", "With icon", false)
+                                .icon(icon_check(13.0, FG))
+                                .build(),
+                        ])),
+                ],
+            );
+
+            let actions_card = page_card(
+                Some("Page card action & controls"),
+                Some(
+                    row()
+                        .gap(8.0)
+                        .child(Btn::secondary("kh-card-sec", "Secondary").compact().build())
+                        .child(Btn::primary("kh-card-pri", "Primary").compact().build()),
+                ),
+            )
+            .child(
+                row()
+                    .gap(10.0)
+                    .center_y()
+                    .flex_wrap()
+                    .child(Btn::primary("kh-btn-pri", "Primary action").build())
+                    .child(Btn::secondary("kh-btn-sec", "Secondary action").build())
+                    .child(Btn::danger("kh-btn-dng", "Danger action").build())
+                    .child(Btn::quiet("kh-btn-quiet", "Quiet action").build())
+                    .child(
+                        IconBtn::secondary("kh-icon-sec", "Refresh", icon_refresh(14.0, FG))
+                            .build(),
+                    )
+                    .child(IconBtn::quiet("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
+                    .child(
+                        IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG))
+                            .build(),
+                    )
+                    .child(nav_tab(
+                        "kh-tab-on",
+                        "Library",
+                        true,
+                        icon_settings(14.0, PRIMARY_FG),
+                    ))
+                    .child(nav_tab(
+                        "kh-tab-off",
+                        "Store",
+                        false,
+                        icon_sliders(14.0, FG),
+                    ))
+                    .child(
+                        Btn::secondary("kh-menu-trigger", "Open menu")
+                            .compact()
+                            .build(),
+                    )
+                    .child(select_trigger(
+                        SelectTrigger::new("kh-select-trigger", "Sort", "Recent")
+                            .flat(true)
+                            .open(s.select_open),
+                        |_: &mut KitHoverState, _| {},
+                    )),
+            );
+
+            let mut root = el().w_full().h_full().fill(BG).child(
+                page_frame("Kit hover gallery")
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(16.0)
+                            .items_start()
+                            .child(el().grow(1.0).min_w(0.0).child(rows_card))
+                            .child(el().grow(1.0).min_w(0.0).child(chips_card)),
+                    )
+                    .child(actions_card)
+                    .build(),
+            );
+
+            if s.menu_open {
+                let entries = vec![
+                    MenuEntry::item(MenuItem::new("kh-menu-first", "Play game")),
+                    MenuEntry::item(MenuItem::new("kh-menu-mid", "Properties")),
+                    MenuEntry::Separator,
+                    MenuEntry::item(MenuItem::new("kh-menu-last", "Uninstall").danger()),
+                ];
+                root = root.children(context_menu_layers(ContextMenuSpec {
+                    id: "kh-ctx".into(),
+                    anchor: MenuAnchor::Element {
+                        key: "kh-menu-trigger".into(),
+                        side: Side::Bottom,
+                        align: Align::Start,
+                        gap: 4.0,
+                    },
+                    width: 220.0,
+                    open_submenu: None,
+                    return_focus: None,
+                    gamepad_focus: false,
+                    entries,
+                    on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
+                    on_submenu: Rc::new(|_: &mut KitHoverState, _, _| {}),
+                }));
+            }
+            if s.select_open {
+                root = root.children(select_menu_layers(SelectMenuSpec {
+                    id: "kh-sel".into(),
+                    trigger_key: "kh-select-trigger".into(),
+                    selected: "recent".into(),
+                    options: vec![
+                        SelectOption::new("recent", "Recent"),
+                        SelectOption::new("name", "Alphabetical"),
+                        SelectOption::new("size", "Install size"),
+                    ],
+                    width: 200.0,
+                    align: Align::Start,
+                    gamepad_focus: false,
+                    on_select: Rc::new(|_: &mut KitHoverState, _, _| {}),
+                    on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
+                }));
+            }
+            root
+        }
+
+        let hover_and_save_kit = |gpu: &Gpu,
+                                  renderer: &mut Renderer,
+                                  st: KitHoverState,
+                                  (w, h): (u32, u32),
+                                  hover_key: &str,
+                                  x_frac: f32,
+                                  name: String| {
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = Runtime::with_text(
+                st,
+                kit_hover_view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            if let Some((r, _)) = rt.presented(hover_key) {
+                rt.pointer_move(r[0] + r[2] * x_frac, r[1] + r[3] * 0.5);
+                rt.frame(4.0 / 60.0);
+                rt.settle_all();
+                rt.frame(5.0 / 60.0);
+                rt.settle_all();
+                rt.frame(6.0 / 60.0);
+            } else {
+                eprintln!("kit hover gallery missing key {hover_key} for {name}");
+            }
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save kit hover png");
+        };
+
+        let lib_state = || {
+            let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 128 << 20);
+            let mut s = AppState::with_demo_games();
+            let palettes: [([u8; 3], [u8; 3], [u8; 3]); 4] = [
+                ([34, 48, 86], [14, 20, 36], [240, 125, 65]),
+                ([54, 28, 72], [18, 12, 28], [200, 105, 245]),
+                ([24, 68, 64], [10, 26, 28], [75, 225, 180]),
+                ([76, 36, 28], [26, 14, 16], [250, 185, 65]),
+            ];
+            for (i, g) in s.games.iter_mut().enumerate() {
+                let (c0, c1, ac) = palettes[i % palettes.len()];
+                let cover_url = format!(
+                    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/9000{i}/library_600x900_2x.jpg"
+                );
+                g.cover_url = Some(cover_url.clone());
+                if i == 1 {
+                    g.installed = false;
+                    g.playtime_minutes = 14_160;
+                    g.family_shared = true;
+                    g.shared_by = Some("Lazy".into());
+                }
+                let cov = make_art(&cache, 300, 450, c0, c1, ac);
+                for req in [256.0_f32, 480.0_f32] {
+                    let cdim = bucket_dim(req);
+                    let ckey = format!(
+                        "rem:{}@{cdim:.0}",
+                        remote_art::canonical_cache_key(&cover_url)
+                    );
+                    s.images.borrow_mut().insert(
+                        ckey,
+                        Some(cov.clone()),
+                        CacheRoom::Library,
+                        cdim,
+                        1.0,
+                    );
+                }
+            }
+            let g0 = s.games[0].id.clone();
+            let g2 = s.games[2].id.clone();
+            s.settings.library_folders = vec![LibraryFolder {
+                id: "f1".into(),
+                name: "Favorites".into(),
+                color: Some("blue".into()),
+                sort: Some("folder".into()),
+                art: None,
+                games: vec![g0, g2],
+            }];
+            s.image_cache = Some(cache);
+            s
+        };
+
+        let store_state = || {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Store);
+            if let Some(ref mut home) = s.store_home {
+                let base = home.hero[0].clone();
+                while home.hero.len() < 5 {
+                    let mut extra = base.clone();
+                    extra.app_id = format!("{}-{}", base.app_id, home.hero.len());
+                    extra.name = format!("Featured Game {}", home.hero.len() + 1);
+                    home.hero.push(extra);
+                }
+                if let Some(shelf) = home.shelves.first_mut() {
+                    let item_base = shelf.items[0].clone();
+                    while shelf.items.len() < 12 {
+                        let mut extra = item_base.clone();
+                        extra.app_id = format!("shelf-extra-{}", shelf.items.len());
+                        extra.name = format!("Shelf Game {}", shelf.items.len() + 1);
+                        shelf.items.push(extra);
+                    }
+                }
+            }
+            s
+        };
+
+        let music_state = |nav: MusicNav| {
+            let mut s = AppState::with_demo_games();
+            s.switch_room(Room::Music);
+            s.media.music_service = MusicService::Spotify;
+            s.media.music_room_state = MusicRoomState::Running;
+            s.media.music_nav = nav;
+            s.media.music_library = (0..5)
+                .map(|i| PlayerCard {
+                    uri: format!("spotify:playlist:pl-{i}"),
+                    kind: "playlist".into(),
+                    title: format!("Late Night Mix {}", i + 1),
+                    subtitle: "Playlist · 42 songs".into(),
+                    ..Default::default()
+                })
+                .collect();
+            s.media.music_home_sections = vec![PlayerSection {
+                title: "New this week".into(),
+                more: None,
+                items: (0..6)
+                    .map(|i| PlayerCard {
+                        uri: format!("spotify:album:a-{i}"),
+                        kind: "album".into(),
+                        title: format!("Synth Horizon {}", i + 1),
+                        subtitle: "Demo Artist".into(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            }];
+            s.media.music_songs_loaded = true;
+            s.media.music_songs_total = 6;
+            s.media.music_songs_tracks = (0..6)
+                .map(|i| PlayerTrack {
+                    uri: format!("spotify:track:{i}"),
+                    uid: format!("uid-{i}"),
+                    title: format!("Midnight Track {}", i + 1),
+                    artists: vec![PlayerArtist {
+                        uri: "spotify:artist:1".into(),
+                        name: "Daft Punk".into(),
+                    }],
+                    album: Some(PlayerAlbumRef {
+                        uri: "spotify:album:1".into(),
+                        name: "Discovery".into(),
+                    }),
+                    duration_ms: 224_000.0,
+                    playable: true,
+                    ..Default::default()
+                })
+                .collect();
+            s.media.playback = Some(MusicPlayback {
+                title: "One More Time".into(),
+                artist: "Daft Punk".into(),
+                status: "playing".into(),
+                position_ms: Some(54_000),
+                duration_ms: Some(320_000),
+                can_seek: true,
+                can_play: true,
+                can_pause: true,
+                can_prev: true,
+                can_next: true,
+                ..Default::default()
+            });
+            s
+        };
+
+        let discord_state = |in_server: bool| {
+            let mut s = AppState::with_demo_games();
+            s.discord = DiscordState::demo();
+            s.switch_room(Room::Discord);
+            if in_server {
+                s.open_discord_guild("g-exo");
+                s.discord.show_members = true;
+            }
+            s
+        };
+
+        for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
+            let tag = format!("{}x{}", size.0, size.1);
+            let _ = RADIUS_PANEL;
+
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-row-first",
+                0.25,
+                format!("01-kit-list-first-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-row-mid",
+                0.25,
+                format!("02-kit-list-mid-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-row-last",
+                0.25,
+                format!("03-kit-list-last-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: true,
+                    select_open: false,
+                },
+                size,
+                "kh-menu-first",
+                0.5,
+                format!("04-kit-menu-first-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: true,
+                    select_open: false,
+                },
+                size,
+                "kh-menu-last",
+                0.5,
+                format!("05-kit-menu-last-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: true,
+                },
+                size,
+                "kh-sel-opt-name",
+                0.5,
+                format!("06-kit-select-opt-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-chip-idle",
+                0.5,
+                format!("07-kit-chips-card-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-btn-pri",
+                0.5,
+                format!("08-kit-btn-primary-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-icon-sec",
+                0.5,
+                format!("09-kit-icon-btn-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-tab-off",
+                0.5,
+                format!("10-kit-tab-{tag}.png"),
+            );
+            hover_and_save_kit(
+                &gpu,
+                &mut renderer,
+                KitHoverState {
+                    menu_open: false,
+                    select_open: false,
+                },
+                size,
+                "kh-card-sec",
+                0.5,
+                format!("11-kit-page-action-{tag}.png"),
+            );
+
+            let deck_s = lib_state();
+            let deck_tile = format!("tile-{}", deck_s.games[1].id);
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                deck_s,
+                size,
+                &deck_tile,
+                0.5,
+                format!("12-lib-home-deck-{tag}.png"),
+            );
+
+            let mut all_inst = lib_state();
+            all_inst.library_all_games = true;
+            let inst_tile = all_inst
+                .games
+                .iter()
+                .find(|g| {
+                    g.installed
+                        && !all_inst
+                            .settings
+                            .library_folders
+                            .iter()
+                            .any(|f| f.games.iter().any(|id| id == &g.id))
+                })
+                .map(|g| format!("tile-{}", g.id))
+                .unwrap_or_else(|| format!("tile-{}", all_inst.games[3].id));
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                all_inst,
+                size,
+                &inst_tile,
+                0.5,
+                format!("13-lib-all-installed-{tag}.png"),
+            );
+
+            let mut all_uninst = lib_state();
+            all_uninst.library_all_games = true;
+            let uninst_tile = format!("tile-{}", all_uninst.games[1].id);
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                all_uninst,
+                size,
+                &uninst_tile,
+                0.5,
+                format!("14-lib-all-uninstalled-{tag}.png"),
+            );
+
+            let mut all_folder = lib_state();
+            all_folder.library_all_games = true;
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                all_folder,
+                size,
+                "tile-folder:f1",
+                0.5,
+                format!("15-lib-folder-{tag}.png"),
+            );
+
+            let mut all_filter = lib_state();
+            all_filter.library_all_games = true;
+            all_filter.library_filter_open = true;
+            all_filter
+                .filters
+                .push(crate::state::LibraryChip::Installed);
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                all_filter,
+                size,
+                "library-filter-chip-installed",
+                0.5,
+                format!("16-lib-filter-chip-{tag}.png"),
+            );
+
+            let st_tile = store_state();
+            let first_shelf_id = st_tile
+                .store_home
+                .as_ref()
+                .and_then(|h| h.shelves.first())
+                .map(|sh| format!("store-tile-shelf-{}-{}", sh.id, sh.items[0].app_id))
+                .unwrap_or_default();
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                st_tile,
+                size,
+                &first_shelf_id,
+                0.5,
+                format!("17-store-tile-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                store_state(),
+                size,
+                "hero-dot-1",
+                0.5,
+                format!("18-store-hero-pick-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                store_state(),
+                size,
+                "shelf-next-0",
+                0.5,
+                format!("19-store-shelf-arrow-{tag}.png"),
+            );
+
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                music_state(MusicNav::Home),
+                size,
+                "music-lib-1",
+                0.35,
+                format!("20-music-sidebar-row-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                music_state(MusicNav::Home),
+                size,
+                "music-card-0-1",
+                0.5,
+                format!("21-music-shelf-card-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                music_state(MusicNav::Songs),
+                size,
+                "music-song-row-1",
+                0.35,
+                format!("22-music-track-row-{tag}.png"),
+            );
+
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                discord_state(false),
+                size,
+                "dc-dm-dm-ada",
+                0.35,
+                format!("23-discord-sidebar-row-{tag}.png"),
+            );
+            let dc_msg = discord_state(true);
+            let msg_key = dc_msg
+                .discord
+                .chat
+                .messages_by_channel
+                .get("ch-general")
+                .and_then(|v| v.first())
+                .map(|m| format!("dc-msg-row-{}", m.id))
+                .unwrap_or_else(|| "dc-msg-row-1".into());
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                dc_msg,
+                size,
+                &msg_key,
+                0.35,
+                format!("24-discord-message-row-{tag}.png"),
+            );
+            let dc_mem = discord_state(true);
+            let mem_key = dc_mem
+                .discord
+                .members_by_guild
+                .get("g-exo")
+                .and_then(|l| {
+                    l.items.iter().flatten().find_map(|it| match it {
+                        exo_rpc::DiscordMemberItem::Member(m) => Some(format!("dc-mem-{}", m.id)),
+                        _ => None,
+                    })
+                })
+                .unwrap_or_else(|| "dc-mem-1".into());
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                dc_mem,
+                size,
+                &mem_key,
+                0.35,
+                format!("25-discord-member-row-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                discord_state(true),
+                size,
+                "dc-guild-tile-g-exo",
+                0.5,
+                format!("26-discord-server-icon-{tag}.png"),
+            );
+
+            let mut dev_grid = AppState::with_demo_games();
+            dev_grid.switch_room(Room::Devices);
+            let dev_card_key = dev_grid
+                .pc
+                .devices
+                .as_ref()
+                .and_then(|d| d.devices.first())
+                .map(|d| format!("dev-card-{}", d.id))
+                .unwrap_or_else(|| "dev-card-dev:mouse".into());
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                dev_grid,
+                size,
+                &dev_card_key,
+                0.5,
+                format!("27-devices-card-{tag}.png"),
+            );
+
+            let mut dev_audio = AppState::with_demo_games();
+            dev_audio.switch_room(Room::Devices);
+            dev_audio.pc.selected_device_id = Some("dev:out".into());
+            dev_audio.pc.audio_ui = AudioEqUiState::demo();
+            dev_audio.pc.audio_ui.headphones_loading = false;
+            dev_audio.pc.audio_ui.headphones_list = Some(vec![
+                exo_rpc::EqHeadphone {
+                    id: "sennheiser-hd-600".into(),
+                    name: "Sennheiser HD 600".into(),
+                    source: "oratory1990".into(),
+                    form: "over-ear".into(),
+                },
+                exo_rpc::EqHeadphone {
+                    id: "sennheiser-hd-660s2".into(),
+                    name: "Sennheiser HD 660S2".into(),
+                    source: "oratory1990".into(),
+                    form: "over-ear".into(),
+                },
+            ]);
+            dev_audio.pc.audio_ui.headphone_picker_open = true;
+            dev_audio.pc.audio_ui.headphone_query = rune::TextEdit::new("hd");
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                dev_audio,
+                size,
+                "eq-hp-opt-sennheiser-hd-600",
+                0.35,
+                format!("28-devices-row-{tag}.png"),
+            );
+
+            let mut apps_s = AppState::with_demo_games();
+            apps_s.switch_room(Room::Apps);
+            apps_s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+            apps_s.pc.startup_list = Some(exo_rpc::StartupListReply {
+                ok: true,
+                message: None,
+                items: vec![exo_rpc::StartupItem {
+                    id: "task:bg1".into(),
+                    name: "Background Helper".into(),
+                    source: "task".into(),
+                    enabled: true,
+                    ..Default::default()
+                }],
+                removed: vec![],
+                ..Default::default()
+            });
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                apps_s,
+                size,
+                "startup-bg-toggle",
+                0.35,
+                format!("29-apps-row-{tag}.png"),
+            );
+
+            let mut ai_cell = AppState::with_demo_games();
+            ai_cell.switch_room(Room::ExoAi);
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                ai_cell,
+                size,
+                "live-tile-gpu",
+                0.5,
+                format!("30-exoai-cell-{tag}.png"),
+            );
+
+            let mut ai_stage = AppState::with_demo_games();
+            ai_stage.switch_room(Room::ExoAi);
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                ai_stage,
+                size,
+                "ai-run-again",
+                0.5,
+                format!("31-exoai-stage-{tag}.png"),
+            );
+
+            let mut set_nav = AppState::with_demo_games();
+            set_nav.settings_open = true;
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                set_nav,
+                size,
+                "set-sec-library",
+                0.5,
+                format!("32-settings-nav-{tag}.png"),
+            );
+
+            let mut set_row_s = AppState::with_demo_games();
+            set_row_s.settings_open = true;
+            set_row_s.pc.settings_query = rune::TextEdit::new("text");
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                set_row_s,
+                size,
+                "set-hit-general-text-size",
+                0.5,
+                format!("33-settings-row-{tag}.png"),
+            );
+
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                lib_state(),
+                size,
+                "nav-store",
+                0.5,
+                format!("34-topbar-tab-{tag}.png"),
+            );
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                lib_state(),
+                size,
+                "top-capture-btn",
+                0.5,
+                format!("35-topbar-btn-{tag}.png"),
+            );
+
+            let mut cap_s = AppState::with_demo_games();
+            cap_s.media.captures_open = true;
+            cap_s.media.capture_items = vec![CaptureItem {
+                id: "cap-hov-1".into(),
+                kind: "video".into(),
+                game: "Counter-Strike 2".into(),
+                name: "Ace clutch on Mirage".into(),
+                created: "2026-11-24T19:15:00Z".into(),
+                duration_ms: Some(24_000.0),
+                favourite: true,
+                ..Default::default()
+            }];
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                cap_s,
+                size,
+                "cap-card-cap-hov-1",
+                0.5,
+                format!("36-captures-card-{tag}.png"),
+            );
+
+            let mut pal_s = lib_state();
+            pal_s.palette_open = true;
+            let pal_key = pal_s
+                .palette_results()
+                .get(1)
+                .map(|it| format!("command-palette-{}", it.id))
+                .unwrap_or_else(|| "command-palette-pal-set-general".into());
+            hover_and_save_app(
+                &gpu,
+                &mut renderer,
+                pal_s,
+                size,
+                &pal_key,
+                0.35,
+                format!("37-palette-row-{tag}.png"),
+            );
+        }
+    }
+
+    #[test]
+    fn library_all_games_tile_presents_single_caption_when_hovered() {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use exo_rpc::remote_art;
+        use rune::ImageCache;
+
+        let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 16 << 20);
+        let mut s = AppState::with_demo_games();
+        s.library_all_games = true;
+
+        let installed_id = s.games[0].id.clone();
+        let cover_uninstalled_id = s.games[1].id.clone();
+        let nocover_uninstalled_id = s.games[2].id.clone();
+
+        s.games[0].installed = true;
+        s.games[1].installed = false;
+        s.games[2].installed = false;
+
+        let cov_img = cache.rgba(4, 6, vec![90u8; 4 * 6 * 4]);
+        let _ = cov_img.wait();
+        for idx in [0usize, 1usize] {
+            let url = format!(
+                "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/9100{idx}/library_600x900_2x.jpg"
+            );
+            s.games[idx].cover_url = Some(url.clone());
+            for req in [256.0_f32, 480.0_f32] {
+                let cdim = bucket_dim(req);
+                let ckey = format!("rem:{}@{cdim:.0}", remote_art::canonical_cache_key(&url));
+                s.images.borrow_mut().insert(
+                    ckey,
+                    Some(cov_img.clone()),
+                    CacheRoom::Library,
+                    cdim,
+                    1.0,
+                );
+            }
+        }
+        s.games[2].cover_url = None;
+        s.image_cache = Some(cache);
+
+        let text_sys = rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+        let mut rt = Runtime::with_text(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+            text_sys,
+        );
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+
+        let visible_captions = |rt: &Runtime<AppState>, gid: &str| -> Vec<String> {
+            let cap = format!("tile-caption-{gid}");
+            let plate = format!("tile-plate-{gid}");
+            let elems = rt.elements();
+            [cap, plate]
+                .into_iter()
+                .filter(|k| {
+                    elems
+                        .iter()
+                        .any(|e| e.key.as_deref() == Some(k.as_str()) && e.opacity > 0.01)
+                })
+                .collect()
+        };
+
+        let inst_rest = visible_captions(&rt, &installed_id);
+        assert!(
+            inst_rest.is_empty(),
+            "installed tile with cover should show no caption at rest, got {inst_rest:?}, cover={:?}",
+            rt.state
+                .cover_image_sized(&rt.state.games[0], 245.45, 1.0)
+                .map(|i| i.is_ready())
+        );
+        assert_eq!(
+            visible_captions(&rt, &cover_uninstalled_id),
+            vec![format!("tile-caption-{cover_uninstalled_id}")],
+            "uninstalled tile with cover should show only normal caption at rest"
+        );
+        assert_eq!(
+            visible_captions(&rt, &nocover_uninstalled_id),
+            vec![format!("tile-caption-{nocover_uninstalled_id}")],
+            "uninstalled tile without cover should show only fallback caption at rest"
+        );
+
+        let mut t = 3.0_f64;
+        for gid in [
+            &installed_id,
+            &cover_uninstalled_id,
+            &nocover_uninstalled_id,
+        ] {
+            let tile_key = format!("tile-{gid}");
+            let (tile_rect, _) = rt.presented(&tile_key).expect("all-games tile presented");
+            rt.pointer_move(
+                tile_rect[0] + tile_rect[2] * 0.5,
+                tile_rect[1] + tile_rect[3] * 0.5,
+            );
+            rt.frame(t / 60.0);
+            rt.settle_all();
+            t += 1.0;
+            rt.frame(t / 60.0);
+            t += 1.0;
+
+            assert_eq!(
+                visible_captions(&rt, gid),
+                vec![format!("tile-plate-{gid}")],
+                "while hovering {gid} only the hover caption plate should be presented visibly"
             );
         }
     }

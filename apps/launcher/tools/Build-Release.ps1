@@ -198,6 +198,8 @@ $dead = $nativeAudio | Where-Object {
     -not [Runtime.InteropServices.NativeLibrary]::TryLoad((Join-Path $publish.FullName $_), [ref]$handle)
 }
 if ($dead) { throw "These won't load: $($dead -join ', ')." }
+& (Join-Path $repo 'tools\Test-ExeMetadata.ps1') -Root $publish.FullName -ExpectedVersion $version | Out-Null
+if ($LASTEXITCODE) { throw "Executable metadata check failed ($LASTEXITCODE)." }
 
 $artifacts = Join-Path $repo 'artifacts'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
@@ -278,6 +280,10 @@ foreach ($apoAsset in 'exo_apo.dll', 'exo-apo-helper.exe') {
 
 $installerBin = Join-Path $repo 'native-ui\target\release\exo-installer.exe'
 if (Test-Path $installerBin) { Copy-Item $installerBin (Join-Path $artifacts 'exo-installer.exe') -Force }
+$setupChecks = @($setup, $shell)
+if (Test-Path $installerBin) { $setupChecks += (Join-Path $artifacts 'exo-installer.exe') }
+& (Join-Path $repo 'tools\Test-ExeMetadata.ps1') -Files $setupChecks -ExpectedVersion $version | Out-Null
+if ($LASTEXITCODE) { throw "Setup executable metadata check failed ($LASTEXITCODE)." }
 
 $payloadZip = Join-Path $artifacts 'ExoLauncher-win-x64.zip'
 if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }

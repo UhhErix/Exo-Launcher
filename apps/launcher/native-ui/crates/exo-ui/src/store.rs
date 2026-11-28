@@ -7,13 +7,13 @@ use exo_kit::{
     card_border, discount_badge, fg_faint, fg_muted, focus_ring_color, glass_plate_fill, good,
     hover_fill, icon_arrow_right, icon_bookmark_filled, icon_check, icon_chevron_left,
     icon_chevron_right, icon_close, icon_refresh, icon_search, pressed_fill, scaled, selected_fill,
-    spinner, status_badge, surface_card, type_body, type_control, type_first_run, type_label,
-    type_read, type_section, type_small, type_title,
+    spinner, status_badge, subtle_fill, surface_card, type_body, type_control, type_first_run,
+    type_label, type_read, type_section, type_small, type_title,
 };
 use exo_rpc::{StoreArt, StoreTile, types::format_cents};
 use rune::{
-    Cursor, El, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, col, edit_access, el,
-    row, text, text_input,
+    Cursor, El, ScrollPos, SpringPair, SurfaceFit, Transition, col, edit_access, el, row, text,
+    text_input,
 };
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -324,6 +324,15 @@ fn store_tile_card_with_owned(
                 .child(icon_bookmark_filled(14.0, FG)),
         );
     }
+    poster = poster.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .fill(hover_fill())
+            .border(1.0, FG.alpha(0.18))
+            .group_opacity(0.0, 1.0)
+            .inert(),
+    );
 
     let rev = review_line(tile);
     let tile_owned = tile.clone();
@@ -344,8 +353,6 @@ fn store_tile_card_with_owned(
         .w(card_w)
         .gap(4.0)
         .radius(RADIUS_CARD)
-        .hover(hover_fill())
-        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_MOVE)
         .on_hover_change(move |s: &mut AppState, inside, tx| {
@@ -873,6 +880,14 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
     )
 }
 
+pub fn hero_side_list_visible_count(hero_h: f32) -> usize {
+    let list_h = (hero_h - 18.0).max(0.0);
+    let header_h = 26.0;
+    let row_h = 76.0;
+    let gap = 6.0;
+    (((list_h - header_h + gap) / (row_h + gap)).floor() as isize).max(1) as usize
+}
+
 fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
     let gamepad = s.input_mode == InputMode::Gamepad;
     let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
@@ -1008,6 +1023,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .focusable(true)
         .focus_ring(ring_w, ring_off, ring_col)
         .hit()
+        .hover_group()
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(PRESS_SCALE)
@@ -1016,8 +1032,6 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .h(hero_h)
         .radius(RADIUS_PANEL)
         .continuous_corners()
-        .hover(hover_fill())
-        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .matched(hero_flight.clone())
         .motion(SPRING_FLIGHT)
@@ -1025,6 +1039,15 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
             s.store_open_tile_from(hero_tile.clone(), None, Some(hero_flight.clone()), tx);
         })
         .child(banner_art)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_PANEL)
+                .continuous_corners()
+                .fill(hover_fill())
+                .border(1.0, FG.alpha(0.16))
+                .group_opacity(0.0, 1.0)
+                .inert(),
+        )
         .child(copy_col);
 
     let hero_dots = (count >= 2 && !show_side_list).then(|| {
@@ -1082,117 +1105,128 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
 
     if show_side_list {
         let turns = !s.settings.reduce_motion;
-        let pick_rows = hero_items.iter().enumerate().map(|(i, item)| {
-            let is_on = i == active_idx;
-            let thumb_img = best_pick_image(s, item, scale);
-            let mut thumb = el()
-                .key(format!("hero-thumb-{i}"))
-                .size(106.0, 62.0)
-                .radius(RADIUS_SMALL)
-                .continuous_corners()
-                .clip_rounded(RADIUS_SMALL);
-            if let Some(img) = thumb_img {
-                thumb = thumb.pixels_fit(img.pixels(), SurfaceFit::Fill);
-            } else {
-                thumb = thumb.fill(BG);
-            }
+        let visible_picks = hero_side_list_visible_count(hero_h).min(count);
+        let start = if active_idx < visible_picks {
+            0
+        } else {
+            (active_idx + 1).saturating_sub(visible_picks)
+        };
+        let end = (start + visible_picks).min(count);
+        let pick_rows = hero_items[start..end]
+            .iter()
+            .enumerate()
+            .map(|(offset, item)| {
+                let i = start + offset;
+                let is_on = i == active_idx;
+                let thumb_img = best_pick_image(s, item, scale);
+                let mut thumb = el()
+                    .key(format!("hero-thumb-{i}"))
+                    .size(106.0, 62.0)
+                    .radius(RADIUS_SMALL)
+                    .continuous_corners()
+                    .clip_rounded(RADIUS_SMALL);
+                if let Some(img) = thumb_img {
+                    thumb = thumb.pixels_fit(img.pixels(), SurfaceFit::Fill);
+                } else {
+                    thumb = thumb.fill(BG);
+                }
 
-            let mut meta_col = col().grow(1.0).min_w(0.0).gap(4.0).child(
-                text(item.name.clone())
-                    .font(if is_on {
-                        type_section()
-                    } else {
-                        type_control()
-                    })
-                    .color(if is_on { FG } else { fg_muted() })
+                let mut meta_col = col().grow(1.0).min_w(0.0).gap(4.0).child(
+                    text(item.name.clone())
+                        .font(if is_on {
+                            type_section()
+                        } else {
+                            type_control()
+                        })
+                        .color(if is_on { FG } else { fg_muted() })
+                        .w_full()
+                        .max_lines(2),
+                );
+                if item.soon {
+                    meta_col = meta_col.child(
+                        text(hero_when(item.when.as_deref()))
+                            .font(type_small())
+                            .color(fg_faint())
+                            .truncate(),
+                    );
+                } else if let Some(price_el) = render_price(
+                    item.free,
+                    item.final_cents.or(item.final_price),
+                    item.initial,
+                    item.discount,
+                    item.currency.as_deref(),
+                    item.price_text.as_deref(),
+                    item.was_text.as_deref(),
+                    false,
+                    false,
+                ) {
+                    meta_col = meta_col.child(price_el);
+                }
+
+                let item_tile = item.clone();
+                let pick_flight = format!("store:hero:{}", item.app_id);
+                let pick_label = if is_on {
+                    format!("Open {}", item.name)
+                } else {
+                    format!("Show {}", item.name)
+                };
+                let mut pick = row()
+                    .key(format!("hero-dot-{i}"))
+                    .role("button")
+                    .label(pick_label)
+                    .checked(is_on)
+                    .focusable(true)
+                    .focus_ring(ring_w, ring_off, ring_col)
+                    .hit()
+                    .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
                     .w_full()
-                    .wrap(),
-            );
-            if item.soon {
-                meta_col = meta_col.child(
-                    text(hero_when(item.when.as_deref()))
-                        .font(type_small())
-                        .color(fg_faint())
-                        .truncate(),
-                );
-            } else if let Some(price_el) = render_price(
-                item.free,
-                item.final_cents.or(item.final_price),
-                item.initial,
-                item.discount,
-                item.currency.as_deref(),
-                item.price_text.as_deref(),
-                item.was_text.as_deref(),
-                false,
-                false,
-            ) {
-                meta_col = meta_col.child(price_el);
-            }
-
-            let item_tile = item.clone();
-            let pick_flight = format!("store:hero:{}", item.app_id);
-            let pick_label = if is_on {
-                format!("Open {}", item.name)
-            } else {
-                format!("Show {}", item.name)
-            };
-            let mut pick = row()
-                .key(format!("hero-dot-{i}"))
-                .role("button")
-                .label(pick_label)
-                .checked(is_on)
-                .focusable(true)
-                .focus_ring(ring_w, ring_off, ring_col)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .w_full()
-                .min_h(76.0)
-                .px(8.0)
-                .py(7.0)
-                .gap(12.0)
-                .center_y()
-                .radius(RADIUS_CARD)
-                .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
-                .fill(if is_on { selected_fill() } else { TRANSPARENT })
-                .hover(if is_on { selected_fill() } else { hover_fill() })
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .on_press_tx(move |s: &mut AppState, tx| {
-                    if is_on {
-                        s.store_open_tile_from(
-                            item_tile.clone(),
-                            None,
-                            Some(pick_flight.clone()),
-                            tx,
-                        );
-                    } else {
-                        s.store_select_hero(i);
-                    }
-                })
-                .child(thumb)
-                .child(meta_col);
-            if is_on && turns {
-                pick = pick.child(
-                    el().pin(Some(10.0), None, Some(10.0), Some(0.0))
-                        .h(2.0)
-                        .radius(RADIUS_PILL)
-                        .clip_rounded(RADIUS_PILL)
-                        .fill(TRANSPARENT)
-                        .child(
-                            el().w(HERO_PROGRESS_W)
-                                .h(2.0)
-                                .radius(RADIUS_PILL)
-                                .fill(FG.alpha(0.50))
-                                .live_offset(&s.store_ext.hero_progress_live),
-                        ),
-                );
-            }
-            pick
-        });
+                    .h(76.0)
+                    .px(8.0)
+                    .py(7.0)
+                    .gap(12.0)
+                    .center_y()
+                    .radius(RADIUS_CARD)
+                    .continuous_corners()
+                    .clip_rounded(RADIUS_CARD)
+                    .fill(if is_on { selected_fill() } else { TRANSPARENT })
+                    .hover(if is_on { subtle_fill() } else { hover_fill() })
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
+                    .on_press_tx(move |s: &mut AppState, tx| {
+                        if is_on {
+                            s.store_open_tile_from(
+                                item_tile.clone(),
+                                None,
+                                Some(pick_flight.clone()),
+                                tx,
+                            );
+                        } else {
+                            s.store_select_hero(i);
+                        }
+                    })
+                    .child(thumb)
+                    .child(meta_col);
+                if is_on && turns {
+                    pick = pick.child(
+                        el().pin(Some(10.0), None, Some(10.0), Some(0.0))
+                            .h(2.0)
+                            .radius(RADIUS_PILL)
+                            .clip_rounded(RADIUS_PILL)
+                            .fill(TRANSPARENT)
+                            .child(
+                                el().w(HERO_PROGRESS_W)
+                                    .h(2.0)
+                                    .radius(RADIUS_PILL)
+                                    .fill(FG.alpha(0.50))
+                                    .live_offset(&s.store_ext.hero_progress_live),
+                            ),
+                    );
+                }
+                pick
+            });
 
         let side_list = col()
             .key("store-hero-side-list")
@@ -1208,9 +1242,8 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
             .child(
                 row()
                     .w_full()
+                    .h(20.0)
                     .px(8.0)
-                    .pt(4.0)
-                    .pb(2.0)
                     .justify_between()
                     .center_y()
                     .child(text("Featured").font(type_label()).color(fg_faint()))
@@ -1227,10 +1260,6 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .grow(1.0)
                     .min_h(0.0)
                     .gap(6.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .clip_fade_linear(0.0, 0.0, 0.0, 18.0)
                     .children(pick_rows),
             );
         hero_row = hero_row.child(side_list);
@@ -1917,6 +1946,66 @@ mod tests {
             rt.state.store_shelf_x[0] >= STORE_SHELF_STRIDE,
             "shelf next must advance by at least one card stride"
         );
+    }
+
+    #[test]
+    fn store_hero_side_list_shows_only_fully_fitting_picks_at_1280x800() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        let hero_items: Vec<StoreTile> = (0..6)
+            .map(|i| StoreTile {
+                app_id: format!("7700{i}"),
+                name: format!("Featured Pick {i}"),
+                price_text: Some("$29.99".into()),
+                ..Default::default()
+            })
+            .collect();
+        s.store_home = Some(exo_rpc::StoreHome {
+            ok: true,
+            hero: hero_items,
+            shelves: Vec::new(),
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (side_rect, _) = rt
+            .presented("store-hero-side-list")
+            .expect("store-hero-side-list");
+        let expected_fit = hero_side_list_visible_count(side_rect[3]);
+        assert_eq!(expected_fit, 4, "4 picks fit fully at 1280x800");
+
+        let side_bottom = side_rect[1] + side_rect[3];
+        for i in 0..expected_fit {
+            let (pick_rect, _) = rt
+                .presented(&format!("hero-dot-{i}"))
+                .unwrap_or_else(|| panic!("hero-dot-{i} must be presented"));
+            assert!(
+                pick_rect[1] >= side_rect[1] && pick_rect[1] + pick_rect[3] <= side_bottom - 1.0,
+                "pick {i} clipped outside side list: pick={pick_rect:?} side={side_rect:?}"
+            );
+        }
+        assert!(
+            rt.presented("hero-dot-4").is_none(),
+            "5th pick must not render clipped at 1280x800"
+        );
+        assert!(rt.presented("hero-dot-5").is_none());
+
+        rt.update(|s, _| s.store_select_hero(5));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        let (pick5, _) = rt
+            .presented("hero-dot-5")
+            .expect("active 6th pick slides into visible window");
+        assert!(
+            pick5[1] + pick5[3] <= side_bottom - 1.0,
+            "slid-in pick 5 must fit inside side list: pick5={pick5:?} side={side_rect:?}"
+        );
+        assert!(rt.presented("hero-dot-0").is_none());
     }
 
     #[test]

@@ -241,6 +241,8 @@ internal sealed class NeuralNoiseSuppressor : IDisposable
         }
     }
 
+    internal bool Failed => _failed;
+
     internal void Process(float[] stereo, int limitDb)
     {
         if (_failed || stereo.Length != VoiceAudio.FrameFloats) return;

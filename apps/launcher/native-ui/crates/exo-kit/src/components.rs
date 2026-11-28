@@ -8,8 +8,8 @@ use crate::tokens::{
     SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, SWITCH_COMPACT_H, SWITCH_COMPACT_HIT_H,
     SWITCH_COMPACT_KNOB, SWITCH_COMPACT_W, SWITCH_H, SWITCH_KNOB, SWITCH_W, TITLEBAR_HEIGHT,
     TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, glass_rim, good, hover_fill,
-    pressed_fill, primary_hover_fill, primary_press_fill, subtle_fill, surface_card, track_fill,
-    type_section, type_small, warn,
+    pressed_fill, primary_hover_fill, primary_press_fill, selected_fill, subtle_fill, surface_card,
+    track_fill, type_section, type_small, warn,
 };
 use rune::{
     Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
@@ -252,8 +252,21 @@ pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -
         .center_y()
         .radius(RADIUS_PILL)
         .fill(if active { FG } else { TRANSPARENT })
-        .hover(if active { FG } else { hover_fill() })
-        .press(if active { FG } else { pressed_fill() })
+        .hover(if active {
+            primary_hover_fill()
+        } else {
+            hover_fill()
+        })
+        .press(if active {
+            primary_press_fill()
+        } else {
+            pressed_fill()
+        })
+        .focus_fill(if active {
+            primary_hover_fill()
+        } else {
+            selected_fill()
+        })
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .child(icon)
@@ -414,10 +427,7 @@ impl Switch {
             track = track.child(knob);
             let mut wrap = el().size(hit_w, hit_h).center().radius(RADIUS_PILL);
             if interactive {
-                wrap = wrap
-                    .hover_group()
-                    .press(press_bg)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE);
+                wrap = wrap.hover_group().hover_motion(SPRING_QUICK, SPRING_BASE);
             }
             wrap.child(track)
         };

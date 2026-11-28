@@ -15,17 +15,46 @@ use exo_kit::{
     icon_library, icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
     icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
     icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
-    icon_win_maximize, icon_win_restore, modal_scrim_transition, popover_transition_for,
-    pressed_fill, scrim_fill, selected_fill, set_motion_reduced, set_text_scale,
-    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
-    type_small,
+    icon_win_maximize, icon_win_restore, popover_transition_for, pressed_fill, primary_hover_fill,
+    primary_press_fill, selected_fill, set_motion_reduced, set_text_scale, slider_drag_fraction,
+    slider_range, slider_track, type_body, type_label, type_section, type_small,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, Transition, col, el, row, text,
 };
 use serde_json::{Value, json};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const TOP_BAR_IDLE_HIDE_S: f64 = 2.5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullSizeMedia {
+    None,
+    Active { is_video: bool, paused: bool },
+}
+
+#[derive(Debug, Clone)]
+pub struct TopBarAutoHide {
+    pub hidden: bool,
+    pub active_surface: Cell<bool>,
+    pub clock_s: Cell<f64>,
+    pub last_input_s: Cell<f64>,
+    pub pointer_in_top_edge: Cell<bool>,
+    pub last_input_mode: Cell<InputMode>,
+}
+
+impl Default for TopBarAutoHide {
+    fn default() -> Self {
+        Self {
+            hidden: false,
+            active_surface: Cell::new(false),
+            clock_s: Cell::new(0.0),
+            last_input_s: Cell::new(0.0),
+            pointer_in_top_edge: Cell::new(false),
+            last_input_mode: Cell::new(InputMode::Pointer),
+        }
+    }
+}
 
 #[cfg(all(windows, not(test)))]
 fn initial_system_reduced_motion() -> bool {
@@ -69,6 +98,7 @@ pub struct ShellChromeState {
     pub last_chrome_layout_key: Option<String>,
     pub top_bar_width: f32,
     pub window_height: f32,
+    pub top_bar_auto: TopBarAutoHide,
 }
 
 impl Default for ShellChromeState {
@@ -97,6 +127,7 @@ impl Default for ShellChromeState {
             last_chrome_layout_key: None,
             top_bar_width: 0.0,
             window_height: 0.0,
+            top_bar_auto: TopBarAutoHide::default(),
         }
     }
 }
@@ -160,6 +191,7 @@ pub fn register_events(reg: &mut EventRegistry) {
     });
 
     reg.on_raw("app.open", |state, data| state.apply_app_open(data));
+    reg.on_raw("music.level", |state, data| state.apply_music_level(data));
 }
 
 fn room_telemetry_name(room: Room) -> &'static str {
@@ -259,7 +291,12 @@ impl AppState {
             || self.open_dropdown.is_some()
             || self.chrome.mini_volume_open
             || self.island.person_menu.is_some();
-        let payload = if modal {
+        let hidden = self.top_bar_hidden();
+        let payload = if hidden {
+            json!({
+                "interactiveRegions": []
+            })
+        } else if modal {
             json!({
                 "interactiveRegions": [{ "x": 0, "y": 6, "width": w, "height": 46 }]
             })
@@ -273,7 +310,7 @@ impl AppState {
                 "maximizeButton": { "x": (w - 86).max(0), "y": 11, "width": 34, "height": 30 }
             })
         };
-        let key = format!("{w}:{modal}:{}", room_telemetry_name(self.room));
+        let key = format!("{w}:{modal}:{hidden}:{}", room_telemetry_name(self.room));
         if self.chrome.last_chrome_layout_key.as_deref() == Some(key.as_str()) {
             return;
         }
@@ -286,11 +323,230 @@ impl AppState {
         );
     }
 
-    pub fn tick_shell_heartbeat(&mut self, _now: f64, _tx: &mut rune::Tx) -> bool {
-        false
+    pub fn full_size_media_state(&self) -> FullSizeMedia {
+        if self.store_ext.lightbox_index.is_some() && self.store_game.is_some() {
+            return FullSizeMedia::Active {
+                is_video: false,
+                paused: false,
+            };
+        }
+        if self.media.captures_open {
+            if self.media.lightbox.is_open() && !self.media.lightbox_urls.is_empty() {
+                return FullSizeMedia::Active {
+                    is_video: false,
+                    paused: false,
+                };
+            }
+            if let Some(ref open_id) = self.media.open_capture_id
+                && self.media.snip_editor.is_none()
+                && !self.media.captures_ui.send_dialog.open
+                && !self.media.captures_ui.viewer_share_open
+                && !self.media.captures_ui.viewer_more_open
+                && let Some(item) = self.media.capture_items.iter().find(|c| c.id == *open_id)
+            {
+                if item.kind == "video" {
+                    return FullSizeMedia::Active {
+                        is_video: true,
+                        paused: !self.media.clip_playing,
+                    };
+                }
+                if !self.media.clip_editor_open {
+                    return FullSizeMedia::Active {
+                        is_video: false,
+                        paused: false,
+                    };
+                }
+            }
+        }
+        if self.room == Room::Discord
+            && !self.media.captures_open
+            && self.discord.chat.links.lightbox.is_open()
+            && !self.discord.chat.links.lightbox_slides.is_empty()
+        {
+            return FullSizeMedia::Active {
+                is_video: false,
+                paused: false,
+            };
+        }
+        if self.room == Room::Music && self.media.music_immersion {
+            let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
+            return FullSizeMedia::Active {
+                is_video: false,
+                paused: !playing,
+            };
+        }
+        FullSizeMedia::None
+    }
+
+    fn top_bar_pinned_by_chrome(&self) -> bool {
+        !self.chrome.window_focused
+            || self.palette_open
+            || self.key_modal_open
+            || self.downloads.open
+            || self.whats_new.mode.is_some()
+            || self.whats_new.sheet_open
+            || self.capture_menu_open
+            || self.library_more_open
+            || self.library_add_open
+            || self.library_filter_open
+            || self.chrome.mini_volume_open
+            || self.context_menu.is_some()
+            || self.open_dropdown.is_some()
+            || self.island.person_menu.is_some()
+            || self.settings_open
+            || self.wp4.report_open
+            || self.wp4_is_account_sheet_open()
+            || self.setup.beat.is_some()
+            || self.web_host.is_open()
+    }
+
+    pub fn top_bar_hidden(&self) -> bool {
+        self.chrome.top_bar_auto.hidden
+            && matches!(
+                self.full_size_media_state(),
+                FullSizeMedia::Active { paused: false, .. }
+            )
+            && !self.top_bar_pinned_by_chrome()
+    }
+
+    pub fn top_bar_hides_video_cursor(&self) -> bool {
+        self.top_bar_hidden()
+            && matches!(
+                self.full_size_media_state(),
+                FullSizeMedia::Active {
+                    is_video: true,
+                    paused: false
+                }
+            )
+    }
+
+    pub fn note_top_bar_pointer_move(&mut self, window_y: f32, tx: &mut rune::Tx) -> bool {
+        let now = self.chrome.top_bar_auto.clock_s.get();
+        let in_top = window_y <= exo_kit::TITLEBAR_HEIGHT;
+        self.chrome.top_bar_auto.pointer_in_top_edge.set(in_top);
+        self.chrome.top_bar_auto.last_input_s.set(now);
+        let active_unpaused = matches!(
+            self.full_size_media_state(),
+            FullSizeMedia::Active { paused: false, .. }
+        ) && !self.top_bar_pinned_by_chrome();
+        if self.chrome.top_bar_auto.hidden {
+            self.chrome.top_bar_auto.hidden = false;
+            self.sync_chrome_layout();
+            if active_unpaused && !in_top {
+                tx.wake_at(now + TOP_BAR_IDLE_HIDE_S);
+            }
+            true
+        } else {
+            if active_unpaused && !in_top {
+                tx.wake_at(now + TOP_BAR_IDLE_HIDE_S);
+            }
+            tx.live_only();
+            false
+        }
+    }
+
+    pub fn note_top_bar_top_edge_enter(&mut self) {
+        let now = self.chrome.top_bar_auto.clock_s.get();
+        self.chrome.top_bar_auto.pointer_in_top_edge.set(true);
+        self.chrome.top_bar_auto.last_input_s.set(now);
+        if self.chrome.top_bar_auto.hidden {
+            self.chrome.top_bar_auto.hidden = false;
+            self.sync_chrome_layout();
+        }
+    }
+
+    pub fn note_top_bar_top_edge_hover(&mut self, inside: bool, tx: &mut rune::Tx) {
+        let now = self.chrome.top_bar_auto.clock_s.get();
+        self.chrome.top_bar_auto.pointer_in_top_edge.set(inside);
+        self.chrome.top_bar_auto.last_input_s.set(now);
+        let active_unpaused = matches!(
+            self.full_size_media_state(),
+            FullSizeMedia::Active { paused: false, .. }
+        ) && !self.top_bar_pinned_by_chrome();
+        if inside && self.chrome.top_bar_auto.hidden {
+            self.chrome.top_bar_auto.hidden = false;
+            self.sync_chrome_layout();
+            return;
+        }
+        if !inside && active_unpaused && !self.chrome.top_bar_auto.hidden {
+            tx.wake_at(now + TOP_BAR_IDLE_HIDE_S);
+        }
+        tx.live_only();
+    }
+
+    pub fn wake_top_bar_from_input(&mut self) {
+        let now = self.chrome.top_bar_auto.clock_s.get();
+        self.chrome.top_bar_auto.last_input_s.set(now);
+        if self.chrome.top_bar_auto.hidden {
+            self.chrome.top_bar_auto.hidden = false;
+            self.sync_chrome_layout();
+        }
+    }
+
+    pub fn tick_shell_heartbeat(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        self.chrome.top_bar_auto.clock_s.set(now);
+        let prev_mode = self
+            .chrome
+            .top_bar_auto
+            .last_input_mode
+            .replace(self.input_mode);
+        let gamepad_woke = self.input_mode == InputMode::Gamepad && prev_mode != InputMode::Gamepad;
+        let media = self.full_size_media_state();
+        let pinned = self.top_bar_pinned_by_chrome();
+
+        match media {
+            FullSizeMedia::None => {
+                self.chrome.top_bar_auto.active_surface.set(false);
+                self.chrome.top_bar_auto.pointer_in_top_edge.set(false);
+                if self.chrome.top_bar_auto.hidden {
+                    self.chrome.top_bar_auto.hidden = false;
+                    self.sync_chrome_layout();
+                    return true;
+                }
+                false
+            }
+            FullSizeMedia::Active { paused, .. } => {
+                let just_opened = !self.chrome.top_bar_auto.active_surface.replace(true);
+                if just_opened || gamepad_woke {
+                    self.chrome.top_bar_auto.last_input_s.set(now);
+                    let mut changed = false;
+                    if self.chrome.top_bar_auto.hidden {
+                        self.chrome.top_bar_auto.hidden = false;
+                        self.sync_chrome_layout();
+                        changed = true;
+                    }
+                    if !paused && !pinned && !self.chrome.top_bar_auto.pointer_in_top_edge.get() {
+                        tx.wake_at(now + TOP_BAR_IDLE_HIDE_S);
+                    }
+                    return changed;
+                }
+                if paused || pinned || self.chrome.top_bar_auto.pointer_in_top_edge.get() {
+                    self.chrome.top_bar_auto.last_input_s.set(now);
+                    if self.chrome.top_bar_auto.hidden {
+                        self.chrome.top_bar_auto.hidden = false;
+                        self.sync_chrome_layout();
+                        return true;
+                    }
+                    return false;
+                }
+                if self.chrome.top_bar_auto.hidden {
+                    return false;
+                }
+                let due = self.chrome.top_bar_auto.last_input_s.get() + TOP_BAR_IDLE_HIDE_S;
+                if now >= due {
+                    self.chrome.top_bar_auto.hidden = true;
+                    self.sync_chrome_layout();
+                    true
+                } else {
+                    tx.wake_at(due);
+                    false
+                }
+            }
+        }
     }
 
     pub fn on_room_switched(&mut self, _prev: Room, next: Room) {
+        self.sync_music_level_watch();
         if self.status != crate::state::HostStatus::Connected {
             return;
         }
@@ -474,47 +730,21 @@ impl AppState {
     }
 }
 
-const BAR_HIDE_DY: f32 = -64.0;
-const BAR_PEEK_ZONE: f32 = 60.0;
-
-struct AutoBar {
-    shift: rune::Live<[f32; 2]>,
-    immersive_hidden: AtomicBool,
-    peek: AtomicBool,
-}
-
-thread_local! {
-    static AUTO_BAR: AutoBar = AutoBar {
-        shift: rune::Live::new([0.0, 0.0]),
-        immersive_hidden: AtomicBool::new(false),
-        peek: AtomicBool::new(false),
+fn top_bar_transition(reduced: bool) -> Transition {
+    let tr = if reduced {
+        Transition::opacity()
+    } else {
+        Transition::offset(0.0, -56.0).combined(Transition::opacity())
     };
-    static BAR_ROOM: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-}
-
-fn auto_bar<R>(f: impl FnOnce(&AutoBar) -> R) -> R {
-    AUTO_BAR.with(f)
-}
-
-fn sync_auto_bar() {
-    auto_bar(|bar| {
-        let hide =
-            bar.immersive_hidden.load(Ordering::Relaxed) && !bar.peek.load(Ordering::Relaxed);
-        bar.shift.set([0.0, if hide { BAR_HIDE_DY } else { 0.0 }]);
-    });
-}
-
-fn reset_auto_bar() {
-    auto_bar(|bar| {
-        bar.immersive_hidden.store(false, Ordering::Relaxed);
-    });
-    sync_auto_bar();
+    tr.springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
 }
 
 fn mini_player_transition() -> Transition {
     let enter =
         Transition::offset(0.0, -8.0).combined(glass_enter(0.96, rune::Vec2::new(0.5, 0.5)));
-    let exit = Transition::offset(0.0, -6.0).combined(Transition::scale(0.98));
+    let exit = Transition::offset(0.0, -6.0)
+        .combined(Transition::scale(0.98))
+        .combined(Transition::opacity());
     Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
 }
 
@@ -576,6 +806,7 @@ pub(crate) fn mini_volume_slider(s: &AppState, key: &'static str, width: f32) ->
         s.media.music_volume.clamp(0.0, 1.0)
     };
     let shown = level as f32;
+    let vol_pct = (level * 100.0).round() as i32;
     let track = slider_track(
         key,
         "Music volume",
@@ -584,6 +815,8 @@ pub(crate) fn mini_volume_slider(s: &AppState, key: &'static str, width: f32) ->
         s.chrome.mini_dragging_vol,
         false,
     )
+    .a11y_value(format!("{vol_pct}%"))
+    .help(format!("Volume {vol_pct}%"))
     .on_drag(move |s: &mut AppState, d, _| {
         let frac = slider_drag_fraction(d, shown);
         if frac > 0.01 {
@@ -687,7 +920,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.discord.settings_open
         || s.settings_open
         || s.setup.beat.is_some();
-    let has_manual_top_bar_scrim = s.store_ext.lightbox_index.is_some();
     cx.set_titlebar(exo_titlebar());
     cx.caption_color(if has_modal_scrim {
         fg_muted().alpha(0.28)
@@ -880,8 +1112,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .center_y()
             .radius(RADIUS_PILL)
             .fill(bad().alpha(0.45))
-            .hover(bad().alpha(0.55))
-            .press(bad().alpha(0.65))
+            .hover(hover_fill())
+            .press(pressed_fill())
             .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(|s: &mut AppState| s.capture_act("record"))
@@ -904,10 +1136,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .mr(2.0)
             .center()
             .radius(RADIUS_PILL)
-            .fill(if s.capture_menu_open {
+            .fill(if s.capture_menu_open || s.media.captures_open {
                 selected_fill()
-            } else if s.media.captures_open {
-                hover_fill()
             } else {
                 TRANSPARENT
             })
@@ -996,8 +1226,16 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .center()
         .radius(RADIUS_PILL)
         .fill(if settings_active { FG } else { TRANSPARENT })
-        .hover(if settings_active { FG } else { hover_fill() })
-        .press(if settings_active { FG } else { pressed_fill() })
+        .hover(if settings_active {
+            primary_hover_fill()
+        } else {
+            hover_fill()
+        })
+        .press(if settings_active {
+            primary_press_fill()
+        } else {
+            pressed_fill()
+        })
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.toggle_settings())
@@ -1067,7 +1305,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .center()
             .radius(RADIUS_PILL)
             .fill(if max_hover { hover_fill() } else { TRANSPARENT })
-            .hover(hover_fill())
+            .hover(if max_hover { TRANSPARENT } else { hover_fill() })
             .press(pressed_fill())
             .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
@@ -1116,14 +1354,24 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         tools = tools.child(win_min).child(win_max).child(win_close);
     }
 
-    let mini = (s.mini_bar_slot != MiniBarSlot::Hidden)
-        .then(|| music::mini_player(s, scale, s.mini_bar_slot))
-        .flatten()
+    let mini_left_gap = 12.0;
+    let mini_right_gap = GAP;
+    let right_pin = GAP;
+    let nav_rect = cx.layout("nav-capsule");
+    let tools_rect = cx.layout("titlebar-tools");
+    let min_tools_w = if recording { 306.0 } else { 193.0 };
+    let tools_w = tools_rect
+        .map(|r| r[2].max(min_tools_w))
+        .unwrap_or(min_tools_w);
+    let mini_right_pin = right_pin + tools_w + mini_right_gap;
+    let mini_available_w = match (nav_rect, tools_rect) {
+        (Some(nr), Some(tr)) => (tr[0] - (nr[0] + nr[2]) - mini_left_gap - mini_right_gap).max(0.0),
+        _ => music::mini_fallback_width(s.chrome.top_bar_width, s.mini_bar_slot),
+    };
+    let mini = music::mini_player(s, scale, mini_available_w)
         .map(|m| m.transition(mini_player_transition()));
 
     let island_cap = island::capsule(s, scale);
-
-    let right_pin = GAP;
 
     let top_fade = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
@@ -1138,51 +1386,18 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
 
     let island_call = discord_voice::island_call_capsule(s);
-    let immersive = s.room == Room::Music && s.media.music_immersion;
-    let bar_room = format!(
-        "{:?}:{:?}:{:?}:{immersive}",
-        s.room,
-        s.open_game_id,
-        s.store_has_page_open()
-    );
-    let room_changed = BAR_ROOM.with(|r| {
-        let mut r = r.borrow_mut();
-        if *r != bar_room {
-            *r = bar_room;
-            true
-        } else {
-            false
-        }
-    });
-    if room_changed {
-        reset_auto_bar();
-        if immersive {
-            auto_bar(|bar| bar.immersive_hidden.store(true, Ordering::Relaxed));
-            sync_auto_bar();
-        }
-    }
-    let bar_pinned = !immersive
-        || has_modal_scrim
-        || s.capture_menu_open
-        || s.chrome.mini_volume_open
-        || s.context_menu.is_some()
-        || s.island.person_menu.is_some()
-        || s.input_mode == InputMode::Gamepad
-        || s.effective_reduce_motion();
-    let bar_shift = || -> rune::live::Binding<[f32; 2]> {
-        if bar_pinned {
-            (&rune::Live::new([0.0, 0.0])).into()
-        } else {
-            auto_bar(|bar| bar.shift.smooth(SPRING_MOVE))
-        }
-    };
+    let show_bar = !s.top_bar_hidden();
+    let bar_tr = top_bar_transition(s.effective_reduce_motion());
     let top_bar = el()
         .key("top-bar")
-        .live_offset(bar_shift())
+        .transition(bar_tr)
         .window_drag()
         .glass_container(GLASS_CONTAINER_SPACING)
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(52.0)
+        .h(exo_kit::TITLEBAR_HEIGHT)
+        .on_hover_change(|s: &mut AppState, inside, tx| {
+            s.note_top_bar_top_edge_hover(inside, tx);
+        })
         .on_layout(|s: &mut AppState, r| {
             if r[2] > 0.0 {
                 if (s.chrome.top_bar_width - r[2]).abs() > 0.5 {
@@ -1215,20 +1430,27 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(nav),
         )
         .child(
+            el().key("mini-player-slot")
+                .pin(None, Some(0.0), Some(mini_right_pin), None)
+                .w(mini_available_w)
+                .h(exo_kit::TITLEBAR_HEIGHT)
+                .clip_rounded(0.0)
+                .child(
+                    row()
+                        .w_full()
+                        .h_full()
+                        .justify_end()
+                        .center_y()
+                        .children(mini),
+                ),
+        )
+        .child(
             row()
                 .pin(None, Some(8.0), Some(right_pin), None)
                 .h(36.0)
                 .center_y()
-                .gap(11.0)
-                .children(mini)
                 .child(tools),
-        )
-        .children(has_manual_top_bar_scrim.then(|| {
-            el().key("top-bar-scrim")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(scrim_fill())
-                .transition(modal_scrim_transition())
-        }));
+        );
 
     let room_key = match s.room {
         Room::Library => "room-library",
@@ -1245,7 +1467,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.room == Room::Library && s.open_game_id.is_none() && !s.library_all_games;
     let hero_bleeds_top = full_bleed_home
         || (s.room == Room::Library && s.open_game_id.is_some())
-        || (s.room == Room::Store && s.store_has_page_open())
         || (s.room == Room::Music && s.media.music_immersion);
 
     let content = boot::render_room_guarded(s, s.room.label(), || {
@@ -1288,7 +1509,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .transition(room_transition(s.room_dir))
         .child(content);
-    let top_fade = top_fade.live_offset(bar_shift());
+    let top_fade = top_fade.transition(bar_tr);
 
     let mut root = el()
         .w_full()
@@ -1299,16 +1520,16 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 s.chrome.window_height = r[3];
             }
         })
-        .on_pointer_move_local(|_s: &mut AppState, p, tx| {
-            let peek = p.window_y <= BAR_PEEK_ZONE;
-            if auto_bar(|bar| bar.peek.swap(peek, Ordering::Relaxed)) != peek {
-                sync_auto_bar();
-            }
-            tx.live_only();
+        .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            s.note_top_bar_pointer_move(p.window_y, tx);
+        })
+        .on_key(|s: &mut AppState, _, _| {
+            s.wake_top_bar_from_input();
+            false
         })
         .child(room_stage)
-        .children((!hero_bleeds_top).then_some(top_fade))
-        .child(top_bar);
+        .children((!hero_bleeds_top && show_bar).then_some(top_fade))
+        .children(show_bar.then_some(top_bar));
 
     if !s.media.captures_open && s.room == Room::Discord {
         root = root.children(discord::overlay_layers(s));
@@ -1414,6 +1635,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     if !s.notices.is_empty() {
         root = root.child(notice::view(s, scale));
+    }
+    if !show_bar {
+        root = root.child(
+            el().key("top-bar-drag-strip")
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(exo_kit::TITLEBAR_HEIGHT)
+                .hit()
+                .window_drag()
+                .on_hover(|s: &mut AppState| {
+                    s.note_top_bar_top_edge_enter();
+                })
+                .on_pointer_move_local(|s: &mut AppState, p, tx| {
+                    s.note_top_bar_pointer_move(p.window_y, tx);
+                }),
+        );
     }
     root.children(boot::boot_splash_if_needed(s))
 }
@@ -1783,6 +2019,1055 @@ mod tests {
         assert!(
             rt.presented("driver-install-overlay").is_some(),
             "driver install overlay must mount when no part menu is open"
+        );
+    }
+
+    fn make_test_image(c0: [u8; 3], c1: [u8; 3], accent: [u8; 3], w: u32, h: u32) -> rune::Image {
+        use std::io::Cursor as IoCursor;
+        let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+        let mut img = image::RgbaImage::new(w, h);
+        for y in 0..h {
+            let fy = y as f32 / (h.max(2) - 1) as f32;
+            for x in 0..w {
+                let fx = x as f32 / (w.max(2) - 1) as f32;
+                let t = (fx * 0.6 + fy * 0.4).clamp(0.0, 1.0);
+                let dx = fx - 0.52;
+                let dy = fy - 0.44;
+                let glow = (1.0 - (dx * dx + dy * dy).sqrt() / 0.36)
+                    .clamp(0.0, 1.0)
+                    .powf(2.0);
+                let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t) * (1.0 - glow * 0.55)
+                    + accent[0] as f32 * glow * 0.55;
+                let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t) * (1.0 - glow * 0.55)
+                    + accent[1] as f32 * glow * 0.55;
+                let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t) * (1.0 - glow * 0.55)
+                    + accent[2] as f32 * glow * 0.55;
+                img.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([
+                        r.clamp(0.0, 255.0) as u8,
+                        g.clamp(0.0, 255.0) as u8,
+                        b.clamp(0.0, 255.0) as u8,
+                        255,
+                    ]),
+                );
+            }
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut IoCursor::new(&mut png), image::ImageFormat::Png)
+            .expect("encode test png");
+        let loaded = cache.load(png);
+        loaded.wait().expect("decode test image");
+        loaded
+    }
+
+    fn seed_remote_image(
+        s: &mut AppState,
+        url: &str,
+        room: crate::image_cache::CacheRoom,
+        img: &rune::Image,
+    ) {
+        if s.image_cache.is_none() {
+            s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        }
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        for dim in [320.0f32, 640.0, 1024.0, 1400.0, 1440.0, 1920.0] {
+            let b = crate::image_cache::bucket_dim(dim);
+            s.images.borrow_mut().insert(
+                format!("rem:{canonical}@{b:.0}"),
+                Some(img.clone()),
+                room,
+                b,
+                1.0,
+            );
+        }
+    }
+
+    fn seed_capture_image(s: &mut AppState, url: &str, img: &rune::Image) {
+        if s.image_cache.is_none() {
+            s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        }
+        let b = crate::image_cache::bucket_dim(1280.0);
+        s.images.borrow_mut().insert(
+            format!("cap-full:{url}"),
+            Some(img.clone()),
+            crate::image_cache::CacheRoom::Library,
+            b,
+            1.0,
+        );
+        for dim in [320.0f32, 640.0, 1024.0, 1280.0, 1440.0, 1920.0] {
+            let b = crate::image_cache::bucket_dim(dim);
+            s.images.borrow_mut().insert(
+                format!("cap-full:{url}@{b:.0}"),
+                Some(img.clone()),
+                crate::image_cache::CacheRoom::Library,
+                b,
+                1.0,
+            );
+        }
+    }
+
+    fn advance_seconds(rt: &mut Runtime<AppState>, secs: f64) {
+        let steps = (secs / 0.5).ceil().max(1.0) as usize;
+        let dt = secs / steps as f64;
+        for _ in 0..steps {
+            rt.frame(dt);
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[inline(never)]
+    fn assert_surface_autohide_lifecycle(
+        label: &str,
+        state: Box<AppState>,
+        key_event: rune::KeyEvent,
+        close_surface: impl Fn(&mut AppState),
+    ) {
+        let mut rt = Runtime::new(*state, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.poll =
+            Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| st.tick_shell_heartbeat(now, tx));
+        rt.on_key = Some(
+            |st: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+                if st.handle_captures_key(ev, tx) {
+                    return true;
+                }
+                crate::music::handle_key(st, ev, tx)
+            },
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must be presented when surface opens"
+        );
+        assert!(
+            rt.wake_deadline().is_some(),
+            "{label}: 2.5s auto-hide wake must be scheduled on open"
+        );
+
+        advance_seconds(&mut rt, 3.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "{label}: top-bar must not be presented after 3 simulated idle seconds"
+        );
+        assert!(
+            rt.presented("win-close").is_none() && rt.presented("nav-capsule").is_none(),
+            "{label}: hidden bar buttons must not remain mounted/hit-testable"
+        );
+        let (drag_rect, _) = rt
+            .presented("top-bar-drag-strip")
+            .unwrap_or_else(|| panic!("{label}: top-bar-drag-strip must be present when hidden"));
+        assert!(
+            drag_rect[1].abs() < 0.5 && (drag_rect[3] - exo_kit::TITLEBAR_HEIGHT).abs() < 0.5,
+            "{label}: drag strip rect={drag_rect:?}"
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "{label}: no pending wake once bar has hidden"
+        );
+
+        rt.pointer_move(960.0, 540.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must return on pointer movement"
+        );
+
+        rt.check_live_only(false);
+        let commits_before = rt.stats.commits;
+        rt.pointer_move(972.0, 540.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(984.0, 540.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.stats.commits, commits_before,
+            "{label}: pointer movement while bar is visible must take zero commits"
+        );
+
+        advance_seconds(&mut rt, 3.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "{label}: top-bar must hide again after 3s idle"
+        );
+        rt.pointer_move(960.0, 20.0);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: moving into top 52px edge must return top-bar immediately"
+        );
+        advance_seconds(&mut rt, 3.5);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: pointer resting in top 52px edge must keep top-bar visible"
+        );
+
+        rt.pointer_move(960.0, 540.0);
+        rt.frame(1.0 / 60.0);
+        advance_seconds(&mut rt, 3.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "{label}: top-bar must hide after leaving top edge and idling"
+        );
+        rt.key(key_event);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must return on key press"
+        );
+
+        advance_seconds(&mut rt, 3.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "{label}: top-bar must hide before gamepad wake test"
+        );
+        rt.update(|st, _| {
+            st.input_mode = InputMode::Gamepad;
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must return on gamepad input"
+        );
+
+        rt.update(|st, _| {
+            st.input_mode = InputMode::Pointer;
+        });
+        advance_seconds(&mut rt, 3.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "{label}: top-bar must hide before surface close test"
+        );
+        rt.update(|st, _| close_surface(st));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must return immediately when surface closes"
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "{label}: no pending wake after closing surface"
+        );
+    }
+
+    fn make_immersive_music_state(playing: bool) -> AppState {
+        let mut s = AppState::default();
+        s.room = Room::Music;
+        s.media.music_service = crate::media_state::MusicService::Spotify;
+        s.media.music_room_state = crate::media_state::MusicRoomState::Running;
+        s.media.music_immersion = true;
+        s.media.music_can_shuffle = true;
+        s.media.music_can_repeat = true;
+        s.media.music_liked = true;
+        s.media.music_volume = 0.72;
+        s.media.music_volume_known = true;
+        s.media.music_track_uri = "spotify:track:midnight-city".into();
+        s.media.music_player_title = Some("Midnight City".into());
+        s.media.current_art = Some(make_test_image(
+            [18, 22, 68],
+            [132, 34, 96],
+            [248, 168, 92],
+            256,
+            256,
+        ));
+        s.media.playback = Some(exo_rpc::MusicPlayback {
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            album: "Hurry Up, We’re Dreaming".into(),
+            status: if playing { "playing" } else { "paused" }.into(),
+            position_ms: Some(68_500),
+            duration_ms: Some(243_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            can_prev: true,
+            can_next: true,
+            ..Default::default()
+        });
+        s
+    }
+
+    fn make_store_lightbox_state() -> AppState {
+        let mut s = AppState::with_demo_games();
+        let shot_a = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_a.1920x1080.jpg";
+        let shot_b = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_b.1920x1080.jpg";
+        let img = make_test_image([16, 26, 48], [62, 118, 168], [244, 184, 72], 480, 270);
+        seed_remote_image(&mut s, shot_a, crate::image_cache::CacheRoom::Store, &img);
+        seed_remote_image(&mut s, shot_b, crate::image_cache::CacheRoom::Store, &img);
+        s.switch_room(Room::Store);
+        s.open_store_game("1091500");
+        s.store_game = Some(exo_rpc::StoreGame {
+            ok: true,
+            app_id: "1091500".into(),
+            name: "Cyberpunk 2077".into(),
+            screenshots: vec![shot_a.into(), shot_b.into()],
+            ..Default::default()
+        });
+        s.store_open_lightbox(0);
+        s
+    }
+
+    fn make_captures_viewer_state(kind: &str, clip_editor: bool, playing: bool) -> AppState {
+        let mut s = AppState::with_demo_games();
+        let url = if kind == "video" {
+            "capture://clip-1.mp4"
+        } else {
+            "capture://shot-1.png"
+        };
+        let img = make_test_image([14, 34, 42], [44, 96, 134], [250, 198, 92], 480, 270);
+        seed_capture_image(&mut s, url, &img);
+        s.media.captures_open = true;
+        s.media.capture_items = vec![exo_rpc::CaptureItem {
+            id: "cap-1".into(),
+            kind: kind.into(),
+            game: "Counter-Strike 2".into(),
+            game_id: Some("steam:730".into()),
+            name: if kind == "video" {
+                "Ace on Mirage.mp4".into()
+            } else {
+                "Mirage Clutch.png".into()
+            },
+            created: "2026-11-28T10:15:00Z".into(),
+            size: 18_400_000,
+            duration_ms: if kind == "video" {
+                Some(28_000.0)
+            } else {
+                None
+            },
+            favourite: true,
+            url: url.into(),
+            thumb: Some(url.into()),
+            derived: false,
+            ..Default::default()
+        }];
+        s.media.open_capture_id = Some("cap-1".into());
+        s.media.clip_editor_open = clip_editor;
+        s.media.clip_playing = playing;
+        s
+    }
+
+    fn make_discord_lightbox_state() -> AppState {
+        let mut s = AppState::with_demo_games();
+        let photo_a = "https://cdn.discordapp.com/attachments/1/2/photo_a.png";
+        let photo_b = "https://cdn.discordapp.com/attachments/1/2/photo_b.png";
+        let img = make_test_image([28, 22, 54], [96, 54, 142], [116, 224, 248], 480, 320);
+        seed_remote_image(
+            &mut s,
+            photo_a,
+            crate::image_cache::CacheRoom::Discord,
+            &img,
+        );
+        seed_remote_image(
+            &mut s,
+            photo_b,
+            crate::image_cache::CacheRoom::Discord,
+            &img,
+        );
+        s.switch_room(Room::Discord);
+        s.open_discord_lightbox(
+            vec![
+                crate::discord_chat_state::LightboxSlide {
+                    src: photo_a.into(),
+                    original_url: photo_a.into(),
+                    caption: "Night raid screenshot".into(),
+                    alt: "Night raid screenshot".into(),
+                },
+                crate::discord_chat_state::LightboxSlide {
+                    src: photo_b.into(),
+                    original_url: photo_b.into(),
+                    caption: "Squad victory".into(),
+                    alt: "Squad victory".into(),
+                },
+            ],
+            0,
+        );
+        s
+    }
+
+    #[test]
+    fn top_bar_autohides_across_all_four_full_size_media_surfaces() {
+        assert_surface_autohide_lifecycle(
+            "immersive-music",
+            Box::new(make_immersive_music_state(true)),
+            rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            },
+            |st| st.media.music_immersion = false,
+        );
+
+        assert_surface_autohide_lifecycle(
+            "store-lightbox",
+            Box::new(make_store_lightbox_state()),
+            rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            },
+            |st| st.store_close_lightbox(),
+        );
+
+        assert_surface_autohide_lifecycle(
+            "captures-image-viewer",
+            Box::new(make_captures_viewer_state("image", false, false)),
+            rune::KeyEvent {
+                key: rune::Key::Text("i".into()),
+                mods: rune::Mods::default(),
+            },
+            |st| st.close_capture_item(),
+        );
+
+        assert_surface_autohide_lifecycle(
+            "captures-clip-editor-playing",
+            Box::new(make_captures_viewer_state("video", true, true)),
+            rune::KeyEvent {
+                key: rune::Key::Text("l".into()),
+                mods: rune::Mods::default(),
+            },
+            |st| st.close_capture_item(),
+        );
+
+        assert_surface_autohide_lifecycle(
+            "discord-photo-viewer",
+            Box::new(make_discord_lightbox_state()),
+            rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            },
+            |st| st.close_discord_lightbox(),
+        );
+    }
+
+    #[inline(never)]
+    fn assert_bar_stays_visible(label: &str, state: Box<AppState>, secs: f64) {
+        let mut rt = Runtime::new(*state, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.poll =
+            Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| st.tick_shell_heartbeat(now, tx));
+        rt.on_key = Some(
+            |st: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+                if st.handle_captures_key(ev, tx) {
+                    return true;
+                }
+                crate::music::handle_key(st, ev, tx)
+            },
+        );
+        rt.frame(0.0);
+        advance_seconds(&mut rt, secs);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar must stay visible"
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "{label}: must leave zero pending wakes"
+        );
+    }
+
+    #[test]
+    fn top_bar_stays_visible_when_paused_and_hides_cursor_over_playing_video() {
+        assert_bar_stays_visible(
+            "captures-video-paused",
+            Box::new(make_captures_viewer_state("video", false, false)),
+            5.0,
+        );
+        assert_bar_stays_visible(
+            "captures-clip-editor-paused",
+            Box::new(make_captures_viewer_state("video", true, false)),
+            5.0,
+        );
+        assert_bar_stays_visible(
+            "immersive-music-paused",
+            Box::new(make_immersive_music_state(false)),
+            5.0,
+        );
+
+        let mut playing_vid = Runtime::new(
+            make_captures_viewer_state("video", false, true),
+            super::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        playing_vid.poll =
+            Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| st.tick_shell_heartbeat(now, tx));
+        playing_vid.frame(0.0);
+        playing_vid.settle_all();
+        playing_vid.frame(1.0 / 60.0);
+        let (vx, vy) = playing_vid
+            .find("cap-viewer-video")
+            .expect("cap-viewer-video");
+        playing_vid.pointer_move(vx, vy);
+        playing_vid.frame(1.0 / 60.0);
+        assert_eq!(playing_vid.cursor(), Cursor::Default);
+
+        advance_seconds(&mut playing_vid, 3.0);
+        assert!(playing_vid.presented("top-bar").is_none());
+        assert_eq!(
+            playing_vid.cursor(),
+            Cursor::Hidden,
+            "pointer cursor must hide over playing video when bar hides"
+        );
+        playing_vid.pointer_move(vx + 8.0, vy);
+        playing_vid.frame(1.0 / 60.0);
+        playing_vid.settle_all();
+        playing_vid.frame(1.0 / 60.0);
+        assert!(playing_vid.presented("top-bar").is_some());
+        assert_eq!(
+            playing_vid.cursor(),
+            Cursor::Default,
+            "pointer cursor must return on movement"
+        );
+    }
+
+    #[test]
+    fn top_bar_stays_visible_in_normal_rooms_and_inline_trailer() {
+        assert_bar_stays_visible("library-home", Box::new(AppState::with_demo_games()), 10.0);
+
+        let mut store_inline = Box::new(AppState::with_demo_games());
+        store_inline.switch_room(Room::Store);
+        store_inline.open_store_game("1091500");
+        store_inline.store_game = Some(exo_rpc::StoreGame {
+            ok: true,
+            app_id: "1091500".into(),
+            name: "Cyberpunk 2077".into(),
+            media: vec![exo_rpc::StoreMedia {
+                thumb: "https://shared.fastly.steamstatic.com/t.jpg".into(),
+                hls: Some("https://video.fastly.steamstatic.com/a.m3u8".into()),
+                av1: None,
+            }],
+            ..Default::default()
+        });
+        store_inline.store_ext.shown_media = Some(crate::store_media::ShownMedia::Trailer(0));
+        store_inline.store_ext.trailer_playing = true;
+        assert_bar_stays_visible("store-inline-trailer", store_inline, 10.0);
+
+        let mut captures_grid = Box::new(AppState::with_demo_games());
+        captures_grid.media.captures_open = true;
+        assert_bar_stays_visible("captures-grid", captures_grid, 10.0);
+    }
+
+    #[test]
+    fn top_bar_autohide_reduce_motion_fades_without_slide() {
+        let mut reduced = Box::new(make_store_lightbox_state());
+        reduced.settings.reduce_motion = true;
+        let mut rt = Runtime::new(*reduced, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.poll =
+            Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| st.tick_shell_heartbeat(now, tx));
+        rt.on_key = Some(
+            |st: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
+                if st.handle_captures_key(ev, tx) {
+                    return true;
+                }
+                crate::music::handle_key(st, ev, tx)
+            },
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        for _ in 0..5 {
+            rt.frame(0.5);
+        }
+        rt.frame(1.0 / 60.0);
+        if let Some((bar_rect, op)) = rt.presented("top-bar") {
+            assert!(
+                bar_rect[1].abs() < 0.5,
+                "Reduce motion must fade only without vertical slide: {bar_rect:?} op={op}"
+            );
+        }
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("top-bar").is_none(),
+            "Reduce motion must still hide top-bar after 2.5s"
+        );
+    }
+
+    #[test]
+    #[ignore = "writes top-bar auto-hide GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_topbar_autohide_proof() {
+        std::thread::Builder::new()
+            .name("topbar-autohide-proof".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(render_topbar_autohide_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_topbar_autohide_proof_inner() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use std::path::PathBuf;
+
+        let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+            std::env::temp_dir()
+                .join("exo-ui-review")
+                .join("proof-topbar-d")
+                .to_string_lossy()
+                .into_owned()
+        }));
+        std::fs::create_dir_all(&out_dir).expect("create proof dir");
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut render_pair = |prefix: &str, state: AppState| {
+            let (w, h) = (1920u32, 1080u32);
+            let mut rt = Runtime::new(
+                state,
+                super::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
+                st.tick_shell_heartbeat(now, tx)
+            });
+
+            let mut snap = |suffix: &str, rt: &mut Runtime<AppState>| {
+                renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+                renderer.set_srgb_blend(rt.srgb_blend());
+                renderer.set_fade_stops(rt.fade_stops());
+                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+                renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.prepare(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut rt.text.atlas,
+                    &rt.instances,
+                    (w, h),
+                );
+                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                renderer.draw(&mut enc, &target.view, rt.clear_color());
+                target.copy(&mut enc);
+                gpu.queue.submit([enc.finish()]);
+                let pixels = target.read(&gpu.device);
+                image::save_buffer(
+                    out_dir.join(format!("topbar-{prefix}-{suffix}.png")),
+                    &pixels,
+                    w,
+                    h,
+                    image::ColorType::Rgba8,
+                )
+                .expect("save proof png");
+            };
+
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            assert!(rt.presented("top-bar").is_some(), "{prefix}: bar shown");
+            snap("shown", &mut rt);
+
+            advance_seconds(&mut rt, 3.0);
+            assert!(rt.presented("top-bar").is_none(), "{prefix}: bar hidden");
+            snap("hidden", &mut rt);
+        };
+
+        let mut imm = make_immersive_music_state(true);
+        imm.media.music_lyrics_synced = true;
+        imm.media.music_lyrics_lines = vec![
+            exo_rpc::LyricsLine {
+                start: 52_000.0,
+                text: "Waiting in a car".into(),
+                words: vec![],
+                agent: None,
+            },
+            exo_rpc::LyricsLine {
+                start: 58_000.0,
+                text: "Waiting for a ride in the dark".into(),
+                words: vec![],
+                agent: None,
+            },
+            exo_rpc::LyricsLine {
+                start: 65_000.0,
+                text: "The night city grows".into(),
+                words: vec![],
+                agent: None,
+            },
+            exo_rpc::LyricsLine {
+                start: 72_000.0,
+                text: "Look at the horizon glow".into(),
+                words: vec![],
+                agent: None,
+            },
+        ];
+        for p in [0.24, 0.42, 0.58, 0.74, 0.66, 0.82, 0.70, 0.62] {
+            imm.apply_music_level(&json!({ "peak": p, "available": true }));
+        }
+        render_pair("immersive", imm);
+        render_pair("store", make_store_lightbox_state());
+        render_pair(
+            "captures",
+            make_captures_viewer_state("image", false, false),
+        );
+        render_pair("discord", make_discord_lightbox_state());
+
+        {
+            let (w, h) = (1920u32, 1080u32);
+            let mut st = make_captures_viewer_state("image", false, false);
+            st.media.open_capture_id = None;
+            st.media.music_room_state = crate::media_state::MusicRoomState::Running;
+            st.media.playback = Some(exo_rpc::MusicPlayback {
+                title: "One More Time".into(),
+                artist: "Daft Punk".into(),
+                status: "playing".into(),
+                position_ms: Some(128_000),
+                duration_ms: Some(320_000),
+                can_seek: true,
+                can_play: true,
+                can_pause: true,
+                can_prev: true,
+                can_next: true,
+                ..Default::default()
+            });
+            let mut rt = Runtime::new(st, super::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.update(|s, _| {
+                s.media.open_capture_id = Some("cap-1".into());
+            });
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+            if let (Some((mini_r, _)), Some((tools_r, _))) = (
+                rt.presented("music-mini-player"),
+                rt.presented("titlebar-tools"),
+            ) {
+                assert!(
+                    mini_r[0] + mini_r[2] <= tools_r[0] - GAP + 0.5,
+                    "mid-transition mini pill {mini_r:?} overlapped tools {tools_r:?}"
+                );
+            }
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(
+                out_dir.join("bug15-capture-viewer-opening-midframe.png"),
+                &pixels,
+                w,
+                h,
+                image::ColorType::Rgba8,
+            )
+            .expect("save bug15 proof png");
+        }
+
+        for (tag, scale) in [("1x", 1.0f32), ("150pct", 1.5f32)] {
+            let (lw, lh) = (1920.0f32, 1080.0f32);
+            let (pw, ph) = ((lw * scale).round() as u32, (lh * scale).round() as u32);
+            let mut imm_zoom = make_immersive_music_state(true);
+            imm_zoom.media.music_volume = 0.75;
+            imm_zoom.media.music_volume_known = true;
+            let mut rt = Runtime::new(imm_zoom, super::view, (lw, lh), Env::new(true, scale));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            let (dock_r, _) = rt
+                .presented("music-immersion-dock")
+                .expect("music-immersion-dock");
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (pw, ph),
+            );
+            let target = Offscreen::with_format(&gpu.device, pw, ph, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+
+            let y_top = ((dock_r[1] - 2.0).max(0.0) * scale).floor() as u32;
+            let y_bot = ((dock_r[1] + 6.0) * scale).ceil().min(ph as f32) as u32;
+            let x_l = ((dock_r[0] + 24.0) * scale).floor() as u32;
+            let x_r = ((dock_r[0] + dock_r[2] - 24.0) * scale)
+                .ceil()
+                .min(pw as f32) as u32;
+            let mut max_white_run = 0u32;
+            for y in y_top..y_bot {
+                let mut run = 0u32;
+                for x in x_l..x_r {
+                    let idx = ((y * pw + x) * 4) as usize;
+                    let (r, g, b) = (pixels[idx], pixels[idx + 1], pixels[idx + 2]);
+                    if r > 215 && g > 215 && b > 215 {
+                        run += 1;
+                        max_white_run = max_white_run.max(run);
+                    } else {
+                        run = 0;
+                    }
+                }
+            }
+            assert!(
+                max_white_run <= 4,
+                "bug21 ({tag}): stray bright white stroke of {max_white_run}px along immersive dock top edge"
+            );
+
+            let full_img = image::RgbaImage::from_raw(pw, ph, pixels).expect("rgba image");
+            let cx0 = ((dock_r[0] - 24.0).max(0.0) * scale).floor() as u32;
+            let cy0 = ((dock_r[1] - 20.0).max(0.0) * scale).floor() as u32;
+            let cw = ((dock_r[2] + 48.0) * scale).ceil().min((pw - cx0) as f32) as u32;
+            let ch = ((dock_r[3] + 36.0) * scale).ceil().min((ph - cy0) as f32) as u32;
+            let cropped = image::imageops::crop_imm(&full_img, cx0, cy0, cw, ch).to_image();
+            cropped
+                .save(out_dir.join(format!("bug21-immersive-dock-zoom-{tag}.png")))
+                .expect("save bug21 zoom png");
+        }
+    }
+
+    #[test]
+    fn mini_player_never_overlaps_tools_during_modal_room_resize_or_bar_hide() {
+        let mut s = make_captures_viewer_state("image", false, false);
+        s.media.open_capture_id = None;
+        s.media.music_room_state = crate::media_state::MusicRoomState::Running;
+        s.media.playback = Some(exo_rpc::MusicPlayback {
+            title: "One More Time".into(),
+            artist: "Daft Punk".into(),
+            status: "playing".into(),
+            position_ms: Some(128_000),
+            duration_ms: Some(320_000),
+            can_seek: true,
+            can_play: true,
+            can_pause: true,
+            can_prev: true,
+            can_next: true,
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, super::view, (1920.0, 1080.0), Env::new(false, 1.0));
+        rt.poll =
+            Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| st.tick_shell_heartbeat(now, tx));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let check_invariant = |rt: &Runtime<AppState>,
+                               phase: &str,
+                               expect_tools_x: Option<f32>,
+                               require_unclipped_mini: bool| {
+            if let Some((tools, _)) = rt.presented("titlebar-tools") {
+                if let Some(tx) = expect_tools_x {
+                    assert!(
+                        (tools[0] - tx).abs() < 1.0,
+                        "{phase}: titlebar-tools drifted from {tx} to {}",
+                        tools[0]
+                    );
+                }
+                let slot_opt = rt.presented("mini-player-slot").map(|(r, _)| r);
+                if let Some(slot) = slot_opt {
+                    assert!(
+                        slot[0] + slot[2] <= tools[0] - GAP + 0.5,
+                        "{phase}: mini-player-slot {slot:?} overlapped titlebar-tools {tools:?}"
+                    );
+                    if let Some((nav, _)) = rt.presented("nav-capsule") {
+                        assert!(
+                            slot[0] >= nav[0] + nav[2] + 12.0 - 0.5,
+                            "{phase}: mini-player-slot {slot:?} overlapped nav-capsule {nav:?}"
+                        );
+                    }
+                }
+                if let Some((mini, _)) = rt.presented("music-mini-player") {
+                    let (vis_left, vis_right) =
+                        if !require_unclipped_mini && let Some(slot) = slot_opt {
+                            (
+                                mini[0].max(slot[0]),
+                                (mini[0] + mini[2]).min(slot[0] + slot[2]),
+                            )
+                        } else {
+                            (mini[0], mini[0] + mini[2])
+                        };
+                    if vis_right > vis_left {
+                        assert!(
+                            vis_right <= tools[0] - GAP + 0.5,
+                            "{phase}: music-mini-player {mini:?} (visible {vis_left}..{vis_right}) overlapped titlebar-tools {tools:?}"
+                        );
+                        if let Some((nav, _)) = rt.presented("nav-capsule") {
+                            assert!(
+                                vis_left >= nav[0] + nav[2] + 12.0 - 0.5,
+                                "{phase}: music-mini-player {mini:?} (visible {vis_left}..{vis_right}) overlapped nav-capsule {nav:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        };
+
+        let tools_x_1920 = rt
+            .presented("titlebar-tools")
+            .expect("titlebar-tools at 1920")
+            .0[0];
+        check_invariant(&rt, "settled-1920", Some(tools_x_1920), true);
+
+        rt.update(|st, _| {
+            st.media.open_capture_id = Some("cap-1".into());
+        });
+        for i in 0..30 {
+            rt.frame(1.0 / 60.0);
+            check_invariant(
+                &rt,
+                &format!("capture-viewer-open-f{i}"),
+                Some(tools_x_1920),
+                true,
+            );
+        }
+
+        rt.update(|st, _| {
+            st.media.open_capture_id = None;
+            st.media.captures_open = false;
+        });
+        for i in 0..30 {
+            rt.frame(1.0 / 60.0);
+            check_invariant(
+                &rt,
+                &format!("capture-viewer-close-f{i}"),
+                Some(tools_x_1920),
+                true,
+            );
+        }
+
+        rt.update(|st, _| st.switch_room(Room::Music));
+        for i in 0..25 {
+            rt.frame(1.0 / 60.0);
+            check_invariant(&rt, &format!("enter-music-f{i}"), Some(tools_x_1920), true);
+        }
+
+        rt.update(|st, _| st.switch_room(Room::Library));
+        for i in 0..25 {
+            rt.frame(1.0 / 60.0);
+            check_invariant(&rt, &format!("leave-music-f{i}"), Some(tools_x_1920), true);
+        }
+
+        for width in [1440.0f32, 1280.0, 1120.0, 1920.0] {
+            rt.set_viewport((width, 900.0), 1.0);
+            for i in 0..20 {
+                rt.frame(1.0 / 60.0);
+                if i >= 1 {
+                    check_invariant(&rt, &format!("resize-{width}-f{i}"), None, false);
+                }
+            }
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            check_invariant(&rt, &format!("resize-{width}-settled"), None, true);
+        }
+
+        let shot = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1091500/ss_a.1920x1080.jpg";
+        rt.update(|st, _| {
+            st.switch_room(Room::Store);
+            st.open_store_game("1091500");
+            st.store_game = Some(exo_rpc::StoreGame {
+                ok: true,
+                app_id: "1091500".into(),
+                name: "Cyberpunk 2077".into(),
+                screenshots: vec![shot.into()],
+                ..Default::default()
+            });
+            st.store_open_lightbox(0);
+        });
+        rt.frame(1.0 / 60.0);
+        advance_seconds(&mut rt, 3.0);
+        assert!(rt.presented("top-bar").is_none());
+        rt.pointer_move(960.0, 540.0);
+        for i in 0..25 {
+            rt.frame(1.0 / 60.0);
+            check_invariant(&rt, &format!("bar-restore-f{i}"), None, true);
+        }
+    }
+
+    #[test]
+    fn top_bar_button_hover_fills_do_not_double_or_go_dead() {
+        let fill_at_rect = |rt: &Runtime<AppState>, key: &str| -> Option<[f32; 4]> {
+            let (r, _) = rt.presented(key)?;
+            rt.instances
+                .iter()
+                .filter(|inst| {
+                    inst.params[1] == 0.0
+                        && (inst.rect[0] - r[0]).abs() < 1.0
+                        && (inst.rect[1] - r[1]).abs() < 1.0
+                        && (inst.rect[2] - r[2]).abs() < 1.0
+                        && (inst.rect[3] - r[3]).abs() < 1.0
+                })
+                .map(|inst| inst.fill)
+                .last()
+        };
+
+        let mut s = AppState::with_demo_games();
+        s.settings_open = true;
+        s.media.captures_open = true;
+        s.chrome.window_maximize_hover = true;
+        let mut rt = Runtime::new(s, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let cap_rest = fill_at_rect(&rt, "top-capture-btn").expect("capture resting fill");
+        assert!(
+            (cap_rest[3] - selected_fill().a).abs() < 0.015,
+            "top-capture-btn while Captures is open must rest at selected_fill alpha {}, got {cap_rest:?}",
+            selected_fill().a
+        );
+
+        let settings_rest = fill_at_rect(&rt, "nav-settings").expect("settings active fill");
+        let (sx, sy) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_move(sx, sy);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let settings_hover = fill_at_rect(&rt, "nav-settings").expect("settings hovered fill");
+        assert!(
+            settings_hover[0] < settings_rest[0] - 0.02,
+            "active nav-settings must visibly darken on hover: rest={settings_rest:?} hover={settings_hover:?}"
+        );
+
+        let max_rest = fill_at_rect(&rt, "win-max").expect("win-max resting fill with max_hover");
+        let (mx, my) = rt.find("win-max").expect("win-max");
+        rt.pointer_move(mx, my);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let max_hover_fill = fill_at_rect(&rt, "win-max").expect("win-max hovered fill");
+        assert!(
+            (max_hover_fill[3] - max_rest[3]).abs() < 0.005,
+            "win-max with max_hover=true must not double hover fill: rest={max_rest:?} hover={max_hover_fill:?}"
         );
     }
 }

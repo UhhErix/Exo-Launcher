@@ -4,30 +4,38 @@ use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_footer_row, dc_modal_header_bar, dc_modal_size,
     dc_scroll_fade,
 };
-use crate::state::{AppState, ContextMenuTarget, HostStatus};
+use crate::image_cache::CacheRoom;
+use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_kit::{
-    BG, Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_QUICK, TRANSPARENT, bad, chip_row, fg_muted, focus_ring_color, glass_still_control_fill,
-    good, hairline, hover_fill, icon_check, icon_chevron_right, icon_close, icon_plus, icon_search,
-    icon_settings, modal_host, pressed_fill, selected_fill, switch_pill_keyed, type_body,
-    type_control, type_label, type_section, type_small, type_title,
+    BG, BadgeTone, Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn,
+    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, SearchField, TRANSPARENT, avatar_palette_fill, bad, card_border, chip_row,
+    discount_badge, fg_muted, focus_ring_color, glass_still_control_fill, good, hairline, hex,
+    hover_fill, icon_check, icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play,
+    icon_plus, icon_search, icon_settings, icon_sparkles, modal_host, pressed_fill, selected_fill,
+    status_badge, subtle_fill, surface_card, switch_pill_keyed, type_body, type_control,
+    type_label, type_section, type_small, type_title,
 };
+use exo_rpc::discord_types::{DiscordDecoration, DiscordLook, DiscordNameplate};
 use exo_rpc::{
     ActionResult, DiscordAdminReply, DiscordChannel, DiscordChannels, DiscordEventEntry,
     DiscordForumTag, DiscordMessage, DiscordModeration, DiscordPaymentChoice, DiscordRailItem,
     DiscordReportMenu, DiscordReportNode, DiscordReportReply, DiscordServerReply,
-    DiscordShopCatalog, DiscordShopItem, DiscordShopPrice, DiscordShopProduct, DiscordShopReply,
-    DiscordThread, DiscordThreadCreateReply, DiscordThreadsReply, METHOD_DISCORD_ACK,
-    METHOD_DISCORD_ADMIN, METHOD_DISCORD_CHANNEL, METHOD_DISCORD_FRIEND, METHOD_DISCORD_REPORT,
-    METHOD_DISCORD_SERVER, METHOD_DISCORD_SHOP, METHOD_DISCORD_THREAD, METHOD_DISCORD_THREADS,
-    METHOD_DISCORD_USER_SETTINGS,
+    DiscordShopCatalog, DiscordShopEffectLayer, DiscordShopItem, DiscordShopPrice,
+    DiscordShopProduct, DiscordShopReply, DiscordThread, DiscordThreadCreateReply,
+    DiscordThreadsReply, METHOD_DISCORD_ACK, METHOD_DISCORD_ADMIN, METHOD_DISCORD_CHANNEL,
+    METHOD_DISCORD_FRIEND, METHOD_DISCORD_REPORT, METHOD_DISCORD_SERVER, METHOD_DISCORD_SHOP,
+    METHOD_DISCORD_THREAD, METHOD_DISCORD_THREADS, METHOD_DISCORD_USER_SETTINGS,
 };
 use rune::{
-    Cursor, El, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text, text_input,
+    Color, Cursor, El, GrowthSpec, Key, KeyEvent, Player, PlayerState, ScrollSpec, SurfaceFit,
+    TextEdit, TextStyle, Tx, Waker, col, edit_access, el, row, text, text_input,
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub const PAGE_GUIDE: &str = "page:guide";
 pub const PAGE_BROWSE: &str = "page:browse";
@@ -334,6 +342,10 @@ pub fn with_perm_bit_tri(allow: &str, deny: &str, bit: u32, tri: i8) -> (String,
     (a.to_string(), d.to_string())
 }
 
+pub(crate) fn discord_guild_folders_payload(next: &[DiscordRailItem]) -> Value {
+    crate::discord_settings::discord_user_settings_payload(json!({ "guildFolders": next }))
+}
+
 pub fn move_server_in_rail(
     rail: &[DiscordRailItem],
     guild_id: &str,
@@ -441,14 +453,176 @@ pub fn format_shop_price(amount: i64, currency: &str, exponent: i32) -> String {
     format!("{sym}{val:.2}")
 }
 
+pub const MAX_SHOP_VIDEO_PLAYERS: usize = 2;
+const MAX_SHOP_DETAIL_CACHE: usize = 64;
+const SHOP_TRY_ON_SECS: f64 = 8.0;
+const SHOP_EFFECT_FRAME_STEP_SECS: f64 = 1.0 / 24.0;
+
+#[derive(Debug, Clone)]
+pub struct ShopTryOn {
+    pub sku_id: String,
+    pub look: DiscordLook,
+    pub expires_at: f64,
+}
+
+pub struct ShopVideoPlayerEntry {
+    pub url: String,
+    pub player: Player,
+    pub last_used: u64,
+    pub last_failed: bool,
+    pub last_playing: bool,
+}
+
+#[derive(Default)]
+pub struct ShopAnimPool {
+    pub players: HashMap<String, ShopVideoPlayerEntry>,
+    pub seq: u64,
+}
+
+impl ShopAnimPool {
+    pub fn active_count(&self) -> usize {
+        self.players.len()
+    }
+
+    pub fn acquire_video(&mut self, key: &str, url: &str, waker: Option<Waker>) -> Option<Player> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(entry) = self.players.get_mut(key) {
+            if entry.url == url {
+                entry.last_used = seq;
+                entry.player.set_muted(true);
+                entry.player.set_looping(true);
+                if !matches!(entry.player.state(), PlayerState::Failed(_)) {
+                    entry.player.play();
+                }
+                return Some(entry.player.clone());
+            }
+            entry.player.pause();
+            self.players.remove(key);
+        }
+        while self.players.len() >= MAX_SHOP_VIDEO_PLAYERS {
+            let Some(oldest) = self
+                .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(old) = self.players.remove(&oldest) {
+                old.player.pause();
+            }
+        }
+        let player = Player::url(url.to_string());
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker {
+            player.set_waker(w);
+        }
+        player.play();
+        let out = player.clone();
+        self.players.insert(
+            key.to_string(),
+            ShopVideoPlayerEntry {
+                url: url.to_string(),
+                player,
+                last_used: seq,
+                last_failed: false,
+                last_playing: false,
+            },
+        );
+        Some(out)
+    }
+
+    pub fn retain_prefix(&mut self, prefix: &str) -> bool {
+        let stale: Vec<String> = self
+            .players
+            .keys()
+            .filter(|k| !k.starts_with(prefix))
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for k in stale {
+            if let Some(entry) = self.players.remove(&k) {
+                entry.player.pause();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn pause_all(&mut self) -> bool {
+        if self.players.is_empty() {
+            return false;
+        }
+        for (_, entry) in self.players.drain() {
+            entry.player.pause();
+        }
+        true
+    }
+
+    pub fn poll_state_changes(&mut self) -> bool {
+        let mut changed = false;
+        for entry in self.players.values_mut() {
+            let state = entry.player.state();
+            let failed = matches!(state, PlayerState::Failed(_));
+            let playing = matches!(state, PlayerState::Playing | PlayerState::Ready);
+            if failed != entry.last_failed || playing != entry.last_playing {
+                entry.last_failed = failed;
+                entry.last_playing = playing;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 pub fn product_items(p: &DiscordShopProduct) -> &[DiscordShopItem] {
     if !p.items.is_empty() {
         &p.items
-    } else if let Some(v) = p.variants.first() {
+    } else if let Some(v) = p.variants.iter().find(|v| !v.items.is_empty()) {
         &v.items
+    } else if let Some(b) = p.bundled_products.iter().find(|b| !b.items.is_empty()) {
+        &b.items
     } else {
         &[]
     }
+}
+
+pub fn product_all_items<'a>(p: &'a DiscordShopProduct) -> Vec<&'a DiscordShopItem> {
+    let mut out: Vec<&'a DiscordShopItem> = Vec::new();
+    let mut push_unique = |item: &'a DiscordShopItem| {
+        if !matches!(item.kind, 0..=2) {
+            return;
+        }
+        if !out
+            .iter()
+            .any(|e| e.kind == item.kind && e.sku_id == item.sku_id)
+        {
+            out.push(item);
+        }
+    };
+    for item in product_items(p) {
+        push_unique(item);
+    }
+    for b in &p.bundled_products {
+        for item in product_items(b) {
+            push_unique(item);
+        }
+    }
+    out
+}
+
+pub fn is_bundle_product(p: &DiscordShopProduct) -> bool {
+    if p.kind == 1000 || p.bundled_products.len() > 1 {
+        return true;
+    }
+    let mut kinds = HashSet::new();
+    for item in product_all_items(p) {
+        kinds.insert(item.kind);
+    }
+    kinds.len() > 1
 }
 
 pub fn product_kind(p: &DiscordShopProduct) -> Option<ShopTab> {
@@ -461,36 +635,1602 @@ pub fn product_kind(p: &DiscordShopProduct) -> Option<ShopTab> {
     }
 }
 
-pub fn shop_product_art_url(p: &DiscordShopProduct) -> Option<String> {
-    for item in product_items(p) {
-        if let Some(src) = item
-            .thumbnail_preview_src
-            .as_deref()
-            .filter(|u| !u.trim().is_empty())
-        {
-            return Some(src.to_string());
+fn shop_item_kind_label(kind: i32) -> &'static str {
+    match kind {
+        0 => "Avatar decoration",
+        1 => "Profile effect",
+        2 => "Nameplate",
+        _ => "Collectible",
+    }
+}
+
+fn shop_item_equip_kind(kind: i32) -> Option<&'static str> {
+    match kind {
+        0 => Some("decoration"),
+        1 => Some("effect"),
+        2 => Some("nameplate"),
+        _ => None,
+    }
+}
+
+fn shop_product_kind_label(p: &DiscordShopProduct) -> &'static str {
+    if is_bundle_product(p) {
+        return "Bundle";
+    }
+    match product_kind(p) {
+        Some(ShopTab::Decoration) => "Avatar decoration",
+        Some(ShopTab::Effect) => "Profile effect",
+        Some(ShopTab::Nameplate) => "Nameplate",
+        _ => "Collectible",
+    }
+}
+
+fn shop_bundle_contents_summary(p: &DiscordShopProduct) -> Option<String> {
+    if !is_bundle_product(p) {
+        return None;
+    }
+    let mut labels: Vec<&'static str> = Vec::new();
+    for item in product_all_items(p) {
+        let lbl = shop_item_kind_label(item.kind);
+        if !labels.contains(&lbl) {
+            labels.push(lbl);
         }
-        if let Some(src) = item
-            .static_frame_src
+    }
+    if labels.is_empty() {
+        None
+    } else {
+        Some(format!("Includes {}", labels.join(" + ")))
+    }
+}
+
+fn shop_product_description(p: &DiscordShopProduct) -> Option<String> {
+    if let Some(s) = p
+        .summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(s.to_string());
+    }
+    for item in product_all_items(p) {
+        if let Some(s) = item
+            .accessibility_label
             .as_deref()
-            .filter(|u| !u.trim().is_empty())
+            .or(item.label.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         {
-            return Some(src.to_string());
-        }
-        if let Some(asset) = item.asset.as_deref().filter(|a| !a.trim().is_empty()) {
-            if item.kind == 0 {
-                return Some(format!(
-                    "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size=96&passthrough=false"
-                ));
-            }
-            if item.kind == 2 {
-                return Some(format!(
-                    "https://cdn.discordapp.com/assets/collectibles/{asset}static.png"
-                ));
-            }
+            return Some(s.to_string());
         }
     }
     None
+}
+
+fn shop_nameplate_palette_rgb(palette: &str) -> Option<u32> {
+    match palette {
+        "crimson" => Some(0x900007),
+        "berry" => Some(0x893A99),
+        "sky" => Some(0x0080B7),
+        "teal" => Some(0x086460),
+        "forest" => Some(0x2D5401),
+        "bubble_gum" => Some(0xDC3E97),
+        "violet" => Some(0x730BC8),
+        "cobalt" => Some(0x0131C2),
+        "clover" => Some(0x047B20),
+        "lemon" => Some(0xF6CD12),
+        "white" => Some(0xFFFFFF),
+        "black" => Some(0x000000),
+        _ => None,
+    }
+}
+
+fn shop_tnum(mut ts: TextStyle) -> TextStyle {
+    ts.features = "'tnum' 1";
+    ts
+}
+
+fn is_static_raster_shop_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || exo_rpc::remote_art::parse_allowed_https(trimmed).is_none()
+        || exo_rpc::remote_art::is_video_url(trimmed)
+    {
+        return false;
+    }
+    let path = trimmed
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    !(path.ends_with(".m4v")
+        || path.ends_with(".json")
+        || path.ends_with(".lottie")
+        || path.ends_with("/animated")
+        || path.ends_with("/video")
+        || path.contains("/video/"))
+}
+
+fn is_animated_image_shop_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || exo_rpc::remote_art::parse_allowed_https(trimmed).is_none()
+        || exo_rpc::remote_art::is_video_url(trimmed)
+    {
+        return false;
+    }
+    let path = trimmed
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    !(path.ends_with(".m4v")
+        || path.ends_with(".json")
+        || path.ends_with(".lottie")
+        || path.ends_with("/video")
+        || path.contains("/video/"))
+}
+
+fn push_unique_shop_url(out: &mut Vec<String>, candidate: String) {
+    if is_static_raster_shop_url(&candidate) && !out.iter().any(|existing| existing == &candidate) {
+        out.push(candidate);
+    }
+}
+
+fn push_unique_anim_url(out: &mut Vec<String>, candidate: String) {
+    if is_animated_image_shop_url(&candidate) && !out.iter().any(|existing| existing == &candidate)
+    {
+        out.push(candidate);
+    }
+}
+
+pub fn shop_item_static_candidates(item: &DiscordShopItem, prod_sku: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in [
+        item.thumbnail_preview_src.as_deref(),
+        item.static_frame_src.as_deref(),
+        item.reduced_motion_src.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        push_unique_shop_url(&mut out, raw.trim().to_string());
+    }
+    let item_sku = item.sku_id.trim();
+    if !item_sku.is_empty() && matches!(item.kind, 0..=2) {
+        push_unique_shop_url(
+            &mut out,
+            format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{item_sku}/static"),
+        );
+    }
+    if let Some(asset) = item
+        .asset
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        if asset.starts_with("https://") {
+            push_unique_shop_url(&mut out, asset.to_string());
+        } else if item.kind == 0 {
+            push_unique_shop_url(
+                &mut out,
+                format!(
+                    "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size=160&passthrough=false"
+                ),
+            );
+        } else if item.kind == 2 {
+            let clean = asset.trim_matches('/');
+            if !clean.is_empty() {
+                push_unique_shop_url(
+                    &mut out,
+                    format!("https://cdn.discordapp.com/assets/collectibles/{clean}/static.png"),
+                );
+            }
+        }
+    }
+    let prod_sku = prod_sku.trim();
+    if !prod_sku.is_empty() && prod_sku != item_sku && matches!(item.kind, 0..=2) {
+        push_unique_shop_url(
+            &mut out,
+            format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{prod_sku}/static"),
+        );
+    }
+    out
+}
+
+pub fn shop_item_animated_image_candidates(item: &DiscordShopItem, prod_sku: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let item_sku = item.sku_id.trim();
+    if !item_sku.is_empty() && matches!(item.kind, 0..=2) {
+        push_unique_anim_url(
+            &mut out,
+            format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{item_sku}/animated"),
+        );
+    }
+    if item.kind == 0
+        && let Some(asset) = item
+            .asset
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+        && !asset.starts_with("https://")
+    {
+        push_unique_anim_url(
+            &mut out,
+            format!(
+                "https://cdn.discordapp.com/avatar-decoration-presets/{asset}.png?size=160&passthrough=true"
+            ),
+        );
+    }
+    let prod_sku = prod_sku.trim();
+    if !prod_sku.is_empty() && prod_sku != item_sku && matches!(item.kind, 0..=2) {
+        push_unique_anim_url(
+            &mut out,
+            format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{prod_sku}/animated"),
+        );
+    }
+    out
+}
+
+pub fn shop_nameplate_video_url(item: &DiscordShopItem) -> Option<String> {
+    let sku = item.sku_id.trim();
+    if item.kind == 2 && !sku.is_empty() {
+        Some(format!(
+            "https://cdn.discordapp.com/media/v1/collectibles-shop/{sku}/video"
+        ))
+    } else {
+        None
+    }
+}
+
+pub fn shop_product_art_candidates(p: &DiscordShopProduct) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut all_items: Vec<&DiscordShopItem> = product_items(p).iter().collect();
+    for b in &p.bundled_products {
+        for item in product_items(b) {
+            if !all_items
+                .iter()
+                .any(|existing| std::ptr::eq(*existing, item))
+            {
+                all_items.push(item);
+            }
+        }
+    }
+    for item in &all_items {
+        for url in shop_item_static_candidates(item, &p.sku_id) {
+            push_unique_shop_url(&mut out, url);
+        }
+    }
+    out
+}
+
+pub fn shop_product_art_url(p: &DiscordShopProduct) -> Option<String> {
+    shop_product_art_candidates(p).into_iter().next()
+}
+
+struct ShopPricing {
+    display: String,
+    regular: Option<String>,
+    discount_pct: Option<i32>,
+}
+
+fn shop_product_pricing(prod: &DiscordShopProduct, nitro: bool) -> ShopPricing {
+    let price_for_tier = |tier: &str| {
+        prod.prices.get(tier).and_then(|t| {
+            t.country_prices
+                .prices
+                .iter()
+                .find(|pe| !pe.currency.eq_ignore_ascii_case("discord_orb"))
+                .or_else(|| t.country_prices.prices.first())
+        })
+    };
+    let regular = price_for_tier("0");
+    let member = price_for_tier("4").or_else(|| price_for_tier("2"));
+    let cheaper = match (regular, member) {
+        (Some(r), Some(m)) if m.amount > 0 && m.amount < r.amount => Some(m),
+        _ => None,
+    };
+    let pay = if nitro {
+        cheaper.or(regular).or(member)
+    } else {
+        regular.or(member)
+    };
+    let discount_pct = match (regular, cheaper) {
+        (Some(r), Some(m)) if nitro && r.amount > 0 => {
+            let pct = (((r.amount - m.amount) as f64 / r.amount as f64) * 100.0).round() as i32;
+            (pct > 0).then_some(pct)
+        }
+        _ => None,
+    };
+    ShopPricing {
+        display: pay
+            .map(|pe| format_shop_price(pe.amount, &pe.currency, pe.exponent))
+            .unwrap_or_else(|| "—".into()),
+        regular: regular.map(|pe| format_shop_price(pe.amount, &pe.currency, pe.exponent)),
+        discount_pct,
+    }
+}
+
+struct ShopOwnerIdentity {
+    name: String,
+    handle: String,
+    status: String,
+    avatar_url: Option<String>,
+    banner_url: Option<String>,
+    accent_color: Option<u32>,
+    bio: String,
+}
+
+impl ShopOwnerIdentity {
+    fn from_state(s: &AppState) -> Self {
+        let me = s.discord.home.me.as_ref();
+        let acct = s.discord.settings_ext.account.as_ref();
+        let name = me
+            .map(|m| m.name.trim())
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                acct.and_then(|a| a.global_name.as_deref())
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+            })
+            .or_else(|| {
+                acct.and_then(|a| a.username.as_deref())
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+            })
+            .unwrap_or("You")
+            .to_string();
+        let handle_raw = acct
+            .and_then(|a| a.username.as_deref())
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| name.to_lowercase().replace(' ', ""));
+        let handle = format!("@{handle_raw}");
+        let status = me
+            .and_then(|m| m.status.as_deref())
+            .unwrap_or("online")
+            .to_string();
+        let avatar_url = me
+            .and_then(|m| m.avatar.as_deref())
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                let a = acct?;
+                let av = a
+                    .avatar
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())?;
+                if av.starts_with("https://") {
+                    Some(av.to_string())
+                } else if !a.id.is_empty() {
+                    Some(format!(
+                        "https://cdn.discordapp.com/avatars/{}/{av}.webp?size=160&quality=lossless",
+                        a.id
+                    ))
+                } else {
+                    None
+                }
+            });
+        let banner_url = acct.and_then(|a| {
+            let b = a
+                .banner
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())?;
+            if b.starts_with("https://") {
+                Some(b.to_string())
+            } else if !a.id.is_empty() {
+                Some(format!(
+                    "https://cdn.discordapp.com/banners/{}/{b}.webp?size=600",
+                    a.id
+                ))
+            } else {
+                None
+            }
+        });
+        let accent_color = acct.and_then(|a| a.accent_color);
+        let bio = acct
+            .map(|a| a.bio.trim())
+            .filter(|b| !b.is_empty())
+            .or_else(|| {
+                s.discord
+                    .custom_status
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|b| !b.is_empty())
+            })
+            .unwrap_or(match status.as_str() {
+                "idle" => "Idle",
+                "dnd" => "Do not disturb",
+                "offline" | "invisible" => "Offline",
+                _ => "Online",
+            })
+            .to_string();
+        Self {
+            name,
+            handle,
+            status,
+            avatar_url,
+            banner_url,
+            accent_color,
+            bio,
+        }
+    }
+}
+
+pub(crate) fn shop_try_on_active(s: &AppState) -> bool {
+    s.discord
+        .admin
+        .shop_try_on
+        .as_ref()
+        .is_some_and(|t| s.clock_now() < t.expires_at)
+}
+
+pub(crate) fn effective_me_look(s: &AppState) -> Option<DiscordLook> {
+    if let Some(ref try_on) = s.discord.admin.shop_try_on
+        && s.clock_now() < try_on.expires_at
+    {
+        return Some(try_on.look.clone());
+    }
+    s.discord.home.me.as_ref().and_then(|m| m.look.clone())
+}
+
+fn shop_item_is_worn(s: &AppState, item: &DiscordShopItem) -> bool {
+    let ad = &s.discord.admin;
+    let me_look = s.discord.home.me.as_ref().and_then(|m| m.look.as_ref());
+    match item.kind {
+        0 => {
+            ad.shop_worn_decoration
+                .as_deref()
+                .or_else(|| me_look.and_then(|l| l.decoration.as_ref()?.sku_id.as_deref()))
+                == Some(item.sku_id.as_str())
+        }
+        1 => ad.shop_worn_effect.as_deref() == Some(item.sku_id.as_str()),
+        2 => {
+            ad.shop_worn_nameplate
+                .as_deref()
+                .or_else(|| me_look.and_then(|l| Some(l.nameplate.as_ref()?.sku_id.as_str())))
+                == Some(item.sku_id.as_str())
+        }
+        _ => false,
+    }
+}
+
+fn shop_product_is_worn(s: &AppState, prod: &DiscordShopProduct) -> bool {
+    product_all_items(prod)
+        .iter()
+        .any(|item| shop_item_is_worn(s, item))
+}
+
+fn shop_resolved_effect_layers<'a>(
+    s: &'a AppState,
+    prod: &'a DiscordShopProduct,
+    item: &'a DiscordShopItem,
+) -> &'a [DiscordShopEffectLayer] {
+    if !item.effects.is_empty() {
+        return &item.effects;
+    }
+    if let Some(detail) = s.discord.admin.shop_product_details.get(&prod.sku_id)
+        && let Some(found) = product_all_items(detail)
+            .into_iter()
+            .find(|i| i.kind == 1 && (i.sku_id == item.sku_id || !i.effects.is_empty()))
+        && !found.effects.is_empty()
+    {
+        return &found.effects;
+    }
+    if let Some(detail) = s.discord.admin.shop_product_details.get(&item.sku_id)
+        && let Some(found) = product_all_items(detail)
+            .into_iter()
+            .find(|i| i.kind == 1 && !i.effects.is_empty())
+    {
+        return &found.effects;
+    }
+    &[]
+}
+
+fn shop_product_stage_backdrop(
+    prod: &DiscordShopProduct,
+    item: Option<&DiscordShopItem>,
+    mut node: El,
+) -> El {
+    let bg_colors = prod
+        .styles
+        .as_ref()
+        .map(|st| st.background_colors.as_slice())
+        .filter(|c| !c.is_empty())
+        .or_else(|| {
+            prod.variants
+                .first()
+                .and_then(|v| v.styles.as_ref())
+                .map(|st| st.background_colors.as_slice())
+                .filter(|c| !c.is_empty())
+        });
+    if let Some(colors) = bg_colors {
+        let top = hex(colors[0], 0.42);
+        let bot = hex(*colors.get(1).unwrap_or(&colors[0]), 0.24);
+        node = node.linear_gradient(std::f32::consts::PI, [(0.0, top), (1.0, bot)]);
+    } else if let Some(rgb) = item
+        .and_then(|i| i.palette.as_deref())
+        .and_then(shop_nameplate_palette_rgb)
+    {
+        let base = hex(rgb, 1.0);
+        node = node.linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0.0, subtle_fill()), (1.0, base.alpha(0.26))],
+        );
+    }
+    node
+}
+
+fn shop_status_dot_color(status: &str) -> Color {
+    match status {
+        "online" => good(),
+        "idle" => exo_kit::warn(),
+        "dnd" => bad(),
+        _ => fg_muted(),
+    }
+}
+
+fn shop_owner_avatar_base(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    size: f32,
+    status_ring_bg: Option<Color>,
+    scale: f32,
+) -> El {
+    let radius = size * 0.5;
+    let mut inner = el()
+        .size(size, size)
+        .radius(radius)
+        .clip_rounded(radius)
+        .fill(avatar_palette_fill(&owner.name))
+        .center();
+    let av_dim = if size <= 56.0 { 64.0 } else { 128.0 };
+    if let Some(ref url) = owner.avatar_url
+        && let Some(img) = s.remote_image_in_room(url, av_dim, scale, CacheRoom::Discord)
+        && img.is_ready()
+        && img.error().is_none()
+    {
+        inner = inner.pixels_fit(img.pixels(), SurfaceFit::Fill);
+    } else {
+        let style = if size >= 64.0 {
+            type_title()
+        } else if size >= 40.0 {
+            type_section()
+        } else {
+            type_control()
+        };
+        let initial = owner
+            .name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "U".into());
+        inner = inner.child(text(initial).font(style).color(FG));
+    }
+
+    let mut wrap = el().size(size, size).child(inner);
+    if let Some(ring_bg) = status_ring_bg {
+        let dot_sz = (size * 0.28).clamp(10.0, 18.0);
+        let border_w = if size >= 56.0 { 3.0 } else { 2.0 };
+        wrap = wrap.child(
+            el().pin(None, None, Some(-1.0), Some(-1.0))
+                .size(dot_sz, dot_sz)
+                .radius(dot_sz * 0.5)
+                .fill(shop_status_dot_color(&owner.status))
+                .border(border_w, ring_bg),
+        );
+    }
+    wrap
+}
+
+fn shop_load_item_image(
+    s: &AppState,
+    item: &DiscordShopItem,
+    prod_sku: &str,
+    dim: f32,
+    animate: bool,
+    scale: f32,
+) -> (Option<rune::Image>, bool) {
+    let static_cands = shop_item_static_candidates(item, prod_sku);
+    let static_refs: Vec<&str> = static_cands.iter().map(String::as_str).collect();
+    let static_img = s
+        .remote_image_chain(&static_refs, dim, scale, CacheRoom::Discord)
+        .filter(|img| img.is_ready() && img.error().is_none());
+
+    if animate {
+        let anim_cands = shop_item_animated_image_candidates(item, prod_sku);
+        let anim_refs: Vec<&str> = anim_cands.iter().map(String::as_str).collect();
+        if let Some(anim_img) = s
+            .remote_image_chain(&anim_refs, dim, scale, CacheRoom::Discord)
+            .filter(|img| img.is_ready() && img.error().is_none())
+        {
+            return (Some(anim_img), false);
+        }
+    }
+
+    let any_pending_or_loaded = static_img.is_some()
+        || static_refs.iter().any(|u| {
+            let status = s.remote_image_status_in_room(u, dim, scale, CacheRoom::Discord);
+            matches!(
+                status,
+                crate::state::RemoteImageStatus::Loading
+                    | crate::state::RemoteImageStatus::Loaded(_)
+            )
+        });
+    (static_img, !any_pending_or_loaded)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_avatar_with_decoration(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod_sku: &str,
+    dec_item: &DiscordShopItem,
+    av_size: f32,
+    status_ring_bg: Option<Color>,
+    animate: bool,
+    scale: f32,
+) -> (El, bool) {
+    let mut wrap = shop_owner_avatar_base(s, owner, av_size, status_ring_bg, scale);
+    let dec_sz = (av_size * 1.2).round();
+    let off = -((dec_sz - av_size) * 0.5);
+    let (img, failed) = shop_load_item_image(s, dec_item, prod_sku, 180.0, animate, scale);
+    if let Some(dec_img) = img {
+        wrap = wrap.child(
+            el().pin(Some(off), Some(off), None, None)
+                .size(dec_sz, dec_sz)
+                .inert()
+                .pixels_fit(dec_img.pixels(), SurfaceFit::Fit),
+        );
+    } else if failed {
+        wrap = wrap.child(
+            el().pin(Some(off), Some(off), None, None)
+                .size(dec_sz, dec_sz)
+                .radius(dec_sz * 0.5)
+                .border(1.5, FG.alpha(0.28))
+                .inert(),
+        );
+    }
+    (wrap, failed)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_decoration_stage(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    dec_item: &DiscordShopItem,
+    stage_h: f32,
+    av_size: f32,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let mut stage = shop_product_stage_backdrop(
+        prod,
+        Some(dec_item),
+        el().w_full().h(stage_h).fill(subtle_fill()).center(),
+    );
+    let (av, failed) = shop_avatar_with_decoration(
+        s,
+        owner,
+        &prod.sku_id,
+        dec_item,
+        av_size,
+        Some(BG),
+        animate,
+        scale,
+    );
+    stage = stage.child(av);
+    if failed {
+        stage = stage.child(
+            el().pin(Some(10.0), Some(10.0), None, None)
+                .px(8.0)
+                .py(3.0)
+                .radius(RADIUS_PILL)
+                .fill(BG.alpha(0.72))
+                .border(1.0, hairline())
+                .child(
+                    text("Preview unavailable")
+                        .font(type_label())
+                        .color(fg_muted()),
+                ),
+        );
+    }
+    stage
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_nameplate_row(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod_sku: &str,
+    plate_item: &DiscordShopItem,
+    player_slot_key: &str,
+    row_h: f32,
+    animate: bool,
+    scale: f32,
+) -> (El, bool) {
+    let av_sz = (row_h * 0.62).clamp(32.0, 44.0).round();
+    let mut card = row()
+        .w_full()
+        .h(row_h)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .radius(RADIUS_CARD)
+        .continuous_corners()
+        .clip_rounded(RADIUS_CARD)
+        .fill(surface_card())
+        .border(1.0, card_border());
+
+    if let Some(rgb) = plate_item
+        .palette
+        .as_deref()
+        .and_then(shop_nameplate_palette_rgb)
+    {
+        let base = hex(rgb, 1.0);
+        card = card.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .inert()
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    [
+                        (0.0, TRANSPARENT),
+                        (0.22, base.alpha(0.09)),
+                        (0.55, base.alpha(0.14)),
+                        (1.0, base.alpha(0.28)),
+                    ],
+                ),
+        );
+    }
+
+    let mut video_playing = false;
+    if animate
+        && let Some(video_url) = shop_nameplate_video_url(plate_item)
+        && let Some(player) = s.discord.admin.shop_anim_pool.borrow_mut().acquire_video(
+            player_slot_key,
+            &video_url,
+            s.store_ext.waker.clone(),
+        )
+        && matches!(player.state(), PlayerState::Ready | PlayerState::Playing)
+    {
+        video_playing = true;
+        card = card.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .opacity(0.68)
+                .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
+                .inert()
+                .video(&player, SurfaceFit::Fill),
+        );
+    }
+
+    let (img, failed) = if video_playing {
+        (None, false)
+    } else {
+        shop_load_item_image(s, plate_item, prod_sku, 256.0, animate, scale)
+    };
+    if let Some(plate_img) = img {
+        card = card.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .opacity(0.62)
+                .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
+                .inert()
+                .pixels_fit(plate_img.pixels(), SurfaceFit::Fill),
+        );
+    }
+
+    card = card.child(
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .inert()
+            .linear_gradient(
+                std::f32::consts::FRAC_PI_2,
+                [
+                    (0.0, BG.alpha(0.76)),
+                    (0.55, BG.alpha(0.42)),
+                    (1.0, BG.alpha(0.10)),
+                ],
+            ),
+    );
+
+    let sub = if failed {
+        "Nameplate preview unavailable".to_string()
+    } else {
+        owner.bio.clone()
+    };
+
+    card = card
+        .child(shop_owner_avatar_base(s, owner, av_sz, Some(BG), scale))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text(owner.name.clone())
+                        .font(type_control())
+                        .color(FG)
+                        .truncate(),
+                )
+                .child(text(sub).font(type_label()).color(fg_muted()).truncate()),
+        );
+    (card, failed)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_nameplate_stage(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    plate_item: &DiscordShopItem,
+    player_slot_key: &str,
+    stage_h: f32,
+    detail_context: bool,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let (plate_row, _) = shop_nameplate_row(
+        s,
+        owner,
+        &prod.sku_id,
+        plate_item,
+        player_slot_key,
+        if detail_context { 64.0 } else { 58.0 },
+        animate,
+        scale,
+    );
+    let stage = shop_product_stage_backdrop(
+        prod,
+        Some(plate_item),
+        col()
+            .w_full()
+            .h(stage_h)
+            .px(14.0)
+            .gap(8.0)
+            .justify_center()
+            .fill(subtle_fill()),
+    );
+    if detail_context {
+        let peer_row = |initial: &str, label: &str, dot: Color| {
+            row()
+                .w_full()
+                .h(42.0)
+                .px(12.0)
+                .gap(10.0)
+                .center_y()
+                .radius(RADIUS_SMALL)
+                .fill(BG.alpha(0.45))
+                .child(
+                    el().size(28.0, 28.0)
+                        .radius(14.0)
+                        .fill(avatar_palette_fill(label))
+                        .center()
+                        .child(text(initial).font(type_label()).color(FG))
+                        .child(
+                            el().pin(None, None, Some(-1.0), Some(-1.0))
+                                .size(9.0, 9.0)
+                                .radius(4.5)
+                                .fill(dot)
+                                .border(2.0, BG),
+                        ),
+                )
+                .child(text(label).font(type_small()).color(fg_muted()))
+        };
+        stage
+            .child(
+                text("Online — 3")
+                    .font(type_label())
+                    .color(fg_muted())
+                    .px(4.0),
+            )
+            .child(peer_row("A", "Alex", good()))
+            .child(plate_row)
+            .child(peer_row("S", "Sam", exo_kit::warn()))
+    } else {
+        stage.child(plate_row)
+    }
+}
+
+fn shop_effect_active_layer_urls<'a>(
+    layers: &'a [DiscordShopEffectLayer],
+    clock_ms: f64,
+) -> Vec<&'a DiscordShopEffectLayer> {
+    let mut active: Vec<&'a DiscordShopEffectLayer> = layers
+        .iter()
+        .filter(|layer| {
+            if layer.src.trim().is_empty() {
+                return false;
+            }
+            if clock_ms < layer.start {
+                return false;
+            }
+            if !layer.looping {
+                return layer.duration <= 0.0 || clock_ms <= layer.start + layer.duration;
+            }
+            if layer.loop_delay > 0.0 && layer.duration > 0.0 {
+                let span = layer.duration + layer.loop_delay;
+                let elapsed = clock_ms - layer.start;
+                let within = elapsed - (elapsed / span).floor() * span;
+                return within <= layer.duration;
+            }
+            true
+        })
+        .collect();
+    active.sort_by_key(|l| l.z_index);
+    active
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_effect_profile_card(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    effect_item: &DiscordShopItem,
+    dec_item: Option<&DiscordShopItem>,
+    card_h: f32,
+    av_sz: f32,
+    detailed: bool,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let banner_h = (card_h * 0.36).round();
+    let accent = owner
+        .accent_color
+        .map(|rgb| hex(rgb, 0.72))
+        .or_else(|| {
+            prod.styles
+                .as_ref()
+                .and_then(|st| st.background_colors.first())
+                .map(|&rgb| hex(rgb, 0.62))
+        })
+        .unwrap_or_else(|| hex(0x3a4270, 0.72));
+    let mut banner = el().w_full().h(banner_h).fill(accent);
+    if let Some(ref burl) = owner.banner_url
+        && let Some(bimg) = s.remote_image_in_room(burl, 384.0, scale, CacheRoom::Discord)
+        && bimg.is_ready()
+        && bimg.error().is_none()
+    {
+        banner = banner.pixels_fit(bimg.pixels(), SurfaceFit::Fill);
+    }
+
+    let av_top = (banner_h - av_sz * 0.55).max(8.0);
+    let av_node = if let Some(dec) = dec_item {
+        shop_avatar_with_decoration(
+            s,
+            owner,
+            &prod.sku_id,
+            dec,
+            av_sz,
+            Some(surface_card()),
+            animate,
+            scale,
+        )
+        .0
+    } else {
+        shop_owner_avatar_base(s, owner, av_sz, Some(surface_card()), scale)
+    };
+
+    let mut info = col()
+        .w_full()
+        .grow(1.0)
+        .px(14.0)
+        .pt((av_sz * 0.55).round() + 6.0)
+        .pb(12.0)
+        .gap(3.0)
+        .child(
+            text(owner.name.clone())
+                .font(if detailed {
+                    type_section()
+                } else {
+                    type_control()
+                })
+                .color(FG)
+                .truncate(),
+        )
+        .child(
+            text(owner.handle.clone())
+                .font(type_label())
+                .color(fg_muted())
+                .truncate(),
+        );
+
+    if detailed {
+        info = info
+            .child(el().w_full().h(1.0).my(6.0).fill(hairline()))
+            .child(text("About me").font(type_label()).color(fg_muted()))
+            .child(
+                text(owner.bio.clone())
+                    .font(type_small())
+                    .color(FG)
+                    .w_full()
+                    .wrap(),
+            );
+    } else {
+        info = info.child(
+            text(owner.bio.clone())
+                .font(type_label())
+                .color(fg_muted())
+                .truncate(),
+        );
+    }
+
+    let mut card = col()
+        .w_full()
+        .h(card_h)
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
+        .clip_rounded(RADIUS_SMALL)
+        .fill(surface_card())
+        .border(1.0, card_border())
+        .child(banner)
+        .child(info)
+        .child(
+            el().pin(Some(14.0), Some(av_top), None, None)
+                .size(av_sz + 6.0, av_sz + 6.0)
+                .radius((av_sz + 6.0) * 0.5)
+                .fill(surface_card())
+                .center()
+                .child(av_node),
+        );
+
+    let layers = shop_resolved_effect_layers(s, prod, effect_item);
+    let mut painted_layer = false;
+    if animate && !layers.is_empty() {
+        let clock_ms = s.discord.admin.shop_effect_clock_ms;
+        for layer in shop_effect_active_layer_urls(layers, clock_ms) {
+            let src = layer.src.trim();
+            if let Some(img) = s
+                .remote_image_in_room(src, 256.0, scale, CacheRoom::Discord)
+                .filter(|i| i.is_ready() && i.error().is_none())
+            {
+                painted_layer = true;
+                let mut layer_el = el()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .inert()
+                    .pixels_fit(img.pixels(), SurfaceFit::Fill);
+                if let Some(ref pos) = layer.position
+                    && (pos.x.abs() > 0.5 || pos.y.abs() > 0.5)
+                {
+                    let dx = (pos.x / 450.0) * 220.0;
+                    let dy = (pos.y / 450.0) * card_h;
+                    layer_el = el()
+                        .pin(Some(dx), Some(dy), Some(0.0), Some(0.0))
+                        .inert()
+                        .pixels_fit(img.pixels(), SurfaceFit::Fit);
+                }
+                card = card.child(layer_el);
+            }
+        }
+    }
+
+    let (fallback_img, failed) = if painted_layer {
+        (None, false)
+    } else {
+        shop_load_item_image(s, effect_item, &prod.sku_id, 256.0, animate, scale)
+    };
+    if let Some(eff_img) = fallback_img {
+        card = card.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .inert()
+                .pixels_fit(eff_img.pixels(), SurfaceFit::Fill),
+        );
+    } else if failed && !painted_layer {
+        card = card.child(
+            el().pin(None, None, Some(10.0), Some(10.0))
+                .px(8.0)
+                .py(3.0)
+                .radius(RADIUS_PILL)
+                .fill(BG.alpha(0.74))
+                .border(1.0, hairline())
+                .child(
+                    text("Effect preview unavailable")
+                        .font(type_label())
+                        .color(fg_muted()),
+                ),
+        );
+    }
+    card
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_effect_stage(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    effect_item: &DiscordShopItem,
+    stage_h: f32,
+    av_sz: f32,
+    detailed: bool,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let pad = if detailed { 14.0 } else { 10.0 };
+    let inner_h = (stage_h - pad * 2.0).max(120.0);
+    shop_product_stage_backdrop(
+        prod,
+        Some(effect_item),
+        el().w_full()
+            .h(stage_h)
+            .padding(pad)
+            .fill(subtle_fill())
+            .child(shop_effect_profile_card(
+                s,
+                owner,
+                prod,
+                effect_item,
+                None,
+                inner_h,
+                av_sz,
+                detailed,
+                animate,
+                scale,
+            )),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shop_bundle_stage(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    player_slot_prefix: &str,
+    stage_h: f32,
+    detailed: bool,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let items = product_all_items(prod);
+    let dec = items.iter().copied().find(|i| i.kind == 0);
+    let eff = items.iter().copied().find(|i| i.kind == 1);
+    let plate = items.iter().copied().find(|i| i.kind == 2);
+
+    let pad = if detailed { 14.0 } else { 12.0 };
+    let inner_h = (stage_h - pad * 2.0).max(120.0);
+    let mut split = row().w_full().h(inner_h).gap(12.0).center_y();
+
+    let mut anim_slots_used = 0usize;
+    let mut take_anim = || -> bool {
+        if animate && anim_slots_used < MAX_SHOP_VIDEO_PLAYERS {
+            anim_slots_used += 1;
+            true
+        } else {
+            false
+        }
+    };
+
+    if let Some(dec_item) = dec {
+        let dec_anim = take_anim();
+        let av_sz = if detailed { 86.0 } else { 68.0 };
+        let (av, _) = shop_avatar_with_decoration(
+            s,
+            owner,
+            &prod.sku_id,
+            dec_item,
+            av_sz,
+            Some(BG),
+            dec_anim,
+            scale,
+        );
+        let mut left = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .gap(10.0)
+            .justify_center()
+            .items_center()
+            .child(av);
+        if let Some(plate_item) = plate
+            && eff.is_some()
+        {
+            let plate_anim = take_anim();
+            let slot_key = format!("{player_slot_prefix}:plate");
+            let (plate_row, _) = shop_nameplate_row(
+                s,
+                owner,
+                &prod.sku_id,
+                plate_item,
+                &slot_key,
+                48.0,
+                plate_anim,
+                scale,
+            );
+            left = left.child(plate_row);
+        }
+        split = split.child(left);
+    }
+
+    if let Some(eff_item) = eff {
+        let eff_anim = take_anim();
+        split = split.child(
+            el().grow(1.35)
+                .min_w(0.0)
+                .h_full()
+                .child(shop_effect_profile_card(
+                    s,
+                    owner,
+                    prod,
+                    eff_item,
+                    dec,
+                    inner_h,
+                    if detailed { 50.0 } else { 40.0 },
+                    detailed,
+                    eff_anim,
+                    scale,
+                )),
+        );
+    } else if let Some(plate_item) = plate {
+        let plate_anim = take_anim();
+        let slot_key = format!("{player_slot_prefix}:plate");
+        let (plate_row, _) = shop_nameplate_row(
+            s,
+            owner,
+            &prod.sku_id,
+            plate_item,
+            &slot_key,
+            if detailed { 62.0 } else { 56.0 },
+            plate_anim,
+            scale,
+        );
+        split = split.child(
+            col()
+                .grow(1.35)
+                .min_w(0.0)
+                .h_full()
+                .justify_center()
+                .child(plate_row),
+        );
+    }
+
+    shop_product_stage_backdrop(
+        prod,
+        items.first().copied(),
+        el().w_full()
+            .h(stage_h)
+            .padding(pad)
+            .fill(subtle_fill())
+            .child(split),
+    )
+}
+
+fn shop_product_preview_stage(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    prod: &DiscordShopProduct,
+    slot_key: &str,
+    detailed: bool,
+    animate: bool,
+    scale: f32,
+) -> El {
+    let items = product_all_items(prod);
+    if is_bundle_product(prod) {
+        return shop_bundle_stage(
+            s,
+            owner,
+            prod,
+            slot_key,
+            if detailed { 286.0 } else { 196.0 },
+            detailed,
+            animate,
+            scale,
+        );
+    }
+    match items.first().copied() {
+        Some(item) if item.kind == 0 => shop_decoration_stage(
+            s,
+            owner,
+            prod,
+            item,
+            if detailed { 286.0 } else { 156.0 },
+            if detailed { 120.0 } else { 82.0 },
+            animate,
+            scale,
+        ),
+        Some(item) if item.kind == 1 => shop_effect_stage(
+            s,
+            owner,
+            prod,
+            item,
+            if detailed { 286.0 } else { 196.0 },
+            if detailed { 66.0 } else { 48.0 },
+            detailed,
+            animate,
+            scale,
+        ),
+        Some(item) if item.kind == 2 => shop_nameplate_stage(
+            s,
+            owner,
+            prod,
+            item,
+            slot_key,
+            if detailed { 286.0 } else { 124.0 },
+            detailed,
+            animate,
+            scale,
+        ),
+        _ => shop_product_stage_backdrop(
+            prod,
+            None,
+            el().w_full()
+                .h(if detailed { 286.0 } else { 156.0 })
+                .fill(subtle_fill())
+                .center()
+                .child(shop_owner_avatar_base(s, owner, 72.0, Some(BG), scale)),
+        ),
+    }
+}
+
+fn shop_grid_cols(s: &AppState) -> usize {
+    let win_w = if s.chrome.top_bar_width > 1.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let sc = match s.settings.text_size.as_deref() {
+        Some("small") => 0.9,
+        Some("large") => 1.14,
+        _ => 1.0,
+    };
+    let classic_rail = if s.settings.discord_layout.as_deref() == Some("classic") {
+        68.0 * sc + GAP
+    } else {
+        0.0
+    };
+    let dm_w = 400.0 * sc;
+    let inbox_w = if s.discord.inbox_open {
+        (360.0 * sc).min(win_w * 0.48).max(280.0) + GAP
+    } else {
+        0.0
+    };
+    let avail = (win_w - classic_rail - dm_w - inbox_w - 72.0).max(240.0);
+    ((avail + 12.0) / 268.0).floor().clamp(1.0, 4.0) as usize
+}
+
+fn shop_bundle_cols(single_cols: usize) -> usize {
+    if single_cols >= 3 { 2 } else { 1 }
+}
+
+fn shop_product_matches_query(p: &DiscordShopProduct, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    if p.name.to_lowercase().contains(q) {
+        return true;
+    }
+    if p.summary
+        .as_deref()
+        .is_some_and(|s| s.to_lowercase().contains(q))
+    {
+        return true;
+    }
+    if shop_product_kind_label(p).to_lowercase().contains(q) {
+        return true;
+    }
+    p.bundled_products
+        .iter()
+        .any(|b| b.name.to_lowercase().contains(q))
+}
+
+enum ShopVirtualRow {
+    Heading {
+        key: String,
+        title: String,
+        subtitle: Option<String>,
+        top_pad: f32,
+    },
+    Cards {
+        key: String,
+        slot_cols: usize,
+        items: Vec<(String, DiscordShopProduct)>,
+    },
+}
+
+impl ShopVirtualRow {
+    fn key(&self) -> &str {
+        match self {
+            Self::Heading { key, .. } | Self::Cards { key, .. } => key,
+        }
+    }
+}
+
+fn build_shop_virtual_rows(
+    ad: &DiscordAdminState,
+    active_tab: ShopTab,
+    q: &str,
+    cols: usize,
+) -> Vec<ShopVirtualRow> {
+    let mut rows = Vec::new();
+    let cols = cols.max(1);
+    let b_cols = shop_bundle_cols(cols);
+    let mut card_keys: HashSet<String> = HashSet::new();
+    let mut make_card_key = |sku: &str, scope: &str, idx: usize| -> String {
+        let primary = format!("dc-shop-card-{sku}");
+        if card_keys.insert(primary.clone()) {
+            primary
+        } else {
+            let scoped = format!("dc-shop-card-{scope}-{sku}-{idx}");
+            card_keys.insert(scoped.clone());
+            scoped
+        }
+    };
+
+    if active_tab == ShopTab::Collection {
+        let mut first_group = true;
+        let owned_bundles: Vec<(String, DiscordShopProduct)> = ad
+            .shop_owned
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                is_bundle_product(p)
+                    && shop_product_art_url(p).is_some()
+                    && shop_product_matches_query(p, q)
+            })
+            .map(|(i, p)| (make_card_key(&p.sku_id, "colb", i), p.clone()))
+            .collect();
+        if !owned_bundles.is_empty() {
+            rows.push(ShopVirtualRow::Heading {
+                key: "dc-shop-col-hdr-bundles".into(),
+                title: "Bundles".into(),
+                subtitle: None,
+                top_pad: 0.0,
+            });
+            first_group = false;
+            for (ri, chunk) in owned_bundles.chunks(b_cols).enumerate() {
+                rows.push(ShopVirtualRow::Cards {
+                    key: format!("dc-shop-row-col-b-{ri}"),
+                    slot_cols: b_cols,
+                    items: chunk.to_vec(),
+                });
+            }
+        }
+        let groups: [(ShopTab, &str); 3] = [
+            (ShopTab::Decoration, "Avatar decorations"),
+            (ShopTab::Effect, "Profile effects"),
+            (ShopTab::Nameplate, "Nameplates"),
+        ];
+        for (gi, (kind_tab, heading)) in groups.iter().enumerate() {
+            let items: Vec<(String, DiscordShopProduct)> = ad
+                .shop_owned
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    !is_bundle_product(p)
+                        && product_kind(p) == Some(*kind_tab)
+                        && shop_product_art_url(p).is_some()
+                        && shop_product_matches_query(p, q)
+                })
+                .map(|(i, p)| (make_card_key(&p.sku_id, &format!("col{gi}"), i), p.clone()))
+                .collect();
+            if items.is_empty() {
+                continue;
+            }
+            rows.push(ShopVirtualRow::Heading {
+                key: format!("dc-shop-col-hdr-{gi}"),
+                title: (*heading).to_string(),
+                subtitle: None,
+                top_pad: if first_group { 0.0 } else { 10.0 },
+            });
+            first_group = false;
+            for (ri, chunk) in items.chunks(cols).enumerate() {
+                rows.push(ShopVirtualRow::Cards {
+                    key: format!("dc-shop-row-col-{gi}-{ri}"),
+                    slot_cols: cols,
+                    items: chunk.to_vec(),
+                });
+            }
+        }
+        return rows;
+    }
+
+    let Some(ref cat) = ad.shop_catalog else {
+        return rows;
+    };
+
+    if active_tab == ShopTab::Featured {
+        let mut first_cat = true;
+        for (ci, category) in cat.categories.iter().enumerate() {
+            let mut bundles: Vec<(String, DiscordShopProduct)> = Vec::new();
+            let mut singles_by_kind: [Vec<(String, DiscordShopProduct)>; 3] =
+                [Vec::new(), Vec::new(), Vec::new()];
+            for (pi, p) in category.products.iter().enumerate() {
+                if product_kind(p).is_none()
+                    || shop_product_art_url(p).is_none()
+                    || !shop_product_matches_query(p, q)
+                {
+                    continue;
+                }
+                let card_key = make_card_key(&p.sku_id, &format!("c{ci}"), pi);
+                if is_bundle_product(p) {
+                    bundles.push((card_key, p.clone()));
+                } else {
+                    let bucket = match product_kind(p) {
+                        Some(ShopTab::Decoration) => 0,
+                        Some(ShopTab::Effect) => 1,
+                        _ => 2,
+                    };
+                    singles_by_kind[bucket].push((card_key, p.clone()));
+                }
+            }
+            if bundles.is_empty() && singles_by_kind.iter().all(Vec::is_empty) {
+                continue;
+            }
+            rows.push(ShopVirtualRow::Heading {
+                key: format!("dc-shop-cat-{ci}-{}", category.sku_id),
+                title: category.name.clone(),
+                subtitle: category
+                    .summary
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                top_pad: if first_cat { 0.0 } else { 12.0 },
+            });
+            first_cat = false;
+            for (ri, chunk) in bundles.chunks(b_cols).enumerate() {
+                rows.push(ShopVirtualRow::Cards {
+                    key: format!("dc-shop-row-c{ci}-b{ri}"),
+                    slot_cols: b_cols,
+                    items: chunk.to_vec(),
+                });
+            }
+            for (ki, group) in singles_by_kind.into_iter().enumerate() {
+                for (ri, chunk) in group.chunks(cols).enumerate() {
+                    rows.push(ShopVirtualRow::Cards {
+                        key: format!("dc-shop-row-c{ci}-k{ki}-{ri}"),
+                        slot_cols: cols,
+                        items: chunk.to_vec(),
+                    });
+                }
+            }
+        }
+    } else {
+        let mut seen = HashSet::new();
+        let mut prods = Vec::new();
+        for (ci, category) in cat.categories.iter().enumerate() {
+            for (pi, p) in category.products.iter().enumerate() {
+                if !is_bundle_product(p)
+                    && product_kind(p) == Some(active_tab)
+                    && shop_product_art_url(p).is_some()
+                    && shop_product_matches_query(p, q)
+                    && seen.insert(p.sku_id.as_str())
+                {
+                    prods.push((make_card_key(&p.sku_id, &format!("t{ci}"), pi), p.clone()));
+                }
+            }
+        }
+        for (ri, chunk) in prods.chunks(cols).enumerate() {
+            rows.push(ShopVirtualRow::Cards {
+                key: format!("dc-shop-row-tab-{ri}"),
+                slot_cols: cols,
+                items: chunk.to_vec(),
+            });
+        }
+    }
+
+    rows
+}
+
+fn shop_grid_nav_rows(s: &AppState) -> Vec<Vec<(String, DiscordShopProduct)>> {
+    let ad = &s.discord.admin;
+    let visible_tabs = visible_shop_tabs(ad);
+    let active_tab = if visible_tabs.contains(&ad.shop_tab) {
+        Some(ad.shop_tab)
+    } else {
+        visible_tabs.first().copied()
+    };
+    let Some(tab) = active_tab else {
+        return Vec::new();
+    };
+    let q = ad.shop_query.text.trim().to_lowercase();
+    let cols = shop_grid_cols(s);
+    build_shop_virtual_rows(ad, tab, &q, cols)
+        .into_iter()
+        .filter_map(|row| match row {
+            ShopVirtualRow::Cards { items, .. } if !items.is_empty() => Some(items),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(crate) fn visible_shop_tabs(ad: &DiscordAdminState) -> Vec<ShopTab> {
@@ -507,13 +2247,13 @@ pub(crate) fn visible_shop_tabs(ad: &DiscordAdminState) -> Vec<ShopTab> {
     if has_cat_art(&|p| product_kind(p).is_some()) {
         tabs.push(ShopTab::Featured);
     }
-    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Decoration)) {
+    if has_cat_art(&|p| !is_bundle_product(p) && product_kind(p) == Some(ShopTab::Decoration)) {
         tabs.push(ShopTab::Decoration);
     }
-    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Effect)) {
+    if has_cat_art(&|p| !is_bundle_product(p) && product_kind(p) == Some(ShopTab::Effect)) {
         tabs.push(ShopTab::Effect);
     }
-    if has_cat_art(&|p| product_kind(p) == Some(ShopTab::Nameplate)) {
+    if has_cat_art(&|p| !is_bundle_product(p) && product_kind(p) == Some(ShopTab::Nameplate)) {
         tabs.push(ShopTab::Nameplate);
     }
     if ad
@@ -614,6 +2354,17 @@ pub struct DiscordAdminState {
     pub shop_tab: ShopTab,
     pub shop_query: TextEdit,
     pub shop_selected: Option<DiscordShopProduct>,
+    pub shop_hovered_card: Option<String>,
+    pub shop_focused_card: Option<String>,
+    pub shop_detail_playing: bool,
+    pub shop_buy_confirm: bool,
+    pub shop_try_on: Option<ShopTryOn>,
+    pub shop_effect_active_sku: Option<String>,
+    pub shop_effect_started_at: f64,
+    pub shop_effect_clock_ms: f64,
+    pub shop_product_details: HashMap<String, DiscordShopProduct>,
+    pub shop_product_inflight: HashSet<String>,
+    pub shop_anim_pool: RefCell<ShopAnimPool>,
     pub shop_worn_decoration: Option<String>,
     pub shop_worn_effect: Option<String>,
     pub shop_worn_nameplate: Option<String>,
@@ -716,6 +2467,17 @@ impl DiscordAdminState {
             shop_tab: ShopTab::Featured,
             shop_query: TextEdit::default(),
             shop_selected: None,
+            shop_hovered_card: None,
+            shop_focused_card: None,
+            shop_detail_playing: false,
+            shop_buy_confirm: false,
+            shop_try_on: None,
+            shop_effect_active_sku: None,
+            shop_effect_started_at: 0.0,
+            shop_effect_clock_ms: 0.0,
+            shop_product_details: HashMap::new(),
+            shop_product_inflight: HashSet::new(),
+            shop_anim_pool: RefCell::new(ShopAnimPool::default()),
             shop_worn_decoration: None,
             shop_worn_effect: None,
             shop_worn_nameplate: None,
@@ -729,11 +2491,26 @@ impl DiscordAdminState {
         }
     }
 
+    pub fn pause_shop_animations(&mut self) {
+        self.shop_anim_pool.borrow_mut().pause_all();
+        self.shop_effect_active_sku = None;
+        self.shop_effect_clock_ms = 0.0;
+    }
+
+    pub fn has_active_shop_timers(&self) -> bool {
+        self.shop_try_on.is_some()
+            || self.shop_anim_pool.borrow().active_count() > 0
+            || self.shop_effect_active_sku.is_some()
+    }
+
     pub fn dismiss_top(&mut self) -> bool {
         if self.report.take().is_some() {
             return true;
         }
         if self.shop_selected.take().is_some() {
+            self.shop_buy_confirm = false;
+            self.shop_detail_playing = false;
+            self.shop_anim_pool.borrow_mut().pause_all();
             return true;
         }
         if self.member_dialog.take().is_some() {
@@ -1483,7 +3260,7 @@ impl AppState {
                 #[cfg(windows)]
                 self.call_host_async(
                     METHOD_DISCORD_USER_SETTINGS,
-                    json!({ "guildFolders": next }),
+                    discord_guild_folders_payload(&next),
                     |_s, _res: Result<Value, String>| {},
                 );
             }
@@ -1879,13 +3656,61 @@ impl AppState {
         );
     }
 
+    pub fn fetch_shop_product_details(&mut self, sku_id: &str) {
+        let sku = sku_id.trim();
+        if sku.is_empty()
+            || self.status != HostStatus::Connected
+            || self.discord.admin.shop_product_details.contains_key(sku)
+            || !self
+                .discord
+                .admin
+                .shop_product_inflight
+                .insert(sku.to_string())
+        {
+            return;
+        }
+        let sku_owned = sku.to_string();
+        #[cfg(windows)]
+        self.call_host_async(
+            METHOD_DISCORD_SHOP,
+            json!({ "action": "product", "skuId": sku_owned }),
+            move |s, res: Result<DiscordShopReply, String>| {
+                s.discord.admin.shop_product_inflight.remove(&sku_owned);
+                if let Ok(rep) = res
+                    && rep.ok
+                    && let Some(prod) = rep.product
+                {
+                    if s.discord.admin.shop_product_details.len() >= MAX_SHOP_DETAIL_CACHE {
+                        s.discord.admin.shop_product_details.clear();
+                    }
+                    s.discord.admin.shop_product_details.insert(sku_owned, prod);
+                }
+            },
+        );
+    }
+
     pub fn open_shop_product(&mut self, product: DiscordShopProduct) {
         let sku_id = product.sku_id.clone();
+        let needs_effect_layers = product_all_items(&product)
+            .iter()
+            .find(|i| i.kind == 1 && i.effects.is_empty())
+            .map(|i| i.sku_id.clone());
         self.discord.admin.shop_selected = Some(product);
         self.discord.admin.shop_price = None;
         self.discord.admin.shop_status = None;
+        self.discord.admin.shop_buy_confirm = false;
+        self.discord.admin.shop_detail_playing = false;
+        self.discord.admin.shop_effect_active_sku = None;
+        self.discord.admin.shop_effect_clock_ms = 0.0;
+        self.discord.admin.shop_anim_pool.borrow_mut().pause_all();
         if self.status != HostStatus::Connected {
             return;
+        }
+        if let Some(eff_sku) = needs_effect_layers {
+            self.fetch_shop_product_details(&eff_sku);
+            if eff_sku != sku_id {
+                self.fetch_shop_product_details(&sku_id);
+            }
         }
         #[cfg(windows)]
         self.call_host_async(
@@ -1911,6 +3736,287 @@ impl AppState {
         );
     }
 
+    pub fn close_shop_product(&mut self) {
+        self.discord.admin.shop_selected = None;
+        self.discord.admin.shop_buy_confirm = false;
+        self.discord.admin.shop_detail_playing = false;
+        self.discord.admin.pause_shop_animations();
+    }
+
+    pub fn try_on_shop_product(&mut self, product: &DiscordShopProduct, tx: &mut Tx) {
+        let mut look = self
+            .discord
+            .home
+            .me
+            .as_ref()
+            .and_then(|m| m.look.clone())
+            .unwrap_or_default();
+        for item in product_all_items(product) {
+            if item.kind == 0 {
+                look.decoration = Some(DiscordDecoration {
+                    asset: item.asset.clone().unwrap_or_default(),
+                    sku_id: (!item.sku_id.is_empty()).then(|| item.sku_id.clone()),
+                });
+            } else if item.kind == 2 {
+                look.nameplate = Some(DiscordNameplate {
+                    sku_id: item.sku_id.clone(),
+                    asset: item.asset.clone(),
+                    palette: item.palette.clone(),
+                });
+            }
+        }
+        let expires_at = self.clock_now() + SHOP_TRY_ON_SECS;
+        self.discord.admin.shop_try_on = Some(ShopTryOn {
+            sku_id: product.sku_id.clone(),
+            look,
+            expires_at,
+        });
+        self.discord.admin.shop_detail_playing = true;
+        self.discord.admin.shop_status =
+            Some("Local preview active on your account panel for 8 seconds.".into());
+        tx.wake_at(expires_at);
+    }
+
+    pub fn stop_shop_try_on(&mut self) {
+        self.discord.admin.shop_try_on = None;
+        if self
+            .discord
+            .admin
+            .shop_status
+            .as_deref()
+            .is_some_and(|s| s.starts_with("Local preview"))
+        {
+            self.discord.admin.shop_status = None;
+        }
+    }
+
+    pub fn set_shop_hovered_card(
+        &mut self,
+        card_key: &str,
+        hovered: bool,
+        prod: &DiscordShopProduct,
+    ) {
+        if hovered {
+            self.discord.admin.shop_hovered_card = Some(card_key.to_string());
+            if let Some(eff) = product_all_items(prod)
+                .into_iter()
+                .find(|i| i.kind == 1 && i.effects.is_empty())
+            {
+                let eff_sku = eff.sku_id.clone();
+                self.fetch_shop_product_details(&eff_sku);
+            }
+        } else if self.discord.admin.shop_hovered_card.as_deref() == Some(card_key) {
+            self.discord.admin.shop_hovered_card = None;
+        }
+    }
+
+    pub fn step_shop_grid_focus(&mut self, dx: i32, dy: i32, tx: &mut Tx) -> bool {
+        let nav = shop_grid_nav_rows(self);
+        if nav.is_empty() {
+            return false;
+        }
+        let cur_key = self.discord.admin.shop_focused_card.as_deref().or(self
+            .discord
+            .admin
+            .shop_hovered_card
+            .as_deref());
+        let (mut r, mut c) = cur_key
+            .and_then(|k| {
+                nav.iter()
+                    .enumerate()
+                    .find_map(|(ri, row)| row.iter().position(|(ck, _)| ck == k).map(|ci| (ri, ci)))
+            })
+            .unwrap_or((0, 0));
+
+        if cur_key.is_some() {
+            if dy < 0 {
+                r = r.saturating_sub(1);
+                c = c.min(nav[r].len().saturating_sub(1));
+            } else if dy > 0 {
+                r = (r + 1).min(nav.len().saturating_sub(1));
+                c = c.min(nav[r].len().saturating_sub(1));
+            } else if dx < 0 {
+                if c > 0 {
+                    c -= 1;
+                } else if r > 0 {
+                    r -= 1;
+                    c = nav[r].len().saturating_sub(1);
+                }
+            } else if dx > 0 {
+                if c + 1 < nav[r].len() {
+                    c += 1;
+                } else if r + 1 < nav.len() {
+                    r += 1;
+                    c = 0;
+                }
+            }
+        }
+
+        let (next_key, next_prod) = nav[r][c].clone();
+        self.discord.admin.shop_focused_card = Some(next_key.clone());
+        if let Some(eff) = product_all_items(&next_prod)
+            .into_iter()
+            .find(|i| i.kind == 1 && i.effects.is_empty())
+        {
+            let eff_sku = eff.sku_id.clone();
+            self.fetch_shop_product_details(&eff_sku);
+        }
+        tx.focus(next_key.clone(), true);
+        tx.scroll_into_view(next_key);
+        true
+    }
+
+    pub fn open_focused_shop_card(&mut self) -> bool {
+        let Some(key) = self.discord.admin.shop_focused_card.clone() else {
+            return false;
+        };
+        let nav = shop_grid_nav_rows(self);
+        for row in nav {
+            for (ck, prod) in row {
+                if ck == key {
+                    self.open_shop_product(prod);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn handle_shop_grid_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if ev.mods.ctrl || ev.mods.alt || ev.mods.cmd {
+            return false;
+        }
+        if self.discord.admin.shop_selected.is_some() {
+            if ev.key == Key::Escape {
+                self.close_shop_product();
+                return true;
+            }
+            return false;
+        }
+        match ev.key {
+            Key::Left => self.step_shop_grid_focus(-1, 0, tx),
+            Key::Right => self.step_shop_grid_focus(1, 0, tx),
+            Key::Up => self.step_shop_grid_focus(0, -1, tx),
+            Key::Down => self.step_shop_grid_focus(0, 1, tx),
+            Key::Enter => self.open_focused_shop_card(),
+            _ => false,
+        }
+    }
+
+    pub fn tick_discord_shop(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+
+        if let Some(expires_at) = self
+            .discord
+            .admin
+            .shop_try_on
+            .as_ref()
+            .map(|t| t.expires_at)
+        {
+            if now >= expires_at {
+                self.stop_shop_try_on();
+                changed = true;
+            } else {
+                tx.wake_at(expires_at);
+            }
+        }
+
+        let in_shop = self.room == Room::Discord && self.discord.shop_open;
+        let focused = self.chrome.window_focused;
+        let reduced = self.discord_reduce_motion();
+
+        if !in_shop || !focused {
+            if self.discord.admin.shop_anim_pool.borrow_mut().pause_all() {
+                changed = true;
+            }
+            if self.discord.admin.shop_effect_active_sku.take().is_some() {
+                self.discord.admin.shop_effect_clock_ms = 0.0;
+                changed = true;
+            }
+            return changed;
+        }
+
+        let (active_prefix, active_product): (Option<String>, Option<DiscordShopProduct>) =
+            if let Some(ref sel) = self.discord.admin.shop_selected {
+                let play = !reduced || self.discord.admin.shop_detail_playing;
+                if play {
+                    (Some(format!("dlg:{}", sel.sku_id)), Some(sel.clone()))
+                } else {
+                    (None, None)
+                }
+            } else if !reduced {
+                let card_key = self
+                    .discord
+                    .admin
+                    .shop_hovered_card
+                    .clone()
+                    .or_else(|| self.discord.admin.shop_focused_card.clone());
+                let prod = card_key.as_deref().and_then(|k| {
+                    shop_grid_nav_rows(self)
+                        .into_iter()
+                        .flatten()
+                        .find_map(|(ck, p)| (ck == k).then_some(p))
+                });
+                match (card_key, prod) {
+                    (Some(k), Some(p)) => (Some(k), Some(p)),
+                    _ => (None, None),
+                }
+            } else {
+                (None, None)
+            };
+
+        {
+            let mut pool = self.discord.admin.shop_anim_pool.borrow_mut();
+            if let Some(ref prefix) = active_prefix {
+                if pool.retain_prefix(prefix) {
+                    changed = true;
+                }
+                if pool.poll_state_changes() {
+                    changed = true;
+                }
+            } else if pool.pause_all() {
+                changed = true;
+            }
+        }
+
+        let effect_timing: Option<(String, bool, f64)> = active_product.as_ref().and_then(|prod| {
+            let eff = product_all_items(prod).into_iter().find(|i| i.kind == 1)?;
+            let layers = shop_resolved_effect_layers(self, prod, eff);
+            if layers.is_empty() {
+                return None;
+            }
+            let loops = layers.iter().any(|l| l.looping);
+            let max_end = layers
+                .iter()
+                .map(|l| l.start + l.duration.max(0.0))
+                .fold(0.0_f64, f64::max);
+            Some((eff.sku_id.clone(), loops, max_end))
+        });
+
+        if let Some((sku, loops, max_end)) = effect_timing {
+            if self.discord.admin.shop_effect_active_sku.as_deref() != Some(sku.as_str()) {
+                self.discord.admin.shop_effect_active_sku = Some(sku);
+                self.discord.admin.shop_effect_started_at = now;
+                self.discord.admin.shop_effect_clock_ms = 0.0;
+                changed = true;
+            } else {
+                let next_ms = ((now - self.discord.admin.shop_effect_started_at) * 1000.0).max(0.0);
+                if (next_ms - self.discord.admin.shop_effect_clock_ms).abs() >= 35.0 {
+                    self.discord.admin.shop_effect_clock_ms = next_ms;
+                    changed = true;
+                }
+            }
+            if loops || self.discord.admin.shop_effect_clock_ms <= max_end {
+                tx.wake_at(now + SHOP_EFFECT_FRAME_STEP_SECS);
+            }
+        } else if self.discord.admin.shop_effect_active_sku.take().is_some() {
+            self.discord.admin.shop_effect_clock_ms = 0.0;
+            changed = true;
+        }
+
+        changed
+    }
+
     pub fn preview_shop_price(&mut self, sku_id: &str, payment_id: &str) {
         if self.status != HostStatus::Connected {
             return;
@@ -1918,7 +4024,7 @@ impl AppState {
         #[cfg(windows)]
         self.call_host_async(
             METHOD_DISCORD_SHOP,
-            json!({ "action": "preview", "skuId": sku_id, "paymentId": payment_id }),
+            json!({ "action": "preview", "skuId": sku_id, "paymentSourceId": payment_id }),
             |s, res: Result<DiscordShopReply, String>| {
                 if let Ok(rep) = res
                     && rep.ok
@@ -1937,7 +4043,11 @@ impl AppState {
             _ => {}
         }
         if self.status != HostStatus::Connected {
-            self.discord.admin.shop_status = Some("Updated collectible".into());
+            self.discord.admin.shop_status = Some(if sku_id.is_some() {
+                "Equipped.".into()
+            } else {
+                "Removed.".into()
+            });
             return;
         }
         #[cfg(windows)]
@@ -1945,7 +4055,7 @@ impl AppState {
             METHOD_DISCORD_SHOP,
             json!({ "action": "equip", "kind": kind, "skuId": sku_id }),
             |s, res: Result<DiscordShopReply, String>| match res {
-                Ok(rep) if rep.ok => s.discord.admin.shop_status = Some("Saved".into()),
+                Ok(rep) if rep.ok => s.discord.admin.shop_status = Some("Saved.".into()),
                 Ok(rep) => {
                     s.discord.admin.shop_status = rep
                         .message
@@ -1975,21 +4085,22 @@ impl AppState {
             return;
         }
         self.discord.admin.shop_buy_busy = true;
+        self.discord.admin.shop_buy_confirm = false;
         #[cfg(windows)]
         self.call_host_async(
             METHOD_DISCORD_SHOP,
             json!({
                 "action": "buy",
                 "skuId": prod.sku_id,
-                "paymentId": pay_id,
-                "expectedAmount": self.discord.admin.shop_price.as_ref().and_then(|p| p.amount),
-                "expectedCurrency": self.discord.admin.shop_price.as_ref().and_then(|p| p.currency.clone()),
+                "paymentSourceId": pay_id,
+                "amount": self.discord.admin.shop_price.as_ref().and_then(|p| p.amount),
+                "currency": self.discord.admin.shop_price.as_ref().and_then(|p| p.currency.clone()),
             }),
             |s, res: Result<DiscordShopReply, String>| {
                 s.discord.admin.shop_buy_busy = false;
                 match res {
                     Ok(rep) if rep.ok => {
-                        s.discord.admin.shop_status = Some("Purchased!".into());
+                        s.discord.admin.shop_status = Some("Added to your collection.".into());
                         s.load_discord_shop(true);
                     }
                     Ok(rep) if rep.declined => {}
@@ -2191,18 +4302,31 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
         .gap(12.0)
         .center_y()
         .justify_between()
+        .clip_rounded(0.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
             row()
+                .grow(1.0)
+                .min_w(0.0)
                 .gap(8.0)
                 .center_y()
                 .child(text(ch.name.clone()).font(type_section()).color(FG))
-                .children(ch.topic.as_ref().filter(|t| !t.is_empty()).map(|t| {
-                    text(t.clone())
-                        .font(type_small())
-                        .color(fg_muted())
-                        .truncate()
-                })),
+                .children(
+                    ch.topic
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(|t| {
+                            let single_line = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                            text(single_line)
+                                .font(type_small())
+                                .color(fg_muted())
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .truncate()
+                                .help_when_truncated(t.to_string())
+                        }),
+                ),
         )
         .child(
             row()
@@ -2835,6 +4959,273 @@ fn server_members_body(
         .child(wrap)
 }
 
+fn shop_skeleton_grid(cols: usize) -> El {
+    let cols = cols.max(1);
+    let mut wrap = col()
+        .key("dc-shop-loading")
+        .w_full()
+        .padding(18.0)
+        .gap(14.0);
+    wrap = wrap.child(
+        el().w(160.0)
+            .h(18.0)
+            .radius(RADIUS_SMALL)
+            .fill(subtle_fill()),
+    );
+    for ri in 0..2usize {
+        let mut r = row().w_full().gap(12.0);
+        for ci in 0..cols {
+            let card = col()
+                .key(format!("dc-shop-skel-{ri}-{ci}"))
+                .grow(1.0)
+                .min_w(0.0)
+                .radius(RADIUS_CARD)
+                .continuous_corners()
+                .clip_rounded(RADIUS_CARD)
+                .fill(surface_card())
+                .border(1.0, card_border())
+                .child(el().w_full().h(156.0).fill(subtle_fill()))
+                .child(
+                    row()
+                        .w_full()
+                        .px(12.0)
+                        .py(12.0)
+                        .gap(10.0)
+                        .center_y()
+                        .justify_between()
+                        .child(
+                            el().w(112.0)
+                                .h(12.0)
+                                .radius(RADIUS_SMALL)
+                                .fill(subtle_fill()),
+                        )
+                        .child(
+                            el().w(44.0)
+                                .h(12.0)
+                                .radius(RADIUS_SMALL)
+                                .fill(subtle_fill()),
+                        ),
+                );
+            r = r.child(card);
+        }
+        wrap = wrap.child(r);
+    }
+    wrap
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_shop_product_card(
+    s: &AppState,
+    owner: &ShopOwnerIdentity,
+    card_key: &str,
+    prod: &DiscordShopProduct,
+    owned_skus: &HashSet<String>,
+    nitro: bool,
+    in_collection_tab: bool,
+    active_anim_key: Option<&str>,
+    scale: f32,
+) -> El {
+    let all_items = product_all_items(prod);
+    let is_owned = owned_skus.contains(&prod.sku_id)
+        || (!all_items.is_empty() && all_items.iter().all(|i| owned_skus.contains(&i.sku_id)));
+    let is_worn = is_owned && shop_product_is_worn(s, prod);
+    let pricing = shop_product_pricing(prod, nitro);
+    let kind_label = shop_product_kind_label(prod);
+    let bundle_summary = shop_bundle_contents_summary(prod);
+    let animate = active_anim_key == Some(card_key);
+    let is_focused = s.discord.admin.shop_focused_card.as_deref() == Some(card_key);
+
+    let price_for_label = if is_worn {
+        "Equipped".to_string()
+    } else if is_owned {
+        "Owned".to_string()
+    } else {
+        pricing.display.clone()
+    };
+    let a11y_label = format!("{}, {}, {}", prod.name, kind_label, price_for_label);
+
+    let mut stage = shop_product_preview_stage(s, owner, prod, card_key, false, animate, scale);
+
+    let badge = if is_worn {
+        Some(status_badge("Equipped".into(), BadgeTone::Good))
+    } else if is_owned {
+        Some(status_badge("Owned".into(), BadgeTone::Good))
+    } else if let Some(pct) = pricing.discount_pct {
+        Some(discount_badge(pct))
+    } else if is_bundle_product(prod) {
+        Some(status_badge("Bundle".into(), BadgeTone::Neutral))
+    } else {
+        None
+    };
+    if let Some(b) = badge {
+        stage = stage.child(
+            el().pin(None, Some(10.0), Some(10.0), None)
+                .radius(RADIUS_PILL)
+                .fill(BG.alpha(0.68))
+                .child(b),
+        );
+    }
+
+    let price_text = if is_owned {
+        String::new()
+    } else {
+        pricing.display.clone()
+    };
+
+    let mut title_price_row = row().w_full().gap(8.0).center_y().justify_between().child(
+        text(prod.name.clone())
+            .font(type_control())
+            .color(FG)
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate(),
+    );
+    if !price_text.is_empty() {
+        title_price_row =
+            title_price_row.child(text(price_text).font(shop_tnum(type_control())).color(FG));
+    }
+
+    let mut footer = col()
+        .w_full()
+        .px(12.0)
+        .py(11.0)
+        .gap(4.0)
+        .child(title_price_row);
+
+    if let Some(summary) = bundle_summary {
+        footer = footer.child(
+            text(summary)
+                .font(type_label())
+                .color(fg_muted())
+                .w_full()
+                .truncate(),
+        );
+    }
+
+    let col_action: Option<El> = if in_collection_tab
+        && is_owned
+        && !is_bundle_product(prod)
+        && let Some(item) = product_all_items(prod).first().copied()
+        && let Some(eq_kind) = shop_item_equip_kind(item.kind)
+    {
+        let sku_eq = item.sku_id.clone();
+        let btn = if shop_item_is_worn(s, item) {
+            Btn::secondary(format!("dc-shop-col-rm-{}", prod.sku_id), "Remove")
+                .compact()
+                .on_press(move |st: &mut AppState| st.equip_shop_item(eq_kind, None))
+        } else {
+            Btn::primary(format!("dc-shop-col-use-{}", prod.sku_id), "Use")
+                .compact()
+                .on_press(move |st: &mut AppState| {
+                    st.equip_shop_item(eq_kind, Some(sku_eq.clone()));
+                })
+        };
+        Some(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .justify_between()
+                .center_y()
+                .child(
+                    text(if shop_item_is_worn(s, item) {
+                        "Active on your profile"
+                    } else {
+                        "Ready to use"
+                    })
+                    .font(type_label())
+                    .color(fg_muted())
+                    .truncate(),
+                )
+                .child(btn),
+        )
+    } else {
+        None
+    };
+
+    let p_open = prod.clone();
+    let p_hover = prod.clone();
+    let key_hover = card_key.to_string();
+    let key_focus = card_key.to_string();
+    let border_col = if is_focused {
+        focus_ring_color()
+    } else {
+        card_border()
+    };
+
+    if let Some(action_strip) = col_action {
+        let trigger = col()
+            .key(card_key.to_string())
+            .role("button")
+            .label(a11y_label)
+            .focusable(true)
+            .focus_selected(is_focused)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .cursor(Cursor::Pointer)
+            .hit()
+            .press_on_down()
+            .press_scale(ROW_PRESS_SCALE)
+            .w_full()
+            .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .on_press(move |st: &mut AppState| {
+                st.discord.admin.shop_focused_card = Some(key_focus.clone());
+                st.open_shop_product(p_open.clone());
+            })
+            .child(stage)
+            .child(footer);
+
+        return col()
+            .grow(1.0)
+            .min_w(0.0)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD)
+            .fill(surface_card())
+            .border(1.0, border_col)
+            .on_hover_change(move |st: &mut AppState, on, _| {
+                st.set_shop_hovered_card(&key_hover, on, &p_hover);
+            })
+            .child(trigger)
+            .child(action_strip);
+    }
+
+    col()
+        .key(card_key.to_string())
+        .role("button")
+        .label(a11y_label)
+        .focusable(true)
+        .focus_selected(is_focused)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .cursor(Cursor::Pointer)
+        .hit()
+        .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
+        .grow(1.0)
+        .min_w(0.0)
+        .radius(RADIUS_CARD)
+        .continuous_corners()
+        .clip_rounded(RADIUS_CARD)
+        .fill(surface_card())
+        .border(1.0, border_col)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
+        .on_hover_change(move |st: &mut AppState, on, _| {
+            st.set_shop_hovered_card(&key_hover, on, &p_hover);
+        })
+        .on_press(move |st: &mut AppState| {
+            st.discord.admin.shop_focused_card = Some(key_focus.clone());
+            st.open_shop_product(p_open.clone());
+        })
+        .child(stage)
+        .child(footer)
+}
+
 pub fn shop_view(s: &AppState, scale: f32) -> El {
     let ad = &s.discord.admin;
     let nitro = s
@@ -2843,15 +5234,17 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         .account
         .as_ref()
         .is_some_and(|a| a.premium);
-    let owned_skus: HashSet<&str> = ad
-        .shop_owned
-        .iter()
-        .flat_map(|p| {
-            std::iter::once(p.sku_id.as_str())
-                .chain(product_items(p).iter().map(|i| i.sku_id.as_str()))
-        })
-        .collect();
+    let owned_skus: Rc<HashSet<String>> = Rc::new(
+        ad.shop_owned
+            .iter()
+            .flat_map(|p| {
+                std::iter::once(p.sku_id.clone())
+                    .chain(product_all_items(p).into_iter().map(|i| i.sku_id.clone()))
+            })
+            .collect(),
+    );
     let q = ad.shop_query.text.trim().to_lowercase();
+    let owner = Rc::new(ShopOwnerIdentity::from_state(s));
 
     let visible_tabs = visible_shop_tabs(ad);
     let active_tab = if visible_tabs.contains(&ad.shop_tab) {
@@ -2867,206 +5260,187 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 t.label(),
                 active_tab == Some(t),
             )
-            .on_press(move |s: &mut AppState| s.discord.admin.shop_tab = t)
+            .on_press(move |st: &mut AppState| {
+                st.discord.admin.shop_tab = t;
+                st.discord.admin.shop_hovered_card = None;
+                st.discord.admin.shop_focused_card = None;
+            })
         }))
     });
 
-    let head = row()
+    let search = SearchField::new("dc-shop-search", &ad.shop_query, "Search the shop")
+        .placeholder("Search the shop")
+        .width(240.0)
+        .on_edit(|st: &mut AppState| {
+            st.discord.admin.shop_focused_card = None;
+            st.discord.admin.shop_hovered_card = None;
+            &mut st.discord.admin.shop_query
+        });
+
+    let top_row = row()
         .w_full()
-        .h(52.0)
-        .px(16.0)
         .gap(12.0)
         .center_y()
         .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
-        .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(text("Shop").font(type_section()).color(FG))
-                .children(tabs_el),
-        )
-        .child(
-            row()
-                .w(210.0)
-                .h(30.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(BG)
-                .border(1.0, hairline())
-                .child(icon_search(13.0, fg_muted()))
-                .child(
-                    text_input(&ad.shop_query, type_body())
-                        .key("dc-shop-search")
-                        .label("Search the shop")
-                        .placeholder("Search the shop", fg_muted())
-                        .grow(1.0)
-                        .color(FG)
-                        .single_line()
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            &mut s.discord.admin.shop_query
-                        })),
-                ),
-        );
+        .child(text("Shop").font(type_section()).color(FG))
+        .child(search);
 
-    let product_card = |prod: &DiscordShopProduct| -> El {
-        let is_owned = owned_skus.contains(prod.sku_id.as_str());
-        let price_str = if is_owned {
-            "Owned".into()
-        } else {
-            let tier_key = if nitro { "2" } else { "0" };
-            prod.prices
-                .get(tier_key)
-                .or_else(|| prod.prices.get("0"))
-                .and_then(|t| t.country_prices.prices.first())
-                .map(|pe| format_shop_price(pe.amount, &pe.currency, pe.exponent))
-                .unwrap_or_else(|| "—".into())
-        };
-        let p_clone = prod.clone();
-        let mut art_box = el()
-            .w_full()
-            .h(96.0)
-            .radius(RADIUS_SMALL)
-            .clip_rounded(RADIUS_SMALL)
-            .fill(BG)
-            .border(1.0, hairline())
-            .center();
-        if let Some(url) = shop_product_art_url(prod)
-            && let Some(img) = s.remote_image_sized(&url, 88.0, scale)
-        {
-            art_box = art_box.child(
-                el().size(80.0, 80.0)
-                    .pixels_fit(img.pixels(), SurfaceFit::Fit),
-            );
-        }
-        col()
-            .key(format!("dc-shop-card-{}", prod.sku_id))
-            .role("button")
-            .label(prod.name.clone())
-            .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .cursor(Cursor::Pointer)
-            .hit()
-            .press_on_down()
-            .press_scale(ROW_PRESS_SCALE)
-            .w(210.0)
-            .padding(14.0)
-            .gap(8.0)
-            .radius(RADIUS_CARD)
-            .fill(glass_still_control_fill())
-            .border(1.0, hairline())
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
-            .on_press(move |s: &mut AppState| s.open_shop_product(p_clone.clone()))
-            .child(art_box)
-            .child(
-                text(prod.name.clone())
-                    .font(type_control())
-                    .color(FG)
-                    .w_full()
-                    .truncate(),
-            )
-            .child(text(price_str).font(type_small()).color(if is_owned {
-                good()
-            } else {
-                fg_muted()
-            }))
+    let mut head = col()
+        .w_full()
+        .px(18.0)
+        .py(12.0)
+        .gap(10.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
+        .child(top_row);
+    if let Some(tabs) = tabs_el {
+        head = head.child(tabs);
+    }
+
+    let allow_card_anim = s.room == Room::Discord
+        && s.discord.shop_open
+        && s.chrome.window_focused
+        && !s.discord_reduce_motion()
+        && ad.shop_selected.is_none();
+    let active_anim_key: Option<String> = if allow_card_anim {
+        ad.shop_hovered_card
+            .clone()
+            .or_else(|| ad.shop_focused_card.clone())
+    } else {
+        None
     };
 
-    let mut body = col().w_full().padding(18.0).gap(16.0);
-    if let Some(ref err) = ad.shop_error {
-        body = body.child(
+    let cols = shop_grid_cols(s);
+    let content = if let Some(ref err) = ad.shop_error {
+        col().w_full().padding(18.0).child(
             row()
                 .gap(10.0)
                 .center_y()
                 .child(text(err.clone()).font(type_body()).color(bad()))
                 .child(
                     Btn::secondary("dc-shop-retry", "Try again")
-                        .on_press(|s: &mut AppState| s.load_discord_shop(true)),
+                        .on_press(|st: &mut AppState| st.load_discord_shop(true)),
                 ),
-        );
+        )
     } else if ad.shop_loading && ad.shop_catalog.is_none() {
-        body = body.child(
-            text("Loading the shop…")
-                .font(type_body())
-                .color(fg_muted()),
-        );
-    } else if active_tab.is_none() {
-        body = body.child(
+        shop_skeleton_grid(cols)
+    } else if let Some(tab) = active_tab {
+        let rows = Rc::new(build_shop_virtual_rows(ad, tab, &q, cols));
+        if rows.is_empty() {
+            if !q.is_empty() {
+                col()
+                    .key("dc-shop-empty-search")
+                    .w_full()
+                    .py(48.0)
+                    .px(18.0)
+                    .gap(10.0)
+                    .items_center()
+                    .child(
+                        text(format!(
+                            "No collectibles match “{}”.",
+                            ad.shop_query.text.trim()
+                        ))
+                        .font(type_body())
+                        .color(fg_muted()),
+                    )
+                    .child(
+                        Btn::secondary("dc-shop-clear-search", "Clear search").on_press(
+                            |st: &mut AppState| {
+                                st.discord.admin.shop_query.text.clear();
+                                st.discord.admin.shop_query.sync_invariants();
+                            },
+                        ),
+                    )
+            } else {
+                let empty_msg = if tab == ShopTab::Collection {
+                    "Collectibles you own show here."
+                } else {
+                    "Nothing in this section right now."
+                };
+                col()
+                    .w_full()
+                    .padding(18.0)
+                    .child(text(empty_msg).font(type_body()).color(fg_muted()))
+            }
+        } else {
+            let count = rows.len();
+            let rows_for_keys = Rc::clone(&rows);
+            let rows_for_build = Rc::clone(&rows);
+            let owned_for_build = Rc::clone(&owned_skus);
+            let owner_for_build = Rc::clone(&owner);
+            let active_anim_rc = Rc::new(active_anim_key);
+            let in_collection = tab == ShopTab::Collection;
+            let est_row_h = match tab {
+                ShopTab::Effect => 264.0,
+                ShopTab::Nameplate => 188.0,
+                _ => 228.0,
+            };
+            col()
+                .key("dc-shop-vrows")
+                .role("grid")
+                .w_full()
+                .px(18.0)
+                .py(18.0)
+                .gap(14.0)
+                .growth(GrowthSpec::default())
+                .virtual_rows(
+                    count,
+                    est_row_h,
+                    move |_: &AppState, i| Cow::Owned(rows_for_keys[i].key().to_string()),
+                    move |st: &AppState, i| match &rows_for_build[i] {
+                        ShopVirtualRow::Heading {
+                            title,
+                            subtitle,
+                            top_pad,
+                            ..
+                        } => {
+                            let mut hdr = col()
+                                .w_full()
+                                .pt(*top_pad)
+                                .pb(2.0)
+                                .gap(2.0)
+                                .child(text(title.clone()).font(type_section()).color(FG));
+                            if let Some(sub) = subtitle {
+                                hdr = hdr.child(
+                                    text(sub.clone())
+                                        .font(type_small())
+                                        .color(fg_muted())
+                                        .truncate(),
+                                );
+                            }
+                            hdr
+                        }
+                        ShopVirtualRow::Cards {
+                            slot_cols, items, ..
+                        } => {
+                            let mut r = row().w_full().gap(12.0);
+                            for (card_key, prod) in items {
+                                r = r.child(render_shop_product_card(
+                                    st,
+                                    &owner_for_build,
+                                    card_key,
+                                    prod,
+                                    &owned_for_build,
+                                    nitro,
+                                    in_collection,
+                                    active_anim_rc.as_deref(),
+                                    scale,
+                                ));
+                            }
+                            for _ in items.len()..*slot_cols {
+                                r = r.child(el().grow(1.0).min_w(0.0));
+                            }
+                            r
+                        }
+                    },
+                )
+        }
+    } else {
+        col().w_full().padding(18.0).child(
             text("Shop previews aren’t available yet.")
                 .font(type_body())
                 .color(fg_muted()),
-        );
-    } else if active_tab == Some(ShopTab::Collection) {
-        let items: Vec<&DiscordShopProduct> = ad
-            .shop_owned
-            .iter()
-            .filter(|p| {
-                shop_product_art_url(p).is_some()
-                    && (q.is_empty() || p.name.to_lowercase().contains(&q))
-            })
-            .collect();
-        if items.is_empty() {
-            body = body.child(
-                text("Collectibles you own show here.")
-                    .font(type_body())
-                    .color(fg_muted()),
-            );
-        } else {
-            let mut grid = row().w_full().gap(12.0).flex_wrap();
-            for p in items {
-                grid = grid.child(product_card(p));
-            }
-            body = body.child(grid);
-        }
-    } else if let Some(ref cat) = ad.shop_catalog {
-        if active_tab == Some(ShopTab::Featured) {
-            for category in &cat.categories {
-                let prods: Vec<&DiscordShopProduct> = category
-                    .products
-                    .iter()
-                    .filter(|p| {
-                        product_kind(p).is_some()
-                            && shop_product_art_url(p).is_some()
-                            && (q.is_empty() || p.name.to_lowercase().contains(&q))
-                    })
-                    .collect();
-                if prods.is_empty() {
-                    continue;
-                }
-                let mut grid = row().w_full().gap(12.0).flex_wrap();
-                for p in prods {
-                    grid = grid.child(product_card(p));
-                }
-                body = body.child(
-                    col()
-                        .w_full()
-                        .gap(10.0)
-                        .child(text(category.name.clone()).font(type_section()).color(FG))
-                        .child(grid),
-                );
-            }
-        } else {
-            let mut seen = HashSet::new();
-            let mut grid = row().w_full().gap(12.0).flex_wrap();
-            for category in &cat.categories {
-                for p in &category.products {
-                    if product_kind(p) == active_tab
-                        && shop_product_art_url(p).is_some()
-                        && (q.is_empty() || p.name.to_lowercase().contains(&q))
-                        && seen.insert(p.sku_id.as_str())
-                    {
-                        grid = grid.child(product_card(p));
-                    }
-                }
-            }
-            body = body.child(grid);
-        }
-    }
+        )
+    };
 
     col()
         .key("dc-shop-view")
@@ -3077,9 +5451,11 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         .radius(RADIUS_PANEL)
         .fill(BG)
         .border(1.0, hairline())
+        .on_key(|st: &mut AppState, ev, tx| st.handle_shop_grid_key(ev, tx))
         .child(head)
         .child(
             col()
+                .key("dc-shop-scroll")
                 .grow(1.0)
                 .w_full()
                 .min_h(0.0)
@@ -3087,7 +5463,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                     stick_bottom: false,
                 })
                 .scroll_fade(dc_scroll_fade())
-                .child(body),
+                .child(content),
         )
 }
 
@@ -4985,38 +7361,91 @@ fn shop_product_modal(s: &AppState) -> El {
     let Some(prod) = ad.shop_selected.as_ref() else {
         return el();
     };
-    let is_owned = ad.shop_owned.iter().any(|p| p.sku_id == prod.sku_id);
-    let first_item = product_items(prod).first();
-    let kind_str = first_item.and_then(|i| match i.kind {
-        0 => Some("decoration"),
-        1 => Some("effect"),
-        2 => Some("nameplate"),
-        _ => None,
-    });
-    let item_sku = first_item.map(|i| i.sku_id.clone());
+    let nitro = s
+        .discord
+        .settings_ext
+        .account
+        .as_ref()
+        .is_some_and(|a| a.premium);
+    let items = product_all_items(prod);
+    let is_owned = ad.shop_owned.iter().any(|p| p.sku_id == prod.sku_id)
+        || (!items.is_empty()
+            && items.iter().all(|it| {
+                ad.shop_owned.iter().any(|p| {
+                    p.sku_id == it.sku_id
+                        || product_all_items(p).iter().any(|oi| oi.sku_id == it.sku_id)
+                })
+            }));
+    let is_worn = is_owned && shop_product_is_worn(s, prod);
+    let pricing = shop_product_pricing(prod, nitro);
+    let owner = ShopOwnerIdentity::from_state(s);
+    let scale = s.effective_scale();
+    let reduced = s.discord_reduce_motion();
+    let playing = s.chrome.window_focused && (!reduced || ad.shop_detail_playing);
+    let trying_this = ad
+        .shop_try_on
+        .as_ref()
+        .is_some_and(|t| t.sku_id == prod.sku_id && s.clock_now() < t.expires_at);
 
-    let mut body = col().w_full().gap(12.0);
-    if let Some(url) = shop_product_art_url(prod)
-        && let Some(img) = s.remote_image_sized(&url, 128.0, 1.0)
-    {
-        body = body.child(
-            el().w_full()
-                .h(120.0)
-                .radius(RADIUS_CARD)
-                .fill(BG)
-                .border(1.0, hairline())
-                .center()
-                .child(
-                    el().size(96.0, 96.0)
-                        .pixels_fit(img.pixels(), SurfaceFit::Fit),
-                ),
+    let slot_key = format!("dlg:{}", prod.sku_id);
+    let mut preview_stage =
+        shop_product_preview_stage(s, &owner, prod, &slot_key, true, playing, scale)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD)
+            .border(1.0, card_border());
+
+    if reduced {
+        preview_stage = preview_stage.child(
+            el().pin(None, None, Some(10.0), Some(10.0)).child(
+                Btn::secondary(
+                    "dc-shop-dlg-play",
+                    if ad.shop_detail_playing {
+                        "Pause"
+                    } else {
+                        "Play"
+                    },
+                )
+                .compact()
+                .icon(if ad.shop_detail_playing {
+                    icon_pause(13.0, FG)
+                } else {
+                    icon_play(13.0, FG)
+                })
+                .on_press(|st: &mut AppState| {
+                    st.discord.admin.shop_detail_playing = !st.discord.admin.shop_detail_playing;
+                }),
+            ),
         );
     }
-    if let Some(ref summary) = prod.summary
-        && !summary.is_empty()
-    {
-        body = body.child(
-            text(summary.clone())
+
+    let mut badges = row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .child(status_badge(
+            shop_product_kind_label(prod).into(),
+            BadgeTone::Neutral,
+        ));
+    if is_owned {
+        badges = badges.child(status_badge("In your collection".into(), BadgeTone::Good));
+    }
+    if is_worn {
+        badges = badges.child(status_badge("Equipped".into(), BadgeTone::Good));
+    }
+    if trying_this {
+        badges = badges.child(status_badge("Previewing".into(), BadgeTone::Good));
+    }
+    if !is_owned && let Some(pct) = pricing.discount_pct {
+        badges = badges.child(discount_badge(pct));
+    }
+
+    let mut info = col().grow(1.0).min_w(0.0).gap(12.0).child(badges);
+
+    if let Some(desc) = shop_product_description(prod) {
+        info = info.child(
+            text(desc)
                 .font(type_body())
                 .color(fg_muted())
                 .w_full()
@@ -5024,21 +7453,121 @@ fn shop_product_modal(s: &AppState) -> El {
         );
     }
 
+    if is_bundle_product(prod) {
+        let mut inc = col()
+            .w_full()
+            .padding(10.0)
+            .gap(6.0)
+            .radius(RADIUS_SMALL)
+            .fill(subtle_fill())
+            .border(1.0, hairline())
+            .child(text("Includes").font(type_label()).color(fg_muted()));
+        if !prod.bundled_products.is_empty() {
+            for bp in &prod.bundled_products {
+                inc = inc.child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .justify_between()
+                        .child(
+                            text(bp.name.clone())
+                                .font(type_small())
+                                .color(FG)
+                                .truncate(),
+                        )
+                        .child(
+                            text(shop_product_kind_label(bp))
+                                .font(type_label())
+                                .color(fg_muted()),
+                        ),
+                );
+            }
+        } else {
+            for item in &items {
+                inc = inc.child(
+                    text(shop_item_kind_label(item.kind))
+                        .font(type_small())
+                        .color(FG),
+                );
+            }
+        }
+        info = info.child(inc);
+    }
+
+    if !is_owned {
+        let mut price_row = row().w_full().gap(8.0).center_y().child(
+            text(pricing.display.clone())
+                .font(shop_tnum(type_title()))
+                .color(FG),
+        );
+        if let Some(ref reg) = pricing.regular
+            && reg != &pricing.display
+        {
+            price_row = price_row.child(
+                text(format!("Regular {reg}"))
+                    .font(type_small())
+                    .color(fg_muted()),
+            );
+        }
+        info = info.child(price_row);
+    }
+
     let mut footer_actions: Vec<El> = Vec::new();
+    let p_try = prod.clone();
+    if trying_this {
+        footer_actions.push(
+            Btn::secondary("dc-shop-try-on", "Stop preview")
+                .icon(icon_eye(14.0, FG))
+                .on_press(|st: &mut AppState| st.stop_shop_try_on()),
+        );
+    } else {
+        footer_actions.push(
+            Btn::secondary("dc-shop-try-on", "Try it on")
+                .icon(icon_sparkles(14.0, FG))
+                .on_press_tx(move |st: &mut AppState, tx| st.try_on_shop_product(&p_try, tx)),
+        );
+    }
+
     if is_owned {
-        if let (Some(k), Some(sku)) = (kind_str, item_sku) {
-            let sku_eq = sku.clone();
-            footer_actions.push(
-                Btn::secondary("dc-shop-unequip", "Remove")
-                    .on_press(move |s: &mut AppState| s.equip_shop_item(k, None)),
-            );
-            footer_actions.push(
-                Btn::primary("dc-shop-equip", "Use now")
-                    .icon(icon_check(14.0, PRIMARY_FG))
-                    .on_press(move |s: &mut AppState| {
-                        s.equip_shop_item(k, Some(sku_eq.clone()));
-                    }),
-            );
+        for item in &items {
+            if let Some(eq_kind) = shop_item_equip_kind(item.kind) {
+                let sku_eq = item.sku_id.clone();
+                let multi = items.len() > 1;
+                let suffix = if multi {
+                    format!(" {}", shop_item_kind_label(item.kind).to_lowercase())
+                } else {
+                    String::new()
+                };
+                if shop_item_is_worn(s, item) {
+                    footer_actions.push(
+                        Btn::secondary(
+                            if multi {
+                                format!("dc-shop-unequip-{eq_kind}")
+                            } else {
+                                "dc-shop-unequip".into()
+                            },
+                            format!("Remove{suffix}"),
+                        )
+                        .on_press(move |st: &mut AppState| st.equip_shop_item(eq_kind, None)),
+                    );
+                } else {
+                    footer_actions.push(
+                        Btn::primary(
+                            if multi {
+                                format!("dc-shop-equip-{eq_kind}")
+                            } else {
+                                "dc-shop-equip".into()
+                            },
+                            format!("Use{suffix}"),
+                        )
+                        .icon(icon_check(14.0, PRIMARY_FG))
+                        .on_press(move |st: &mut AppState| {
+                            st.equip_shop_item(eq_kind, Some(sku_eq.clone()));
+                        }),
+                    );
+                }
+            }
         }
     } else {
         if !ad.shop_payments.is_empty() {
@@ -5054,37 +7583,50 @@ fn shop_product_modal(s: &AppState) -> El {
                     let psku = prod.sku_id.clone();
                     Chip::new(format!("dc-pay-{}", p.id), p.label.clone(), active)
                         .role("radio")
-                        .on_press(move |s: &mut AppState| {
-                            s.discord.admin.shop_selected_payment = Some(pid.clone());
-                            s.preview_shop_price(&psku, &pid);
+                        .on_press(move |st: &mut AppState| {
+                            st.discord.admin.shop_selected_payment = Some(pid.clone());
+                            st.discord.admin.shop_buy_confirm = false;
+                            st.preview_shop_price(&psku, &pid);
                         })
                 }));
-            body = body
+            info = info
                 .child(text("Payment method").font(type_label()).color(fg_muted()))
                 .child(pay_row);
         }
         if let Some(ref price) = ad.shop_price
             && let (Some(amt), Some(cur)) = (price.amount, price.currency.as_deref())
         {
-            body = body.child(
+            info = info.child(
                 text(format!("Total: {}", format_shop_price(amt, cur, 2)))
-                    .font(type_section())
+                    .font(shop_tnum(type_section()))
                     .color(FG),
             );
         }
-        footer_actions.push(
-            Btn::primary(
-                "dc-shop-buy",
-                if ad.shop_buy_busy { "Buying…" } else { "Buy" },
-            )
-            .busy(ad.shop_buy_busy)
-            .disabled(ad.shop_selected_payment.is_none())
-            .on_press(|s: &mut AppState| s.buy_shop_selected()),
-        );
+        if ad.shop_buy_confirm && !ad.shop_buy_busy {
+            footer_actions.push(
+                Btn::secondary("dc-shop-buy-cancel", "Cancel")
+                    .on_press(|st: &mut AppState| st.discord.admin.shop_buy_confirm = false),
+            );
+            footer_actions.push(
+                Btn::primary("dc-shop-buy", "Confirm purchase")
+                    .disabled(ad.shop_selected_payment.is_none())
+                    .on_press(|st: &mut AppState| st.buy_shop_selected()),
+            );
+        } else {
+            footer_actions.push(
+                Btn::primary(
+                    "dc-shop-buy",
+                    if ad.shop_buy_busy { "Buying…" } else { "Buy" },
+                )
+                .busy(ad.shop_buy_busy)
+                .disabled(ad.shop_selected_payment.is_none() || ad.shop_buy_busy)
+                .on_press(|st: &mut AppState| st.discord.admin.shop_buy_confirm = true),
+            );
+        }
     }
 
     if let Some(ref st) = ad.shop_status {
-        body = body.child(
+        info = info.child(
             text(st.clone())
                 .font(type_small())
                 .color(fg_muted())
@@ -5093,9 +7635,21 @@ fn shop_product_modal(s: &AppState) -> El {
         );
     }
 
-    let (w, max_h) = dc_modal_size(s, 460.0, 500.0);
-    let mut host = modal_host("dc-shop-dlg", |s: &mut AppState| {
-        s.discord.admin.shop_selected = None;
+    let is_bundle = is_bundle_product(prod);
+    let (w, max_h) = dc_modal_size(s, if is_bundle { 780.0 } else { 720.0 }, 560.0);
+    let preview_w = if is_bundle {
+        (w * 0.52).clamp(320.0, 404.0)
+    } else {
+        (w * 0.44).clamp(240.0, 310.0)
+    };
+    let body = row()
+        .w_full()
+        .gap(18.0)
+        .child(el().w(preview_w).child(preview_stage))
+        .child(info);
+
+    let mut host = modal_host("dc-shop-dlg", |st: &mut AppState| {
+        st.close_shop_product();
     })
     .label(prod.name.clone())
     .surface(ExoGlass::Sheet)
@@ -5104,8 +7658,8 @@ fn shop_product_modal(s: &AppState) -> El {
     .header(dc_modal_header_bar(
         prod.name.clone(),
         "dc-shop-dlg-x",
-        |s| {
-            s.discord.admin.shop_selected = None;
+        |st| {
+            st.close_shop_product();
         },
     ))
     .child(body);
@@ -5409,6 +7963,16 @@ mod tests {
 
         let first = move_server_in_rail(&rail, "g3", "listFirst").expect("first");
         assert_eq!(first[0].guild_ids, vec!["g3"]);
+
+        let payload = discord_guild_folders_payload(&moved);
+        assert!(payload.get("guildFolders").is_none());
+        let wrapped = payload
+            .get("changes")
+            .and_then(|c| c.get("guildFolders"))
+            .and_then(|v| v.as_array())
+            .expect("guildFolders wrapped in changes");
+        assert_eq!(wrapped.len(), 2);
+        assert_eq!(wrapped[0]["guildIds"], json!(["g2", "g1"]));
     }
 
     #[test]
@@ -5507,6 +8071,1694 @@ mod tests {
             visible_shop_tabs(&ad),
             vec![ShopTab::Featured, ShopTab::Decoration]
         );
+    }
+
+    #[test]
+    fn shop_product_art_url_resolves_collectibles_sku_and_reduced_motion_src() {
+        let dec = DiscordShopProduct {
+            sku_id: "sku-dec-1".into(),
+            name: "Aurora".into(),
+            kind: 0,
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: "123456789".into(),
+                asset: Some("v2_abc".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            shop_product_art_url(&dec).as_deref(),
+            Some("https://cdn.discordapp.com/media/v1/collectibles-shop/123456789/static")
+        );
+
+        let plate = DiscordShopProduct {
+            sku_id: "sku-plate-1".into(),
+            name: "Sky".into(),
+            kind: 2,
+            items: vec![DiscordShopItem {
+                kind: 2,
+                sku_id: "987654321".into(),
+                asset: Some("nameplates/sky/".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            shop_product_art_url(&plate).as_deref(),
+            Some("https://cdn.discordapp.com/media/v1/collectibles-shop/987654321/static")
+        );
+
+        let eff = DiscordShopProduct {
+            sku_id: "sku-eff-1".into(),
+            name: "Sparkle".into(),
+            kind: 1,
+            items: vec![DiscordShopItem {
+                kind: 1,
+                sku_id: "555".into(),
+                reduced_motion_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/eff.png".into(),
+                ),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            shop_product_art_url(&eff).as_deref(),
+            Some("https://cdn.discordapp.com/assets/profile_effects/eff.png")
+        );
+    }
+
+    #[test]
+    fn shop_art_candidates_filter_video_and_include_static_fallbacks() {
+        let dec = DiscordShopProduct {
+            sku_id: "prod-dec".into(),
+            name: "Aurora".into(),
+            kind: 0,
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: "123456789".into(),
+                asset: Some("v2_abc".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let dec_cands = shop_product_art_candidates(&dec);
+        assert_eq!(
+            dec_cands,
+            vec![
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/123456789/static",
+                "https://cdn.discordapp.com/avatar-decoration-presets/v2_abc.png?size=160&passthrough=false",
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/prod-dec/static",
+            ]
+        );
+
+        let plate = DiscordShopProduct {
+            sku_id: "prod-plate".into(),
+            name: "Sky".into(),
+            kind: 2,
+            items: vec![DiscordShopItem {
+                kind: 2,
+                sku_id: "987654321".into(),
+                asset: Some("nameplates/sky".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let plate_cands = shop_product_art_candidates(&plate);
+        assert_eq!(
+            plate_cands,
+            vec![
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/987654321/static",
+                "https://cdn.discordapp.com/assets/collectibles/nameplates/sky/static.png",
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/prod-plate/static",
+            ]
+        );
+
+        let eff = DiscordShopProduct {
+            sku_id: "prod-eff".into(),
+            name: "Nebula".into(),
+            kind: 1,
+            items: vec![DiscordShopItem {
+                kind: 1,
+                sku_id: "555".into(),
+                thumbnail_preview_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/nebula.webm".into(),
+                ),
+                static_frame_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/nebula.json".into(),
+                ),
+                reduced_motion_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/nebula_still.png".into(),
+                ),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let eff_cands = shop_product_art_candidates(&eff);
+        assert_eq!(
+            eff_cands,
+            vec![
+                "https://cdn.discordapp.com/assets/profile_effects/nebula_still.png",
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/555/static",
+                "https://cdn.discordapp.com/media/v1/collectibles-shop/prod-eff/static",
+            ]
+        );
+
+        let bundle = DiscordShopProduct {
+            sku_id: "prod-bundle".into(),
+            name: "Cosmic Bundle".into(),
+            kind: 1000,
+            bundled_products: vec![dec.clone()],
+            ..Default::default()
+        };
+        assert_eq!(product_kind(&bundle), Some(ShopTab::Decoration));
+        assert_eq!(
+            shop_product_art_url(&bundle).as_deref(),
+            Some("https://cdn.discordapp.com/media/v1/collectibles-shop/123456789/static")
+        );
+    }
+
+    #[test]
+    fn shop_view_virtualizes_large_catalog() {
+        let mut products = Vec::new();
+        for i in 0..300usize {
+            products.push(DiscordShopProduct {
+                sku_id: format!("sku-{i:04}"),
+                name: format!("Item {i:04}"),
+                kind: 0,
+                items: vec![DiscordShopItem {
+                    kind: 0,
+                    sku_id: format!("item-{i:04}"),
+                    asset: Some(format!("a_ring_{i:04}")),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+        }
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![exo_rpc::DiscordShopCategory {
+                sku_id: "cat-1".into(),
+                name: "Featured".into(),
+                products,
+                ..Default::default()
+            }],
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(shop_view(st, 1.0)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mounted = (0..300usize)
+            .filter(|i| rt.find(&format!("dc-shop-card-sku-{i:04}")).is_some())
+            .count();
+        assert!(mounted > 0, "visible Shop cards must mount");
+        assert!(
+            mounted < 60,
+            "Shop grid must virtualize large catalogs instead of mounting all 300 cards (mounted={mounted})"
+        );
+    }
+
+    #[test]
+    fn shop_bundle_pricing_description_and_animated_urls() {
+        use exo_rpc::{
+            DiscordShopCountryPrices, DiscordShopEffectLayer, DiscordShopPriceEntry,
+            DiscordShopTierPrices,
+        };
+        let dec = DiscordShopProduct {
+            sku_id: "prod-dec-a".into(),
+            name: "Aurora Ring".into(),
+            summary: Some("A luminous aurora halo for your avatar.".into()),
+            kind: 0,
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: "dec-101".into(),
+                asset: Some("a_aurora_101".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let eff = DiscordShopProduct {
+            sku_id: "prod-eff-a".into(),
+            name: "Starlight Veil".into(),
+            kind: 1,
+            items: vec![DiscordShopItem {
+                kind: 1,
+                sku_id: "eff-202".into(),
+                accessibility_label: Some("Drifting violet stars across your profile.".into()),
+                reduced_motion_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/202.png".into(),
+                ),
+                effects: vec![
+                    DiscordShopEffectLayer {
+                        src: "https://cdn.discordapp.com/assets/profile_effects/202_l0.png".into(),
+                        looping: true,
+                        start: 0.0,
+                        duration: 2000.0,
+                        z_index: 2,
+                        ..Default::default()
+                    },
+                    DiscordShopEffectLayer {
+                        src: "https://cdn.discordapp.com/assets/profile_effects/202_l1.png".into(),
+                        looping: true,
+                        start: 200.0,
+                        duration: 1800.0,
+                        z_index: 1,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let plate = DiscordShopItem {
+            kind: 2,
+            sku_id: "plate-303".into(),
+            asset: Some("nameplates/sky/".into()),
+            palette: Some("sky".into()),
+            ..Default::default()
+        };
+
+        let mut prices = HashMap::new();
+        prices.insert(
+            "0".into(),
+            DiscordShopTierPrices {
+                country_prices: DiscordShopCountryPrices {
+                    country_code: "US".into(),
+                    prices: vec![DiscordShopPriceEntry {
+                        amount: 1200,
+                        currency: "usd".into(),
+                        exponent: 2,
+                    }],
+                },
+            },
+        );
+        prices.insert(
+            "2".into(),
+            DiscordShopTierPrices {
+                country_prices: DiscordShopCountryPrices {
+                    country_code: "US".into(),
+                    prices: vec![DiscordShopPriceEntry {
+                        amount: 900,
+                        currency: "usd".into(),
+                        exponent: 2,
+                    }],
+                },
+            },
+        );
+        let bundle = DiscordShopProduct {
+            sku_id: "prod-bundle-1".into(),
+            name: "Celestial Set".into(),
+            kind: 1000,
+            prices,
+            bundled_products: vec![dec.clone(), eff.clone()],
+            ..Default::default()
+        };
+
+        assert!(is_bundle_product(&bundle));
+        assert!(!is_bundle_product(&dec));
+        assert_eq!(shop_product_kind_label(&bundle), "Bundle");
+        assert_eq!(
+            shop_bundle_contents_summary(&bundle).as_deref(),
+            Some("Includes Avatar decoration + Profile effect")
+        );
+        assert_eq!(
+            shop_product_description(&dec).as_deref(),
+            Some("A luminous aurora halo for your avatar.")
+        );
+        assert_eq!(
+            shop_product_description(&eff).as_deref(),
+            Some("Drifting violet stars across your profile.")
+        );
+
+        let reg = shop_product_pricing(&bundle, false);
+        assert_eq!(reg.display, "$12.00");
+        assert_eq!(reg.discount_pct, None);
+        let disc = shop_product_pricing(&bundle, true);
+        assert_eq!(disc.display, "$9.00");
+        assert_eq!(disc.regular.as_deref(), Some("$12.00"));
+        assert_eq!(disc.discount_pct, Some(25));
+
+        let dec_anim = shop_item_animated_image_candidates(&dec.items[0], &dec.sku_id);
+        assert_eq!(
+            dec_anim[0],
+            "https://cdn.discordapp.com/media/v1/collectibles-shop/dec-101/animated"
+        );
+        assert_eq!(
+            dec_anim[1],
+            "https://cdn.discordapp.com/avatar-decoration-presets/a_aurora_101.png?size=160&passthrough=true"
+        );
+        assert_eq!(
+            shop_nameplate_video_url(&plate).as_deref(),
+            Some("https://cdn.discordapp.com/media/v1/collectibles-shop/plate-303/video")
+        );
+
+        let at_50 = shop_effect_active_layer_urls(&eff.items[0].effects, 50.0);
+        assert_eq!(at_50.len(), 1);
+        assert_eq!(at_50[0].z_index, 2);
+        let at_300 = shop_effect_active_layer_urls(&eff.items[0].effects, 300.0);
+        assert_eq!(at_300.len(), 2);
+        assert_eq!(at_300[0].z_index, 1);
+        assert_eq!(at_300[1].z_index, 2);
+    }
+
+    #[test]
+    fn shop_grid_keyboard_gamepad_navigation_and_card_labels() {
+        use exo_rpc::{
+            DiscordShopCategory, DiscordShopCountryPrices, DiscordShopPriceEntry,
+            DiscordShopTierPrices,
+        };
+        let price = |amount: i64| {
+            let mut m = HashMap::new();
+            m.insert(
+                "0".into(),
+                DiscordShopTierPrices {
+                    country_prices: DiscordShopCountryPrices {
+                        country_code: "US".into(),
+                        prices: vec![DiscordShopPriceEntry {
+                            amount,
+                            currency: "usd".into(),
+                            exponent: 2,
+                        }],
+                    },
+                },
+            );
+            m
+        };
+        let mk_dec = |sku: &str, name: &str, amt: i64| DiscordShopProduct {
+            sku_id: sku.into(),
+            name: name.into(),
+            kind: 0,
+            prices: price(amt),
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: format!("i-{sku}"),
+                asset: Some(format!("a_{sku}")),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let d1 = mk_dec("d1", "Aurora Ring", 599);
+        let d2 = mk_dec("d2", "Solar Halo", 699);
+        let eff = DiscordShopProduct {
+            sku_id: "e1".into(),
+            name: "Starlight Veil".into(),
+            kind: 1,
+            prices: price(999),
+            items: vec![DiscordShopItem {
+                kind: 1,
+                sku_id: "ie1".into(),
+                reduced_motion_src: Some(
+                    "https://cdn.discordapp.com/assets/profile_effects/e1.png".into(),
+                ),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let bundle = DiscordShopProduct {
+            sku_id: "b1".into(),
+            name: "Celestial Set".into(),
+            kind: 1000,
+            prices: price(1199),
+            bundled_products: vec![d1.clone(), eff.clone()],
+            ..Default::default()
+        };
+
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.room = crate::state::Room::Discord;
+        s.discord.shop_open = true;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![DiscordShopCategory {
+                sku_id: "cat-1".into(),
+                name: "Celestial".into(),
+                products: vec![bundle, d1, d2, eff],
+                ..Default::default()
+            }],
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(shop_view(st, 1.0)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let bundle_lbl = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dc-shop-card-b1"))
+            .and_then(|e| e.label)
+            .expect("bundle card label");
+        assert!(bundle_lbl.contains("Celestial Set"));
+        assert!(bundle_lbl.contains("Bundle"));
+        assert!(bundle_lbl.contains("$11.99"));
+
+        let dec_lbl = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dc-shop-card-d1"))
+            .and_then(|e| e.label)
+            .expect("decoration card label");
+        assert!(dec_lbl.contains("Aurora Ring"));
+        assert!(dec_lbl.contains("Avatar decoration"));
+        assert!(dec_lbl.contains("$5.99"));
+
+        let mut tx = rune::Tx::default();
+        assert!(rt.state.handle_shop_grid_key(
+            &rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert_eq!(
+            rt.state.discord.admin.shop_focused_card.as_deref(),
+            Some("dc-shop-card-b1")
+        );
+
+        assert!(rt.state.handle_shop_grid_key(
+            &rune::KeyEvent {
+                key: rune::Key::Down,
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert_eq!(
+            rt.state.discord.admin.shop_focused_card.as_deref(),
+            Some("dc-shop-card-d1")
+        );
+
+        assert!(rt.state.handle_shop_grid_key(
+            &rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert_eq!(
+            rt.state.discord.admin.shop_focused_card.as_deref(),
+            Some("dc-shop-card-d2")
+        );
+
+        assert!(rt.state.handle_shop_grid_key(
+            &rune::KeyEvent {
+                key: rune::Key::Enter,
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert_eq!(
+            rt.state
+                .discord
+                .admin
+                .shop_selected
+                .as_ref()
+                .map(|p| p.sku_id.as_str()),
+            Some("d2")
+        );
+
+        assert!(rt.state.handle_shop_grid_key(
+            &rune::KeyEvent {
+                key: rune::Key::Escape,
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert!(rt.state.discord.admin.shop_selected.is_none());
+
+        rt.state
+            .apply_gamepad_action(crate::gamepad::GamepadAction::Left, &mut tx);
+        assert_eq!(
+            rt.state.discord.admin.shop_focused_card.as_deref(),
+            Some("dc-shop-card-d1")
+        );
+        rt.state
+            .apply_gamepad_action(crate::gamepad::GamepadAction::Confirm, &mut tx);
+        assert_eq!(
+            rt.state
+                .discord
+                .admin
+                .shop_selected
+                .as_ref()
+                .map(|p| p.sku_id.as_str()),
+            Some("d1")
+        );
+    }
+
+    #[test]
+    fn shop_reduce_motion_window_focus_try_on_and_video_cap() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.chrome.window_focused = true;
+        s.room = crate::state::Room::Discord;
+        s.discord.shop_open = true;
+        s.discord.home.me = Some(exo_rpc::DiscordMe {
+            id: "me-1".into(),
+            name: "Nova".into(),
+            status: Some("online".into()),
+            ..Default::default()
+        });
+
+        let dec = DiscordShopProduct {
+            sku_id: "prod-dec".into(),
+            name: "Aurora Ring".into(),
+            kind: 0,
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: "item-dec".into(),
+                asset: Some("a_aurora".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let mut tx = rune::Tx::default();
+        s.open_shop_product(dec.clone());
+        s.try_on_shop_product(&dec, &mut tx);
+        assert!(shop_try_on_active(&s));
+        let look = effective_me_look(&s).expect("try-on look");
+        assert_eq!(
+            look.decoration.as_ref().map(|d| d.asset.as_str()),
+            Some("a_aurora")
+        );
+        assert!(
+            s.discord
+                .home
+                .me
+                .as_ref()
+                .and_then(|m| m.look.as_ref())
+                .is_none(),
+            "try-on must never mutate account me.look"
+        );
+        assert!(s.discord.admin.has_active_shop_timers());
+
+        let expires = s
+            .discord
+            .admin
+            .shop_try_on
+            .as_ref()
+            .expect("try-on")
+            .expires_at;
+        assert!(s.tick_discord_shop(expires + 0.1, &mut tx));
+        assert!(!shop_try_on_active(&s));
+        assert!(effective_me_look(&s).is_none());
+
+        s.discord.settings_ext.reduce_motion = true;
+        s.open_shop_product(dec.clone());
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(shop_product_modal(st)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("dc-shop-dlg-play").is_some(),
+            "Reduce motion must show explicit Play button in detail sheet"
+        );
+        assert!(!rt.state.discord.admin.shop_detail_playing);
+
+        rt.state.discord.admin.shop_effect_active_sku = Some("eff-1".into());
+        rt.state.discord.admin.shop_effect_clock_ms = 540.0;
+        rt.state.set_window_focused(false);
+        assert!(rt.state.discord.admin.shop_effect_active_sku.is_none());
+        assert_eq!(rt.state.discord.admin.shop_effect_clock_ms, 0.0);
+
+        let mut pool = ShopAnimPool::default();
+        for i in 0..5usize {
+            let _ = pool.acquire_video(
+                &format!("slot-{i}"),
+                &format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{i}/video"),
+                None,
+            );
+            assert!(
+                pool.players.len() <= MAX_SHOP_VIDEO_PLAYERS,
+                "video pool must stay capped at MAX_SHOP_VIDEO_PLAYERS"
+            );
+        }
+        assert!(pool.pause_all());
+        assert_eq!(pool.active_count(), 0);
+    }
+
+    #[test]
+    fn shop_loading_skeleton_empty_search_failed_art_and_collection_actions() {
+        let mut s = AppState::default();
+        s.chrome.top_bar_width = 1280.0;
+        s.chrome.window_height = 800.0;
+        s.room = crate::state::Room::Discord;
+        s.discord.shop_open = true;
+        s.discord.admin.shop_loading = true;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _cx| el().w_full().h_full().child(shop_view(st, 1.0)),
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-shop-loading").is_some());
+        assert!(rt.find("dc-shop-skel-0-0").is_some());
+
+        let owned_dec = DiscordShopProduct {
+            sku_id: "owned-1".into(),
+            name: "Solar Halo".into(),
+            kind: 0,
+            items: vec![DiscordShopItem {
+                kind: 0,
+                sku_id: "item-owned-1".into(),
+                asset: Some("a_solar".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        rt.state.discord.admin.shop_loading = false;
+        rt.state.discord.admin.shop_owned = vec![owned_dec.clone()];
+        rt.state.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![exo_rpc::DiscordShopCategory {
+                sku_id: "cat-1".into(),
+                name: "Featured".into(),
+                products: vec![owned_dec],
+                ..Default::default()
+            }],
+        });
+        rt.state.discord.admin.shop_query = TextEdit::new("zzzz-no-match");
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-shop-empty-search").is_some());
+        assert!(rt.find("dc-shop-clear-search").is_some());
+
+        rt.state.discord.admin.shop_query = TextEdit::default();
+        rt.state.discord.admin.shop_tab = ShopTab::Collection;
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-shop-col-use-owned-1").is_some());
+
+        rt.state
+            .equip_shop_item("decoration", Some("item-owned-1".into()));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("dc-shop-col-rm-owned-1").is_some());
+        assert!(rt.state.discord.admin.shop_selected.is_none());
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_shop_proof() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_shop_proof_inner)
+            .expect("proof thread")
+            .join()
+            .expect("proof render");
+    }
+
+    fn encode_rgba_png(w: u32, h: u32, rgba: Vec<u8>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let img = image::RgbaImage::from_raw(w, h, rgba).expect("rgba");
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .expect("encode png");
+        out
+    }
+
+    fn make_demo_avatar_png() -> Vec<u8> {
+        let (w, h) = (128u32, 128u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let cx = w as f32 * 0.5;
+        let cy = h as f32 * 0.5;
+        for y in 0..h {
+            for x in 0..w {
+                let fx = (x as f32 - cx) / cx;
+                let fy = (y as f32 - cy) / cy;
+                let grad = ((fx * 0.4 + fy * 0.6 + 1.0) * 0.5).clamp(0.0, 1.0);
+                let mut r = (28.0 + grad * 46.0) as u8;
+                let mut g = (38.0 + grad * 64.0) as u8;
+                let mut b = (78.0 + grad * 92.0) as u8;
+
+                let head_d = ((fx).hypot((fy + 0.10) * 1.05)) / 0.42;
+                let body_d = ((fx * 0.85).hypot((fy - 0.85) * 1.15)) / 0.62;
+                if body_d < 1.0 {
+                    r = 46;
+                    g = 62;
+                    b = 112;
+                }
+                if head_d < 1.0 {
+                    let shade = (1.0 - head_d * 0.22).clamp(0.6, 1.0);
+                    r = (232.0 * shade) as u8;
+                    g = (202.0 * shade) as u8;
+                    b = (188.0 * shade) as u8;
+                }
+                if fy < -0.14 && head_d < 1.08 {
+                    r = 42;
+                    g = 50;
+                    b = 88;
+                }
+                if (-0.28..=0.28).contains(&fx) && (-0.18..=-0.02).contains(&fy) {
+                    let v = ((fx + 0.28) / 0.56).clamp(0.0, 1.0);
+                    r = (76.0 + v * 92.0) as u8;
+                    g = (212.0 + v * 36.0) as u8;
+                    b = 255;
+                }
+                let band_d = (fx.hypot(fy + 0.14) - 0.46).abs();
+                if band_d < 0.055 && fy < -0.05 {
+                    r = 96;
+                    g = 128;
+                    b = 228;
+                }
+                let idx = ((y * w + x) * 4) as usize;
+                rgba[idx] = r;
+                rgba[idx + 1] = g;
+                rgba[idx + 2] = b;
+                rgba[idx + 3] = 255;
+            }
+        }
+        encode_rgba_png(w, h, rgba)
+    }
+
+    fn make_demo_banner_png() -> Vec<u8> {
+        let (w, h) = (384u32, 160u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let fx = x as f32 / w as f32;
+                let fy = y as f32 / h as f32;
+                let wave = ((fx * 6.5).sin() * 0.12 + 0.38 - fy).abs();
+                let aurora = (1.0 - (wave / 0.24).clamp(0.0, 1.0)).powf(2.0);
+                let mut r = (24.0 + fx * 34.0 + aurora * 62.0).min(255.0) as u8;
+                let mut g = (30.0 + fy * 28.0 + aurora * 145.0).min(255.0) as u8;
+                let mut b = (68.0 + (1.0 - fy) * 58.0 + aurora * 110.0).min(255.0) as u8;
+                let ridge = 0.72 + (fx * 9.0).sin() * 0.08 + (fx * 21.0).cos() * 0.04;
+                if fy > ridge {
+                    r = 16;
+                    g = 20;
+                    b = 36;
+                }
+                let idx = ((y * w + x) * 4) as usize;
+                rgba[idx] = r;
+                rgba[idx + 1] = g;
+                rgba[idx + 2] = b;
+                rgba[idx + 3] = 255;
+            }
+        }
+        encode_rgba_png(w, h, rgba)
+    }
+
+    fn draw_decoration_rgba(
+        w: u32,
+        h: u32,
+        c0: [u8; 3],
+        c1: [u8; 3],
+        phase_rad: f32,
+        pulse: f32,
+    ) -> Vec<u8> {
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let cx = w as f32 * 0.5;
+        let cy = h as f32 * 0.5;
+        let max_r = w as f32 * 0.48;
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as f32 - cx;
+                let dy = y as f32 - cy;
+                let d = dx.hypot(dy) / max_r;
+                let ang = dy.atan2(dx) + phase_rad;
+                let t = (0.5 + 0.5 * ang.sin()).clamp(0.0, 1.0);
+                let mut r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t).min(255.0);
+                let mut g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t).min(255.0);
+                let mut b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t).min(255.0);
+                let mut alpha = 0.0_f32;
+
+                let ring_dist = (d - 0.85).abs();
+                if ring_dist < 0.095 {
+                    let core = (1.0 - ring_dist / 0.095).powf(0.75);
+                    alpha = alpha.max(core * 255.0);
+                }
+                let shimmer = ((ang * 4.0).cos() * 0.5 + 0.5).powf(5.0);
+                if (0.76..=0.98).contains(&d) && shimmer > 0.25 {
+                    let boost = shimmer * (0.65 + 0.35 * pulse);
+                    r = (r + 120.0 * boost).min(255.0);
+                    g = (g + 120.0 * boost).min(255.0);
+                    b = (b + 120.0 * boost).min(255.0);
+                    alpha = alpha.max((boost * 255.0).min(255.0));
+                }
+                for gi in 0..4 {
+                    let ga = phase_rad + gi as f32 * std::f32::consts::FRAC_PI_2 + 0.35;
+                    let gx = cx + ga.cos() * max_r * 0.86;
+                    let gy = cy + ga.sin() * max_r * 0.86;
+                    let gd = (x as f32 - gx).hypot(y as f32 - gy) / (w as f32 * 0.075);
+                    if gd < 1.0 {
+                        let k = 1.0 - gd;
+                        r = (r * (1.0 - k) + 255.0 * k).min(255.0);
+                        g = (g * (1.0 - k) + 250.0 * k).min(255.0);
+                        b = (b * (1.0 - k) + 235.0 * k).min(255.0);
+                        alpha = 255.0;
+                    }
+                }
+                let idx = ((y * w + x) * 4) as usize;
+                rgba[idx] = r as u8;
+                rgba[idx + 1] = g as u8;
+                rgba[idx + 2] = b as u8;
+                rgba[idx + 3] = alpha.clamp(0.0, 255.0) as u8;
+            }
+        }
+        rgba
+    }
+
+    fn make_animated_decoration_gif(c0: [u8; 3], c1: [u8; 3]) -> Vec<u8> {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{Delay, Frame, RgbaImage};
+        let mut out = Vec::new();
+        {
+            let mut enc = GifEncoder::new_with_speed(&mut out, 10);
+            enc.set_repeat(Repeat::Infinite).expect("gif repeat");
+            for i in 0..6u32 {
+                let phase = i as f32 * (std::f32::consts::TAU / 6.0);
+                let pulse = if i % 2 == 0 { 0.3 } else { 1.0 };
+                let mut rgba = draw_decoration_rgba(240, 240, c0, c1, phase, pulse);
+                for px in rgba.as_chunks_mut::<4>().0 {
+                    px[3] = if px[3] >= 96 { 255 } else { 0 };
+                }
+                let img = RgbaImage::from_raw(240, 240, rgba).expect("gif frame");
+                let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(110, 1));
+                enc.encode_frame(frame).expect("encode gif frame");
+            }
+        }
+        out
+    }
+
+    fn make_shop_proof_png(kind: i32, c0: [u8; 3], c1: [u8; 3]) -> Vec<u8> {
+        match kind {
+            0 => encode_rgba_png(160, 160, draw_decoration_rgba(160, 160, c0, c1, 0.0, 0.2)),
+            1 => {
+                let (w, h) = (256u32, 320u32);
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                for y in 0..h {
+                    for x in 0..w {
+                        let fx = x as f32 / w as f32;
+                        let fy = y as f32 / h as f32;
+                        let edge = (fx.min(1.0 - fx)).min(fy.min(1.0 - fy));
+                        let border_glow = (1.0 - (edge / 0.22).clamp(0.0, 1.0)).powf(1.8);
+                        let top_veil = (1.0 - (fy / 0.42).clamp(0.0, 1.0)).powf(2.0) * 0.55;
+                        let streak = if (fx * 3.0 + fy * 2.2 - 1.15).abs() < 0.045 {
+                            0.45_f32
+                        } else {
+                            0.0
+                        };
+                        let t = (fx * 0.55 + fy * 0.45).clamp(0.0, 1.0);
+                        let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t) as u8;
+                        let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t) as u8;
+                        let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t) as u8;
+                        let a = ((border_glow * 0.85 + top_veil + streak).clamp(0.0, 0.92) * 255.0)
+                            as u8;
+                        let idx = ((y * w + x) * 4) as usize;
+                        rgba[idx] = r;
+                        rgba[idx + 1] = g;
+                        rgba[idx + 2] = b;
+                        rgba[idx + 3] = a;
+                    }
+                }
+                encode_rgba_png(w, h, rgba)
+            }
+            _ => {
+                let (w, h) = (320u32, 96u32);
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                for y in 0..h {
+                    for x in 0..w {
+                        let fx = x as f32 / w as f32;
+                        let fy = y as f32 / h as f32;
+                        let wave1 = ((fx * 7.0 + 0.6).sin() * 0.24 + 0.42 - fy).abs();
+                        let wave2 = ((fx * 11.0 - 0.8).cos() * 0.20 + 0.62 - fy).abs();
+                        let ribbon = ((1.0 - (wave1 / 0.20).clamp(0.0, 1.0)).powf(1.5)
+                            + (1.0 - (wave2 / 0.16).clamp(0.0, 1.0)).powf(1.8))
+                        .min(1.0);
+                        let right_bias = ((fx - 0.15) / 0.85).clamp(0.0, 1.0);
+                        let t = (fx * 0.7 + fy * 0.3).clamp(0.0, 1.0);
+                        let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t) as u8;
+                        let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t) as u8;
+                        let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t) as u8;
+                        let a =
+                            ((right_bias * (0.45 + 0.55 * ribbon)).clamp(0.0, 0.95) * 255.0) as u8;
+                        let idx = ((y * w + x) * 4) as usize;
+                        rgba[idx] = r;
+                        rgba[idx + 1] = g;
+                        rgba[idx + 2] = b;
+                        rgba[idx + 3] = a;
+                    }
+                }
+                encode_rgba_png(w, h, rgba)
+            }
+        }
+    }
+
+    fn make_effect_sparkle_layer_png(c0: [u8; 3], c1: [u8; 3]) -> Vec<u8> {
+        let (w, h) = (256u32, 320u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let stars: &[(f32, f32, f32)] = &[
+            (0.22, 0.18, 0.085),
+            (0.78, 0.14, 0.10),
+            (0.84, 0.42, 0.075),
+            (0.74, 0.76, 0.095),
+            (0.28, 0.82, 0.07),
+            (0.56, 0.28, 0.065),
+        ];
+        for y in 0..h {
+            for x in 0..w {
+                let fx = x as f32 / w as f32;
+                let fy = y as f32 / h as f32;
+                let mut glow = 0.0_f32;
+                for &(sx, sy, sr) in stars {
+                    let dx = (fx - sx).abs();
+                    let dy = (fy - sy).abs();
+                    let cross = ((1.0 - dx / sr).max(0.0) * (1.0 - dy / (sr * 0.22)).max(0.0))
+                        .max((1.0 - dy / sr).max(0.0) * (1.0 - dx / (sr * 0.22)).max(0.0));
+                    let halo = (1.0 - dx.hypot(dy) / (sr * 0.7)).max(0.0).powf(2.0);
+                    glow = glow.max(cross).max(halo);
+                }
+                let meteor = (1.0 - ((fx * 0.9 - fy * 0.7 + 0.12).abs() / 0.025).clamp(0.0, 1.0))
+                    .powf(2.0)
+                    * (1.0 - (fy / 0.55).clamp(0.0, 1.0));
+                let intensity = (glow + meteor * 0.95).clamp(0.0, 1.0);
+                if intensity > 0.02 {
+                    let t = (fx * 0.6 + fy * 0.4).clamp(0.0, 1.0);
+                    let r = (c0[0] as f32 * (1.0 - t) + c1[0] as f32 * t + 110.0 * intensity)
+                        .min(255.0) as u8;
+                    let g = (c0[1] as f32 * (1.0 - t) + c1[1] as f32 * t + 110.0 * intensity)
+                        .min(255.0) as u8;
+                    let b = (c0[2] as f32 * (1.0 - t) + c1[2] as f32 * t + 110.0 * intensity)
+                        .min(255.0) as u8;
+                    let idx = ((y * w + x) * 4) as usize;
+                    rgba[idx] = r;
+                    rgba[idx + 1] = g;
+                    rgba[idx + 2] = b;
+                    rgba[idx + 3] = (intensity * 255.0) as u8;
+                }
+            }
+        }
+        encode_rgba_png(w, h, rgba)
+    }
+
+    fn render_shop_proof_inner() {
+        use exo_rpc::{
+            DiscordAccount, DiscordMe, DiscordPaymentChoice, DiscordShopCategory,
+            DiscordShopCountryPrices, DiscordShopEffectLayer, DiscordShopPrice,
+            DiscordShopPriceEntry, DiscordShopStyles, DiscordShopTierPrices,
+        };
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use std::sync::Arc;
+
+        let out_dir =
+            std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+                std::env::temp_dir()
+                    .join("exo-ui-review")
+                    .join("proof-shop-d")
+                    .to_string_lossy()
+                    .into_owned()
+            }));
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let cache_dir =
+            std::env::temp_dir().join(format!("exo-ui-shop-proof-d-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let make_price = |reg: i64, nitro: Option<i64>| {
+            let mut prices = HashMap::new();
+            prices.insert(
+                "0".into(),
+                DiscordShopTierPrices {
+                    country_prices: DiscordShopCountryPrices {
+                        country_code: "US".into(),
+                        prices: vec![DiscordShopPriceEntry {
+                            amount: reg,
+                            currency: "usd".into(),
+                            exponent: 2,
+                        }],
+                    },
+                },
+            );
+            if let Some(n) = nitro {
+                prices.insert(
+                    "2".into(),
+                    DiscordShopTierPrices {
+                        country_prices: DiscordShopCountryPrices {
+                            country_code: "US".into(),
+                            prices: vec![DiscordShopPriceEntry {
+                                amount: n,
+                                currency: "usd".into(),
+                                exponent: 2,
+                            }],
+                        },
+                    },
+                );
+            }
+            prices
+        };
+
+        let demo_avatar_url = "https://cdn.discordapp.com/avatars/demo-me/avatar.png";
+        let demo_banner_url = "https://cdn.discordapp.com/banners/demo-me/banner.png";
+        let mut art_map: HashMap<String, Vec<u8>> = HashMap::new();
+        art_map.insert(demo_avatar_url.into(), make_demo_avatar_png());
+        art_map.insert(demo_banner_url.into(), make_demo_banner_png());
+
+        let eff_l0_url = "https://cdn.discordapp.com/assets/profile_effects/2001_layer0.png";
+        let eff_l1_url = "https://cdn.discordapp.com/assets/profile_effects/2001_layer1.png";
+        art_map.insert(
+            eff_l0_url.into(),
+            make_shop_proof_png(1, [132, 120, 255], [244, 130, 224]),
+        );
+        art_map.insert(
+            eff_l1_url.into(),
+            make_effect_sparkle_layer_png([160, 214, 255], [255, 176, 244]),
+        );
+
+        type StyledItemSpec<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            i64,
+            Option<i64>,
+            [u8; 3],
+            [u8; 3],
+            Vec<u32>,
+            bool,
+        );
+        type PlateSpec<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            &'a str,
+            i64,
+            Option<i64>,
+            [u8; 3],
+            [u8; 3],
+            bool,
+        );
+
+        let dec_specs: &[StyledItemSpec<'_>] = &[
+            (
+                "1001",
+                "Aurora Ring",
+                "A swirling aurora halo that frames your avatar.",
+                599,
+                Some(499),
+                [96, 210, 255],
+                [172, 112, 255],
+                vec![0x1c2c5c, 0x3b1f5b],
+                true,
+            ),
+            (
+                "1002",
+                "Solar Halo",
+                "Warm golden flares orbiting your profile picture.",
+                699,
+                None,
+                [255, 198, 86],
+                [244, 96, 128],
+                vec![0x4a2614, 0x621c30],
+                true,
+            ),
+            (
+                "1003",
+                "Cyber Prism",
+                "Neon cyan edges with crystalline shimmer.",
+                499,
+                Some(399),
+                [78, 240, 200],
+                [72, 136, 255],
+                vec![0x12383e, 0x182552],
+                true,
+            ),
+            (
+                "1004",
+                "Crimson Crest",
+                "A crimson crest that lights up on hover.",
+                799,
+                None,
+                [240, 88, 104],
+                [255, 168, 92],
+                vec![0x4a1624, 0x3e2414],
+                false,
+            ),
+        ];
+
+        let mut dec_prods = Vec::new();
+        for &(sku, name, summary, reg, nitro, c0, c1, ref bg, has_art) in dec_specs {
+            let prod = DiscordShopProduct {
+                sku_id: format!("prod-{sku}"),
+                name: name.into(),
+                summary: Some(summary.into()),
+                kind: 0,
+                prices: make_price(reg, nitro),
+                items: vec![DiscordShopItem {
+                    kind: 0,
+                    sku_id: sku.into(),
+                    asset: Some(format!("a_{sku}")),
+                    ..Default::default()
+                }],
+                styles: Some(DiscordShopStyles {
+                    background_colors: bg.clone(),
+                }),
+                ..Default::default()
+            };
+            if has_art {
+                let still_png = make_shop_proof_png(0, c0, c1);
+                let anim_gif = make_animated_decoration_gif(c0, c1);
+                for u in shop_item_static_candidates(&prod.items[0], &prod.sku_id) {
+                    art_map.insert(u, still_png.clone());
+                }
+                for u in shop_item_animated_image_candidates(&prod.items[0], &prod.sku_id) {
+                    art_map.insert(u, anim_gif.clone());
+                }
+            }
+            dec_prods.push(prod);
+        }
+
+        let eff_specs: &[StyledItemSpec<'_>] = &[
+            (
+                "2001",
+                "Starlight Veil",
+                "Drifting constellations and shooting stars across your profile card.",
+                999,
+                Some(799),
+                [132, 120, 255],
+                [244, 130, 224],
+                vec![0x241a52, 0x4b1d4a],
+                true,
+            ),
+            (
+                "2002",
+                "Emerald Drift",
+                "Northern lights cascading softly over your banner.",
+                899,
+                None,
+                [64, 214, 152],
+                [44, 152, 232],
+                vec![0x123b2c, 0x162f4a],
+                true,
+            ),
+            (
+                "2003",
+                "Ember Spark",
+                "Rising warm embers along your profile edges.",
+                799,
+                Some(649),
+                [255, 136, 68],
+                [230, 68, 110],
+                vec![0x481e12, 0x481428],
+                true,
+            ),
+            (
+                "2004",
+                "Frost Shimmer",
+                "Delicate winter frost along the card frame.",
+                699,
+                None,
+                [142, 218, 255],
+                [116, 146, 255],
+                vec![0x16304a, 0x1f2252],
+                false,
+            ),
+        ];
+
+        let mut eff_prods = Vec::new();
+        for &(sku, name, summary, reg, nitro, c0, c1, ref bg, has_art) in eff_specs {
+            let layers = if sku == "2001" {
+                vec![
+                    DiscordShopEffectLayer {
+                        src: eff_l0_url.into(),
+                        looping: true,
+                        start: 0.0,
+                        duration: 3000.0,
+                        z_index: 1,
+                        ..Default::default()
+                    },
+                    DiscordShopEffectLayer {
+                        src: eff_l1_url.into(),
+                        looping: true,
+                        start: 120.0,
+                        duration: 2400.0,
+                        z_index: 2,
+                        ..Default::default()
+                    },
+                ]
+            } else {
+                Vec::new()
+            };
+            let prod = DiscordShopProduct {
+                sku_id: format!("prod-{sku}"),
+                name: name.into(),
+                summary: Some(summary.into()),
+                kind: 1,
+                prices: make_price(reg, nitro),
+                items: vec![DiscordShopItem {
+                    kind: 1,
+                    sku_id: sku.into(),
+                    reduced_motion_src: Some(format!(
+                        "https://cdn.discordapp.com/assets/profile_effects/{sku}.png"
+                    )),
+                    effects: layers,
+                    ..Default::default()
+                }],
+                styles: Some(DiscordShopStyles {
+                    background_colors: bg.clone(),
+                }),
+                ..Default::default()
+            };
+            if has_art {
+                let png = make_shop_proof_png(1, c0, c1);
+                for u in shop_item_static_candidates(&prod.items[0], &prod.sku_id) {
+                    art_map.insert(u, png.clone());
+                }
+            }
+            eff_prods.push(prod);
+        }
+
+        let plate_specs: &[PlateSpec<'_>] = &[
+            (
+                "3001",
+                "Ocean Horizon",
+                "Cool ocean waves behind your name in member lists.",
+                "sky",
+                499,
+                None,
+                [48, 168, 240],
+                [92, 226, 210],
+                true,
+            ),
+            (
+                "3002",
+                "Velvet Berry",
+                "Plum ribbons sweeping smoothly behind your row.",
+                "berry",
+                599,
+                Some(479),
+                [196, 86, 224],
+                [240, 108, 164],
+                true,
+            ),
+            (
+                "3003",
+                "Forest Canopy",
+                "Sunlit emerald foliage along your member row.",
+                "forest",
+                499,
+                None,
+                [76, 196, 112],
+                [164, 218, 86],
+                true,
+            ),
+            (
+                "3004",
+                "Mist Drift",
+                "Soft indigo mist along your member row.",
+                "cobalt",
+                599,
+                None,
+                [64, 114, 255],
+                [136, 98, 255],
+                false,
+            ),
+        ];
+
+        let mut plate_prods = Vec::new();
+        for &(sku, name, summary, pal, reg, nitro, c0, c1, has_art) in plate_specs {
+            let prod = DiscordShopProduct {
+                sku_id: format!("prod-{sku}"),
+                name: name.into(),
+                summary: Some(summary.into()),
+                kind: 2,
+                prices: make_price(reg, nitro),
+                items: vec![DiscordShopItem {
+                    kind: 2,
+                    sku_id: sku.into(),
+                    asset: Some(format!("nameplates/{sku}/")),
+                    palette: Some(pal.into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            if has_art {
+                let png = make_shop_proof_png(2, c0, c1);
+                for u in shop_item_static_candidates(&prod.items[0], &prod.sku_id) {
+                    art_map.insert(u, png.clone());
+                }
+            }
+            plate_prods.push(prod);
+        }
+
+        let bundle_celestial = DiscordShopProduct {
+            sku_id: "prod-bundle-celestial".into(),
+            name: "Celestial Set".into(),
+            summary: Some(
+                "Pair the Aurora Ring decoration with the Starlight Veil profile effect.".into(),
+            ),
+            kind: 1000,
+            prices: make_price(1199, Some(999)),
+            bundled_products: vec![dec_prods[0].clone(), eff_prods[0].clone()],
+            styles: Some(DiscordShopStyles {
+                background_colors: vec![0x201d54, 0x451c52],
+            }),
+            ..Default::default()
+        };
+        let bundle_horizon = DiscordShopProduct {
+            sku_id: "prod-bundle-horizon".into(),
+            name: "Horizon Duo".into(),
+            summary: Some(
+                "Match the Cyber Prism decoration with the Ocean Horizon nameplate.".into(),
+            ),
+            kind: 1000,
+            prices: make_price(899, Some(749)),
+            bundled_products: vec![dec_prods[2].clone(), plate_prods[0].clone()],
+            styles: Some(DiscordShopStyles {
+                background_colors: vec![0x133344, 0x1a2850],
+            }),
+            ..Default::default()
+        };
+
+        let art_map = Arc::new(art_map);
+        let featured_cat = DiscordShopCategory {
+            sku_id: "cat-celestial".into(),
+            name: "Celestial collection".into(),
+            summary: Some(
+                "Preview every decoration, effect, and nameplate live on your profile.".into(),
+            ),
+            products: vec![
+                bundle_celestial.clone(),
+                bundle_horizon.clone(),
+                dec_prods[0].clone(),
+                dec_prods[1].clone(),
+                dec_prods[2].clone(),
+                dec_prods[3].clone(),
+                eff_prods[0].clone(),
+                eff_prods[1].clone(),
+                eff_prods[2].clone(),
+                eff_prods[3].clone(),
+                plate_prods[0].clone(),
+                plate_prods[1].clone(),
+                plate_prods[2].clone(),
+                plate_prods[3].clone(),
+            ],
+            ..Default::default()
+        };
+        let failed_only_cat = DiscordShopCategory {
+            sku_id: "cat-failed".into(),
+            name: "Art unavailable preview".into(),
+            summary: Some(
+                "Each item falls back cleanly onto your identity when art fails to load.".into(),
+            ),
+            products: vec![
+                dec_prods[3].clone(),
+                eff_prods[3].clone(),
+                plate_prods[3].clone(),
+            ],
+            ..Default::default()
+        };
+
+        let base_state = |w: f32, h: f32| {
+            let mut s = AppState::with_demo_games();
+            s.remote_cache_dir = Some(cache_dir.clone());
+            s.install_waker(Arc::new(|| {}));
+            s.chrome.top_bar_width = w;
+            s.chrome.window_height = h;
+            s.chrome.window_focused = true;
+            s.room = crate::state::Room::Discord;
+            s.discord.status.signed_in = true;
+            s.discord.status.state = "connected".into();
+            s.discord.shop_open = true;
+            s.discord.home.me = Some(DiscordMe {
+                id: "demo-me".into(),
+                name: "Nova".into(),
+                avatar: Some(demo_avatar_url.into()),
+                status: Some("online".into()),
+                ..Default::default()
+            });
+            s.discord.settings_ext.account = Some(DiscordAccount {
+                id: "demo-me".into(),
+                username: Some("novaplay".into()),
+                global_name: Some("Nova".into()),
+                avatar: Some(demo_avatar_url.into()),
+                bio: "Building shaders & playing co-op".into(),
+                accent_color: Some(0x3a4d8f),
+                banner: Some(demo_banner_url.into()),
+                premium: true,
+                ..Default::default()
+            });
+            s.discord.admin.shop_owned = vec![
+                dec_prods[1].clone(),
+                eff_prods[1].clone(),
+                plate_prods[0].clone(),
+            ];
+            s.discord.admin.shop_worn_decoration = Some("1002".into());
+            s.discord.admin.shop_payments = vec![DiscordPaymentChoice {
+                id: "pay-1".into(),
+                label: "Visa •••• 4242".into(),
+                default: true,
+                usable: true,
+                ..Default::default()
+            }];
+            s.discord.admin.shop_selected_payment = Some("pay-1".into());
+            s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+                categories: vec![featured_cat.clone()],
+            });
+            let map_cb = Arc::clone(&art_map);
+            s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+                let bytes = map_cb.get(url)?;
+                let path = exo_rpc::remote_art::cache_path_for(dir, url);
+                std::fs::write(&path, bytes).ok()?;
+                Some(path)
+            }));
+            s
+        };
+
+        let render_shot = |renderer: &mut Renderer,
+                           state: AppState,
+                           w: u32,
+                           h: u32,
+                           frames: usize,
+                           filename: &str|
+         -> Vec<u8> {
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = rune::Runtime::with_text(
+                state,
+                crate::shell::view,
+                (w as f32, h as f32),
+                rune::Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
+                let notices = st.sync_and_tick_notices(now, tx);
+                let art = st.tick_art(now, tx);
+                notices || art
+            });
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            for _ in 0..frames {
+                rt.frame(1.0 / 60.0);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            let path = out_dir.join(filename);
+            image::save_buffer(&path, &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save shop proof png");
+            eprintln!("SHOP_PROOF {}", path.display());
+            pixels
+        };
+
+        for (tag, (w, h)) in [
+            ("1920x1080", (1920u32, 1080u32)),
+            ("1280x800", (1280u32, 800u32)),
+        ] {
+            let wf = w as f32;
+            let hf = h as f32;
+
+            render_shot(
+                &mut renderer,
+                base_state(wf, hf),
+                w,
+                h,
+                32,
+                &format!("shop-featured-{tag}.png"),
+            );
+
+            let mut s_dec = base_state(wf, hf);
+            s_dec.discord.admin.shop_tab = ShopTab::Decoration;
+            render_shot(
+                &mut renderer,
+                s_dec,
+                w,
+                h,
+                32,
+                &format!("shop-tab-decorations-{tag}.png"),
+            );
+
+            let mut s_eff = base_state(wf, hf);
+            s_eff.discord.admin.shop_tab = ShopTab::Effect;
+            let eff_rest_px = render_shot(
+                &mut renderer,
+                s_eff,
+                w,
+                h,
+                32,
+                &format!("shop-tab-effects-{tag}.png"),
+            );
+
+            let mut s_plate = base_state(wf, hf);
+            s_plate.discord.admin.shop_tab = ShopTab::Nameplate;
+            render_shot(
+                &mut renderer,
+                s_plate,
+                w,
+                h,
+                32,
+                &format!("shop-tab-nameplates-{tag}.png"),
+            );
+
+            let mut s_col = base_state(wf, hf);
+            s_col.discord.admin.shop_tab = ShopTab::Collection;
+            render_shot(
+                &mut renderer,
+                s_col,
+                w,
+                h,
+                32,
+                &format!("shop-tab-collection-{tag}.png"),
+            );
+
+            let mut s_hover = base_state(wf, hf);
+            s_hover.discord.admin.shop_tab = ShopTab::Effect;
+            s_hover.discord.admin.shop_hovered_card = Some("dc-shop-card-prod-2001".into());
+            let eff_anim_px = render_shot(
+                &mut renderer,
+                s_hover,
+                w,
+                h,
+                40,
+                &format!("shop-hovered-anim-{tag}.png"),
+            );
+            assert_ne!(
+                eff_rest_px, eff_anim_px,
+                "hovered effect card must render distinct mid-animation pixels ({tag})"
+            );
+
+            let mut s_dlg_dec = base_state(wf, hf);
+            s_dlg_dec.open_shop_product(dec_prods[0].clone());
+            s_dlg_dec.discord.admin.shop_price = Some(DiscordShopPrice {
+                amount: Some(499),
+                currency: Some("usd".into()),
+                ..Default::default()
+            });
+            let mut tx = rune::Tx::default();
+            s_dlg_dec.try_on_shop_product(&dec_prods[0], &mut tx);
+            render_shot(
+                &mut renderer,
+                s_dlg_dec,
+                w,
+                h,
+                36,
+                &format!("shop-sheet-decoration-{tag}.png"),
+            );
+
+            let mut s_dlg_eff = base_state(wf, hf);
+            s_dlg_eff.open_shop_product(eff_prods[0].clone());
+            s_dlg_eff.discord.admin.shop_price = Some(DiscordShopPrice {
+                amount: Some(799),
+                currency: Some("usd".into()),
+                ..Default::default()
+            });
+            render_shot(
+                &mut renderer,
+                s_dlg_eff,
+                w,
+                h,
+                40,
+                &format!("shop-sheet-effect-{tag}.png"),
+            );
+
+            let mut s_dlg_plate = base_state(wf, hf);
+            s_dlg_plate.open_shop_product(plate_prods[1].clone());
+            s_dlg_plate.discord.admin.shop_price = Some(DiscordShopPrice {
+                amount: Some(479),
+                currency: Some("usd".into()),
+                ..Default::default()
+            });
+            render_shot(
+                &mut renderer,
+                s_dlg_plate,
+                w,
+                h,
+                32,
+                &format!("shop-sheet-nameplate-{tag}.png"),
+            );
+
+            let mut s_dlg_bundle = base_state(wf, hf);
+            s_dlg_bundle.open_shop_product(bundle_celestial.clone());
+            s_dlg_bundle.discord.admin.shop_price = Some(DiscordShopPrice {
+                amount: Some(999),
+                currency: Some("usd".into()),
+                ..Default::default()
+            });
+            render_shot(
+                &mut renderer,
+                s_dlg_bundle,
+                w,
+                h,
+                40,
+                &format!("shop-sheet-bundle-{tag}.png"),
+            );
+
+            let mut s_load = base_state(wf, hf);
+            s_load.discord.admin.shop_catalog = None;
+            s_load.discord.admin.shop_owned.clear();
+            s_load.discord.admin.shop_loading = true;
+            render_shot(
+                &mut renderer,
+                s_load,
+                w,
+                h,
+                16,
+                &format!("shop-loading-{tag}.png"),
+            );
+
+            let mut s_fail = base_state(wf, hf);
+            s_fail.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+                categories: vec![failed_only_cat.clone()],
+            });
+            s_fail.discord.admin.shop_owned.clear();
+            render_shot(
+                &mut renderer,
+                s_fail,
+                w,
+                h,
+                32,
+                &format!("shop-failed-art-{tag}.png"),
+            );
+        }
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 
     #[test]

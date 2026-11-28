@@ -459,18 +459,23 @@ pub fn layers(s: &AppState) -> Vec<El> {
     let busy_all = s.downloads.busy_key.as_deref() == Some("all");
     let paused_by_player = list.is_some_and(|l| l.paused_by_player);
 
-    let head_btn = if paused_by_player {
-        Btn::primary("dl-resume-all", "Resume all")
-            .icon(icon_play(14.0, PRIMARY_FG))
-            .busy(busy_all)
-            .on_press(|s: &mut AppState| s.downloads_resume_all())
+    let head_btn = if lines.is_empty() {
+        None
+    } else if paused_by_player {
+        Some(
+            Btn::primary("dl-resume-all", "Resume all")
+                .icon(icon_play(14.0, PRIMARY_FG))
+                .busy(busy_all)
+                .on_press(|s: &mut AppState| s.downloads_resume_all()),
+        )
     } else {
-        let dis = busy_all || lines.is_empty();
-        Btn::secondary("dl-pause-all", "Pause all")
-            .icon(icon_pause(14.0, FG))
-            .disabled(dis)
-            .busy(busy_all)
-            .on_press(|s: &mut AppState| s.downloads_pause_all())
+        Some(
+            Btn::secondary("dl-pause-all", "Pause all")
+                .icon(icon_pause(14.0, FG))
+                .disabled(busy_all)
+                .busy(busy_all)
+                .on_press(|s: &mut AppState| s.downloads_pause_all()),
+        )
     };
 
     let close_btn = IconBtn::quiet("dl-close", "Close", icon_close(16.0, FG))
@@ -487,7 +492,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             row()
                 .gap(ROW_CONTROL_GAP)
                 .center_y()
-                .child(head_btn)
+                .children(head_btn)
                 .child(close_btn),
         );
 
@@ -824,15 +829,32 @@ mod tests {
             "retry must show even when a list exists"
         );
         let tree = rt.accessibility_tree();
-        let pause_node = tree
-            .nodes
-            .iter()
-            .find(|(_, n)| n.label() == Some("Pause all"))
-            .map(|(_, n)| n)
-            .expect("pause all button");
         assert!(
-            pause_node.is_disabled(),
-            "Pause all must be disabled when empty"
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, n)| matches!(n.label(), Some("Pause all" | "Resume all"))),
+            "Pause all / Resume all must be hidden when empty"
         );
+        assert!(rt.presented("dl-pause-all").is_none());
+        assert!(rt.presented("dl-resume-all").is_none());
+
+        rt.update(|st, _| {
+            st.downloads.list = Some(DownloadsList {
+                paused_by_player: false,
+                held: None,
+                lines: vec![DownloadLine {
+                    game_id: "steam:10".into(),
+                    title: "Half-Life 2".into(),
+                    store: "steam".into(),
+                    state: "downloading".into(),
+                    ..Default::default()
+                }],
+            });
+        });
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(rt.presented("dl-pause-all").is_some());
     }
 }

@@ -359,10 +359,8 @@ fn device_showcase_card_sized(
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
-        .press_on_down()
         .press_scale(ROW_PRESS_SCALE)
-        .grow(1.0)
-        .min_w(0.0)
+        .w_full()
         .h_full()
         .px(CARD_PAD_X)
         .py(CARD_PAD_Y)
@@ -1421,7 +1419,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         );
     }
 
-    let mut ordered: Vec<&PeripheralCard> = Vec::new();
+    let mut visible: Vec<&PeripheralCard> = Vec::new();
     for kind in ["mouse", "keyboard", "audio", "controller"] {
         let mut added_audio = false;
         for dev in devices {
@@ -1437,7 +1435,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 }
                 added_audio = true;
             }
-            ordered.push(dev);
+            visible.push(dev);
         }
         if kind == "audio"
             && !added_audio
@@ -1445,116 +1443,52 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 .iter()
                 .find(|d| d.kind == "audio" && d.role.as_deref() == Some("input"))
         {
-            ordered.push(mic);
+            visible.push(mic);
         }
     }
 
-    let grid = match ordered.len() {
-        1 => col()
+    let mut ordered: Vec<&PeripheralCard> = Vec::with_capacity(visible.len());
+    for id in &s.pc.device_card_order {
+        if let Some(dev) = visible.iter().copied().find(|d| d.id == *id)
+            && !ordered.iter().any(|d| d.id == dev.id)
+        {
+            ordered.push(dev);
+        }
+    }
+    for dev in visible {
+        if !ordered.iter().any(|d| d.id == dev.id) {
+            ordered.push(dev);
+        }
+    }
+
+    let mut grid = col().key("dev-grid").w_full().gap(12.0);
+    for (row_idx, pair) in ordered.chunks(2).enumerate() {
+        let mut r = row()
+            .key(format!("dev-grid-row-{row_idx}"))
             .w_full()
-            .grow(1.0)
-            .min_h(480.0)
-            .child(device_showcase_card(ordered[0], s, scale)),
-        2 => row()
-            .w_full()
-            .grow(1.0)
-            .min_h(480.0)
-            .gap(12.0)
-            .child(device_showcase_card(ordered[0], s, scale))
-            .child(device_showcase_card(ordered[1], s, scale)),
-        3 => row()
-            .w_full()
-            .grow(1.0)
-            .min_h(600.0)
-            .gap(12.0)
-            .child(device_showcase_card_sized(
-                ordered[0], s, scale, 750.0, 500.0,
-            ))
-            .child(
-                col()
+            .h(312.0)
+            .gap(12.0);
+        for dev in pair {
+            r = r.child(
+                el().key(format!("dev-grid-slot-{}", dev.id))
+                    .w(0.0)
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .w_full()
-                            .grow(1.0)
-                            .min_h(294.0)
-                            .child(device_showcase_card(ordered[1], s, scale)),
-                    )
-                    .child(
-                        col()
-                            .w_full()
-                            .grow(1.0)
-                            .min_h(294.0)
-                            .child(device_showcase_card(ordered[2], s, scale)),
-                    ),
-            ),
-        5 => col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(300.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[0], s, scale))
-                    .child(device_showcase_card(ordered[1], s, scale))
-                    .child(device_showcase_card(ordered[2], s, scale)),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(300.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[3], s, scale))
-                    .child(device_showcase_card(ordered[4], s, scale)),
-            ),
-        6 => col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(300.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[0], s, scale))
-                    .child(device_showcase_card(ordered[1], s, scale))
-                    .child(device_showcase_card(ordered[2], s, scale)),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(300.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[3], s, scale))
-                    .child(device_showcase_card(ordered[4], s, scale))
-                    .child(device_showcase_card(ordered[5], s, scale)),
-            ),
-        _ => {
-            let mut g = col().w_full().grow(1.0).min_h(0.0).gap(12.0);
-            for pair in ordered.chunks(2) {
-                let mut r = row().w_full().grow(1.0).min_h(300.0).gap(12.0);
-                for dev in pair {
-                    r = r.child(device_showcase_card(dev, s, scale));
-                }
-                if pair.len() == 1 {
-                    r = r.child(el().grow(1.0).min_w(0.0));
-                }
-                g = g.child(r);
-            }
-            g
+                    .child(device_showcase_card(dev, s, scale)),
+            );
         }
-    };
+        for empty_idx in pair.len()..2 {
+            r = r.child(
+                el().key(format!("dev-grid-spacer-{row_idx}-{empty_idx}"))
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full(),
+            );
+        }
+        grid = grid.child(r);
+    }
 
     let mut body = Vec::new();
     if s.pc.devices_error.is_some() && !s.pc.devices_loading && !devices.is_empty() {
@@ -1846,6 +1780,154 @@ mod tests {
             "devices-controller-modal-1280x800.png",
             (1280, 800),
             modal_state,
+        );
+    }
+
+    #[test]
+    fn late_device_card_appends_without_moving_existing_cards_or_losing_press() {
+        let mut s = AppState::default();
+        s.switch_room(crate::state::Room::Devices);
+        let initial_devs = vec![
+            exo_rpc::PeripheralCard {
+                id: "dev:mouse".into(),
+                name: "Logitech G Pro X".into(),
+                kind: "mouse".into(),
+                connection: Some("wireless".into()),
+                ..Default::default()
+            },
+            exo_rpc::PeripheralCard {
+                id: "dev:wooting".into(),
+                name: "Wooting 80HE".into(),
+                kind: "keyboard".into(),
+                connection: Some("wired".into()),
+                lab: true,
+                ..Default::default()
+            },
+            exo_rpc::PeripheralCard {
+                id: "dev:audio".into(),
+                name: "Headphones".into(),
+                kind: "audio".into(),
+                role: Some("output".into()),
+                connection: Some("wired".into()),
+                ..Default::default()
+            },
+        ];
+        let late_dev = exo_rpc::PeripheralCard {
+            id: "dev:pad".into(),
+            name: "DualSense Wireless Controller".into(),
+            kind: "controller".into(),
+            connection: Some("wireless".into()),
+            lab: true,
+            ..Default::default()
+        };
+        let mut all_devs = vec![late_dev];
+        all_devs.extend(initial_devs.clone());
+
+        s.pc.record_device_order(&initial_devs);
+        s.pc.devices = Some(exo_rpc::DevicesListReply {
+            ok: true,
+            devices: initial_devs.clone(),
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let layout_rect = |rt: &rune::Runtime<AppState>, key: &str| -> [f32; 4] {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing layout rect for {key}"))
+                .rect
+        };
+
+        let before: Vec<(String, [f32; 4])> = initial_devs
+            .iter()
+            .map(|d| {
+                let key = format!("dev-card-{}", d.id);
+                let rect = layout_rect(&rt, &key);
+                (key, rect)
+            })
+            .collect();
+
+        let target_id = initial_devs[2].id.clone();
+        let target_key = format!("dev-card-{target_id}");
+        let (tx, ty) = rt.find(&target_key).expect("card center");
+        rt.pointer_move(tx, ty);
+        rt.pointer_down(tx, ty);
+
+        let all_clone = all_devs.clone();
+        rt.update(move |st, _| {
+            st.pc.record_device_order(&all_clone);
+            if let Some(ref mut list) = st.pc.devices {
+                list.devices = all_clone;
+            }
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        for (key, old_rect) in &before {
+            let new_rect = layout_rect(&rt, key);
+            if *key == target_key {
+                let old_cx = old_rect[0] + old_rect[2] * 0.5;
+                let old_cy = old_rect[1] + old_rect[3] * 0.5;
+                let new_cx = new_rect[0] + new_rect[2] * 0.5;
+                let new_cy = new_rect[1] + new_rect[3] * 0.5;
+                assert!(
+                    (old_cx - new_cx).abs() <= 0.5 && (old_cy - new_cy).abs() <= 0.5,
+                    "{key} center shifted under pointer on late device: {old_rect:?} -> {new_rect:?}"
+                );
+                let scale = new_rect[3] / old_rect[3];
+                let unscaled_w = new_rect[2] / scale;
+                assert!(
+                    (unscaled_w - old_rect[2]).abs() <= 0.5,
+                    "{key} width resized on late device: {old_rect:?} -> {new_rect:?} (unscaled_w={unscaled_w})"
+                );
+            } else {
+                for i in 0..4 {
+                    assert!(
+                        (old_rect[i] - new_rect[i]).abs() <= 0.5,
+                        "{key} moved/resized on late device: {old_rect:?} -> {new_rect:?}"
+                    );
+                }
+            }
+        }
+
+        rt.pointer_up(tx, ty);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.selected_device_id.as_deref(),
+            Some(target_id.as_str())
+        );
+
+        rt.update(|st, _| st.pc.selected_device_id = None);
+        rt.frame(6.0 / 60.0);
+        rt.settle_all();
+        rt.frame(7.0 / 60.0);
+        for (key, old_rect) in &before {
+            let new_rect = layout_rect(&rt, key);
+            for i in 0..4 {
+                assert!(
+                    (old_rect[i] - new_rect[i]).abs() <= 0.5,
+                    "{key} moved/resized after late device settled: {old_rect:?} -> {new_rect:?}"
+                );
+            }
+        }
+        let late_rect = layout_rect(&rt, "dev-card-dev:pad");
+        assert!(
+            late_rect[0] > before[2].1[0] + before[2].1[2] * 0.5
+                && (late_rect[1] - before[2].1[1]).abs() <= 0.5,
+            "late device card must append into row 1 col 1: {late_rect:?} vs {:?}",
+            before[2].1
         );
     }
 }

@@ -1,4 +1,4 @@
-use crate::image_cache::{CacheRoom, bucket_dim};
+use crate::image_cache::bucket_dim;
 use crate::native_media::{NativeMediaSession, NativeMediaSource, NativeMediaState};
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
@@ -291,8 +291,7 @@ impl AppState {
 
     pub fn store_toggle_trailer_play(&mut self) {
         if let Some(ref p) = self.store_ext.trailer_player {
-            let st = p.state();
-            if matches!(st, PlayerState::Playing) {
+            if p.is_playing() {
                 p.pause();
                 self.store_ext.trailer_playing = false;
             } else {
@@ -300,11 +299,10 @@ impl AppState {
                 self.store_ext.trailer_playing = true;
             }
         } else if let Some(ref mf) = self.store_ext.trailer_mf {
-            let st = mf.state();
-            if st == NativeMediaState::Playing {
+            if mf.is_playing() {
                 mf.pause();
                 self.store_ext.trailer_playing = false;
-            } else if st == NativeMediaState::Paused {
+            } else {
                 if let Some(dur) = mf.duration()
                     && dur > 0.0
                     && mf.time() >= dur - 0.15
@@ -313,14 +311,6 @@ impl AppState {
                 }
                 mf.play();
                 self.store_ext.trailer_playing = true;
-            } else if st == NativeMediaState::Loading {
-                if self.store_ext.trailer_playing {
-                    mf.pause();
-                    self.store_ext.trailer_playing = false;
-                } else {
-                    mf.play();
-                    self.store_ext.trailer_playing = true;
-                }
             }
         }
     }
@@ -345,7 +335,32 @@ impl AppState {
     }
 
     pub fn store_retry_screenshot(&mut self) {
-        self.images.borrow_mut().evict_room(CacheRoom::Store);
+        let shot_idx = self
+            .store_ext
+            .lightbox_index
+            .or(match self.store_ext.shown_media {
+                Some(ShownMedia::Screenshot(idx)) => Some(idx),
+                _ => None,
+            });
+        if let Some(url) = self
+            .store_game
+            .as_ref()
+            .and_then(|g| shot_idx.and_then(|i| g.screenshots.get(i)))
+            .cloned()
+        {
+            let mut images = self.images.borrow_mut();
+            for max_dim in [1920.0, 1440.0, 320.0] {
+                let dim = bucket_dim(max_dim);
+                let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&url));
+                images.remove(&key);
+            }
+            let thumb = thumb_of_screenshot(&url);
+            if thumb != url {
+                let dim = bucket_dim(320.0);
+                let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&thumb));
+                images.remove(&key);
+            }
+        }
         self.store_ext.screenshot_retry_seq = self.store_ext.screenshot_retry_seq.wrapping_add(1);
     }
 
@@ -367,11 +382,13 @@ impl AppState {
         self.store_ext.shown_media = Some(ShownMedia::Screenshot(clamped));
         self.store_ext.lightbox_index = Some(clamped);
         self.store_ext.lightbox_return_key = return_key;
+        self.wake_top_bar_from_input();
     }
 
     pub fn store_close_lightbox(&mut self) {
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
+        self.wake_top_bar_from_input();
     }
 
     pub fn store_step_lightbox(&mut self, delta: isize) {
@@ -428,7 +445,7 @@ fn trailer_control_strip(playing: bool, muted: bool, cur_time: f64, dur: f64, lo
         },
     )
     .compact()
-    .busy(loading)
+    .busy(loading && cur_time <= 0.01 && dur <= 0.0)
     .on_press(|s: &mut AppState| s.store_toggle_trailer_play());
 
     let mute_btn = IconBtn::quiet(
@@ -515,13 +532,31 @@ fn trailer_control_strip(playing: bool, muted: bool, cur_time: f64, dur: f64, lo
     )
 }
 
-pub fn media_wait() -> El {
+pub const MEDIA_STRIP_RESERVE: f32 = 100.0;
+
+pub fn media_stage_max_height(window_height: f32, has_thumbs: bool) -> f32 {
+    let win_h = if window_height > 0.0 {
+        window_height
+    } else {
+        800.0
+    };
+    let strip_h = if has_thumbs { MEDIA_STRIP_RESERVE } else { 0.0 };
+    let top_pad = TITLEBAR_HEIGHT + 12.0;
+    let bottom_pad = 24.0;
+    (win_h - top_pad - strip_h - bottom_pad).clamp(220.0, 820.0)
+}
+
+pub fn media_wait(window_height: f32) -> El {
+    let max_stage_h = media_stage_max_height(window_height, true);
+    let max_stage_w = (max_stage_h * 16.0 / 9.0).round();
     let stage = el()
         .key("sg-media-wait-stage")
         .role("status")
         .label("Loading media")
         .w_full()
+        .max_w(max_stage_w)
         .aspect_ratio(16.0 / 9.0)
+        .max_h(max_stage_h)
         .radius(RADIUS_CARD)
         .continuous_corners()
         .fill(subtle_fill());
@@ -551,27 +586,27 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
     let gamepad = s.input_mode == InputMode::Gamepad;
     let (ring_w, ring_off, ring_col) = focus_ring_style(gamepad);
 
-    let max_stage_h = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height * 0.72).clamp(240.0, 780.0)
-    } else {
-        780.0
-    };
+    let has_thumbs = game.media.iter().any(media_has_source) || !game.screenshots.is_empty();
+    let max_stage_h = media_stage_max_height(s.chrome.window_height, has_thumbs);
+    let max_stage_w = (max_stage_h * 16.0 / 9.0).round();
 
     let mut stage = el()
         .key(format!("sg-banner-{}", game.app_id))
         .w_full()
+        .max_w(max_stage_w)
         .aspect_ratio(16.0 / 9.0)
         .max_h(max_stage_h)
         .radius(RADIUS_CARD)
-        .continuous_corners()
-        .matched(flight_id)
-        .motion(SPRING_FLIGHT);
+        .continuous_corners();
 
     let mut art_surface = el()
+        .key(format!("sg-banner-art-{}", game.app_id))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(RADIUS_CARD)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD);
+        .clip_rounded(RADIUS_CARD)
+        .matched(flight_id)
+        .motion(SPRING_FLIGHT);
 
     let mut stage_overlays: Vec<El> = Vec::new();
 
@@ -637,13 +672,13 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         );
                     }
                     art_surface = art_surface.child(trailer_scrim());
-                    let playing = st == NativeMediaState::Playing;
+                    let playing = mf.is_playing();
                     stage_overlays.push(trailer_control_strip(
                         playing,
                         s.store_ext.trailer_muted,
                         cur_time,
                         dur,
-                        st == NativeMediaState::Loading,
+                        st == NativeMediaState::Loading && !s.store_ext.trailer_seen_frame,
                     ));
                 } else if let Some(player) = player_ref
                     && !failed
@@ -666,13 +701,13 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         );
                     }
                     art_surface = art_surface.child(trailer_scrim());
-                    let playing = matches!(player_state, Some(PlayerState::Playing));
+                    let playing = player.is_playing();
                     stage_overlays.push(trailer_control_strip(
                         playing,
                         s.store_ext.trailer_muted,
                         cur_time,
                         dur,
-                        is_loading,
+                        is_loading && !s.store_ext.trailer_seen_frame,
                     ));
                 } else if failed {
                     if let Some(ref img) = poster_img {
@@ -1137,24 +1172,30 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .justify_between()
         .items_center()
         .modal(true, |s: &mut AppState| s.store_close_lightbox())
-        .modal_live(["top-bar"])
+        .modal_live(["top-bar", "top-bar-drag-strip"])
         .modal_scrim(BG.alpha(0.84))
         .focus_return(return_key)
+        .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            s.note_top_bar_pointer_move(p.window_y, tx);
+        })
         .on_background_press(|s: &mut AppState| s.store_close_lightbox())
-        .on_key(|s: &mut AppState, ev, _| match ev.key {
-            Key::Escape => {
-                s.store_close_lightbox();
-                true
+        .on_key(|s: &mut AppState, ev, _| {
+            s.wake_top_bar_from_input();
+            match ev.key {
+                Key::Escape => {
+                    s.store_close_lightbox();
+                    true
+                }
+                Key::Left => {
+                    s.store_step_lightbox(-1);
+                    true
+                }
+                Key::Right => {
+                    s.store_step_lightbox(1);
+                    true
+                }
+                _ => false,
             }
-            Key::Left => {
-                s.store_step_lightbox(-1);
-                true
-            }
-            Key::Right => {
-                s.store_step_lightbox(1);
-                true
-            }
-            _ => false,
         })
         .child(header_row)
         .child(el().grow(1.0).min_h(0.0).w_full().center().child(stage_row))
@@ -1166,6 +1207,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image_cache::CacheRoom;
     use exo_rpc::StoreMedia;
 
     #[test]
@@ -1287,11 +1329,26 @@ mod tests {
     fn failed_screenshot_is_detected_and_cleared_on_retry() {
         let mut s = AppState::with_demo_games();
         let url = "https://shared.fastly.steamstatic.com/broken.jpg";
+        let other_url = "https://shared.fastly.steamstatic.com/other.jpg";
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "1091500".into(),
+            screenshots: vec![url.into()],
+            ..Default::default()
+        });
+        s.store_ext.shown_media = Some(ShownMedia::Screenshot(0));
+
         let dim = bucket_dim(1920.0);
         let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(url));
-        s.images
-            .borrow_mut()
-            .insert(key, None, CacheRoom::Store, dim, 1.0);
+        let other_key = format!(
+            "rem:{}@{dim:.0}",
+            remote_art::canonical_cache_key(other_url)
+        );
+        {
+            let mut images = s.images.borrow_mut();
+            images.insert(key, None, CacheRoom::Store, dim, 1.0);
+            images.insert(other_key.clone(), None, CacheRoom::Store, dim, 1.0);
+        }
         assert!(matches!(
             remote_image_status(&s, url, 1920.0, 1.0),
             RemoteImageStatus::Failed
@@ -1301,6 +1358,10 @@ mod tests {
             remote_image_status(&s, url, 1920.0, 1.0),
             RemoteImageStatus::Failed
         ));
+        assert!(
+            s.images.borrow().is_failed(&other_key),
+            "retrying one screenshot must not evict unrelated Store room cache entries"
+        );
     }
 
     #[test]
@@ -1426,11 +1487,31 @@ mod tests {
             "distant screenshot 4 must not be fetched at 1920"
         );
 
+        assert!(
+            rt.presented("top-bar-scrim").is_none(),
+            "lightbox modal below title bar must not paint a manual top-bar-scrim"
+        );
+        assert!(rt.presented("store-lightbox-stage").is_some());
+
+        rt.key(rune::KeyEvent {
+            key: Key::Left,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(2.0 / 60.0);
+        assert_eq!(rt.state.store_ext.lightbox_index, Some(1));
+
+        rt.key(rune::KeyEvent {
+            key: Key::Right,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert_eq!(rt.state.store_ext.lightbox_index, Some(2));
+
         rt.key(rune::KeyEvent {
             key: Key::Escape,
             mods: rune::Mods::default(),
         });
-        rt.frame(2.0 / 60.0);
+        rt.frame(4.0 / 60.0);
         assert_eq!(rt.state.store_ext.lightbox_index, None);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
@@ -1486,5 +1567,79 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.presented("sg-trailer-standalone").is_some());
+    }
+
+    #[test]
+    fn store_trailer_pause_and_resume_flips_state_and_button_label() {
+        let mut s = AppState::with_demo_games();
+        s.status = HostStatus::Connected;
+        s.switch_room(crate::state::Room::Store);
+        s.open_store_game("42");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "42".into(),
+            name: "Trailer Test".into(),
+            media: vec![StoreMedia {
+                thumb: String::new(),
+                hls: Some("https://cdn.example/trailer.mpd".into()),
+                av1: None,
+            }],
+            ..Default::default()
+        });
+        s.store_ext.shown_media = Some(ShownMedia::Trailer(0));
+        s.store_ext.trailer_seen_frame = true;
+        s.store_ext.trailer_playing = true;
+        s.store_ext.trailer_mf = Some(Box::new(NativeMediaSession::for_test(
+            NativeMediaState::Playing,
+            8.0,
+            Some(60.0),
+        )));
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y_label = |rt: &rune::Runtime<AppState>| -> Option<String> {
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .find(|(_, n)| matches!(n.label(), Some("Play trailer" | "Pause trailer")))
+                .and_then(|(_, n)| n.label().map(str::to_string))
+        };
+        assert_eq!(a11y_label(&rt).as_deref(), Some("Pause trailer"));
+
+        let (px, py) = rt.find("sg-trailer-play").expect("sg-trailer-play");
+        rt.pointer_move(px, py);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(!rt.state.store_ext.trailer_playing);
+        assert_eq!(
+            rt.state.store_ext.trailer_mf.as_ref().map(|m| m.state()),
+            Some(NativeMediaState::Paused)
+        );
+        assert_eq!(a11y_label(&rt).as_deref(), Some("Play trailer"));
+
+        let (px, py) = rt.find("sg-trailer-play").expect("sg-trailer-play");
+        rt.pointer_move(px, py);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(rt.state.store_ext.trailer_playing);
+        assert_eq!(
+            rt.state.store_ext.trailer_mf.as_ref().map(|m| m.state()),
+            Some(NativeMediaState::Playing)
+        );
+        assert_eq!(a11y_label(&rt).as_deref(), Some("Pause trailer"));
     }
 }

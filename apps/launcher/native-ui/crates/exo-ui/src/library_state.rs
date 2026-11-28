@@ -2513,10 +2513,14 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
     }
 
     if !s.library_all_games && !s.library_show_hidden {
-        if s.library_search_open && ev.key == Key::Escape {
-            s.library_search.text.clear();
-            s.library_search.sync_invariants();
-            s.library_search_open = false;
+        if ev.key == Key::Escape && (s.library_search_open || !s.library_search.text.is_empty()) {
+            if !s.library_search.text.is_empty() {
+                s.library_search.text.clear();
+                s.library_search.sync_invariants();
+                tx.focus("library-search-input", false);
+            } else {
+                s.library_search_open = false;
+            }
             return true;
         }
         if matches!(ev.key, Key::Left | Key::Right) && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt
@@ -2538,6 +2542,13 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
             }
         }
         return false;
+    }
+
+    if ev.key == Key::Escape && !s.library_search.text.is_empty() {
+        s.library_search.text.clear();
+        s.library_search.sync_invariants();
+        tx.focus("all-games-search-input", false);
+        return true;
     }
 
     let (_, tiles, _, _, _, _) = s.all_games_view_model();
@@ -2966,5 +2977,90 @@ mod tests {
         assert!(s.tick_library(0.30));
         assert!(s.lib.home_extras_pending_id.is_none());
         assert_eq!(s.lib.home_extras_due_secs, 0.0);
+    }
+
+    #[test]
+    fn library_store_filter_agrees_with_tiles_shown_store() {
+        let steam_merged = Game {
+            id: "steam:3950020".into(),
+            title: "Merged Game".into(),
+            store: "steam".into(),
+            stores: vec!["steam".into(), "epic".into()],
+            installed: true,
+            owned: true,
+            ..Default::default()
+        };
+        let epic_only = Game {
+            id: "epic:fn".into(),
+            title: "Epic Only".into(),
+            store: "epic".into(),
+            stores: vec!["epic".into()],
+            installed: true,
+            owned: true,
+            ..Default::default()
+        };
+        let epic_chip = vec![LibraryChip::Store("epic".into())];
+        let empty = HashSet::new();
+        assert!(!chips_match(&epic_chip, &steam_merged, 0, &empty));
+        assert!(chips_match(&epic_chip, &epic_only, 0, &empty));
+    }
+
+    #[test]
+    fn escape_in_library_search_clears_text_first_then_closes() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Library;
+        s.library_search_open = true;
+        s.library_search.text = "elden".into();
+        s.library_search.sync_invariants();
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.update(|st, tx| {
+            assert!(handle_library_key(
+                st,
+                &KeyEvent {
+                    key: Key::Escape,
+                    mods: rune::Mods::default(),
+                },
+                tx
+            ));
+        });
+        assert!(rt.state.library_search.text.is_empty());
+        assert!(rt.state.library_search_open);
+
+        rt.update(|st, tx| {
+            assert!(handle_library_key(
+                st,
+                &KeyEvent {
+                    key: Key::Escape,
+                    mods: rune::Mods::default(),
+                },
+                tx
+            ));
+        });
+        assert!(!rt.state.library_search_open);
+
+        rt.update(|st, _| {
+            st.library_all_games = true;
+            st.library_search.text = "cyber".into();
+            st.library_search.sync_invariants();
+        });
+        rt.update(|st, tx| {
+            assert!(st.dismiss_top_layer_tx(tx));
+        });
+        assert!(rt.state.library_search.text.is_empty());
+        assert!(rt.state.library_all_games);
+
+        rt.update(|st, tx| {
+            assert!(st.dismiss_top_layer_tx(tx));
+        });
+        assert!(!rt.state.library_all_games);
     }
 }

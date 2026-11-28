@@ -1,3 +1,6 @@
+using System.Text.Json;
+using ExoLauncher.Adapters;
+using ExoLauncher.Helpers;
 using ExoLauncher.Models;
 
 namespace ExoLauncher.Services;
@@ -24,8 +27,30 @@ internal sealed record AntiCheatClassRule(
     GameAntiCheatClass Class,
     string Notes);
 
+internal sealed record LocalGameMetadata(
+    IReadOnlyList<int> SteamTagIds,
+    IReadOnlyList<string> TagsAndGenres);
+
 internal static class AntiCheatClass
 {
+    internal const DllModPolicy UnlistedAntiCheatDefault = DllModPolicy.OptInWithBanRiskConfirmation;
+
+    internal static readonly IReadOnlySet<int> CompetitiveSteamTagIds = new HashSet<int>
+    {
+        1775,
+        3878,
+        5055,
+        176981,
+        1718,
+        1199779,
+    };
+
+    private const long MaxStoreItemsFileBytes = 16L * 1024 * 1024;
+    private static readonly Lock StoreItemsGate = new();
+    private static string? _storeItemsPath;
+    private static long _storeItemsTicks;
+    private static Dictionary<string, int[]> _storeItemTags = new(StringComparer.Ordinal);
+
     internal static readonly IReadOnlyList<AntiCheatClassRule> PerGameTable =
     [
         new("steam:3513350", "wutheringwaves", GameAntiCheatClass.OnlineNonCompetitivePve, "Online gacha/PvE action RPG (Anti-Cheat Expert)."),
@@ -43,9 +68,22 @@ internal static class AntiCheatClass
         new("steam:553850", "helldivers2", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE shooter (nProtect GameGuard)."),
         new("steam:2074920", "thefirstdescendant", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE shooter (EAC)."),
         new("steam:2246340", "monsterhunterwilds", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE action RPG."),
+        new("steam:2139460", "oncehuman", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE survival RPG (NetEase anti-cheat, listed in AntiCheatCheck.KnownGames)."),
+        new("steam:3564740", "wherewindsmeet", GameAntiCheatClass.OnlineNonCompetitivePve, "Single-player and co-op PvE open-world action RPG (NetEase anti-cheat, listed in AntiCheatCheck.KnownGames)."),
+        new("steam:1599340", "lostark", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE action MMORPG (Easy Anti-Cheat, verified in Steam appinfo)."),
+        new("steam:1361210", "warhammer40000darktide", GameAntiCheatClass.OnlineNonCompetitivePve, "4-player online co-op PvE action game (Easy Anti-Cheat)."),
+        new("steam:552500", "warhammervermintide2", GameAntiCheatClass.OnlineNonCompetitivePve, "4-player online co-op PvE action game (Easy Anti-Cheat, with Modded Realm)."),
+        new("steam:1056640", "phantasystaronline2newgenesis", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE action RPG (nProtect GameGuard)."),
+        new("steam:216150", "maplestory", GameAntiCheatClass.OnlineNonCompetitivePve, "Online PvE MMORPG (Nexon Game Security)."),
+        new("steam:680420", "outriders", GameAntiCheatClass.OnlineNonCompetitivePve, "Online co-op PvE looter-shooter (Easy Anti-Cheat)."),
+        new("steam:2668080", "snowbreakcontainmentzone", GameAntiCheatClass.OnlineNonCompetitivePve, "Online single-player and co-op PvE gacha shooter (Anti-Cheat Expert)."),
+        new(null, "infinitynikki", GameAntiCheatClass.OnlineNonCompetitivePve, "Online single-player and co-op PvE open-world adventure game (Anti-Cheat Expert)."),
 
         new("steam:1245620", "eldenring", GameAntiCheatClass.OfflineAntiCheat, "Single-player/offline-capable title shipping EAC."),
+        new("steam:2622380", "eldenringnightreign", GameAntiCheatClass.OfflineAntiCheat, "Single-player and co-op PvE action RPG shipping EAC with offline solo play."),
         new("steam:1888160", "armoredcorevifiresofrubicon", GameAntiCheatClass.OfflineAntiCheat, "Single-player/offline-capable title shipping EAC."),
+        new("steam:1501750", "lordsofthefallen", GameAntiCheatClass.OfflineAntiCheat, "Single-player and co-op action RPG shipping EAC with offline mode."),
+        new("steam:454650", "dragonballxenoverse2", GameAntiCheatClass.OfflineAntiCheat, "Single-player and co-op action RPG shipping EAC with offline play."),
         new("steam:251570", "7daystodie", GameAntiCheatClass.OfflineAntiCheat, "Official offline/no-EAC launch mode supported."),
         new("steam:976730", "halothemasterchiefcollection", GameAntiCheatClass.OfflineAntiCheat, "Official Anti-Cheat Disabled offline campaign mode supported."),
 
@@ -90,7 +128,10 @@ internal static class AntiCheatClass
         .GroupBy(r => r.TitleKey, StringComparer.Ordinal)
         .ToDictionary(g => g.Key, g => g.First().Class, StringComparer.Ordinal);
 
-    internal static GameAntiCheatClass Classify(GameEntry game, AntiCheatCheck.Answer antiCheat)
+    internal static GameAntiCheatClass Classify(GameEntry game, AntiCheatCheck.Answer antiCheat) =>
+        Classify(game, antiCheat, ReadLocalMetadata(game));
+
+    internal static GameAntiCheatClass Classify(GameEntry game, AntiCheatCheck.Answer antiCheat, LocalGameMetadata? localMetadata)
     {
         if (AntiCheatCheck.IsRiot(game) || antiCheat.Names.Contains(DlssSwapService.RiotVanguard))
             return GameAntiCheatClass.CompetitivePvpOnline;
@@ -102,9 +143,6 @@ internal static class AntiCheatClass
                 : GameAntiCheatClass.NoAntiCheat;
         }
 
-        if (antiCheat.Kind == AntiCheatCheck.Kind.Unknown)
-            return GameAntiCheatClass.CompetitivePvpOnline;
-
         if (!string.IsNullOrEmpty(game.Id) && ById.TryGetValue(game.Id, out var byId))
             return byId;
 
@@ -115,8 +153,193 @@ internal static class AntiCheatClass
         if (key.StartsWith("callofduty", StringComparison.Ordinal) || key.StartsWith("battlefield", StringComparison.Ordinal))
             return GameAntiCheatClass.CompetitivePvpOnline;
 
-        return GameAntiCheatClass.CompetitivePvpOnline;
+        if (IsUnknownAntiCheat(antiCheat))
+            return GameAntiCheatClass.CompetitivePvpOnline;
+
+        if (HasCompetitiveStoreMetadata(localMetadata))
+            return GameAntiCheatClass.CompetitivePvpOnline;
+
+        return ClassForPolicy(UnlistedAntiCheatDefault);
     }
+
+    internal static bool IsUnknownAntiCheat(AntiCheatCheck.Answer antiCheat)
+    {
+        if (antiCheat.Kind is AntiCheatCheck.Kind.Unknown or AntiCheatCheck.Kind.PossiblyVac)
+            return true;
+        var label = antiCheat.Label;
+        if (string.IsNullOrWhiteSpace(label) || IsUnknownAntiCheatLabel(label))
+            return true;
+        return antiCheat.Names.Any(IsUnknownAntiCheatLabel);
+    }
+
+    internal static bool IsUnknownAntiCheatLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return true;
+        var trimmed = label.Trim();
+        if (AntiCheatCheck.IsUnknownLabel(trimmed)
+            || string.Equals(trimmed, "Unknown", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, AntiCheatCheck.SteamListed, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, AntiCheatCheck.PossiblyVacName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return NormalizeMetadataText(trimmed)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Any(token => token == "unknown");
+    }
+
+    internal static bool HasCompetitiveStoreMetadata(LocalGameMetadata? metadata)
+    {
+        if (metadata is null) return false;
+        if (metadata.SteamTagIds is { Count: > 0 } && metadata.SteamTagIds.Any(CompetitiveSteamTagIds.Contains))
+            return true;
+        return metadata.TagsAndGenres is { Count: > 0 } && metadata.TagsAndGenres.Any(IsCompetitiveTagOrGenre);
+    }
+
+    internal static bool IsCompetitiveTagOrGenre(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var normalized = NormalizeMetadataText(text);
+        if (normalized.Length == 0) return false;
+        var tokens = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (token is "pvp" or "competitive" or "moba" or "esport" or "esports" or "battleroyale" or "extractionshooter")
+                return true;
+            if (i + 1 < tokens.Length)
+            {
+                var next = tokens[i + 1];
+                if ((token == "battle" && next == "royale")
+                    || (token == "extraction" && next == "shooter")
+                    || (token == "e" && next is "sport" or "sports"))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static string NormalizeMetadataText(string text)
+    {
+        var chars = new char[text.Length];
+        var len = 0;
+        var prevSpace = true;
+        foreach (var c in text)
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                chars[len++] = char.ToLowerInvariant(c);
+                prevSpace = false;
+            }
+            else if (!prevSpace)
+            {
+                chars[len++] = ' ';
+                prevSpace = true;
+            }
+        }
+        while (len > 0 && chars[len - 1] == ' ') len--;
+        return new string(chars, 0, len);
+    }
+
+    internal static LocalGameMetadata ReadLocalMetadata(GameEntry game)
+    {
+        var tagIds = new List<int>();
+        var frameGenTags = FrameGenFacts.CachedTags(game.Id ?? "", game.Title ?? "");
+        if (frameGenTags.Count > 0) tagIds.AddRange(frameGenTags);
+
+        var appId = AntiCheatCheck.SteamAppId(game)?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (appId is not null)
+        {
+            var itemsPath = StoreService.ItemsFile;
+            var cachedStoreTags = ReadCachedStoreItemTags(itemsPath, appId);
+            if (cachedStoreTags.Length > 0) tagIds.AddRange(cachedStoreTags);
+        }
+
+        var textTags = new List<string>();
+        if (!string.IsNullOrEmpty(game.Id) && GameWiki.CachedFacts(game.Id) is { } wiki)
+        {
+            if (wiki.Genres is { Count: > 0 }) textTags.AddRange(wiki.Genres);
+            if (wiki.Modes is { Count: > 0 }) textTags.AddRange(wiki.Modes);
+        }
+        var steamWords = SteamAppTags.For(game);
+        if (steamWords.Length > 0) textTags.AddRange(steamWords);
+
+        return new LocalGameMetadata(tagIds, textTags);
+    }
+
+    internal static int[] ReadCachedStoreItemTags(string itemsFilePath, string appId)
+    {
+        if (string.IsNullOrWhiteSpace(itemsFilePath) || string.IsNullOrWhiteSpace(appId))
+            return [];
+        try
+        {
+            if (!File.Exists(itemsFilePath)) return [];
+            var info = new FileInfo(itemsFilePath);
+            if (info.Length <= 0 || info.Length > MaxStoreItemsFileBytes) return [];
+            var ticks = info.LastWriteTimeUtc.Ticks;
+            lock (StoreItemsGate)
+            {
+                if (!string.Equals(_storeItemsPath, itemsFilePath, StringComparison.OrdinalIgnoreCase) || _storeItemsTicks != ticks)
+                {
+                    _storeItemTags = ParseStoreItemTags(itemsFilePath);
+                    _storeItemsPath = itemsFilePath;
+                    _storeItemsTicks = ticks;
+                }
+                return _storeItemTags.TryGetValue(appId, out var found) ? found : [];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static Dictionary<string, int[]> ParseStoreItemTags(string itemsFilePath)
+    {
+        var result = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        using var stream = new FileStream(itemsFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var doc = JsonDocument.Parse(stream);
+        if (!TryGetPropertyIgnoreCase(doc.RootElement, "items", out var items) || items.ValueKind != JsonValueKind.Object)
+            return result;
+        foreach (var entry in items.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Object) continue;
+            if (!TryGetPropertyIgnoreCase(entry.Value, "tags", out var tags) || tags.ValueKind != JsonValueKind.Array) continue;
+            var list = new List<int>();
+            foreach (var tag in tags.EnumerateArray())
+            {
+                if (tag.ValueKind == JsonValueKind.Number && tag.TryGetInt32(out var id) && id > 0)
+                    list.Add(id);
+            }
+            if (list.Count > 0) result[entry.Name] = [.. list];
+        }
+        return result;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+    {
+        if (obj.TryGetProperty(name, out value)) return true;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    private static GameAntiCheatClass ClassForPolicy(DllModPolicy policy) => policy switch
+    {
+        DllModPolicy.Allowed => GameAntiCheatClass.NoAntiCheat,
+        DllModPolicy.AllowedWithOfflineNote => GameAntiCheatClass.OfflineAntiCheat,
+        DllModPolicy.OptInWithBanRiskConfirmation => GameAntiCheatClass.OnlineNonCompetitivePve,
+        _ => GameAntiCheatClass.CompetitivePvpOnline,
+    };
 
     internal static string WireClass(GameEntry game, AntiCheatCheck.Answer? cachedAnswer)
     {
@@ -167,8 +390,10 @@ internal static class AntiCheatClass
     internal static string BanRiskConfirmation(string gameTitle, string? antiCheatName)
     {
         var title = string.IsNullOrWhiteSpace(gameTitle) ? "This game" : gameTitle.Trim();
-        var ac = string.IsNullOrWhiteSpace(antiCheatName) ? "anti-cheat" : antiCheatName.Trim();
-        return $"{title} runs {ac}. A mod loading into it can get the account banned.";
+        var ac = IsUnknownAntiCheatLabel(antiCheatName)
+            ? "anti-cheat"
+            : antiCheatName!.Trim();
+        return $"{title} runs {ac}. It may object to modified files and your account could be actioned.";
     }
 
     internal static string OfflineOneTimeNote(string gameTitle)

@@ -51,27 +51,24 @@ public class VoiceLabChainTests
     {
         var def = VoiceProcessing.From(new AppSettings
         {
-            DiscordNoiseSuppression = true,
-            DiscordNoiseSuppressionKind = "exo",
-            DiscordVoiceTier = "auto",
+            DiscordNoiseSuppression = false,
+            DiscordNoiseSuppressionKind = "standard",
+            DiscordVoiceTier = "cpu",
             DiscordVoiceIsolation = true,
             DiscordLoopbackEchoCancellation = true,
+            DiscordPushToTalk = true,
+            DiscordPttDelay = 250,
         });
         Assert.Equal("exo", def.Profile);
         Assert.Equal("exo", def.Suppressor);
         Assert.Equal("auto", def.VoiceTier);
-        Assert.True(def.VoiceIsolation);
-        Assert.True(def.LoopbackEcho);
-
-        var dfn = VoiceProcessing.From(new AppSettings
-        {
-            DiscordNoiseSuppression = true,
-            DiscordNoiseSuppressionKind = "exo-dfn3",
-            DiscordVoiceTier = "cpu",
-        });
-        Assert.Equal("exo", dfn.Profile);
-        Assert.Equal("exo-dfn3", dfn.Suppressor);
-        Assert.Equal("cpu", dfn.VoiceTier);
+        Assert.True(def.NoiseSuppression);
+        Assert.True(def.EchoCancellation);
+        Assert.True(def.AutoSensitivity);
+        Assert.False(def.VoiceIsolation);
+        Assert.False(def.LoopbackEcho);
+        Assert.True(def.PushToTalk);
+        Assert.Equal(250, def.PttDelay);
     }
 
     [Fact]

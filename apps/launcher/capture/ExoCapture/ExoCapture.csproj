@@ -17,6 +17,7 @@
     <AssemblyName>ExoCapture</AssemblyName>
     <RootNamespace>ExoCapture</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('..\..\ExoLauncher\Assets\ExoLauncher.ico')">..\..\ExoLauncher\Assets\ExoLauncher.ico</ApplicationIcon>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
@@ -29,7 +30,8 @@
     <MetricsSupport>false</MetricsSupport>
     <DebugType>pdbonly</DebugType>
     <StripSymbols>true</StripSymbols>
-    <Product>Exo Capture</Product>
+    <Product>Exo Launcher</Product>
+    <AssemblyTitle>Exo Launcher capture</AssemblyTitle>
     <Company>Exo</Company>
     <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
     <Description>Exo Capture: instant replay, recording, snips and Go Live for Exo Launcher.</Description>

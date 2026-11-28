@@ -108,8 +108,17 @@ impl Default for PowerGuardUiState {
 }
 
 impl PowerGuardUiState {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn should_poll(room: Room, any_game_running: bool) -> bool {
         room == Room::ExoAi || any_game_running
+    }
+
+    pub fn should_poll_focused(room: Room, window_focused: bool, any_game_running: bool) -> bool {
+        (room == Room::ExoAi && window_focused) || any_game_running
+    }
+
+    pub fn poll_interval_secs(any_game_running: bool) -> f64 {
+        if any_game_running { 2.0 } else { 1.0 }
     }
 
     fn record_sample(&mut self) {
@@ -168,7 +177,7 @@ impl AppState {
         self.tick_power_guard_with_tx(now, None)
     }
 
-    pub fn tick_power_guard_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
+    pub fn tick_power_guard_with_tx(&mut self, now: f64, mut tx: Option<&mut rune::Tx>) -> bool {
         let mut changed = self.recover_power_guard_journal_if_needed();
         let any_game_running = self.games.iter().any(|g| g.is_running);
 
@@ -181,7 +190,11 @@ impl AppState {
         }
         self.pc.power_guard_ui.last_any_game_running = any_game_running;
 
-        let active = PowerGuardUiState::should_poll(self.room, any_game_running);
+        let active = PowerGuardUiState::should_poll_focused(
+            self.room,
+            self.chrome.window_focused,
+            any_game_running,
+        );
 
         if !active {
             if self.pc.power_guard_ui.controller.is_running() {
@@ -197,16 +210,17 @@ impl AppState {
             return changed;
         }
 
-        let next_due = self.pc.power_guard_ui.last_poll_at + 0.9;
+        let interval = PowerGuardUiState::poll_interval_secs(any_game_running);
+        let next_due = self.pc.power_guard_ui.last_poll_at + interval;
         if now < next_due {
-            if let Some(t) = tx {
+            if let Some(t) = tx.as_deref_mut() {
                 t.wake_at(next_due);
             }
             return changed;
         }
         self.pc.power_guard_ui.last_poll_at = now;
-        if let Some(t) = tx {
-            t.wake_at(now + 0.9);
+        if let Some(t) = tx.as_deref_mut() {
+            t.wake_at(now + interval);
         }
 
         let started = self.pc.power_guard_ui.controller.ensure_started(1_000);
@@ -215,6 +229,10 @@ impl AppState {
             self.pc.power_guard_ui.sidecar_missing = !started;
             changed = true;
         }
+
+        let prev_warn = gpu_tile_warning(&self.pc.power_guard_ui);
+        let prev_shutdown = self.pc.power_guard_ui.live.shutdown_countdown_secs;
+        let prev_note = self.pc.power_guard_ui.live.last_action_note.clone();
 
         let maybe_eval = self
             .pc
@@ -225,7 +243,23 @@ impl AppState {
         if let Some(eval) = maybe_eval {
             self.pc.power_guard_ui.record_sample();
             self.handle_power_guard_action(&eval.action, eval.severity, &eval.alerts);
-            return true;
+            let next_warn = gpu_tile_warning(&self.pc.power_guard_ui);
+            let popover_needs_redraw = matches!(
+                self.pc.part_menu,
+                Some(crate::pc_state::PcPartMenu::Graphics | crate::pc_state::PcPartMenu::GpuLive)
+            );
+            let structural = changed
+                || prev_warn != next_warn
+                || prev_shutdown != self.pc.power_guard_ui.live.shutdown_countdown_secs
+                || prev_note != self.pc.power_guard_ui.live.last_action_note
+                || popover_needs_redraw;
+            if structural {
+                return true;
+            }
+            if let Some(t) = tx {
+                t.live_only();
+            }
+            return false;
         }
         changed
     }
@@ -626,8 +660,10 @@ fn power_guard_status(pg: &PowerGuardUiState) -> (&'static str, BadgeTone) {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 const POWER_GUARD_PROMISE: &str = "Watches your graphics card’s power, heat, and power connector, and warns you if one stays dangerously high.";
 
+#[cfg_attr(not(test), allow(dead_code))]
 struct Reading {
     key: &'static str,
     label: &'static str,
@@ -638,6 +674,7 @@ struct Reading {
     marks: Vec<usize>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn span_of(series: &[Option<f64>], floor: f64, min_span: f64, ceil: Option<f64>) -> (f64, f64) {
     let seen: Vec<f64> = series.iter().flatten().copied().collect();
     let lo = seen.iter().copied().fold(f64::INFINITY, f64::min);
@@ -653,6 +690,7 @@ fn span_of(series: &[Option<f64>], floor: f64, min_span: f64, ceil: Option<f64>)
     ((mid - half).max(floor), mid + half)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn power_cut_marks(pg: &PowerGuardUiState) -> Vec<usize> {
     let Some(first) = pg.trace.front().map(|p| p.ts_ms) else {
         return Vec::new();
@@ -666,6 +704,7 @@ fn power_cut_marks(pg: &PowerGuardUiState) -> Vec<usize> {
         .collect()
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn readings(pg: &PowerGuardUiState) -> Vec<Reading> {
     let Some(snap) = pg.live.snapshot.as_ref() else {
         return Vec::new();
@@ -751,7 +790,23 @@ fn readings(pg: &PowerGuardUiState) -> Vec<Reading> {
     out
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const MIN_SPARKLINE_POINTS: usize = 5;
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn has_enough_sparkline_points(series: &[Option<f64>]) -> bool {
+    series
+        .iter()
+        .filter(|v| v.is_some_and(f64::is_finite))
+        .count()
+        >= MIN_SPARKLINE_POINTS
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 fn trace_shape(series: &[Option<f64>], (lo, hi): (f64, f64), marks: &[usize]) -> Shape {
+    if !has_enough_sparkline_points(series) {
+        return Shape::new();
+    }
     let cap = TRACE_CAP.max(2);
     let first_slot = cap.saturating_sub(series.len());
     let x_of = |i: usize| (first_slot + i) as f32;
@@ -764,13 +819,18 @@ fn trace_shape(series: &[Option<f64>], (lo, hi): (f64, f64), marks: &[usize]) ->
     let mut run: Vec<[f32; 2]> = Vec::new();
     for (i, v) in series.iter().enumerate() {
         match v {
-            Some(v) => run.push([x_of(i), y_of(*v)]),
-            None => {
-                shape = shape.stroke(std::mem::take(&mut run), 1.5, FG);
+            Some(v) if v.is_finite() => run.push([x_of(i), y_of(*v)]),
+            _ => {
+                if run.len() >= 2 {
+                    shape = shape.stroke(std::mem::take(&mut run), 1.5, FG);
+                } else {
+                    run.clear();
+                }
             }
         }
     }
-    if let Some(last) = run.last().copied() {
+    if run.len() >= 2 {
+        let last = *run.last().unwrap();
         shape = shape
             .stroke(run, 1.5, FG)
             .line(last, last, 4.0, LineCap::Round, FG);
@@ -778,15 +838,14 @@ fn trace_shape(series: &[Option<f64>], (lo, hi): (f64, f64), marks: &[usize]) ->
     shape
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn swap_value() -> Transition {
     Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn reading_view(r: Reading) -> El {
-    let seconds = r.series.len();
-    let trace_label = format!("{} over the last {seconds} s", r.label);
-    let shape = trace_shape(&r.series, r.range, &r.marks);
-    col()
+    let mut cell = col()
         .key(format!("pg-reading-{}", r.key))
         .grow(1.0)
         .min_w(0.0)
@@ -817,17 +876,58 @@ fn reading_view(r: Reading) -> El {
                         .min_w(0.0)
                         .pb(2.0)
                 })),
-        )
-        .child(
+        );
+    if has_enough_sparkline_points(&r.series) {
+        let seconds = r.series.len();
+        let trace_label = format!("{} over the last {seconds} s", r.label);
+        let shape = trace_shape(&r.series, r.range, &r.marks);
+        cell = cell.child(
             canvas(shape)
                 .key(format!("pg-trace-{}", r.key))
                 .label(trace_label)
                 .w_full()
                 .h(30.0)
                 .mt(2.0),
-        )
+        );
+    }
+    cell
 }
 
+pub(crate) fn gpu_tile_warning(pg: &PowerGuardUiState) -> Option<(bool, String)> {
+    if let Some(rem) = pg.live.shutdown_countdown_secs {
+        return Some((
+            true,
+            format!("Shutting down in {rem} s to protect your GPU"),
+        ));
+    }
+    if let Some(ref ev) = pg.live.evaluation
+        && ev.severity != Severity::Normal
+    {
+        let critical = ev.severity == Severity::Critical;
+        let msg = ev
+            .alerts
+            .first()
+            .map(|a| a.message.clone())
+            .unwrap_or_else(|| "High GPU power or heat".into());
+        return Some((critical, msg));
+    }
+    if let Some(ref snap) = pg.live.snapshot {
+        let (word, tone) = format_throttle_badge(snap.throttle_flags);
+        if matches!(tone, BadgeTone::Bad) {
+            return Some((true, format!("{word} active")));
+        }
+        if matches!(tone, BadgeTone::Warn) {
+            return Some((false, format!("{word} active")));
+        }
+    }
+    None
+}
+
+pub(crate) fn status_summary(pg: &PowerGuardUiState) -> (&'static str, BadgeTone) {
+    power_guard_status(pg)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn card_view(s: &AppState) -> El {
     let pg = &s.pc.power_guard_ui;
     let (status_word, status_tone) = power_guard_status(pg);
@@ -921,14 +1021,48 @@ pub(crate) fn view(s: &AppState) -> El {
         .snapshot
         .as_ref()
         .map(format_headline_metrics)
-        .filter(|m| !m.is_empty())
-        .unwrap_or_else(|| POWER_GUARD_PROMISE.into());
-    col().w_full().child(menu_row(
+        .filter(|m| !m.is_empty());
+    let mut wrap = col().w_full().child(menu_row(
         "Power guard",
-        Some(detail),
+        detail,
         None,
         status_badge(status_word.into(), status_tone),
-    ))
+    ));
+    if let Some((critical, msg)) = gpu_tile_warning(pg) {
+        wrap = wrap.child(
+            text(msg)
+                .font(type_small())
+                .color(if critical { bad() } else { warn() })
+                .w_full()
+                .wrap()
+                .pb(6.0),
+        );
+    }
+    if let Some(rem) = pg.live.shutdown_countdown_secs {
+        wrap = wrap.child(
+            row().w_full().pb(8.0).child(
+                menu_btn(
+                    "pg-card-cancel-shutdown".into(),
+                    format!("Cancel shutdown ({rem} s)"),
+                    false,
+                    true,
+                    false,
+                )
+                .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
+            ),
+        );
+    }
+    if let Some(ref note) = pg.live.last_action_note {
+        wrap = wrap.child(
+            text(note.clone())
+                .font(type_small())
+                .color(FG)
+                .w_full()
+                .wrap()
+                .pb(4.0),
+        );
+    }
+    wrap
 }
 
 #[cfg(test)]
@@ -1172,5 +1306,69 @@ mod tests {
         amd_wireview.connector = Some(decode_wireview_frame(&raw).unwrap().connector);
         s.ingest_power_guard_snapshot_for_test(amd_wireview);
         let _ = card_view(&s);
+    }
+
+    #[test]
+    fn sparkline_hides_under_five_points_and_renders_gaps_without_dashes() {
+        assert!(!has_enough_sparkline_points(&[
+            Some(10.0),
+            Some(12.0),
+            None,
+            Some(14.0),
+            Some(15.0),
+        ]));
+        assert!(has_enough_sparkline_points(&[
+            Some(10.0),
+            Some(12.0),
+            None,
+            Some(14.0),
+            Some(15.0),
+            Some(16.0),
+        ]));
+
+        let mut s = AppState::with_demo_games();
+        s.pc.power_guard_ui.dev_mock_actions = true;
+        for i in 0..3u64 {
+            s.ingest_power_guard_snapshot_for_test(make_snap(
+                1_000 + i * 1_000,
+                GpuVendor::Nvidia,
+                BackendKind::NvidiaNvmlNvapi,
+                "NVIDIA GeForce RTX 3070",
+            ));
+        }
+        let mut rt = rune::Runtime::new(
+            s,
+            |st: &AppState, _| card_view(st),
+            (1200.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("pg-reading-power").is_some(),
+            "reading value should show immediately"
+        );
+        assert!(
+            rt.presented("pg-trace-power").is_none(),
+            "sparkline canvas must not render before 5 valid points exist"
+        );
+
+        for i in 3..6u64 {
+            rt.state.ingest_power_guard_snapshot_for_test(make_snap(
+                1_000 + i * 1_000,
+                GpuVendor::Nvidia,
+                BackendKind::NvidiaNvmlNvapi,
+                "NVIDIA GeForce RTX 3070",
+            ));
+        }
+        rt.update(|_, _| {});
+        rt.frame(2.0);
+        rt.settle_all();
+        rt.frame(2.1);
+        assert!(
+            rt.presented("pg-trace-power").is_some(),
+            "sparkline canvas should appear once 5 valid points exist"
+        );
     }
 }

@@ -155,11 +155,11 @@ pub fn folder_card(
         ))
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
+        .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .size(card_w, card_h)
         .radius(RADIUS_CARD)
@@ -186,7 +186,16 @@ pub fn folder_card(
             s.input_mode = InputMode::Pointer;
             s.open_folder_context_menu(fid_ctx.clone(), p.x, p.y);
         })
-        .child(art);
+        .child(art)
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_CARD)
+                .continuous_corners()
+                .fill(hover_fill())
+                .border(1.0, FG.alpha(0.18))
+                .group_opacity(0.0, 1.0)
+                .inert(),
+        );
 
     if !selecting {
         card = card
@@ -772,8 +781,8 @@ fn folder_sheet_body(
                 .size(24.0, 24.0)
                 .radius(RADIUS_PILL)
                 .fill(folder_color_swatch(cid, 1.0))
-                .hover(folder_color_swatch(cid, 0.88))
-                .press(folder_color_swatch(cid, 0.76))
+                .hover(FG.alpha(0.16))
+                .press(BG.alpha(0.18))
                 .hover_motion(SPRING_QUICK, SPRING_BASE)
                 .motion(SPRING_BASE)
                 .on_press(move |s: &mut AppState| {

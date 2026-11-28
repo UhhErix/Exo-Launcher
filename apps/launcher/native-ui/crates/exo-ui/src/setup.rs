@@ -6,14 +6,15 @@ use crate::settings_state::{
 };
 use crate::state::{AppState, HostStatus, Room};
 use exo_kit::{
-    BG, Btn, FG, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, Switch, TRANSPARENT, amoled_card, bad,
-    exo_mark, fg_faint, fg_muted, glass_control_fill, glass_panel, glass_rim_bottom, glass_rim_top,
-    good, hairline, hover_fill, icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad,
-    icon_headphones, icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music,
-    icon_search, icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition,
-    pressed_fill, progress_bar_fill, scaled, scrim_fill, store_logo_or_fallback, subtle_fill,
-    type_body, type_first_run, type_page, type_small, type_title,
+    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    Switch, TRANSPARENT, amoled_card, bad, exo_mark, fg_faint, fg_muted, focus_ring_color,
+    glass_control_fill, glass_panel, glass_rim_bottom, glass_rim_top, good, hairline, hover_fill,
+    icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad, icon_headphones,
+    icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music, icon_search,
+    icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition, pressed_fill,
+    progress_bar_fill, scaled, scrim_fill, store_logo_or_fallback, subtle_fill, type_body,
+    type_first_run, type_page, type_small, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollSpec, Side, SpringPair, SurfaceFit, Transition, col, el, row,
@@ -748,6 +749,7 @@ fn track_cell(s: &AppState, i: usize) -> El {
         .checked(current)
         .focus_selected(current)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -755,6 +757,7 @@ fn track_cell(s: &AppState, i: usize) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h(TRACK_H)
+        .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
@@ -1512,6 +1515,7 @@ fn bay(s: &AppState, i: usize, dev: &exo_rpc::PeripheralCard, fact_rows: usize, 
         .role("button")
         .label(format!("Open {}", dev.name))
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -2433,6 +2437,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
                 .checked(active)
                 .focus_selected(active)
                 .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
                 .cursor(Cursor::Pointer)
                 .press_on_down()

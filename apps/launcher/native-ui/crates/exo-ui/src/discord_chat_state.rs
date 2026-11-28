@@ -28,11 +28,1017 @@ use exo_rpc::{
     METHOD_DISCORD_STICKERS, METHOD_DISCORD_THREAD, METHOD_DISCORD_TYPING, METHOD_DISCORD_UNREADS,
     METHOD_DISCORD_UPLOAD, METHOD_FRIENDS_BADGE, METHOD_SPOTIFY_LINK, SpotifyLinkReply, base64,
 };
-use rune::TextEdit;
+use rune::{Image, Pixels, Player, PlayerState, Shape, TextEdit, Tx, Waker};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+pub const MAX_INLINE_GIF_PLAYERS: usize = 4;
+const MAX_LOTTIE_SHAPE_CACHE: usize = 64;
+const MAX_STILL_FRAME_CACHE: usize = 32;
+const GIF_SEARCH_DEBOUNCE_SECS: f64 = 0.28;
+
+pub struct GifPlayerEntry {
+    pub msg_id: String,
+    pub url: String,
+    pub player: Player,
+    pub last_used: u64,
+    pub last_failed: bool,
+    pub last_playing: bool,
+}
+
+#[derive(Default)]
+pub struct DiscordGifPool {
+    pub players: HashMap<String, GifPlayerEntry>,
+    pub picker_player: Option<(String, String, Player, bool)>,
+    pub animated_gif_lru: Vec<(String, String, u64)>,
+    pub seq: u64,
+}
+
+impl DiscordGifPool {
+    pub fn is_empty(&self) -> bool {
+        self.players.is_empty() && self.picker_player.is_none() && self.animated_gif_lru.is_empty()
+    }
+
+    pub fn acquire_inline_player(
+        &mut self,
+        key: &str,
+        msg_id: &str,
+        url: &str,
+        waker: Option<Waker>,
+    ) -> Option<Player> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(entry) = self.players.get_mut(key) {
+            if entry.url == url {
+                entry.last_used = seq;
+                entry.player.set_muted(true);
+                entry.player.set_looping(true);
+                if !matches!(entry.player.state(), PlayerState::Failed(_)) {
+                    entry.player.play();
+                }
+                return Some(entry.player.clone());
+            }
+            entry.player.pause();
+            self.players.remove(key);
+        }
+        self.evict_for_slot(MAX_INLINE_GIF_PLAYERS.saturating_sub(1));
+        let player = Player::url(url.to_string());
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker {
+            player.set_waker(w);
+        }
+        player.play();
+        let out = player.clone();
+        self.players.insert(
+            key.to_string(),
+            GifPlayerEntry {
+                msg_id: msg_id.to_string(),
+                url: url.to_string(),
+                player,
+                last_used: seq,
+                last_failed: false,
+                last_playing: false,
+            },
+        );
+        Some(out)
+    }
+
+    pub fn allow_animated_gif(&mut self, key: &str, msg_id: &str) -> bool {
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(entry) = self.animated_gif_lru.iter_mut().find(|(k, _, _)| k == key) {
+            entry.2 = seq;
+            return true;
+        }
+        let max_gifs =
+            MAX_INLINE_GIF_PLAYERS.saturating_sub(self.players.len().min(MAX_INLINE_GIF_PLAYERS));
+        if max_gifs == 0 {
+            if let Some((oldest_key, oldest_seq)) = self
+                .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used))
+                && oldest_seq < seq
+            {
+                if let Some(old) = self.players.remove(&oldest_key) {
+                    old.player.pause();
+                }
+            } else {
+                return false;
+            }
+        }
+        while self.players.len() + self.animated_gif_lru.len() >= MAX_INLINE_GIF_PLAYERS {
+            if let Some(pos) = self
+                .animated_gif_lru
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, _, s))| *s)
+                .map(|(i, _)| i)
+            {
+                self.animated_gif_lru.remove(pos);
+            } else {
+                break;
+            }
+        }
+        self.animated_gif_lru
+            .push((key.to_string(), msg_id.to_string(), seq));
+        true
+    }
+
+    fn evict_for_slot(&mut self, max_remaining: usize) {
+        while self.players.len() + self.animated_gif_lru.len() > max_remaining {
+            let oldest_player = self
+                .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used));
+            let oldest_gif = self
+                .animated_gif_lru
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, _, s))| *s)
+                .map(|(i, (_, _, s))| (i, *s));
+            match (oldest_player, oldest_gif) {
+                (Some((pk, ps)), Some((gi, gs))) => {
+                    if ps <= gs {
+                        if let Some(old) = self.players.remove(&pk) {
+                            old.player.pause();
+                        }
+                    } else {
+                        self.animated_gif_lru.remove(gi);
+                    }
+                }
+                (Some((pk, _)), None) => {
+                    if let Some(old) = self.players.remove(&pk) {
+                        old.player.pause();
+                    }
+                }
+                (None, Some((gi, _))) => {
+                    self.animated_gif_lru.remove(gi);
+                }
+                (None, None) => break,
+            }
+        }
+    }
+
+    pub fn inline_player_state_tag(&self, key: &str) -> u8 {
+        match self.players.get(key).map(|e| e.player.state()) {
+            None => 0,
+            Some(PlayerState::Loading) => 1,
+            Some(PlayerState::Ready) => 2,
+            Some(PlayerState::Playing) => 3,
+            Some(PlayerState::Ended) => 4,
+            Some(PlayerState::Failed(_)) => 5,
+            Some(_) => 6,
+        }
+    }
+
+    pub fn pause_inline(&mut self, key: &str) {
+        if let Some(entry) = self.players.remove(key) {
+            entry.player.pause();
+        }
+        self.animated_gif_lru.retain(|(k, _, _)| k != key);
+    }
+
+    pub fn remove_inline(&mut self, key: &str) {
+        if let Some(entry) = self.players.remove(key) {
+            entry.player.pause();
+        }
+        self.animated_gif_lru.retain(|(k, _, _)| k != key);
+    }
+
+    pub fn prune_outside_messages(&mut self, visible_ids: &HashSet<&str>) -> bool {
+        let mut removed = false;
+        let stale_keys: Vec<String> = self
+            .players
+            .iter()
+            .filter(|(_, entry)| !visible_ids.contains(entry.msg_id.as_str()))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in stale_keys {
+            if let Some(entry) = self.players.remove(&key) {
+                entry.player.pause();
+                removed = true;
+            }
+        }
+        let prev_len = self.animated_gif_lru.len();
+        self.animated_gif_lru
+            .retain(|(_, mid, _)| visible_ids.contains(mid.as_str()));
+        removed || self.animated_gif_lru.len() != prev_len
+    }
+
+    pub fn prune_picker_outside_keys(&mut self, visible_keys: &HashSet<&str>) -> bool {
+        if let Some((ref key, _, _, _)) = self.picker_player
+            && !visible_keys.contains(key.as_str())
+        {
+            self.clear_picker_player();
+            return true;
+        }
+        false
+    }
+
+    pub fn acquire_picker_player(
+        &mut self,
+        key: &str,
+        url: &str,
+        waker: Option<Waker>,
+    ) -> Option<Player> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        if let Some((ref cur_k, ref cur_u, ref p, _)) = self.picker_player {
+            if cur_k == key && cur_u == url {
+                p.set_muted(true);
+                p.set_looping(true);
+                if !matches!(p.state(), PlayerState::Failed(_)) {
+                    p.play();
+                }
+                return Some(p.clone());
+            }
+            p.pause();
+        }
+        let player = Player::url(url.to_string());
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker {
+            player.set_waker(w);
+        }
+        player.play();
+        let out = player.clone();
+        self.picker_player = Some((key.to_string(), url.to_string(), player, false));
+        Some(out)
+    }
+
+    pub fn clear_picker_player(&mut self) {
+        if let Some((_, _, p, _)) = self.picker_player.take() {
+            p.pause();
+        }
+    }
+
+    pub fn clear_all(&mut self) {
+        for (_, entry) in self.players.drain() {
+            entry.player.pause();
+        }
+        if let Some((_, _, p, _)) = self.picker_player.take() {
+            p.pause();
+        }
+        self.animated_gif_lru.clear();
+    }
+
+    pub fn poll_state_changes(&mut self) -> bool {
+        let mut changed = false;
+        for entry in self.players.values_mut() {
+            let st = entry.player.state();
+            let failed = matches!(st, PlayerState::Failed(_));
+            let playing = matches!(st, PlayerState::Playing);
+            if failed != entry.last_failed || playing != entry.last_playing {
+                entry.last_failed = failed;
+                entry.last_playing = playing;
+                changed = true;
+            }
+        }
+        if let Some((_, _, ref p, ref mut last_failed)) = self.picker_player {
+            let failed = matches!(p.state(), PlayerState::Failed(_));
+            if failed != *last_failed {
+                *last_failed = failed;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Mat2D {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    tx: f32,
+    ty: f32,
+}
+
+impl Mat2D {
+    fn identity() -> Self {
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    fn mul(self, rhs: Self) -> Self {
+        Self {
+            a: self.a * rhs.a + self.c * rhs.b,
+            b: self.b * rhs.a + self.d * rhs.b,
+            c: self.a * rhs.c + self.c * rhs.d,
+            d: self.b * rhs.c + self.d * rhs.d,
+            tx: self.a * rhs.tx + self.c * rhs.ty + self.tx,
+            ty: self.b * rhs.tx + self.d * rhs.ty + self.ty,
+        }
+    }
+
+    fn pt(self, p: [f32; 2]) -> [f32; 2] {
+        [
+            self.a * p[0] + self.c * p[1] + self.tx,
+            self.b * p[0] + self.d * p[1] + self.ty,
+        ]
+    }
+
+    fn approx_scale(self) -> f32 {
+        let sx = (self.a * self.a + self.b * self.b).sqrt();
+        let sy = (self.c * self.c + self.d * self.d).sqrt();
+        ((sx + sy) * 0.5).clamp(0.05, 100.0)
+    }
+}
+
+fn lottie_num(v: &Value) -> Option<f32> {
+    if let Some(n) = v.as_f64() {
+        return n.is_finite().then_some(n as f32);
+    }
+    if let Some(arr) = v.as_array()
+        && let Some(first) = arr.first().and_then(Value::as_f64)
+    {
+        return first.is_finite().then_some(first as f32);
+    }
+    None
+}
+
+fn lottie_eval_scalar(prop: Option<&Value>, frame: f32, default: f32) -> f32 {
+    let Some(prop) = prop else {
+        return default;
+    };
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let Some(k) = prop.get("k") else {
+        return lottie_num(prop).unwrap_or(default);
+    };
+    if !animated {
+        return lottie_num(k).unwrap_or(default);
+    }
+    let Some(frames) = k.as_array() else {
+        return lottie_num(k).unwrap_or(default);
+    };
+    let mut prev_t = f32::NEG_INFINITY;
+    let mut prev_v = default;
+    for (idx, kf) in frames.iter().enumerate() {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let s = kf.get("s").and_then(lottie_num).unwrap_or(prev_v);
+        if idx == 0 && frame <= t {
+            return s;
+        }
+        if frame <= t {
+            let span = (t - prev_t).max(0.0001);
+            let frac = ((frame - prev_t) / span).clamp(0.0, 1.0);
+            let end_v = frames
+                .get(idx.saturating_sub(1))
+                .and_then(|p| p.get("e"))
+                .and_then(lottie_num)
+                .unwrap_or(s);
+            return prev_v + (end_v - prev_v) * frac;
+        }
+        prev_t = t;
+        prev_v = s;
+    }
+    prev_v
+}
+
+fn lottie_vec2_from(v: &Value) -> Option<[f32; 2]> {
+    let arr = v.as_array()?;
+    let x = arr.first()?.as_f64()? as f32;
+    let y = arr.get(1)?.as_f64()? as f32;
+    (x.is_finite() && y.is_finite()).then_some([x, y])
+}
+
+fn lottie_eval_vec2(prop: Option<&Value>, frame: f32, default: [f32; 2]) -> [f32; 2] {
+    let Some(prop) = prop else {
+        return default;
+    };
+    if prop.get("s").and_then(Value::as_bool) == Some(true) {
+        return [
+            lottie_eval_scalar(prop.get("x"), frame, default[0]),
+            lottie_eval_scalar(prop.get("y"), frame, default[1]),
+        ];
+    }
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let Some(k) = prop.get("k") else {
+        return lottie_vec2_from(prop).unwrap_or(default);
+    };
+    if !animated {
+        return lottie_vec2_from(k).unwrap_or(default);
+    }
+    let Some(frames) = k.as_array() else {
+        return lottie_vec2_from(k).unwrap_or(default);
+    };
+    let mut prev_t = f32::NEG_INFINITY;
+    let mut prev_v = default;
+    for (idx, kf) in frames.iter().enumerate() {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let s = kf.get("s").and_then(lottie_vec2_from).unwrap_or(prev_v);
+        if idx == 0 && frame <= t {
+            return s;
+        }
+        if frame <= t {
+            let span = (t - prev_t).max(0.0001);
+            let frac = ((frame - prev_t) / span).clamp(0.0, 1.0);
+            let end_v = frames
+                .get(idx.saturating_sub(1))
+                .and_then(|p| p.get("e"))
+                .and_then(lottie_vec2_from)
+                .unwrap_or(s);
+            return [
+                prev_v[0] + (end_v[0] - prev_v[0]) * frac,
+                prev_v[1] + (end_v[1] - prev_v[1]) * frac,
+            ];
+        }
+        prev_t = t;
+        prev_v = s;
+    }
+    prev_v
+}
+
+fn lottie_color_from(v: &Value) -> Option<[f32; 4]> {
+    let arr = v.as_array()?;
+    let mut r = arr.first()?.as_f64()? as f32;
+    let mut g = arr.get(1)?.as_f64()? as f32;
+    let mut b = arr.get(2)?.as_f64()? as f32;
+    let a = arr.get(3).and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    if r > 1.0 || g > 1.0 || b > 1.0 {
+        r /= 255.0;
+        g /= 255.0;
+        b /= 255.0;
+    }
+    Some([
+        r.clamp(0.0, 1.0),
+        g.clamp(0.0, 1.0),
+        b.clamp(0.0, 1.0),
+        a.clamp(0.0, 1.0),
+    ])
+}
+
+fn lottie_eval_color(prop: Option<&Value>, frame: f32) -> Option<[f32; 4]> {
+    let prop = prop?;
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let k = prop.get("k")?;
+    if !animated {
+        return lottie_color_from(k);
+    }
+    let frames = k.as_array()?;
+    let mut last = None;
+    for kf in frames {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let c = kf.get("s").and_then(lottie_color_from);
+        if last.is_none() || frame >= t {
+            if c.is_some() {
+                last = c;
+            }
+        } else {
+            break;
+        }
+    }
+    last
+}
+
+fn lottie_transform(ks: Option<&Value>, frame: f32) -> (Mat2D, f32) {
+    let Some(ks) = ks else {
+        return (Mat2D::identity(), 1.0);
+    };
+    let anchor = lottie_eval_vec2(ks.get("a"), frame, [0.0, 0.0]);
+    let pos = lottie_eval_vec2(ks.get("p"), frame, [0.0, 0.0]);
+    let scale = lottie_eval_vec2(ks.get("s"), frame, [100.0, 100.0]);
+    let rot_deg = lottie_eval_scalar(ks.get("r"), frame, 0.0);
+    let opacity = (lottie_eval_scalar(ks.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+    let (sin_r, cos_r) = rot_deg.to_radians().sin_cos();
+    let sx = scale[0] / 100.0;
+    let sy = scale[1] / 100.0;
+    let t_pos = Mat2D {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: pos[0],
+        ty: pos[1],
+    };
+    let rot = Mat2D {
+        a: cos_r,
+        b: sin_r,
+        c: -sin_r,
+        d: cos_r,
+        tx: 0.0,
+        ty: 0.0,
+    };
+    let scl = Mat2D {
+        a: sx,
+        b: 0.0,
+        c: 0.0,
+        d: sy,
+        tx: 0.0,
+        ty: 0.0,
+    };
+    let t_anc = Mat2D {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: -anchor[0],
+        ty: -anchor[1],
+    };
+    (t_pos.mul(rot).mul(scl).mul(t_anc), opacity)
+}
+
+fn lottie_bezier_path(ks: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let animated = ks.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let k = ks.get("k")?;
+    let shape_obj = if animated {
+        let frames = k.as_array()?;
+        let mut chosen = None;
+        for kf in frames {
+            let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let s = kf
+                .get("s")
+                .and_then(|sv| sv.as_array().and_then(|a| a.first()).or(Some(sv)));
+            if chosen.is_none() || frame >= t {
+                if s.is_some() {
+                    chosen = s;
+                }
+            } else {
+                break;
+            }
+        }
+        chosen?
+    } else {
+        k
+    };
+    let verts: Vec<[f32; 2]> = shape_obj
+        .get("v")?
+        .as_array()?
+        .iter()
+        .filter_map(lottie_vec2_from)
+        .collect();
+    if verts.len() < 2 {
+        return None;
+    }
+    let ins: Vec<[f32; 2]> = shape_obj
+        .get("i")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|v| lottie_vec2_from(v).unwrap_or([0.0, 0.0]))
+                .collect()
+        })
+        .unwrap_or_default();
+    let outs: Vec<[f32; 2]> = shape_obj
+        .get("o")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|v| lottie_vec2_from(v).unwrap_or([0.0, 0.0]))
+                .collect()
+        })
+        .unwrap_or_default();
+    let closed = shape_obj.get("c").and_then(Value::as_bool).unwrap_or(false);
+    let mut path = rune::Path::new().move_to(mat.pt(verts[0]));
+    let n = verts.len();
+    let segs = if closed { n } else { n - 1 };
+    for idx in 0..segs {
+        let next = (idx + 1) % n;
+        let v0 = verts[idx];
+        let v1 = verts[next];
+        let o0 = outs.get(idx).copied().unwrap_or([0.0, 0.0]);
+        let i1 = ins.get(next).copied().unwrap_or([0.0, 0.0]);
+        if o0 == [0.0, 0.0] && i1 == [0.0, 0.0] {
+            path = path.line_to(mat.pt(v1));
+        } else {
+            let c1 = mat.pt([v0[0] + o0[0], v0[1] + o0[1]]);
+            let c2 = mat.pt([v1[0] + i1[0], v1[1] + i1[1]]);
+            path = path.cubic_to(c1, c2, mat.pt(v1));
+        }
+    }
+    if closed {
+        path = path.close();
+    }
+    Some(path)
+}
+
+fn lottie_ellipse_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let s = lottie_eval_vec2(item.get("s"), frame, [0.0, 0.0]);
+    let rx = s[0] * 0.5;
+    let ry = s[1] * 0.5;
+    if rx.abs() < 0.01 || ry.abs() < 0.01 {
+        return None;
+    }
+    const K: f32 = 0.552_284_8;
+    let kx = rx * K;
+    let ky = ry * K;
+    let (cx, cy) = (p[0], p[1]);
+    let path = rune::Path::new()
+        .move_to(mat.pt([cx, cy - ry]))
+        .cubic_to(
+            mat.pt([cx + kx, cy - ry]),
+            mat.pt([cx + rx, cy - ky]),
+            mat.pt([cx + rx, cy]),
+        )
+        .cubic_to(
+            mat.pt([cx + rx, cy + ky]),
+            mat.pt([cx + kx, cy + ry]),
+            mat.pt([cx, cy + ry]),
+        )
+        .cubic_to(
+            mat.pt([cx - kx, cy + ry]),
+            mat.pt([cx - rx, cy + ky]),
+            mat.pt([cx - rx, cy]),
+        )
+        .cubic_to(
+            mat.pt([cx - rx, cy - ky]),
+            mat.pt([cx - kx, cy - ry]),
+            mat.pt([cx, cy - ry]),
+        )
+        .close();
+    Some(path)
+}
+
+fn lottie_rect_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let s = lottie_eval_vec2(item.get("s"), frame, [0.0, 0.0]);
+    let hw = s[0] * 0.5;
+    let hh = s[1] * 0.5;
+    if hw.abs() < 0.01 || hh.abs() < 0.01 {
+        return None;
+    }
+    let r = lottie_eval_scalar(item.get("r"), frame, 0.0)
+        .abs()
+        .min(hw.abs())
+        .min(hh.abs());
+    let (x0, y0, x1, y1) = (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh);
+    if r < 0.5 {
+        return Some(
+            rune::Path::new()
+                .move_to(mat.pt([x0, y0]))
+                .line_to(mat.pt([x1, y0]))
+                .line_to(mat.pt([x1, y1]))
+                .line_to(mat.pt([x0, y1]))
+                .close(),
+        );
+    }
+    const K: f32 = 0.552_284_8;
+    let kr = r * K;
+    Some(
+        rune::Path::new()
+            .move_to(mat.pt([x0 + r, y0]))
+            .line_to(mat.pt([x1 - r, y0]))
+            .cubic_to(
+                mat.pt([x1 - r + kr, y0]),
+                mat.pt([x1, y0 + r - kr]),
+                mat.pt([x1, y0 + r]),
+            )
+            .line_to(mat.pt([x1, y1 - r]))
+            .cubic_to(
+                mat.pt([x1, y1 - r + kr]),
+                mat.pt([x1 - r + kr, y1]),
+                mat.pt([x1 - r, y1]),
+            )
+            .line_to(mat.pt([x0 + r, y1]))
+            .cubic_to(
+                mat.pt([x0 + r - kr, y1]),
+                mat.pt([x0, y1 - r + kr]),
+                mat.pt([x0, y1 - r]),
+            )
+            .line_to(mat.pt([x0, y0 + r]))
+            .cubic_to(
+                mat.pt([x0, y0 + r - kr]),
+                mat.pt([x0 + r - kr, y0]),
+                mat.pt([x0 + r, y0]),
+            )
+            .close(),
+    )
+}
+
+fn lottie_polystar_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let pts = lottie_eval_scalar(item.get("pt"), frame, 5.0)
+        .round()
+        .clamp(3.0, 32.0) as usize;
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let rot =
+        lottie_eval_scalar(item.get("r"), frame, 0.0).to_radians() - std::f32::consts::FRAC_PI_2;
+    let or = lottie_eval_scalar(item.get("or"), frame, 20.0).abs();
+    let ir = lottie_eval_scalar(item.get("ir"), frame, or * 0.5).abs();
+    let star = item.get("sy").and_then(Value::as_i64).unwrap_or(1) == 1;
+    let total = if star { pts * 2 } else { pts };
+    let mut path = rune::Path::new();
+    for i in 0..total {
+        let ang = rot + std::f32::consts::TAU * (i as f32 / total as f32);
+        let rad = if star && i % 2 == 1 { ir } else { or };
+        let pt = mat.pt([p[0] + ang.cos() * rad, p[1] + ang.sin() * rad]);
+        if i == 0 {
+            path = path.move_to(pt);
+        } else {
+            path = path.line_to(pt);
+        }
+    }
+    Some(path.close())
+}
+
+fn lottie_emit_shapes(
+    items: &[Value],
+    frame: f32,
+    mat: Mat2D,
+    opacity: f32,
+    view_scale: f32,
+    out: &mut Shape,
+) {
+    if out.ops.len() >= 512 || opacity <= 0.01 {
+        return;
+    }
+    let mut group_mat = mat;
+    let mut group_op = opacity;
+    for it in items {
+        if it.get("ty").and_then(Value::as_str) == Some("tr") {
+            let (m, o) = lottie_transform(Some(it), frame);
+            group_mat = group_mat.mul(m);
+            group_op *= o;
+        }
+    }
+    if group_op <= 0.01 {
+        return;
+    }
+    let mut paths: Vec<rune::Path> = Vec::new();
+    for it in items {
+        if out.ops.len() >= 512 {
+            break;
+        }
+        if it.get("hd").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        match it.get("ty").and_then(Value::as_str).unwrap_or("") {
+            "gr" => {
+                if let Some(sub) = it.get("it").and_then(Value::as_array) {
+                    lottie_emit_shapes(sub, frame, group_mat, group_op, view_scale, out);
+                }
+            }
+            "sh" => {
+                if let Some(ks) = it.get("ks")
+                    && let Some(p) = lottie_bezier_path(ks, frame, group_mat)
+                {
+                    paths.push(p);
+                }
+            }
+            "el" => {
+                if let Some(p) = lottie_ellipse_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "rc" => {
+                if let Some(p) = lottie_rect_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "sr" => {
+                if let Some(p) = lottie_polystar_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "fl" => {
+                if let Some(c) = lottie_eval_color(it.get("c"), frame) {
+                    let fo =
+                        (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                    let a = (c[3] * fo * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: c[0],
+                            g: c[1],
+                            b: c[2],
+                            a,
+                        };
+                        for p in &paths {
+                            *out = std::mem::take(out).fill_path(p, col);
+                        }
+                    }
+                }
+            }
+            "gf" => {
+                let fo = (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                let stop_arr = it
+                    .get("g")
+                    .and_then(|g| g.get("k"))
+                    .and_then(|k| k.get("k"))
+                    .and_then(Value::as_array);
+                if let Some(arr) = stop_arr
+                    && arr.len() >= 4
+                {
+                    let r = arr[1].as_f64().unwrap_or(0.6) as f32;
+                    let g = arr[2].as_f64().unwrap_or(0.6) as f32;
+                    let b = arr[3].as_f64().unwrap_or(0.6) as f32;
+                    let a = (fo * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: r.clamp(0.0, 1.0),
+                            g: g.clamp(0.0, 1.0),
+                            b: b.clamp(0.0, 1.0),
+                            a,
+                        };
+                        for p in &paths {
+                            *out = std::mem::take(out).fill_path(p, col);
+                        }
+                    }
+                }
+            }
+            "st" => {
+                if let Some(c) = lottie_eval_color(it.get("c"), frame) {
+                    let so =
+                        (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                    let w = lottie_eval_scalar(it.get("w"), frame, 2.0).max(0.5);
+                    let a = (c[3] * so * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: c[0],
+                            g: c[1],
+                            b: c[2],
+                            a,
+                        };
+                        let stroke_w =
+                            (w * group_mat.approx_scale() * view_scale).clamp(0.75, 16.0);
+                        for p in &paths {
+                            *out = std::mem::take(out).stroke_path(
+                                p,
+                                stroke_w,
+                                rune::LineCap::Round,
+                                col,
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn lottie_layer_chain_transform(
+    layers: &[Value],
+    layer: &Value,
+    frame: f32,
+    depth: usize,
+) -> (Mat2D, f32) {
+    let (local_m, local_o) = lottie_transform(layer.get("ks"), frame);
+    if depth >= 8 {
+        return (local_m, local_o);
+    }
+    if let Some(parent_id) = layer.get("parent").and_then(Value::as_i64)
+        && let Some(parent) = layers
+            .iter()
+            .find(|l| l.get("ind").and_then(Value::as_i64) == Some(parent_id))
+    {
+        let (pm, _) = lottie_layer_chain_transform(layers, parent, frame, depth + 1);
+        return (pm.mul(local_m), local_o);
+    }
+    (local_m, local_o)
+}
+
+fn parse_lottie_hex_color(s: &str) -> Option<rune::Color> {
+    let hex_str = s.trim().trim_start_matches('#');
+    if hex_str.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(hex_str, 16).ok()?;
+    Some(rune::Color {
+        r: ((v >> 16) & 0xFF) as f32 / 255.0,
+        g: ((v >> 8) & 0xFF) as f32 / 255.0,
+        b: (v & 0xFF) as f32 / 255.0,
+        a: 1.0,
+    })
+}
+
+struct LottieRenderCtx<'a> {
+    assets: &'a HashMap<String, &'a [Value]>,
+    view_scale: f32,
+}
+
+fn lottie_emit_layers(
+    layers: &[Value],
+    ctx: &LottieRenderCtx<'_>,
+    frame: f32,
+    parent_mat: Mat2D,
+    parent_op: f32,
+    depth: usize,
+    out: &mut Shape,
+) {
+    if depth > 4 || out.ops.len() >= 512 {
+        return;
+    }
+    for layer in layers.iter().rev() {
+        if out.ops.len() >= 512 {
+            break;
+        }
+        if layer.get("hd").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let ip = layer.get("ip").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let op = layer.get("op").and_then(Value::as_f64).unwrap_or(1000.0) as f32;
+        if frame < ip || frame >= op {
+            continue;
+        }
+        let (lm, lo) = lottie_layer_chain_transform(layers, layer, frame, 0);
+        let combined_mat = parent_mat.mul(lm);
+        let combined_op = parent_op * lo;
+        if combined_op <= 0.01 {
+            continue;
+        }
+        match layer.get("ty").and_then(Value::as_i64).unwrap_or(-1) {
+            4 => {
+                if let Some(shapes) = layer.get("shapes").and_then(Value::as_array) {
+                    lottie_emit_shapes(
+                        shapes,
+                        frame,
+                        combined_mat,
+                        combined_op,
+                        ctx.view_scale,
+                        out,
+                    );
+                }
+            }
+            0 => {
+                if let Some(ref_id) = layer.get("refId").and_then(Value::as_str)
+                    && let Some(sub_layers) = ctx.assets.get(ref_id)
+                {
+                    let st = layer.get("st").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    lottie_emit_layers(
+                        sub_layers,
+                        ctx,
+                        frame - st,
+                        combined_mat,
+                        combined_op,
+                        depth + 1,
+                        out,
+                    );
+                }
+            }
+            1 => {
+                let sw = layer.get("sw").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let sh = layer.get("sh").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                if sw > 0.0
+                    && sh > 0.0
+                    && let Some(sc) = layer.get("sc").and_then(Value::as_str)
+                    && let Some(mut c) = parse_lottie_hex_color(sc)
+                {
+                    c.a = combined_op;
+                    let pts = vec![
+                        combined_mat.pt([0.0, 0.0]),
+                        combined_mat.pt([sw, 0.0]),
+                        combined_mat.pt([sw, sh]),
+                        combined_mat.pt([0.0, sh]),
+                    ];
+                    *out = std::mem::take(out).fill(pts, c);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn compile_lottie_static_shape(json_str: &str) -> Option<Shape> {
+    let root: Value = serde_json::from_str(json_str).ok()?;
+    let w = root.get("w").and_then(Value::as_f64).unwrap_or(512.0) as f32;
+    let h = root.get("h").and_then(Value::as_f64).unwrap_or(512.0) as f32;
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let ip = root.get("ip").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let op = root
+        .get("op")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::from(ip) + 60.0) as f32;
+    let layers = root.get("layers")?.as_array()?;
+    let mut assets: HashMap<String, &[Value]> = HashMap::new();
+    if let Some(arr) = root.get("assets").and_then(Value::as_array) {
+        for a in arr {
+            if let (Some(id), Some(sub)) = (
+                a.get("id").and_then(Value::as_str),
+                a.get("layers").and_then(Value::as_array),
+            ) {
+                assets.insert(id.to_string(), sub.as_slice());
+            }
+        }
+    }
+    let ctx = LottieRenderCtx {
+        assets: &assets,
+        view_scale: (96.0 / w.max(h)).clamp(0.05, 2.0),
+    };
+    let candidates = [ip + (op - ip) * 0.25, ip, ip + (op - ip) * 0.5];
+    for frame in candidates {
+        let mut shape = Shape::new().view_box(w, h);
+        lottie_emit_layers(layers, &ctx, frame, Mat2D::identity(), 1.0, 0, &mut shape);
+        if !shape.is_empty() {
+            return Some(shape);
+        }
+    }
+    None
+}
 
 #[derive(Debug, Clone)]
 pub struct PendingAttachment {
@@ -94,13 +1100,18 @@ pub struct ExpressionPickerState {
     pub emojis_favorites_loaded: bool,
     pub gifs: Vec<DiscordGif>,
     pub gifs_loading: bool,
+    pub gifs_error: Option<String>,
+    pub gifs_search_due_at: Option<f64>,
+    pub hovered_gif_key: Option<String>,
     pub gif_favorites: Vec<DiscordFavoriteGif>,
     pub gif_favorites_loaded: bool,
     pub stickers: Vec<DiscordStickerGroup>,
     pub sticker_favorites: Vec<String>,
     pub stickers_guild_id: Option<String>,
     pub stickers_loading: bool,
+    pub hovered_sticker_id: Option<String>,
     pub sticker_lottie_json: HashMap<String, Option<String>>,
+    pub pending_lottie_fetches: RefCell<Vec<String>>,
 }
 
 impl Default for ExpressionPickerState {
@@ -121,13 +1132,18 @@ impl Default for ExpressionPickerState {
             emojis_favorites_loaded: false,
             gifs: Vec::new(),
             gifs_loading: false,
+            gifs_error: None,
+            gifs_search_due_at: None,
+            hovered_gif_key: None,
             gif_favorites: Vec::new(),
             gif_favorites_loaded: false,
             stickers: Vec::new(),
             sticker_favorites: Vec::new(),
             stickers_guild_id: None,
             stickers_loading: false,
+            hovered_sticker_id: None,
             sticker_lottie_json: HashMap::new(),
+            pending_lottie_fetches: RefCell::new(Vec::new()),
         }
     }
 }
@@ -568,6 +1584,12 @@ pub struct DiscordChatState {
     pub char_limit: usize,
     pub too_long_prompt: bool,
     pub highlighted_message_id: Option<String>,
+    pub hovered_message_id: Option<String>,
+    pub gif_manual_play: HashSet<String>,
+    pub gif_state_rev: u64,
+    pub gif_pool: RefCell<DiscordGifPool>,
+    pub lottie_shapes: RefCell<HashMap<String, Option<Shape>>>,
+    pub still_frames: RefCell<HashMap<(u64, u64), Pixels>>,
     pub friends_badge_count: u32,
     pub typing_by_channel: HashMap<String, (String, Instant)>,
     pub last_typing_sent: Option<Instant>,
@@ -617,6 +1639,12 @@ impl DiscordChatState {
             char_limit: 2000,
             too_long_prompt: false,
             highlighted_message_id: None,
+            hovered_message_id: None,
+            gif_manual_play: HashSet::new(),
+            gif_state_rev: 0,
+            gif_pool: RefCell::new(DiscordGifPool::default()),
+            lottie_shapes: RefCell::new(HashMap::new()),
+            still_frames: RefCell::new(HashMap::new()),
             friends_badge_count: 0,
             typing_by_channel: HashMap::new(),
             last_typing_sent: None,
@@ -1317,6 +2345,30 @@ impl AppState {
                     });
                 }
                 for emb in &msg.embeds {
+                    if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
+                        let src = classified
+                            .animated_image_url
+                            .clone()
+                            .or_else(|| classified.poster_url.clone())
+                            .unwrap_or_default();
+                        if !src.is_empty() {
+                            let orig = classified.open_url.clone();
+                            if start.is_none()
+                                && (src == clicked_src
+                                    || orig == clicked_orig
+                                    || classified.poster_url.as_deref() == Some(clicked_src))
+                            {
+                                start = Some(slides.len());
+                            }
+                            slides.push(LightboxSlide {
+                                src,
+                                original_url: orig,
+                                caption: classified.title,
+                                alt: emb.title.clone().unwrap_or_default(),
+                            });
+                        }
+                        continue;
+                    }
                     if let Some(ref im) = emb.image {
                         let src = im
                             .proxy_url
@@ -1451,12 +2503,37 @@ impl AppState {
             self.discord.chat.reply_to = None;
             return true;
         }
+        if self.dismiss_discord_search_escape() {
+            return true;
+        }
         if self.discord.dm_search_open {
             self.discord.dm_search_open = false;
             self.discord.dm_search_query = TextEdit::default();
             return true;
         }
         false
+    }
+
+    pub fn dismiss_discord_search_escape(&mut self) -> bool {
+        if self.discord.chat.drawer != ChatDrawer::Search {
+            return false;
+        }
+        if self.discord.chat.search.show_filters {
+            self.discord.chat.search.show_filters = false;
+            return true;
+        }
+        if !self.discord.chat.search_input.text.is_empty()
+            || !self.discord.chat.search.chips.is_empty()
+        {
+            self.discord.chat.search_input.text.clear();
+            self.discord.chat.search_input.sync_invariants();
+            self.discord.chat.search.chips.clear();
+            self.discord.chat.search_results.clear();
+            self.discord.chat.search.error = None;
+            return true;
+        }
+        self.discord.chat.drawer = ChatDrawer::None;
+        true
     }
 
     pub fn has_open_composer_autocomplete(&self) -> bool {
@@ -1836,6 +2913,7 @@ impl AppState {
                     let data = res
                         .ok()
                         .and_then(|v| v.get("json").and_then(|j| j.as_str()).map(str::to_string));
+                    s.discord.chat.lottie_shapes.borrow_mut().remove(&id);
                     s.discord.chat.picker.sticker_lottie_json.insert(id, data);
                 },
             );
@@ -2687,6 +3765,10 @@ impl AppState {
     pub fn switch_expression_tab(&mut self, tab: ExpressionTab) {
         self.discord.chat.picker.tab = tab;
         self.discord.chat.picker.query = TextEdit::default();
+        self.discord.chat.picker.hovered_gif_key = None;
+        self.discord.chat.picker.hovered_sticker_id = None;
+        self.discord.chat.picker.gifs_search_due_at = None;
+        self.clear_picker_gif_player();
         self.load_expression_tab_data(tab);
     }
 
@@ -2817,21 +3899,29 @@ impl AppState {
             return;
         }
         self.discord.chat.picker.gifs_loading = true;
+        self.discord.chat.picker.gifs_error = None;
+        self.discord.chat.picker.gifs_search_due_at = None;
         #[cfg(windows)]
         {
             let params = match query.filter(|q| !q.trim().is_empty()) {
                 Some(q) => json!({ "query": q }),
                 None => json!({}),
             };
-            self.call_host_async(
+            self.call_host_replaceable(
+                "discord.gifs",
                 METHOD_DISCORD_GIFS,
                 params,
                 |s, res: Result<DiscordGifsReply, String>| {
                     s.discord.chat.picker.gifs_loading = false;
-                    if let Ok(rep) = res
-                        && rep.ok
-                    {
-                        s.discord.chat.picker.gifs = rep.gifs.unwrap_or_default();
+                    match res {
+                        Ok(rep) if rep.ok => {
+                            s.discord.chat.picker.gifs = rep.gifs.unwrap_or_default();
+                            s.discord.chat.picker.gifs_error = None;
+                        }
+                        _ => {
+                            s.discord.chat.picker.gifs_error =
+                                Some("Couldn’t load GIFs. Try again.".into());
+                        }
                     }
                 },
             );
@@ -2852,6 +3942,8 @@ impl AppState {
                     && rep.ok
                 {
                     s.discord.chat.picker.gif_favorites = rep.gifs.unwrap_or_default();
+                } else {
+                    s.discord.chat.picker.gif_favorites_loaded = false;
                 }
             },
         );
@@ -2865,6 +3957,11 @@ impl AppState {
             .gif_favorites
             .iter()
             .any(|g| g.url == url);
+        let format = if exo_rpc::remote_art::is_video_url(src) {
+            2
+        } else {
+            1
+        };
         if already {
             self.discord
                 .chat
@@ -2877,7 +3974,7 @@ impl AppState {
                 DiscordFavoriteGif {
                     url: url.to_string(),
                     src: src.to_string(),
-                    format: 2,
+                    format,
                     width,
                     height,
                 },
@@ -2905,6 +4002,265 @@ impl AppState {
                 }
             },
         );
+    }
+
+    pub fn discord_reduce_motion(&self) -> bool {
+        self.settings.reduce_motion || self.discord.settings_ext.reduce_motion
+    }
+
+    pub fn discord_gif_auto_play(&self) -> bool {
+        self.room == Room::Discord
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+            && self.discord.settings_ext.user.gif_auto_play
+    }
+
+    pub fn discord_gif_should_play(&self, gif_key: &str) -> bool {
+        self.room == Room::Discord
+            && self.chrome.window_focused
+            && (self.discord_gif_auto_play() || self.discord.chat.gif_manual_play.contains(gif_key))
+    }
+
+    pub fn discord_emoji_should_animate(&self, hovered: bool) -> bool {
+        hovered
+            && self.room == Room::Discord
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+            && self.discord.settings_ext.user.animate_emoji
+    }
+
+    pub fn discord_sticker_should_animate(&self, hovered: bool) -> bool {
+        let mode = self.discord.settings_ext.user.animate_stickers;
+        self.room == Room::Discord
+            && self.chrome.window_focused
+            && mode != 2
+            && (hovered || (mode == 0 && !self.discord_reduce_motion()))
+    }
+
+    pub fn discord_avatar_should_animate(&self, hovered_or_focused: bool) -> bool {
+        hovered_or_focused
+            && self.room == Room::Discord
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+    }
+
+    pub fn acquire_discord_gif_player(&self, key: &str, msg_id: &str, url: &str) -> Option<Player> {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .acquire_inline_player(key, msg_id, url, self.store_ext.waker.clone())
+    }
+
+    pub fn acquire_picker_gif_player(&self, key: &str, url: &str) -> Option<Player> {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .acquire_picker_player(key, url, self.store_ext.waker.clone())
+    }
+
+    pub fn clear_picker_gif_player(&mut self) {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .clear_picker_player();
+    }
+
+    pub fn allow_discord_animated_gif(&self, key: &str, msg_id: &str) -> bool {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .allow_animated_gif(key, msg_id)
+    }
+
+    pub fn static_frame_pixels(&self, img: &Image) -> Pixels {
+        let sig = img.pixels().signature();
+        if let Some(px) = self.discord.chat.still_frames.borrow().get(&sig) {
+            return px.clone();
+        }
+        let (w, h, rgba) = img.pixels().to_rgba8();
+        let px = Pixels::new();
+        if w > 0 && h > 0 && !rgba.is_empty() {
+            px.set(w, h, rgba);
+        }
+        let mut cache = self.discord.chat.still_frames.borrow_mut();
+        if cache.len() >= MAX_STILL_FRAME_CACHE {
+            cache.clear();
+        }
+        cache.insert(sig, px.clone());
+        px
+    }
+
+    pub fn prune_offscreen_discord_gif_players(
+        &mut self,
+        channel_id: &str,
+        visible: std::ops::Range<usize>,
+    ) -> bool {
+        if self.discord.chat.gif_pool.borrow().is_empty() {
+            return false;
+        }
+        let visible_ids: HashSet<&str> = self
+            .discord
+            .chat
+            .messages_by_channel
+            .get(channel_id)
+            .map(|list| {
+                let start = visible.start.min(list.len());
+                let end = visible.end.min(list.len());
+                list[start..end].iter().map(|m| m.id.as_str()).collect()
+            })
+            .unwrap_or_default();
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .prune_outside_messages(&visible_ids);
+        false
+    }
+
+    pub fn toggle_discord_gif_play(&mut self, key: &str) {
+        if self.discord.chat.gif_manual_play.remove(key) {
+            self.discord.chat.gif_pool.borrow_mut().pause_inline(key);
+        } else {
+            self.discord.chat.gif_manual_play.insert(key.to_string());
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn retry_discord_gif(
+        &mut self,
+        key: &str,
+        poster_url: Option<&str>,
+        anim_url: Option<&str>,
+        max_dim: f32,
+    ) {
+        self.discord.chat.gif_pool.borrow_mut().remove_inline(key);
+        if let Some(p) = poster_url {
+            self.retry_remote_image(p, max_dim);
+        }
+        if let Some(a) = anim_url {
+            self.retry_remote_image(a, max_dim);
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn pause_all_discord_gifs(&mut self) {
+        self.discord.chat.gif_pool.borrow_mut().clear_all();
+        self.discord.chat.gif_manual_play.clear();
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn clear_discord_gif_players(&mut self) {
+        self.discord.chat.gif_pool.borrow_mut().clear_all();
+        self.discord.chat.gif_manual_play.clear();
+        self.discord.chat.hovered_message_id = None;
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn sync_discord_gif_focus(&mut self, focused: bool) {
+        if !focused || self.room != Room::Discord {
+            self.discord.chat.gif_pool.borrow_mut().clear_all();
+            self.discord.chat.picker.hovered_gif_key = None;
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn queue_lottie_sticker_fetch(&self, sticker_id: &str) {
+        if self.status != HostStatus::Connected
+            || self
+                .discord
+                .chat
+                .picker
+                .sticker_lottie_json
+                .contains_key(sticker_id)
+        {
+            return;
+        }
+        let mut q = self.discord.chat.picker.pending_lottie_fetches.borrow_mut();
+        if q.len() < 16 && !q.iter().any(|id| id == sticker_id) {
+            q.push(sticker_id.to_string());
+        }
+    }
+
+    pub fn schedule_gif_search(&mut self) {
+        let due = self.clock_secs() + GIF_SEARCH_DEBOUNCE_SECS;
+        self.discord.chat.picker.gifs_search_due_at = Some(due);
+    }
+
+    pub fn tick_discord_media(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if !self.chrome.window_focused || self.room != Room::Discord {
+            if !self.discord.chat.gif_pool.borrow().is_empty() {
+                self.discord.chat.gif_pool.borrow_mut().clear_all();
+            }
+        } else {
+            let picker_active = self.discord.chat.picker.open_for_composer
+                && self.discord.chat.picker.tab == ExpressionTab::Gif
+                && self.discord.chat.picker.hovered_gif_key.is_some()
+                && !self.discord_reduce_motion();
+            if !picker_active && self.discord.chat.gif_pool.borrow().picker_player.is_some() {
+                self.discord
+                    .chat
+                    .gif_pool
+                    .borrow_mut()
+                    .clear_picker_player();
+            }
+        }
+        let queued: Vec<String> = {
+            let mut q = self.discord.chat.picker.pending_lottie_fetches.borrow_mut();
+            if q.is_empty() {
+                Vec::new()
+            } else {
+                let take = q.len().min(4);
+                q.drain(..take).collect()
+            }
+        };
+        for id in queued {
+            self.fetch_sticker_data(&id);
+        }
+        if let Some(due) = self.discord.chat.picker.gifs_search_due_at {
+            if now >= due {
+                self.discord.chat.picker.gifs_search_due_at = None;
+                if self.discord.chat.picker.open_for_composer
+                    && self.discord.chat.picker.tab == ExpressionTab::Gif
+                {
+                    let q = self.discord.chat.picker.query.text.trim().to_string();
+                    self.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                    changed = true;
+                }
+            } else {
+                tx.wake_at(due);
+            }
+        }
+        let pool_changed = self.discord.chat.gif_pool.borrow_mut().poll_state_changes();
+        if pool_changed {
+            self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn lottie_sticker_shape(&self, sticker_id: &str) -> Option<Shape> {
+        if let Some(cached) = self.discord.chat.lottie_shapes.borrow().get(sticker_id) {
+            return cached.clone();
+        }
+        let json_str = self
+            .discord
+            .chat
+            .picker
+            .sticker_lottie_json
+            .get(sticker_id)
+            .and_then(|o| o.as_deref())?;
+        let parsed = compile_lottie_static_shape(json_str);
+        let mut map = self.discord.chat.lottie_shapes.borrow_mut();
+        if map.len() >= MAX_LOTTIE_SHAPE_CACHE {
+            map.clear();
+        }
+        map.insert(sticker_id.to_string(), parsed.clone());
+        parsed
     }
 
     pub fn ensure_stickers_loaded(&mut self, guild_id: Option<&str>) {

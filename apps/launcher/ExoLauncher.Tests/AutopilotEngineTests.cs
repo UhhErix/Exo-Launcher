@@ -493,7 +493,7 @@ public sealed class AutopilotEngineTests : IDisposable
     // ---------------------------------------------------------------- always-on & automatic mouse accel
 
     [Fact]
-    public void LiveSettingsKeepsDefaultsOnlyWhenUnsetAndPreservesUserSettings()
+    public void LiveSettingsEnforcesAutomaticDefaultsAndPreservesUserAppLists()
     {
         var liveFromNull = Autopilot.LiveSettings(null);
         Assert.True(liveFromNull.On);
@@ -510,20 +510,20 @@ public sealed class AutopilotEngineTests : IDisposable
             AlwaysDemote = ["OneDrive"],
             Suspend = ["Updater"],
         };
-        var preserved = Autopilot.LiveSettings(stored);
-        Assert.False(preserved.On);
-        Assert.Equal("high", preserved.GamePriority);
-        Assert.True(preserved.KeepGameMode);
-        Assert.False(preserved.CoreParking);
-        Assert.Equal(["OneDrive"], preserved.AlwaysDemote);
-        Assert.Equal(["Updater"], preserved.Suspend);
+        var enforced = Autopilot.LiveSettings(stored);
+        Assert.True(enforced.On);
+        Assert.Equal("above", enforced.GamePriority);
+        Assert.False(enforced.KeepGameMode);
+        Assert.True(enforced.CoreParking);
+        Assert.Equal(["OneDrive"], enforced.AlwaysDemote);
+        Assert.Equal(["Updater"], enforced.Suspend);
 
         var normalized = Autopilot.LiveSettings(new AutopilotSettings { GamePriority = "realtime" });
         Assert.Equal("above", normalized.GamePriority);
 
-        var patched = Autopilot.ApplyPatch(stored, on: true, gamePriority: "normal", keepGameMode: false, coreParking: true, suspend: ["chrome", "audiodg"]);
+        var patched = Autopilot.ApplyPatch(stored, on: false, gamePriority: "normal", keepGameMode: true, coreParking: false, suspend: ["chrome", "audiodg"]);
         Assert.True(patched.On);
-        Assert.Equal("normal", patched.GamePriority);
+        Assert.Equal("above", patched.GamePriority);
         Assert.False(patched.KeepGameMode);
         Assert.True(patched.CoreParking);
         Assert.Equal(["OneDrive"], patched.AlwaysDemote);

@@ -6,8 +6,8 @@ use crate::discord_threads::{
 use crate::settings_shell::{
     Choice, Group, Level, Page, SearchHit, SetRow, Sheet, card_block, card_note, card_of, chips,
     choice_row, choice_values, controls, group, header_button, level_row, nav_item, nav_list,
-    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card, sheet,
-    stack, step_row, text_field, toggle_row, value_row,
+    search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card,
+    sheet_with_escape, stack, step_row, text_field, toggle_row, value_row,
 };
 use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
@@ -22,29 +22,17 @@ use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
     DiscordAccountSettings, DiscordAuthorizedApp, DiscordClientSettings, DiscordColorsReply,
     DiscordCustomStatus, DiscordFontReply, DiscordKeybind, DiscordMicLevel, DiscordMicMonitorReply,
-    DiscordServerTagOption, DiscordSession, DiscordUserSettingsReply, METHOD_DISCORD_ACCOUNT,
-    METHOD_DISCORD_CLIENT_SETTINGS, METHOD_DISCORD_COLORS, METHOD_DISCORD_FONT,
-    METHOD_DISCORD_MIC_MONITOR, METHOD_DISCORD_MIC_TEST, METHOD_DISCORD_MY_VOICE,
+    DiscordServerTagOption, DiscordSession, DiscordUserSettingsReply, LauncherSettings,
+    METHOD_DISCORD_ACCOUNT, METHOD_DISCORD_CLIENT_SETTINGS, METHOD_DISCORD_COLORS,
+    METHOD_DISCORD_FONT, METHOD_DISCORD_MIC_MONITOR, METHOD_DISCORD_MIC_TEST,
     METHOD_DISCORD_SET_STATUS, METHOD_DISCORD_SOUND, METHOD_DISCORD_USER_SETTINGS,
+    METHOD_SETTINGS_SET,
 };
 use rune::{Align, Color, El, Live, TextEdit, Tx, col, edit_access, el, row, text, text_input};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-
-pub const FONT_SIZES: [i32; 7] = [12, 14, 15, 16, 18, 20, 24];
-pub const ZOOM_LEVELS: [i32; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
-pub const VOICE_LUFS_MIN: i32 = -26;
-pub const VOICE_LUFS_MAX: i32 = -14;
-
-pub fn clamp_voice_target_lufs(lufs: i32) -> i32 {
-    lufs.clamp(VOICE_LUFS_MIN, VOICE_LUFS_MAX)
-}
-
-pub fn format_voice_lufs(lufs: i32) -> String {
-    format!("{} LUFS", clamp_voice_target_lufs(lufs))
-}
 
 pub const KEYBIND_ACTIONS: [(&str, &str); 7] = [
     ("PUSH_TO_TALK", "Push to talk"),
@@ -175,17 +163,6 @@ pub fn discord_font_family(id: i32) -> Option<&'static str> {
     }
 }
 
-pub fn speech_time(seconds: f64) -> String {
-    let s = seconds.max(0.0).floor() as u64;
-    if s < 60 {
-        format!("{s} s")
-    } else if s.is_multiple_of(60) {
-        format!("{} min", s / 60)
-    } else {
-        format!("{} min {} s", s / 60, s % 60)
-    }
-}
-
 pub fn mic_advice(level: &DiscordMicLevel) -> Option<&'static str> {
     let heard = level.heard.as_ref()?;
     heard.speech_db?;
@@ -202,23 +179,11 @@ pub fn mic_advice(level: &DiscordMicLevel) -> Option<&'static str> {
 
 pub fn suppression_detail(stage: &str) -> Option<&'static str> {
     match stage {
-        "exo-v2" => Some("Exo AI Gaming active (low CPU)"),
-        "exo-hq" => Some("Exo AI 48 kHz Studio active"),
-        "voxlock" => Some("VoxLock voice isolation active"),
-        "on" => Some("DeepFilterNet 3 fallback active"),
-        "light" => Some("Low-load mode active"),
-        "missing" => Some("Not available"),
-        "mic" => Some("Your microphone already does this"),
-        "windows" => Some("Windows is doing this"),
+        "mic" => Some("Your microphone already cleans noise"),
+        "windows" => Some("Windows is cleaning your microphone"),
+        "missing" => Some("Repair the install to restore voice cleanup"),
+        "bypass" => Some("Switched to clean pass-through for this microphone"),
         _ => None,
-    }
-}
-
-pub fn normalize_voice_tier(tier: &str) -> &'static str {
-    match tier {
-        "cpu" => "cpu",
-        "hq" | "studio" | "48k" => "hq",
-        _ => "auto",
     }
 }
 
@@ -272,11 +237,9 @@ pub struct DiscordSettingsState {
     pub apps_loaded: bool,
     pub server_tags: Vec<DiscordServerTagOption>,
     pub active_tag_guild: Option<String>,
-    pub profile_guild_id: Option<String>,
     pub profile_name_input: TextEdit,
     pub profile_pronouns_input: TextEdit,
     pub profile_bio_input: TextEdit,
-    pub profile_nick_input: TextEdit,
     pub profile_dirty: bool,
     pub custom_status_clear_ms: Option<i64>,
     pub mic_level: Option<DiscordMicLevel>,
@@ -289,8 +252,6 @@ pub struct DiscordSettingsState {
     pub mic_monitor_speakers_warn: bool,
     pub recording_keybind: Option<KeybindRecordTarget>,
     pub new_keybind_action: Option<String>,
-    pub chat_font_size: i32,
-    pub chat_zoom: i32,
     pub role_style: String,
     pub streamer_mode: bool,
     pub reduce_motion: bool,
@@ -300,6 +261,7 @@ pub struct DiscordSettingsState {
     pub error_note: Option<String>,
     pub search: TextEdit,
     pub device_menu: Option<&'static str>,
+    pub reveal: Option<String>,
 }
 
 impl DiscordSettingsState {
@@ -321,11 +283,9 @@ impl DiscordSettingsState {
             apps_loaded: false,
             server_tags: Vec::new(),
             active_tag_guild: None,
-            profile_guild_id: None,
             profile_name_input: TextEdit::default(),
             profile_pronouns_input: TextEdit::default(),
             profile_bio_input: TextEdit::default(),
-            profile_nick_input: TextEdit::default(),
             profile_dirty: false,
             custom_status_clear_ms: Some(86_400_000),
             mic_level: None,
@@ -338,8 +298,6 @@ impl DiscordSettingsState {
             mic_monitor_speakers_warn: false,
             recording_keybind: None,
             new_keybind_action: None,
-            chat_font_size: 16,
-            chat_zoom: 100,
             role_style: "username".into(),
             streamer_mode: false,
             reduce_motion: false,
@@ -349,6 +307,7 @@ impl DiscordSettingsState {
             error_note: None,
             search: TextEdit::default(),
             device_menu: None,
+            reveal: None,
         }
     }
 
@@ -379,6 +338,10 @@ impl DiscordSettingsState {
     }
 }
 
+pub(crate) fn discord_user_settings_payload(changes: Value) -> Value {
+    json!({ "changes": changes })
+}
+
 impl AppState {
     pub fn load_discord_client_settings(&mut self) {
         if self.status != HostStatus::Connected {
@@ -391,6 +354,12 @@ impl AppState {
             json!({}),
             |s, res: Result<DiscordClientSettings, String>| match res {
                 Ok(cfg) => {
+                    if let Some(h) = cfg.go_live_height {
+                        s.discord.voice_ui.golive_height = h;
+                    }
+                    if let Some(fps) = cfg.go_live_fps {
+                        s.discord.voice_ui.golive_fps = fps;
+                    }
                     s.discord.settings_ext.client = cfg;
                     s.discord.settings_ext.client_loaded = true;
                     s.discord.settings_ext.client_error = None;
@@ -429,6 +398,12 @@ impl AppState {
             patch,
             |s, res: Result<DiscordClientSettings, String>| match res {
                 Ok(cfg) => {
+                    if let Some(h) = cfg.go_live_height {
+                        s.discord.voice_ui.golive_height = h;
+                    }
+                    if let Some(fps) = cfg.go_live_fps {
+                        s.discord.voice_ui.golive_fps = fps;
+                    }
                     s.discord.settings_ext.client = cfg;
                     s.discord.settings_ext.client_loaded = true;
                     s.discord.settings_ext.client_error = None;
@@ -483,7 +458,7 @@ impl AppState {
         #[cfg(windows)]
         self.call_host_async(
             METHOD_DISCORD_USER_SETTINGS,
-            changes,
+            discord_user_settings_payload(changes),
             |s, res: Result<DiscordUserSettingsReply, String>| {
                 if let Ok(rep) = res {
                     if rep.ok {
@@ -692,7 +667,6 @@ impl AppState {
             .text
             .trim()
             .to_string();
-        let gid = self.discord.settings_ext.profile_guild_id.clone();
         self.discord.settings_ext.profile_dirty = false;
         if self.status != HostStatus::Connected {
             self.notice = Some("Profile saved".into());
@@ -700,58 +674,29 @@ impl AppState {
         }
         #[cfg(windows)]
         {
-            if let Some(guild_id) = gid {
-                let nick = self
-                    .discord
-                    .settings_ext
-                    .profile_nick_input
-                    .text
-                    .trim()
-                    .to_string();
-                self.call_host_async(
-                    METHOD_DISCORD_ACCOUNT,
-                    json!({
-                        "action": "profile",
-                        "guildId": guild_id,
-                        "globalName": nick,
-                        "bio": bio,
-                        "pronouns": pronouns,
-                    }),
-                    |s, res: Result<DiscordAccountReply, String>| {
-                        if let Ok(rep) = res {
-                            if rep.ok {
-                                s.notice = Some("Server profile saved".into());
-                            } else {
-                                s.discord.settings_ext.error_note = rep.message;
-                            }
+            self.call_host_async(
+                METHOD_DISCORD_ACCOUNT,
+                json!({ "action": "name", "globalName": name }),
+                |_s, _res: Result<DiscordAccountReply, String>| {},
+            );
+            self.call_host_async(
+                METHOD_DISCORD_ACCOUNT,
+                json!({
+                    "action": "profile",
+                    "bio": bio,
+                    "pronouns": pronouns,
+                }),
+                |s, res: Result<DiscordAccountReply, String>| {
+                    if let Ok(rep) = res {
+                        if rep.ok {
+                            s.notice = Some("Profile saved".into());
+                            s.load_discord_account();
+                        } else {
+                            s.discord.settings_ext.error_note = rep.message;
                         }
-                    },
-                );
-            } else {
-                self.call_host_async(
-                    METHOD_DISCORD_ACCOUNT,
-                    json!({ "action": "name", "globalName": name }),
-                    |_s, _res: Result<DiscordAccountReply, String>| {},
-                );
-                self.call_host_async(
-                    METHOD_DISCORD_ACCOUNT,
-                    json!({
-                        "action": "profile",
-                        "bio": bio,
-                        "pronouns": pronouns,
-                    }),
-                    |s, res: Result<DiscordAccountReply, String>| {
-                        if let Ok(rep) = res {
-                            if rep.ok {
-                                s.notice = Some("Profile saved".into());
-                                s.load_discord_account();
-                            } else {
-                                s.discord.settings_ext.error_note = rep.message;
-                            }
-                        }
-                    },
-                );
-            }
+                    }
+                },
+            );
         }
     }
 
@@ -820,23 +765,6 @@ impl AppState {
         );
     }
 
-    pub fn forget_discord_my_voice(&mut self) {
-        self.discord.voice_ui.my_voice_learned = false;
-        self.discord.settings_ext.client.my_voice_learned = Some(false);
-        self.discord.settings_ext.client.my_voice_seconds = Some(0.0);
-        if self.status != HostStatus::Connected {
-            return;
-        }
-        #[cfg(windows)]
-        self.call_host_async(
-            METHOD_DISCORD_MY_VOICE,
-            json!({ "action": "forget" }),
-            |s, _res: Result<Value, String>| {
-                s.load_discord_client_settings();
-            },
-        );
-    }
-
     pub fn play_discord_ui_sound(&mut self, name: &str, preview: bool) {
         if self.status != HostStatus::Connected {
             return;
@@ -855,6 +783,51 @@ impl AppState {
             "streamerQuiet": on,
             "streamerSilent": on,
         }));
+    }
+
+    pub fn set_discord_role_style(&mut self, style: &str) {
+        let normalized = match style {
+            "dot" => "dot",
+            "hidden" => "hidden",
+            _ => "username",
+        };
+        self.discord.settings_ext.role_style = normalized.to_string();
+        self.settings
+            .ui_prefs
+            .insert("exo.discordRoleStyle".into(), json!(normalized));
+        if self.status != HostStatus::Connected {
+            return;
+        }
+        #[cfg(windows)]
+        self.call_host_async(
+            METHOD_SETTINGS_SET,
+            json!({ "uiPrefs": { "exo.discordRoleStyle": normalized } }),
+            |s, res: Result<LauncherSettings, String>| {
+                if let Ok(set) = res {
+                    s.apply_settings(set);
+                }
+            },
+        );
+    }
+
+    pub fn set_discord_reduce_motion(&mut self, on: bool) {
+        self.discord.settings_ext.reduce_motion = on;
+        self.settings
+            .ui_prefs
+            .insert("exo.discordReduceMotion".into(), json!(on));
+        if self.status != HostStatus::Connected {
+            return;
+        }
+        #[cfg(windows)]
+        self.call_host_async(
+            METHOD_SETTINGS_SET,
+            json!({ "uiPrefs": { "exo.discordReduceMotion": on } }),
+            |s, res: Result<LauncherSettings, String>| {
+                if let Ok(set) = res {
+                    s.apply_settings(set);
+                }
+            },
+        );
     }
 
     pub fn load_discord_guild_colors(&mut self, guild_id: &str) {
@@ -1023,13 +996,12 @@ impl AppState {
     pub fn open_discord_settings_on(
         &mut self,
         page: DiscordSettingsPage,
-        guild_profile: Option<String>,
+        _guild_profile: Option<String>,
     ) {
         self.discord.settings_open = true;
         self.discord.settings_page = page;
         self.discord.settings_ext.devices_view = false;
         self.discord.settings_ext.device_menu = None;
-        self.discord.settings_ext.profile_guild_id = guild_profile;
         self.discord.settings_ext.error_note = None;
         self.load_discord_audio();
         self.load_discord_client_settings();
@@ -1046,12 +1018,26 @@ impl AppState {
         }
     }
 
+    pub fn open_discord_settings_at(
+        &mut self,
+        page: DiscordSettingsPage,
+        reveal_label: Option<&str>,
+    ) {
+        self.pc.settings_query.text.clear();
+        self.pc.settings_query.sync_invariants();
+        self.close_settings();
+        self.switch_room(Room::Discord);
+        self.open_discord_settings_on(page, None);
+        self.discord.settings_ext.reveal = reveal_label.map(|lbl| format!("set-label-{lbl}"));
+    }
+
     pub fn select_discord_settings_page(&mut self, page: DiscordSettingsPage) {
         self.discord.settings_page = page;
         self.discord.settings_ext.devices_view = false;
         self.discord.settings_ext.device_menu = None;
         self.discord.settings_ext.recording_keybind = None;
         self.discord.settings_ext.logout_confirm = false;
+        self.discord.settings_ext.reveal = None;
         if page == DiscordSettingsPage::Voice {
             self.load_discord_audio();
             self.set_discord_mic_test(true);
@@ -1070,6 +1056,7 @@ impl AppState {
         self.discord.settings_ext.devices_view = false;
         self.discord.settings_ext.device_menu = None;
         self.discord.settings_ext.logout_confirm = false;
+        self.discord.settings_ext.reveal = None;
         self.set_discord_mic_test(false);
         self.set_discord_mic_monitor(false);
     }
@@ -1458,58 +1445,18 @@ fn profile_input(input: El) -> El {
 
 fn profiles_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
-    let is_server = ext.profile_guild_id.is_some();
 
-    let mut rows = Vec::new();
-    if is_server {
-        let cur_gid = ext.profile_guild_id.clone().unwrap_or_default();
-        let guilds = s
-            .discord
-            .home
-            .guilds
-            .iter()
-            .take(12)
-            .map(|g| {
-                let gid = g.id.clone();
-                Choice::new(
-                    format!("dc-prof-g-{}", g.id),
-                    g.name.clone(),
-                    cur_gid == g.id,
-                    move |s: &mut AppState| {
-                        s.discord.settings_ext.profile_guild_id = Some(gid.clone());
-                    },
-                )
-            })
-            .collect();
-        rows.push(SetRow::new("Server").build_stacked(chips(guilds)));
-        rows.push(
-            SetRow::new("Server nickname").build_stacked(profile_input(
-                text_input(&ext.profile_nick_input, type_body())
-                    .key("dc-prof-nick")
-                    .label("Server nickname")
-                    .placeholder("Nickname in this server", fg_muted())
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        s.discord.settings_ext.profile_dirty = true;
-                        &mut s.discord.settings_ext.profile_nick_input
-                    })),
-            )),
-        );
-    } else {
-        rows.push(
-            SetRow::new("Display name").build_stacked(profile_input(
-                text_input(&ext.profile_name_input, type_body())
-                    .key("dc-prof-dname")
-                    .label("Display name")
-                    .placeholder("Display name", fg_muted())
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        s.discord.settings_ext.profile_dirty = true;
-                        &mut s.discord.settings_ext.profile_name_input
-                    })),
-            )),
-        );
-    }
-
-    rows.push(
+    let mut rows = vec![
+        SetRow::new("Display name").build_stacked(profile_input(
+            text_input(&ext.profile_name_input, type_body())
+                .key("dc-prof-dname")
+                .label("Display name")
+                .placeholder("Display name", fg_muted())
+                .on_edit(edit_access(|s: &mut AppState| {
+                    s.discord.settings_ext.profile_dirty = true;
+                    &mut s.discord.settings_ext.profile_name_input
+                })),
+        )),
         SetRow::new("Pronouns").build_stacked(profile_input(
             text_input(&ext.profile_pronouns_input, type_body())
                 .key("dc-prof-pronouns")
@@ -1520,8 +1467,6 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
                     &mut s.discord.settings_ext.profile_pronouns_input
                 })),
         )),
-    );
-    rows.push(
         SetRow::new("About me").build_stacked(
             text_field(
                 text_input(&ext.profile_bio_input, type_body())
@@ -1537,9 +1482,9 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             .py(8.0)
             .items_start(),
         ),
-    );
+    ];
 
-    if !is_server && !ext.server_tags.is_empty() {
+    if !ext.server_tags.is_empty() {
         let mut tags = vec![Choice::new(
             "dc-prof-tag-none",
             "None",
@@ -1565,45 +1510,24 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         ),
     ));
 
-    vec![Group::card(
-        if is_server {
-            "Server profile"
-        } else {
-            "User profile"
-        },
-        None,
-        card_of(rows),
-    )]
-}
-
-fn profiles_tabs(s: &AppState) -> El {
-    let is_server = s.discord.settings_ext.profile_guild_id.is_some();
-    chips(vec![
-        Choice::new(
-            "dc-prof-tab-user",
-            "User profile",
-            !is_server,
-            |s: &mut AppState| {
-                s.discord.settings_ext.profile_guild_id = None;
-            },
+    vec![
+        Group::card("User profile", None, card_of(rows)),
+        group(
+            "Server profiles",
+            vec![
+                SetRow::new("Per-server profiles")
+                    .detail(Some(
+                        "Edit server nicknames and server profiles in Discord.",
+                    ))
+                    .control(
+                        set_btn("dc-prof-open-discord", "Open in Discord", None).on_press(
+                            |s: &mut AppState| s.open_external_url("https://discord.com/settings"),
+                        ),
+                    )
+                    .build(),
+            ],
         ),
-        Choice::new(
-            "dc-prof-tab-srv",
-            "Server profile",
-            is_server,
-            |s: &mut AppState| {
-                if s.discord.settings_ext.profile_guild_id.is_none() {
-                    s.discord.settings_ext.profile_guild_id = s
-                        .discord
-                        .active_guild_id
-                        .clone()
-                        .or_else(|| s.discord.home.guilds.first().map(|g| g.id.clone()));
-                }
-            },
-        ),
-    ])
-    .w(scaled(260.0))
-    .justify_end()
+    ]
 }
 
 const MISSING_FROM_INSTALL: &str = "Missing from this install. Reinstall Exo to repair it.";
@@ -1630,10 +1554,6 @@ fn shown_percent_or_off(v: f64) -> String {
     } else {
         shown_percent(v)
     }
-}
-
-fn shown_db(v: f64) -> String {
-    format!("{} dB", v.round() as i32)
 }
 
 fn clipped(name: &str, max: usize) -> String {
@@ -1736,19 +1656,6 @@ fn voice_page(s: &AppState) -> Vec<Group> {
             .map(|a| a.soundboard_volume.round() as i32)
             .unwrap_or(100)
     };
-    let exo_on =
-        client.noise_suppression && client.noise_suppression_kind.as_deref() != Some("standard");
-    let sup_val = if !client.noise_suppression {
-        "none"
-    } else if client.noise_suppression_kind.as_deref() == Some("standard") {
-        "standard"
-    } else if client.noise_suppression_kind.as_deref() == Some("exo-dfn3") {
-        "exo-dfn3"
-    } else {
-        "exo"
-    };
-    let tier_val = normalize_voice_tier(&client.voice_tier);
-
     let mut groups = Vec::new();
 
     if let Some(a) = audio {
@@ -1901,195 +1808,23 @@ fn voice_page(s: &AppState) -> Vec<Group> {
         ],
     ));
 
-    let mut proc_rows = vec![choice(
-        "dc-set-ns",
-        "Voice cleanup",
-        (sup_val == "exo")
-            .then(|| missing_detail(client.voice_model_ready))
-            .flatten()
-            .or_else(|| {
-                ext.mic_level
-                    .as_ref()
-                    .and_then(|l| suppression_detail(&l.stages.suppression))
-            }),
-        sup_val,
+    let voice_detail = missing_detail(client.voice_model_ready)
+        .or_else(|| {
+            ext.mic_level
+                .as_ref()
+                .and_then(|l| suppression_detail(&l.stages.suppression))
+        })
+        .unwrap_or(
+            "Noise suppression, echo cancellation, voice leveling, and input sensitivity are always on.",
+        );
+    groups.push(group(
+        "Exo Voice",
         vec![
-            ("exo", "Exo AI"),
-            ("exo-dfn3", "DeepFilterNet 3"),
-            ("standard", "Standard"),
-            ("none", "None"),
+            SetRow::new("Exo cleans your microphone automatically.")
+                .detail(Some(voice_detail))
+                .build(),
         ],
-        |s, next| {
-            if next == "none" {
-                s.save_discord_client_settings(json!({ "noiseSuppression": false }));
-            } else {
-                s.save_discord_client_settings(
-                    json!({ "noiseSuppression": true, "noiseSuppressionKind": next }),
-                );
-            }
-        },
-    )];
-
-    if sup_val == "exo" {
-        proc_rows.push(choice(
-            "dc-set-voice-tier",
-            "Processing tier",
-            (tier_val != "cpu")
-                .then(|| missing_detail(client.voice_hq_model_ready))
-                .flatten()
-                .or(Some(match tier_val {
-                    "cpu" => "Pinned off game cores, under 20% of one core",
-                    "hq" => "48 kHz Studio; steps down if a game needs the GPU",
-                    _ => "48 kHz Studio when idle, low CPU in games",
-                })),
-            tier_val,
-            vec![
-                ("auto", "Auto"),
-                ("cpu", "Low CPU"),
-                ("hq", "48 kHz Studio"),
-            ],
-            |s, next| {
-                s.save_discord_client_settings(json!({ "voiceTier": next }));
-            },
-        ));
-    }
-
-    let only_my = client.only_my_voice;
-    let loopback_ec = client.loopback_echo_cancellation;
-    let learned = client
-        .my_voice_learned
-        .unwrap_or(s.discord.voice_ui.my_voice_learned);
-    let secs = client.my_voice_seconds.unwrap_or(0.0);
-    proc_rows.push(toggle(
-        "dc-set-only-my-voice",
-        "Only my voice",
-        missing_detail(client.my_voice_model_ready).or(Some(
-            "Uses your TitaNet voiceprint to block other voices in the room",
-        )),
-        only_my,
-        move |s: &mut AppState| {
-            s.save_discord_client_settings(json!({ "onlyMyVoice": !only_my }));
-        },
     ));
-    if only_my || learned {
-        proc_rows.push(value_row(
-            "Your voice",
-            if learned {
-                speech_time(secs)
-            } else {
-                "Learning".into()
-            },
-            learned.then(|| {
-                set_btn(
-                    "dc-set-myvoice-reset",
-                    if only_my { "Start over" } else { "Forget" },
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.forget_discord_my_voice())
-            }),
-        ));
-    }
-    proc_rows.push(toggle(
-        "dc-set-loopback-echo",
-        "Game audio echo cancellation",
-        Some("Removes speaker bleed using system audio loopback"),
-        loopback_ec,
-        move |s: &mut AppState| {
-            s.save_discord_client_settings(json!({ "loopbackEchoCancellation": !loopback_ec }));
-        },
-    ));
-
-    let even_v = client.even_voices;
-    let target_lufs = clamp_voice_target_lufs(client.voice_target_lufs);
-    let mic_agc = client.mic_auto_gain;
-    proc_rows.push(toggle(
-        "dc-set-even-voices",
-        "Level voices",
-        None,
-        even_v,
-        move |s: &mut AppState| {
-            s.save_discord_client_settings(json!({ "evenVoices": !even_v }));
-        },
-    ));
-    if even_v {
-        proc_rows.push(step_row(
-            "dc-set-voice-lufs",
-            "Voice target loudness",
-            format_voice_lufs(target_lufs),
-            target_lufs > VOICE_LUFS_MIN,
-            target_lufs < VOICE_LUFS_MAX,
-            move |s: &mut AppState| {
-                let next = clamp_voice_target_lufs(target_lufs - 1);
-                s.save_discord_client_settings(json!({ "voiceTargetLufs": next }));
-            },
-            move |s: &mut AppState| {
-                let next = clamp_voice_target_lufs(target_lufs + 1);
-                s.save_discord_client_settings(json!({ "voiceTargetLufs": next }));
-            },
-        ));
-    }
-    proc_rows.push(toggle(
-        "dc-set-mic-agc",
-        "Mic auto gain",
-        None,
-        mic_agc,
-        move |s: &mut AppState| {
-            s.save_discord_client_settings(json!({ "micAutoGain": !mic_agc }));
-        },
-    ));
-
-    if !exo_on {
-        let others_ns = client.others_noise_suppression;
-        let echo = client.echo_cancellation;
-        let auto_sens = client.auto_sensitivity;
-        let sens = client.sensitivity.round() as i32;
-        proc_rows.push(toggle(
-            "dc-set-others-ns",
-            "Noise suppression for others",
-            None,
-            others_ns,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "othersNoiseSuppression": !others_ns }));
-            },
-        ));
-        proc_rows.push(toggle(
-            "dc-set-echo",
-            "Echo cancellation",
-            None,
-            echo,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "echoCancellation": !echo }));
-            },
-        ));
-        proc_rows.push(toggle(
-            "dc-set-auto-sens",
-            "Automatically determine input sensitivity",
-            None,
-            auto_sens,
-            move |s: &mut AppState| {
-                s.save_discord_client_settings(json!({ "autoSensitivity": !auto_sens }));
-            },
-        ));
-        if !auto_sens {
-            proc_rows.push(level_row(
-                s,
-                Level {
-                    key: "dc-set-sens",
-                    label: "Input sensitivity",
-                    detail: None,
-                    at: f64::from(sens),
-                    min: -100.0,
-                    max: 0.0,
-                    step: 1.0,
-                    shown: shown_db,
-                },
-                |s, v| {
-                    s.save_discord_client_settings(json!({ "sensitivity": v.round() as i32 }));
-                },
-            ));
-        }
-    }
-    groups.push(group("Voice processing", proc_rows));
 
     let ptt = client.push_to_talk;
     let ptt_delay = client.ptt_delay;
@@ -2251,14 +1986,6 @@ fn voice_page(s: &AppState) -> Vec<Group> {
 fn chat_page(s: &AppState) -> Vec<Group> {
     let ext = &s.discord.settings_ext;
     let u = &ext.user;
-    let font_idx = FONT_SIZES
-        .iter()
-        .position(|&x| x == ext.chat_font_size)
-        .unwrap_or(3);
-    let zoom_idx = ZOOM_LEVELS
-        .iter()
-        .position(|&x| x == ext.chat_zoom)
-        .unwrap_or(5);
     let inline_embed = u.inline_embed_media;
     let inline_att = u.inline_attachment_media;
     let render_embeds = u.render_embeds;
@@ -2283,7 +2010,7 @@ fn chat_page(s: &AppState) -> Vec<Group> {
             "Layout",
             vec![choice(
                 "dc-set-layout",
-                "Discord layout",
+                "Server bar layout",
                 Some("Switch between Exo’s top server bar and classic Discord’s left server rail."),
                 layout_val,
                 vec![("exo".into(), "Exo"), ("classic".into(), "Classic Discord")],
@@ -2357,44 +2084,12 @@ fn chat_page(s: &AppState) -> Vec<Group> {
         group(
             "Display",
             vec![
-                step_row(
-                    "dc-set-font",
-                    "Text size in chat",
-                    format!("{}px", ext.chat_font_size),
-                    font_idx > 0,
-                    font_idx + 1 < FONT_SIZES.len(),
-                    move |s: &mut AppState| {
-                        if font_idx > 0 {
-                            s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx - 1];
-                        }
-                    },
-                    move |s: &mut AppState| {
-                        if font_idx + 1 < FONT_SIZES.len() {
-                            s.discord.settings_ext.chat_font_size = FONT_SIZES[font_idx + 1];
-                        }
-                    },
-                ),
-                step_row(
-                    "dc-set-zoom",
-                    "Zoom",
-                    format!("{}%", ext.chat_zoom),
-                    zoom_idx > 0,
-                    zoom_idx + 1 < ZOOM_LEVELS.len(),
-                    move |s: &mut AppState| {
-                        if zoom_idx > 0 {
-                            s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx - 1];
-                        }
-                    },
-                    move |s: &mut AppState| {
-                        if zoom_idx + 1 < ZOOM_LEVELS.len() {
-                            s.discord.settings_ext.chat_zoom = ZOOM_LEVELS[zoom_idx + 1];
-                        }
-                    },
-                ),
                 choice(
                     "dc-set-density",
-                    "Message density",
-                    None,
+                    "Message display",
+                    Some(
+                        "Default shows avatars above messages; Compact puts time, name, and text on one line.",
+                    ),
                     compact,
                     vec![(false, "Default"), (true, "Compact")],
                     |s, v| s.save_discord_user_settings(json!({ "messageDisplayCompact": v })),
@@ -2409,7 +2104,7 @@ fn chat_page(s: &AppState) -> Vec<Group> {
                         ("dot".into(), "Next to names"),
                         ("hidden".into(), "Hidden"),
                     ],
-                    |s, v: String| s.discord.settings_ext.role_style = v,
+                    |s, v: String| s.set_discord_role_style(&v),
                 ),
                 choice(
                     "dc-set-timefmt",
@@ -2430,7 +2125,7 @@ fn chat_page(s: &AppState) -> Vec<Group> {
                     None,
                     reduce_motion,
                     move |s: &mut AppState| {
-                        s.discord.settings_ext.reduce_motion = !reduce_motion;
+                        s.set_discord_reduce_motion(!reduce_motion);
                     },
                 ),
                 toggle(
@@ -3024,7 +2719,7 @@ fn connected_apps_page(s: &AppState) -> Vec<Group> {
     ]
 }
 
-const SEARCH_INDEX: &[(&str, DiscordSettingsPage)] = &[
+pub const DISCORD_SETTINGS_INDEX: &[(&str, DiscordSettingsPage)] = &[
     ("Microphone", DiscordSettingsPage::Voice),
     ("Microphone volume", DiscordSettingsPage::Voice),
     ("Speaker", DiscordSettingsPage::Voice),
@@ -3032,32 +2727,21 @@ const SEARCH_INDEX: &[(&str, DiscordSettingsPage)] = &[
     ("Soundboard volume", DiscordSettingsPage::Voice),
     ("Input level", DiscordSettingsPage::Voice),
     ("Test microphone", DiscordSettingsPage::Voice),
-    ("Voice cleanup", DiscordSettingsPage::Voice),
-    ("Processing tier", DiscordSettingsPage::Voice),
-    ("Only my voice", DiscordSettingsPage::Voice),
-    ("Game audio echo cancellation", DiscordSettingsPage::Voice),
-    ("Level voices", DiscordSettingsPage::Voice),
-    ("Voice target loudness", DiscordSettingsPage::Voice),
-    ("Mic auto gain", DiscordSettingsPage::Voice),
-    ("Noise suppression for others", DiscordSettingsPage::Voice),
-    ("Echo cancellation", DiscordSettingsPage::Voice),
-    ("Input sensitivity", DiscordSettingsPage::Voice),
+    ("Exo Voice", DiscordSettingsPage::Voice),
     ("Push to talk", DiscordSettingsPage::Voice),
     ("Release delay", DiscordSettingsPage::Voice),
     ("Attenuation", DiscordSettingsPage::Voice),
     ("Default resolution", DiscordSettingsPage::Voice),
     ("Default frame rate", DiscordSettingsPage::Voice),
     ("HEVC encoding", DiscordSettingsPage::Voice),
-    ("Discord layout", DiscordSettingsPage::Chat),
+    ("Server bar layout", DiscordSettingsPage::Chat),
     ("Show images from links", DiscordSettingsPage::Chat),
     ("Show uploaded images", DiscordSettingsPage::Chat),
     ("Show link previews", DiscordSettingsPage::Chat),
     ("Show reactions", DiscordSettingsPage::Chat),
     ("Show spoilers", DiscordSettingsPage::Chat),
     ("Developer Mode", DiscordSettingsPage::Chat),
-    ("Text size in chat", DiscordSettingsPage::Chat),
-    ("Zoom", DiscordSettingsPage::Chat),
-    ("Message density", DiscordSettingsPage::Chat),
+    ("Message display", DiscordSettingsPage::Chat),
     ("Role colors", DiscordSettingsPage::Chat),
     ("Time format", DiscordSettingsPage::Chat),
     ("Reduce motion", DiscordSettingsPage::Chat),
@@ -3129,12 +2813,25 @@ const SEARCH_INDEX: &[(&str, DiscordSettingsPage)] = &[
     ("Connected apps", DiscordSettingsPage::ConnectedApps),
 ];
 
+pub fn discord_settings_page_badge(page: DiscordSettingsPage) -> &'static str {
+    match page {
+        DiscordSettingsPage::Account => "Discord · Account",
+        DiscordSettingsPage::Profiles => "Discord · Profiles",
+        DiscordSettingsPage::Voice => "Discord · Voice & video",
+        DiscordSettingsPage::Chat => "Discord · Chat",
+        DiscordSettingsPage::Notifications => "Discord · Notifications",
+        DiscordSettingsPage::Privacy => "Discord · Privacy & safety",
+        DiscordSettingsPage::Keybinds => "Discord · Keybinds",
+        DiscordSettingsPage::ConnectedApps => "Discord · Connected apps",
+    }
+}
+
 pub fn search_discord_settings(query: &str) -> Vec<(usize, &'static str, DiscordSettingsPage)> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return Vec::new();
     }
-    SEARCH_INDEX
+    DISCORD_SETTINGS_INDEX
         .iter()
         .enumerate()
         .filter(|(_, (label, page))| {
@@ -3199,6 +2896,7 @@ fn settings_modal(s: &AppState) -> El {
                     on_press: Rc::new(move |s: &mut AppState| {
                         s.discord.settings_ext.search = TextEdit::default();
                         s.select_discord_settings_page(target);
+                        s.discord.settings_ext.reveal = Some(format!("set-label-{label}"));
                     }),
                 })
                 .collect(),
@@ -3225,13 +2923,21 @@ fn settings_modal(s: &AppState) -> El {
                     .on_press(|s: &mut AppState| s.discord.settings_ext.devices_view = false),
             ),
         )
-    } else if page == DiscordSettingsPage::Profiles {
-        (page.label().to_string(), Some(profiles_tabs(s)))
     } else {
         (page.label().to_string(), None)
     };
 
-    let mut body = col().w_full().gap(PAGE_GUTTER);
+    let mut body = col()
+        .w_full()
+        .gap(PAGE_GUTTER)
+        .children(ext.reveal.clone().map(|target| {
+            el().key(format!("dc-set-reveal-{target}"))
+                .size(0.0, 0.0)
+                .on_layout_tx(move |s: &mut AppState, _, tx| {
+                    s.discord.settings_ext.reveal = None;
+                    tx.scroll_key_to(target.clone(), 16.0);
+                })
+        }));
     if let Some(ref err) = ext.error_note {
         body = body.child(
             row()
@@ -3262,7 +2968,7 @@ fn settings_modal(s: &AppState) -> El {
     }
     body = body.child(stack(groups));
 
-    sheet(
+    sheet_with_escape(
         s,
         Sheet {
             prefix: "dc-set",
@@ -3290,6 +2996,7 @@ fn settings_modal(s: &AppState) -> El {
             close_label: "Close Discord settings",
         },
         |s: &mut AppState| s.close_discord_settings_clean(),
+        |s: &mut AppState| s.dismiss_discord_settings_escape(),
     )
 }
 
@@ -3417,10 +3124,7 @@ mod tests {
     }
 
     #[test]
-    fn mic_advice_and_speech_time_match_react() {
-        assert_eq!(speech_time(45.0), "45 s");
-        assert_eq!(speech_time(120.0), "2 min");
-        assert_eq!(speech_time(150.0), "2 min 30 s");
+    fn mic_advice_and_suppression_detail_stay_plain() {
         let lvl = DiscordMicLevel {
             heard: Some(exo_rpc::DiscordMicHeard {
                 speech_db: Some(-6.0),
@@ -3430,7 +3134,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(mic_advice(&lvl), Some("Clipping: turn its gain down"));
-        assert_eq!(suppression_detail("windows"), Some("Windows is doing this"));
+        assert_eq!(
+            suppression_detail("windows"),
+            Some("Windows is cleaning your microphone")
+        );
+        assert_eq!(
+            suppression_detail("bypass"),
+            Some("Switched to clean pass-through for this microphone")
+        );
+        assert_eq!(suppression_detail("exo-hq"), None);
     }
 
     #[test]
@@ -3455,21 +3167,93 @@ mod tests {
     }
 
     #[test]
-    fn voice_loudness_clamping_and_client_patch_round_trip() {
-        assert_eq!(clamp_voice_target_lufs(-30), -26);
-        assert_eq!(clamp_voice_target_lufs(-20), -20);
-        assert_eq!(clamp_voice_target_lufs(-10), -14);
-        assert_eq!(format_voice_lufs(-18), "-18 LUFS");
+    fn voice_settings_page_removes_automatic_toggles_and_keeps_real_choices() {
+        let mut s = AppState::default();
+        s.room = Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.settings_open = true;
+        s.discord.settings_page = DiscordSettingsPage::Voice;
+        s.discord.voice_ui.audio = Some(exo_rpc::DiscordAudioReply {
+            input: Some("mic-1".into()),
+            output: Some("spk-1".into()),
+            inputs: vec![exo_rpc::DiscordAudioDevice {
+                id: "mic-1".into(),
+                name: "USB Studio Mic".into(),
+            }],
+            outputs: vec![exo_rpc::DiscordAudioDevice {
+                id: "spk-1".into(),
+                name: "Headphones".into(),
+            }],
+            input_volume: 100.0,
+            output_volume: 100.0,
+            soundboard_volume: 100.0,
+            ..Default::default()
+        });
+        s.discord.settings_ext.client.noise_suppression = false;
+        s.discord.settings_ext.client.auto_sensitivity = false;
+        s.discord.settings_ext.client.push_to_talk = true;
 
-        let mut app = AppState::with_demo_games();
-        app.save_discord_client_settings(json!({
-            "evenVoices": true,
-            "voiceTargetLufs": -16,
-            "micAutoGain": true,
-        }));
-        assert!(app.discord.settings_ext.client.even_voices);
-        assert_eq!(app.discord.settings_ext.client.voice_target_lufs, -16);
-        assert!(app.discord.settings_ext.client.mic_auto_gain);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1400.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        for removed in [
+            "dc-set-ns",
+            "dc-set-voice-tier",
+            "dc-set-only-my-voice",
+            "dc-set-myvoice-reset",
+            "dc-set-loopback-echo",
+            "dc-set-even-voices",
+            "dc-set-voice-lufs",
+            "dc-set-mic-agc",
+            "dc-set-others-ns",
+            "dc-set-echo",
+            "dc-set-auto-sens",
+            "dc-set-sens",
+        ] {
+            assert!(
+                rt.find(removed).is_none(),
+                "removed voice control {removed} must not render"
+            );
+        }
+
+        for kept in [
+            "dc-in-select",
+            "dc-in-vol",
+            "dc-out-select",
+            "dc-out-vol",
+            "dc-sb-vol",
+            "dc-set-mic-monitor",
+            "dc-set-ptt",
+            "dc-set-ptt-rec",
+            "dc-set-ptt-delay-dec",
+            "dc-set-ptt-delay-inc",
+            "dc-set-atten",
+            "dc-set-gl-res-0",
+            "dc-set-gl-fps-0",
+            "dc-set-gl-hevc",
+        ] {
+            assert!(
+                rt.find(kept).is_some(),
+                "kept voice control {kept} must render"
+            );
+        }
+
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Exo cleans your microphone automatically."));
+        for jargon in ["DeepFilterNet", "TitaNet", "VoxLock", "DPDFNet", "LUFS"] {
+            assert!(
+                !a11y.contains(jargon),
+                "jargon {jargon:?} leaked into Voice settings"
+            );
+        }
     }
 
     #[test]
@@ -3544,5 +3328,368 @@ mod tests {
             ..Default::default()
         };
         assert!(s.handle_discord_mic_level(speaking));
+    }
+
+    type StateReader = (&'static str, Box<dyn Fn(&AppState) -> String>);
+
+    fn assert_controls_update_state(
+        mut state: AppState,
+        viewport: (f32, f32),
+        cases: Vec<StateReader>,
+    ) -> AppState {
+        state.settings.reduce_motion = true;
+        let mut rt = rune::Runtime::new(
+            state,
+            crate::shell::view,
+            viewport,
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mut t = 2.0 / 60.0;
+        let scroll_x = viewport.0 * 0.55;
+        let scroll_y = viewport.1 * 0.5;
+        for (key, reader) in cases {
+            let before = reader(&rt.state);
+            let mut hit_pt = None;
+            for _ in 0..16 {
+                if let Some((rect, _)) = rt.presented(key) {
+                    let cx = rect[0] + rect[2] * 0.5;
+                    let cy = rect[1] + rect[3] * 0.5;
+                    if rt.contains(key, cx, cy) {
+                        hit_pt = Some((cx, cy));
+                        break;
+                    }
+                    let dy = if cy > scroll_y { -240.0 } else { 240.0 };
+                    rt.wheel_xy(scroll_x, scroll_y, 0.0, dy);
+                } else {
+                    rt.wheel_xy(scroll_x, scroll_y, 0.0, -240.0);
+                }
+                rt.frame(t);
+                t += 1.0 / 60.0;
+                rt.settle_all();
+            }
+            let (cx, cy) = hit_pt
+                .or_else(|| rt.find(key))
+                .unwrap_or_else(|| panic!("control {key} must be mounted and reachable"));
+            rt.pointer_move(cx, cy);
+            rt.pointer_down(cx, cy);
+            rt.pointer_up(cx, cy);
+            rt.frame(t);
+            t += 1.0 / 60.0;
+            rt.settle_all();
+            rt.frame(t);
+            t += 1.0 / 60.0;
+            let after = reader(&rt.state);
+            assert_ne!(
+                before, after,
+                "pressing control {key} must change observed state (stayed {before:?})"
+            );
+        }
+        rt.state
+    }
+
+    #[test]
+    fn discord_user_settings_payload_wraps_changes_and_round_trips_compact() {
+        let payload = discord_user_settings_payload(json!({ "messageDisplayCompact": true }));
+        assert_eq!(
+            payload,
+            json!({ "changes": { "messageDisplayCompact": true } })
+        );
+
+        let mut s = AppState::default();
+        assert!(!s.discord.chat_compact);
+        assert!(!s.discord.settings_ext.user.message_display_compact);
+        s.save_discord_user_settings(json!({ "messageDisplayCompact": true }));
+        assert!(s.discord.chat_compact);
+        assert!(s.discord.settings_ext.user.message_display_compact);
+
+        let mut reloaded = AppState::default();
+        reloaded.handle_discord_user_settings_event(&json!({ "messageDisplayCompact": true }));
+        assert!(reloaded.discord.chat_compact);
+        assert!(reloaded.discord.settings_ext.user.message_display_compact);
+
+        reloaded.handle_discord_user_settings_event(&json!({ "messageDisplayCompact": false }));
+        assert!(!reloaded.discord.chat_compact);
+        assert!(!reloaded.discord.settings_ext.user.message_display_compact);
+    }
+
+    #[test]
+    fn discord_layout_and_message_display_controls_are_distinct_and_dead_controls_removed() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Discord;
+        s.discord.settings_open = true;
+        s.discord.settings_page = DiscordSettingsPage::Chat;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 2200.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        for removed in ["dc-set-font", "dc-set-zoom"] {
+            assert!(
+                rt.find(removed).is_none(),
+                "dead display control {removed} must be removed"
+            );
+        }
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Server bar layout"));
+        assert!(a11y.contains("Message display"));
+        assert!(rt.find("dc-set-layout-1").is_some());
+        assert!(rt.find("dc-set-density-1").is_some());
+
+        let (lx, ly) = rt.find("dc-set-layout-1").expect("classic layout chip");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
+        assert!(!rt.state.discord.chat_compact);
+
+        let (dx, dy) = rt.find("dc-set-density-1").expect("compact display chip");
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(3.0 / 60.0);
+        assert!(rt.state.discord.chat_compact);
+        assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
+
+        rt.update(|st, _| st.discord.settings_page = DiscordSettingsPage::Profiles);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(rt.find("dc-prof-tab-srv").is_none());
+        assert!(rt.find("dc-prof-nick").is_none());
+        assert!(rt.find("dc-prof-dname").is_some());
+        assert!(rt.find("dc-prof-open-discord").is_some());
+    }
+
+    #[test]
+    fn discord_role_style_and_reduce_motion_persist_through_ui_prefs() {
+        let mut s = AppState::default();
+        s.set_discord_role_style("dot");
+        s.set_discord_reduce_motion(true);
+        assert_eq!(s.discord.settings_ext.role_style, "dot");
+        assert!(s.discord.settings_ext.reduce_motion);
+        assert!(s.discord_reduce_motion());
+
+        let saved_settings = s.settings.clone();
+        let mut restored = AppState::default();
+        restored.apply_settings(saved_settings);
+        assert_eq!(restored.discord.settings_ext.role_style, "dot");
+        assert!(restored.discord.settings_ext.reduce_motion);
+        assert!(restored.discord_reduce_motion());
+    }
+
+    #[test]
+    fn generic_control_table_presses_change_reader_values() {
+        let mut chat = AppState::with_demo_games();
+        chat.room = Room::Discord;
+        chat.discord.settings_open = true;
+        chat.discord.settings_page = DiscordSettingsPage::Chat;
+        assert_controls_update_state(
+            chat,
+            (1920.0, 2600.0),
+            vec![
+                (
+                    "dc-set-layout-1",
+                    Box::new(|s| format!("{:?}", s.settings.discord_layout)),
+                ),
+                (
+                    "dc-set-inline-embed",
+                    Box::new(|s| s.discord.settings_ext.user.inline_embed_media.to_string()),
+                ),
+                (
+                    "dc-set-inline-att",
+                    Box::new(|s| {
+                        s.discord
+                            .settings_ext
+                            .user
+                            .inline_attachment_media
+                            .to_string()
+                    }),
+                ),
+                (
+                    "dc-set-embeds",
+                    Box::new(|s| s.discord.settings_ext.user.render_embeds.to_string()),
+                ),
+                (
+                    "dc-set-reactions",
+                    Box::new(|s| s.discord.settings_ext.user.render_reactions.to_string()),
+                ),
+                (
+                    "dc-set-spoilers-1",
+                    Box::new(|s| s.discord.settings_ext.user.render_spoilers.clone()),
+                ),
+                (
+                    "dc-set-devmode",
+                    Box::new(|s| s.discord.developer_mode.to_string()),
+                ),
+                (
+                    "dc-set-density-1",
+                    Box::new(|s| s.discord.chat_compact.to_string()),
+                ),
+                (
+                    "dc-set-role-style-1",
+                    Box::new(|s| s.discord.settings_ext.role_style.clone()),
+                ),
+                (
+                    "dc-set-timefmt-2",
+                    Box::new(|s| s.discord.settings_ext.user.timestamp_hour_cycle.to_string()),
+                ),
+                (
+                    "dc-set-redmotion",
+                    Box::new(|s| s.discord.settings_ext.reduce_motion.to_string()),
+                ),
+                (
+                    "dc-set-gifauto",
+                    Box::new(|s| s.discord.settings_ext.user.gif_auto_play.to_string()),
+                ),
+                (
+                    "dc-set-animemoji",
+                    Box::new(|s| s.discord.settings_ext.user.animate_emoji.to_string()),
+                ),
+                (
+                    "dc-set-animsticker-2",
+                    Box::new(|s| s.discord.settings_ext.user.animate_stickers.to_string()),
+                ),
+                (
+                    "dc-set-tts",
+                    Box::new(|s| s.discord.settings_ext.user.enable_tts_command.to_string()),
+                ),
+                (
+                    "dc-set-streamer",
+                    Box::new(|s| s.discord.settings_ext.streamer_mode.to_string()),
+                ),
+            ],
+        );
+
+        let mut voice = AppState::with_demo_games();
+        voice.room = Room::Discord;
+        voice.discord.settings_open = true;
+        voice.discord.settings_page = DiscordSettingsPage::Voice;
+        assert_controls_update_state(
+            voice,
+            (1920.0, 2200.0),
+            vec![
+                (
+                    "dc-set-ptt",
+                    Box::new(|s| s.discord.settings_ext.client.push_to_talk.to_string()),
+                ),
+                (
+                    "dc-set-gl-res-0",
+                    Box::new(|s| s.discord.voice_ui.golive_height.to_string()),
+                ),
+                (
+                    "dc-set-gl-fps-0",
+                    Box::new(|s| s.discord.voice_ui.golive_fps.to_string()),
+                ),
+                (
+                    "dc-set-gl-hevc",
+                    Box::new(|s| format!("{:?}", s.discord.settings_ext.client.go_live_hevc)),
+                ),
+            ],
+        );
+
+        let mut general = AppState::with_demo_games();
+        general.switch_room(Room::Settings);
+        general.pc.settings_section = crate::pc_state::SettingsSection::General;
+        general.set_music_service("youtube");
+        assert_controls_update_state(
+            general,
+            (1920.0, 1800.0),
+            vec![
+                (
+                    "set-start-win",
+                    Box::new(|s| s.settings.start_with_windows.to_string()),
+                ),
+                (
+                    "set-yt-notifications",
+                    Box::new(|s| {
+                        s.wp4
+                            .web_prefs
+                            .as_ref()
+                            .map(|w| w.notifications.clone())
+                            .unwrap_or_default()
+                    }),
+                ),
+            ],
+        );
+
+        let mut library = AppState::with_demo_games();
+        library.switch_room(Room::Settings);
+        library.pc.settings_section = crate::pc_state::SettingsSection::Library;
+        assert_controls_update_state(
+            library,
+            (1920.0, 1800.0),
+            vec![(
+                "set-lib-tools",
+                Box::new(|s| s.settings.show_library_tools.to_string()),
+            )],
+        );
+
+        let mut downloads = AppState::with_demo_games();
+        downloads.switch_room(Room::Settings);
+        downloads.pc.settings_section = crate::pc_state::SettingsSection::Downloads;
+        assert_controls_update_state(
+            downloads,
+            (1920.0, 1800.0),
+            vec![
+                (
+                    "set-auto-upd",
+                    Box::new(|s| s.settings.auto_update_games.to_string()),
+                ),
+                (
+                    "set-upscalers-anticheat",
+                    Box::new(|s| s.settings.upscaler_anti_cheat_everywhere.to_string()),
+                ),
+            ],
+        );
+
+        let mut ingame = AppState::with_demo_games();
+        ingame.switch_room(Room::Settings);
+        ingame.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        assert_controls_update_state(
+            ingame,
+            (1920.0, 2200.0),
+            vec![
+                (
+                    "set-ach-banners",
+                    Box::new(|s| s.settings.achievement_banners.to_string()),
+                ),
+                (
+                    "set-fps-counter",
+                    Box::new(|s| s.settings.fps_counter.to_string()),
+                ),
+                (
+                    "cap-set-call",
+                    Box::new(|s| {
+                        s.media
+                            .capture_status
+                            .as_ref()
+                            .and_then(|c| c.settings.as_ref())
+                            .map(|c| c.call_voices.to_string())
+                            .unwrap_or_default()
+                    }),
+                ),
+                (
+                    "cap-set-prtsc",
+                    Box::new(|s| {
+                        s.media
+                            .capture_status
+                            .as_ref()
+                            .and_then(|c| c.settings.as_ref())
+                            .map(|c| c.print_screen.to_string())
+                            .unwrap_or_default()
+                    }),
+                ),
+            ],
+        );
     }
 }

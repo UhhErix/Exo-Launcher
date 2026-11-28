@@ -1,7 +1,7 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
-    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL,
+    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
     ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar, bad, fg_muted,
     focus_ring_color, glass_panel, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close,
     pressed_fill, scaled, selected_fill, type_body, type_section, type_small,
@@ -963,7 +963,9 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
-            .radius(RADIUS_CARD)
+            .px(6.0)
+            .py(4.0)
+            .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(SPRING_QUICK, SPRING_BASE)
@@ -1022,8 +1024,9 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .px(12.0)
-        .py(10.0)
+        .pl(if item.on_open.is_some() { 6.0 } else { 12.0 })
+        .pr(12.0)
+        .py(if item.on_open.is_some() { 6.0 } else { 10.0 })
         .child(main_area)
         .child(end_col);
 

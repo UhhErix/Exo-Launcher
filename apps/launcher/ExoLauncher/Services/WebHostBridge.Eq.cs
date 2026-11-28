@@ -130,16 +130,9 @@ public sealed partial class WebHostBridge
                 break;
             case "night":
                 var nightOn = ReadBool(p, hasParams, "on");
-                var sync = ReadBool(p, hasParams, "sync");
-                var start = ReadString(p, hasParams, "start");
-                var end = ReadString(p, hasParams, "end");
-                if (start is not null && ExoEqSounds.Clock(start) is null || end is not null && ExoEqSounds.Clock(end) is null) { message = "Pick a time."; break; }
                 message = ExoEq.Change(store =>
                 {
                     if (nightOn is { } night) store.Night.On = night;
-                    if (sync is { } follow) store.Night.Sync = follow;
-                    if (start is not null) store.Night.Start = start;
-                    if (end is not null) store.Night.End = end;
                     if (guid is not null) Output(store);
                 });
                 break;
@@ -171,8 +164,7 @@ public sealed partial class WebHostBridge
         var own = guid is not null && store.Outputs.TryGetValue(guid, out var saved) ? saved : null;
         var chain = guid is null ? null : ExoEq.ChainFor(guid);
         var library = _services.Library.PeekCachedLibrary();
-        var night = store.Night.Sync ? ExoEq.WindowsNightLight() : null;
-        string Clock(TimeSpan time) => time.ToString(@"hh\:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var nightSchedule = ExoEq.ResolveNightSchedule(DateTime.Now);
         return new
         {
             ok = message is null,
@@ -211,10 +203,13 @@ public sealed partial class WebHostBridge
             night = new
             {
                 on = store.Night.On,
-                start = night is { } schedule ? Clock(schedule.Start) : store.Night.Start,
-                end = night is { } until ? Clock(until.End) : store.Night.End,
-                sync = store.Night.Sync,
-                now = ExoEq.NightNow(store, DateTime.Now),
+                now = store.Night.On && nightSchedule.Active,
+                source = nightSchedule.Source switch
+                {
+                    NightScheduleSource.WindowsNightLight => "windows_night_light",
+                    NightScheduleSource.Sun => "sunset_to_sunrise",
+                    _ => "fixed",
+                },
             },
             others = store.Outputs.Where(o => !string.Equals(o.Key, guid, StringComparison.OrdinalIgnoreCase) && (o.Value.Headphone is not null || o.Value.Sound != ExoEqSounds.Flat))
                 .Select(o => new { name = o.Value.Name.Length > 0 ? o.Value.Name : "An output", headphone = o.Value.Headphone?.Name, sound = o.Value.Sound }).ToArray(),

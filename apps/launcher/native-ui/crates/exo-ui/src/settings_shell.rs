@@ -166,6 +166,7 @@ pub(crate) fn nav_item(
         .role("tab")
         .label(label)
         .checked(active)
+        .focus_selected(active)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
@@ -206,7 +207,13 @@ pub(crate) fn nav_item(
 }
 
 pub(crate) fn nav_list(items: Vec<El>) -> El {
-    col().w_full().gap(2.0).children(items)
+    col()
+        .role("tablist")
+        .label("Sections")
+        .focus_group()
+        .w_full()
+        .gap(2.0)
+        .children(items)
 }
 
 fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El {
@@ -325,10 +332,11 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
         )
 }
 
-pub(crate) fn sheet(
+pub(crate) fn sheet_with_escape(
     s: &AppState,
     spec: Sheet,
     close: impl Fn(&mut AppState) + Clone + 'static,
+    escape: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let prefix = spec.prefix;
     let close_btn = header_button(
@@ -351,14 +359,15 @@ pub(crate) fn sheet(
         .continuous_corners()
         .transition(modal_card_transition())
         .hit()
+        .on_press(|_: &mut AppState| {})
         .cursor(Cursor::Default)
         .child(sidebar(prefix, spec.title, spec.search, spec.nav))
         .child(pane(prefix, spec.page, close_btn));
-    let catcher = close.clone();
+    let catcher = close;
     el().key(format!("{prefix}-layer"))
         .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
         .center()
-        .modal(false, close)
+        .modal(false, escape)
         .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
         .child(

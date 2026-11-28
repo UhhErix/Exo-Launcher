@@ -6,12 +6,12 @@ use crate::pc_wp9_actions::UndoTarget;
 use crate::state::AppState;
 use exo_kit::{
     BG, BadgeTone, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow, PAGE_GAP,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H,
-    ROW_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    SearchField, Switch, amoled_card, bad, card_border, chip_row, divider, fg_muted,
-    focus_ring_color, good, hover_fill, icon_check, icon_chevron_down, list_card, page_card,
-    page_frame, pressed_fill, scaled, status_badge, subtle_fill, type_body, type_control,
-    type_section, type_small, warn,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP,
+    ROW_HIGHLIGHT_INSET, ROW_HIGHLIGHT_RADIUS, ROW_INNER_MIN_H, ROW_MIN_H, ROW_PAD_X, ROW_PAD_Y,
+    ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SearchField, Switch, amoled_card, bad,
+    card_border, chip_row, divider, fg_muted, focus_ring_color, good, hover_fill, icon_check,
+    icon_chevron_down, list_card, page_card, page_frame, pressed_fill, scaled, selected_fill,
+    status_badge, subtle_fill, type_body, type_control, type_section, type_small, warn,
 };
 use exo_rpc::{
     AppFind, AppLeftover, InstalledAppItem, LeftoverSummary, StartupItem, StartupRemovedItem,
@@ -989,10 +989,16 @@ fn startup_detail(item: &StartupItem) -> String {
     if let Some(w) = word {
         return w.into();
     }
-    if !item.command.is_empty() {
-        return format!("Runs {}", item.command);
+    if let Some(ref pub_name) = item.publisher
+        && !pub_name.trim().is_empty()
+    {
+        return pub_name.trim().to_string();
     }
-    item.source.clone()
+    match item.source.as_str() {
+        "task" => "Scheduled background task".into(),
+        "service" => "Windows background service".into(),
+        _ => "Starts when you sign in".into(),
+    }
 }
 
 fn is_windows_startup_id(id: &str) -> bool {
@@ -1071,6 +1077,7 @@ struct StartupOffRow {
     name: String,
     icon: Option<String>,
     detail: String,
+    command: String,
     amount: String,
     locked: bool,
 }
@@ -1119,16 +1126,20 @@ fn group_startup_removed<'a>(
 fn startup_line_row(
     s: &AppState,
     key: String,
+    details_id: &str,
     name: &str,
     icon_key: Option<&str>,
     tag_label: &str,
     tag_tone: BadgeTone,
     detail: String,
+    command: &str,
     amount: String,
     error: Option<String>,
     control: El,
 ) -> El {
     let leading = startup_icon_box(s, name, icon_key);
+    let has_command = !command.trim().is_empty();
+    let details_open = has_command && s.pc.startup_details_open.contains(details_id);
     let title_row = row()
         .w_full()
         .gap(8.0)
@@ -1136,7 +1147,7 @@ fn startup_line_row(
         .flex_wrap()
         .child(text(name.to_string()).font(type_control()).color(FG))
         .children((!tag_label.is_empty()).then(|| status_badge(tag_label.to_string(), tag_tone)));
-    let copy = col()
+    let mut copy = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
@@ -1149,6 +1160,46 @@ fn startup_line_row(
                 .wrap()
         }))
         .children(error.map(|e| text(e).font(type_small()).color(bad()).w_full().wrap()));
+
+    if details_open {
+        copy = copy.child(
+            col()
+                .key(format!("startup-cmd-{details_id}"))
+                .w_full()
+                .min_w(0.0)
+                .mt(4.0)
+                .px(8.0)
+                .py(6.0)
+                .radius(RADIUS_SMALL)
+                .fill(subtle_fill())
+                .child(
+                    text(command.trim().to_string())
+                        .font(type_small())
+                        .color(fg_muted())
+                        .w_full()
+                        .wrap(),
+                ),
+        );
+    }
+
+    let details_btn = has_command.then(|| {
+        let did = details_id.to_string();
+        Btn::quiet(
+            format!("startup-details-{details_id}"),
+            if details_open {
+                "Hide details"
+            } else {
+                "Details"
+            },
+        )
+        .compact()
+        .expanded(details_open)
+        .on_press(move |s: &mut AppState| {
+            if !s.pc.startup_details_open.remove(&did) {
+                s.pc.startup_details_open.insert(did.clone());
+            }
+        })
+    });
 
     col()
         .key(key)
@@ -1165,6 +1216,7 @@ fn startup_line_row(
                 .center_y()
                 .child(leading)
                 .child(copy)
+                .children(details_btn)
                 .children((!amount.is_empty()).then(|| {
                     row()
                         .w(scaled(72.0))
@@ -1226,6 +1278,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     name: g.item.name.clone(),
                     icon: g.item.icon.clone(),
                     detail: startup_off_detail(g.item),
+                    command: g.item.command.clone(),
                     amount: if g.item.memory > 0 {
                         format_bytes(g.item.memory)
                     } else {
@@ -1243,6 +1296,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                 name: g.item.name.clone(),
                 icon: g.item.icon.clone(),
                 detail: startup_off_detail(g.item),
+                command: g.item.command.clone(),
                 amount: if g.item.memory > 0 {
                     format_bytes(g.item.memory)
                 } else {
@@ -1260,6 +1314,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             name: g.item.name.clone(),
             icon: g.item.icon.clone(),
             detail: format_turned_off_day(&g.item.at),
+            command: String::new(),
             amount: String::new(),
             locked: false,
         };
@@ -1312,11 +1367,13 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
         startup_line_row(
             s,
             format!("startup-row-{}", g.item.id),
+            &g.item.id,
             &g.item.name,
             g.item.icon.as_deref(),
             "",
             BadgeTone::Neutral,
             startup_detail(g.item),
+            &g.item.command,
             amount,
             err,
             ctrl,
@@ -1342,11 +1399,13 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
         startup_line_row(
             s,
             format!("startup-row-{}", r.id),
+            &r.id,
             &r.name,
             r.icon.as_deref(),
             "",
             BadgeTone::Neutral,
             r.detail.clone(),
+            &r.command,
             r.amount.clone(),
             err,
             ctrl,
@@ -1372,11 +1431,13 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                 startup_line_row(
                     s,
                     format!("startup-row-{}", g.item.id),
+                    &g.item.id,
                     &g.item.name,
                     g.item.icon.as_deref(),
                     "App removed",
                     BadgeTone::Warn,
                     "Its app was uninstalled · safe to remove".into(),
+                    &g.item.command,
                     String::new(),
                     err,
                     Btn::secondary(format!("startup-rm-{}", g.item.id), "Remove")
@@ -1412,33 +1473,44 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                 .w_full()
                 .clip_rounded(RADIUS_PANEL)
                 .child(
-                    row()
-                        .key("startup-bg-toggle")
-                        .role("button")
-                        .label(title.clone())
-                        .expanded(open)
-                        .cursor(Cursor::Pointer)
-                        .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                        .hit()
-                        .press_on_down()
-                        .press_scale(ROW_PRESS_SCALE)
-                        .w_full()
-                        .min_h(48.0)
-                        .px(ROW_PAD_X)
-                        .justify_between()
-                        .center_y()
-                        .hover(hover_fill())
-                        .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
-                        .on_press(|s: &mut AppState| s.pc.startup_bg_open = !s.pc.startup_bg_open)
-                        .child(text(title).font(type_section()).color(fg_muted()))
+                    el().w_full()
+                        .px(ROW_HIGHLIGHT_INSET)
+                        .py(ROW_HIGHLIGHT_INSET)
                         .child(
-                            el().center()
-                                .rotate(if open { std::f32::consts::PI } else { 0.0 })
-                                .motion(SPRING_MOVE)
-                                .child(icon_chevron_down(14.0, fg_muted())),
+                            row()
+                                .key("startup-bg-toggle")
+                                .role("button")
+                                .label(title.clone())
+                                .expanded(open)
+                                .cursor(Cursor::Pointer)
+                                .focusable(true)
+                                .focus_fill(selected_fill())
+                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                                .hit()
+                                .press_on_down()
+                                .press_scale(ROW_PRESS_SCALE)
+                                .w_full()
+                                .min_h(ROW_INNER_MIN_H)
+                                .px(ROW_PAD_X - ROW_HIGHLIGHT_INSET)
+                                .py(ROW_PAD_Y - ROW_HIGHLIGHT_INSET)
+                                .radius(ROW_HIGHLIGHT_RADIUS)
+                                .continuous_corners()
+                                .justify_between()
+                                .center_y()
+                                .hover(hover_fill())
+                                .press(pressed_fill())
+                                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                                .motion(SPRING_QUICK)
+                                .on_press(|s: &mut AppState| {
+                                    s.pc.startup_bg_open = !s.pc.startup_bg_open
+                                })
+                                .child(text(title).font(type_section()).color(fg_muted()))
+                                .child(
+                                    el().center()
+                                        .rotate(if open { std::f32::consts::PI } else { 0.0 })
+                                        .motion(SPRING_MOVE)
+                                        .child(icon_chevron_down(14.0, fg_muted())),
+                                ),
                         ),
                 );
             if open {
@@ -1728,7 +1800,23 @@ pub(crate) fn apps_room(s: &AppState) -> El {
             );
         }
 
-        if visible_main.is_empty() && visible_parts.is_empty() {
+        let edge_removed = s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed);
+        let show_edge =
+            edge_removed && (!searching || "microsoft edge is blocked from returning".contains(&q));
+        let add_back: Vec<_> =
+            s.pc.windows_packages
+                .iter()
+                .filter(|p| {
+                    p.add_back
+                        && (!searching
+                            || format!("{} {}", p.name, p.publisher.as_deref().unwrap_or(""))
+                                .to_lowercase()
+                                .contains(&q))
+                })
+                .collect();
+        let parts_row_count = visible_parts.len() + usize::from(show_edge) + add_back.len();
+
+        if visible_main.is_empty() && parts_row_count == 0 {
             list_col = list_col.child(
                 amoled_card(RADIUS_PANEL)
                     .w_full()
@@ -1763,7 +1851,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
             );
         }
 
-        if !visible_parts.is_empty() || s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed) {
+        if parts_row_count > 0 {
             let mut parts_card = amoled_card(RADIUS_PANEL)
                 .w_full()
                 .clip_rounded(RADIUS_PANEL)
@@ -1771,7 +1859,9 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                     row()
                         .key("apps-parts-toggle")
                         .role("button")
-                        .label("Needed by Windows, games or Exo")
+                        .label(format!(
+                            "Needed by Windows, games or Exo ({parts_row_count})"
+                        ))
                         .expanded(show_parts)
                         .cursor(Cursor::Pointer)
                         .focusable(true)
@@ -1790,9 +1880,11 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                         .motion(SPRING_QUICK)
                         .on_press(|s: &mut AppState| s.pc.apps_parts_open = !s.pc.apps_parts_open)
                         .child(
-                            text(format!("Needed by Windows, games or Exo ({})", parts.len()))
-                                .font(type_section())
-                                .color(fg_muted()),
+                            text(format!(
+                                "Needed by Windows, games or Exo ({parts_row_count})"
+                            ))
+                            .font(type_section())
+                            .color(fg_muted()),
                         )
                         .child(
                             el().center()
@@ -1815,7 +1907,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                             .child(divider())
                             .child(app_table_row(app, s, show_last_used));
                 }
-                if s.pc.apps_list.as_ref().is_some_and(|l| l.edge_removed) {
+                if show_edge {
                     let busy = s.pc.apps_busy_id.is_some();
                     parts_rows = parts_rows.child(divider()).child(ready_row(
                         "Microsoft Edge is blocked from returning".into(),
@@ -1828,11 +1920,6 @@ pub(crate) fn apps_room(s: &AppState) -> El {
                             .on_press(|s: &mut AppState| s.allow_edge_browser()),
                     ));
                 }
-                let add_back: Vec<_> =
-                    s.pc.windows_packages
-                        .iter()
-                        .filter(|p| p.add_back)
-                        .collect();
                 for pkg in add_back {
                     let pid = pkg.id.clone();
                     let busy = s.pc.apps_busy_id.is_some();
@@ -2080,7 +2167,9 @@ mod tests {
             enabled: true,
             ..Default::default()
         };
-        assert_eq!(super::startup_detail(&item), "Runs C:\\Foo\\foo.exe");
+        assert_eq!(super::startup_detail(&item), "Starts when you sign in");
+        item.publisher = Some("Foo Corp".into());
+        assert_eq!(super::startup_detail(&item), "Foo Corp");
         item.does = Some("Runs in background".into());
         assert_eq!(super::startup_detail(&item), "Runs in background");
         item.without = Some("Exo needs this one to keep WebView2 up to date.".into());
@@ -2663,5 +2752,103 @@ mod tests {
                 0.0,
             );
         }
+    }
+
+    #[test]
+    fn apps_needed_heading_count_matches_rendered_rows_including_edge_and_search() {
+        let mut s = AppState::default();
+        s.switch_room(Room::Apps);
+        s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Installed;
+        s.pc.windows_packages.clear();
+        s.pc.apps_list = Some(exo_rpc::AppsListReply {
+            ok: true,
+            edge_removed: true,
+            programs: vec![exo_rpc::InstalledAppItem {
+                id: "app:vlc".into(),
+                name: "VLC media player".into(),
+                removable: true,
+                ..Default::default()
+            }],
+        });
+        s.pc.apps_query.text = "zzzznotfound".into();
+        s.pc.apps_query.sync_invariants();
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("apps-parts-toggle").is_none(),
+            "unmatched search must not show Needed heading with 0 count"
+        );
+
+        rt.update(|st, _| {
+            st.pc.apps_query.text.clear();
+            st.pc.apps_query.sync_invariants();
+            st.pc.apps_parts_open = true;
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(rt.presented("apps-parts-toggle").is_some());
+        assert!(rt.presented("apps-allow-edge").is_some());
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes.iter().any(|(_, n)| {
+                n.value() == Some("Needed by Windows, games or Exo (1)")
+                    || n.label() == Some("Needed by Windows, games or Exo (1)")
+            }),
+            "heading count must be 1 when 1 Edge row is shown"
+        );
+    }
+
+    #[test]
+    fn startup_row_hides_raw_command_until_details_expanded() {
+        let mut s = AppState::default();
+        s.switch_room(Room::Apps);
+        s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+        s.pc.startup_list = Some(exo_rpc::StartupListReply {
+            ok: true,
+            message: None,
+            extras: 0,
+            items: vec![exo_rpc::StartupItem {
+                id: "run:edge-inst".into(),
+                name: "Microsoft Edge Installer".into(),
+                publisher: Some("Microsoft Corporation".into()),
+                command:
+                    "\"C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\setup.exe\" --msedgewebview"
+                        .into(),
+                source: "run".into(),
+                enabled: true,
+                locked: true,
+                ..Default::default()
+            }],
+            removed: Vec::new(),
+        });
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("startup-cmd-run:edge-inst").is_none());
+        let (dx, dy) = rt
+            .find("startup-details-run:edge-inst")
+            .expect("Details button");
+        rt.pointer_move(dx, dy);
+        rt.pointer_down(dx, dy);
+        rt.pointer_up(dx, dy);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(rt.presented("startup-cmd-run:edge-inst").is_some());
     }
 }

@@ -2075,6 +2075,7 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
                     .px(4.0)
                     .radius(RADIUS_SMALL)
                     .hover(hover_fill())
+                    .hover_alone()
                     .press(pressed_fill())
                     .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .motion(SPRING_QUICK)
@@ -2181,6 +2182,7 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
                         .press_on_down()
                         .press_scale(PRESS_SCALE)
                         .hover(hover_fill())
+                        .hover_alone()
                         .press(pressed_fill())
                         .hover_motion(SPRING_QUICK, SPRING_BASE)
                         .motion(SPRING_QUICK)
@@ -2254,7 +2256,8 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
                     point: None,
                     open_submenu: None,
                 });
-            }),
+            })
+            .hover_alone(),
         )
         .child(text(dur).font(type_small()).color(dur_color).w(64.0));
 

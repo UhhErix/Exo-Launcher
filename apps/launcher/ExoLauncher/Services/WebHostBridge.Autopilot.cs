@@ -127,15 +127,31 @@ public sealed partial class WebHostBridge
 
     private static AutopilotLiveDto? AutopilotLive()
     {
-        if (AutopilotWatch.Shared.Live is not { } live) return null;
+        var freshFps = FpsCounter.LastReading is { } r && Environment.TickCount64 - r.TickMs <= 3_000 ? r : null;
+        if (AutopilotWatch.Shared.Live is not { } live)
+        {
+            if (freshFps is null) return null;
+            return new AutopilotLiveDto
+            {
+                Game = "",
+                Title = "Game",
+                Seconds = 1,
+                Fps = freshFps.Fps,
+                Low1 = freshFps.Low ?? 0,
+                Low01 = 0,
+                Stutters = 0,
+            };
+        }
         var s = live.Last;
+        var fps = live.Frames.Seconds >= 1 ? Math.Round(live.Frames.AverageFps, 1) : (freshFps?.Fps ?? 0);
+        var low1 = live.Frames.Seconds >= 1 ? Math.Round(live.Frames.Low1Fps, 1) : (freshFps?.Low ?? 0);
         return new AutopilotLiveDto
         {
             Game = live.Game,
             Title = live.Title,
             Seconds = Math.Round(live.Frames.Seconds),
-            Fps = Math.Round(live.Frames.AverageFps, 1),
-            Low1 = Math.Round(live.Frames.Low1Fps, 1),
+            Fps = fps,
+            Low1 = low1,
             Low01 = Math.Round(live.Frames.Low01Fps, 1),
             Stutters = live.Stutters,
             Cpu = s?.CpuPercent,

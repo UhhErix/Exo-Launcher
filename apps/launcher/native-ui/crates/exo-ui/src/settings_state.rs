@@ -708,6 +708,71 @@ pub fn search_settings(query: &str) -> Vec<&'static SettingsIndexEntry> {
     matches
 }
 
+pub enum SettingsSearchHit {
+    Exo(&'static SettingsIndexEntry),
+    Discord {
+        idx: usize,
+        label: &'static str,
+        page: crate::discord_state::DiscordSettingsPage,
+        page_label: &'static str,
+    },
+}
+
+pub fn search_all_settings(query: &str) -> Vec<SettingsSearchHit> {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let joined = tokens.join(" ");
+    let mut hits: Vec<(u8, SettingsSearchHit)> = search_settings(query)
+        .into_iter()
+        .map(|entry| {
+            let lower = entry.label.to_lowercase();
+            let rank = if lower.starts_with(&joined) {
+                0u8
+            } else if lower.contains(&joined) {
+                1u8
+            } else {
+                2u8
+            };
+            (rank, SettingsSearchHit::Exo(entry))
+        })
+        .collect();
+
+    for (idx, &(label, page)) in crate::discord_settings::DISCORD_SETTINGS_INDEX
+        .iter()
+        .enumerate()
+    {
+        let hay = format!("discord {} {}", label, page.label()).to_lowercase();
+        if tokens.iter().all(|tok| hay.contains(tok)) {
+            let lower = label.to_lowercase();
+            let rank = if lower.starts_with(&joined) {
+                0u8
+            } else if lower.contains(&joined) {
+                1u8
+            } else {
+                2u8
+            };
+            hits.push((
+                rank,
+                SettingsSearchHit::Discord {
+                    idx,
+                    label,
+                    page,
+                    page_label: crate::discord_settings::discord_settings_page_badge(page),
+                },
+            ));
+        }
+    }
+
+    hits.sort_by_key(|(rank, _)| *rank);
+    hits.into_iter().map(|(_, hit)| hit).collect()
+}
+
 pub fn today_utc_ymd() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2905,7 +2970,14 @@ impl AppState {
                 self.wp4_load_store_accounts();
                 self.wp4_load_stores_matrix();
             }
-            Ok(step) => {
+            Ok(mut step) => {
+                if step.state == "waiting" && step.challenge_url.is_none() {
+                    step.challenge_url = self
+                        .wp4
+                        .steam_step
+                        .as_ref()
+                        .and_then(|prev| prev.challenge_url.clone());
+                }
                 if step.state == "waiting" || step.state == "approve" {
                     let interval = step.interval_seconds.unwrap_or(5).max(1) as f64;
                     self.wp4.steam_poll_at = Some(self.wp4_now_secs() + interval);
@@ -4402,8 +4474,22 @@ impl AppState {
         }
         self.wp4.web_prefs_saving = true;
         self.wp4.web_prefs_error = None;
-        if let Some(ref mut prefs) = self.wp4.web_prefs {
-            prefs.notifications = notifications.to_string();
+        let next_wp = match self.wp4.web_prefs.as_mut() {
+            Some(prefs) => {
+                prefs.notifications = notifications.to_string();
+                prefs.clone()
+            }
+            None => {
+                let mut prefs = self.pc.web_preferences.clone().unwrap_or_default();
+                prefs.notifications = notifications.to_string();
+                self.wp4.web_prefs = Some(prefs.clone());
+                prefs
+            }
+        };
+        if let Some(ref mut pc_prefs) = self.pc.web_preferences {
+            pc_prefs.notifications = notifications.to_string();
+        } else {
+            self.pc.web_preferences = Some(next_wp);
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -4414,7 +4500,10 @@ impl AppState {
                     handle.update(move |s, _| {
                         s.wp4.web_prefs_saving = false;
                         match res {
-                            Ok(saved) => s.wp4.web_prefs = Some(saved),
+                            Ok(saved) => {
+                                s.pc.web_preferences = Some(saved.clone());
+                                s.wp4.web_prefs = Some(saved);
+                            }
                             Err(_) => {
                                 s.wp4.web_prefs_error =
                                     Some("The change could not be saved. Try again.".into());

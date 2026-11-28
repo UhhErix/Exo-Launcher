@@ -15,7 +15,8 @@ use exo_kit::{
     good, hover_fill, icon_chevron_down, icon_chevron_up, icon_close, icon_link, icon_maximize,
     pressed_fill, qr_code_view, row_extra, scaled, select_trigger, selected_fill,
     slider_drag_fraction, slider_drag_fraction_vertical, slider_track, slider_track_vertical,
-    surface_card, switch_pill, type_body, type_control, type_page, type_small, type_title,
+    subtle_fill, surface_card, switch_pill, type_body, type_control, type_page, type_small,
+    type_title,
 };
 use exo_rpc::{PlayerCard, PlayerTrack, SpotifyAudio};
 use rune::{
@@ -320,14 +321,15 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
     let lead_agent = lines.iter().find_map(|l| l.agent.as_deref());
     let active_large_font = type_page();
     let idle_large_font = type_title();
+    let reduced = s.effective_reduce_motion();
 
     let mut list = col()
         .key("music-lyrics-list")
         .w_full()
         .min_w(0.0)
-        .gap(if large { 14.0 } else { 8.0 });
+        .gap(if large { 18.0 } else { 8.0 });
     if large {
-        list = list.py(84.0).px(14.0);
+        list = list.py(96.0).px(16.0);
     }
     for (i, line) in lines.iter().enumerate() {
         if let Some((from, to)) = gaps[i] {
@@ -483,6 +485,12 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| s.music_seek_ms(start))
                 .child(line_el);
+            if large && !reduced {
+                let origin_x = if other_singer { 1.0 } else { 0.0 };
+                btn = btn
+                    .origin(origin_x, 0.5)
+                    .scale(if is_active { 1.035 } else { 1.0 });
+            }
             if other_singer {
                 btn = btn.items_end();
             }
@@ -493,7 +501,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
     list
 }
 
-fn queue_panel(s: &AppState, scale: f32) -> El {
+pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
     let svc = s.media.music_service;
     let mut body = col().w_full().gap(6.0);
     if let Some(ref err) = s.media.music_queue_error {
@@ -899,7 +907,6 @@ fn queued_track_row(
         .px(4.0)
         .radius(RADIUS_SMALL)
         .justify_center()
-        .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
@@ -938,7 +945,7 @@ fn queued_track_row(
         .motion(SPRING_MOVE)
         .center_y()
         .child(song_btn)
-        .child(tools)
+        .child(tools.hover_alone())
 }
 
 type OnRowClick = Rc<dyn Fn(&mut AppState)>;
@@ -1003,7 +1010,7 @@ fn queue_compact_row(
     r
 }
 
-fn devices_panel(s: &AppState) -> El {
+pub(crate) fn devices_panel(s: &AppState) -> El {
     let mut body = col().w_full().gap(6.0);
     if let Some(ref err) = s.media.music_devices_error {
         body = body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
@@ -1052,7 +1059,7 @@ fn devices_panel(s: &AppState) -> El {
             .py(8.0)
             .radius(RADIUS_SMALL)
             .hover(if dev.active {
-                selected_fill()
+                subtle_fill()
             } else {
                 hover_fill()
             })
@@ -2268,6 +2275,18 @@ pub(crate) fn music_menus_overlay(s: &AppState) -> Vec<El> {
                 no_sub,
             )
         }
+        MusicMenu::CardMore { card, point } => {
+            let entries = build_home_card_entries(s, card);
+            build_music_menu(
+                "music-menu-card",
+                MenuAnchor::Point(point.0, point.1),
+                220.0,
+                None,
+                entries,
+                dismiss,
+                no_sub,
+            )
+        }
         MusicMenu::PageMore { anchor_key } => {
             let entries = build_page_more_entries(s);
             build_music_menu(
@@ -2556,6 +2575,63 @@ fn build_music_menu(
         on_dismiss,
         on_submenu,
     })
+}
+
+fn build_home_card_entries(s: &AppState, card: &PlayerCard) -> Vec<MenuEntry<AppState>> {
+    let svc = s.media.music_service;
+    let mut entries = Vec::new();
+    if card.kind != "folder" && !card.uri.is_empty() {
+        let c = card.clone();
+        entries.push(MenuEntry::item(
+            MenuItem::new("music-card-act-play", "Play")
+                .on_select(move |s: &mut AppState, _| s.music_play_card(&c)),
+        ));
+    }
+    if crate::media_state::page_for_card(card).is_some() {
+        let uri = card.uri.clone();
+        let kind = card.kind.clone();
+        let title = card.title.clone();
+        entries.push(MenuEntry::item(
+            MenuItem::new("music-card-act-open", "Open").on_select(move |s: &mut AppState, _| {
+                s.music_open_card(uri.clone(), kind.clone(), title.clone());
+            }),
+        ));
+    }
+    if !card.uri.is_empty()
+        && matches!(
+            card.kind.as_str(),
+            "album" | "playlist" | "artist" | "show" | "track"
+        )
+    {
+        let in_lib = s.media.music_library.iter().any(|c| c.uri == card.uri);
+        let uri = card.uri.clone();
+        let next = !in_lib;
+        entries.push(MenuEntry::item(
+            MenuItem::new(
+                "music-card-act-lib",
+                if in_lib {
+                    "Remove from library"
+                } else {
+                    "Add to library"
+                },
+            )
+            .on_select(move |s: &mut AppState, _| {
+                s.music_run_library_action("like", json!({ "uri": uri, "on": next }));
+            }),
+        ));
+    }
+    if let Some(link) = svc.share_url(&card.uri, card.url.as_deref()) {
+        entries.push(MenuEntry::item(
+            MenuItem::new("music-card-act-link", "Copy link").on_select(
+                move |s: &mut AppState, tx| {
+                    tx.copy(link.clone());
+                    s.media.music_library_said =
+                        Some(("Link copied".into(), s.media.music_clock_s + 2.0));
+                },
+            ),
+        ));
+    }
+    entries
 }
 
 fn build_library_row_entries(

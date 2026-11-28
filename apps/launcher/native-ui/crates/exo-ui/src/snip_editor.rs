@@ -5,7 +5,8 @@ use exo_kit::{
     RADIUS_SMALL, ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, bad,
     card_border, chip_row, fg_muted, focus_ring_color, folder_color_swatch, glass_rim_top,
     glass_still_panel_fill, good, hairline, hover_fill, icon_notes, icon_scissors, icon_sliders,
-    icon_sparkles, pressed_fill, scaled, scrim_fill, selected_fill, spinner, type_body, type_small,
+    icon_sparkles, pressed_fill, scaled, scrim_fill, selected_fill, spinner, subtle_fill,
+    type_body, type_small,
 };
 use exo_rpc::{
     ArtBase, CaptureItem, CaptureSaveImageReply, CaptureTextReply, METHOD_CAPTURE_SAVE_IMAGE,
@@ -1260,7 +1261,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     .radius(RADIUS_SMALL)
                     .fill(if on { selected_fill() } else { TRANSPARENT })
                     .border(1.0, if on { glass_rim_top() } else { card_border() })
-                    .hover(if on { selected_fill() } else { hover_fill() })
+                    .hover(if on { subtle_fill() } else { hover_fill() })
                     .press(pressed_fill())
                     .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .motion(SPRING_QUICK)

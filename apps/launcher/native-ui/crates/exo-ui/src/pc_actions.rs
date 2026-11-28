@@ -331,39 +331,6 @@ impl AppState {
         }
     }
 
-    pub fn run_latency_check(&mut self) {
-        if self.pc.latency_running {
-            return;
-        }
-        self.pc.latency_running = true;
-        self.notice = Some("Checking Windows and driver delays for 10 seconds…".into());
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, SystemTuningState>(
-                METHOD_SYSTEM_TUNING,
-                &json!({ "action": "latency" }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.pc.latency_running = false;
-                        match res {
-                            Ok(t) => {
-                                s.notice = t
-                                    .message
-                                    .clone()
-                                    .or_else(|| Some("Latency check complete.".into()));
-                                s.pc.tuning = Some(t);
-                            }
-                            Err(e) => {
-                                eprintln!("exo-ui: latency check failed: {e}");
-                                s.notice = Some("The latency check failed. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-        }
-    }
-
     pub fn load_pc_apps(&mut self) {
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -627,6 +594,7 @@ impl AppState {
                             s.pc.audio_output_id = out_id;
                             s.pc.audio_mic_id = mic_id;
                             s.pc.keyboard_id = kb_id;
+                            s.pc.record_device_order(&list.devices);
                             s.pc.devices = Some(list);
                         });
                         for (dev_id, payload) in photo_reqs {

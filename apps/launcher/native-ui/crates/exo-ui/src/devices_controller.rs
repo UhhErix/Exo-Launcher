@@ -2928,6 +2928,10 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                     tx.focus(format!("gp-ch-{choice_key}"), true);
                     return;
                 }
+                if e.game_picker_open {
+                    e.game_picker_open = false;
+                    return;
+                }
             }
             s.pc.controller_ui.profile_editor = None;
         })

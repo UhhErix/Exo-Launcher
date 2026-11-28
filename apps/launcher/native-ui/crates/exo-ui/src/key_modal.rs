@@ -39,6 +39,29 @@ pub fn store_label_for_key(store: &str) -> &'static str {
     }
 }
 
+pub fn detect_key_shape(raw: &str) -> Option<Option<&'static str>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split('-').collect();
+    let all_alnum = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    if (parts.len() == 3 || parts.len() == 5) && parts.iter().all(|p| p.len() == 5 && all_alnum(p))
+    {
+        return Some(Some("steam"));
+    }
+    if parts.len() == 4 && parts.iter().all(|p| p.len() == 5 && all_alnum(p)) {
+        return Some(Some("epic"));
+    }
+    if parts.len() == 1 && trimmed.len() == 18 && all_alnum(trimmed) {
+        return Some(Some("gog"));
+    }
+    if parts.len() == 4 && parts.iter().all(|p| p.len() == 4 && all_alnum(p)) {
+        return Some(None);
+    }
+    None
+}
+
 pub fn register_events(reg: &mut EventRegistry) {
     reg.on_raw("keys.found", |state, data| {
         let ok = data.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -188,19 +211,33 @@ fn key_modal_width(s: &AppState) -> f32 {
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
-    let preview_note = if let Some(ref preview) = s.key_preview {
-        if let Some(ref store) = preview.store {
+    let trimmed = s.key_input.text.trim();
+    let trimmed_nonempty = !trimmed.is_empty();
+    let preview_note = if !trimmed_nonempty {
+        None
+    } else if let Some(ref preview) = s.key_preview
+        && preview.looks_like_key
+        && preview.key.as_deref().map(str::trim) == Some(trimmed)
+    {
+        if let Some(ref store) = preview.store
+            && matches!(store.as_str(), "steam" | "epic" | "gog")
+        {
             Some((
                 Some(store.as_str()),
-                format!("Detected {} key", exo_rpc::types::store_label(store)),
+                format!("Detected {} key", store_label_for_key(store)),
             ))
-        } else if preview.looks_like_key {
-            Some((None, "Valid key format detected".into()))
         } else {
-            None
+            Some((None, "Valid key format detected".into()))
         }
     } else {
-        None
+        match detect_key_shape(trimmed) {
+            Some(Some(store)) => Some((
+                Some(store),
+                format!("Detected {} key", store_label_for_key(store)),
+            )),
+            Some(None) => Some((None, "Valid key format detected".into())),
+            None => None,
+        }
     };
 
     let input = text_input(&s.key_input, type_body())
@@ -214,6 +251,9 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .on_edit(edit_access(|s: &mut AppState| &mut s.key_input))
         .on_input_change(|s: &mut AppState, _| {
             s.key_modal.edited = true;
+            if let Some(Some(store)) = detect_key_shape(&s.key_input.text) {
+                s.key_modal.store = store.to_string();
+            }
         })
         .on_input_key(|s: &mut AppState, ev, _| {
             if ev.key == Key::Escape {
@@ -257,13 +297,22 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .child(chips);
 
     if let Some((store_id, note)) = preview_note {
-        let mut badge = row().gap(8.0).center_y();
+        let mut badge = row().key("key-detected-note").gap(8.0).center_y();
         if let Some(logo) = store_id.and_then(|id| store_logo(id, 16.0)) {
             badge = badge.child(logo);
         } else {
             badge = badge.child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
         }
         content = content.child(badge.child(text(note).font(type_small()).color(FG)));
+    } else if !trimmed_nonempty {
+        content = content.child(
+            text("Enter or paste a product key to redeem it.")
+                .key("key-empty-hint")
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
     }
 
     if let Some(ref err_note) = s.key_modal.note {
@@ -276,7 +325,6 @@ pub fn layers(s: &AppState) -> Vec<El> {
         );
     }
 
-    let trimmed_nonempty = !s.key_input.text.trim().is_empty();
     let can_submit = trimmed_nonempty && !s.key_submitting;
     let copied_active = s
         .key_modal
@@ -291,6 +339,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let open_label = if s.key_submitting {
         "Opening…".to_string()
+    } else if !trimmed_nonempty {
+        "Activate".to_string()
     } else {
         format!("Open {}", store_label_for_key(&s.key_modal.store))
     };
@@ -377,5 +427,61 @@ mod tests {
             n.text,
             "No new game was confirmed. Check your Library before trying the key again."
         );
+    }
+
+    #[test]
+    fn empty_key_dialog_shows_neutral_copy_and_disabled_primary_until_typed() {
+        let mut s = AppState::default();
+        s.key_modal_open = true;
+        s.key_preview = Some(KeyPreview {
+            ok: true,
+            looks_like_key: false,
+            store: Some(String::new()),
+            key: None,
+        });
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.presented("key-empty-hint").is_some());
+        assert!(rt.presented("key-detected-note").is_none());
+        let tree = rt.accessibility_tree();
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.label().is_some_and(|l| l.contains("Detected Store key"))),
+            "empty key dialog must never claim Detected Store key"
+        );
+        let submit = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Activate"))
+            .map(|(_, n)| n)
+            .expect("neutral Activate button when empty");
+        assert!(submit.is_disabled());
+
+        rt.update(|st, _| {
+            st.key_input.text = "AAAAA-BBBBB-CCCCC".into();
+            st.key_input.sync_invariants();
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(rt.presented("key-detected-note").is_some());
+        let tree2 = rt.accessibility_tree();
+        let open_steam = tree2
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Open Steam"))
+            .map(|(_, n)| n)
+            .expect("Open Steam button after valid Steam key");
+        assert!(!open_steam.is_disabled());
     }
 }

@@ -1,26 +1,25 @@
+use crate::hw_sensors::{LIVE_SPARK_H, LIVE_SPARK_LEN, LiveTileBindings};
 use crate::pc_menus::{driver_row_view, menu_btn, menu_btn_builder};
 use crate::pc_state::{
-    AutoTuneStageId, AutoTuneStageStatus, PcPartMenu, PcTab, SettingsAndPcState, best_steps_list,
-    compute_initial_auto_tune_stages, count_pending_auto_tune, format_bytes, is_playbook_item,
-    overview_health_items, trim_stop,
+    AutoTuneStageStatus, PcPartMenu, PcTab, compute_initial_auto_tune_stages,
+    count_pending_auto_tune, trim_stop,
 };
 use crate::pc_storage::{exo_ai_storage_view, format_gb_short};
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
     ACTIVITY_PERIOD, BG, BadgeTone, Btn, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_FLIGHT, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP,
-    TITLEBAR_HEIGHT, art_ring, bad, card_border, fg_faint, fg_muted, float_line, glass_rim,
-    glass_still_control_fill, good, hover_fill, icon_app_window, icon_check, icon_chevron_down,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK,
+    SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad, card_border, fg_faint, fg_muted,
+    float_line, glass_rim, glass_still_control_fill, good, hover_fill, icon_check,
     icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link, icon_monitor,
-    icon_server, icon_sliders, icon_zap, pressed_fill, primary_button, progress_bar, scaled,
-    scrim_fill, selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body,
-    type_control, type_page, type_section, type_small, type_title, warn,
+    icon_server, icon_zap, pressed_fill, primary_button, progress_bar, scaled, scrim_fill,
+    selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body, type_control,
+    type_page, type_section, type_small, type_title, warn,
 };
-use exo_rpc::{DriverEntry, LauncherSettings, RuntimeItem, RuntimesProgress, TunePart};
+use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
-    Cursor, Edge, El, LoopSpec, MotionIntent, ScrollSpec, SpringPair, SurfaceFit, TextStyle,
-    Transition, col, el, oklch, row, text,
+    Cursor, El, LoopSpec, MotionIntent, ScrollSpec, SpringPair, SurfaceFit, TextStyle, Transition,
+    col, el, oklch, row, text,
 };
 use serde_json::json;
 
@@ -111,6 +110,7 @@ pub(crate) fn short_drive_model(raw: &str) -> String {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn short_windows_name(raw: &str) -> String {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
@@ -128,6 +128,7 @@ fn short_windows_name(raw: &str) -> String {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn format_windows_label(about: Option<&exo_rpc::SystemAbout>) -> String {
     let name = about
         .and_then(|a| a.windows.as_deref())
@@ -466,31 +467,273 @@ pub(crate) fn part_facts(s: &AppState, menu: PcPartMenu) -> PartFacts {
                 note: None,
             }
         }
-        PcPartMenu::Graphics | PcPartMenu::Display | PcPartMenu::Board => PartFacts {
-            title: "",
+        PcPartMenu::GpuLive | PcPartMenu::Graphics => {
+            let gpu_name = s
+                .pc
+                .power_guard_ui
+                .live
+                .snapshot
+                .as_ref()
+                .map(|sn| strip_trademarks(&sn.name))
+                .filter(|n| !n.is_empty())
+                .or_else(|| {
+                    s.pc.gpu_profile
+                        .as_ref()
+                        .and_then(|p| p.gpu.as_deref())
+                        .map(strip_trademarks)
+                })
+                .or_else(|| some(about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref()))));
+            if let Some(m) = gpu_name {
+                rows.push(("Model", m));
+            }
+            if let Some(vram) =
+                s.pc.hw_sensors_ui
+                    .live
+                    .last
+                    .gpu_vram_total_gb
+                    .filter(|&v| v > 0.0)
+            {
+                rows.push(("Video memory", format!("{:.0} GB", vram)));
+            }
+            let driver =
+                s.pc.gpu_driver
+                    .as_ref()
+                    .and_then(|d| d.installed.as_deref())
+                    .or_else(|| {
+                        s.pc.hw_sensors_ui
+                            .audit
+                            .as_ref()
+                            .and_then(|a| a.gpu.as_ref())
+                            .and_then(|g| g.driver_version.as_deref())
+                    });
+            if let Some(drv) = driver.filter(|d| !d.is_empty()) {
+                rows.push(("Driver", drv.to_string()));
+            }
+            if let Some(g) =
+                s.pc.hw_sensors_ui
+                    .audit
+                    .as_ref()
+                    .and_then(|a| a.gpu.as_ref())
+                && let Some(link) = crate::hw_sensors::format_pcie_link_label(
+                    g.pcie_gen_current,
+                    g.pcie_gen_max,
+                    g.pcie_width_current,
+                    g.pcie_width_max,
+                )
+            {
+                rows.push(("Link", link));
+            } else if let Some(sn) = s.pc.power_guard_ui.live.snapshot.as_ref()
+                && let Some(link) = crate::hw_sensors::format_pcie_link_label(
+                    sn.pcie_gen,
+                    None,
+                    sn.pcie_width,
+                    None,
+                )
+            {
+                rows.push(("Link", link));
+            }
+            let (pg_word, _) = crate::power_guard::status_summary(&s.pc.power_guard_ui);
+            rows.push(("Power guard", pg_word.to_string()));
+            PartFacts {
+                title: "Graphics",
+                rows,
+                note: health_detail("pcie"),
+            }
+        }
+        PcPartMenu::Drives => {
+            if let Some(ref drives) = s.pc.drives {
+                for (i, d) in drives.drives.iter().take(4).enumerate() {
+                    let model = short_drive_model(&d.model);
+                    let total: f64 = d.volumes.iter().map(|v| v.total_gb).sum();
+                    let free: f64 = d.volumes.iter().map(|v| v.free_gb).sum();
+                    let mut parts = Vec::new();
+                    if !model.is_empty() {
+                        parts.push(model);
+                    }
+                    if total > 0.0 {
+                        parts.push(format!(
+                            "{} free of {}",
+                            format_gb_short(free),
+                            format_gb_short(total)
+                        ));
+                    }
+                    if let Some(ref t) = d.temperature {
+                        parts.push(format!("{} °C", t.now));
+                    }
+                    let lbl = match i {
+                        0 => "Primary",
+                        1 => "Drive 2",
+                        2 => "Drive 3",
+                        _ => "Drive 4",
+                    };
+                    rows.push((lbl, parts.join(" · ")));
+                }
+            } else if let Some(ref a) = s.pc.hw_sensors_ui.audit {
+                for (i, d) in a.drives.iter().take(4).enumerate() {
+                    let mut parts = vec![short_drive_model(&d.model)];
+                    if let Some(t) = d.temp_c {
+                        parts.push(format!("{t} °C"));
+                    }
+                    if let Some(w) = d.life_used_pct {
+                        parts.push(format!("{w}% worn"));
+                    }
+                    let lbl = match i {
+                        0 => "Primary",
+                        1 => "Drive 2",
+                        2 => "Drive 3",
+                        _ => "Drive 4",
+                    };
+                    rows.push((lbl, parts.join(" · ")));
+                }
+            }
+            let drive_health = s.pc.drives.as_ref().and_then(|dr| {
+                dr.drives.iter().find_map(|d| {
+                    d.verdicts
+                        .iter()
+                        .find(|v| !v.key.starts_with("bypass:") && v.key != "ok")
+                        .map(|v| v.text.clone())
+                })
+            });
+            rows.push((
+                "Health",
+                drive_health
+                    .clone()
+                    .unwrap_or_else(|| "Healthy".to_string()),
+            ));
+            PartFacts {
+                title: "Drives",
+                rows,
+                note: drive_health,
+            }
+        }
+        PcPartMenu::DisplayLive | PcPartMenu::Display => {
+            let last = &s.pc.hw_sensors_ui.live.last;
+            if let Some(ref disp) = s.pc.display_state
+                && let Some(main) = disp
+                    .displays
+                    .iter()
+                    .find(|d| d.main)
+                    .or_else(|| disp.displays.first())
+            {
+                rows.push((
+                    "Display",
+                    friendly_display_name(&main.name, 0, disp.displays.len()),
+                ));
+                if let (Some(w), Some(h)) = (last.display_width, last.display_height) {
+                    rows.push(("Resolution", format!("{w} × {h}")));
+                }
+                if main.refresh > 0 {
+                    rows.push(("Refresh rate", format!("{} Hz", main.refresh)));
+                } else if let Some(hz) = last.display_hz {
+                    rows.push(("Refresh rate", format!("{hz} Hz")));
+                }
+                rows.push(("HDR", if main.hdr { "On" } else { "Off" }.into()));
+            } else {
+                if let (Some(w), Some(h)) = (last.display_width, last.display_height) {
+                    rows.push(("Resolution", format!("{w} × {h}")));
+                }
+                if let Some(hz) = last.display_hz {
+                    rows.push(("Refresh rate", format!("{hz} Hz")));
+                }
+                if let Some(hdr) = last.display_hdr {
+                    rows.push(("HDR", if hdr { "On" } else { "Off" }.into()));
+                }
+            }
+            if let Some(ref hdr) = s.pc.hdr
+                && let Some(nits) = hdr
+                    .peak_nits
+                    .or(hdr.edid_peak_nits)
+                    .or(hdr.dxgi_peak_nits)
+                    .filter(|&n| n > 0)
+            {
+                rows.push(("Peak brightness", format!("{nits} nits")));
+            }
+            PartFacts {
+                title: "Display",
+                rows,
+                note: health_detail("gpucable"),
+            }
+        }
+        PcPartMenu::Fps => {
+            if let Some(title) =
+                s.pc.exo_ai
+                    .as_ref()
+                    .and_then(|a| a.gaming.game_title.as_deref())
+                    .or_else(|| {
+                        s.pc.autopilot
+                            .as_ref()
+                            .and_then(|a| a.now.as_ref())
+                            .map(|n| n.game.as_str())
+                    })
+                    .or_else(|| {
+                        s.games
+                            .iter()
+                            .find(|g| g.is_running)
+                            .map(|g| g.title.as_str())
+                    })
+                    .filter(|t| !t.is_empty())
+            {
+                rows.push(("Game", title.to_string()));
+            }
+            if let Some(fps) = s.pc.hw_sensors_ui.live.last.fps {
+                rows.push(("Frame rate", format!("{:.0} fps", fps.round())));
+            }
+            if let Some(low) = s.pc.hw_sensors_ui.live.last.fps_low1 {
+                rows.push(("1% low", format!("{:.0} fps", low.round())));
+            }
+            PartFacts {
+                title: "Game",
+                rows,
+                note: None,
+            }
+        }
+        PcPartMenu::Board => {
+            if let Some(board) = some(about.and_then(|a| a.motherboard.as_deref())) {
+                rows.push(("Model", board));
+            }
+            let bios_parts: Vec<String> = [
+                some(about.and_then(|a| a.bios.as_deref())),
+                some(about.and_then(|a| a.bios_date.as_deref())),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if !bios_parts.is_empty() {
+                rows.push(("BIOS", bios_parts.join(" · ")));
+            }
+            let on_off = |v: bool| if v { "On" } else { "Off" }.to_string();
+            if let Some(sb) = about.and_then(|a| a.secure_boot) {
+                rows.push(("Secure Boot", on_off(sb)));
+            }
+            if let Some(t) = some(about.and_then(|a| a.tpm.as_deref())) {
+                rows.push(("TPM", t));
+            }
+            if let Some(mi) = about.and_then(|a| a.memory_integrity) {
+                rows.push(("Memory integrity", on_off(mi)));
+            }
+            PartFacts {
+                title: "Motherboard",
+                rows,
+                note: None,
+            }
+        }
+        PcPartMenu::Sessions => PartFacts {
+            title: "Sessions",
             rows,
             note: None,
         },
     }
 }
 
-fn toggle_part_menu(s: &mut AppState, menu: PcPartMenu, tx: &mut rune::Tx) {
+pub(crate) fn toggle_part_menu(s: &mut AppState, menu: PcPartMenu, tx: &mut rune::Tx) {
     let opening = s.pc.part_menu != Some(menu);
     s.pc.part_menu = if opening { Some(menu) } else { None };
     s.pc.armed_confirm = None;
     if opening {
-        if matches!(
-            menu,
-            PcPartMenu::Board | PcPartMenu::Graphics | PcPartMenu::Display
-        ) {
-            tx.focus("pc-part-menu-close", false);
-        }
-        if menu == PcPartMenu::Board {
-            s.load_system_qos();
-            s.load_system_overlays();
-        } else if menu == PcPartMenu::Graphics {
+        tx.focus("pc-part-menu-close", false);
+        if matches!(menu, PcPartMenu::Graphics | PcPartMenu::GpuLive) {
             s.load_gpu_manual_tuning();
-        } else if menu == PcPartMenu::Display {
+        } else if matches!(menu, PcPartMenu::Display | PcPartMenu::DisplayLive) {
             s.refresh_hdr_state();
         }
     }
@@ -534,164 +777,50 @@ pub(crate) fn friendly_display_name(raw: &str, index: usize, total: usize) -> St
     trimmed.to_string()
 }
 
-fn auto_tune_stage_lines(s: &AppState, id: AutoTuneStageId) -> Vec<(String, bool)> {
-    let pc = &s.pc;
-    let steps = best_steps_list(pc, &s.settings);
-    let step = |keys: &[&str]| -> Vec<(String, bool)> {
-        steps
-            .iter()
-            .filter(|st| keys.contains(&st.key))
-            .map(|st| (st.what.clone(), st.done))
-            .collect()
-    };
-    let mut lines = match id {
-        AutoTuneStageId::Cooling => {
-            let mut l = step(&["power"]);
-            if let Some(ai) = pc.exo_ai.as_ref() {
-                l.extend(
-                    ai.auto_applied
-                        .iter()
-                        .filter(|a| !a.to_ascii_lowercase().contains("power plan"))
-                        .map(|a| (a.clone(), true)),
-                );
-            }
-            l
-        }
-        AutoTuneStageId::Graphics => {
-            let mut l = step(&["profile", "hdr", "frameGen"]);
-            if let Some(d) = pc.display_state.as_ref() {
-                let total = d.displays.len();
-                l.extend(
-                    d.displays
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, sc)| !sc.name.is_empty())
-                        .map(|(idx, sc)| {
-                            let name = friendly_display_name(&sc.name, idx, total);
-                            (format!("{name} at its best mode"), sc.is_best)
-                        }),
-                );
-            }
-            l
-        }
-        AutoTuneStageId::System => {
-            let mut l = step(&["network", "drives"]);
-            if let Some(t) = pc.tuning.as_ref() {
-                l.extend(
-                    t.items
-                        .iter()
-                        .filter(|i| is_playbook_item(i) && !i.label.is_empty())
-                        .map(|i| (i.label.clone(), i.on)),
-                );
-            }
-            l
-        }
-        AutoTuneStageId::Bloat => pc
-            .bloat_apps
-            .iter()
-            .filter(|b| !b.name.is_empty())
-            .map(|b| (b.name.clone(), false))
-            .collect(),
-        AutoTuneStageId::Cleanup => pc
-            .junk_items
-            .iter()
-            .flatten()
-            .filter(|j| j.bytes > 0 && !j.name.is_empty())
-            .map(|j| (format!("{} · {}", j.name, format_bytes(j.bytes)), false))
-            .collect(),
-        AutoTuneStageId::Drivers => {
-            let mut l = Vec::new();
-            if let Some(d) = pc.gpu_driver.as_ref() {
-                let card = d.card.as_deref().unwrap_or("Graphics");
-                match (d.update, d.latest.as_ref(), d.installed.as_deref()) {
-                    (true, Some(latest), _) => {
-                        l.push((format!("{card} driver {}", latest.version), false))
-                    }
-                    (_, _, Some(installed)) => l.push((format!("{card} driver {installed}"), true)),
-                    _ => {}
-                }
-            }
-            if let Some(ds) = pc.drivers_state.as_ref() {
-                l.extend(ds.items.iter().filter(|i| i.how != "none").map(|i| {
-                    let name = match i.latest.as_deref() {
-                        Some(v) if !v.is_empty() => format!("{} {v}", i.name),
-                        _ => i.name.clone(),
-                    };
-                    (name, false)
-                }));
-            }
-            l
-        }
-    };
-    lines.truncate(8);
-    lines
+fn live_sparkline_view(bindings: &LiveTileBindings, reduce_motion: bool) -> El {
+    let mut bars = row().w_full().h(LIVE_SPARK_H).gap(1.0).items_end().inert();
+    for slot in bindings.spark_offsets.iter().take(LIVE_SPARK_LEN) {
+        let mut bar = el()
+            .w_full()
+            .h(LIVE_SPARK_H)
+            .radius(1.0)
+            .live_fill(&bindings.spark_color);
+        bar = if reduce_motion {
+            bar.live_offset(slot)
+        } else {
+            bar.live_offset(slot.smooth(SPRING_QUICK))
+        };
+        bars = bars.child(el().grow(1.0).h(LIVE_SPARK_H).clip_rounded(0.0).child(bar));
+    }
+    bars
 }
 
-fn auto_tune_marker(key: &str, status: AutoTuneStageStatus, pending: bool) -> El {
-    let mark = match status {
-        AutoTuneStageStatus::Done => el()
-            .key(format!("auto-tune-mark-{key}-done"))
-            .transition(pop())
-            .size(16.0, 16.0)
-            .center()
-            .child(icon_check(14.0, good())),
-        AutoTuneStageStatus::Warn => el()
-            .key(format!("auto-tune-mark-{key}-warn"))
-            .transition(pop())
-            .size(16.0, 16.0)
-            .center()
-            .child(el().size(8.0, 8.0).radius(4.0).fill(warn())),
-        AutoTuneStageStatus::Active => el()
-            .key(format!("auto-tune-mark-{key}-active"))
-            .transition(pop())
-            .size(16.0, 16.0)
-            .center()
-            .child(spinner(format!("auto-tune-spin-{key}"), 13.0)),
-        AutoTuneStageStatus::Idle => el()
-            .key(format!("auto-tune-mark-{key}-idle"))
-            .transition(swap())
-            .size(16.0, 16.0)
-            .center()
-            .child(
-                el().size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(if pending { warn() } else { fg_faint() }),
-            ),
-    };
-    el().size(16.0, 16.0).mt(2.0).child(mark)
-}
-
-enum HwAction {
-    Menu(PcPartMenu),
-    Storage,
-}
-
-struct HwCell {
+struct LiveTileSpec<'a> {
     key: &'static str,
-    aria: &'static str,
+    title: &'static str,
     icon: El,
-    label: String,
-    notes: Vec<(String, rune::Color)>,
-    extra: Vec<El>,
+    bindings: &'a LiveTileBindings,
+    menu: PcPartMenu,
     open: bool,
-    action: HwAction,
+    reduce_motion: bool,
+    extra_footer: Option<El>,
 }
 
-fn hw_cell(c: HwCell) -> El {
-    let HwCell {
+fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
+    let LiveTileSpec {
         key,
-        aria,
+        title,
         icon,
-        label,
-        notes,
-        extra,
+        bindings,
+        menu,
         open,
-        action,
-    } = c;
-    let mut cell = col()
+        reduce_motion,
+        extra_footer,
+    } = spec;
+    let mut card = col()
         .key(key)
         .role("button")
-        .label(format!("{aria}, {label}"))
+        .label(title)
         .expanded(open)
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -703,331 +832,539 @@ fn hw_cell(c: HwCell) -> El {
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
-        .radius(RADIUS_SMALL)
         .grow(1.0)
         .min_w(0.0)
-        .on_press_tx(move |s: &mut AppState, tx| match action {
-            HwAction::Menu(menu) => toggle_part_menu(s, menu, tx),
-            HwAction::Storage => {
-                s.pc.exo_ai_storage_open = true;
-                s.pc.part_menu = None;
-                s.scan_storage_space();
-            }
-        });
-    if open {
-        cell = cell.fill(selected_fill());
-    }
-    let body = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(label).font(type_control()).color(FG).wrap_anywhere())
-        .children(extra)
-        .children(
-            notes
-                .into_iter()
-                .map(|(n, color)| text(n).font(type_small()).color(color).wrap()),
-        );
-    cell.child(el().w_full().h(1.0).fill(float_line())).child(
-        row()
-            .w_full()
-            .pt(12.0)
-            .px(8.0)
-            .pb(12.0)
-            .gap(8.0)
-            .items_start()
-            .child(el().size(16.0, 16.0).center().child(icon))
-            .child(body)
-            .child(
-                el().size(14.0, 16.0)
-                    .center()
-                    .child(icon_chevron_right(13.0, if open { FG } else { fg_faint() })),
-            ),
-    )
-}
-
-fn auto_tune_about(id: AutoTuneStageId) -> &'static str {
-    match id {
-        AutoTuneStageId::Cooling => {
-            "Checks the power plan, timer resolution, standby memory and Autopilot."
-        }
-        AutoTuneStageId::Graphics => {
-            "Checks the driver profile, each screen's refresh rate, HDR and frame generation."
-        }
-        AutoTuneStageId::System => {
-            "Checks Windows gaming tweaks, interrupt modes, game network priority and overlays."
-        }
-        AutoTuneStageId::Bloat => {
-            "Looks for preinstalled Store apps and startup items you didn't ask for."
-        }
-        AutoTuneStageId::Cleanup => {
-            "Looks at Windows Update, browser, crash dump and launcher caches. Cookies and sign-ins stay."
-        }
-        AutoTuneStageId::Drivers => {
-            "Asks Windows Update and the card maker for newer graphics and chipset drivers."
-        }
-    }
-}
-
-fn auto_tune_doing(id: AutoTuneStageId) -> &'static str {
-    match id {
-        AutoTuneStageId::Cooling => "Setting the power plan and Autopilot",
-        AutoTuneStageId::Graphics => "Applying the driver profile and best display modes",
-        AutoTuneStageId::System => "Applying Windows, interrupt and network tweaks",
-        AutoTuneStageId::Bloat => "Looking for preinstalled apps",
-        AutoTuneStageId::Cleanup => "Clearing temporary caches",
-        AutoTuneStageId::Drivers => "Checking for driver updates",
-    }
-}
-
-fn auto_tune_fact(s: &AppState, id: AutoTuneStageId) -> Option<String> {
-    let pc = &s.pc;
-    match id {
-        AutoTuneStageId::Cooling => {
-            let applied: Vec<&str> = pc
-                .exo_ai
-                .as_ref()
-                .map(|a| {
-                    a.auto_applied
-                        .iter()
-                        .map(String::as_str)
-                        .filter(|t| !t.is_empty())
-                        .take(3)
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!applied.is_empty()).then(|| applied.join(" · "))
-        }
-        AutoTuneStageId::Graphics => {
-            let screens = pc.display_state.as_ref()?;
-            let named: Vec<_> = screens
-                .displays
-                .iter()
-                .filter(|d| !d.name.is_empty())
-                .collect();
-            if named.is_empty() || named.iter().any(|d| !d.is_best) {
-                return None;
-            }
-            Some(match (named.len(), pc.screen_label.as_deref()) {
-                (1, Some(label)) => format!("{label} at its best mode"),
-                (1, None) => format!(
-                    "{} at its best mode",
-                    friendly_display_name(&named[0].name, 0, 1)
-                ),
-                (n, _) => format!("{n} screens at their best modes"),
-            })
-        }
-        AutoTuneStageId::System => {
-            let items: Vec<_> = pc
-                .tuning
-                .as_ref()?
-                .items
-                .iter()
-                .filter(|i| is_playbook_item(i))
-                .collect();
-            if items.is_empty() {
-                return None;
-            }
-            let on = items.iter().filter(|i| i.on).count();
-            Some(format!("{on} of {} Windows tweaks on", items.len()))
-        }
-        AutoTuneStageId::Bloat => {
-            let removed = pc.apps_removed.iter().filter(|r| !r.undone).count();
-            match (pc.bloat_apps.len(), removed) {
-                (0, 0) => None,
-                (0, n) => Some(format!(
-                    "{n} app{} removed, all back in Apps if you want them",
-                    if n == 1 { "" } else { "s" }
-                )),
-                (n, _) => Some(format!(
-                    "{n} preinstalled app{} found",
-                    if n == 1 { "" } else { "s" }
-                )),
-            }
-        }
-        AutoTuneStageId::Cleanup => {
-            let junk = pc.junk_items.as_ref()?;
-            let bytes: u64 = junk.iter().filter(|j| j.id != "bin").map(|j| j.bytes).sum();
-            Some(if bytes == 0 {
-                "Caches already clean".into()
-            } else {
-                format!("{} of caches to clear", format_bytes(bytes))
-            })
-        }
-        AutoTuneStageId::Drivers => {
-            let d = pc.gpu_driver.as_ref()?;
-            let card = d
-                .card
-                .as_deref()
-                .map(strip_trademarks)
-                .unwrap_or_else(|| "Graphics".into());
-            match (d.update, d.latest.as_ref(), d.installed.as_deref()) {
-                (true, Some(latest), _) => Some(format!("{card} driver {} ready", latest.version)),
-                (_, _, Some(installed)) => Some(format!("{card} driver {installed}")),
-                _ => None,
-            }
-        }
-    }
-}
-
-struct StageView<'a> {
-    stage: &'a crate::pc_state::AutoTuneStageState,
-    status: AutoTuneStageStatus,
-    pending: bool,
-    detail: String,
-    open: bool,
-    step: f32,
-}
-
-fn auto_tune_stage_view(v: StageView) -> El {
-    let StageView {
-        stage,
-        status,
-        pending,
-        detail,
-        open,
-        step,
-    } = v;
-    let key = stage.id.key();
-    let id = stage.id;
-    let active = status == AutoTuneStageStatus::Active;
-    let detail_el = text(detail.clone())
-        .key(format!("auto-tune-detail-{key}-{detail}"))
-        .transition(swap())
-        .font(type_small())
-        .color(match status {
-            AutoTuneStageStatus::Warn => warn(),
-            AutoTuneStageStatus::Active => FG,
-            _ => fg_muted(),
+        .px(16.0)
+        .py(14.0)
+        .gap(6.0)
+        .radius(RADIUS_PANEL)
+        .continuous_corners()
+        .fill(if open {
+            selected_fill()
+        } else {
+            surface_card()
         })
-        .wrap();
-    let head = row()
-        .w_full()
-        .gap(9.0)
-        .items_start()
-        .child(auto_tune_marker(key, status, pending))
+        .border(1.0, bindings.tone.border_color())
+        .on_press_tx(move |s: &mut AppState, tx| toggle_part_menu(s, menu, tx))
+        .on_key(move |s: &mut AppState, ev, tx| {
+            let activate = ev.mods == rune::Mods::default()
+                && (ev.key == rune::Key::Enter
+                    || matches!(ev.key, rune::Key::Text(ref t) if t == " "));
+            if activate {
+                toggle_part_menu(s, menu, tx);
+                true
+            } else {
+                false
+            }
+        })
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    row()
+                        .gap(7.0)
+                        .center_y()
+                        .min_w(0.0)
+                        .child(el().size(15.0, 15.0).center().child(icon))
+                        .child(text(title).font(type_control()).color(FG).truncate()),
+                )
+                .child(icon_chevron_right(13.0, if open { FG } else { fg_faint() })),
+        )
+        .child(
+            text("")
+                .key(format!("{key}-val"))
+                .live_text(&bindings.primary)
+                .font(TextStyle::new(scaled(24.0), 650.0).features("'tnum' 1"))
+                .color(bindings.tone.value_color())
+                .min_h(30.0)
+                .w_full()
+                .truncate_fade(),
+        )
         .child(
             col()
-                .gap(2.0)
-                .min_w(0.0)
-                .grow(1.0)
-                .child(text(stage.label).font(type_section()).color(FG))
-                .child(detail_el),
-        )
-        .child(
-            el().size(14.0, 16.0)
-                .mt(2.0)
-                .center()
-                .rotate(if open { std::f32::consts::PI } else { 0.0 })
-                .motion(SPRING_MOVE)
-                .child(icon_chevron_down(12.0, if open { FG } else { fg_faint() })),
-        );
-    let mut cell = col()
-        .key(format!("auto-tune-stage-{key}"))
-        .role("button")
-        .label(stage.label)
-        .description(detail)
-        .expanded(open)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(2.0, 0.0, FG)
-        .hit()
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .grow(1.0)
-        .min_w(0.0)
-        .px(6.0)
-        .py(8.0)
-        .gap(8.0)
-        .radius(RADIUS_SMALL)
-        .motion(SPRING_MOVE)
-        .on_press(move |s: &mut AppState| {
-            s.pc.auto_tune_open = if s.pc.auto_tune_open == Some(id) {
-                None
-            } else {
-                Some(id)
-            };
-        })
-        .child(head);
-    if active {
-        cell = cell.fill(subtle_fill());
-    }
-    enters(cell, step)
-}
-
-fn auto_tune_stage_lines_view(id: AutoTuneStageId, lines: Vec<(String, bool)>) -> El {
-    let key = id.key();
-    let mut list = col()
-        .key(format!("auto-tune-lines-{key}"))
-        .transition(
-            Transition::offset(0.0, -4.0)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK)),
-        )
-        .w_full()
-        .pl(31.0)
-        .pr(8.0)
-        .pb(8.0)
-        .gap(5.0);
-    if lines.is_empty() {
-        list = list.child(
-            text(auto_tune_about(id))
-                .key(format!("auto-tune-line-{key}-0"))
-                .font(type_small())
-                .color(fg_muted())
-                .wrap(),
-        );
-    }
-    for (i, (line, done)) in lines.into_iter().enumerate() {
-        list = list.child(
-            row()
-                .key(format!("auto-tune-line-{key}-{i}"))
-                .transition(rise())
-                .enter_delay(STAGGER_STEP * 0.5 * i as f32)
                 .w_full()
-                .gap(8.0)
-                .items_start()
-                .child(el().size(12.0, 16.0).center().child(if done {
-                    icon_check(11.0, good())
-                } else {
-                    el().size(5.0, 5.0).radius(2.5).fill(fg_faint())
-                }))
+                .gap(1.0)
+                .min_h(34.0)
                 .child(
-                    text(line)
-                        .font(type_small())
-                        .color(if done { fg_muted() } else { FG })
-                        .wrap(),
+                    text("")
+                        .key(format!("{key}-sub-a"))
+                        .live_text(&bindings.secondary_a)
+                        .font(type_small().features("'tnum' 1"))
+                        .color(fg_muted())
+                        .min_h(16.0)
+                        .w_full()
+                        .truncate_fade(),
+                )
+                .child(
+                    text("")
+                        .key(format!("{key}-sub-b"))
+                        .live_text(&bindings.secondary_b)
+                        .font(type_small().features("'tnum' 1"))
+                        .color(fg_muted())
+                        .min_h(16.0)
+                        .w_full()
+                        .truncate_fade(),
                 ),
+        )
+        .child(live_sparkline_view(bindings, reduce_motion));
+
+    if let Some(ref alert) = bindings.alert {
+        card = card.child(
+            text(alert.clone())
+                .key(format!("{key}-alert"))
+                .font(type_small())
+                .color(bindings.tone.value_color())
+                .w_full()
+                .truncate(),
         );
     }
-    list
+    if let Some(foot) = extra_footer {
+        card = card.child(foot);
+    }
+    card
 }
 
-fn auto_tune_pending_stages(
-    pc: &SettingsAndPcState,
-    settings: &LauncherSettings,
-) -> Vec<AutoTuneStageId> {
-    let mut ids: Vec<AutoTuneStageId> = best_steps_list(pc, settings)
-        .into_iter()
-        .filter(|step| !step.done)
-        .filter_map(|step| match step.key {
-            "power" => Some(AutoTuneStageId::Cooling),
-            "profile" | "hdr" | "frameGen" => Some(AutoTuneStageId::Graphics),
-            "network" | "system" | "drives" => Some(AutoTuneStageId::System),
-            _ => None,
-        })
-        .collect();
-    if pc
-        .display_state
-        .as_ref()
-        .is_some_and(|d| d.displays.iter().any(|screen| !screen.is_best))
-    {
-        ids.push(AutoTuneStageId::Graphics);
+fn live_strip_columns(window_w: f32) -> usize {
+    if window_w > 0.0 && window_w < 960.0 {
+        2
+    } else {
+        3
     }
-    ids
+}
+
+fn live_strip_view(s: &AppState) -> El {
+    let live = &s.pc.hw_sensors_ui.live;
+    let rm = s.settings.reduce_motion;
+    let open = |m: PcPartMenu| s.pc.part_menu == Some(m);
+    let gpu_shutdown_btn = s.pc.power_guard_ui.live.shutdown_countdown_secs.map(|rem| {
+        menu_btn(
+            "pg-card-cancel-shutdown".into(),
+            format!("Cancel shutdown ({rem} s)"),
+            false,
+            true,
+            false,
+        )
+        .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown())
+    });
+
+    let tiles: Vec<El> = vec![
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-cpu",
+            title: "Processor",
+            icon: icon_cpu(15.0, fg_muted()),
+            bindings: &live.cpu,
+            menu: PcPartMenu::Cpu,
+            open: open(PcPartMenu::Cpu),
+            reduce_motion: rm,
+            extra_footer: None,
+        }),
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-gpu",
+            title: "Graphics",
+            icon: icon_gamepad(15.0, fg_muted()),
+            bindings: &live.gpu,
+            menu: PcPartMenu::GpuLive,
+            open: open(PcPartMenu::GpuLive) || open(PcPartMenu::Graphics),
+            reduce_motion: rm,
+            extra_footer: gpu_shutdown_btn,
+        }),
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-memory",
+            title: "Memory",
+            icon: icon_server(15.0, fg_muted()),
+            bindings: &live.memory,
+            menu: PcPartMenu::Memory,
+            open: open(PcPartMenu::Memory),
+            reduce_motion: rm,
+            extra_footer: None,
+        }),
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-drives",
+            title: "Drives",
+            icon: icon_hard_drive(15.0, fg_muted()),
+            bindings: &live.drives,
+            menu: PcPartMenu::Drives,
+            open: open(PcPartMenu::Drives),
+            reduce_motion: rm,
+            extra_footer: None,
+        }),
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-network",
+            title: "Network",
+            icon: icon_link(15.0, fg_muted()),
+            bindings: &live.network,
+            menu: PcPartMenu::Network,
+            open: open(PcPartMenu::Network),
+            reduce_motion: rm,
+            extra_footer: None,
+        }),
+        live_tile_view(LiveTileSpec {
+            key: "live-tile-display",
+            title: "Display",
+            icon: icon_monitor(15.0, fg_muted()),
+            bindings: &live.display,
+            menu: PcPartMenu::DisplayLive,
+            open: open(PcPartMenu::DisplayLive) || open(PcPartMenu::Display),
+            reduce_motion: rm,
+            extra_footer: None,
+        }),
+    ];
+
+    let fps_tile = if live.last_fps_shown {
+        Some(live_tile_view(LiveTileSpec {
+            key: "live-tile-fps",
+            title: "Game",
+            icon: icon_zap(15.0, fg_muted()),
+            bindings: &live.fps,
+            menu: PcPartMenu::Fps,
+            open: open(PcPartMenu::Fps),
+            reduce_motion: rm,
+            extra_footer: None,
+        }))
+    } else {
+        None
+    };
+
+    let window_w = s.chrome.top_bar_width;
+    let cols = live_strip_columns(window_w);
+    let mut strip = col()
+        .key("exo-ai-live-strip")
+        .w_full()
+        .gap(10.0)
+        .child(text("Live").font(type_section()).color(fg_muted()));
+
+    let mut row_idx = 0usize;
+    if let Some(game_tile) = fps_tile {
+        if window_w == 0.0 || window_w >= EXO_AI_STACK_BELOW_W {
+            let mut hw = tiles.into_iter();
+            let mut top = row()
+                .key(format!("exo-ai-live-row-{row_idx}"))
+                .w_full()
+                .gap(10.0)
+                .items_stretch()
+                .child(game_tile);
+            for _ in 0..3 {
+                if let Some(tile) = hw.next() {
+                    top = top.child(tile);
+                }
+            }
+            strip = strip.child(top);
+            row_idx += 1;
+
+            let mut bottom = row()
+                .key(format!("exo-ai-live-row-{row_idx}"))
+                .w_full()
+                .gap(10.0)
+                .items_stretch();
+            for tile in hw {
+                bottom = bottom.child(tile);
+            }
+            return strip.child(bottom);
+        }
+        strip = strip.child(
+            row()
+                .key(format!("exo-ai-live-row-{row_idx}"))
+                .w_full()
+                .gap(10.0)
+                .items_stretch()
+                .child(game_tile),
+        );
+        row_idx += 1;
+    }
+
+    let mut it = tiles.into_iter();
+    loop {
+        let mut r = row()
+            .key(format!("exo-ai-live-row-{row_idx}"))
+            .w_full()
+            .gap(10.0)
+            .items_stretch();
+        let mut count = 0usize;
+        for _ in 0..cols {
+            if let Some(tile) = it.next() {
+                r = r.child(tile);
+                count += 1;
+            }
+        }
+        if count == 0 {
+            break;
+        }
+        for _ in count..cols {
+            r = r.child(el().grow(1.0).min_w(0.0));
+        }
+        strip = strip.child(r);
+        row_idx += 1;
+    }
+    strip
+}
+
+fn format_last_run_at(raw_ts: u64) -> String {
+    let ts_secs = if raw_ts > 10_000_000_000 {
+        raw_ts / 1000
+    } else {
+        raw_ts
+    };
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if now_secs < ts_secs || ts_secs == 0 {
+        return "Last run completed".into();
+    }
+    let diff = now_secs - ts_secs;
+    if diff < 60 {
+        "Last run just now".into()
+    } else if diff < 3600 {
+        format!("Last run {} min ago", diff / 60)
+    } else if diff < 86_400 {
+        format!("Last run {} h ago", diff / 3600)
+    } else if diff < 172_800 {
+        "Last run yesterday".into()
+    } else if diff < 86_400 * 30 {
+        format!("Last run {} days ago", diff / 86_400)
+    } else {
+        "Last run earlier".into()
+    }
+}
+
+fn has_auto_tune_undo(s: &AppState) -> bool {
+    let pc = &s.pc;
+    pc.auto_tune_completed_at.is_some()
+        || pc.gpu_profile.as_ref().is_some_and(|p| p.can_undo)
+        || pc.interrupts.as_ref().is_some_and(|i| i.can_undo)
+        || pc
+            .tuning
+            .as_ref()
+            .is_some_and(|t| t.items.iter().any(|i| i.on && i.can_undo && !i.opt_in))
+        || pc
+            .overlays_state
+            .as_ref()
+            .is_some_and(|o| o.items.iter().any(|i| i.can_undo))
+        || pc.health.as_ref().is_some_and(|h| {
+            h.items.iter().any(|i| {
+                matches!(
+                    i.key.as_str(),
+                    "net-adapter" | "net-dns" | "net-tcp" | "gpupref"
+                ) && i.applied
+                    && i.can_undo
+            })
+        })
+        || pc
+            .qos_state
+            .as_ref()
+            .is_some_and(|q| q.games.iter().any(|g| g.enabled))
+}
+
+impl AppState {
+    pub(crate) fn undo_auto_tune_pipeline(&mut self) {
+        if self.pc.auto_tune_running {
+            return;
+        }
+        let undo_gpu_profile = self.pc.gpu_profile.as_ref().is_some_and(|p| p.can_undo);
+        let undo_interrupts = self.pc.interrupts.as_ref().is_some_and(|i| i.can_undo);
+        let tuning_keys: Vec<String> = self
+            .pc
+            .tuning
+            .as_ref()
+            .map(|t| {
+                t.items
+                    .iter()
+                    .filter(|i| i.on && i.can_undo && !i.opt_in)
+                    .map(|i| i.key.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let overlay_ids: Vec<String> = self
+            .pc
+            .overlays_state
+            .as_ref()
+            .map(|o| {
+                o.items
+                    .iter()
+                    .filter(|i| i.can_undo)
+                    .map(|i| i.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let net_keys: Vec<String> = self
+            .pc
+            .health
+            .as_ref()
+            .map(|h| {
+                h.items
+                    .iter()
+                    .filter(|i| {
+                        matches!(i.key.as_str(), "net-adapter" | "net-dns" | "net-tcp")
+                            && i.applied
+                            && i.can_undo
+                    })
+                    .map(|i| i.key.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let undo_gpupref = self.pc.health.as_ref().is_some_and(|h| {
+            h.items
+                .iter()
+                .any(|i| i.key == "gpupref" && i.applied && i.can_undo)
+        });
+        let qos_ids: Vec<String> = self
+            .pc
+            .qos_state
+            .as_ref()
+            .map(|q| {
+                q.games
+                    .iter()
+                    .filter(|g| g.enabled)
+                    .map(|g| g.game_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if self.status != HostStatus::Connected {
+            if let Some(ref mut gp) = self.pc.gpu_profile {
+                gp.can_undo = false;
+                gp.status = "ready".into();
+            }
+            if let Some(ref mut ir) = self.pc.interrupts {
+                ir.can_undo = false;
+                for d in &mut ir.devices {
+                    d.changed = false;
+                }
+            }
+            if let Some(ref mut t) = self.pc.tuning {
+                for item in &mut t.items {
+                    if !item.opt_in && item.can_undo {
+                        item.on = false;
+                        item.can_undo = false;
+                    }
+                }
+            }
+            if let Some(ref mut ov) = self.pc.overlays_state {
+                for item in &mut ov.items {
+                    item.can_undo = false;
+                }
+            }
+            if let Some(ref mut hp) = self.pc.health {
+                for item in &mut hp.items {
+                    if matches!(
+                        item.key.as_str(),
+                        "net-adapter" | "net-dns" | "net-tcp" | "gpupref"
+                    ) && item.can_undo
+                    {
+                        item.applied = false;
+                        item.can_undo = false;
+                    }
+                }
+            }
+            if let Some(ref mut qos) = self.pc.qos_state {
+                for g in &mut qos.games {
+                    g.enabled = false;
+                }
+            }
+            self.pc.auto_tune_completed_at = None;
+            self.pc.auto_tune_stages = compute_initial_auto_tune_stages(&self.pc, &self.settings);
+            self.notice = Some("Auto Tune changes put back.".into());
+            return;
+        }
+
+        #[cfg(windows)]
+        {
+            if undo_gpu_profile {
+                self.call_host_async(
+                    exo_rpc::METHOD_GPU_PROFILE,
+                    json!({ "action": "undo" }),
+                    |s, res: Result<exo_rpc::GpuProfile, String>| {
+                        if let Ok(gp) = res {
+                            s.pc.gpu_profile = Some(gp);
+                        }
+                    },
+                );
+            }
+            if undo_interrupts {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_INTERRUPTS,
+                    json!({ "action": "undo" }),
+                    |s, res: Result<exo_rpc::InterruptsState, String>| {
+                        if let Ok(ir) = res {
+                            s.pc.interrupts = Some(ir);
+                        }
+                    },
+                );
+            }
+            for key in tuning_keys {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_TUNING,
+                    json!({ "action": "off", "item": key }),
+                    |s, res: Result<exo_rpc::SystemTuningState, String>| {
+                        if let Ok(t) = res {
+                            s.pc.tuning = Some(t);
+                        }
+                    },
+                );
+            }
+            for id in overlay_ids {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_OVERLAYS,
+                    json!({ "action": "restore", "id": id }),
+                    |s, res: Result<exo_rpc::OverlayAdvisorState, String>| {
+                        if let Ok(ov) = res {
+                            s.pc.overlays_state = Some(ov);
+                        }
+                    },
+                );
+            }
+            for key in net_keys {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_HEALTH,
+                    json!({ "action": "network-off", "item": key }),
+                    |s, res: Result<exo_rpc::PcHealth, String>| {
+                        if let Ok(hp) = res {
+                            s.pc.health = Some(hp);
+                        }
+                    },
+                );
+            }
+            if undo_gpupref {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_HEALTH,
+                    json!({ "action": "gpupref-undo" }),
+                    |s, res: Result<exo_rpc::PcHealth, String>| {
+                        if let Ok(hp) = res {
+                            s.pc.health = Some(hp);
+                        }
+                    },
+                );
+            }
+            for gid in qos_ids {
+                self.call_host_async(
+                    exo_rpc::METHOD_SYSTEM_QOS,
+                    json!({ "action": "off", "gameId": gid }),
+                    |s, res: Result<exo_rpc::QosState, String>| {
+                        if let Ok(qos) = res {
+                            s.pc.qos_state = Some(qos);
+                        }
+                    },
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (
+            undo_gpu_profile,
+            undo_interrupts,
+            tuning_keys,
+            overlay_ids,
+            net_keys,
+            undo_gpupref,
+            qos_ids,
+        );
+
+        self.pc.auto_tune_completed_at = None;
+        self.pc.auto_tune_stages = compute_initial_auto_tune_stages(&self.pc, &self.settings);
+        self.notice = Some("Putting Auto Tune changes back…".into());
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2329,12 +2666,6 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     }
 
     let about = s.pc.system_about.as_ref();
-    let health = s.pc.health.as_ref();
-    let pc_name = about
-        .and_then(|a| a.name.as_deref())
-        .filter(|n| !n.is_empty())
-        .or_else(|| s.pc.gpu_profile.as_ref().and_then(|p| p.gpu.as_deref()))
-        .unwrap_or("This PC");
     let cpu_name = about
         .and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))
         .unwrap_or("Processor");
@@ -2345,186 +2676,34 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .or(s.pc.gpu_short_name.as_deref())
             .or_else(|| about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref())))
             .unwrap_or("Graphics");
-    let ram_label = match (
-        about.and_then(|a| a.memory_gb.or(a.ram_gb)),
-        about
-            .and_then(|a| a.memory_type.as_deref())
-            .filter(|t| !t.is_empty()),
-    ) {
-        (Some(gb), Some(t)) => format!("{} GB {t}", gb.round() as u32),
-        (Some(gb), None) => format!("{} GB", gb.round() as u32),
-        _ => "Memory".into(),
-    };
-    let display_label_owned =
-        s.pc.screen_label
-            .as_deref()
-            .or_else(|| about.and_then(|a| a.display.as_deref()))
-            .map(|raw| {
-                if let Some((head, tail)) = raw.split_once(" · ") {
-                    format!("{} · {tail}", friendly_display_name(head, 0, 1))
-                } else {
-                    friendly_display_name(raw, 0, 1)
-                }
-            })
-            .unwrap_or_else(|| "Primary display".into());
-    let display_label = display_label_owned.as_str();
-    let board_label = about
-        .and_then(|a| a.motherboard.as_deref())
-        .unwrap_or("Motherboard");
-    let net_label = {
-        let base = about.and_then(|a| a.network.as_deref());
-        let speed = about
-            .and_then(|a| a.network_mbps)
-            .filter(|&m| m > 0.0)
-            .map(format_link_speed);
-        match (base, speed) {
-            (Some(b), Some(sp)) if !b.contains("bps") => format!("{b} · {sp}"),
-            (Some(b), _) => b.to_string(),
-            (None, Some(sp)) => sp,
-            (None, None) => about
-                .and_then(|a| a.network_adapter.as_deref())
-                .map(strip_trademarks)
-                .unwrap_or_else(|| "Network".into()),
-        }
-    };
-    let win_label = format_windows_label(about);
 
-    let kept_pc =
-        s.pc.keep_status
-            .as_ref()
-            .map(|k| k.pc.as_str())
-            .unwrap_or("none");
-    let pcie_warn = health
-        .and_then(|h| h.items.iter().find(|i| i.key == "pcie"))
-        .map(|i| i.detail.as_str())
-        .filter(|d| !d.is_empty());
-    let cable_warn = health
-        .and_then(|h| h.items.iter().find(|i| i.key == "gpucable"))
-        .map(|i| i.detail.as_str())
-        .filter(|d| !d.is_empty());
-    let netlink_warn = health
-        .and_then(|h| h.items.iter().find(|i| i.key == "netlink"))
-        .map(|i| i.detail.as_str())
-        .filter(|d| !d.is_empty());
-
-    let gpu_sub_note: Option<(String, bool)> = match kept_pc {
-        "putBackAfterDriverUpdate" => {
-            Some(("Settings put back after the driver update".into(), false))
-        }
-        "needsYourOk" => Some(("A setting needs your OK".into(), true)),
-        _ => pcie_warn.map(|w| (w.to_string(), true)),
-    };
-
-    let board_warn: Option<String> = {
-        let mut p = Vec::new();
-        if about.and_then(|a| a.secure_boot) == Some(false) {
-            p.push("Secure Boot off");
-        }
-        if about.and_then(|a| a.tpm.as_deref()) == Some("None") {
-            p.push("No TPM");
-        }
-        (!p.is_empty()).then(|| p.join(" · "))
-    };
-
-    let sys_drive = s.pc.drives.as_ref().and_then(|d| d.drives.first());
-    let (drive_title, drive_sub, drive_pct, drive_note) = if let Some(d) = sys_drive {
-        let letters = d
-            .volumes
-            .iter()
-            .map(|v| v.letter.as_str())
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let total_gb: f64 = d.volumes.iter().map(|v| v.total_gb).sum::<f64>().max(1.0);
-        let free_gb: f64 = d.volumes.iter().map(|v| v.free_gb).sum();
-        let used = ((total_gb - free_gb) / total_gb).clamp(0.0, 1.0) as f32;
-        let model = short_drive_model(&d.model);
-        let title = if letters.is_empty() {
-            model
-        } else if model.is_empty() {
-            letters
-        } else {
-            format!("{letters} {model}")
-        };
-        let wrong = d
-            .verdicts
-            .iter()
-            .filter(|v| !v.key.starts_with("bypass:") && v.key != "ok")
-            .max_by_key(|v| v.bad);
-        let hot = d.temperature.as_ref().and_then(|t| {
-            let warn_t = t.warn?;
-            if t.now >= warn_t {
-                Some(("Running hot".to_string(), true))
-            } else if t.now >= warn_t - 5 {
-                Some(("Running hot".to_string(), false))
-            } else {
-                None
-            }
-        });
-        let note = wrong.map(|v| (v.text.clone(), v.bad)).or(hot);
-        (
-            title,
-            format!(
-                "{} free of {}",
-                format_gb_short(free_gb),
-                format_gb_short(total_gb)
-            ),
-            used,
-            note,
-        )
-    } else {
-        (
-            "C: System drive".into(),
-            "Reading drives…".into(),
-            0.0,
-            None,
-        )
-    };
-
-    let needs_drive_fix =
-        s.pc.drives
-            .as_ref()
-            .is_some_and(|d| d.fixes.iter().any(|f| !f.applied));
-    let has_bad_drive =
-        s.pc.drives
-            .as_ref()
-            .is_some_and(|d| d.drives.iter().any(|dr| dr.verdicts.iter().any(|v| v.bad)));
-    let potential =
-        s.pc.compress_list
-            .as_ref()
-            .map(|c| c.potential)
-            .unwrap_or(s.pc.compress_potential_bytes);
-    let saved =
-        s.pc.compress_list
-            .as_ref()
-            .map(|c| c.saved)
-            .unwrap_or(s.pc.compress_saved_bytes);
-
-    let storage_note: Option<(String, bool)> = if has_bad_drive || needs_drive_fix {
-        Some(("Needs a check".to_string(), true))
-    } else if potential > 0 {
-        Some((format!("{} can be freed", format_bytes(potential)), false))
-    } else if saved > 0 {
-        Some((format!("{} saved", format_bytes(saved)), false))
-    } else {
-        None
-    };
-
-    let gaming = s.pc.exo_ai.as_ref().is_some_and(|a| a.gaming.active);
+    let gaming = s.pc.exo_ai.as_ref().is_some_and(|a| a.gaming.active)
+        || s.games.iter().any(|g| g.is_running);
     let testing =
         s.pc.auto_tune
             .as_ref()
             .is_some_and(|t| t.parts.iter().any(|p| p.state == "testing"));
     let autopilot_on = s.pc.autopilot.as_ref().is_none_or(|a| a.on);
-    let live_text = if gaming {
+    let autopilot_line = if gaming {
         match s
             .pc
             .exo_ai
             .as_ref()
             .and_then(|a| a.gaming.game_title.as_deref())
-        {
-            Some(title) if !title.is_empty() => format!("Boosting {title}"),
-            _ => "Boosting game".into(),
+            .or_else(|| {
+                s.pc.autopilot
+                    .as_ref()
+                    .and_then(|a| a.now.as_ref())
+                    .map(|n| n.game.as_str())
+            })
+            .or_else(|| {
+                s.games
+                    .iter()
+                    .find(|g| g.is_running)
+                    .map(|g| g.title.as_str())
+            }) {
+            Some(title) if !title.is_empty() => format!("Autopilot boosting {title}"),
+            _ => "Autopilot boosting game".into(),
         }
     } else if testing {
         "Calibrating hardware".into()
@@ -2534,73 +2713,67 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         "Autopilot paused".into()
     };
 
-    let pending = count_pending_auto_tune(&s.pc, &s.settings);
-    let is_complete = !s.pc.auto_tune_running
-        && (s.pc.auto_tune_completed_at.is_some()
-            || (pending == Some(0) && s.pc.gpu_profile.is_some() && s.pc.health.is_some()));
-
     let busy_now = gaming || testing || s.pc.auto_tune_running;
-    let board_open = s.pc.part_menu == Some(PcPartMenu::Board);
-    let pill_label = if live_text.starts_with("Autopilot") {
-        live_text.clone()
-    } else {
-        format!("Autopilot, {live_text}")
-    };
+    let sessions_open = s.pc.part_menu == Some(PcPartMenu::Sessions);
     let header = row()
         .key("exo-ai-head")
         .w_full()
         .min_h(36.0)
         .gap(12.0)
+        .justify_between()
         .center_y()
         .child(text("Exo AI").font(type_page()).color(FG))
         .child(
             row()
-                .key("exo-ai-live-pill")
-                .role("button")
-                .label(pill_label)
-                .expanded(board_open)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .h(26.0)
-                .px(11.0)
-                .gap(7.0)
+                .gap(12.0)
                 .center_y()
-                .radius(RADIUS_PILL)
-                .fill(if board_open {
-                    selected_fill()
-                } else {
-                    surface_card()
-                })
-                .border(1.0, float_line())
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .on_press_tx(|s: &mut AppState, tx| toggle_part_menu(s, PcPartMenu::Board, tx))
                 .child(
-                    el().key("exo-ai-live-dot")
-                        .size(6.0, 6.0)
-                        .radius(3.0)
-                        .motion(SPRING_BASE)
-                        .fill(if busy_now {
-                            warn()
-                        } else if autopilot_on {
-                            good()
-                        } else {
-                            fg_faint()
+                    row()
+                        .key("exo-ai-autopilot-status")
+                        .gap(7.0)
+                        .center_y()
+                        .child(el().key("exo-ai-live-dot").size(6.0, 6.0).radius(3.0).fill(
+                            if busy_now {
+                                warn()
+                            } else if autopilot_on {
+                                good()
+                            } else {
+                                fg_faint()
+                            },
+                        ))
+                        .child(
+                            text(autopilot_line.clone())
+                                .key(format!("exo-ai-live-text-{autopilot_line}"))
+                                .transition(swap())
+                                .font(type_small())
+                                .color(fg_muted()),
+                        ),
+                )
+                .child(
+                    Btn::secondary("exo-ai-sessions-btn", "Sessions")
+                        .compact()
+                        .expanded(sessions_open)
+                        .on_press_tx(|s: &mut AppState, tx| {
+                            toggle_part_menu(s, PcPartMenu::Sessions, tx);
                         }),
                 )
                 .child(
-                    text(live_text.clone())
-                        .key(format!("exo-ai-live-text-{live_text}"))
-                        .transition(swap())
-                        .font(TextStyle::new(scaled(12.0), 600.0))
-                        .color(FG),
+                    Btn::secondary("pc-tab-storage", "Storage")
+                        .compact()
+                        .on_press(|s: &mut AppState| {
+                            s.pc.part_menu = None;
+                            s.pc.exo_ai_storage_open = true;
+                            s.scan_storage_space();
+                        }),
                 ),
         );
+
+    let live_strip = live_strip_view(s);
+
+    let pending = count_pending_auto_tune(&s.pc, &s.settings);
+    let is_complete = !s.pc.auto_tune_running
+        && (s.pc.auto_tune_completed_at.is_some()
+            || (pending == Some(0) && s.pc.gpu_profile.is_some() && s.pc.health.is_some()));
 
     let stages = if s.pc.auto_tune_stages.is_empty() {
         compute_initial_auto_tune_stages(&s.pc, &s.settings)
@@ -2664,7 +2837,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .center_y()
                 .child(icon_check(13.0, good()))
                 .child(
-                    text("Auto Tune complete")
+                    text("Tuned")
                         .key("exo-ai-auto-tune-status")
                         .font(TextStyle::new(scaled(12.0), 500.0))
                         .color(good()),
@@ -2684,88 +2857,77 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         None
     };
 
-    let divider = if s.pc.auto_tune_running {
-        activity_bar(
-            "exo-ai-auto-tune-progress".into(),
-            Some(stages_finished as f32 / stage_total as f32),
+    let mut tune_actions = row().gap(8.0).center_y();
+    if !s.pc.auto_tune_running && has_auto_tune_undo(s) {
+        let undo_armed = s.is_confirm_armed("auto-tune:undo");
+        tune_actions = tune_actions.child(
+            Btn::secondary(
+                "ai-undo-auto-tune",
+                if undo_armed {
+                    "Put everything back?"
+                } else {
+                    "Put everything back"
+                },
+            )
+            .aria_label("Put everything back")
+            .on_press_tx(|s: &mut AppState, tx| {
+                if !s.is_confirm_armed("auto-tune:undo") {
+                    s.arm_confirm_key("auto-tune:undo", tx);
+                } else {
+                    s.disarm_confirm();
+                    s.undo_auto_tune_pipeline();
+                }
+            }),
+        );
+    }
+    tune_actions = tune_actions.child(tune_action);
+
+    let last_run_line = if s.pc.auto_tune_running {
+        stages
+            .iter()
+            .find(|st| st.status == AutoTuneStageStatus::Active)
+            .map(|st| format!("Running: {}", st.label))
+            .unwrap_or_else(|| "Applying optimizations…".into())
+    } else if let Some(at) = s.pc.auto_tune_completed_at {
+        format_last_run_at(at)
+    } else if is_complete {
+        "All gaming optimizations are applied.".into()
+    } else if let Some(n) = pending
+        && n > 0
+    {
+        format!(
+            "{n} gaming {} ready to apply.",
+            if n == 1 { "setting" } else { "settings" }
         )
     } else {
-        el().key("exo-ai-auto-tune-rule")
-            .w_full()
-            .h(1.0)
-            .fill(float_line())
+        "Ready to tune power, display, network and Windows settings.".into()
     };
 
     let mut auto_tune_card = exo_card("exo-ai-auto-tune-card")
-        .pb(6.0)
+        .gap(8.0)
+        .child(card_head(
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(card_title("exo-ai-auto-tune-title", "Auto Tune"))
+                .children(playbook_badge),
+            tune_actions,
+        ))
         .child(
-            card_head(
-                row()
-                    .gap(12.0)
-                    .center_y()
-                    .child(card_title("exo-ai-auto-tune-title", "Auto Tune"))
-                    .children(playbook_badge),
-                tune_action,
-            )
-            .pb(8.0),
-        )
-        .child(el().w_full().h(3.0).center_y().child(divider));
+            text(last_run_line)
+                .key("exo-ai-auto-tune-summary")
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
 
-    let pending_stages = if pending.is_some_and(|n| n > 0) && !s.pc.auto_tune_running {
-        auto_tune_pending_stages(&s.pc, &s.settings)
-    } else {
-        Vec::new()
-    };
-    let initial_stages = compute_initial_auto_tune_stages(&s.pc, &s.settings);
-    let mut stages_col = col().mx(-6.0).pt(2.0);
-    for (row_idx, pair) in stages.chunks(2).enumerate() {
-        if row_idx > 0 {
-            stages_col = stages_col.child(el().h(1.0).mx(6.0).fill(float_line()));
-        }
-        let mut pair_row = row().w_full().gap(10.0).items_start();
-        for (col_idx, stage) in pair.iter().enumerate() {
-            let eff_status = if is_complete && stage.status == AutoTuneStageStatus::Idle {
-                AutoTuneStageStatus::Done
-            } else {
-                stage.status
-            };
-            let initial_detail = initial_stages
-                .iter()
-                .find(|st| st.id == stage.id)
-                .map(|st| st.detail.as_str());
-            let detail = match eff_status {
-                AutoTuneStageStatus::Active => format!("{}…", auto_tune_doing(stage.id)),
-                AutoTuneStageStatus::Done if initial_detail == Some(stage.detail.as_str()) => {
-                    auto_tune_fact(s, stage.id).unwrap_or_else(|| stage.detail.clone())
-                }
-                _ => stage.detail.clone(),
-            };
-            pair_row = pair_row.child(auto_tune_stage_view(StageView {
-                stage,
-                status: eff_status,
-                pending: pending_stages.contains(&stage.id),
-                detail,
-                open: s.pc.auto_tune_open == Some(stage.id),
-                step: 1.0 + (row_idx * 2 + col_idx) as f32 * 0.5,
-            }));
-        }
-        if pair.len() == 1 {
-            pair_row = pair_row.child(el().grow(1.0).min_w(0.0));
-        }
-        let mut pair_block = col()
-            .key(format!("auto-tune-pair-{row_idx}"))
-            .w_full()
-            .child(pair_row);
-        if let Some(open_stage) = pair.iter().find(|st| s.pc.auto_tune_open == Some(st.id)) {
-            pair_block = pair_block.child(auto_tune_stage_lines_view(
-                open_stage.id,
-                auto_tune_stage_lines(s, open_stage.id),
-            ));
-        }
-        stages_col = stages_col.child(pair_block);
+    if s.pc.auto_tune_running {
+        auto_tune_card = auto_tune_card.child(activity_bar(
+            "exo-ai-auto-tune-progress".into(),
+            Some(stages_finished as f32 / stage_total as f32),
+        ));
     }
-
-    auto_tune_card = auto_tune_card.child(stages_col);
 
     if let Some(ref tune) = s.pc.auto_tune
         && !tune.parts.is_empty()
@@ -2773,7 +2935,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         let mut hw_wrap = col()
             .key("exo-ai-tune-hw-wrap")
             .w_full()
-            .pt(4.0)
+            .pt(2.0)
             .child(el().w_full().h(1.0).fill(float_line()));
         for (idx, part) in tune.parts.iter().enumerate() {
             if idx > 0 {
@@ -2794,246 +2956,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         auto_tune_card = auto_tune_card.child(hw_wrap);
     }
 
-    let drive_used = drive_pct.clamp(0.0, 1.0);
-    let drive_bar = el().w_full().pt(4.0).pb(2.0).child(
-        row()
-            .w_full()
-            .h(3.0)
-            .radius(2.0)
-            .fill(track_fill())
-            .child(
-                el().key("exo-ai-drive-used")
-                    .transition(
-                        Transition::reveal(Edge::Trailing)
-                            .springs(SpringPair::new(SPRING_FLIGHT, SPRING_QUICK)),
-                    )
-                    .enter_delay(STAGGER_STEP * 6.0)
-                    .motion(SPRING_MOVE)
-                    .grow(drive_used)
-                    .h_full()
-                    .radius(2.0)
-                    .fill(FG),
-            )
-            .child(el().grow(1.0 - drive_used).h_full().motion(SPRING_MOVE)),
-    );
-    let drive_sub_el = text(drive_sub.clone())
-        .key(format!("exo-ai-drive-sub-{drive_sub}"))
-        .transition(swap())
-        .font(type_small())
-        .color(fg_muted())
-        .truncate();
-
-    let health_detail = |key: &str| -> Option<String> {
-        s.pc.health
-            .as_ref()
-            .and_then(|h| h.items.iter().find(|i| i.key == key))
-            .map(|i| i.detail.clone())
-            .filter(|d| !d.is_empty())
-    };
-    let cpu_note = health_detail("cpumicrocode").or_else(|| health_detail("ryzenbranch"));
-    let ram_note = health_detail("ramchannel").or_else(|| health_detail("ram"));
-    let warn_note = |n: Option<String>| n.map(|t| (t, warn())).into_iter().collect::<Vec<_>>();
-    let open = |m: PcPartMenu| s.pc.part_menu == Some(m);
-
-    let mut drive_notes = Vec::new();
-    if let Some((n, is_bad)) = drive_note {
-        drive_notes.push((n, if is_bad { bad() } else { warn() }));
-    }
-    if let Some((n, is_bad)) = storage_note {
-        drive_notes.push((n, if is_bad { bad() } else { fg_muted() }));
-    }
-    let gpu_notes = gpu_sub_note
-        .map(|(n, is_warn)| (n, if is_warn { warn() } else { fg_muted() }))
-        .into_iter()
-        .collect();
-
-    let cells_1 = [
-        HwCell {
-            key: "pc-cell-cpu",
-            aria: "Processor",
-            icon: icon_cpu(16.0, fg_muted()),
-            label: cpu_name.to_string(),
-            notes: warn_note(cpu_note),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Cpu),
-            action: HwAction::Menu(PcPartMenu::Cpu),
-        },
-        HwCell {
-            key: "pc-cell-graphics",
-            aria: "Graphics",
-            icon: icon_gamepad(16.0, fg_muted()),
-            label: gpu_name.to_string(),
-            notes: gpu_notes,
-            extra: Vec::new(),
-            open: open(PcPartMenu::Graphics),
-            action: HwAction::Menu(PcPartMenu::Graphics),
-        },
-        HwCell {
-            key: "pc-cell-memory",
-            aria: "Memory",
-            icon: icon_server(16.0, fg_muted()),
-            label: ram_label,
-            notes: warn_note(ram_note),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Memory),
-            action: HwAction::Menu(PcPartMenu::Memory),
-        },
-        HwCell {
-            key: "pc-cell-display",
-            aria: "Display",
-            icon: icon_monitor(16.0, fg_muted()),
-            label: display_label.to_string(),
-            notes: warn_note(cable_warn.map(str::to_string)),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Display),
-            action: HwAction::Menu(PcPartMenu::Display),
-        },
-    ];
-    let cells_2 = [
-        HwCell {
-            key: "pc-cell-board",
-            aria: "Motherboard",
-            icon: icon_sliders(16.0, fg_muted()),
-            label: board_label.to_string(),
-            notes: warn_note(board_warn),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Board),
-            action: HwAction::Menu(PcPartMenu::Board),
-        },
-        HwCell {
-            key: "pc-cell-network",
-            aria: "Network",
-            icon: icon_link(16.0, fg_muted()),
-            label: net_label,
-            notes: warn_note(netlink_warn.map(str::to_string)),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Network),
-            action: HwAction::Menu(PcPartMenu::Network),
-        },
-        HwCell {
-            key: "pc-cell-windows",
-            aria: "Windows",
-            icon: icon_app_window(16.0, fg_muted()),
-            label: win_label,
-            notes: Vec::new(),
-            extra: Vec::new(),
-            open: open(PcPartMenu::Windows),
-            action: HwAction::Menu(PcPartMenu::Windows),
-        },
-        HwCell {
-            key: "pc-tab-storage",
-            aria: "Storage",
-            icon: icon_hard_drive(16.0, fg_muted()),
-            label: drive_title,
-            notes: drive_notes,
-            extra: vec![drive_sub_el, drive_bar],
-            open: s.pc.exo_ai_storage_open,
-            action: HwAction::Storage,
-        },
-    ];
-    let cell_row = |key: &'static str, cells: [HwCell; 4]| {
-        cells
-            .into_iter()
-            .fold(row().key(key).w_full().gap(8.0).items_start(), |r, c| {
-                r.child(hw_cell(c))
-            })
-    };
-
-    let mut hw_card = exo_card("exo-ai-hw-card")
-        .pb(10.0)
-        .child(card_head(
-            card_title("exo-ai-hw-title", pc_name.to_string()),
-            row(),
-        ))
-        .child(enters(cell_row("exo-ai-hw-row-1", cells_1).mt(6.0), 2.6))
-        .child(enters(cell_row("exo-ai-hw-row-2", cells_2), 3.2));
-
-    let ov_health = overview_health_items(s.pc.health.as_ref());
-    if !ov_health.is_empty() {
-        let mut h_col = col()
-            .key("exo-ai-health-rows")
-            .w_full()
-            .mt(8.0)
-            .pt(4.0)
-            .child(el().w_full().h(1.0).fill(float_line()));
-        for item in ov_health {
-            let ctrl = match item.key.as_str() {
-                "gpupref" => {
-                    if item.applied && item.can_undo {
-                        menu_btn("ov-hp-gpupref-undo".into(), "Undo", false, false, false)
-                            .on_press(|s: &mut AppState| s.run_health_action("gpupref-undo"))
-                    } else if !item.applied {
-                        menu_btn(
-                            "ov-hp-gpupref".into(),
-                            "Use the fast card",
-                            true,
-                            false,
-                            false,
-                        )
-                        .on_press(|s: &mut AppState| s.run_health_action("gpupref"))
-                    } else {
-                        row()
-                    }
-                }
-                "cpumicrocode" => {
-                    if let Some(url) = item.url.clone() {
-                        menu_btn(
-                            "ov-hp-cpumicrocode".into(),
-                            "BIOS page",
-                            false,
-                            false,
-                            false,
-                        )
-                        .on_press(move |s: &mut AppState| s.open_external_url(&url))
-                    } else {
-                        row()
-                    }
-                }
-                "ryzenbranch" => menu_btn(
-                    "ov-hp-winupdate".into(),
-                    "Windows Update",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(|s: &mut AppState| s.run_health_action("winupdate")),
-                "gpusched" => menu_btn(
-                    "ov-hp-gpusched".into(),
-                    "Open Settings",
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(|s: &mut AppState| s.run_health_action("gpusched")),
-                _ => row(),
-            };
-            h_col = h_col.child(
-                row()
-                    .w_full()
-                    .py(8.0)
-                    .gap(12.0)
-                    .justify_between()
-                    .center_y()
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(text(item.label.clone()).font(type_control()).color(FG))
-                            .children((!item.detail.is_empty()).then(|| {
-                                text(item.detail.clone())
-                                    .font(type_small())
-                                    .color(fg_muted())
-                                    .wrap()
-                            })),
-                    )
-                    .child(ctrl),
-            );
-        }
-        hw_card = hw_card.child(h_col);
-    }
-    hw_card = hw_card.child(crate::hw_sensors::health_view(s));
-
+    let health_card = crate::hw_sensors::health_card_view(s);
     let updates_card = updates_card_view(s);
 
     let left_col = col()
@@ -3042,8 +2965,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .min_w(0.0)
         .gap(10.0)
         .child(enters(auto_tune_card, 0.0))
-        .child(enters(hw_card, 2.0))
-        .child(enters(crate::power_guard::card_view(s), 4.0));
+        .child(enters(health_card, 1.5));
 
     let shaders_working = s.pc.shaders_queue_running
         || s.pc.shaders_queue_current_id.is_some()
@@ -3490,6 +3412,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 stick_bottom: false,
             })
             .child(header)
+            .child(live_strip)
             .child(if exo_ai_stacks(s.chrome.top_bar_width) {
                 col()
                     .key("exo-ai-grid")
@@ -3538,13 +3461,16 @@ mod tests {
         rt.frame(2.0 / 60.0);
 
         assert!(super::exo_ai_stacks(rt.state.chrome.top_bar_width));
-        let (hw_rect, _) = rt.presented("exo-ai-hw-card").expect("exo-ai-hw-card");
+        let (health_rect, _) = rt
+            .presented("exo-ai-health-card")
+            .expect("exo-ai-health-card");
         let (upd_rect, _) = rt
             .presented("exo-ai-updates-card")
             .expect("exo-ai-updates-card");
-        assert!((upd_rect[0] - hw_rect[0]).abs() < 1.0);
-        assert!(upd_rect[1] > hw_rect[1] + hw_rect[3] - 1.0);
-        assert!((hw_rect[0] - exo_kit::PAGE_GUTTER).abs() < 1.0);
+        assert!((upd_rect[0] - health_rect[0]).abs() < 1.0);
+        assert!(upd_rect[1] > health_rect[1] + health_rect[3] - 1.0);
+        assert!((health_rect[0] - exo_kit::PAGE_GUTTER).abs() < 1.0);
+        assert!(rt.presented("exo-ai-live-strip").is_some());
         assert!(rt.find("shaders-get").is_none());
         assert!(rt.presented("exo-ai-shaders-missing").is_some());
     }
@@ -3588,7 +3514,12 @@ mod tests {
             "Exo AI should render Liquid Glass, got {glass_shapes}"
         );
 
-        let (hw_rect, _) = rt.presented("exo-ai-hw-card").expect("exo-ai-hw-card");
+        let (live_rect, _) = rt
+            .presented("exo-ai-live-strip")
+            .expect("exo-ai-live-strip");
+        let (health_rect, _) = rt
+            .presented("exo-ai-health-card")
+            .expect("exo-ai-health-card");
         let (upd_rect, _) = rt
             .presented("exo-ai-updates-card")
             .expect("exo-ai-updates-card");
@@ -3596,42 +3527,29 @@ mod tests {
             .presented("exo-ai-auto-tune-title")
             .expect("exo-ai-auto-tune-title");
         assert!(
-            upd_rect[0] > hw_rect[0],
-            "Updates card should sit in the right column beside Auto Tune"
+            auto_card[1] > live_rect[1] + live_rect[3] - 1.0,
+            "Auto Tune should sit below the Live strip"
         );
         assert!(
-            hw_rect[1] > auto_card[1],
-            "Hardware card should sit below Auto Tune in the left column"
+            upd_rect[0] > health_rect[0],
+            "Updates card should sit in the right column beside Auto Tune and Health"
         );
         assert!(
-            hw_rect[3] >= 120.0 && hw_rect[3] <= 460.0,
-            "Hardware card should stay compact without dead space, got h={}",
-            hw_rect[3]
+            health_rect[1] > auto_card[1],
+            "Health card should sit below Auto Tune in the left column"
         );
-        let (guard_rect, _) = rt
-            .presented("exo-ai-power-guard-card")
-            .expect("exo-ai-power-guard-card");
-        assert!(
-            (guard_rect[0] - hw_rect[0]).abs() < 1.0 && guard_rect[1] > hw_rect[1],
-            "Power guard should sit under the hardware card in the left column"
-        );
+        assert!(rt.presented("exo-ai-hw-card").is_none());
+        assert!(rt.presented("exo-ai-power-guard-card").is_none());
         assert!(
             rt.presented("exo-ai-health").is_some()
                 || rt.presented("exo-ai-health-checking").is_some()
         );
-        assert!(rt.presented("exo-ai-gpu-activity-card").is_none());
         let (shaders_rect, _) = rt
             .presented("exo-ai-shaders-card")
             .expect("exo-ai-shaders-card");
         assert!(
             (shaders_rect[0] - upd_rect[0]).abs() < 1.0 && shaders_rect[1] > upd_rect[1],
             "Shaders should sit under Updates in the right column"
-        );
-        let left_bottom = guard_rect[1] + guard_rect[3];
-        let right_bottom = shaders_rect[1] + shaders_rect[3];
-        assert!(
-            (left_bottom - right_bottom).abs() < 260.0,
-            "columns should end near each other, left {left_bottom} right {right_bottom}"
         );
     }
 
@@ -3680,7 +3598,7 @@ mod tests {
     }
 
     #[test]
-    fn exo_ai_auto_tune_rows_expand_to_show_their_steps() {
+    fn exo_ai_sessions_button_opens_past_sessions_sheet() {
         let mut rt = Runtime::new(
             proof_state(),
             shell::view,
@@ -3690,41 +3608,11 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(rt.presented("auto-tune-lines-system").is_none());
-        rune::motion_gate::Run::tap(&mut rt, "auto-tune-stage-system");
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
-        assert_eq!(
-            rt.state.pc.auto_tune_open,
-            Some(crate::pc_state::AutoTuneStageId::System)
-        );
-        assert!(rt.presented("auto-tune-lines-system").is_some());
-        assert!(rt.presented("auto-tune-line-system-0").is_some());
-        rune::motion_gate::Run::tap(&mut rt, "auto-tune-stage-system");
-        rt.frame(4.0 / 60.0);
-        rt.settle_all();
-        rt.frame(5.0 / 60.0);
-        assert_eq!(rt.state.pc.auto_tune_open, None);
-        assert!(rt.presented("auto-tune-lines-system").is_none());
-    }
-
-    #[test]
-    fn exo_ai_autopilot_chip_opens_the_board_menu() {
-        let mut rt = Runtime::new(
-            proof_state(),
-            shell::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        rune::motion_gate::Run::tap(&mut rt, "exo-ai-live-pill");
+        rune::motion_gate::Run::tap(&mut rt, "exo-ai-sessions-btn");
         rt.frame(2.0 / 60.0);
         assert_eq!(
             rt.state.pc.part_menu,
-            Some(crate::pc_state::PcPartMenu::Board)
+            Some(crate::pc_state::PcPartMenu::Sessions)
         );
     }
 
@@ -3739,21 +3627,13 @@ mod tests {
             let mut run = Run::new(rt, 120.0);
             run.idle(0.5);
             run.step();
-            run.act("open storage", |rt| Run::tap(rt, "pc-tab-storage"));
+            run.act("open drives popover", |rt| Run::tap(rt, "live-tile-drives"));
+            run.play(0.4);
+            run.act("open storage", |rt| Run::tap(rt, "pop-action-storage"));
             run.play(0.6);
             run.act("back to Exo AI", |rt| Run::tap(rt, "storage-back"));
             run.play(0.8);
-            assert!(run.rt.presented("exo-ai-hw-card").is_some());
-            if !reduce_motion {
-                run.act("expand Graphics", |rt| {
-                    Run::tap(rt, "auto-tune-stage-graphics")
-                });
-                run.play(0.5);
-                run.act("collapse Graphics", |rt| {
-                    Run::tap(rt, "auto-tune-stage-graphics")
-                });
-                run.play(0.5);
-            }
+            assert!(run.rt.presented("exo-ai-live-strip").is_some());
             run.act("press a shader tile", |rt| {
                 Run::tap(rt, "shader-game-demo:cyberpunk")
             });
@@ -3996,19 +3876,17 @@ mod tests {
     }
 
     #[test]
-    fn exo_ai_every_hardware_cell_opens_something() {
+    fn exo_ai_every_live_tile_opens_its_anchored_popover() {
         use crate::pc_state::PcPartMenu;
-        let cells = [
-            ("pc-cell-cpu", Some(PcPartMenu::Cpu)),
-            ("pc-cell-graphics", Some(PcPartMenu::Graphics)),
-            ("pc-cell-memory", Some(PcPartMenu::Memory)),
-            ("pc-cell-display", Some(PcPartMenu::Display)),
-            ("pc-cell-board", Some(PcPartMenu::Board)),
-            ("pc-cell-network", Some(PcPartMenu::Network)),
-            ("pc-cell-windows", Some(PcPartMenu::Windows)),
-            ("pc-tab-storage", None),
+        let tiles = [
+            ("live-tile-cpu", PcPartMenu::Cpu),
+            ("live-tile-gpu", PcPartMenu::GpuLive),
+            ("live-tile-memory", PcPartMenu::Memory),
+            ("live-tile-drives", PcPartMenu::Drives),
+            ("live-tile-network", PcPartMenu::Network),
+            ("live-tile-display", PcPartMenu::DisplayLive),
         ];
-        for (key, menu) in cells {
+        for (key, menu) in tiles {
             let mut rt = Runtime::new(
                 proof_state(),
                 shell::view,
@@ -4020,26 +3898,17 @@ mod tests {
             assert!(rt.presented(key).is_some(), "{key} should be on screen");
             rune::motion_gate::Run::tap(&mut rt, key);
             settle(&mut rt, &mut t);
-            match menu {
-                Some(m) => {
-                    assert_eq!(rt.state.pc.part_menu, Some(m), "{key} should open its part");
-                    if matches!(
-                        m,
-                        PcPartMenu::Cpu
-                            | PcPartMenu::Memory
-                            | PcPartMenu::Network
-                            | PcPartMenu::Windows
-                    ) {
-                        let (pop, _) = rt.presented("pc-facts-pop").expect("facts popover");
-                        let (cell, _) = rt.presented(key).expect("cell");
-                        assert!(
-                            pop[1] >= cell[1] + cell[3] - 1.0 || pop[1] + pop[3] <= cell[1] + 1.0,
-                            "{key} popover should sit beside its cell"
-                        );
-                    }
-                }
-                None => assert!(rt.state.pc.exo_ai_storage_open),
-            }
+            assert_eq!(
+                rt.state.pc.part_menu,
+                Some(menu),
+                "{key} should open its popover"
+            );
+            let (pop, _) = rt.presented("pc-facts-pop").expect("live detail popover");
+            let (cell, _) = rt.presented(key).expect("live tile");
+            assert!(
+                pop[1] >= cell[1] + cell[3] - 1.0 || pop[1] + pop[3] <= cell[1] + 1.0,
+                "{key} popover should sit beside its tile"
+            );
         }
     }
 
@@ -4069,50 +3938,36 @@ mod tests {
     }
 
     #[test]
-    fn exo_ai_every_auto_tune_stage_expands() {
-        let mut rt = Runtime::new(
-            proof_state(),
-            shell::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+    fn exo_ai_compact_auto_tune_card_shows_state_and_last_run() {
+        let mut s = proof_state();
+        s.pc.auto_tune_completed_at = Some(1_732_000_000);
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
-        for id in crate::pc_state::AutoTuneStageId::ALL {
-            let key = id.key();
-            rune::motion_gate::Run::tap(&mut rt, &format!("auto-tune-stage-{key}"));
-            settle(&mut rt, &mut t);
-            assert_eq!(rt.state.pc.auto_tune_open, Some(id));
-            assert!(
-                rt.presented(&format!("auto-tune-line-{key}-0")).is_some(),
-                "{key} should show at least one line"
-            );
-        }
-    }
-
-    #[test]
-    fn exo_ai_finished_stage_shows_a_fact() {
-        let mut s = proof_state();
-        s.pc.junk_items = Some(vec![exo_rpc::JunkItem {
-            id: "temp".into(),
-            name: "Temporary files".into(),
-            bytes: 3_435_973_837,
-            ..Default::default()
-        }]);
-        let fact = super::auto_tune_fact(&s, crate::pc_state::AutoTuneStageId::Cleanup);
-        assert_eq!(fact.as_deref(), Some("3.2 GB of caches to clear"));
-        s.pc.junk_items = Some(Vec::new());
-        assert_eq!(
-            super::auto_tune_fact(&s, crate::pc_state::AutoTuneStageId::Cleanup).as_deref(),
-            Some("Caches already clean")
+        let (card, _) = rt
+            .presented("exo-ai-auto-tune-card")
+            .expect("exo-ai-auto-tune-card");
+        assert!(
+            card[3] < 220.0,
+            "Auto Tune card should stay compact without a 6-stage wall, got h={}",
+            card[3]
         );
+        assert!(rt.presented("exo-ai-auto-tune-summary").is_some());
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Last run"));
+        assert!(
+            !a11y.contains("1732000000"),
+            "Auto Tune summary must not render raw Unix epoch timestamps"
+        );
+        assert!(rt.find("ai-run-again").is_some());
+        assert!(rt.find("ai-undo-auto-tune").is_some());
     }
 
     #[test]
     fn exo_ai_updates_check_shows_its_running_state() {
         let mut s = proof_state();
         s.pc.updates_checking = 2;
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
         assert!(rt.presented("updates-check-spin").is_some());
@@ -4150,7 +4005,7 @@ mod tests {
             },
             findings: Vec::new(),
         });
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
         assert!(rt.presented("exo-ai-health-recheck").is_some());
@@ -4170,7 +4025,7 @@ mod tests {
         let mut s = proof_state();
         add_shader_games(&mut s, 14);
         let total = s.pc.shader_snap_games.len();
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
         let cap = super::shader_columns(rt.state.chrome.top_bar_width) * super::SHADER_ROWS;
@@ -4205,7 +4060,7 @@ mod tests {
         s.pc.shader_snap_games[2].compiling = true;
         s.pc.shader_snap_games[2].percent = Some(42.0);
         let id = s.pc.shader_snap_games[2].id.clone();
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
         assert!(rt.presented(&format!("shader-fill-{id}")).is_some());
@@ -4216,28 +4071,41 @@ mod tests {
     }
 
     #[test]
-    fn exo_ai_power_guard_shows_live_readings_with_a_trace() {
+    fn exo_ai_power_guard_folds_into_graphics_live_tile_and_warns_on_fault() {
         let mut s = proof_state();
         feed_power_guard(&mut s, 30, true);
         let marks = s.pc.power_guard_ui.trace.len();
         assert_eq!(marks, 30);
+        s.ingest_live_sample_for_test(crate::hw_sensors::LiveTelemetrySample::default(), None);
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1300.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
-        for key in ["pg-reading-power", "pg-reading-temp", "pg-trace-power"] {
-            assert!(rt.presented(key).is_some(), "{key} should show");
-        }
-        assert!(rt.presented("exo-ai-power-guard-what").is_some());
+        assert!(rt.presented("live-tile-gpu").is_some());
+        assert!(rt.presented("exo-ai-power-guard-card").is_none());
+        assert!(
+            rt.state
+                .pc
+                .hw_sensors_ui
+                .live
+                .gpu
+                .secondary_a
+                .get()
+                .contains("W")
+        );
 
-        let mut quiet = proof_state();
-        quiet.pc.power_guard_ui.sidecar_missing = true;
-        let mut rt = Runtime::new(quiet, shell::view, (1920.0, 1300.0), Env::new(true, 1.0));
+        let warn_state = hub_demo_state(false, true);
+        let mut rt = Runtime::new(
+            warn_state,
+            shell::view,
+            (1920.0, 1300.0),
+            Env::new(true, 1.0),
+        );
         let mut t = 0.0;
         settle(&mut rt, &mut t);
-        assert!(rt.find("pg-reading-power").is_none());
-        assert!(
-            rt.presented("exo-ai-power-guard-status-Unavailable")
-                .is_some()
+        assert!(rt.presented("live-tile-gpu-alert").is_some());
+        assert_eq!(
+            rt.state.pc.hw_sensors_ui.live.gpu.tone,
+            crate::hw_sensors::LiveTone::Bad
         );
     }
 
@@ -4758,7 +4626,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_tune_expand_does_not_stretch_neighbor_and_part_menu_focuses_close() {
+    fn live_tile_popover_focuses_close_and_dismisses_on_escape() {
         let mut rt = Runtime::new(
             proof_state(),
             shell::view,
@@ -4768,42 +4636,11 @@ mod tests {
         let mut t = 0.0;
         settle(&mut rt, &mut t);
 
-        let (sys_before, _) = rt.presented("auto-tune-stage-system").expect("system");
-        let (bloat_before, _) = rt.presented("auto-tune-stage-bloat").expect("bloat");
-        assert!((sys_before[3] - bloat_before[3]).abs() <= 1.0);
-
-        rune::motion_gate::Run::tap(&mut rt, "auto-tune-stage-system");
-        settle(&mut rt, &mut t);
-
-        let (sys_after, _) = rt
-            .presented("auto-tune-stage-system")
-            .expect("system after");
-        let (bloat_after, _) = rt.presented("auto-tune-stage-bloat").expect("bloat after");
-        let (lines, _) = rt
-            .presented("auto-tune-lines-system")
-            .expect("expanded stage lines");
-        assert!(
-            (bloat_after[3] - bloat_before[3]).abs() <= 1.0,
-            "neighbour cell stretched: before={bloat_before:?} after={bloat_after:?}"
-        );
-        assert!(
-            (sys_after[3] - sys_before[3]).abs() <= 1.0,
-            "stage header height changed: before={sys_before:?} after={sys_after:?}"
-        );
-        assert!(
-            lines[2] > sys_after[2] * 1.5,
-            "expanded lines should span full width below the pair row: lines={lines:?} cell={sys_after:?}"
-        );
-        assert!(
-            lines[1] >= sys_after[1] + sys_after[3] - 1.0,
-            "expanded lines should sit below the pair row"
-        );
-
-        rune::motion_gate::Run::tap(&mut rt, "pc-cell-graphics");
+        rune::motion_gate::Run::tap(&mut rt, "live-tile-gpu");
         settle(&mut rt, &mut t);
         assert_eq!(
             rt.state.pc.part_menu,
-            Some(crate::pc_state::PcPartMenu::Graphics)
+            Some(crate::pc_state::PcPartMenu::GpuLive)
         );
         assert!(rt.presented("pc-part-menu-close").is_some());
         let focused = rt
@@ -4814,7 +4651,7 @@ mod tests {
         assert_eq!(
             focused.as_deref(),
             Some("pc-part-menu-close"),
-            "opening Graphics menu must move focus to pc-part-menu-close"
+            "opening Graphics popover must move focus to pc-part-menu-close"
         );
         rt.key(rune::KeyEvent {
             key: rune::Key::Escape,
@@ -4823,7 +4660,7 @@ mod tests {
         settle(&mut rt, &mut t);
         assert_eq!(
             rt.state.pc.part_menu, None,
-            "Escape must dismiss the Graphics part menu"
+            "Escape must dismiss the Graphics popover"
         );
     }
 
@@ -4857,7 +4694,7 @@ mod tests {
             ],
             ..Default::default()
         });
-        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         rt.set_system_reduced_motion(false);
         let mut run = Run::new(rt, 120.0);
         run.idle(1.0);
@@ -4878,5 +4715,904 @@ mod tests {
             findings.is_empty(),
             "Exo AI live dot must not loop while gaming: {findings:?}"
         );
+    }
+
+    #[test]
+    fn auto_tune_put_everything_back_and_menus_have_no_per_step_switches() {
+        let mut s = proof_state();
+        s.pc.auto_tune_open = Some(crate::pc_state::AutoTuneStageId::System);
+        if let Some(ref mut gp) = s.pc.gpu_profile {
+            gp.can_undo = true;
+            gp.status = "applied".into();
+        }
+        s.pc.interrupts = Some(exo_rpc::InterruptsState {
+            ok: true,
+            can_undo: true,
+            devices: vec![exo_rpc::InterruptDevice {
+                id: "dev1".into(),
+                name: "RTX 4080".into(),
+                kind: "GPU".into(),
+                mode: "msi".into(),
+                plan: "change".into(),
+                changed: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        assert!(rt.find("ai-undo-auto-tune").is_some());
+
+        let (ux, uy) = rt.find("ai-undo-auto-tune").expect("put everything back");
+        rt.pointer_down(ux, uy);
+        rt.pointer_up(ux, uy);
+        settle(&mut rt, &mut t);
+        assert!(rt.state.is_confirm_armed("auto-tune:undo"));
+
+        rt.pointer_down(ux, uy);
+        rt.pointer_up(ux, uy);
+        settle(&mut rt, &mut t);
+        assert!(!rt.state.is_confirm_armed("auto-tune:undo"));
+        assert!(!rt.state.pc.gpu_profile.as_ref().unwrap().can_undo);
+        assert!(!rt.state.pc.interrupts.as_ref().unwrap().can_undo);
+
+        rt.update(|st, _| st.pc.part_menu = Some(crate::pc_state::PcPartMenu::Graphics));
+        settle(&mut rt, &mut t);
+        for removed in ["gpu-profile-ll", "gpu-profile-apply", "gpu-profile-undo"] {
+            assert!(rt.find(removed).is_none(), "{removed} must not render");
+        }
+
+        rt.update(|st, _| st.pc.part_menu = Some(crate::pc_state::PcPartMenu::Board));
+        settle(&mut rt, &mut t);
+        for removed in [
+            "board-best-setup",
+            "ir-apply",
+            "ir-undo",
+            "ir-rev-dev1",
+            "hp-gpupref",
+            "hp-gpupref-undo",
+        ] {
+            assert!(rt.find(removed).is_none(), "{removed} must not render");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn render_toggles_d_proof() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_toggles_d_proof_inner)
+            .expect("toggles-d proof thread")
+            .join()
+            .expect("toggles-d proof render");
+    }
+
+    fn render_toggles_d_proof_inner() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let out_dir =
+            std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+                std::env::temp_dir()
+                    .join("exo-ui-review")
+                    .join("proof-toggles-d")
+                    .to_string_lossy()
+                    .into_owned()
+            }));
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save toggles-d proof png");
+        };
+
+        let audio_state = || {
+            let mut s = AppState::default();
+            s.switch_room(Room::Devices);
+            s.pc.selected_device_id = Some("dev:out".into());
+            s.pc.audio_ui = crate::devices_audio::AudioEqUiState::demo();
+            s.pc.audio = Some(exo_rpc::AudioReadReply {
+                ok: true,
+                output: Some(exo_rpc::AudioEndpoint {
+                    volume: Some(78),
+                    muted: Some(false),
+                    format: Some(exo_rpc::AudioFormatInfo {
+                        rate: 48000,
+                        bits: 24,
+                        channels: 2,
+                    }),
+                }),
+                mic: Some(exo_rpc::AudioEndpoint {
+                    volume: Some(85),
+                    muted: Some(false),
+                    format: Some(exo_rpc::AudioFormatInfo {
+                        rate: 48000,
+                        bits: 24,
+                        channels: 1,
+                    }),
+                }),
+                voice: exo_rpc::AudioVoiceInfo {
+                    custom: false,
+                    noise: "exo".into(),
+                    push_to_talk: false,
+                    sensitivity: None,
+                    focus: false,
+                },
+            });
+            s
+        };
+
+        let discord_voice_state = || {
+            let mut s = AppState::default();
+            s.room = Room::Discord;
+            s.discord.status.signed_in = true;
+            s.discord.loaded = true;
+            s.discord.settings_open = true;
+            s.discord.settings_page = crate::discord_state::DiscordSettingsPage::Voice;
+            s.discord.voice_ui.audio = Some(exo_rpc::DiscordAudioReply {
+                input: Some("mic-1".into()),
+                output: Some("spk-1".into()),
+                inputs: vec![exo_rpc::DiscordAudioDevice {
+                    id: "mic-1".into(),
+                    name: "Shure MV7 USB Microphone".into(),
+                }],
+                outputs: vec![exo_rpc::DiscordAudioDevice {
+                    id: "spk-1".into(),
+                    name: "Sennheiser HD 600".into(),
+                }],
+                input_volume: 100.0,
+                output_volume: 88.0,
+                soundboard_volume: 70.0,
+                ..Default::default()
+            });
+            s.discord.settings_ext.client.push_to_talk = false;
+            s
+        };
+
+        let exo_ai_stage_state = || {
+            let mut s = proof_state();
+            feed_power_guard(&mut s, 40, true);
+            s.pc.auto_tune_open = Some(crate::pc_state::AutoTuneStageId::System);
+            if let Some(ref mut gp) = s.pc.gpu_profile {
+                gp.can_undo = true;
+                gp.status = "applied".into();
+            }
+            s
+        };
+
+        for (w, h) in [(1920, 1080), (1280, 800)] {
+            capture(&format!("audio-device-{w}x{h}.png"), (w, h), audio_state());
+            capture(
+                &format!("discord-voice-{w}x{h}.png"),
+                (w, h),
+                discord_voice_state(),
+            );
+            capture(
+                &format!("exo-ai-stage-{w}x{h}.png"),
+                (w, h),
+                exo_ai_stage_state(),
+            );
+        }
+    }
+
+    fn demo_live_sample(i: u32, gaming: bool) -> crate::hw_sensors::LiveTelemetrySample {
+        let wave = ((i as f64) * 0.35).sin();
+        crate::hw_sensors::LiveTelemetrySample {
+            cpu_load_pct: Some((26.0 + wave * 9.0 + (i % 5) as f64).clamp(4.0, 92.0)),
+            cpu_temp_c: Some(54.0 + wave * 3.0),
+            cpu_clock_ghz: Some(4.82 + wave * 0.14),
+            gpu_load_pct: Some(if gaming {
+                (82.0 + wave * 7.0).clamp(60.0, 99.0)
+            } else {
+                (18.0 + wave * 6.0).clamp(5.0, 45.0)
+            }),
+            gpu_temp_c: Some(if gaming {
+                67.0 + wave * 2.5
+            } else {
+                46.0 + wave * 2.0
+            }),
+            gpu_vram_used_gb: Some(if gaming { 10.6 } else { 3.4 }),
+            gpu_vram_total_gb: Some(16.0),
+            gpu_power_w: Some(if gaming {
+                268.0 + wave * 14.0
+            } else {
+                48.0 + wave * 6.0
+            }),
+            gpu_power_limit_w: Some(320.0),
+            gpu_clock_mhz: Some(if gaming { 2745 } else { 1420 }),
+            gpu_fan_rpm: Some(if gaming { 1640 } else { 900 }),
+            mem_used_gb: Some(16.8 + wave * 0.6),
+            mem_total_gb: Some(32.0),
+            mem_top_app: Some((
+                if gaming {
+                    "Cyberpunk 2077".into()
+                } else {
+                    "Chrome".into()
+                },
+                if gaming { 6.4 } else { 3.8 },
+            )),
+            drive_free_gb: Some(612.0),
+            drive_total_gb: Some(1907.0),
+            drive_temp_c: Some(43.0 + wave.abs()),
+            drive_read_mbs: Some(if i % 4 == 0 {
+                84.0
+            } else {
+                12.0 + wave.abs() * 18.0
+            }),
+            drive_write_mbs: Some(6.0 + (i % 3) as f64 * 4.0),
+            net_down_mbps: Some(24.5 + wave * 8.0),
+            net_up_mbps: Some(3.4 + wave.abs() * 1.2),
+            net_link_mbps: Some(2500.0),
+            net_gateway_ms: Some(1.0),
+            display_width: Some(2560),
+            display_height: Some(1440),
+            display_hz: Some(240),
+            display_hdr: Some(true),
+            fps: gaming.then(|| 142.0 + wave * 11.0),
+            fps_low1: gaming.then(|| 116.0 + wave * 6.0),
+        }
+    }
+
+    fn hub_demo_state(gaming: bool, warn_mode: bool) -> AppState {
+        let mut s = proof_state();
+        s.pc.hw_sensors_ui.live.disable_os_sampler = true;
+        s.pc.auto_tune_completed_at = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().saturating_sub(720))
+                .unwrap_or(1),
+        );
+        if let Some(ref mut prof) = s.pc.gpu_profile {
+            prof.gpu = Some("NVIDIA GeForce RTX 4080 SUPER".into());
+        }
+        s.pc.system_about = Some(exo_rpc::SystemAbout {
+            name: Some("Gaming PC".into()),
+            processor: Some("AMD Ryzen 7 9800X3D".into()),
+            graphics: Some("NVIDIA GeForce RTX 4080 SUPER".into()),
+            memory_gb: Some(32.0),
+            memory_type: Some("DDR5".into()),
+            motherboard: Some("ASUS ROG STRIX B650E-F GAMING".into()),
+            bios: Some("3042".into()),
+            bios_date: Some("2025-02-14".into()),
+            secure_boot: Some(true),
+            tpm: Some("2.0".into()),
+            memory_integrity: Some(false),
+            network: Some("Ethernet".into()),
+            network_adapter: Some("Realtek Gaming 2.5GbE".into()),
+            network_mbps: Some(2500.0),
+            ..Default::default()
+        });
+        s.pc.gpu_driver = Some(exo_rpc::DriverState {
+            ok: true,
+            vendor: Some("nvidia".into()),
+            card: Some("NVIDIA GeForce RTX 4080 SUPER".into()),
+            installed: Some("572.42".into()),
+            ..Default::default()
+        });
+        s.pc.display_state = Some(exo_rpc::DisplayState {
+            displays: vec![exo_rpc::DisplayScreen {
+                id: "disp1".into(),
+                name: "ASUS ROG Swift OLED".into(),
+                main: true,
+                refresh: 240,
+                hdr: true,
+                hdr_supported: true,
+                is_best: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        s.pc.drives = Some(exo_rpc::DrivesReply {
+            ok: true,
+            drives: vec![exo_rpc::DriveInfo {
+                id: "disk0".into(),
+                model: "Samsung 990 PRO 2TB".into(),
+                volumes: vec![exo_rpc::DriveVolume {
+                    letter: "C:".into(),
+                    free_gb: 612.0,
+                    total_gb: 1907.0,
+                    ..Default::default()
+                }],
+                temperature: Some(exo_rpc::DriveTemp {
+                    now: if warn_mode { 76 } else { 43 },
+                    warn: Some(75),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        s.pc.autopilot = Some(exo_rpc::AutopilotState {
+            on: true,
+            reports: vec![
+                exo_rpc::AutopilotReport {
+                    id: "rep-1".into(),
+                    title: "Cyberpunk 2077".into(),
+                    minutes: 52.0,
+                    fps: 138.0,
+                    low1: 112.0,
+                    low01: 94.0,
+                    stutters: 1,
+                    did: vec!["Held back Chrome".into()],
+                    learned: vec!["Should never show".into()],
+                    ..Default::default()
+                },
+                exo_rpc::AutopilotReport {
+                    id: "rep-2".into(),
+                    title: "Elden Ring".into(),
+                    minutes: 34.0,
+                    fps: 60.0,
+                    low1: 58.0,
+                    low01: 55.0,
+                    stutters: 0,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        if gaming {
+            if let Some(g) = s.games.first_mut() {
+                g.is_running = true;
+            }
+            s.pc.exo_ai = Some(exo_rpc::ExoAiState {
+                gaming: exo_rpc::ExoAiGaming {
+                    active: true,
+                    game_title: Some("Cyberpunk 2077".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        }
+        let smbios = exo_sensors::smbios::SmbiosReport {
+            cpu_cores: Some(8),
+            cpu_threads: Some(16),
+            cpu_max_mhz: Some(5200),
+            dimms: vec![
+                exo_sensors::smbios::DimmInfo {
+                    size_mb: 16384,
+                    speed_mts: 6000,
+                    configured_mts: if warn_mode { 4800 } else { 6000 },
+                    form_factor: 0x09,
+                    memory_type: "DDR5".into(),
+                    device_locator: "DIMM_A2".into(),
+                    bank_locator: "Channel A".into(),
+                },
+                exo_sensors::smbios::DimmInfo {
+                    size_mb: 16384,
+                    speed_mts: 6000,
+                    configured_mts: if warn_mode { 4800 } else { 6000 },
+                    form_factor: 0x09,
+                    memory_type: "DDR5".into(),
+                    device_locator: "DIMM_B2".into(),
+                    bank_locator: "Channel B".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let findings = exo_sensors::sentinel::evaluate_sentinel(
+            Some(&smbios),
+            None,
+            &[],
+            &exo_sensors::whea::StabilityEventSummary::default(),
+        );
+        s.pc.hw_sensors_ui.audit = Some(exo_sensors::adaptive::HardwareAudit {
+            audit_duration_ms: 8.0,
+            smbios: Some(smbios),
+            gpu: Some(exo_sensors::gpu::GpuSnapshot {
+                timestamp_ms: 50_000,
+                backend: exo_sensors::gpu::GpuBackendKind::NvidiaNvmlNvapi,
+                vendor: exo_sensors::gpu::GpuVendor::Nvidia,
+                name: "NVIDIA GeForce RTX 4080 SUPER".into(),
+                driver_version: Some("572.42".into()),
+                core_temp_c: Some(48.0),
+                hotspot_temp_c: None,
+                memory_temp_c: None,
+                board_power_w: Some(52.0),
+                power_limit_w: Some(320.0),
+                enforced_power_limit_w: Some(320.0),
+                min_power_limit_w: Some(150.0),
+                max_power_limit_w: Some(355.0),
+                power_pct: Some(16.0),
+                gpu_clock_mhz: Some(1420),
+                mem_clock_mhz: Some(11501),
+                vram_used_mb: Some(3480),
+                vram_total_mb: Some(16_384),
+                gpu_util_pct: Some(18),
+                fan_pct: Some(30),
+                fan_rpm: Some(900),
+                pstate: Some(8),
+                pcie_gen_current: Some(4),
+                pcie_gen_max: Some(4),
+                pcie_width_current: Some(16),
+                pcie_width_max: Some(16),
+                temp_target_c: Some(84),
+                temp_max_c: Some(88),
+                temp_slowdown_c: Some(93),
+                throttle_flags: 0,
+                connector: None,
+            }),
+            drives: Vec::new(),
+            stability_24h: Default::default(),
+            pawnio: exo_sensors::pawnio_imc::PawnIoStatus {
+                installed: false,
+                dll_loadable: false,
+                note: String::new(),
+                timings: None,
+            },
+            findings,
+        });
+        if warn_mode {
+            let mut fault = exo_power_guard::types::GpuSnapshot {
+                timestamp_ms: 50_000,
+                backend: exo_power_guard::types::BackendKind::NvidiaNvmlNvapi,
+                vendor: exo_power_guard::types::GpuVendor::Nvidia,
+                name: "NVIDIA GeForce RTX 4080 SUPER".into(),
+                pci_bus: Some(1),
+                core_temp_c: Some(92.0),
+                hotspot_temp_c: Some(104.0),
+                memory_temp_c: None,
+                board_power_w: Some(338.0),
+                power_limit_w: Some(320.0),
+                enforced_power_limit_w: Some(320.0),
+                min_power_limit_w: Some(150.0),
+                max_power_limit_w: Some(355.0),
+                power_pct: Some(105.6),
+                gpu_clock_mhz: Some(2520),
+                mem_clock_mhz: Some(11501),
+                vram_used_mb: Some(14_200),
+                vram_total_mb: Some(16_384),
+                gpu_util_pct: Some(99),
+                fan_pct: Some(95),
+                fan_rpm: Some(2850),
+                pstate: Some(0),
+                pcie_gen: Some(4),
+                pcie_width: Some(16),
+                temp_target_c: Some(84),
+                temp_max_c: Some(88),
+                temp_slowdown_c: Some(93),
+                throttle_flags: exo_power_guard::types::THROTTLE_HW_POWER_BRAKE,
+                connector: None,
+            };
+            s.pc.power_guard_ui.dev_mock_actions = true;
+            s.ingest_power_guard_snapshot_for_test(fault.clone());
+            fault.timestamp_ms = 55_000;
+            s.ingest_power_guard_snapshot_for_test(fault);
+        }
+        for i in 0..300u32 {
+            let mut sample = demo_live_sample(i, gaming);
+            if warn_mode {
+                sample.gpu_load_pct = Some(98.0);
+                sample.gpu_temp_c = Some(92.0);
+                sample.gpu_vram_used_gb = Some(13.9);
+                sample.gpu_power_w = Some(338.0);
+                sample.drive_temp_c = Some(76.0);
+            }
+            s.ingest_live_sample_for_test(sample, None);
+        }
+        s
+    }
+
+    #[test]
+    fn live_sample_updates_tiles_without_rebuilding_unrelated_cards_and_honors_reduce_motion() {
+        use std::cell::Cell;
+
+        thread_local! {
+            static HUB_REBUILDS: Cell<usize> = const { Cell::new(0) };
+        }
+        fn counting_view(st: &AppState, cx: &mut rune::Cx<AppState>) -> rune::El {
+            HUB_REBUILDS.with(|c| c.set(c.get() + 1));
+            shell::view(st, cx)
+        }
+
+        for reduce_motion in [false, true] {
+            HUB_REBUILDS.with(|c| c.set(0));
+            let mut s = hub_demo_state(false, false);
+            s.settings.reduce_motion = reduce_motion;
+            let mut rt = Runtime::new(s, counting_view, (1920.0, 1080.0), Env::new(true, 1.0));
+            rt.poll = Some(|st, now, tx| st.tick_hw_sensors_with_tx(now, Some(tx)));
+            rt.set_system_reduced_motion(reduce_motion);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            let builds_before = HUB_REBUILDS.with(Cell::get);
+            let samples_before = rt.state.pc.hw_sensors_ui.live.sample_count;
+            let mut next = demo_live_sample(95, false);
+            next.cpu_load_pct = Some(47.0);
+            next.gpu_load_pct = Some(33.0);
+            rt.state
+                .pc
+                .hw_sensors_ui
+                .live
+                .push_pending_sample_for_test(next);
+            rt.frame(2.0);
+            assert_eq!(
+                HUB_REBUILDS.with(Cell::get),
+                builds_before,
+                "live sample must not rebuild unrelated Exo AI cards (reduce_motion={reduce_motion})"
+            );
+            assert_eq!(
+                rt.state.pc.hw_sensors_ui.live.sample_count,
+                samples_before + 1,
+                "live sample must be consumed on the live path"
+            );
+            assert_eq!(
+                rt.state.pc.hw_sensors_ui.live.cpu.primary.get().as_ref(),
+                "47%"
+            );
+            assert_eq!(
+                rt.state.pc.hw_sensors_ui.live.gpu.primary.get().as_ref(),
+                "33%"
+            );
+
+            rt.update(|st, _| st.switch_room(Room::Library));
+            rt.frame(3.0);
+            assert!(!rt.state.pc.hw_sensors_ui.live.sampling_active);
+            let count_after_leave = rt.state.pc.hw_sensors_ui.live.sample_count;
+            rt.state
+                .pc
+                .hw_sensors_ui
+                .live
+                .push_pending_sample_for_test(demo_live_sample(96, false));
+            rt.frame(4.0);
+            assert_eq!(
+                rt.state.pc.hw_sensors_ui.live.sample_count, count_after_leave,
+                "leaving Exo AI must stop live sampling completely"
+            );
+        }
+    }
+
+    #[test]
+    fn live_popovers_and_sessions_show_facts_five_min_graph_and_zero_forbidden_prose() {
+        let s = hub_demo_state(true, false);
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        for (menu, expected_action) in [
+            (crate::pc_state::PcPartMenu::Cpu, None),
+            (
+                crate::pc_state::PcPartMenu::GpuLive,
+                Some("pop-action-gpu-tools"),
+            ),
+            (crate::pc_state::PcPartMenu::Memory, None),
+            (
+                crate::pc_state::PcPartMenu::Drives,
+                Some("pop-action-storage"),
+            ),
+            (
+                crate::pc_state::PcPartMenu::Network,
+                Some("pop-action-netcheck"),
+            ),
+            (
+                crate::pc_state::PcPartMenu::DisplayLive,
+                Some("pop-action-display-tools"),
+            ),
+            (crate::pc_state::PcPartMenu::Fps, None),
+            (crate::pc_state::PcPartMenu::Sessions, None),
+        ] {
+            rt.update(move |st, _| st.pc.part_menu = Some(menu));
+            settle(&mut rt, &mut t);
+            let a11y = rt.a11y_json();
+            for forbidden in [
+                "Learned for next time",
+                "What Autopilot did",
+                "What Autopilot found",
+                "NVAPI",
+                "NVML",
+                "SMBIOS",
+                "PDH",
+            ] {
+                assert!(
+                    !a11y.contains(forbidden),
+                    "popover {menu:?} leaked forbidden text {forbidden:?}"
+                );
+            }
+            if let Some(act_key) = expected_action {
+                assert!(
+                    rt.presented(act_key).is_some(),
+                    "popover {menu:?} should offer its single action {act_key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn qa_bug7_live_tiles_invoke_on_keyboard_enter_and_space_and_no_broken_stage_rows() {
+        let s = hub_demo_state(false, false);
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        for stage in [
+            "auto-tune-stage-cooling",
+            "auto-tune-stage-power",
+            "auto-tune-stage-windows",
+            "auto-tune-stage-network",
+            "auto-tune-stage-display",
+            "auto-tune-stage-drivers",
+        ] {
+            assert!(
+                rt.find(stage).is_none(),
+                "legacy chevron-only stage row {stage} should not exist on compact Auto Tune card"
+            );
+        }
+
+        assert!(
+            rt.accessibility_action("live-tile-memory", rune::accesskit::Action::Click, None),
+            "UI Automation Click on live tile must succeed"
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::Memory),
+            "UI Automation Invoke on live tile button must open its popover"
+        );
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.state.pc.part_menu.is_none());
+
+        rt.update(|_, tx| tx.focus("live-tile-cpu", true));
+        settle(&mut rt, &mut t);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::Cpu),
+            "Enter on focused live tile button must open its popover"
+        );
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.state.pc.part_menu.is_none());
+
+        rt.update(|_, tx| tx.focus("live-tile-gpu", true));
+        settle(&mut rt, &mut t);
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::GpuLive),
+            "Space on focused live tile button must open its popover"
+        );
+    }
+
+    #[test]
+    fn qa_bug9_motherboard_popover_shows_facts_only_guarded_restarts_and_closes_on_escape() {
+        let make_board_state = || {
+            let mut s = hub_demo_state(false, false);
+            if let Some(ref mut about) = s.pc.system_about {
+                about.motherboard = Some("ASUS ROG STRIX B550-F GAMING".into());
+                about.bios = Some("3607".into());
+                about.bios_date = Some("2024-03-22".into());
+                about.secure_boot = Some(true);
+                about.tpm = Some("2.0".into());
+                about.memory_integrity = Some(false);
+            }
+            s.pc.part_menu = Some(crate::pc_state::PcPartMenu::Board);
+            s
+        };
+
+        let mut sheet_rt = Runtime::new(
+            make_board_state(),
+            |st: &AppState, _| {
+                rune::col()
+                    .w_full()
+                    .h_full()
+                    .children(crate::pc_menus::part_menu_layers(st))
+            },
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        sheet_rt.frame(0.0);
+        sheet_rt.settle_all();
+        sheet_rt.frame(1.0 / 60.0);
+        let sheet_a11y = sheet_rt.a11y_json();
+        assert!(sheet_a11y.contains("Motherboard"));
+        assert!(sheet_a11y.contains("ASUS ROG STRIX B550-F GAMING"));
+        assert!(sheet_a11y.contains("3607"));
+        assert!(sheet_a11y.contains("Restart to BIOS"));
+        assert!(sheet_a11y.contains("Restart to Windows Recovery"));
+        for forbidden in [
+            "Cyberpunk 2077",
+            "Elden Ring",
+            "stutter",
+            "1% low",
+            "Autopilot",
+        ] {
+            assert!(
+                !sheet_a11y.contains(forbidden),
+                "Motherboard popover must not contain unrelated text {forbidden:?}"
+            );
+        }
+
+        let mut rt = Runtime::new(
+            make_board_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        let (bx, by) = rt
+            .find("board-restart-bios")
+            .expect("Restart to BIOS button");
+        rt.pointer_down(bx, by);
+        rt.pointer_up(bx, by);
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.armed_confirm.as_deref(),
+            Some("board-bios"),
+            "first press on Restart to BIOS must arm confirmation instead of rebooting"
+        );
+        assert!(rt.a11y_json().contains("Confirm restart to BIOS?"));
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert!(
+            rt.state.pc.part_menu.is_none(),
+            "Escape must close the Motherboard popover like every other popover"
+        );
+        assert!(rt.state.pc.armed_confirm.is_none());
+    }
+
+    #[test]
+    fn qa_bug10_graphics_popover_shows_max_pcie_capability_not_idle_gen1() {
+        let mut s = hub_demo_state(false, false);
+        if let Some(ref mut audit) = s.pc.hw_sensors_ui.audit
+            && let Some(ref mut gpu) = audit.gpu
+        {
+            gpu.pcie_gen_current = Some(1);
+            gpu.pcie_gen_max = Some(4);
+            gpu.pcie_width_current = Some(16);
+            gpu.pcie_width_max = Some(16);
+        }
+        let facts = super::part_facts(&s, crate::pc_state::PcPartMenu::GpuLive);
+        assert!(
+            facts.rows.contains(&("Link", "PCIe 4.0 x16".into())),
+            "idle PCIe 1.0 current speed must report card+slot capability PCIe 4.0 x16, got {:?}",
+            facts.rows
+        );
+        assert!(
+            !facts.rows.iter().any(|(_, v)| v.contains("PCIe 1.0")),
+            "must never display idle PCIe 1.0 as link speed"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn render_exo_ai_hub_proof() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_exo_ai_hub_proof_inner)
+            .expect("hub proof thread")
+            .join()
+            .expect("hub proof render");
+    }
+
+    fn render_exo_ai_hub_proof_inner() {
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        let out_dir =
+            std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
+                std::env::temp_dir()
+                    .join("exo-ui-review")
+                    .join("proof-exo-ai-hub")
+                    .to_string_lossy()
+                    .into_owned()
+            }));
+        std::fs::create_dir_all(&out_dir).expect("create proof-exo-ai-hub dir");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save exo-ai-hub proof png");
+        };
+
+        for (w, h) in [(1920, 1080), (1280, 800)] {
+            capture(
+                &format!("hub-idle-{w}x{h}.png"),
+                (w, h),
+                hub_demo_state(false, false),
+            );
+            capture(
+                &format!("hub-live-{w}x{h}.png"),
+                (w, h),
+                hub_demo_state(true, false),
+            );
+            capture(
+                &format!("hub-warn-{w}x{h}.png"),
+                (w, h),
+                hub_demo_state(false, true),
+            );
+            for (tag, menu, gaming) in [
+                ("pop-cpu", crate::pc_state::PcPartMenu::Cpu, false),
+                ("pop-gpu", crate::pc_state::PcPartMenu::GpuLive, false),
+                ("pop-memory", crate::pc_state::PcPartMenu::Memory, false),
+                ("pop-drives", crate::pc_state::PcPartMenu::Drives, false),
+                ("pop-network", crate::pc_state::PcPartMenu::Network, false),
+                (
+                    "pop-display",
+                    crate::pc_state::PcPartMenu::DisplayLive,
+                    false,
+                ),
+                ("pop-fps", crate::pc_state::PcPartMenu::Fps, true),
+                ("pop-board", crate::pc_state::PcPartMenu::Board, false),
+                ("pop-sessions", crate::pc_state::PcPartMenu::Sessions, false),
+            ] {
+                let mut st = hub_demo_state(gaming, false);
+                st.pc.part_menu = Some(menu);
+                capture(&format!("{tag}-{w}x{h}.png"), (w, h), st);
+            }
+        }
     }
 }

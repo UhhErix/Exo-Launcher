@@ -709,6 +709,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                 col()
                     .key("command-palette-rows")
                     .w_full()
+                    .gap(scaled(2.0))
                     .growth(rune::GrowthSpec::default())
                     .virtualize(scaled(40.0))
                     .reveal_selected(true)

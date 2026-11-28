@@ -100,4 +100,20 @@ public sealed class ExoUpscalePolicyTests
         Assert.False(policy.RequiresBanRiskConfirmation);
         Assert.False(policy.RequiresOfflineNote);
     }
+
+    [Fact]
+    public void PerGameTableTakesPrecedenceOverUnknownScanInUpscalePolicy()
+    {
+        var wuwa = Make("steam:3513350", "Wuthering Waves");
+        var unknown = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, (string?)null, AntiCheatCheck.Unreadable);
+
+        var unconfirmed = ExoUpscaleService.EvaluatePolicy(wuwa, unknown, banRiskConfirmed: false);
+        Assert.Equal(GameAntiCheatClass.OnlineNonCompetitivePve, unconfirmed.Class);
+        Assert.True(unconfirmed.RequiresBanRiskConfirmation);
+        Assert.False(unconfirmed.FgBridgeAllowed);
+
+        var confirmed = ExoUpscaleService.EvaluatePolicy(wuwa, unknown, banRiskConfirmed: true);
+        Assert.Equal(GameAntiCheatClass.OnlineNonCompetitivePve, confirmed.Class);
+        Assert.True(confirmed.FgBridgeAllowed);
+    }
 }

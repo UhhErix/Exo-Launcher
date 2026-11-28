@@ -3,6 +3,7 @@ name = "exo-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Native interface for Exo Launcher"
 
 [dependencies]
 exo-autopilot = { path = "../exo-autopilot" }
