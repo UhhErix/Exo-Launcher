@@ -1,11 +1,16 @@
 {
   "name": "@openmouse/protocol",
-  "version": "0.60.0-exo.1",
+  "version": "0.1.0",
   "description": "Gaming mouse protocol codecs and WebHID drivers used by OpenMouse.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "publishConfig": {
     "access": "public"
+  },
+  "release": {
+    "branches": [
+      "main"
+    ]
   },
   "files": [
     "dist",
@@ -69,6 +74,10 @@
       "types": "./dist/lamzu/index.d.ts",
       "import": "./dist/lamzu/index.js"
     },
+    "./leobog": {
+      "types": "./dist/leobog/index.d.ts",
+      "import": "./dist/leobog/index.js"
+    },
     "./mchose": {
       "types": "./dist/mchose/index.d.ts",
       "import": "./dist/mchose/index.js"
@@ -129,6 +138,10 @@
       "types": "./dist/valkyrie/index.d.ts",
       "import": "./dist/valkyrie/index.js"
     },
+    "./kmart": {
+      "types": "./dist/kmart/index.d.ts",
+      "import": "./dist/kmart/index.js"
+    },
     "./vaxee": {
       "types": "./dist/vaxee/index.d.ts",
       "import": "./dist/vaxee/index.js"
@@ -164,6 +177,14 @@
     "./redragon": {
       "types": "./dist/redragon/index.d.ts",
       "import": "./dist/redragon/index.js"
+    },
+    "./sinowealth": {
+      "types": "./dist/sinowealth/index.d.ts",
+      "import": "./dist/sinowealth/index.js"
+    },
+    "./utechsmart": {
+      "types": "./dist/utechsmart/index.d.ts",
+      "import": "./dist/utechsmart/index.js"
     },
     "./drivers": {
       "types": "./dist/drivers/index.d.ts",
@@ -209,6 +230,10 @@
       "types": "./dist/ryunix/index.d.ts",
       "import": "./dist/ryunix/index.js"
     },
+    "./instant": {
+      "types": "./dist/instant/index.d.ts",
+      "import": "./dist/instant/index.js"
+    },
     "./amkette": {
       "types": "./dist/amkette/index.d.ts",
       "import": "./dist/amkette/index.js"
@@ -252,7 +277,24 @@
     "./roccat": {
       "types": "./dist/roccat/index.d.ts",
       "import": "./dist/roccat/index.js"
+    },
+    "./xiaomi": {
+      "types": "./dist/xiaomi/index.d.ts",
+      "import": "./dist/xiaomi/index.js"
     }
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "test": "tsx --import ./scripts/fast-test-timers.mjs --test \"src/**/*.test.ts\"",
+    "check": "npm run build && npm test && npm pack --dry-run",
+    "prepare": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "semantic-release": "25.0.9",
+    "tsx": "^4.23.11",
+    "typescript": "^5.8.3"
   },
   "engines": {
     "node": ">=20"
