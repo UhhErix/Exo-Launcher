@@ -5,40 +5,16 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
 use exo_kit::{
-    BG, BadgeTone, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
-    SPRING_MOVE, SPRING_QUICK, SPRING_SNAPPY, SelectDismissCb, SelectMenuSpec, SelectOption,
-    SelectTrigger, TRANSPARENT, bad, fg_faint, fg_muted, glass_rim_bottom, glass_rim_top,
-    glass_still_control_fill, good, hairline, hex, hover_fill, icon_refresh, icon_rotate_ccw,
-    icon_upload, pressed_fill, progress_bar, scaled, select_menu_layers, select_trigger,
-    status_badge, switch_pill, track_fill, type_body, type_control, type_small, type_title,
+    BadgeTone, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL,
+    SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SelectDismissCb, SelectMenuSpec, SelectOption,
+    SelectTrigger, Switch, TRANSPARENT, bad, fg_muted, focus_ring_color, glass_rim_bottom,
+    glass_rim_top, glass_still_control_fill, hairline, hover_fill, icon_refresh, icon_rotate_ccw,
+    icon_upload, pressed_fill, progress_bar, select_menu_layers, select_trigger, status_badge,
+    type_body, type_control, type_small, type_title,
 };
 use exo_rpc::{Game, GameProperties};
-use rune::{Align, Cursor, El, TextStyle, Tx, col, edit_access, el, row, text, text_input};
+use rune::{Align, Cursor, El, Tx, col, edit_access, el, row, text, text_input};
 use std::rc::Rc;
-
-fn switch_pill_owned(key: String, label: String, on: bool) -> El {
-    let knob = el()
-        .size(20.0, 20.0)
-        .radius(10.0)
-        .fill(FG)
-        .shadow(1.0, 3.0, BG.alpha(0.35))
-        .absolute(if on { 18.0 } else { 2.0 }, 2.0)
-        .motion(SPRING_SNAPPY);
-    el().key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(40.0, 24.0)
-        .radius(RADIUS_PILL)
-        .fill(if on { good() } else { track_fill() })
-        .motion(SPRING_QUICK)
-        .child(knob)
-}
 
 fn props_row(
     title: &str,
@@ -48,23 +24,30 @@ fn props_row(
     right: El,
 ) -> El {
     let title_row = if let Some(ic) = leading {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(ic)
-            .child(text(title.to_string()).font(type_control()).color(FG))
+        row().gap(8.0).center_y().child(ic).child(
+            text(title.to_string())
+                .font(type_control())
+                .color(FG)
+                .w_full()
+                .wrap(),
+        )
     } else {
-        row()
-            .center_y()
-            .child(text(title.to_string()).font(type_control()).color(FG))
+        row().center_y().child(
+            text(title.to_string())
+                .font(type_control())
+                .color(FG)
+                .w_full()
+                .wrap(),
+        )
     };
     let mut left = col().grow(1.0).min_w(0.0).gap(5.0).child(title_row);
     if let Some(d) = detail.filter(|s| !s.is_empty()) {
         left = left.child(
             text(d.to_string())
                 .font(type_small())
-                .color(hex(0xdcdcdc, 1.0))
-                .truncate(),
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
         );
     }
     let mut box_col = col().w_full().child(
@@ -75,19 +58,28 @@ fn props_row(
             .justify_between()
             .center_y()
             .child(left)
-            .child(row().pt(2.0).gap(8.0).center_y().child(right)),
+            .child(
+                row()
+                    .min_w(0.0)
+                    .pt(2.0)
+                    .gap(8.0)
+                    .flex_wrap()
+                    .center_y()
+                    .child(right),
+            ),
     );
     if let Some(n) = note
         && !n.text.is_empty()
     {
-        box_col =
-            box_col.child(el().w_full().pt(4.0).pb(2.0).child(
-                text(n.text.clone()).font(type_small()).color(if n.bad {
-                    bad()
-                } else {
-                    fg_muted()
-                }),
-            ));
+        box_col = box_col.child(
+            col().w_full().pt(4.0).pb(2.0).child(
+                text(n.text.clone())
+                    .font(type_small())
+                    .color(if n.bad { bad() } else { fg_muted() })
+                    .w_full()
+                    .wrap(),
+            ),
+        );
     }
     el().w_full()
         .py(12.0)
@@ -102,65 +94,21 @@ fn props_btn(
     icon: Option<El>,
     disabled: bool,
     danger_armed: bool,
-    gamepad_focus: bool,
+    _gamepad_focus: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let mut btn = row()
-        .key(key.to_string())
-        .role("button")
-        .label(label.to_string())
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(if danger_armed { bad() } else { FG.alpha(0.03) })
-        .hit()
+    let builder = if danger_armed {
+        Btn::danger(key, label).armed(true)
+    } else {
+        Btn::secondary(key, label)
+    };
+    builder
+        .compact()
+        .icon_opt(icon)
         .disabled(disabled)
-        .focusable(!disabled)
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
+        .on_press_tx(on_press)
         .hold_landing_width()
-        .motion(SPRING_BASE);
-    if !danger_armed {
-        btn = btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
-    }
-    if !disabled {
-        btn = btn
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .hover(if danger_armed {
-                bad().alpha(0.85)
-            } else {
-                hover_fill()
-            })
-            .press(if danger_armed {
-                bad().alpha(0.75)
-            } else {
-                pressed_fill()
-            })
-            .on_press_tx(on_press);
-        if gamepad_focus {
-            btn = btn.focus_ring(2.0, 3.0, FG);
-        }
-    }
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(
-        text(label.to_string())
-            .font(type_control())
-            .color(if disabled {
-                fg_faint()
-            } else if danger_armed {
-                PRIMARY_FG
-            } else {
-                FG
-            }),
-    )
+        .motion(SPRING_BASE)
 }
 
 fn props_danger_btn(
@@ -168,62 +116,16 @@ fn props_danger_btn(
     label: &str,
     disabled: bool,
     danger_armed: bool,
-    gamepad_focus: bool,
+    _gamepad_focus: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let mut btn = row()
-        .key(key.to_string())
-        .role("button")
-        .label(label.to_string())
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(if danger_armed { bad() } else { FG.alpha(0.03) })
-        .hit()
+    Btn::danger(key, label)
+        .compact()
+        .armed(danger_armed)
         .disabled(disabled)
-        .focusable(!disabled)
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
+        .on_press_tx(on_press)
         .hold_landing_width()
-        .motion(SPRING_BASE);
-    if !danger_armed {
-        btn = btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
-    }
-    if !disabled {
-        btn = btn
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .hover(if danger_armed {
-                bad().alpha(0.85)
-            } else {
-                hover_fill()
-            })
-            .press(if danger_armed {
-                bad().alpha(0.75)
-            } else {
-                pressed_fill()
-            })
-            .on_press_tx(on_press);
-        if gamepad_focus {
-            btn = btn.focus_ring(2.0, 3.0, FG);
-        }
-    }
-    btn.child(
-        text(label.to_string())
-            .font(type_control())
-            .color(if disabled {
-                fg_faint()
-            } else if danger_armed {
-                PRIMARY_FG
-            } else {
-                hex(0xff7979, 1.0)
-            }),
-    )
+        .motion(SPRING_BASE)
 }
 
 fn pending_confirm_pill(pending: &PendingChoice, gid: String, gamepad_focus: bool) -> El {
@@ -259,10 +161,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
         } else {
             "Replace cover"
         },
-        Some(icon_upload(
-            14.0,
-            if disabled || busy { fg_faint() } else { FG },
-        )),
+        Some(icon_upload(14.0, FG)),
         disabled || busy,
         false,
         gamepad_focus,
@@ -277,10 +176,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
             } else {
                 "Reset cover"
             },
-            Some(icon_rotate_ccw(
-                14.0,
-                if disabled || busy { fg_faint() } else { FG },
-            )),
+            Some(icon_rotate_ccw(14.0, FG)),
             disabled || busy,
             false,
             gamepad_focus,
@@ -294,10 +190,7 @@ pub fn artwork_tools(s: &AppState, game: &Game, disabled: bool) -> El {
             } else {
                 "Refresh art"
             },
-            Some(icon_refresh(
-                14.0,
-                if disabled || busy { fg_faint() } else { FG },
-            )),
+            Some(icon_refresh(14.0, FG)),
             disabled || busy,
             false,
             gamepad_focus,
@@ -323,12 +216,15 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
         let initial = props.launch_options.clone().unwrap_or_default();
         let launch_input = row()
             .w(220.0)
+            .min_w(0.0)
+            .max_w(260.0)
             .h(32.0)
             .px(12.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(FG.alpha(0.03))
+            .fill(glass_still_control_fill())
             .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
                 text_input(&s.props_launch_opts, type_body())
@@ -337,7 +233,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("", fg_muted())
+                    .placeholder("No extra arguments", fg_muted())
                     .on_edit(edit_access(|st: &mut AppState| &mut st.props_launch_opts))
                     .on_submit(move |st: &mut AppState, _| {
                         let val = st.props_launch_opts.text.clone();
@@ -433,9 +329,9 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
 
     if let Some(through) = props.through_steam {
         let gid = game.id.clone();
-        let mut sw = switch_pill("props-through-steam-switch", "Steam Input", through);
-        if busy.is_none() {
-            sw = sw.on_press(move |st: &mut AppState| {
+        let sw = Switch::new("props-through-steam-switch", "Steam Input", through)
+            .disabled(busy.is_some())
+            .on_press(move |st: &mut AppState| {
                 st.set_game_property_ex(
                     &gid,
                     "throughSteam",
@@ -444,7 +340,6 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                     "throughSteam",
                 );
             });
-        }
         let mut right = row().gap(8.0).center_y();
         if busy == Some("throughSteam") {
             right = right.child(text("Saving…").font(type_small()).color(fg_muted()));
@@ -463,7 +358,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
         let note = if overlay_on {
             "Kept on because this game uses Steam for purchases, friends or controller input."
         } else {
-            "Off. Exo's own overlay shows instead."
+            "Off. Exo’s own overlay shows instead."
         };
         rows.push(props_row(
             "Steam overlay",
@@ -735,7 +630,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     let added_here = game.store == "local";
     let uninst_armed = s.is_confirm_armed("gp-uninstall");
     let uninst_question = if added_here {
-        "Remove? Files stay".to_string()
+        "Remove from Library? Files stay".to_string()
     } else if let Some(ref sz) = size_text {
         format!("Uninstall? {sz}")
     } else {
@@ -767,7 +662,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     let mut size_right = row().gap(8.0).center_y().child(
         text(size_text.clone().unwrap_or_else(|| "Unknown".into()))
             .font(type_small())
-            .color(hex(0xdcdcdc, 1.0)),
+            .color(fg_muted()),
     );
     if props.can_browse {
         let gid_folder = game.id.clone();
@@ -1055,12 +950,15 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let has_code = !s.game_page.beta_code.text.trim().is_empty();
         let code_input = row()
             .w(220.0)
+            .min_w(0.0)
+            .max_w(260.0)
             .h(32.0)
             .px(12.0)
             .center_y()
             .radius(RADIUS_PILL)
             .fill(glass_still_control_fill())
             .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
                 text_input(&s.game_page.beta_code, type_body())
@@ -1070,7 +968,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
                     .single_line()
                     .secure()
                     .color(FG)
-                    .placeholder("", fg_muted())
+                    .placeholder("Enter an access code", fg_muted())
                     .on_edit(edit_access(|st: &mut AppState| &mut st.game_page.beta_code))
                     .on_submit(move |st: &mut AppState, _| {
                         let code = st.game_page.beta_code.text.trim().to_string();
@@ -1153,10 +1051,9 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             let item_enabled = item.enabled;
             let item_size = item.size_bytes;
             let row_key_cb = row_key.clone();
-            let mut sw =
-                switch_pill_owned(format!("gp-dlc-{}", item.id), item.name.clone(), checked);
-            if !(locked || busy.is_some()) {
-                sw = sw.on_press(move |st: &mut AppState| {
+            let sw = Switch::new(format!("gp-dlc-{}", item.id), item.name.clone(), checked)
+                .disabled(locked || busy.is_some())
+                .on_press(move |st: &mut AppState| {
                     let already = st
                         .game_page
                         .pending_choice
@@ -1179,7 +1076,6 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                         });
                     }
                 });
-            }
             r.child(sw)
         } else if let Some(ref state_txt) = item.state
             && !state_txt.is_empty()
@@ -1212,17 +1108,14 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
         .pb(15.0)
         .justify_between()
         .center_y()
-        .child(
-            text("Properties")
-                .font(type_title().letter_spacing(-0.015))
-                .color(FG),
-        );
+        .child(text("Properties").font(type_title()).color(FG));
     if props.is_some_and(|p| p.running) {
         head = head.child(status_badge("Playing".to_string(), BadgeTone::Good));
     }
 
     let mut card = exo_kit::amoled_card(RADIUS_PANEL)
         .key("gp-props-card")
+        .w(0.0)
         .grow(1.0)
         .min_w(340.0)
         .clip_rounded(RADIUS_PANEL)
@@ -1274,72 +1167,74 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
         .position(|(sid, _)| *sid == active_section)
         .unwrap_or(0);
 
-    let tab_bar =
-        row()
-            .px(20.0)
-            .pb(12.0)
-            .gap(6.0)
-            .flex_wrap()
-            .children(sections.iter().enumerate().map(|(i, (sec_id, label))| {
-                let active = i == active_idx;
-                let sec_copy = *sec_id;
-                let key = if i == 0 {
-                    "gp-props".to_string()
+    let tab_bar = row()
+        .role("tablist")
+        .label("Properties sections")
+        .focus_group()
+        .px(20.0)
+        .pb(12.0)
+        .gap(6.0)
+        .flex_wrap()
+        .children(sections.iter().enumerate().map(|(i, (sec_id, label))| {
+            let active = i == active_idx;
+            let sec_copy = *sec_id;
+            let key = if i == 0 {
+                "gp-props".to_string()
+            } else {
+                format!("gp-prop-tab-{i}")
+            };
+            let base = row()
+                .py(6.0)
+                .px(12.0)
+                .center()
+                .child(text(label.clone()).font(type_small()).color(fg_muted()));
+            let mut btn = el()
+                .key(key)
+                .role("tab")
+                .label(label.clone())
+                .checked(active)
+                .focus_selected(active)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                .hit()
+                .press_on_down()
+                .radius(RADIUS_PILL)
+                .fill(if active {
+                    TRANSPARENT
                 } else {
-                    format!("gp-prop-tab-{i}")
-                };
-                let base = row().py(6.0).px(12.0).center().child(
-                    text(label.clone())
-                        .font(TextStyle::new(scaled(12.0), 600.0))
-                        .color(hex(0xdcdcdc, 1.0)),
+                    glass_still_control_fill()
+                })
+                .hover(if active { TRANSPARENT } else { hover_fill() })
+                .press(if active { TRANSPARENT } else { pressed_fill() })
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .on_press(move |st: &mut AppState| {
+                    st.input_mode = InputMode::Pointer;
+                    st.select_props_section(sec_copy, i);
+                })
+                .child(base);
+            if !active {
+                btn = btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
+            }
+            if active {
+                btn = btn.child(
+                    row()
+                        .key("gp-props-pill")
+                        .matched("gp-props-pill")
+                        .matched_crop()
+                        .motion(SPRING_MOVE)
+                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .py(6.0)
+                        .px(12.0)
+                        .center()
+                        .radius(RADIUS_PILL)
+                        .fill(FG)
+                        .child(text(label.clone()).font(type_small()).color(PRIMARY_FG)),
                 );
-                let mut btn = el()
-                    .key(key)
-                    .role("tab")
-                    .label(label.clone())
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .hit()
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .radius(RADIUS_PILL)
-                    .fill(if active { TRANSPARENT } else { FG.alpha(0.03) })
-                    .hover(if active { TRANSPARENT } else { hover_fill() })
-                    .press(if active { TRANSPARENT } else { pressed_fill() })
-                    .motion(SPRING_QUICK)
-                    .on_press(move |st: &mut AppState| {
-                        st.input_mode = InputMode::Pointer;
-                        st.select_props_section(sec_copy, i);
-                    })
-                    .child(base);
-                if !active {
-                    btn = btn.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
-                }
-                if active {
-                    btn = btn.child(
-                        row()
-                            .key("gp-props-pill")
-                            .matched("gp-props-pill")
-                            .matched_crop()
-                            .motion(SPRING_MOVE)
-                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                            .py(6.0)
-                            .px(12.0)
-                            .center()
-                            .radius(RADIUS_PILL)
-                            .fill(FG)
-                            .child(
-                                text(label.clone())
-                                    .font(TextStyle::new(scaled(12.0), 600.0))
-                                    .color(PRIMARY_FG),
-                            ),
-                    );
-                }
-                if gamepad_focus {
-                    btn = btn.focus_ring(2.0, 3.0, FG);
-                }
-                btn
-            }));
+            }
+            btn
+        }));
 
     card = card.child(tab_bar);
 

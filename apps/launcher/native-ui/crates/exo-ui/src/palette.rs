@@ -2,16 +2,17 @@ use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    FG, RADIUS_SHEET, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TRANSPARENT, fg_muted, hairline,
-    hover_fill, icon_chat, icon_close, icon_download, icon_gamepad, icon_key, icon_minimize,
-    icon_music, icon_pause, icon_play, icon_refresh, icon_search, icon_server, icon_settings,
-    icon_skip_back, icon_skip_forward, icon_sparkles, modal_card_transition, scaled, scrim_fill,
-    type_body, type_control, type_small,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE,
+    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, fg_muted, focus_ring_color,
+    glass_enter, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
+    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
+    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, pressed_fill,
+    scaled, scrim_fill, type_body, type_control, type_small,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
-    Cursor, El, Key, KeyEvent, ScrollSpec, Spring, SurfaceFit, Transition, Tx, col, edit_access,
-    el, row, text, text_input,
+    Cursor, El, Key, KeyEvent, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Vec2, col,
+    edit_access, el, row, text, text_input,
 };
 use serde_json::json;
 
@@ -25,7 +26,6 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
             "startup",
             "start with windows",
             "window",
-            "discord layout",
             "music service",
             "spotify",
             "apple music",
@@ -113,20 +113,28 @@ fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
 }
 
 pub(crate) fn append_settings_pages(query: &str, items: &mut Vec<PaletteItem>) {
-    for sec in SettingsSection::ALL {
-        let title = crate::settings::nav_label(sec);
-        if title.to_lowercase().contains(query)
-            || "settings".contains(query)
-            || settings_page_keywords(sec)
-                .iter()
-                .any(|k| k.contains(query))
-        {
+    let named = |sec: SettingsSection| {
+        settings_page_keywords(sec)
+            .iter()
+            .any(|k| k.contains(query))
+    };
+    for tab in SettingsSection::TABS {
+        let title = crate::settings::nav_label(tab);
+        let anchor = SettingsSection::ALL
+            .into_iter()
+            .find(|&sec| sec != tab && sec.tab() == tab && named(sec));
+        let target = if "settings".contains(query) {
+            Some(tab)
+        } else {
+            anchor.or_else(|| (title.to_lowercase().contains(query) || named(tab)).then_some(tab))
+        };
+        if let Some(target) = target {
             items.push(PaletteItem {
-                id: format!("pal-set-{}", sec.key()),
+                id: format!("pal-set-{}", tab.key()),
                 group: "Go to",
                 title: title.into(),
                 detail: Some("Settings".into()),
-                target: PaletteTarget::SettingsSection(sec),
+                target: PaletteTarget::SettingsSection(target),
             });
         }
     }
@@ -274,8 +282,8 @@ impl AppState {
             ),
             (
                 "pal-action-whats-new",
-                "What's new",
-                &["changelog", "release notes", "updates"],
+                "What’s new",
+                &["changelog", "release notes", "updates", "what's new"],
                 PaletteTarget::OpenWhatsNew,
             ),
         ];
@@ -461,11 +469,17 @@ fn game_cover_icon(s: &AppState, target: &PaletteTarget, scale: f32) -> Option<E
     )
 }
 
+fn focused_palette_index(items: &[PaletteItem], focused: Option<&str>) -> Option<usize> {
+    let key = focused?;
+    let id = key.strip_prefix("command-palette-")?;
+    items.iter().position(|item| item.id == id)
+}
+
 fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El>) -> El {
     let target = item.target.clone();
     let icon = cover.unwrap_or_else(|| palette_icon(&target));
     let label = match item.detail {
-        Some(ref detail) => format!("{}{}", item.title, detail),
+        Some(ref detail) => format!("{}, {}", item.title, detail),
         None => item.title.clone(),
     };
     let mut text_col = col().grow(1.0).min_w(0.0).child(
@@ -487,26 +501,31 @@ fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El
     row()
         .key(format!("command-palette-{}", item.id))
         .role("option")
+        .checked(selected)
         .focus_selected(selected)
         .label(label)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
         .w_full()
         .min_h(scaled(44.0))
         .px(scaled(10.0))
         .py(scaled(8.0))
         .gap(scaled(12.0))
         .center_y()
-        .radius(RADIUS_SMALL + 2.0)
+        .radius(RADIUS_SMALL)
         .fill(if selected {
             exo_kit::selected_fill()
         } else {
             TRANSPARENT
         })
         .hover(hover_fill())
-        .hover_motion(Spring::NONE, SPRING_QUICK)
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.palette_index = index;
             s.execute_palette_target(target.clone(), tx);
@@ -525,28 +544,58 @@ pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
         Key::Down => {
             let items = s.palette_results();
             if !items.is_empty() {
-                s.palette_index = (s.palette_index + 1) % items.len();
-                tx.scroll_into_view(format!("command-palette-{}", items[s.palette_index].id));
+                let row_focused = focused_palette_index(&items, tx.focused());
+                let cur = row_focused.unwrap_or(s.palette_index.min(items.len() - 1));
+                s.palette_index = (cur + 1) % items.len();
+                let key = format!("command-palette-{}", items[s.palette_index].id);
+                tx.scroll_into_view(key.clone());
+                if row_focused.is_some() {
+                    tx.focus(key, true);
+                }
             }
             true
         }
         Key::Up => {
             let items = s.palette_results();
             if !items.is_empty() {
-                s.palette_index = (s.palette_index + items.len() - 1) % items.len();
-                tx.scroll_into_view(format!("command-palette-{}", items[s.palette_index].id));
+                let row_focused = focused_palette_index(&items, tx.focused());
+                let cur = row_focused.unwrap_or(s.palette_index.min(items.len() - 1));
+                s.palette_index = (cur + items.len() - 1) % items.len();
+                let key = format!("command-palette-{}", items[s.palette_index].id);
+                tx.scroll_into_view(key.clone());
+                if row_focused.is_some() {
+                    tx.focus(key, true);
+                }
             }
             true
         }
         Key::Enter => {
             tx.instant();
             let items = s.palette_results();
-            if let Some(item) = items.get(s.palette_index) {
+            let idx = focused_palette_index(&items, tx.focused()).unwrap_or(s.palette_index);
+            if let Some(item) = items.get(idx) {
+                s.palette_index = idx;
                 s.execute_palette_target(item.target.clone(), tx);
             } else {
                 s.close_palette();
             }
             true
+        }
+        Key::Text(ref t)
+            if t == " "
+                && !ev.mods.ctrl
+                && !ev.mods.cmd
+                && !ev.mods.alt
+                && tx.focused() != Some("palette-input") =>
+        {
+            let items = s.palette_results();
+            if let Some(idx) = focused_palette_index(&items, tx.focused()) {
+                tx.instant();
+                s.palette_index = idx;
+                s.execute_palette_target(items[idx].target.clone(), tx);
+                return true;
+            }
+            false
         }
         Key::Text(ref t)
             if !ev.mods.ctrl
@@ -646,7 +695,8 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         col()
             .key("command-palette-list")
             .role("listbox")
-            .label("Commands")
+            .label("Search results")
+            .focus_group()
             .w_full()
             .max_h(max_palette_h - header_h - 1.0)
             .px(scaled(6.0))
@@ -659,6 +709,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                 col()
                     .key("command-palette-rows")
                     .w_full()
+                    .gap(scaled(2.0))
                     .growth(rune::GrowthSpec::default())
                     .virtualize(scaled(40.0))
                     .reveal_selected(true)
@@ -666,8 +717,16 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             )
     };
 
+    let pal_transition = Transition::asymmetric(
+        glass_enter(0.98, Vec2::new(0.5, 0.5)),
+        Transition::scale(0.98),
+    )
+    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+
     let card = col()
         .key("command-palette")
+        .role("dialog")
+        .label("Search")
         .w(scaled(576.0))
         .max_h(max_palette_h)
         .radius(RADIUS_SHEET)
@@ -677,12 +736,13 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         .cursor(Cursor::Default)
         .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
         .motion(SPRING_BASE)
-        .transition(modal_card_transition())
+        .transition(pal_transition)
         .focus_return("search-capsule")
         .modal_tx(true, |s: &mut AppState, tx| {
             tx.instant();
             s.close_palette();
         })
+        .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
         .child(header)
         .child(el().w_full().h(1.0).fill(hairline()))
@@ -690,8 +750,8 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
 
     let host = col()
         .key("palette-host")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pt(88.0)
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pt(36.0)
         .items_center()
         .transition(Transition::none())
         .child(card);
@@ -714,17 +774,25 @@ mod tests {
             .filter(|i| matches!(i.target, PaletteTarget::SettingsSection(_)))
             .map(|i| i.title)
             .collect();
-        let nav: Vec<String> = SettingsSection::ALL
+        let nav: Vec<String> = SettingsSection::TABS
             .into_iter()
             .map(|sec| crate::settings::nav_label(sec).to_string())
             .collect();
         assert_eq!(pages, nav);
-        assert!(pages.iter().any(|t| t == "Capture"));
+        assert!(pages.iter().any(|t| t == "In game and capture"));
 
         let mut items = Vec::new();
         append_settings_pages("instant replay", &mut items);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "pal-set-set-sec-capture");
+        assert_eq!(items[0].id, "pal-set-set-sec-ingame");
+        assert!(matches!(
+            items[0].target,
+            PaletteTarget::SettingsSection(SettingsSection::Capture)
+        ));
+
+        let mut items = Vec::new();
+        append_settings_pages("discord layout", &mut items);
+        assert!(items.is_empty());
     }
 
     #[test]
@@ -835,6 +903,75 @@ mod tests {
         assert!(
             shapes.iter().all(|sh| sh.extra[3] > 0.99),
             "all initial liquid_glass shapes must land materialized on frame 0"
+        );
+    }
+
+    #[test]
+    fn palette_dialog_a11y_and_tab_focus_enter_sync() {
+        let mut s = AppState::with_demo_games();
+        s.palette_open = true;
+        s.palette_index = 0;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| format!("{:?}", n.role()) == "Dialog" && n.label() == Some("Search")),
+            "palette must expose dialog role and Search label"
+        );
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Search results")),
+            "palette list must expose Search results label"
+        );
+        let items = rt.state.palette_results();
+        let target_idx = items
+            .iter()
+            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Store)))
+            .expect("Store room entry in palette");
+        assert_ne!(target_idx, 0);
+        let target_key = format!("command-palette-{}", items[target_idx].id);
+        rt.update(|_, tx| tx.focus(target_key, true));
+        rt.frame(2.0 / 60.0);
+
+        let mut handled = false;
+        rt.update(|s, tx| {
+            handled = handle_palette_key(
+                s,
+                &KeyEvent {
+                    key: Key::Enter,
+                    mods: rune::Mods::default(),
+                },
+                tx,
+            );
+        });
+        assert!(handled);
+        assert_eq!(rt.state.room, Room::Store);
+        assert!(!rt.state.palette_open);
+
+        rt.update(|s, _| {
+            s.palette_open = true;
+            s.palette_query.text = "settings".into();
+        });
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        rt.frame(4.0 / 60.0);
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label().is_some_and(|l| l.contains(", Settings"))),
+            "palette rows with details must separate title and detail"
         );
     }
 }

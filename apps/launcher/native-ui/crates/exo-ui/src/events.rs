@@ -300,7 +300,7 @@ fn register_shell(reg: &mut EventRegistry) {
         state.pc.mouse_panel_visible = false;
         state.pc.selected_device_id = None;
         state.status = HostStatus::Error(why);
-        state.notice = Some("Disconnected from Exo host".into());
+        state.notice = Some("Disconnected from Exo. Restart Exo and try again.".into());
         true
     });
 }
@@ -447,8 +447,8 @@ fn register_discord(reg: &mut EventRegistry) {
         let HostEvent::DiscordSpeaking { user_id, speaking } = ev else {
             return false;
         };
-        state.handle_discord_speaking(&user_id, speaking);
-        state.room == Room::Discord || state.discord.voice.state != "off"
+        let changed = state.handle_discord_speaking(&user_id, speaking);
+        changed && state.has_visible_speaking_surface()
     });
     reg.on(HostEventKind::DiscordMessage, |state, ev| {
         let HostEvent::DiscordMessage(msg) = ev else {
@@ -849,6 +849,74 @@ mod tests {
         assert!(!s.pc.mouse_panel_visible);
         assert!(s.pc.selected_device_id.is_none());
         assert!(matches!(s.status, HostStatus::Error(ref why) if why == "pipe closed"));
-        assert_eq!(s.notice.as_deref(), Some("Disconnected from Exo host"));
+        assert_eq!(
+            s.notice.as_deref(),
+            Some("Disconnected from Exo. Restart Exo and try again.")
+        );
+    }
+
+    #[test]
+    fn discord_speaking_rebuilds_only_on_change_with_visible_surface() {
+        let mut s = AppState::default();
+        s.room = Room::Library;
+        s.discord.voice.state = "off".into();
+
+        assert!(!s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u1".into(),
+            speaking: true,
+        }));
+        assert!(s.discord.speaking.contains("u1"));
+
+        s.discord.voice.state = "connected".into();
+        assert!(!s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u1".into(),
+            speaking: true,
+        }));
+        assert!(s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u1".into(),
+            speaking: false,
+        }));
+        assert!(!s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u1".into(),
+            speaking: false,
+        }));
+
+        s.discord.voice.state = "off".into();
+        s.room = Room::Discord;
+        s.discord.active_guild_id = None;
+        s.discord.home.dms.clear();
+        assert!(!s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u2".into(),
+            speaking: true,
+        }));
+        assert!(s.discord.speaking.contains("u2"));
+
+        s.discord.active_guild_id = Some("g1".into());
+        s.discord.channels_by_guild.insert(
+            "g1".into(),
+            exo_rpc::DiscordChannels {
+                channels: vec![exo_rpc::DiscordChannel {
+                    id: "v1".into(),
+                    name: "Lobby".into(),
+                    kind: "voice".into(),
+                    channel_type: 2,
+                    members: Some(vec![exo_rpc::DiscordVoiceMember {
+                        id: "u2".into(),
+                        name: "Ada".into(),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u2".into(),
+            speaking: false,
+        }));
+        assert!(!s.apply_host_event(HostEvent::DiscordSpeaking {
+            user_id: "u2".into(),
+            speaking: false,
+        }));
     }
 }

@@ -774,11 +774,24 @@ internal static partial class AntiCheatCheck
         };
     }
 
+    private static readonly string[] CrashReporterPrefixes =
+    [
+        "crashreport", "crashpad", "bugsplat", "werfault", "bssndrpt", "dumpsender",
+    ];
+
+    private static bool IsCrashReporterStem(string stem) =>
+        CrashReporterPrefixes.Any(prefix => stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
     private static bool StubHasItsGame(string dir, string name, (string Pattern, string AntiCheat, Rule Rule) marker)
     {
-        var game = name[..^(marker.Pattern.Length - 1)] + ".exe";
+        var stem = name[..^(marker.Pattern.Length - 1)];
         var folder = marker.AntiCheat == Be ? "BattlEye" : "EasyAntiCheat";
-        try { return File.Exists(Path.Combine(dir, game)) || Directory.Exists(Path.Combine(dir, folder)); }
+        try
+        {
+            if (Directory.Exists(Path.Combine(dir, folder))) return true;
+            if (IsCrashReporterStem(stem)) return false;
+            return File.Exists(Path.Combine(dir, stem + ".exe"));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
@@ -801,7 +814,7 @@ internal static partial class AntiCheatCheck
     /// </summary>
     internal static readonly IReadOnlySet<string> NoMarkerFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "paks", "movies", "videos", "cinematics", "shadercache", "saved", "logs", "crashdumps", "node_modules", ".git", "intermediate",
+        "paks", "movies", "videos", "cinematics", "shadercache", "saved", "logs", "crashdumps", "crashreportclient", "crashpad", "node_modules", ".git", "intermediate",
     };
 
     /// <summary>

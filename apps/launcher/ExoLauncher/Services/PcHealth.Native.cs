@@ -279,7 +279,15 @@ internal static partial class PcHealth
                 if (ReadDevNodeU32(devInst, in DevPkeyPciCurrentLinkWidth) is not { } cur
                     || ReadDevNodeU32(devInst, in DevPkeyPciMaxLinkWidth) is not { } max
                     || cur == 0 || max == 0) continue;
-                var link = new PcieLink(name, cur, max);
+                var cardMaxGen = ReadDevNodeU32(devInst, in DevPkeyPciMaxLinkSpeed) ?? 0u;
+                var curGen = ReadDevNodeU32(devInst, in DevPkeyPciCurrentLinkSpeed) ?? 0u;
+                uint slotMaxGen = 0, slotMaxWidth = 0;
+                if (CM_Get_Parent(out var parentInst, devInst, 0) == 0)
+                {
+                    slotMaxGen = ReadDevNodeU32(parentInst, in DevPkeyPciMaxLinkSpeed) ?? 0u;
+                    slotMaxWidth = ReadDevNodeU32(parentInst, in DevPkeyPciMaxLinkWidth) ?? 0u;
+                }
+                var link = new PcieLink(name, cur, max, cardMaxGen, slotMaxGen, curGen, slotMaxWidth);
                 if (!string.IsNullOrWhiteSpace(mainGpuName)
                     && (name.Contains(mainGpuName, StringComparison.OrdinalIgnoreCase)
                         || mainGpuName.Contains(name, StringComparison.OrdinalIgnoreCase)))
@@ -329,6 +337,8 @@ internal static partial class PcHealth
     private static readonly DevPropKey DevPkeyDeviceInstanceId = new(new("78c34fc8-104a-4aca-9ea4-524d52996e57"), 256);
     private static readonly DevPropKey DevPkeyDeviceDesc = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 2);
     private static readonly DevPropKey DevPkeyDeviceFriendlyName = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
+    private static readonly DevPropKey DevPkeyPciCurrentLinkSpeed = new(new("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62"), 7);
+    private static readonly DevPropKey DevPkeyPciMaxLinkSpeed = new(new("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62"), 8);
     private static readonly DevPropKey DevPkeyPciMaxLinkWidth = new(new("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62"), 9);
     private static readonly DevPropKey DevPkeyPciCurrentLinkWidth = new(new("3ab22e31-8264-4b4e-9af5-a8d2d8e33e62"), 10);
 
@@ -594,6 +604,9 @@ internal static partial class PcHealth
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     private static extern uint CM_Get_DevNode_PropertyW(uint dnDevInst, in DevPropKey propertyKey, out uint propertyType, [Out] byte[]? propertyBuffer, ref uint propertyBufferSize, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll")]
+    private static extern uint CM_Get_Parent(out uint pdnDevInst, uint dnDevInst, uint ulFlags);
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerSetActiveOverlayScheme(Guid overlay);

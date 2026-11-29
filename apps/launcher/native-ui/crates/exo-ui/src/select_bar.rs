@@ -1,11 +1,11 @@
 use crate::library_state::format_bytes_short;
 use crate::state::{AppState, InputMode};
 use exo_kit::{
-    ExoGlass, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_PILL, SPRING_BASE, apply_glass,
-    context_menu_layers, float_line, glass_button_opt, glass_rim, icon_eye, icon_eye_off,
-    icon_folder, icon_folder_plus, icon_trash, primary_button, type_control,
+    Btn, ExoGlass, FG, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PILL, SPRING_BASE,
+    SPRING_QUICK, apply_glass, bad, context_menu_layers, float_line, icon_eye, icon_eye_off,
+    icon_folder, icon_folder_plus, icon_trash, type_control,
 };
-use rune::{Align, El, Side, Tx, el, row, text};
+use rune::{Align, El, Side, SpringPair, Transition, Tx, el, row, text};
 use std::rc::Rc;
 
 pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
@@ -23,7 +23,10 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     let verb = if all_local { "Remove" } else { "Uninstall" };
     let freed: u64 = picked_games.iter().filter_map(|g| g.size_bytes).sum();
     let question = if verb == "Remove" {
-        format!("Remove {count}? Files stay")
+        format!(
+            "Remove {count} {} from Library? Files stay",
+            if count == 1 { "game" } else { "games" }
+        )
     } else if freed > 0 {
         format!("Uninstall {count}? {}", format_bytes_short(freed))
     } else {
@@ -41,20 +44,13 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     } else {
         icon_eye_off(15.0, FG)
     };
-    let mut hide_btn = glass_button_opt(
+    let hide_btn = Btn::secondary(
         "select-bar-hide",
         if hidden_view { "Unhide" } else { "Hide" },
-        Some(hide_icon),
-        false,
     )
-    .px(14.0)
-    .border(1.0, glass_rim())
-    .disabled(count == 0);
-    if count > 0 {
-        hide_btn = hide_btn.on_press(|s: &mut AppState| s.bulk_hide_picked());
-    } else {
-        hide_btn = hide_btn.opacity(0.42);
-    }
+    .icon(hide_icon)
+    .disabled(count == 0)
+    .on_press(|s: &mut AppState| s.bulk_hide_picked());
 
     let mut bar = apply_glass(
         row()
@@ -68,6 +64,11 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             .center_y()
             .radius(RADIUS_PILL)
             .motion(SPRING_BASE)
+            .transition(
+                Transition::offset(0.0, 8.0)
+                    .combined(Transition::opacity())
+                    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+            )
             .child(
                 el().min_w(96.0)
                     .pr(6.0)
@@ -78,22 +79,13 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     );
 
     if !hidden_view {
-        let mut folder_btn = glass_button_opt(
-            "select-bar-folder",
-            "Add to folder",
-            Some(icon_folder(15.0, FG)),
-            false,
-        )
-        .px(14.0)
-        .border(1.0, glass_rim())
-        .disabled(count == 0);
-        if count > 0 {
-            folder_btn = folder_btn.on_press(|s: &mut AppState| {
+        let folder_btn = Btn::secondary("select-bar-folder", "Add to folder")
+            .icon(icon_folder(15.0, FG))
+            .disabled(count == 0)
+            .expanded(s.lib.select_folder_menu_open)
+            .on_press(|s: &mut AppState| {
                 s.lib.select_folder_menu_open = !s.lib.select_folder_menu_open;
             });
-        } else {
-            folder_btn = folder_btn.opacity(0.42);
-        }
         bar = bar.child(folder_btn);
     }
 
@@ -101,23 +93,9 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
         const CONFIRM_KEY: &str = "select-bar-uninstall";
         let armed = s.is_confirm_armed(CONFIRM_KEY);
         let btn_label = if armed { question } else { verb.to_string() };
-        let btn = row()
-            .key("select-bar-uninstall")
-            .role("button")
-            .label(btn_label.clone())
-            .cursor(rune::Cursor::Pointer)
-            .focusable(true)
-            .hit()
-            .press_on_down()
-            .press_scale(exo_kit::PRESS_SCALE)
-            .h(32.0)
-            .px(12.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(exo_kit::bad())
-            .hover(exo_kit::bad().alpha(0.9))
-            .motion(exo_kit::SPRING_QUICK)
+        let btn = Btn::danger("select-bar-uninstall", btn_label)
+            .icon(icon_trash(15.0, if armed { PRIMARY_FG } else { bad() }))
+            .armed(armed)
             .on_press_tx(|s: &mut AppState, tx| {
                 if s.is_confirm_armed(CONFIRM_KEY) {
                     s.disarm_confirm();
@@ -125,30 +103,22 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
                 } else {
                     s.arm_confirm_key(CONFIRM_KEY, tx);
                 }
-            })
-            .child(icon_trash(15.0, FG))
-            .child(text(btn_label).font(type_control()).color(FG));
+            });
         bar = bar.child(btn);
     }
 
     let rule = el().w(1.0).h(20.0).mx(4.0).fill(float_line());
     let all_or_clear = if count < total {
-        glass_button_opt("select-bar-all", "Select all", None, false)
-            .px(14.0)
-            .border(1.0, glass_rim())
+        Btn::secondary("select-bar-all", "Select all")
             .on_press(|s: &mut AppState| s.pick_all_visible())
     } else {
-        glass_button_opt("select-bar-clear", "Clear", None, false)
-            .px(14.0)
-            .border(1.0, glass_rim())
-            .on_press(|s: &mut AppState| {
-                s.lib.picked.clear();
-                s.lib.pick_anchor = None;
-            })
+        Btn::secondary("select-bar-clear", "Clear").on_press(|s: &mut AppState| {
+            s.lib.picked.clear();
+            s.lib.pick_anchor = None;
+        })
     };
-    let done_btn = primary_button("select-bar-done", "Done", None)
-        .px(14.0)
-        .on_press(|s: &mut AppState| s.exit_select_mode());
+    let done_btn =
+        Btn::primary("select-bar-done", "Done").on_press(|s: &mut AppState| s.exit_select_mode());
 
     bar = bar.child(rule).child(all_or_clear).child(done_btn);
 

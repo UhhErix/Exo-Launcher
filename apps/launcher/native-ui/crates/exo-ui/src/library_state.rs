@@ -3,7 +3,7 @@ use crate::image_cache::{CacheRoom, bucket_dim};
 use crate::library::all_grid_metrics;
 use crate::state::{
     AppState, ContextMenuTarget, HostStatus, LibraryChip, LibrarySort, NoticeTone, Room,
-    chips_match, friends_playing, is_shelf_game, now_unix_ms, parse_iso_utc_ms,
+    chips_match, parse_iso_utc_ms,
 };
 use exo_kit::normalize_folder_color;
 use exo_rpc::{
@@ -322,12 +322,14 @@ pub fn is_installing_game(game: &Game, transfer_id: Option<&str>) -> bool {
         || game.variants.iter().any(|v| v.id.eq_ignore_ascii_case(tid))
 }
 
+#[allow(dead_code)]
 fn cmp_title_ascii(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_lowercase()
         .cmp(&b.to_lowercase())
         .then_with(|| a.cmp(b))
 }
 
+#[allow(dead_code)]
 pub fn sort_games_list(games: &mut [Game], sort: LibrarySort, recent: &[String]) {
     let recent_rank = |id: &str| -> usize {
         recent
@@ -373,6 +375,7 @@ pub fn sort_games_list(games: &mut [Game], sort: LibrarySort, recent: &[String])
     });
 }
 
+#[allow(dead_code)]
 pub fn continue_order(games: &[Game], transfer_id: Option<&str>, recent: &[String]) -> Vec<Game> {
     let played = |g: &Game| -> i64 {
         g.last_played_utc
@@ -412,6 +415,7 @@ pub fn continue_order(games: &[Game], transfer_id: Option<&str>, recent: &[Strin
     out
 }
 
+#[allow(dead_code)]
 pub fn with_folders(games: &[Game], all: &[Game], folders: &[LibraryFolder]) -> Vec<GridTile> {
     if folders.is_empty() {
         return games
@@ -1118,7 +1122,7 @@ pub fn format_playtime_short(minutes: u64) -> Option<String> {
 
 pub fn decode_cropper_image(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     let meta = std::fs::metadata(path)
-        .map_err(|_| "Exo couldn't read that picture. Choose another one.".to_string())?;
+        .map_err(|_| "Exo couldn’t read that picture. Choose another one.".to_string())?;
     if meta.len() > PICTURE_MAX_BYTES {
         return Err("Choose a picture under 15 MB.".into());
     }
@@ -1129,7 +1133,7 @@ pub fn decode_cropper_image(path: &Path) -> Result<(u32, u32, Vec<u8>), String> 
         )
     });
     let bytes = std::fs::read(path)
-        .map_err(|_| "Exo couldn't read that picture. Choose another one.".to_string())?;
+        .map_err(|_| "Exo couldn’t read that picture. Choose another one.".to_string())?;
     let sig_ok = (bytes.len() >= 8 && bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]))
         || (bytes.len() >= 3 && bytes.starts_with(&[0xFF, 0xD8, 0xFF]))
         || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP");
@@ -1137,7 +1141,7 @@ pub fn decode_cropper_image(path: &Path) -> Result<(u32, u32, Vec<u8>), String> 
         return Err("Choose a PNG, JPEG or WebP picture.".into());
     }
     let img = image::load_from_memory(&bytes)
-        .map_err(|_| "Exo couldn't read that picture. Choose another one.".to_string())?;
+        .map_err(|_| "Exo couldn’t read that picture. Choose another one.".to_string())?;
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     if w < 64 || h < 64 {
@@ -1155,7 +1159,7 @@ pub fn encode_cropped_folder_png(crop: &FolderCropperState) -> Result<String, St
     let Some(buf) =
         image::RgbaImage::from_raw(crop.raw_width, crop.raw_height, (*crop.rgba).clone())
     else {
-        return Err("Exo couldn't save that picture. Try again.".into());
+        return Err("Exo couldn’t save that picture. Try again.".into());
     };
     let sub = image::imageops::crop_imm(&buf, x, y, w, h).to_image();
     let out_w = w.clamp(64, CROP_OUT_WIDTH);
@@ -1166,71 +1170,37 @@ pub fn encode_cropped_folder_png(crop: &FolderCropperState) -> Result<String, St
     let mut cursor = std::io::Cursor::new(&mut png_bytes);
     image::DynamicImage::ImageRgba8(resized)
         .write_to(&mut cursor, image::ImageFormat::Png)
-        .map_err(|_| "Exo couldn't save that picture. Try again.".to_string())?;
+        .map_err(|_| "Exo couldn’t save that picture. Try again.".to_string())?;
     Ok(base64::encode(&png_bytes))
 }
 
 impl AppState {
     pub fn shelf_shelves(&self) -> (Vec<Game>, Vec<Game>, Vec<Game>) {
-        let transfer_id = self
-            .install_progress
-            .as_ref()
-            .filter(|p| p.is_active)
-            .and_then(|p| p.game_id.as_deref());
-        let show_tools = self.settings.show_library_tools;
-        let recent: &[String] = if !self.recent_ids.is_empty() {
-            &self.recent_ids
-        } else {
-            &self.settings.recent
-        };
-        let mut all: Vec<Game> = self
-            .games
+        let snap = self.library_snapshot();
+        let library = snap
+            .library_indices
             .iter()
-            .filter(|g| is_shelf_game(g, transfer_id, show_tools))
-            .cloned()
+            .map(|&i| self.games[i].clone())
             .collect();
-        sort_games_list(&mut all, self.sort, recent);
-
-        let hidden_set: HashSet<String> = self
-            .settings
-            .hidden_games
+        let playing = snap
+            .playing_indices
             .iter()
-            .map(|id| id.to_lowercase())
+            .map(|&i| self.games[i].clone())
             .collect();
-        let mut library = Vec::with_capacity(all.len());
-        let mut hidden = Vec::new();
-        for g in all {
-            if hidden_set.contains(&g.id.to_lowercase()) {
-                hidden.push(g);
-            } else {
-                library.push(g);
-            }
-        }
-        let playing = continue_order(&library, transfer_id, recent);
+        let hidden = snap
+            .hidden_indices
+            .iter()
+            .map(|&i| self.games[i].clone())
+            .collect();
         (library, playing, hidden)
     }
 
     pub fn home_deck_games(&self) -> Vec<Game> {
-        let (library, playing, _) = self.shelf_shelves();
-        let query = self.library_search.text.trim();
-        if !query.is_empty() {
-            let parsed = parse_library_query(query);
-            let now_ms = now_unix_ms();
-            let playing_friends = if parsed.filters.contains(&LibraryChip::Friends) {
-                friends_playing(&library, &self.discord.friends)
-            } else {
-                HashSet::new()
-            };
-            return library
-                .into_iter()
-                .filter(|g| matches_parsed_query(g, &parsed, now_ms, &playing_friends))
-                .collect();
-        }
-        if !playing.is_empty() {
-            playing
-        } else {
-            library.into_iter().take(CONTINUE_MAX).collect()
-        }
+        let snap = self.library_snapshot();
+        snap.home_deck_indices
+            .iter()
+            .map(|&i| self.games[i].clone())
+            .collect()
     }
 
     pub fn all_games_view_model(
@@ -1243,85 +1213,54 @@ impl AppState {
         Option<usize>,
         ParsedLibraryQuery,
     ) {
-        let (library, _, hidden) = self.shelf_shelves();
-        let total = library.len();
-        if self.library_show_hidden {
-            let note = if hidden.is_empty() {
-                Some("No hidden games".into())
-            } else {
-                None
-            };
-            let tiles = hidden
-                .into_iter()
-                .map(|g| GridTile::Game(Box::new(g)))
-                .collect();
-            return (
-                "Hidden games".into(),
-                tiles,
-                note,
-                total,
-                None,
-                ParsedLibraryQuery::default(),
-            );
-        }
-        let parsed = parse_library_query(&self.library_search.text);
-        let searching = !self.filters.is_empty() || !parsed.is_empty();
-        if searching {
-            let now_ms = now_unix_ms();
-            let need_friends = self.filters.contains(&LibraryChip::Friends)
-                || parsed.filters.contains(&LibraryChip::Friends);
-            let playing_friends = if need_friends {
-                friends_playing(&library, &self.discord.friends)
-            } else {
-                HashSet::new()
-            };
-            let found: Vec<Game> = library
-                .into_iter()
-                .filter(|g| {
-                    chips_match(&self.filters, g, now_ms, &playing_friends)
-                        && matches_parsed_query(g, &parsed, now_ms, &playing_friends)
-                })
-                .collect();
-            let count = found.len();
-            let note = if count == 0 {
-                Some("No games match".into())
-            } else {
-                None
-            };
-            return (
-                "Results".into(),
-                found
-                    .into_iter()
-                    .map(|g| GridTile::Game(Box::new(g)))
-                    .collect(),
-                note,
-                total,
-                Some(count),
-                parsed,
-            );
-        }
-        let tiles = with_folders(&library, &library, &self.settings.library_folders);
-        let note = if tiles.is_empty() && !hidden.is_empty() {
-            Some("Every game is hidden".into())
-        } else {
-            None
-        };
+        let snap = self.library_snapshot();
+        let tiles = snap
+            .view_tiles
+            .iter()
+            .map(|t| match t {
+                crate::state::SnapshotTile::Folder(sf) => GridTile::Folder(FolderView {
+                    id: sf.id.clone(),
+                    name: sf.name.clone(),
+                    color: sf.color,
+                    sort: sf.sort.clone(),
+                    art: sf.art.clone(),
+                    games: sf
+                        .game_indices
+                        .iter()
+                        .map(|&i| self.games[i].clone())
+                        .collect(),
+                }),
+                crate::state::SnapshotTile::Game(i) => {
+                    GridTile::Game(Box::new(self.games[*i].clone()))
+                }
+            })
+            .collect();
         (
-            "All games".into(),
+            snap.view_heading.to_string(),
             tiles,
-            note,
-            total,
-            None,
-            ParsedLibraryQuery::default(),
+            snap.view_note.map(str::to_string),
+            snap.library_indices.len(),
+            snap.view_found_count,
+            snap.parsed_query.clone(),
         )
     }
 
     pub fn open_folder_view(&self) -> Option<FolderView> {
         let id = self.lib.open_folder_id.as_deref()?;
-        let (library, _, _) = self.shelf_shelves();
-        let tiles = with_folders(&library, &library, &self.settings.library_folders);
-        tiles.into_iter().find_map(|tile| match tile {
-            GridTile::Folder(f) if f.id == id => Some(f),
+        let snap = self.library_snapshot();
+        snap.all_tiles.iter().find_map(|tile| match tile {
+            crate::state::SnapshotTile::Folder(sf) if sf.id == id => Some(FolderView {
+                id: sf.id.clone(),
+                name: sf.name.clone(),
+                color: sf.color,
+                sort: sf.sort.clone(),
+                art: sf.art.clone(),
+                games: sf
+                    .game_indices
+                    .iter()
+                    .map(|&i| self.games[i].clone())
+                    .collect(),
+            }),
             _ => None,
         })
     }
@@ -1356,6 +1295,7 @@ impl AppState {
 
     pub fn save_library_folders(&mut self, next: Vec<LibraryFolder>) {
         self.settings.library_folders = next.clone();
+        self.bump_library_revision();
         if let Some(open_id) = self.lib.open_folder_id.as_deref()
             && !self
                 .settings
@@ -1374,9 +1314,12 @@ impl AppState {
                 &json!({ "libraryFolders": next }),
                 move |res| {
                     handle.update(move |s, _| match res {
-                        Ok(set) => s.settings = set,
+                        Ok(set) => {
+                            s.settings = set;
+                            s.bump_library_revision();
+                        }
                         Err(_) => {
-                            s.push_notice("That change did not save.", NoticeTone::Bad);
+                            s.push_notice("That change did not save. Try again.", NoticeTone::Bad);
                         }
                     });
                 },
@@ -1386,6 +1329,7 @@ impl AppState {
 
     pub fn save_hidden_games(&mut self, next: Vec<String>) {
         self.settings.hidden_games = next.clone();
+        self.bump_library_revision();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, exo_rpc::LauncherSettings>(
@@ -1393,9 +1337,12 @@ impl AppState {
                 &json!({ "hiddenGames": next }),
                 move |res| {
                     handle.update(move |s, _| match res {
-                        Ok(set) => s.settings = set,
+                        Ok(set) => {
+                            s.settings = set;
+                            s.bump_library_revision();
+                        }
                         Err(_) => {
-                            s.push_notice("That change did not save.", NoticeTone::Bad);
+                            s.push_notice("That change did not save. Try again.", NoticeTone::Bad);
                         }
                     });
                 },
@@ -1406,6 +1353,7 @@ impl AppState {
     pub fn set_library_sort(&mut self, sort: LibrarySort) {
         self.sort = sort;
         self.settings.sort_mode = Some(sort.id().to_string());
+        self.bump_library_revision();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let mode = sort.id().to_string();
@@ -1414,7 +1362,10 @@ impl AppState {
                 &json!({ "sortMode": mode }),
                 move |res| {
                     if let Ok(set) = res {
-                        handle.update(move |s, _| s.settings = set);
+                        handle.update(move |s, _| {
+                            s.settings = set;
+                            s.bump_library_revision();
+                        });
                     }
                 },
             );
@@ -1647,14 +1598,14 @@ impl AppState {
                             if let Some(c) = s.lib.folder_cropper.as_mut() {
                                 c.busy = false;
                                 c.error = Some(reply.message.unwrap_or_else(|| {
-                                    "Exo couldn't save that picture. Try again.".into()
+                                    "Exo couldn’t save that picture. Try again.".into()
                                 }));
                             }
                         }
                         Err(_) => {
                             if let Some(c) = s.lib.folder_cropper.as_mut() {
                                 c.busy = false;
-                                c.error = Some("Exo couldn't save that picture. Try again.".into());
+                                c.error = Some("Exo couldn’t save that picture. Try again.".into());
                             }
                         }
                     });
@@ -1664,7 +1615,7 @@ impl AppState {
         }
         if let Some(c) = self.lib.folder_cropper.as_mut() {
             c.busy = false;
-            c.error = Some("Host not connected.".into());
+            c.error = Some("Exo is not connected. Restart Exo and try again.".into());
         }
     }
 
@@ -1787,10 +1738,12 @@ impl AppState {
             }
             list
         };
+        let count = picked_games.len();
+        let noun = if count == 1 { "game" } else { "games" };
         let label = if self.library_show_hidden {
-            format!("Unhid {} games", picked_games.len())
+            format!("Unhid {count} {noun}")
         } else {
-            format!("Hid {} games", picked_games.len())
+            format!("Hid {count} {noun}")
         };
         self.exit_select_mode();
         self.save_hidden_games(next);
@@ -1832,8 +1785,10 @@ impl AppState {
             format!("{doing} {} games…", picked_games.len())
         };
         self.push_notice(msg, NoticeTone::Neutral);
-        let ids: Vec<(String, String)> =
-            picked_games.into_iter().map(|g| (g.id, g.title)).collect();
+        let ids: Vec<(String, String, bool)> = picked_games
+            .into_iter()
+            .map(|g| (g.id, g.title, g.store == "local"))
+            .collect();
         self.exit_select_mode();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -1842,7 +1797,8 @@ impl AppState {
                 let mut failed: Option<String> = None;
                 let mut handoff = false;
                 let mut queued = false;
-                for (id, title) in ids {
+                for (id, title, is_local) in ids {
+                    let verb = if is_local { "remove" } else { "uninstall" };
                     match rpc.call_blocking::<_, UninstallReply>(
                         METHOD_GAME_UNINSTALL,
                         &json!({ "id": id }),
@@ -1852,7 +1808,7 @@ impl AppState {
                             if !r.ok && failed.is_none() {
                                 failed = Some(
                                     r.message.filter(|m| !m.trim().is_empty()).unwrap_or_else(
-                                        || format!("Exo couldn't uninstall {title}. Try again."),
+                                        || format!("Exo couldn’t {verb} {title}. Try again."),
                                     ),
                                 );
                             }
@@ -1860,7 +1816,7 @@ impl AppState {
                             queued |= r.queued;
                         }
                         Err(_) if failed.is_none() => {
-                            failed = Some(format!("Exo couldn't uninstall {title}. Try again."));
+                            failed = Some(format!("Exo couldn’t {verb} {title}. Try again."));
                         }
                         Err(_) => {}
                     }
@@ -1983,9 +1939,9 @@ impl AppState {
                             }
                             Ok(reply) => {
                                 let fallback = if accept {
-                                    "Exo couldn't accept the gift. Try again."
+                                    "Exo couldn’t accept the gift. Try again."
                                 } else {
-                                    "Exo couldn't decline the gift. Try again."
+                                    "Exo couldn’t decline the gift. Try again."
                                 };
                                 s.lib.gifts_errors.insert(
                                     key,
@@ -1997,9 +1953,9 @@ impl AppState {
                             }
                             Err(_) => {
                                 let fallback = if accept {
-                                    "Exo couldn't accept the gift. Try again."
+                                    "Exo couldn’t accept the gift. Try again."
                                 } else {
-                                    "Exo couldn't decline the gift. Try again."
+                                    "Exo couldn’t decline the gift. Try again."
                                 };
                                 s.lib.gifts_errors.insert(key, fallback.into());
                             }
@@ -2067,14 +2023,14 @@ impl AppState {
                                     .message
                                     .filter(|m| !m.trim().is_empty())
                                     .unwrap_or_else(|| {
-                                        "Exo couldn't switch the Riot account. Try again.".into()
+                                        "Exo couldn’t switch the Riot account. Try again.".into()
                                     }),
                                 NoticeTone::Bad,
                             );
                         }
                         Err(_) => {
                             s.push_notice(
-                                "Exo couldn't switch the Riot account. Try again.",
+                                "Exo couldn’t switch the Riot account. Try again.",
                                 NoticeTone::Bad,
                             );
                         }
@@ -2109,14 +2065,14 @@ impl AppState {
                                 pick.message
                                     .filter(|m| !m.trim().is_empty())
                                     .unwrap_or_else(|| {
-                                        "The file picker didn't open. Try again.".into()
+                                        "The file picker didn’t open. Try again.".into()
                                     }),
                                 NoticeTone::Bad,
                             );
                         }
                         Err(_) => {
                             s.push_notice(
-                                "The file picker didn't open. Try again.",
+                                "The file picker didn’t open. Try again.",
                                 NoticeTone::Bad,
                             );
                         }
@@ -2126,7 +2082,7 @@ impl AppState {
             return;
         }
         self.lib.adding_portable = false;
-        self.push_notice("The file picker didn't open. Try again.", NoticeTone::Bad);
+        self.push_notice("The file picker didn’t open. Try again.", NoticeTone::Bad);
     }
 
     pub fn add_portable_path(&mut self, path: &str) {
@@ -2268,13 +2224,14 @@ impl AppState {
                         s.push_notice(
                             r.message
                                 .filter(|m| !m.trim().is_empty())
-                                .unwrap_or_else(|| "Could not start the game.".into()),
+                                .unwrap_or_else(|| "Could not start the game. Try again.".into()),
                             NoticeTone::Bad,
                         );
                     }
                     Err(e) => {
+                        eprintln!("game.launch failed: {e}");
                         s.lib.game_holds.remove(&gid);
-                        s.push_notice(format!("Could not start the game: {e}"), NoticeTone::Bad);
+                        s.push_notice("Could not start the game. Try again.", NoticeTone::Bad);
                     }
                 });
             });
@@ -2323,6 +2280,8 @@ impl AppState {
                                 g.is_running = false;
                                 g.can_stop = false;
                             }
+                            s.sync_any_game_running();
+                            s.bump_library_revision();
                             if let Some(msg) = r.message.filter(|m| !m.trim().is_empty()) {
                                 s.push_notice(msg, NoticeTone::Neutral);
                             }
@@ -2341,6 +2300,8 @@ impl AppState {
                                             {
                                                 *slot = fresh;
                                             }
+                                            st.sync_any_game_running();
+                                            st.bump_library_revision();
                                         });
                                     }
                                 },
@@ -2350,13 +2311,15 @@ impl AppState {
                             s.push_notice(
                                 r.message
                                     .filter(|m| !m.trim().is_empty())
-                                    .unwrap_or_else(|| "Could not close the game.".into()),
+                                    .unwrap_or_else(|| {
+                                        "Could not close the game. Try again.".into()
+                                    }),
                                 NoticeTone::Bad,
                             );
                         }
                         Err(_) => {
                             s.push_notice(
-                                "Exo couldn't close the game. Try again.",
+                                "Exo couldn’t close the game. Try again.",
                                 NoticeTone::Bad,
                             );
                         }
@@ -2368,46 +2331,71 @@ impl AppState {
         self.lib.game_holds.remove(id);
     }
 
+    #[cfg(test)]
     pub fn tick_library(&mut self, now: f64) -> bool {
+        self.tick_library_with_tx(now, None)
+    }
+
+    pub fn tick_library_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
         let mut changed = false;
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
         let expired: Vec<String> = self
             .lib
             .game_holds
             .iter()
             .filter_map(|(id, entry)| {
-                entry
-                    .release_at
-                    .filter(|&deadline| now >= deadline)
-                    .map(|_| id.clone())
+                let deadline = entry.release_at?;
+                if now >= deadline {
+                    Some(id.clone())
+                } else {
+                    schedule(deadline);
+                    None
+                }
             })
             .collect();
         for id in expired {
             self.lib.game_holds.remove(&id);
             changed = true;
         }
-        if self.lib.covers_shining_until > 0.0 && now >= self.lib.covers_shining_until {
-            self.lib.covers_shining_until = 0.0;
-            changed = true;
+        if self.lib.covers_shining_until > 0.0 {
+            if now >= self.lib.covers_shining_until {
+                self.lib.covers_shining_until = 0.0;
+                changed = true;
+            } else {
+                schedule(self.lib.covers_shining_until);
+            }
         }
-        if self.lib.home_extras_due_secs > 0.0
-            && now >= self.lib.home_extras_due_secs
-            && let Some(id) = self.lib.home_extras_pending_id.take()
-        {
-            self.lib.home_extras_due_secs = 0.0;
-            self.fetch_home_deck_extras(&id);
-            changed = true;
+        if self.lib.home_extras_due_secs > 0.0 {
+            if now >= self.lib.home_extras_due_secs
+                && let Some(id) = self.lib.home_extras_pending_id.take()
+            {
+                self.lib.home_extras_due_secs = 0.0;
+                self.fetch_home_deck_extras(&id);
+                changed = true;
+            } else if self.lib.home_extras_pending_id.is_some() {
+                schedule(self.lib.home_extras_due_secs);
+            }
         }
-        if self.status == HostStatus::Connected
-            && !self.refreshing
-            && !self.games.iter().any(|g| g.is_running)
-        {
+        if self.status == HostStatus::Connected && !self.refreshing && !self.any_game_running {
             if self.lib.last_rescan_secs == 0.0 {
                 self.lib.last_rescan_secs = now;
+                schedule(now + RESCAN_SECS);
             } else if now - self.lib.last_rescan_secs >= RESCAN_SECS {
                 self.lib.last_rescan_secs = now;
                 self.refresh_library();
+                schedule(now + RESCAN_SECS);
                 changed = true;
+            } else {
+                schedule(self.lib.last_rescan_secs + RESCAN_SECS);
             }
+        }
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
         }
         changed
     }
@@ -2426,6 +2414,7 @@ impl AppState {
     }
 
     pub fn open_store_settings_from_empty(&mut self) {
+        self.pc.settings_section = crate::pc_state::SettingsSection::Library;
         self.switch_room(Room::Settings);
     }
 
@@ -2441,57 +2430,24 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
         return false;
     }
 
-    if let Some(crop) = s.lib.folder_cropper.as_mut() {
-        match &ev.key {
-            Key::Escape => {
+    let modal_blocked = s.context_menu.is_some()
+        || s.open_dropdown.is_some()
+        || s.library_more_open
+        || s.library_add_open
+        || s.key_modal_open
+        || s.palette_open;
+    if modal_blocked {
+        return false;
+    }
+
+    if let Some(crop) = s.lib.folder_cropper.as_ref() {
+        if ev.key == Key::Escape {
+            if !crop.busy {
                 s.lib.folder_cropper = None;
-                return true;
             }
-            Key::Left | Key::Right | Key::Up | Key::Down => {
-                let (cw, _) = crop_size(crop.raw_width as f32, crop.raw_height as f32, crop.zoom);
-                let step = cw * if ev.mods.shift { 0.1 } else { 0.02 };
-                let (dx, dy) = match ev.key {
-                    Key::Left => (step, 0.0),
-                    Key::Right => (-step, 0.0),
-                    Key::Up => (0.0, step),
-                    Key::Down => (0.0, -step),
-                    _ => (0.0, 0.0),
-                };
-                let (z, x, y) = fit_crop(
-                    crop.raw_width as f32,
-                    crop.raw_height as f32,
-                    crop.zoom,
-                    crop.crop_x + dx,
-                    crop.crop_y + dy,
-                );
-                crop.zoom = z;
-                crop.crop_x = x;
-                crop.crop_y = y;
-                return true;
-            }
-            Key::Text(t) if t == "+" || t == "=" || t == "-" || t == "_" => {
-                let factor = if t == "+" || t == "=" { 1.1 } else { 1.0 / 1.1 };
-                let (old_w, old_h) =
-                    crop_size(crop.raw_width as f32, crop.raw_height as f32, crop.zoom);
-                let next_zoom = (crop.zoom * factor).clamp(1.0, CROP_MAX_ZOOM);
-                let (new_w, new_h) =
-                    crop_size(crop.raw_width as f32, crop.raw_height as f32, next_zoom);
-                let cx = crop.crop_x + old_w * 0.5;
-                let cy = crop.crop_y + old_h * 0.5;
-                let (z, x, y) = fit_crop(
-                    crop.raw_width as f32,
-                    crop.raw_height as f32,
-                    next_zoom,
-                    cx - new_w * 0.5,
-                    cy - new_h * 0.5,
-                );
-                crop.zoom = z;
-                crop.crop_x = x;
-                crop.crop_y = y;
-                return true;
-            }
-            _ => return false,
+            return true;
         }
+        return false;
     }
 
     if s.lib.folder_sheet.is_some() {
@@ -2517,6 +2473,9 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
     }
 
     if s.lib.gifts_open && ev.key == Key::Escape {
+        if s.disarm_confirm() {
+            return true;
+        }
         s.lib.gifts_open = false;
         return true;
     }
@@ -2524,16 +2483,6 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
     if s.library_filter_open && ev.key == Key::Escape {
         s.library_filter_open = false;
         return true;
-    }
-
-    let modal_blocked = s.context_menu.is_some()
-        || s.open_dropdown.is_some()
-        || s.library_more_open
-        || s.library_add_open
-        || s.key_modal_open
-        || s.palette_open;
-    if modal_blocked {
-        return false;
     }
 
     if ev.is_command('f') && !ev.mods.shift && !ev.mods.alt {
@@ -2550,7 +2499,11 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
 
     if s.lib.selecting {
         if ev.key == Key::Escape {
-            s.exit_select_mode();
+            if s.lib.select_folder_menu_open {
+                s.lib.select_folder_menu_open = false;
+            } else if !s.disarm_confirm() {
+                s.exit_select_mode();
+            }
             return true;
         }
         if ev.is_command('a') && !ev.mods.shift && !ev.mods.alt {
@@ -2560,10 +2513,14 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
     }
 
     if !s.library_all_games && !s.library_show_hidden {
-        if s.library_search_open && ev.key == Key::Escape {
-            s.library_search.text.clear();
-            s.library_search.sync_invariants();
-            s.library_search_open = false;
+        if ev.key == Key::Escape && (s.library_search_open || !s.library_search.text.is_empty()) {
+            if !s.library_search.text.is_empty() {
+                s.library_search.text.clear();
+                s.library_search.sync_invariants();
+                tx.focus("library-search-input", false);
+            } else {
+                s.library_search_open = false;
+            }
             return true;
         }
         if matches!(ev.key, Key::Left | Key::Right) && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt
@@ -2585,6 +2542,13 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
             }
         }
         return false;
+    }
+
+    if ev.key == Key::Escape && !s.library_search.text.is_empty() {
+        s.library_search.text.clear();
+        s.library_search.sync_invariants();
+        tx.focus("all-games-search-input", false);
+        return true;
     }
 
     let (_, tiles, _, _, _, _) = s.all_games_view_model();
@@ -2635,10 +2599,10 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
     ) && !ev.mods.alt
     {
         let (grid_cols, _, _) = all_grid_metrics(s.lib.grid_width);
-        let cur = s
-            .lib
-            .grid_focused_id
-            .as_deref()
+        let cur = tx
+            .focused()
+            .and_then(|k| k.strip_prefix("tile-"))
+            .or(s.lib.grid_focused_id.as_deref())
             .and_then(|id| tiles.iter().position(|t| t.key_id() == id))
             .unwrap_or(0);
         if let Some((next_idx, intended)) = move_grid_focus_index(
@@ -2660,24 +2624,30 @@ pub fn handle_library_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
     }
 
-    if ev.key == Key::Enter
-        && let Some(focused_id) = s.lib.grid_focused_id.clone()
-        && let Some(tile) = tiles.iter().find(|t| t.key_id() == focused_id)
-    {
-        match tile {
-            GridTile::Folder(f) if !s.lib.selecting => {
-                s.open_folder_panel(&f.id, false);
-                return true;
-            }
-            GridTile::Game(g) => {
-                if s.lib.selecting {
-                    s.toggle_pick_game(&g.id, ev.mods.shift);
-                } else {
-                    s.open_game_page_from(&g.id, Some(format!("grid:{}", g.id)), tx);
+    if ev.key == Key::Enter {
+        let focused_id = match tx.focused() {
+            Some(key) => key.strip_prefix("tile-").map(str::to_string),
+            None => s.lib.grid_focused_id.clone(),
+        };
+        if let Some(focused_id) = focused_id
+            && let Some(tile) = tiles.iter().find(|t| t.key_id() == focused_id)
+        {
+            s.lib.grid_focused_id = Some(focused_id);
+            match tile {
+                GridTile::Folder(f) if !s.lib.selecting => {
+                    s.open_folder_panel(&f.id, false);
+                    return true;
                 }
-                return true;
+                GridTile::Game(g) => {
+                    if s.lib.selecting {
+                        s.toggle_pick_game(&g.id, ev.mods.shift);
+                    } else {
+                        s.open_game_page_from(&g.id, Some(format!("grid:{}", g.id)), tx);
+                    }
+                    return true;
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 
@@ -3007,5 +2977,90 @@ mod tests {
         assert!(s.tick_library(0.30));
         assert!(s.lib.home_extras_pending_id.is_none());
         assert_eq!(s.lib.home_extras_due_secs, 0.0);
+    }
+
+    #[test]
+    fn library_store_filter_agrees_with_tiles_shown_store() {
+        let steam_merged = Game {
+            id: "steam:3950020".into(),
+            title: "Merged Game".into(),
+            store: "steam".into(),
+            stores: vec!["steam".into(), "epic".into()],
+            installed: true,
+            owned: true,
+            ..Default::default()
+        };
+        let epic_only = Game {
+            id: "epic:fn".into(),
+            title: "Epic Only".into(),
+            store: "epic".into(),
+            stores: vec!["epic".into()],
+            installed: true,
+            owned: true,
+            ..Default::default()
+        };
+        let epic_chip = vec![LibraryChip::Store("epic".into())];
+        let empty = HashSet::new();
+        assert!(!chips_match(&epic_chip, &steam_merged, 0, &empty));
+        assert!(chips_match(&epic_chip, &epic_only, 0, &empty));
+    }
+
+    #[test]
+    fn escape_in_library_search_clears_text_first_then_closes() {
+        let mut s = AppState::with_demo_games();
+        s.room = Room::Library;
+        s.library_search_open = true;
+        s.library_search.text = "elden".into();
+        s.library_search.sync_invariants();
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.update(|st, tx| {
+            assert!(handle_library_key(
+                st,
+                &KeyEvent {
+                    key: Key::Escape,
+                    mods: rune::Mods::default(),
+                },
+                tx
+            ));
+        });
+        assert!(rt.state.library_search.text.is_empty());
+        assert!(rt.state.library_search_open);
+
+        rt.update(|st, tx| {
+            assert!(handle_library_key(
+                st,
+                &KeyEvent {
+                    key: Key::Escape,
+                    mods: rune::Mods::default(),
+                },
+                tx
+            ));
+        });
+        assert!(!rt.state.library_search_open);
+
+        rt.update(|st, _| {
+            st.library_all_games = true;
+            st.library_search.text = "cyber".into();
+            st.library_search.sync_invariants();
+        });
+        rt.update(|st, tx| {
+            assert!(st.dismiss_top_layer_tx(tx));
+        });
+        assert!(rt.state.library_search.text.is_empty());
+        assert!(rt.state.library_all_games);
+
+        rt.update(|st, tx| {
+            assert!(st.dismiss_top_layer_tx(tx));
+        });
+        assert!(!rt.state.library_all_games);
     }
 }

@@ -8,15 +8,15 @@ use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
     ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
-    context_menu_layers_live, context_menu_layers_with_cursor, fg_faint, fg_muted, icon_bell_off,
-    icon_camera, icon_chat, icon_chevron_left, icon_chevron_right, icon_copy, icon_download,
-    icon_edit, icon_eye, icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward,
-    icon_gamepad, icon_key, icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh,
-    icon_replay, icon_reply, icon_scissors, icon_search, icon_select_many, icon_settings,
-    icon_sliders, icon_smile, icon_sparkles, icon_trash, icon_user, icon_user_plus, icon_volume,
-    select_menu_layers, store_logo,
+    context_menu_layers_live, fg_faint, fg_muted, icon_bell_off, icon_camera, icon_chat,
+    icon_chevron_left, icon_chevron_right, icon_copy, icon_download, icon_edit, icon_eye,
+    icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_key,
+    icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh, icon_replay, icon_reply,
+    icon_scissors, icon_search, icon_select_many, icon_settings, icon_sliders, icon_smile,
+    icon_sparkles, icon_trash, icon_user, icon_user_plus, icon_volume, select_menu_layers,
+    store_logo,
 };
-use rune::{Align, Cursor, El, Side, TextEdit, Tx};
+use rune::{Align, El, Side, TextEdit, Tx};
 use serde_json::json;
 use std::rc::Rc;
 
@@ -301,9 +301,9 @@ fn discord_audio_quick_entries(s: &AppState, input: bool) -> Vec<MenuEntry<AppSt
     let mut items = Vec::new();
     items.push(MenuEntry::Section(
         if input {
-            "INPUT DEVICE"
+            "Input device"
         } else {
-            "OUTPUT DEVICE"
+            "Output device"
         }
         .into(),
     ));
@@ -425,6 +425,16 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             },
             240.0,
         ),
+        ContextMenuTarget::NavTab(room) => (
+            "exo-ctx".to_string(),
+            MenuAnchor::Element {
+                key: room.key().to_string(),
+                side: Side::Bottom,
+                align: Align::Start,
+                gap: 12.0,
+            },
+            240.0,
+        ),
         _ => (
             "exo-ctx".to_string(),
             match cm.anchor_key.clone() {
@@ -450,7 +460,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
     let entries = match cm.target.clone() {
         ContextMenuTarget::SearchCapsule => vec![
             MenuEntry::item(
-                MenuItem::new("ctx-search-open", "Open Search")
+                MenuItem::new("ctx-search-open", "Open search")
                     .icon(icon_search(15.0, FG))
                     .hint("Ctrl+K")
                     .on_select(|s: &mut AppState, tx| s.open_palette(tx)),
@@ -499,7 +509,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                         MenuItem::new(
                             "ctx-nav-all-games",
                             if s.library_all_games {
-                                "Back to Home deck"
+                                "Back to home deck"
                             } else {
                                 "Show all games"
                             },
@@ -533,7 +543,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 }
                 _ => {
                     items.push(MenuEntry::item(
-                        MenuItem::new("ctx-nav-search", "Command palette")
+                        MenuItem::new("ctx-nav-search", "Search")
                             .icon(icon_search(15.0, FG))
                             .hint("Ctrl+K")
                             .on_select(|s: &mut AppState, tx| s.open_palette(tx)),
@@ -595,7 +605,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-settings", "Capture settings")
                         .icon(icon_settings(15.0, FG))
-                        .on_select(|s: &mut AppState, _| s.switch_room(Room::Settings)),
+                        .on_select(|s: &mut AppState, _| s.open_capture_settings()),
                 ),
             ]
         }
@@ -2120,11 +2130,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             }
         }),
     };
-    if is_library_card_menu {
-        context_menu_layers_with_cursor(spec, &live_refs, Cursor::Default)
-    } else {
-        context_menu_layers_live(spec, &live_refs)
-    }
+    context_menu_layers_live(spec, &live_refs)
 }
 
 pub fn library_more_overlay(s: &AppState) -> Vec<El> {
@@ -2172,7 +2178,7 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
         ("home-more-btn", Side::Bottom)
     };
 
-    context_menu_layers_with_cursor(
+    context_menu_layers_live(
         ContextMenuSpec {
             id: "library-more".into(),
             anchor: MenuAnchor::Element {
@@ -2190,7 +2196,6 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
-        Cursor::Default,
     )
 }
 
@@ -2223,7 +2228,7 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
         ("home-add-btn", Side::Bottom)
     };
 
-    context_menu_layers_with_cursor(
+    context_menu_layers_live(
         ContextMenuSpec {
             id: "library-add".into(),
             anchor: MenuAnchor::Element {
@@ -2241,7 +2246,6 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
-        Cursor::Default,
     )
 }
 
@@ -2357,7 +2361,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                         s.lib.picked.clear();
                     }),
             ));
-            context_menu_layers_with_cursor(
+            context_menu_layers_live(
                 ContextMenuSpec {
                     id: "dd-library-sort".into(),
                     anchor: MenuAnchor::Element {
@@ -2375,7 +2379,6 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                     on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
                 },
                 &["top-bar", "sort-cycle"],
-                Cursor::Default,
             )
         }
         OpenDropdown::GameDisplayMode
@@ -2386,5 +2389,40 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
         | OpenDropdown::GameFolder
         | OpenDropdown::GameAntiCheat
         | OpenDropdown::GameUpscalerStop => crate::game_props::dropdown_overlay(s, which),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::shell;
+    use crate::state::{AppState, ContextMenuTarget, Room};
+    use exo_kit::TITLEBAR_HEIGHT;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn nav_tab_context_menu_anchors_below_top_bar() {
+        let s = AppState::with_demo_games();
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (tx, ty) = rt.find(Room::Discord.key()).expect("nav-discord tab");
+        rt.update(move |st, _| {
+            st.open_context_menu_at_element(
+                ContextMenuTarget::NavTab(Room::Discord),
+                Room::Discord.key(),
+            );
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        let (menu_rect, _) = rt.presented("exo-ctx-menu").expect("exo-ctx-menu");
+        assert!(
+            menu_rect[1] >= TITLEBAR_HEIGHT - 2.0,
+            "NavTab right-click menu must open below the top bar (TITLEBAR_HEIGHT={TITLEBAR_HEIGHT}), got y={} (tab at {tx},{ty})",
+            menu_rect[1]
+        );
     }
 }

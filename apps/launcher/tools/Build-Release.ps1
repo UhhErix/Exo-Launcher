@@ -144,6 +144,8 @@ cargo build --profile release-cdylib --locked -p exo-audio-apo --lib
 if ($LASTEXITCODE) { throw "Exo Audio APO library release build failed ($LASTEXITCODE)." }
 cargo build --release --locked -p exo-audio-apo --bin exo-apo-helper
 if ($LASTEXITCODE) { throw "Exo Audio APO helper release build failed ($LASTEXITCODE)." }
+cargo build --release --locked -p exo-power-guard --bin exo-power-guard
+if ($LASTEXITCODE) { throw "Exo Power Guard release build failed ($LASTEXITCODE)." }
 cargo build --release --locked -p exo-installer
 if ($LASTEXITCODE) { throw "Exo Installer release build failed ($LASTEXITCODE)." }
 Pop-Location
@@ -184,7 +186,7 @@ $voiceModels = @(& (Join-Path $repo 'tools\Fetch-VoiceModels.ps1') -Destination 
 $voice = 'dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll', 'exo_voice_ml.dll', 'onnxruntime.dll'
 $nativeAudio = $voice + 'exo_apo.dll'
 if (Test-Path (Join-Path $publish.FullName 'sherpa-onnx-c-api.dll')) { throw 'sherpa-onnx-c-api.dll must not ship; exo_voice_ml.dll replaces it.' }
-$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
+$parts = $nativeAudio + 'ExoLauncher.exe', 'exo-ui.exe', 'exo-apo-helper.exe', 'exo-power-guard.exe', 'wwwroot\mouse\index.html', 'wwwroot\changelog.gz', 'steam-ipc\ExoLauncher.SteamIpc.exe',
     'addons\shaders\engine\ExoShaders.Service.exe', 'addons\capture\ExoCapture.exe'
 $parts += $voiceModels
 $missing = $parts | Where-Object { -not (Test-Path (Join-Path $publish.FullName $_)) }
@@ -196,6 +198,8 @@ $dead = $nativeAudio | Where-Object {
     -not [Runtime.InteropServices.NativeLibrary]::TryLoad((Join-Path $publish.FullName $_), [ref]$handle)
 }
 if ($dead) { throw "These won't load: $($dead -join ', ')." }
+& (Join-Path $repo 'tools\Test-ExeMetadata.ps1') -Root $publish.FullName -ExpectedVersion $version | Out-Null
+if ($LASTEXITCODE) { throw "Executable metadata check failed ($LASTEXITCODE)." }
 
 $artifacts = Join-Path $repo 'artifacts'
 New-Item -ItemType Directory -Force -Path $artifacts | Out-Null
@@ -276,6 +280,10 @@ foreach ($apoAsset in 'exo_apo.dll', 'exo-apo-helper.exe') {
 
 $installerBin = Join-Path $repo 'native-ui\target\release\exo-installer.exe'
 if (Test-Path $installerBin) { Copy-Item $installerBin (Join-Path $artifacts 'exo-installer.exe') -Force }
+$setupChecks = @($setup, $shell)
+if (Test-Path $installerBin) { $setupChecks += (Join-Path $artifacts 'exo-installer.exe') }
+& (Join-Path $repo 'tools\Test-ExeMetadata.ps1') -Files $setupChecks -ExpectedVersion $version | Out-Null
+if ($LASTEXITCODE) { throw "Setup executable metadata check failed ($LASTEXITCODE)." }
 
 $payloadZip = Join-Path $artifacts 'ExoLauncher-win-x64.zip'
 if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }

@@ -53,8 +53,69 @@ internal sealed class VoiceChain : IDisposable
     private Task<(int Teach, float[]? Print)>? _relearning;
     private int _myVoiceRetryIn, _myVoiceTeach;
     private VoiceFocus? _focus;
-    // The kept tuning for the microphone open now, read again only when the mic or the kept tunings change.
     private (string? Mic, Dictionary<string, string>? Tunes, VoiceTuning? Tuning) _kept;
+    private readonly float[] _preSuppress = new float[VoiceAudio.FrameFloats];
+    private string? _fallbackMic;
+    private int _fallbackTier;
+    private int _collapseFrames;
+
+    internal const int CollapseFrameLimit = 100;
+    internal int FallbackTier => _fallbackTier;
+
+    internal static bool HasNonFinite(ReadOnlySpan<float> samples)
+    {
+        for (var i = 0; i < samples.Length; i++)
+            if (!float.IsFinite(samples[i])) return true;
+        return false;
+    }
+
+    internal static float FrameDb(ReadOnlySpan<float> stereo)
+    {
+        if (stereo.IsEmpty) return -120f;
+        double sum = 0;
+        for (var i = 0; i < stereo.Length; i++)
+        {
+            double s = stereo[i];
+            sum += s * s;
+        }
+        return 10f * MathF.Log10((float)(sum / stereo.Length) + 1e-12f);
+    }
+
+    internal bool CheckSuppressionHealth(ReadOnlySpan<float> before, float[] after, bool failed, string stageName)
+    {
+        if (failed || HasNonFinite(after))
+        {
+            before.CopyTo(after);
+            _collapseFrames = 0;
+            AdvanceFallback(stageName, failed ? "processing error" : "non-finite audio");
+            return false;
+        }
+        var beforeDb = FrameDb(before);
+        var afterDb = FrameDb(after);
+        if (beforeDb > -38f && afterDb < -78f && (beforeDb - afterDb) > 45f)
+        {
+            if (++_collapseFrames >= CollapseFrameLimit)
+            {
+                before.CopyTo(after);
+                _collapseFrames = 0;
+                AdvanceFallback(stageName, "audio collapsed to silence");
+                return false;
+            }
+        }
+        else if (afterDb >= -60f)
+        {
+            _collapseFrames = 0;
+        }
+        return true;
+    }
+
+    private void AdvanceFallback(string stageName, string reason)
+    {
+        var next = Math.Min(_fallbackTier + 1, 3);
+        if (next == _fallbackTier) return;
+        _fallbackTier = next;
+        AppLog.Warn($"Discord voice: {stageName} failed ({reason}); switching to fallback tier {next}.");
+    }
 
     /// <summary>A tuning to use instead of the microphone's kept one (Voice Tune's take, before it is kept).</summary>
     internal VoiceTuning? Tuning { get; init; }
@@ -179,45 +240,72 @@ internal sealed class VoiceChain : IDisposable
         // Exo Voice's own AI runs DeepFilterNet's default thresholds and its post-filter: that chain won the
         // voice-chain evaluation (a WebRTC pass first, and low thresholds, each distorted more than they caught).
         var limit = Math.Min(tuning?.SuppressionLimitDb ?? _liveLimit ?? NoiseSuppressor.MostDb, NoiseSuppressor.MostDb);
+        if (!string.Equals(_fallbackMic, micId, StringComparison.Ordinal))
+        {
+            _fallbackMic = micId;
+            _fallbackTier = 0;
+            _collapseFrames = 0;
+        }
         var suppression = "off";
         float? heard = null, speech = null;
         DelaySamples = 0;
-        // A mic that cleans itself (NVIDIA Broadcast, AMD Noise Suppression and the like): Exo's steps aside, so nothing runs twice.
         if (processing.NoiseSuppression && StepsAside == true) suppression = "mic";
-        else if (processing.NoiseSuppression && processing.Suppressor == "standard")
+        else if (processing.NoiseSuppression && _fallbackTier >= 3) suppression = "bypass";
+        else if (processing.NoiseSuppression && (_fallbackTier == 2 || processing.Suppressor == "standard"))
         {
             if ((_standard ??= WebRtcNoise.Create()) is { } standard)
             {
+                frame.CopyTo(_preSuppress, 0);
                 standard.Process(frame);
-                heard = standard.InputDb;
-                suppression = "standard";
+                if (CheckSuppressionHealth(_preSuppress, frame, false, "standard suppressor"))
+                {
+                    heard = standard.InputDb;
+                    suppression = "standard";
+                }
+                else suppression = "bypass";
             }
             else suppression = "missing";
         }
-        else if (processing.NoiseSuppression && NeuralSuppressor(processing) is { } neural)
+        else if (processing.NoiseSuppression && _fallbackTier == 0 && NeuralSuppressor(processing) is { Failed: false } neural)
         {
+            frame.CopyTo(_preSuppress, 0);
             neural.Process(frame, limit);
-            heard = neural.InputDb;
-            speech = neural.SpeechDb;
-            suppression = neural.Tier switch
+            if (CheckSuppressionHealth(_preSuppress, frame, neural.Failed, "Exo neural suppressor"))
             {
-                VoiceModelTier.VoxLockTse => "voxlock",
-                VoiceModelTier.DpdfNet48kHr => "exo-hq",
-                _ => neural.Load.Light ? "light" : "exo-v2",
-            };
-            DelaySamples = neural.DelaySamples;
+                heard = neural.InputDb;
+                speech = neural.SpeechDb;
+                suppression = neural.Tier switch
+                {
+                    VoiceModelTier.VoxLockTse => "voxlock",
+                    VoiceModelTier.DpdfNet48kHr => "exo-hq",
+                    _ => neural.Load.Light ? "light" : "exo-v2",
+                };
+                DelaySamples = neural.DelaySamples;
+            }
+            else
+            {
+                _neural?.Dispose();
+                _neural = null;
+                _neuralTier = VoiceModelTier.FallbackDfn3;
+                suppression = "fallback";
+            }
         }
-        // Exo Voice and Custom's AI run Exo's own chain: DeepFilterNet plus Exo's stages.
-        else if (processing.NoiseSuppression && Suppressor() is { } suppressor)
+        else if (processing.NoiseSuppression && _fallbackTier <= 1 && Suppressor() is { Failed: false } suppressor)
         {
+            frame.CopyTo(_preSuppress, 0);
             suppressor.Process(frame, limit);
-            heard = suppressor.InputDb;
-            speech = suppressor.SpeechDb;
-            suppression = suppressor.Load.Light ? "light" : "on";
-            DelaySamples = suppressor.DelaySamples;
+            if (CheckSuppressionHealth(_preSuppress, frame, suppressor.Failed, "DeepFilterNet suppressor"))
+            {
+                heard = suppressor.InputDb;
+                speech = suppressor.SpeechDb;
+                suppression = suppressor.Load.Light ? "light" : "on";
+                DelaySamples = suppressor.DelaySamples;
+            }
+            else
+            {
+                suppression = "fallback";
+            }
         }
-        // Exo's own isn't here, but Windows' cleans the stream (VoiceAudio turned it on): suppression runs, and the gate
-        // isn't held shut as it is while Exo's loads.
         else if (processing.NoiseSuppression) suppression = VoiceAudio.WindowsSuppresses ? "windows" : _missing ? "missing" : "loading";
         var agc2 = processing.MicAutoGain && !processing.Focus ? Agc2() : null;
         Stages = new VoiceStages(suppression, limit, processing.Focus, agc2 is not null ? "agc2" : systemGain ? "windows" : exo ? "exo" : "off", tuning is not null);

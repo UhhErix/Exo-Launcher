@@ -1,34 +1,36 @@
-use crate::devices_audio::{device_btn, device_icon_btn, device_row};
 use crate::media_state::CaptureFilter;
-use crate::pc_state::format_bytes;
 use crate::snip_editor;
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
-    BG, BadgeTone, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SHEET, RADIUS_SMALL, SPRING_MOVE, SPRING_QUICK, bad, danger_button, exo_glass, fg_faint,
-    fg_muted, filter_pill, glass_control_fill, glass_panel_fill, glass_rim, good, hairline,
-    hover_fill, icon_back, icon_camera, icon_check, icon_close, icon_external, icon_film,
-    icon_folder, icon_gallery, icon_more_horiz, icon_pause, icon_play, icon_record_dot,
-    icon_replay, icon_scissors, icon_settings, icon_sparkles, icon_star, icon_star_filled,
-    icon_trash, icon_volume, icon_volume_off, popover_transition_for, pressed_fill, primary_button,
-    progress_bar, scaled, scrim_fill, status_badge, type_body, type_control, type_page,
-    type_section, type_small, type_title, warn,
+    BG, BadgeTone, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    IconBtn, ListRow, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
+    RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, TRANSPARENT, art_surface_fill, bad, card_border, chip_row, exo_glass,
+    fg_faint, fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill, glass_rim,
+    glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera, icon_check,
+    icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film, icon_gallery,
+    icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors,
+    icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume, icon_volume_off,
+    list_card, modal_card_transition, popover_transition_for, pressed_fill, progress_bar_fill,
+    scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge, subtle_fill,
+    switch_pill, type_body, type_control, type_label, type_page, type_section, type_small,
+    type_title, warn,
 };
+use exo_rpc::local_time::{LocalDate, iso_to_epoch_secs, to_local_date};
 use exo_rpc::{
-    ActionResult, CaptureEditReply, CaptureItem, CaptureItemReply, CaptureListReply,
-    CaptureReelEvent, CaptureReelReply, CaptureSendReply, CaptureShrunkEvent, CaptureStatusReply,
-    DiscordChannels, DiscordHome, METHOD_CAPTURE_ACT, METHOD_CAPTURE_EDIT, METHOD_CAPTURE_ITEM,
-    METHOD_CAPTURE_LIST, METHOD_CAPTURE_REEL, METHOD_CAPTURE_REEL_CANCEL, METHOD_CAPTURE_SEND,
-    METHOD_CAPTURE_SETTINGS, METHOD_CAPTURE_STATUS, METHOD_DISCORD_CHANNELS, METHOD_DISCORD_HOME,
-    METHOD_SHELL_PICK_FOLDER, PickFolderReply, format_duration_ms,
+    ActionResult, CaptureEditReply, CaptureItem, CaptureItemReply, CaptureReelEvent,
+    CaptureReelReply, CaptureSendReply, CaptureShrunkEvent, CaptureStatusReply, DiscordChannels,
+    DiscordHome, METHOD_CAPTURE_ACT, METHOD_CAPTURE_EDIT, METHOD_CAPTURE_ITEM, METHOD_CAPTURE_REEL,
+    METHOD_CAPTURE_REEL_CANCEL, METHOD_CAPTURE_SEND, METHOD_CAPTURE_SETTINGS,
+    METHOD_DISCORD_CHANNELS, METHOD_DISCORD_HOME, METHOD_SHELL_PICK_FOLDER, PickFolderReply,
+    format_duration_ms,
 };
-use rune::color::oklch;
 use rune::{
-    Align, Color, Cursor, El, Key, KeyEvent, LightboxItem, Phase, ScrollSpec, Side, Spring,
-    SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access, el, lightbox, row, text, text_input,
+    Align, Cursor, El, Key, KeyEvent, LightboxItem, Phase, ScrollSpec, Side, SpringPair,
+    SurfaceFit, TextEdit, Transition, Tx, col, edit_access, el, lightbox, row, text, text_input,
 };
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const SESSION_GAP_SECS: i64 = 3 * 60 * 60;
 
@@ -102,19 +104,16 @@ pub struct CapturesUiState {
     pub picking_folder: bool,
 }
 
-fn clip_hue(name: &str) -> f32 {
-    let mut h: u32 = 2166136261;
-    for b in name.bytes() {
-        h ^= b as u32;
-        h = h.wrapping_mul(16777619);
-    }
-    (h % 360) as f32
-}
-
 fn keys_label(raw: &str) -> String {
     raw.split('+')
         .map(str::trim)
         .filter(|p| !p.is_empty())
+        .map(|p| match p {
+            "PrintScreen" | "PrtSc" => "Print Screen",
+            "PageUp" | "PgUp" => "Page Up",
+            "PageDown" | "PgDn" => "Page Down",
+            other => other,
+        })
         .collect::<Vec<_>>()
         .join(" + ")
 }
@@ -137,30 +136,10 @@ pub fn parse_iso_ymd(iso: &str) -> Option<(i32, u32, u32)> {
 }
 
 pub fn parse_iso_epoch_secs(iso: &str) -> Option<i64> {
-    let (y, m, d) = parse_iso_ymd(iso)?;
-    let time = iso.get(11..19).unwrap_or("00:00:00");
-    let mut tp = time.split(':');
-    let hh = tp.next()?.parse::<i64>().ok()?;
-    let mm = tp.next()?.parse::<i64>().ok()?;
-    let ss = tp.next()?.parse::<i64>().ok()?;
-    let days = days_from_civil(y, m, d);
-    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
+    iso_to_epoch_secs(iso)
 }
 
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = y as i64 - if m <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = m as i64 + if m > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn format_capture_day(raw: &str) -> String {
-    let Some((y, m, d)) = parse_iso_ymd(raw) else {
-        return raw.to_string();
-    };
+fn month_name(m: u32) -> Option<&'static str> {
     const MONTHS: [&str; 12] = [
         "January",
         "February",
@@ -175,7 +154,43 @@ fn format_capture_day(raw: &str) -> String {
         "November",
         "December",
     ];
-    match MONTHS.get(m.saturating_sub(1) as usize) {
+    MONTHS.get(m.saturating_sub(1) as usize).copied()
+}
+
+fn capture_local_date(iso: &str) -> Option<LocalDate> {
+    iso_to_epoch_secs(iso).map(to_local_date)
+}
+
+fn capture_local_ymd(iso: &str) -> Option<(i32, u32, u32)> {
+    capture_local_date(iso)
+        .map(|d| (d.year, d.month, d.day))
+        .or_else(|| parse_iso_ymd(iso))
+}
+
+fn capture_local_day_key(iso: &str) -> String {
+    capture_local_ymd(iso)
+        .map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}"))
+        .unwrap_or_else(|| "Recent".into())
+}
+
+fn capture_local_month_title(iso: &str) -> Option<String> {
+    capture_local_ymd(iso).map(|(y, m, _)| month_title(&format!("{y:04}-{m:02}")))
+}
+
+fn format_capture_taken(iso: &str) -> String {
+    if let Some(ld) = capture_local_date(iso)
+        && let Some(month) = month_name(ld.month)
+    {
+        return format!("{month} {}, {} · {}", ld.day, ld.year, ld.clock_24h());
+    }
+    iso.get(..16).unwrap_or(iso).replace('T', " ")
+}
+
+fn format_capture_day(raw: &str) -> String {
+    let Some((y, m, d)) = parse_iso_ymd(raw) else {
+        return raw.to_string();
+    };
+    match month_name(m) {
         Some(month) => format!("{month} {d}, {y}"),
         None => raw.to_string(),
     }
@@ -188,7 +203,7 @@ pub fn on_this_day_items(
     let mut matched: Vec<(&CaptureItem, i32)> = items
         .iter()
         .filter_map(|item| {
-            let (y, m, d) = parse_iso_ymd(&item.created)?;
+            let (y, m, d) = capture_local_ymd(&item.created)?;
             if y < now_ymd.0 && m == now_ymd.1 && d == now_ymd.2 {
                 Some((item, now_ymd.0 - y))
             } else {
@@ -266,17 +281,8 @@ fn current_ymd() -> (i32, u32, u32) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let z = secs / 86_400 + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-    (year as i32, m as u32, d as u32)
+    let ld = to_local_date(secs);
+    (ld.year, ld.month, ld.day)
 }
 
 fn combo_from_key_event(ev: &KeyEvent) -> Option<String> {
@@ -480,14 +486,14 @@ impl AppState {
                                 Ok(r) => {
                                     s.media.captures_ui.sheet_note = Some(r.message.unwrap_or_else(
                                         || {
-                                            "Windows could not move it to the Recycle Bin. Try again."
+                                            "Windows couldn’t move it to the Recycle Bin. Try again."
                                                 .into()
                                         },
                                     ));
                                 }
                                 Err(_) => {
                                     s.media.captures_ui.sheet_note = Some(
-                                        "Windows could not move it to the Recycle Bin. Try again."
+                                        "Windows couldn’t move it to the Recycle Bin. Try again."
                                             .into(),
                                     );
                                 }
@@ -565,11 +571,11 @@ impl AppState {
                             }
                             let fallback = match action {
                                 "delete" => {
-                                    "Windows could not move it to the Recycle Bin. Try again."
+                                    "Windows couldn’t move it to the Recycle Bin. Try again."
                                 }
-                                "reveal" => "Exo could not open its folder. Try again.",
-                                "copy" => "Exo could not copy it. Try again.",
-                                "shrink" => "Exo Capture could not make it smaller. Try again.",
+                                "reveal" => "Exo couldn’t open its folder. Try again.",
+                                "copy" => "Exo couldn’t copy it. Try again.",
+                                "shrink" => "Exo Capture couldn’t make it smaller. Try again.",
                                 _ => "Exo Capture didn’t answer. Try again.",
                             };
                             s.media.viewer_note =
@@ -827,6 +833,7 @@ impl AppState {
             }
             if let Some(v) = patch.get("folder").and_then(|v| v.as_str()) {
                 cfg.folder = v.to_string();
+                self.art_base.captures_dir = Some(v.to_string());
             }
         }
         if self.status == HostStatus::Standalone {
@@ -844,6 +851,16 @@ impl AppState {
                                     .clone()
                                     .unwrap_or_else(|| "Exo couldn’t save that. Try again.".into()),
                             ));
+                        }
+                        if let Some(folder) =
+                            st.folder.as_deref().filter(|f| !f.is_empty()).or_else(|| {
+                                st.settings
+                                    .as_ref()
+                                    .map(|c| c.folder.as_str())
+                                    .filter(|f| !f.is_empty())
+                            })
+                        {
+                            s.art_base.captures_dir = Some(folder.to_string());
                         }
                         if st.settings.is_some() || st.state.is_some() {
                             s.media.capture_status = Some(st);
@@ -957,8 +974,6 @@ impl AppState {
             "discord" => "Saved a copy for Discord, under 10 MB.",
             "youtube" => "Saved a full-quality copy.",
             "vertical" => "Saved a vertical copy.",
-            "gif" => "Saved a GIF copy.",
-            "webm" => "Saved a WebM copy.",
             _ => "Saved copy.",
         };
 
@@ -1008,13 +1023,86 @@ impl AppState {
         let _ = (id_owned, send_end);
     }
 
-    pub fn handle_captures_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    pub fn set_clip_speed(&mut self, rate: f32) {
+        let clamped = if rate.is_finite() && rate > 0.1 {
+            rate
+        } else {
+            1.0
+        };
+        self.media.captures_ui.clip_speed = clamped;
+        if let Some(ref p) = self.media.clip_player {
+            p.set_rate(clamped);
+        }
+    }
+
+    pub fn set_clip_loop(&mut self, looping: bool) {
+        self.media.captures_ui.clip_loop = looping;
+        if let Some(ref p) = self.media.clip_player {
+            p.set_looping(looping);
+        }
+    }
+
+    pub fn dismiss_captures_layer(&mut self) -> bool {
+        if self.media.captures_ui.listening_hotkey.is_some() {
+            self.media.captures_ui.listening_hotkey = None;
+            return true;
+        }
         if !self.media.captures_open {
             return false;
         }
-        if self.media.snip_editor.is_some() {
-            return self.handle_snip_editor_key(ev, tx);
+        self.wake_top_bar_from_input();
+        if self.media.lightbox.is_open() {
+            self.media.lightbox.close();
+            return true;
         }
+        if let Some(ref mut ed) = self.media.snip_editor {
+            if ed.busy {
+                return true;
+            }
+            if ed.confirm_delete {
+                ed.confirm_delete = false;
+                return true;
+            }
+            self.close_snip_editor();
+            return true;
+        }
+        if self.media.captures_ui.send_dialog.open {
+            if !self.media.captures_ui.send_dialog.busy {
+                self.media.captures_ui.send_dialog.open = false;
+            }
+            return true;
+        }
+        if self.media.clip_editor_open {
+            if self.media.captures_ui.clip_export_busy.is_none() {
+                self.media.clip_editor_open = false;
+                self.set_clip_speed(1.0);
+            }
+            return true;
+        }
+        if self.media.captures_ui.viewer_share_open || self.media.captures_ui.viewer_more_open {
+            self.media.captures_ui.viewer_share_open = false;
+            self.media.captures_ui.viewer_more_open = false;
+            return true;
+        }
+        if self.media.captures_ui.viewer_info_open {
+            self.media.captures_ui.viewer_info_open = false;
+            return true;
+        }
+        if self.media.open_capture_id.is_some() {
+            self.close_capture_item();
+            return true;
+        }
+        if self.media.captures_ui.selection.is_some() {
+            if !self.media.captures_ui.bulk_deleting {
+                self.media.captures_ui.selection = None;
+            }
+            return true;
+        }
+        self.close_captures();
+        true
+    }
+
+    pub fn handle_captures_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if let Some(field) = self.media.captures_ui.listening_hotkey.clone() {
             if ev.key == Key::Escape {
                 self.media.captures_ui.listening_hotkey = None;
@@ -1022,27 +1110,42 @@ impl AppState {
             }
             if let Some(combo) = combo_from_key_event(ev) {
                 self.media.captures_ui.listening_hotkey = None;
-                let patch = match field.as_str() {
-                    "saveReplayKeys" => json!({ "saveReplayKeys": combo }),
-                    "recordKeys" => json!({ "recordKeys": combo }),
-                    "snipKeys" => json!({ "snipKeys": combo }),
+                let (row_key, patch) = match field.as_str() {
+                    "saveReplayKeys" => ("saveReplayKeys", json!({ "saveReplayKeys": combo })),
+                    "recordKeys" => ("recordKeys", json!({ "recordKeys": combo })),
+                    "snipKeys" => ("snipKeys", json!({ "snipKeys": combo })),
                     _ => return true,
                 };
-                self.capture_save_settings_patch("hotkey", patch);
+                self.capture_save_settings_patch(row_key, patch);
                 return true;
             }
             return true;
         }
+        if !self.media.captures_open {
+            return false;
+        }
+        self.wake_top_bar_from_input();
+        if self.media.lightbox.is_open() {
+            return false;
+        }
+        if self.media.snip_editor.is_some() {
+            return self.handle_snip_editor_key(ev, tx);
+        }
         if self.media.captures_ui.send_dialog.open {
             if ev.key == Key::Escape {
-                self.media.captures_ui.send_dialog.open = false;
+                if !self.media.captures_ui.send_dialog.busy {
+                    self.media.captures_ui.send_dialog.open = false;
+                }
                 return true;
             }
             return false;
         }
         if self.media.clip_editor_open {
             if ev.key == Key::Escape {
-                self.media.clip_editor_open = false;
+                if self.media.captures_ui.clip_export_busy.is_none() {
+                    self.media.clip_editor_open = false;
+                    self.set_clip_speed(1.0);
+                }
                 return true;
             }
             if matches!(&ev.key, Key::Text(t) if t == " ") {
@@ -1050,10 +1153,7 @@ impl AppState {
                 return true;
             }
             if matches!(&ev.key, Key::Text(t) if t == "l" || t == "L") {
-                self.media.captures_ui.clip_loop = !self.media.captures_ui.clip_loop;
-                if let Some(ref p) = self.media.clip_player {
-                    p.set_looping(self.media.captures_ui.clip_loop);
-                }
+                self.set_clip_loop(!self.media.captures_ui.clip_loop);
                 return true;
             }
             if matches!(&ev.key, Key::Text(t) if t == "[" || t == "]") {
@@ -1067,15 +1167,30 @@ impl AppState {
                 } else {
                     (cur + 1).min(speeds.len() - 1)
                 };
-                self.media.captures_ui.clip_speed = speeds[next];
+                self.set_clip_speed(speeds[next]);
                 return true;
             }
             return false;
         }
+        if self.media.captures_ui.viewer_share_open || self.media.captures_ui.viewer_more_open {
+            match ev.key {
+                Key::Escape => {
+                    self.media.captures_ui.viewer_share_open = false;
+                    self.media.captures_ui.viewer_more_open = false;
+                    return true;
+                }
+                Key::Left | Key::Right => return true,
+                _ => return false,
+            }
+        }
         if self.media.open_capture_id.is_some() {
             match ev.key {
                 Key::Escape => {
-                    self.close_capture_item();
+                    if self.media.captures_ui.viewer_info_open {
+                        self.media.captures_ui.viewer_info_open = false;
+                    } else {
+                        self.close_capture_item();
+                    }
                     return true;
                 }
                 Key::Left => {
@@ -1092,6 +1207,16 @@ impl AppState {
                 }
                 _ => {}
             }
+        }
+        if ev.key == Key::Escape {
+            if self.media.captures_ui.selection.is_some() {
+                if !self.media.captures_ui.bulk_deleting {
+                    self.media.captures_ui.selection = None;
+                }
+                return true;
+            }
+            self.close_captures();
+            return true;
         }
         false
     }
@@ -1124,17 +1249,31 @@ fn popover_row(
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .center_y()
-        .hover_motion(Spring::NONE, SPRING_QUICK)
+        .fill(TRANSPARENT)
         .motion(SPRING_QUICK);
     if !disabled {
         r = r
             .press_on_down()
-            .press_scale(0.985)
-            .focus_highlight(hover_fill())
-            .press(pressed_fill());
-        if gamepad_focus {
-            r = r.focus_ring(2.0, 3.0, FG);
-        }
+            .press_scale(ROW_PRESS_SCALE)
+            .hover(hover_fill())
+            .focus_fill(selected_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .focus_ring(
+                if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
+                if gamepad_focus {
+                    3.0
+                } else {
+                    FOCUS_RING_OFFSET
+                },
+                if gamepad_focus {
+                    FG
+                } else {
+                    focus_ring_color()
+                },
+            );
+    } else {
+        r = r.opacity(DISABLED_ALPHA);
     }
     r = r.child(icon).child(
         text(label)
@@ -1146,7 +1285,7 @@ fn popover_row(
     if let Some(h) = hint
         && !h.is_empty()
     {
-        r = r.child(text(h).font(type_small()).color(fg_faint()));
+        r = r.child(text(h).font(type_small()).color(fg_muted()));
     }
     r
 }
@@ -1287,37 +1426,47 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
 }
 
 fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>) -> El {
-    let hue = clip_hue(&item.game);
     let thumb = item
         .thumb
         .as_deref()
-        .and_then(|u| s.capture_thumb_image(u, scale));
+        .filter(|u| !u.is_empty())
+        .and_then(|u| s.capture_thumb_image(u, scale))
+        .filter(|img| img.is_ready() && img.error().is_none())
+        .or_else(|| {
+            (item.kind == "image" && !item.url.is_empty())
+                .then_some(item.url.as_str())
+                .filter(|u| item.thumb.as_deref() != Some(*u))
+                .and_then(|u| s.capture_thumb_image(u, scale))
+                .filter(|img| img.is_ready() && img.error().is_none())
+        });
     let selecting = s.media.captures_ui.selection.as_ref();
     let is_selected = selecting.is_some_and(|set| set.contains(&item.id));
+
+    let placeholder = el()
+        .key(format!("cap-card-placeholder-{}", item.id))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(subtle_fill())
+        .center()
+        .child(if item.kind == "video" {
+            icon_film(24.0, fg_muted())
+        } else {
+            icon_camera(24.0, fg_muted())
+        });
 
     let mut preview = el()
         .w_full()
         .aspect_ratio(16.0 / 9.0)
-        .radius(4.0)
-        .clip_rounded(4.0)
-        .border(
-            if is_selected { 2.0 } else { 0.0 },
-            if is_selected { FG } else { Color::TRANSPARENT },
-        );
+        .radius(RADIUS_SMALL)
+        .clip_rounded(RADIUS_SMALL)
+        .fill(art_surface_fill())
+        .border(1.0, card_border());
     if let Some(img) = thumb {
-        preview = preview.pixels_fit(img.pixels(), SurfaceFit::Fill);
+        preview = preview.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .pixels_fit(img.pixels(), SurfaceFit::Fill),
+        );
     } else {
-        preview = preview
-            .linear_gradient(
-                0.35,
-                [(0.0, oklch(0.32, 0.10, hue)), (1.0, oklch(0.10, 0.03, hue))],
-            )
-            .center()
-            .child(if item.kind == "video" {
-                icon_film(24.0, FG.alpha(0.5))
-            } else {
-                icon_camera(24.0, FG.alpha(0.5))
-            });
+        preview = preview.child(placeholder);
     }
 
     let mut overlay = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
@@ -1327,8 +1476,8 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(8.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(BG.alpha(0.75))
-                .child(text(b).font(TextStyle::new(11.0, 500.0)).color(FG)),
+                .fill(glass_plate_fill())
+                .child(text(b).font(type_label()).color(FG)),
         );
     }
     if selecting.is_some() {
@@ -1336,7 +1485,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
             el().pin(Some(6.0), None, None, Some(6.0))
                 .size(22.0, 22.0)
                 .radius(RADIUS_PILL)
-                .fill(if is_selected { FG } else { BG.alpha(0.65) })
+                .fill(if is_selected { FG } else { glass_plate_fill() })
                 .border(1.0, glass_rim())
                 .center()
                 .children(is_selected.then(|| icon_check(12.0, PRIMARY_FG))),
@@ -1347,12 +1496,21 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
             row().pin(Some(6.0), None, None, Some(6.0)).gap(4.0).child(
                 el().key(format!("cap-card-fav-{}", item.id))
                     .role("button")
+                    .label("Remove from favorites")
                     .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hit()
+                    .press_on_down()
+                    .press_scale(PRESS_SCALE)
                     .size(24.0, 24.0)
                     .radius(RADIUS_PILL)
-                    .fill(BG.alpha(0.68))
-                    .hover(hover_fill())
+                    .fill(glass_plate_fill())
+                    .hover(glass_panel_fill())
+                    .hover_alone()
+                    .press(BG)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .center()
                     .on_press(move |s: &mut AppState| {
                         s.capture_viewer_action(&id_fav, "unfavourite");
@@ -1367,27 +1525,29 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(6.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(BG.alpha(0.72))
-                .child(
-                    text(format_duration_ms(dur))
-                        .font(TextStyle::new(11.0, 500.0))
-                        .color(FG),
-                ),
+                .fill(glass_plate_fill())
+                .child(text(format_duration_ms(dur)).font(type_label()).color(FG)),
         );
     }
 
     let id = item.id.clone();
-    el().key(format!("cap-card-{}", item.id))
+    let mut card = el()
+        .key(format!("cap-card-{}", item.id))
         .role("button")
         .label(item.name.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
+        .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .grow(1.0)
         .min_w(0.0)
-        .radius(4.0)
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
+        .fill(TRANSPARENT)
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_MOVE)
         .on_press(move |s: &mut AppState| {
             if let Some(ref mut set) = s.media.captures_ui.selection {
@@ -1400,8 +1560,22 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 s.media.snip_editor = None;
                 s.open_capture_item(&id);
             }
-        })
-        .child(preview.child(overlay))
+        });
+    if selecting.is_some() {
+        card = card.checked(is_selected);
+    }
+    if is_selected {
+        card = card.outline(2.0, 2.0, FG);
+    }
+    let hover_sheen = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
+        .fill(hover_fill())
+        .border(1.0, FG.alpha(0.18))
+        .group_opacity(0.0, 1.0)
+        .inert();
+    card.child(preview.child(hover_sheen).child(overlay))
 }
 
 fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
@@ -1409,6 +1583,19 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
     if !dlg.open {
         return None;
     }
+    let w_room = if s.chrome.top_bar_width > 0.0 {
+        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(300.0)
+    } else {
+        f32::MAX
+    };
+    let h_room = if s.chrome.window_height > 0.0 {
+        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(260.0)
+    } else {
+        f32::MAX
+    };
+    let card_w = scaled(440.0).min(w_room);
+    let list_max_h = scaled(260.0).min((h_room - scaled(220.0)).max(120.0));
+
     let q = dlg.query.text.trim().to_lowercase();
     let targets = dlg.targets.as_deref();
     let shown: Vec<&SendTarget> = targets
@@ -1426,8 +1613,11 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
 
     let mut list = col()
         .key("cap-send-list")
+        .role("listbox")
+        .label("Conversations")
         .w_full()
-        .h(260.0)
+        .min_h(scaled(120.0).min(list_max_h))
+        .max_h(list_max_h)
         .gap(2.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -1435,35 +1625,67 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
 
     if targets.is_none() || dlg.loading {
         list = list.child(
-            text("Loading conversations…")
-                .font(type_small())
-                .color(fg_muted()),
+            row()
+                .w_full()
+                .py(12.0)
+                .gap(8.0)
+                .center_y()
+                .child(spinner("cap-send-spinner", 14.0, fg_muted()))
+                .child(
+                    text("Loading conversations…")
+                        .font(type_small())
+                        .color(fg_muted()),
+                ),
         );
     } else if targets.is_some_and(|t| t.is_empty()) {
         list = list.child(
             text("Nowhere to send to. Sign in to Discord in Exo first.")
                 .font(type_small())
-                .color(fg_muted()),
+                .color(fg_muted())
+                .wrap(),
+        );
+    } else if shown.is_empty() {
+        list = list.child(
+            text("No matching conversations")
+                .font(type_small())
+                .color(fg_muted())
+                .wrap(),
         );
     } else {
         for t in shown {
             let on = dlg.picked.contains(&t.id);
             let tid = t.id.clone();
+            let title_text = if t.dm {
+                t.name.clone()
+            } else {
+                format!("#{}", t.name)
+            };
+            let row_label = match t.place.as_deref() {
+                Some(place) if !place.is_empty() => format!("{title_text}, {place}"),
+                _ => title_text.clone(),
+            };
             list = list.child(
                 row()
                     .key(format!("cap-send-row-{}", t.id))
                     .role("option")
+                    .label(row_label)
+                    .checked(on)
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hit()
                     .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
                     .cursor(Cursor::Pointer)
                     .w_full()
                     .px(10.0)
                     .py(8.0)
                     .gap(8.0)
                     .radius(RADIUS_SMALL)
-                    .fill(if on { hover_fill() } else { Color::TRANSPARENT })
+                    .fill(if on { selected_fill() } else { TRANSPARENT })
                     .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .motion(SPRING_QUICK)
                     .justify_between()
                     .center_y()
                     .on_press(move |s: &mut AppState| {
@@ -1478,27 +1700,23 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                         col()
                             .grow(1.0)
                             .min_w(0.0)
-                            .child(
-                                text(if t.dm {
-                                    t.name.clone()
-                                } else {
-                                    format!("#{}", t.name)
-                                })
-                                .font(type_body())
-                                .color(FG)
-                                .truncate(),
-                            )
-                            .children(
-                                t.place
-                                    .as_ref()
-                                    .map(|p| text(p.clone()).font(type_small()).color(fg_muted())),
-                            ),
+                            .child(text(title_text).font(type_body()).color(FG).truncate())
+                            .children(t.place.as_ref().map(|p| {
+                                text(p.clone())
+                                    .font(type_small())
+                                    .color(fg_muted())
+                                    .truncate()
+                            })),
                     )
                     .child(
                         el().size(18.0, 18.0)
                             .radius(4.0)
-                            .fill(if on { good() } else { glass_control_fill() })
-                            .border(1.0, glass_rim())
+                            .fill(if on {
+                                good()
+                            } else {
+                                glass_still_control_fill()
+                            })
+                            .border(1.0, card_border())
                             .center()
                             .children(on.then(|| icon_check(11.0, PRIMARY_FG))),
                     ),
@@ -1514,11 +1732,20 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
 
     let card = col()
         .key("cap-send-modal")
-        .w(440.0)
+        .role("dialog")
+        .label("Send to")
+        .w(card_w)
+        .max_h(h_room)
         .padding(20.0)
         .gap(12.0)
         .radius(RADIUS_SHEET)
+        .continuous_corners()
+        .clip_rounded(RADIUS_SHEET)
+        .hit()
+        .cursor(Cursor::Default)
         .liquid_glass(exo_glass(ExoGlass::Sheet))
+        .transition(modal_card_transition())
+        .focus_return("cap-viewer-share")
         .child(text("Send to").font(type_title()).color(FG))
         .child(
             row()
@@ -1527,16 +1754,18 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .fill(glass_still_control_fill())
+                .border(1.0, card_border())
+                .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .child(
                     text_input(&dlg.query, type_body())
                         .key("cap-send-search")
                         .label("Search conversations")
+                        .autofocus()
                         .single_line()
                         .grow(1.0)
                         .color(FG)
-                        .placeholder("Search", fg_faint())
+                        .placeholder("Search", fg_muted())
                         .on_edit(edit_access(|s: &mut AppState| {
                             &mut s.media.captures_ui.send_dialog.query
                         })),
@@ -1550,8 +1779,9 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .fill(glass_still_control_fill())
+                .border(1.0, card_border())
+                .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .child(
                     text_input(&dlg.note, type_body())
                         .key("cap-send-note")
@@ -1559,48 +1789,68 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                         .single_line()
                         .grow(1.0)
                         .color(FG)
-                        .placeholder("Add an optional message", fg_faint())
+                        .placeholder("Add an optional message", fg_muted())
                         .on_edit(edit_access(|s: &mut AppState| {
                             &mut s.media.captures_ui.send_dialog.note
                         }))
                         .on_submit(|s: &mut AppState, _| s.capture_send_to_discord()),
                 ),
         )
-        .children(
-            dlg.error
-                .as_ref()
-                .map(|err| text(err.clone()).font(type_small()).color(bad())),
-        )
+        .children(dlg.error.as_ref().map(|err| {
+            text(err.clone())
+                .font(type_small())
+                .color(bad())
+                .w_full()
+                .wrap()
+        }))
         .child(
             row()
                 .w_full()
                 .justify_end()
                 .gap(8.0)
                 .child(
-                    device_btn("cap-send-cancel", "Cancel", dlg.busy)
-                        .on_press(|s: &mut AppState| s.media.captures_ui.send_dialog.open = false),
+                    Btn::secondary("cap-send-cancel", "Cancel")
+                        .disabled(dlg.busy)
+                        .on_press(|s: &mut AppState| {
+                            s.media.captures_ui.send_dialog.open = false;
+                        }),
                 )
-                .child(if dlg.picked.is_empty() || dlg.busy {
-                    device_btn("cap-send-go", send_label, true)
-                } else {
-                    primary_button("cap-send-go", "Send", None)
-                        .on_press(|s: &mut AppState| s.capture_send_to_discord())
-                }),
+                .child(
+                    Btn::primary("cap-send-go", send_label)
+                        .disabled(dlg.picked.is_empty())
+                        .busy(dlg.busy)
+                        .on_press(|s: &mut AppState| s.capture_send_to_discord()),
+                ),
         );
+
+    let card = if dlg.busy {
+        card.modal_trap()
+            .modal_live(["top-bar"])
+            .modal_scrim(scrim_fill())
+    } else {
+        card.modal(true, |s: &mut AppState| {
+            s.media.captures_ui.send_dialog.open = false;
+        })
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill())
+    };
 
     Some(
         el().key("cap-send-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(scrim_fill())
+            .padding(PAGE_GUTTER)
             .center()
+            .transition(Transition::none())
             .child(card),
     )
 }
 
 fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
     let dur_ms = item.duration_ms.unwrap_or(30_000.0).max(1000.0);
-    let start_ms = dur_ms * s.media.trim_start_pct as f64;
-    let end_ms = dur_ms * s.media.trim_end_pct as f64;
+    let start_pct = s.media.trim_start_pct.clamp(0.0, 0.97);
+    let end_pct = s.media.trim_end_pct.clamp((start_pct + 0.03).min(1.0), 1.0);
+    let start_ms = dur_ms * start_pct as f64;
+    let end_ms = dur_ms * end_pct as f64;
     let kept_ms = (end_ms - start_ms).max(0.0);
     let trimmed = start_ms > 250.0 || end_ms < dur_ms - 250.0;
     let ui = &s.media.captures_ui;
@@ -1610,7 +1860,6 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
     } else {
         1.0
     };
-    let dirty = trimmed || (speed - 1.0).abs() > 0.05 || ui.clip_loop;
 
     let id_trim = item.id.clone();
     let top_bar = row()
@@ -1621,63 +1870,125 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            device_btn("clip-ed-revert", "Revert", !dirty || busy).on_press(|s: &mut AppState| {
-                s.media.trim_start_pct = 0.0;
-                s.media.trim_end_pct = 1.0;
-                s.media.captures_ui.clip_speed = 1.0;
-                s.media.captures_ui.clip_loop = false;
-            }),
+            Btn::secondary("clip-ed-revert", "Revert")
+                .disabled(!trimmed || busy)
+                .on_press(|s: &mut AppState| {
+                    s.media.trim_start_pct = 0.0;
+                    s.media.trim_end_pct = 1.0;
+                    s.set_clip_speed(1.0);
+                    s.set_clip_loop(false);
+                }),
         )
         .child(el().grow(1.0))
         .child(
-            device_btn("clip-ed-cancel", "Cancel", busy)
-                .on_press(|s: &mut AppState| s.media.clip_editor_open = false),
+            Btn::secondary("clip-ed-cancel", "Cancel")
+                .disabled(busy)
+                .on_press(|s: &mut AppState| {
+                    s.media.clip_editor_open = false;
+                    s.set_clip_speed(1.0);
+                }),
         )
-        .child(if !trimmed || busy {
-            device_btn(
+        .child(
+            Btn::primary(
                 "clip-ed-save",
                 if ui.clip_export_busy.as_deref() == Some("trim") {
                     "Saving…"
                 } else {
                     "Save trim"
                 },
-                true,
             )
-        } else {
-            primary_button("clip-ed-save", "Save trim", None)
-                .on_press(move |s: &mut AppState| s.capture_clip_export(&id_trim, "trim"))
-        });
+            .disabled(!trimmed)
+            .busy(busy)
+            .on_press(move |s: &mut AppState| s.capture_clip_export(&id_trim, "trim")),
+        );
 
+    let video_cursor = if s.top_bar_hides_video_cursor() {
+        Cursor::Hidden
+    } else {
+        Cursor::Default
+    };
     let stage = if let Some(ref player) = s.media.clip_player {
-        el().w_full()
+        el().key("clip-ed-video")
+            .hit()
+            .cursor(video_cursor)
+            .w_full()
             .grow(1.0)
             .min_h(0.0)
             .radius(RADIUS_PANEL)
             .clip_rounded(RADIUS_PANEL)
             .fill(BG)
-            .border(1.0, glass_rim())
+            .border(1.0, card_border())
             .video(player, SurfaceFit::Fit)
     } else {
-        el().w_full()
+        el().key("clip-ed-video")
+            .hit()
+            .cursor(video_cursor)
+            .w_full()
             .grow(1.0)
             .min_h(0.0)
             .radius(RADIUS_PANEL)
-            .fill(BG)
-            .border(1.0, glass_rim())
+            .fill(art_surface_fill())
+            .border(1.0, card_border())
             .center()
-            .child(icon_film(40.0, FG.alpha(0.6)))
+            .child(icon_film(40.0, fg_muted()))
     };
 
-    let bar_w = 720.0_f32;
-    let left_px = bar_w * s.media.trim_start_pct;
-    let sel_w = (bar_w * (s.media.trim_end_pct - s.media.trim_start_pct)).max(12.0);
-    let trim_strip = el()
+    let kept_frac = (end_pct - start_pct).max(0.03);
+    let right_frac = (1.0 - end_pct).max(0.0);
+    let start_handle = slider_range(
+        el().key("clip-trim-start")
+            .role("slider")
+            .label("Trim start")
+            .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .w(10.0)
+            .h_full()
+            .fill(FG)
+            .radius(2.0)
+            .center()
+            .child(el().size(2.0, 14.0).radius(1.0).fill(PRIMARY_FG)),
+        f64::from(start_pct),
+        0.0,
+        f64::from((end_pct - 0.03).max(0.0)),
+        0.02,
+        true,
+        |s: &mut AppState, v| {
+            s.media.trim_start_pct = (v as f32).clamp(0.0, (s.media.trim_end_pct - 0.03).max(0.0));
+        },
+    );
+    let end_handle = slider_range(
+        el().key("clip-trim-end")
+            .role("slider")
+            .label("Trim end")
+            .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .w(10.0)
+            .h_full()
+            .fill(FG)
+            .radius(2.0)
+            .center()
+            .child(el().size(2.0, 14.0).radius(1.0).fill(PRIMARY_FG)),
+        f64::from(end_pct),
+        f64::from((start_pct + 0.03).min(1.0)),
+        1.0,
+        0.02,
+        true,
+        |s: &mut AppState, v| {
+            s.media.trim_end_pct = (v as f32).clamp((s.media.trim_start_pct + 0.03).min(1.0), 1.0);
+        },
+    );
+
+    let trim_strip = row()
         .key("clip-trim-bar")
-        .w(bar_w)
+        .role("group")
+        .label("Trim range")
+        .w_full()
+        .max_w(scaled(720.0))
         .h(36.0)
         .radius(RADIUS_SMALL)
-        .fill(glass_control_fill())
-        .border(1.0, glass_rim())
+        .clip_rounded(RADIUS_SMALL)
+        .fill(glass_still_control_fill())
+        .border(1.0, card_border())
         .cursor(Cursor::Grab)
         .hit()
         .on_drag(move |s: &mut AppState, d, _| {
@@ -1698,57 +2009,51 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 _ => {}
             }
         })
+        .child(el().w_frac(start_pct).h_full().fill(scrim_fill()).inert())
         .child(
-            el().absolute(0.0, 0.0)
-                .w(left_px)
-                .h(36.0)
-                .fill(BG.alpha(0.65)),
-        )
-        .child(
-            el().absolute(left_px + sel_w, 0.0)
-                .w((bar_w - left_px - sel_w).max(0.0))
-                .h(36.0)
-                .fill(BG.alpha(0.65)),
-        )
-        .child(
-            el().absolute(left_px, 0.0)
-                .w(sel_w)
-                .h(36.0)
+            row()
+                .w_frac(kept_frac)
+                .min_w(24.0)
+                .h_full()
                 .radius(4.0)
-                .border(2.0, FG),
-        );
+                .border(2.0, FG)
+                .justify_between()
+                .center_y()
+                .child(start_handle)
+                .child(end_handle),
+        )
+        .child(el().w_frac(right_frac).h_full().fill(scrim_fill()).inert());
 
     let transport = row()
         .gap(8.0)
         .center_y()
         .child(
-            device_icon_btn(
+            Btn::secondary(
                 "clip-ed-play",
                 if s.media.clip_playing {
                     "Pause"
                 } else {
                     "Play"
                 },
-                Some(if s.media.clip_playing {
-                    icon_pause(14.0, FG)
-                } else {
-                    icon_play(14.0, FG)
-                }),
-                false,
             )
+            .icon(if s.media.clip_playing {
+                icon_pause(14.0, FG)
+            } else {
+                icon_play(14.0, FG)
+            })
             .on_press(|s: &mut AppState| s.toggle_clip_play()),
         )
         .child(
-            device_icon_btn(
+            Btn::secondary(
                 "clip-ed-mute",
-                if s.media.clip_muted { "Muted" } else { "Audio" },
-                Some(if s.media.clip_muted {
-                    icon_volume_off(14.0, FG)
-                } else {
-                    icon_volume(14.0, FG)
-                }),
-                false,
+                if s.media.clip_muted { "Unmute" } else { "Mute" },
             )
+            .icon(if s.media.clip_muted {
+                icon_volume_off(14.0, FG)
+            } else {
+                icon_volume(14.0, FG)
+            })
+            .checked(s.media.clip_muted)
             .on_press(|s: &mut AppState| s.toggle_clip_mute()),
         )
         .child(
@@ -1773,29 +2078,26 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .child(trim_strip)
         .child(transport);
 
-    let tabs = row()
-        .gap(6.0)
-        .child(
-            filter_pill("clip-tab-trim", "Trim", ui.clip_tab == ClipEditorTab::Trim)
-                .on_press(|s: &mut AppState| s.media.captures_ui.clip_tab = ClipEditorTab::Trim),
+    let tabs = chip_row([
+        Chip::new("clip-tab-trim", "Trim", ui.clip_tab == ClipEditorTab::Trim)
+            .on_press(|s: &mut AppState| s.media.captures_ui.clip_tab = ClipEditorTab::Trim),
+        Chip::new(
+            "clip-tab-export",
+            "Export",
+            ui.clip_tab == ClipEditorTab::Export,
         )
-        .child(
-            filter_pill(
-                "clip-tab-export",
-                "Export",
-                ui.clip_tab == ClipEditorTab::Export,
-            )
-            .on_press(|s: &mut AppState| s.media.captures_ui.clip_tab = ClipEditorTab::Export),
-        );
+        .on_press(|s: &mut AppState| s.media.captures_ui.clip_tab = ClipEditorTab::Export),
+    ]);
 
     let mut panel = col().w_full().gap(12.0);
     if ui.clip_tab == ClipEditorTab::Trim {
-        let speeds = row().gap(6.0).children(
+        let speeds = chip_row(
             [(0.5_f32, "0.5×"), (1.0, "1×"), (2.0, "2×")]
                 .into_iter()
                 .map(|(rate, lbl)| {
-                    filter_pill(format!("clip-spd-{lbl}"), lbl, (speed - rate).abs() < 0.05)
-                        .on_press(move |s: &mut AppState| s.media.captures_ui.clip_speed = rate)
+                    Chip::new(format!("clip-spd-{lbl}"), lbl, (speed - rate).abs() < 0.05)
+                        .role("button")
+                        .on_press(move |s: &mut AppState| s.set_clip_speed(rate))
                 }),
         );
         panel = panel
@@ -1815,43 +2117,63 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                     ),
             )
             .child(
-                text("Drag the ends of the strip. Save keeps the trim as a new clip; the original stays.")
+                text(
+                    "Drag the ends of the strip, or focus a handle and use the arrow keys. Save keeps the trim as a new clip; the original stays.",
+                )
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .gap(6.0)
+                    .child(text("Preview speed").font(type_small()).color(fg_muted()))
+                    .child(speeds),
+            )
+            .child(
+                row().child(
+                    Chip::new("clip-loop", "Loop preview", ui.clip_loop)
+                        .role("button")
+                        .on_press(|s: &mut AppState| {
+                            s.set_clip_loop(!s.media.captures_ui.clip_loop)
+                        }),
+                ),
+            )
+            .child(
+                text("Speed and loop are for preview only.")
                     .font(type_small())
                     .color(fg_muted())
+                    .w_full()
                     .wrap(),
-            )
-            .child(speeds)
-            .child(
-                filter_pill("clip-loop", "Loop", ui.clip_loop).on_press(|s: &mut AppState| {
-                    s.media.captures_ui.clip_loop = !s.media.captures_ui.clip_loop;
-                    if let Some(ref p) = s.media.clip_player {
-                        p.set_looping(s.media.captures_ui.clip_loop);
-                    }
-                }),
             );
     } else {
-        for (preset, label, detail) in [
+        let preset_rows: Vec<El> = [
             ("discord", "Discord", "Under 10 MB"),
             ("youtube", "16:9", "Full quality"),
             ("vertical", "9:16", "Shorts and Reels"),
-        ] {
+        ]
+        .into_iter()
+        .map(|(preset, label, detail)| {
             let cid = item.id.clone();
             let this_busy = ui.clip_export_busy.as_deref() == Some(preset);
-            panel = panel.child(device_row(
-                label,
-                Some(detail.into()),
-                None,
-                Some(
-                    device_btn(
+            ListRow::new(label)
+                .detail(Some(detail))
+                .control(
+                    Btn::secondary(
                         format!("clip-exp-{preset}"),
                         if this_busy { "Saving…" } else { "Save copy" },
-                        busy,
                     )
+                    .compact()
+                    .disabled(busy && !this_busy)
+                    .busy(this_busy)
                     .on_press(move |s: &mut AppState| s.capture_clip_export(&cid, preset)),
-                ),
-            ));
-        }
-        panel = panel.child(
+                )
+                .build()
+        })
+        .collect();
+        panel = panel.child(list_card(None, None, preset_rows)).child(
             text(if trimmed {
                 format!("A copy of the {} you kept.", format_duration_ms(kept_ms))
             } else {
@@ -1859,24 +2181,32 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             })
             .font(type_small())
             .color(fg_muted())
+            .w_full()
             .wrap(),
         );
     }
 
     if let Some((ref msg, is_bad)) = ui.clip_note {
-        panel = panel.child(text(msg.clone()).font(type_small()).color(if is_bad {
-            bad()
-        } else {
-            good()
-        }));
+        panel = panel.child(
+            text(msg.clone())
+                .font(type_small())
+                .color(if is_bad { bad() } else { good() })
+                .w_full()
+                .wrap(),
+        );
     }
 
     let inspector = col()
-        .w(300.0)
+        .key("clip-ed-inspector")
+        .w(scaled(300.0).min(340.0))
         .h_full()
+        .min_h(0.0)
         .padding(16.0)
         .gap(16.0)
         .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(tabs)
         .child(panel);
 
@@ -1911,6 +2241,16 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
     let is_img = item.kind == "image";
     let is_fav = item.favourite;
 
+    let info_btn = if ui.viewer_info_open {
+        IconBtn::primary("cap-viewer-info", "Info", icon_info(14.0, PRIMARY_FG))
+    } else {
+        IconBtn::secondary("cap-viewer-info", "Info", icon_info(14.0, FG))
+    }
+    .checked(ui.viewer_info_open)
+    .on_press(|s: &mut AppState| {
+        s.media.captures_ui.viewer_info_open = !s.media.captures_ui.viewer_info_open;
+    });
+
     let bar = row()
         .w_full()
         .px(20.0)
@@ -1919,169 +2259,116 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            device_icon_btn("cap-viewer-back", "Back", Some(icon_back(14.0, FG)), false)
+            Btn::secondary("cap-viewer-back", "Back")
+                .icon(icon_back(14.0, FG))
                 .on_press(|s: &mut AppState| s.close_capture_item()),
         )
         .child(
             col()
                 .gap(2.0)
-                .child(text(item.game.clone()).font(type_section()).color(FG))
+                .min_w(0.0)
                 .child(
-                    text(
-                        item.created
-                            .get(..16)
-                            .unwrap_or(&item.created)
-                            .replace('T', " "),
-                    )
-                    .font(type_small())
-                    .color(fg_muted()),
+                    text(item.game.clone())
+                        .font(type_section())
+                        .color(FG)
+                        .truncate(),
+                )
+                .child(
+                    text(format_capture_taken(&item.created))
+                        .font(type_small())
+                        .color(fg_muted()),
                 ),
         )
         .child(el().grow(1.0))
         .child(
-            primary_button(
+            Btn::primary(
                 if is_img {
                     "cap-viewer-edit"
                 } else {
                     "cap-trim-go"
                 },
                 "Edit",
-                Some(icon_scissors(14.0, PRIMARY_FG)),
             )
+            .icon(icon_scissors(14.0, PRIMARY_FG))
             .on_press(move |s: &mut AppState| {
                 if is_img {
                     s.open_snip_editor(&id_edit);
                 } else {
                     s.media.captures_ui.clip_note = None;
-                    s.media.captures_ui.clip_speed = 1.0;
+                    s.set_clip_speed(1.0);
                     s.media.clip_editor_open = true;
                 }
             }),
         )
         .child(
-            device_icon_btn(
-                "cap-viewer-share",
-                "Share",
-                Some(icon_external(14.0, FG)),
-                busy,
-            )
-            .on_press(|s: &mut AppState| {
-                s.media.captures_ui.viewer_share_open = !s.media.captures_ui.viewer_share_open;
-                s.media.captures_ui.viewer_more_open = false;
-            }),
-        )
-        .child(
-            el().key("cap-viewer-fav")
-                .role("button")
-                .label(if is_fav {
-                    "Remove from favorites"
-                } else {
-                    "Favorite"
-                })
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .size(32.0, 32.0)
-                .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .hover(hover_fill())
-                .center()
-                .on_press(move |s: &mut AppState| {
-                    s.capture_viewer_action(
-                        &id_fav,
-                        if is_fav { "unfavourite" } else { "favourite" },
-                    );
-                })
-                .child(if is_fav {
-                    icon_star_filled(14.0, warn())
-                } else {
-                    icon_star(14.0, FG)
+            Btn::secondary("cap-viewer-share", "Share")
+                .icon(icon_external(14.0, FG))
+                .disabled(busy)
+                .expanded(ui.viewer_share_open)
+                .on_press(|s: &mut AppState| {
+                    s.media.captures_ui.viewer_share_open = !s.media.captures_ui.viewer_share_open;
+                    s.media.captures_ui.viewer_more_open = false;
                 }),
         )
         .child(
-            el().key("cap-viewer-info")
-                .role("button")
-                .label("Info")
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .size(32.0, 32.0)
-                .radius(RADIUS_PILL)
-                .fill(if ui.viewer_info_open {
-                    hover_fill()
+            IconBtn::secondary(
+                "cap-viewer-fav",
+                if is_fav {
+                    "Remove from favorites"
                 } else {
-                    glass_control_fill()
-                })
-                .border(1.0, glass_rim())
-                .hover(hover_fill())
-                .center()
-                .on_press(|s: &mut AppState| {
-                    s.media.captures_ui.viewer_info_open = !s.media.captures_ui.viewer_info_open;
-                })
-                .child(icon_sparkles(14.0, FG)),
+                    "Favorite"
+                },
+                if is_fav {
+                    icon_star_filled(14.0, warn())
+                } else {
+                    icon_star(14.0, FG)
+                },
+            )
+            .checked(is_fav)
+            .on_press(move |s: &mut AppState| {
+                s.capture_viewer_action(&id_fav, if is_fav { "unfavourite" } else { "favourite" });
+            }),
+        )
+        .child(info_btn)
+        .child(
+            IconBtn::danger("cap-viewer-del", "Delete", icon_trash(14.0, bad()))
+                .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_del, "delete")),
         )
         .child(
-            el().key("cap-viewer-del")
-                .role("button")
-                .label("Delete")
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .size(32.0, 32.0)
-                .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .hover(hover_fill())
-                .center()
-                .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_del, "delete"))
-                .child(icon_trash(14.0, bad())),
-        )
-        .child(
-            el().key("cap-viewer-more")
-                .role("button")
-                .label("More")
-                .cursor(if busy {
-                    Cursor::NotAllowed
-                } else {
-                    Cursor::Pointer
-                })
-                .focusable(!busy)
-                .hit()
-                .press_on_down()
-                .size(32.0, 32.0)
-                .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
-                .hover(hover_fill())
-                .center()
+            IconBtn::secondary("cap-viewer-more", "More", icon_more_horiz(16.0, FG))
+                .disabled(busy)
+                .expanded(ui.viewer_more_open)
                 .on_press(|s: &mut AppState| {
                     s.media.captures_ui.viewer_more_open = !s.media.captures_ui.viewer_more_open;
                     s.media.captures_ui.viewer_share_open = false;
-                })
-                .child(icon_more_horiz(16.0, FG)),
+                }),
         );
 
-    let hue = clip_hue(&item.game);
     let stage = if item.kind == "video" {
+        let video_cursor = if s.top_bar_hides_video_cursor() {
+            Cursor::Hidden
+        } else {
+            Cursor::Default
+        };
         if let Some(ref player) = s.media.clip_player {
             col()
                 .grow(1.0)
+                .min_w(0.0)
                 .h_full()
                 .padding(16.0)
                 .gap(10.0)
                 .items_center()
                 .child(
-                    el().w_full()
+                    el().key("cap-viewer-video")
+                        .hit()
+                        .cursor(video_cursor)
+                        .w_full()
                         .grow(1.0)
                         .min_h(0.0)
                         .radius(RADIUS_PANEL)
                         .clip_rounded(RADIUS_PANEL)
                         .fill(BG)
-                        .border(1.0, glass_rim())
+                        .border(1.0, card_border())
                         .video(player, SurfaceFit::Fit),
                 )
                 .child(
@@ -2089,60 +2376,68 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(
-                            device_icon_btn(
+                            Btn::secondary(
                                 "cap-play-toggle",
                                 if s.media.clip_playing {
                                     "Pause"
                                 } else {
                                     "Play"
                                 },
-                                Some(if s.media.clip_playing {
-                                    icon_pause(14.0, FG)
-                                } else {
-                                    icon_play(14.0, FG)
-                                }),
-                                false,
                             )
+                            .icon(if s.media.clip_playing {
+                                icon_pause(14.0, FG)
+                            } else {
+                                icon_play(14.0, FG)
+                            })
                             .on_press(|s: &mut AppState| s.toggle_clip_play()),
                         )
                         .child(
-                            device_icon_btn(
+                            Btn::secondary(
                                 "cap-mute-toggle",
-                                if s.media.clip_muted { "Muted" } else { "Audio" },
-                                Some(if s.media.clip_muted {
-                                    icon_volume_off(14.0, FG)
-                                } else {
-                                    icon_volume(14.0, FG)
-                                }),
-                                false,
+                                if s.media.clip_muted { "Unmute" } else { "Mute" },
                             )
+                            .icon(if s.media.clip_muted {
+                                icon_volume_off(14.0, FG)
+                            } else {
+                                icon_volume(14.0, FG)
+                            })
+                            .checked(s.media.clip_muted)
                             .on_press(|s: &mut AppState| s.toggle_clip_mute()),
                         ),
                 )
         } else {
-            el().grow(1.0).h_full().padding(16.0).child(
-                el().w_full()
+            el().grow(1.0).min_w(0.0).h_full().padding(16.0).child(
+                el().key("cap-viewer-video")
+                    .hit()
+                    .cursor(video_cursor)
+                    .w_full()
                     .h_full()
                     .radius(RADIUS_PANEL)
-                    .linear_gradient(
-                        0.35,
-                        [(0.0, oklch(0.30, 0.10, hue)), (1.0, oklch(0.10, 0.03, hue))],
-                    )
-                    .border(1.0, glass_rim())
+                    .fill(art_surface_fill())
+                    .border(1.0, card_border())
                     .center()
-                    .child(icon_film(36.0, FG.alpha(0.7))),
+                    .child(icon_film(36.0, fg_muted())),
             )
         }
     } else if let Some(img) = s.capture_full_image(&item.url, scale) {
         let cur_url = item.url.clone();
-        el().grow(1.0).h_full().px(12.0).pb(12.0).child(
+        el().grow(1.0).min_w(0.0).h_full().px(12.0).pb(12.0).child(
             el().key("cap-viewer-img-zoom")
                 .role("button")
-                .cursor(Cursor::Default)
+                .label("Open full-screen image viewer")
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
                 .w_full()
                 .h_full()
+                .radius(RADIUS_SMALL)
+                .clip_rounded(RADIUS_SMALL)
                 .fill(BG)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
                 .pixels_fit(img.pixels(), SurfaceFit::Fit)
                 .on_press(move |s: &mut AppState| {
                     let urls: Vec<String> = s
@@ -2162,36 +2457,27 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 }),
         )
     } else {
-        el().grow(1.0).h_full().padding(16.0).child(
+        el().grow(1.0).min_w(0.0).h_full().padding(16.0).child(
             el().w_full()
                 .h_full()
                 .radius(RADIUS_PANEL)
-                .linear_gradient(
-                    0.35,
-                    [(0.0, oklch(0.32, 0.10, hue)), (1.0, oklch(0.10, 0.03, hue))],
-                )
-                .border(1.0, glass_rim())
+                .fill(art_surface_fill())
+                .border(1.0, card_border())
                 .center()
-                .child(icon_camera(40.0, FG.alpha(0.65))),
+                .child(icon_camera(40.0, fg_muted())),
         )
     };
 
     let info_pane = ui.viewer_info_open.then(|| {
         let mut facts = vec![
             ("Game", item.game.clone()),
-            (
-                "Taken",
-                item.created
-                    .get(..16)
-                    .unwrap_or(&item.created)
-                    .replace('T', " "),
-            ),
+            ("Taken", format_capture_taken(&item.created)),
             (
                 "Kind",
                 if item.kind == "image" {
                     "Screenshot".into()
                 } else if item.derived {
-                    "Clip, made from another".into()
+                    "Clip made from another clip".into()
                 } else {
                     "Clip".into()
                 },
@@ -2203,172 +2489,75 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         facts.push(("Size", format_size_mb_gb(item.size)));
         facts.push(("Folder", format!("Exo Captures › {}", item.game)));
 
+        let info_transition = Transition::asymmetric(
+            Transition::offset(16.0, 0.0).combined(Transition::opacity()),
+            Transition::offset(12.0, 0.0).combined(Transition::opacity()),
+        )
+        .springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK));
+
         col()
-            .w(280.0)
+            .key("cap-viewer-info-pane")
+            .w(scaled(280.0).min(320.0))
             .h_full()
+            .min_h(0.0)
             .padding(20.0)
             .gap(12.0)
             .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
+            .transition(info_transition)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .child(text("Info").font(type_section()).color(FG))
             .children(facts.into_iter().map(|(k, v)| {
                 col()
+                    .w_full()
                     .gap(2.0)
                     .child(text(k).font(type_small()).color(fg_muted()))
-                    .child(text(v).font(type_body()).color(FG))
+                    .child(text(v).font(type_body()).color(FG).w_full().wrap())
             }))
     });
 
-    let mut overlays = Vec::new();
-    if ui.viewer_share_open {
-        let id_send = item.id.clone();
-        let id_copy = item.id.clone();
-        overlays.push(
-            col()
-                .key("cap-viewer-share-menu")
-                .pin(Some(58.0), None, None, Some(180.0))
-                .w(200.0)
-                .padding(6.0)
-                .gap(2.0)
-                .radius(RADIUS_PANEL)
-                .liquid_glass(exo_glass(ExoGlass::Menu))
-                .child(
-                    row()
-                        .key("cap-share-discord")
-                        .role("menuitem")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
+    el().key("cap-viewer-root").w_full().h_full().child(
+        col()
+            .w_full()
+            .h_full()
+            .child(bar)
+            .child(
+                row()
+                    .grow(1.0)
+                    .w_full()
+                    .min_h(0.0)
+                    .child(stage)
+                    .children(info_pane),
+            )
+            .children(s.media.viewer_note.as_ref().map(|(msg, is_bad)| {
+                el().w_full().px(20.0).py(10.0).child(
+                    text(msg.clone())
+                        .font(type_small())
+                        .color(if *is_bad { bad() } else { good() })
                         .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| s.capture_open_send_dialog(&id_send))
-                        .child(text("Send to Discord").font(type_control()).color(FG)),
+                        .wrap(),
                 )
-                .child(
-                    row()
-                        .key("cap-share-copy")
-                        .role("menuitem")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_copy, "copy"))
-                        .child(
-                            text(if is_img { "Copy picture" } else { "Copy file" })
-                                .font(type_control())
-                                .color(FG),
-                        ),
-                ),
-        );
-    }
+            })),
+    )
+}
 
-    if ui.viewer_more_open {
-        let id_extra = item.id.clone();
-        let id_rev = item.id.clone();
-        overlays.push(
-            col()
-                .key("cap-viewer-more-menu")
-                .pin(Some(58.0), None, None, Some(20.0))
-                .w(200.0)
-                .padding(6.0)
-                .gap(2.0)
-                .radius(RADIUS_PANEL)
-                .liquid_glass(exo_glass(ExoGlass::Menu))
-                .child(if is_img {
-                    row()
-                        .key("cap-more-ocr")
-                        .role("menuitem")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| s.capture_viewer_copy_text(&id_extra))
-                        .child(text("Copy text").font(type_control()).color(FG))
-                } else {
-                    row()
-                        .key("cap-more-shrink")
-                        .role("menuitem")
-                        .focusable(!ui.viewer_shrinking)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| {
-                            if !s.media.captures_ui.viewer_shrinking {
-                                s.capture_viewer_action(&id_extra, "shrink");
-                            }
-                        })
-                        .child(text("Make smaller").font(type_control()).color(FG))
-                })
-                .child(
-                    row()
-                        .key("cap-more-reveal")
-                        .role("menuitem")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .cursor(Cursor::Pointer)
-                        .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(RADIUS_SMALL)
-                        .hover(hover_fill())
-                        .on_press(move |s: &mut AppState| {
-                            s.capture_viewer_action(&id_rev, "reveal")
-                        })
-                        .child(text("Show in folder").font(type_control()).color(FG)),
-                ),
-        );
-    }
-
-    if let Some(send_ov) = send_to_dialog_overlay(s) {
-        overlays.push(send_ov);
-    }
-
-    el().key("cap-viewer-root")
+fn loading_state() -> El {
+    el().key("cap-loading-state")
         .w_full()
-        .h_full()
+        .grow(1.0)
+        .center()
         .child(
-            col()
-                .w_full()
-                .h_full()
-                .child(bar)
+            row()
+                .gap(10.0)
+                .center_y()
+                .child(spinner("cap-loading-spinner", 16.0, fg_muted()))
                 .child(
-                    row()
-                        .grow(1.0)
-                        .w_full()
-                        .min_h(0.0)
-                        .child(stage)
-                        .children(info_pane),
-                )
-                .children(s.media.viewer_note.as_ref().map(|(msg, is_bad)| {
-                    el().w_full().px(20.0).py(10.0).child(
-                        text(msg.clone()).font(type_small()).color(if *is_bad {
-                            bad()
-                        } else {
-                            good()
-                        }),
-                    )
-                })),
+                    text("Loading captures…")
+                        .font(type_body())
+                        .color(fg_muted()),
+                ),
         )
-        .children(overlays)
 }
 
 fn empty_state(s: &AppState) -> El {
@@ -2378,7 +2567,7 @@ fn empty_state(s: &AppState) -> El {
     let present = live.map_or(status.is_none_or(|st| st.present), |l| l.present);
 
     if !present {
-        return el().w_full().grow(1.0).center().child(
+        return el().w_full().grow(1.0).center().px(24.0).child(
             text("Exo Capture is missing from this install. Reinstall Exo to repair it.")
                 .font(type_title())
                 .color(FG)
@@ -2394,8 +2583,10 @@ fn empty_state(s: &AppState) -> El {
         row()
             .key(key)
             .role("button")
+            .label(label)
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .press_on_down()
             .press_scale(PRESS_SCALE)
@@ -2404,9 +2595,11 @@ fn empty_state(s: &AppState) -> El {
             .gap(10.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(glass_still_control_fill())
+            .border(1.0, card_border())
             .hover(hover_fill())
+            .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(move |s: &mut AppState| {
                 s.media.captures_ui.empty_note = None;
@@ -2422,7 +2615,7 @@ fn empty_state(s: &AppState) -> El {
                     let msg = match mode {
                         "off" => "Instant replay is off. Turn it on in Capture settings.",
                         "games" => "Instant replay runs only while a game is open.",
-                        _ => "Instant replay isn't running.",
+                        _ => "Instant replay isn’t running. Turn it on in Capture settings, then try again.",
                     };
                     s.media.captures_ui.empty_note = Some(msg.into());
                     return;
@@ -2431,20 +2624,15 @@ fn empty_state(s: &AppState) -> El {
             })
             .child(icon)
             .child(text(label).font(type_control()).color(FG))
-            .children(hint.map(|h| {
-                el().px(6.0)
-                    .py(2.0)
-                    .radius(4.0)
-                    .fill(BG.alpha(0.5))
-                    .border(1.0, hairline())
-                    .child(text(h).font(type_small()).color(fg_muted()))
-            }))
+            .children(hint.map(|h| status_badge(h, BadgeTone::Neutral)))
     };
 
     let mode_off = cfg.is_some_and(|c| c.replay_mode == "off");
     col()
+        .key("cap-empty-state")
         .w_full()
         .grow(1.0)
+        .px(24.0)
         .center()
         .gap(16.0)
         .child(text("No captures yet").font(type_title()).color(FG))
@@ -2453,23 +2641,20 @@ fn empty_state(s: &AppState) -> El {
                 .captures_ui
                 .empty_note
                 .as_ref()
-                .map(|m| text(m.clone()).font(type_small()).color(bad())),
+                .map(|m| text(m.clone()).font(type_small()).color(bad()).wrap()),
         )
         .children(
             (s.media.captures_ui.empty_note.is_some() && mode_off).then(|| {
-                device_icon_btn(
-                    "cap-empty-settings",
-                    "Capture settings",
-                    Some(icon_settings(14.0, FG)),
-                    false,
-                )
-                .on_press(|s: &mut AppState| s.open_capture_settings())
+                Btn::secondary("cap-empty-settings", "Capture settings")
+                    .icon(icon_settings(14.0, FG))
+                    .on_press(|s: &mut AppState| s.open_capture_settings())
             }),
         )
         .child(
             row()
                 .gap(10.0)
                 .flex_wrap()
+                .justify_center()
                 .child(way_btn(
                     "cap-empty-replay",
                     "Save replay",
@@ -2511,11 +2696,16 @@ fn settings_err_for(s: &AppState, row_key: &str) -> Option<String> {
 
 struct SettingsChoiceSpec<'a> {
     row_key: &'static str,
+    highlight_id: &'static str,
     label: &'static str,
     detail: Option<String>,
     current: &'a str,
     choices: &'static [(&'static str, &'static str)],
     disabled: bool,
+}
+
+fn is_capture_setting_highlighted(s: &AppState, id: &str) -> bool {
+    s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id)
 }
 
 fn settings_choice_rows(
@@ -2536,13 +2726,14 @@ fn settings_choice_rows(
         spec.label,
         spec.detail.as_deref(),
         err.as_deref(),
-        false,
-        crate::settings::set_btn(format!("cap-set-ch-{row_key}"), cur_lbl, None)
-            .child(if is_open {
-                exo_kit::icon_chevron_up(12.0, exo_kit::fg_muted())
+        is_capture_setting_highlighted(s, spec.highlight_id),
+        Btn::secondary(format!("cap-set-ch-{row_key}"), cur_lbl)
+            .icon(if is_open {
+                icon_chevron_up(12.0, fg_muted())
             } else {
-                exo_kit::icon_chevron_down(12.0, exo_kit::fg_muted())
+                icon_chevron_down(12.0, fg_muted())
             })
+            .expanded(is_open)
             .disabled(spec.disabled)
             .on_press(move |s: &mut AppState| {
                 s.media.captures_ui.settings_open_choice =
@@ -2550,40 +2741,38 @@ fn settings_choice_rows(
             }),
     )];
     if is_open {
-        let mut pills = row().w_full().px(18.0).pb(12.0).flex_wrap().gap(8.0);
-        for (val, lbl) in spec.choices {
+        let pills = spec.choices.iter().map(|(val, lbl)| {
             let v = *val;
             let f = on_pick.clone();
-            let active = *val == spec.current;
-            let btn = if active {
-                crate::settings::set_primary_btn(format!("cap-set-opt-{row_key}-{val}"), *lbl, None)
-            } else {
-                crate::settings::set_btn(format!("cap-set-opt-{row_key}-{val}"), *lbl, None)
-            };
-            pills = pills.child(btn.on_press(move |s: &mut AppState| f(s, v)));
-        }
-        out.push(pills);
+            Chip::new(
+                format!("cap-set-opt-{row_key}-{val}"),
+                *lbl,
+                *val == spec.current,
+            )
+            .role("button")
+            .disabled(spec.disabled)
+            .on_press(move |s: &mut AppState| f(s, v))
+        });
+        out.push(crate::settings_shell::card_block(chip_row(pills)));
     }
     out
 }
 
-pub(crate) fn settings_body(s: &AppState) -> El {
+pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
     let status = s.media.capture_status.as_ref();
     let live = status.and_then(|st| st.state.as_ref());
     let cfg = status.and_then(|st| st.settings.as_ref());
     if !live.map_or(status.is_none_or(|st| st.present), |l| l.present) {
-        return col()
-            .w_full()
-            .gap(24.0)
-            .child(
-                crate::settings::settings_card().child(crate::settings::set_row(
-                    "Exo Capture",
-                    Some("Missing from this install. Reinstall Exo to repair it."),
-                    None,
-                    false,
-                    el(),
-                )),
-            );
+        return vec![crate::settings_shell::group(
+            "Capture",
+            vec![crate::settings::set_row(
+                "Exo Capture",
+                Some("Missing from this install. Reinstall Exo to repair it."),
+                None,
+                is_capture_setting_highlighted(s, "capture-missing"),
+                el(),
+            )],
+        )];
     }
 
     let disabled = cfg.is_none();
@@ -2600,6 +2789,7 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         s,
         SettingsChoiceSpec {
             row_key: "mode",
+            highlight_id: "capture-replay-mode",
             label: "Instant replay",
             detail: None,
             current: mode,
@@ -2620,7 +2810,7 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         {
             match l.replay_retained_ms {
                 Some(ms) => detail_parts.push(format!("{} available", format_duration_ms(ms))),
-                None => detail_parts.push("Available time not reported".into()),
+                None => detail_parts.push("Available time is unknown".into()),
             }
         }
         if let (Some(c), Some(l)) = (cfg, live)
@@ -2637,6 +2827,7 @@ pub(crate) fn settings_body(s: &AppState) -> El {
             s,
             SettingsChoiceSpec {
                 row_key: "length",
+                highlight_id: "capture-replay-length",
                 label: "Replay length",
                 detail,
                 current: &replay_secs,
@@ -2657,32 +2848,49 @@ pub(crate) fn settings_body(s: &AppState) -> El {
     }
 
     let call_err = settings_err_for(s, "callVoices");
+    let call_sw = {
+        let sw = switch_pill("cap-set-call", "Record voice chat", call_voices)
+            .disabled(disabled)
+            .focusable(!disabled)
+            .cursor(if disabled {
+                Cursor::NotAllowed
+            } else {
+                Cursor::Pointer
+            })
+            .opacity(if disabled { DISABLED_ALPHA } else { 1.0 });
+        if disabled {
+            sw
+        } else {
+            sw.on_press(move |s: &mut AppState| {
+                s.capture_save_settings_patch("callVoices", json!({ "callVoices": !call_voices }));
+            })
+        }
+    };
     rec_rows.push(crate::settings::set_row(
         "Record voice chat",
         None,
         call_err.as_deref(),
-        false,
-        exo_kit::switch_pill("cap-set-call", "Record voice chat", call_voices)
-            .disabled(disabled)
-            .on_press(move |s: &mut AppState| {
-                s.capture_save_settings_patch("callVoices", json!({ "callVoices": !call_voices }));
-            }),
+        is_capture_setting_highlighted(s, "capture-voice-chat"),
+        call_sw,
     ));
 
-    for (label, field, keys, ok) in [
+    for (highlight_id, label, field, keys, ok) in [
         (
+            "capture-hk-save-replay",
             "Save replay",
             "saveReplayKeys",
             cfg.map(|c| c.save_replay_keys.as_str()).unwrap_or(""),
             live.is_none_or(|l| l.hotkeys.save_replay),
         ),
         (
+            "capture-hk-record",
             "Record",
             "recordKeys",
             cfg.map(|c| c.record_keys.as_str()).unwrap_or(""),
             live.is_none_or(|l| l.hotkeys.record),
         ),
         (
+            "capture-hk-snip",
             "Snip",
             "snipKeys",
             cfg.map(|c| c.snip_keys.as_str()).unwrap_or(""),
@@ -2696,14 +2904,14 @@ pub(crate) fn settings_body(s: &AppState) -> El {
             let k = keys_label(keys);
             if k.is_empty() { "Set".into() } else { k }
         };
-        let err: Option<String> =
-            (!ok).then(|| "Another app already uses these keys. Pick others.".into());
+        let err: Option<String> = settings_err_for(s, field)
+            .or_else(|| (!ok).then(|| "Another app already uses these keys. Pick others.".into()));
         rec_rows.push(crate::settings::set_row(
             label,
             None,
             err.as_deref(),
-            false,
-            crate::settings::set_btn(format!("cap-hk-{field}"), btn_lbl, None)
+            is_capture_setting_highlighted(s, highlight_id),
+            Btn::secondary(format!("cap-hk-{field}"), btn_lbl)
                 .disabled(disabled)
                 .on_press(move |s: &mut AppState| {
                     s.media.captures_ui.listening_hotkey =
@@ -2719,19 +2927,33 @@ pub(crate) fn settings_body(s: &AppState) -> El {
                 .into()
         })
     });
-    rec_rows.push(crate::settings::set_row(
-        "Print Screen snips",
-        None,
-        prt_err.as_deref(),
-        false,
-        exo_kit::switch_pill("cap-set-prtsc", "Print Screen snips", print_screen)
+    let prt_sw = {
+        let sw = switch_pill("cap-set-prtsc", "Print Screen snips", print_screen)
             .disabled(disabled)
-            .on_press(move |s: &mut AppState| {
+            .focusable(!disabled)
+            .cursor(if disabled {
+                Cursor::NotAllowed
+            } else {
+                Cursor::Pointer
+            })
+            .opacity(if disabled { DISABLED_ALPHA } else { 1.0 });
+        if disabled {
+            sw
+        } else {
+            sw.on_press(move |s: &mut AppState| {
                 s.capture_save_settings_patch(
                     "printScreen",
                     json!({ "printScreen": !print_screen }),
                 );
-            }),
+            })
+        }
+    };
+    rec_rows.push(crate::settings::set_row(
+        "Print Screen snips",
+        None,
+        prt_err.as_deref(),
+        is_capture_setting_highlighted(s, "capture-print-screen"),
+        prt_sw,
     ));
 
     let folder_detail = cfg
@@ -2743,18 +2965,19 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         "Save to",
         folder_detail.as_deref(),
         folder_err.as_deref(),
-        false,
+        is_capture_setting_highlighted(s, "capture-folder"),
         row()
             .gap(8.0)
             .center_y()
             .child(
-                crate::settings::set_btn("cap-set-folder-open", "Open", None)
+                Btn::secondary("cap-set-folder-open", "Open")
                     .disabled(disabled)
                     .on_press(|s: &mut AppState| s.capture_open_folder()),
             )
             .child(
-                crate::settings::set_btn("cap-set-folder-change", "Change", None)
-                    .disabled(disabled || s.media.captures_ui.picking_folder)
+                Btn::secondary("cap-set-folder-change", "Change")
+                    .disabled(disabled)
+                    .busy(s.media.captures_ui.picking_folder)
                     .on_press(|s: &mut AppState| s.capture_pick_folder()),
             ),
     )];
@@ -2763,6 +2986,7 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         s,
         SettingsChoiceSpec {
             row_key: "gb",
+            highlight_id: "capture-max-storage",
             label: "Max storage",
             detail: None,
             current: &keep_gb,
@@ -2784,6 +3008,7 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         s,
         SettingsChoiceSpec {
             row_key: "days",
+            highlight_id: "capture-auto-delete",
             label: "Auto-delete after",
             detail: None,
             current: &keep_days,
@@ -2801,11 +3026,10 @@ pub(crate) fn settings_body(s: &AppState) -> El {
         },
     ));
 
-    col()
-        .w_full()
-        .gap(24.0)
-        .child(crate::settings::settings_group("Recording", rec_rows))
-        .child(crate::settings::settings_group("Storage", storage_rows))
+    vec![
+        crate::settings_shell::group("Recording", rec_rows),
+        crate::settings_shell::group("Storage", storage_rows),
+    ]
 }
 
 fn reel_banner(s: &AppState) -> Option<El> {
@@ -2818,21 +3042,24 @@ fn reel_banner(s: &AppState) -> Option<El> {
                 .gap(12.0)
                 .center_y()
                 .radius(RADIUS_PANEL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .fill(glass_still_control_fill())
+                .border(1.0, card_border())
                 .child(
                     col()
                         .grow(1.0)
+                        .min_w(0.0)
                         .gap(6.0)
                         .child(
                             text(format!("Making your reel · {:.0}%", reel.percent))
                                 .font(type_body())
                                 .color(FG),
                         )
-                        .child(progress_bar(260.0, (reel.percent / 100.0) as f32)),
+                        .child(
+                            progress_bar_fill((reel.percent / 100.0) as f32).max_w(scaled(260.0)),
+                        ),
                 )
                 .child(
-                    device_btn("cap-reel-cancel", "Cancel", false)
+                    Btn::secondary("cap-reel-cancel", "Cancel")
                         .on_press(|s: &mut AppState| s.capture_cancel_reel()),
                 ),
         ),
@@ -2844,15 +3071,18 @@ fn reel_banner(s: &AppState) -> Option<El> {
                 .justify_between()
                 .center_y()
                 .radius(RADIUS_PANEL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .fill(glass_still_control_fill())
+                .border(1.0, card_border())
                 .child(
                     text("Waiting for your game to end")
                         .font(type_body())
-                        .color(FG),
+                        .color(FG)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
                 )
                 .child(
-                    device_btn("cap-reel-cancel", "Cancel", false)
+                    Btn::secondary("cap-reel-cancel", "Cancel")
                         .on_press(|s: &mut AppState| s.capture_cancel_reel()),
                 ),
         ),
@@ -2868,25 +3098,152 @@ fn reel_banner(s: &AppState) -> Option<El> {
                         .justify_between()
                         .center_y()
                         .radius(RADIUS_PANEL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
-                        .child(text(msg.clone()).font(type_small()).color(FG))
-                        .child(device_btn("cap-reel-wait", "Wait", false).on_press(
+                        .fill(glass_still_control_fill())
+                        .border(1.0, card_border())
+                        .child(
+                            text(msg.clone())
+                                .font(type_small())
+                                .color(FG)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .wrap(),
+                        )
+                        .child(Btn::secondary("cap-reel-wait", "Wait").on_press(
                             move |s: &mut AppState| s.capture_make_reel(ids.clone(), true),
                         )),
                 )
             } else {
                 Some(
-                    el().w_full()
-                        .py(6.0)
-                        .child(text(msg.clone()).font(type_small()).color(bad())),
+                    el().w_full().py(6.0).child(
+                        text(msg.clone())
+                            .font(type_small())
+                            .color(bad())
+                            .w_full()
+                            .wrap(),
+                    ),
                 )
             }
         }
     }
 }
 
+fn viewer_menu_layers(s: &AppState) -> Vec<El> {
+    let Some(item) = s
+        .media
+        .open_capture_id
+        .as_deref()
+        .and_then(|id| s.media.capture_items.iter().find(|c| c.id == id))
+    else {
+        return Vec::new();
+    };
+    if (item.kind == "image" && s.media.snip_editor.is_some())
+        || (item.kind == "video" && s.media.clip_editor_open)
+    {
+        return Vec::new();
+    }
+    let ui = &s.media.captures_ui;
+    let is_img = item.kind == "image";
+    let gamepad_focus = s.input_mode == InputMode::Gamepad;
+
+    if ui.viewer_share_open {
+        let id_send = item.id.clone();
+        let id_copy = item.id.clone();
+        return exo_kit::context_menu_layers_with_cursor(
+            exo_kit::ContextMenuSpec {
+                id: "cap-viewer-share".into(),
+                anchor: exo_kit::MenuAnchor::Element {
+                    key: "cap-viewer-share".into(),
+                    side: Side::Bottom,
+                    align: Align::End,
+                    gap: 6.0,
+                },
+                width: 200.0,
+                open_submenu: None,
+                return_focus: Some("cap-viewer-share".into()),
+                gamepad_focus,
+                entries: vec![
+                    exo_kit::MenuEntry::item(
+                        exo_kit::MenuItem::new("cap-share-discord", "Send to Discord").on_select(
+                            move |s: &mut AppState, _| s.capture_open_send_dialog(&id_send),
+                        ),
+                    ),
+                    exo_kit::MenuEntry::item(
+                        exo_kit::MenuItem::new(
+                            "cap-share-copy",
+                            if is_img { "Copy picture" } else { "Copy file" },
+                        )
+                        .on_select(move |s: &mut AppState, _| {
+                            s.capture_viewer_action(&id_copy, "copy");
+                        }),
+                    ),
+                ],
+                on_dismiss: std::rc::Rc::new(|s: &mut AppState, _| {
+                    s.media.captures_ui.viewer_share_open = false;
+                }),
+                on_submenu: std::rc::Rc::new(|_: &mut AppState, _, _| {}),
+            },
+            &["top-bar", "cap-viewer-share"],
+            Cursor::Pointer,
+        );
+    }
+
+    if ui.viewer_more_open {
+        let id_extra = item.id.clone();
+        let id_rev = item.id.clone();
+        let extra_entry = if is_img {
+            exo_kit::MenuEntry::item(
+                exo_kit::MenuItem::new("cap-more-ocr", "Copy text")
+                    .on_select(move |s: &mut AppState, _| s.capture_viewer_copy_text(&id_extra)),
+            )
+        } else {
+            exo_kit::MenuEntry::item(
+                exo_kit::MenuItem::new("cap-more-shrink", "Make smaller")
+                    .disabled(ui.viewer_shrinking)
+                    .on_select(move |s: &mut AppState, _| {
+                        if !s.media.captures_ui.viewer_shrinking {
+                            s.capture_viewer_action(&id_extra, "shrink");
+                        }
+                    }),
+            )
+        };
+        return exo_kit::context_menu_layers_with_cursor(
+            exo_kit::ContextMenuSpec {
+                id: "cap-viewer-more".into(),
+                anchor: exo_kit::MenuAnchor::Element {
+                    key: "cap-viewer-more".into(),
+                    side: Side::Bottom,
+                    align: Align::End,
+                    gap: 6.0,
+                },
+                width: 200.0,
+                open_submenu: None,
+                return_focus: Some("cap-viewer-more".into()),
+                gamepad_focus,
+                entries: vec![
+                    extra_entry,
+                    exo_kit::MenuEntry::item(
+                        exo_kit::MenuItem::new("cap-more-reveal", "Show in folder").on_select(
+                            move |s: &mut AppState, _| {
+                                s.capture_viewer_action(&id_rev, "reveal");
+                            },
+                        ),
+                    ),
+                ],
+                on_dismiss: std::rc::Rc::new(|s: &mut AppState, _| {
+                    s.media.captures_ui.viewer_more_open = false;
+                }),
+                on_submenu: std::rc::Rc::new(|_: &mut AppState, _, _| {}),
+            },
+            &["top-bar", "cap-viewer-more"],
+            Cursor::Pointer,
+        );
+    }
+
+    Vec::new()
+}
+
 pub fn view(s: &AppState, scale: f32) -> El {
+    let viewer_open = s.media.open_capture_id.is_some();
     let sheet_inner = if let Some(item) = s
         .media
         .open_capture_id
@@ -2909,8 +3266,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .media
             .capture_items
             .first()
-            .and_then(|it| it.created.get(..7))
-            .map(month_title);
+            .and_then(|it| capture_local_month_title(&it.created));
 
         let mut head_actions = row().gap(8.0).center_y();
         if let Some(sel) = selecting {
@@ -2921,44 +3277,44 @@ pub fn view(s: &AppState, scale: f32) -> El {
             let sel_ids: Vec<String> = sel.iter().cloned().collect();
             head_actions = head_actions
                 .child(
-                    device_btn(
+                    Btn::secondary(
                         "cap-sel-reel",
                         if reel_n > 1 {
                             format!("Make reel {reel_n}")
                         } else {
                             "Make reel".into()
                         },
-                        reel_disabled,
                     )
+                    .disabled(reel_disabled)
                     .on_press(move |s: &mut AppState| {
                         s.capture_make_reel(picked_videos.clone(), false);
                     }),
                 )
-                .child(if del_n == 0 || ui.bulk_deleting {
-                    device_btn(
+                .child(
+                    Btn::danger(
                         "cap-sel-delete",
                         if del_n > 0 {
                             format!("Delete {del_n}")
                         } else {
                             "Delete".into()
                         },
-                        true,
                     )
-                } else {
-                    danger_button("cap-sel-delete", "Delete", Some(icon_trash(14.0, bad())))
-                        .on_press(move |s: &mut AppState| s.capture_bulk_delete(sel_ids.clone()))
-                })
+                    .icon(icon_trash(14.0, bad()))
+                    .disabled(del_n == 0)
+                    .busy(ui.bulk_deleting)
+                    .on_press(move |s: &mut AppState| s.capture_bulk_delete(sel_ids.clone())),
+                )
                 .child(
-                    device_btn("cap-sel-cancel", "Cancel", ui.bulk_deleting).on_press(
-                        |s: &mut AppState| {
+                    Btn::secondary("cap-sel-cancel", "Cancel")
+                        .disabled(ui.bulk_deleting)
+                        .on_press(|s: &mut AppState| {
                             s.media.captures_ui.selection = None;
-                        },
-                    ),
+                        }),
                 );
         } else {
             if any_items {
                 head_actions = head_actions.child(
-                    device_btn("cap-select-btn", "Select", false).on_press(|s: &mut AppState| {
+                    Btn::secondary("cap-select-btn", "Select").on_press(|s: &mut AppState| {
                         s.media.captures_ui.selection = Some(HashSet::new());
                         s.media.captures_ui.sheet_note = None;
                     }),
@@ -2966,48 +3322,31 @@ pub fn view(s: &AppState, scale: f32) -> El {
             }
             if present {
                 head_actions = head_actions.child(
-                    device_icon_btn(
-                        "cap-open-settings",
-                        "Settings",
-                        Some(icon_settings(14.0, FG)),
-                        false,
-                    )
-                    .on_press(|s: &mut AppState| s.open_capture_settings()),
+                    Btn::secondary("cap-open-settings", "Settings")
+                        .icon(icon_settings(14.0, FG))
+                        .on_press(|s: &mut AppState| s.open_capture_settings()),
                 );
             }
             if present {
                 head_actions = head_actions.child(
-                    primary_button(
-                        "cap-act-snip",
-                        "Snip",
-                        Some(icon_scissors(14.0, PRIMARY_FG)),
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.close_captures();
-                        s.capture_act("snip");
-                    }),
+                    Btn::primary("cap-act-snip", "Snip")
+                        .icon(icon_scissors(14.0, PRIMARY_FG))
+                        .on_press(|s: &mut AppState| {
+                            s.close_captures();
+                            s.capture_act("snip");
+                        }),
                 );
             }
         }
         head_actions = head_actions.child(
-            el().key("cap-close")
-                .role("button")
-                .label("Close Captures")
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .size(32.0, 32.0)
-                .radius(RADIUS_PILL)
-                .fill(exo_kit::ExoGlass::Control.still_fill())
-                .hover(hover_fill())
-                .center()
+            IconBtn::quiet("cap-close", "Close", icon_close(16.0, FG))
                 .on_press(|s: &mut AppState| s.close_captures())
-                .child(icon_close(16.0, FG)),
+                .autofocus(),
         );
 
         let header = row()
             .w_full()
+            .h(70.0)
             .px(20.0)
             .pt(20.0)
             .pb(14.0)
@@ -3026,7 +3365,12 @@ pub fn view(s: &AppState, scale: f32) -> El {
             )
             .child(head_actions);
 
-        let body = if s.media.capture_items.is_empty() && !ui.list_failed {
+        let body = if s.media.captures_loading
+            && s.media.capture_items.is_empty()
+            && !ui.list_failed
+        {
+            loading_state()
+        } else if s.media.capture_items.is_empty() && !ui.list_failed {
             empty_state(s)
         } else {
             let mut game_groups: Vec<(String, String)> = Vec::new();
@@ -3081,79 +3425,81 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 Vec::new()
             };
 
-            let mut chips = row()
-                .w_full()
-                .pb(12.0)
-                .gap(6.0)
-                .flex_wrap()
-                .center_y()
-                .child(
-                    filter_pill(
-                        "cap-filter-clips",
-                        "Clips",
-                        s.media.capture_filter == CaptureFilter::Videos,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.media.capture_filter = if s.media.capture_filter == CaptureFilter::Videos
-                        {
-                            CaptureFilter::All
-                        } else {
-                            CaptureFilter::Videos
-                        };
-                    }),
+            let mut filter_chips = vec![
+                Chip::new(
+                    "cap-filter-clips",
+                    "Clips",
+                    s.media.capture_filter == CaptureFilter::Videos,
                 )
-                .child(
-                    filter_pill(
-                        "cap-filter-shots",
-                        "Screenshots",
-                        s.media.capture_filter == CaptureFilter::Screenshots,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.media.capture_filter =
-                            if s.media.capture_filter == CaptureFilter::Screenshots {
-                                CaptureFilter::All
-                            } else {
-                                CaptureFilter::Screenshots
-                            };
-                    }),
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    s.media.capture_filter = if s.media.capture_filter == CaptureFilter::Videos {
+                        CaptureFilter::All
+                    } else {
+                        CaptureFilter::Videos
+                    };
+                }),
+                Chip::new(
+                    "cap-filter-shots",
+                    "Screenshots",
+                    s.media.capture_filter == CaptureFilter::Screenshots,
                 )
-                .child(
-                    filter_pill(
-                        "cap-filter-favs",
-                        "Favorites",
-                        ui.filter_favorites || s.media.capture_filter == CaptureFilter::Favorites,
-                    )
-                    .on_press(|s: &mut AppState| {
-                        s.media.captures_ui.filter_favorites =
-                            !s.media.captures_ui.filter_favorites;
-                        if s.media.capture_filter == CaptureFilter::Favorites {
-                            s.media.capture_filter = CaptureFilter::All;
-                        }
-                    }),
-                );
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    s.media.capture_filter = if s.media.capture_filter == CaptureFilter::Screenshots
+                    {
+                        CaptureFilter::All
+                    } else {
+                        CaptureFilter::Screenshots
+                    };
+                }),
+                Chip::new(
+                    "cap-filter-favs",
+                    "Favorites",
+                    ui.filter_favorites || s.media.capture_filter == CaptureFilter::Favorites,
+                )
+                .role("button")
+                .on_press(|s: &mut AppState| {
+                    s.media.captures_ui.filter_favorites = !s.media.captures_ui.filter_favorites;
+                    if s.media.capture_filter == CaptureFilter::Favorites {
+                        s.media.capture_filter = CaptureFilter::All;
+                    }
+                }),
+            ];
 
             if game_groups.len() > 1 || s.media.capture_game_filter.is_some() {
                 for (gk, title) in &game_groups {
                     let on = s.media.capture_game_filter.as_deref() == Some(gk.as_str());
                     let gk_c = gk.clone();
-                    chips = chips.child(
-                        filter_pill(format!("cap-game-{gk}"), title.clone(), on).on_press(
-                            move |s: &mut AppState| {
+                    filter_chips.push(
+                        Chip::new(format!("cap-game-{gk}"), title.clone(), on)
+                            .role("button")
+                            .on_press(move |s: &mut AppState| {
                                 s.media.capture_game_filter =
                                     if on { None } else { Some(gk_c.clone()) };
-                            },
-                        ),
+                            }),
                     );
                 }
             }
 
+            let mut chips_bar = row()
+                .w_full()
+                .pb(12.0)
+                .gap(8.0)
+                .flex_wrap()
+                .center_y()
+                .child(chip_row(filter_chips));
+
             if game_reel_ids.len() >= 2 {
                 let n = game_reel_ids.len();
                 let busy = ui.reel.phase != ReelPhase::Idle;
-                chips = chips.child(
-                    device_btn("cap-game-reel", format!("Make reel {n}"), busy).on_press(
-                        move |s: &mut AppState| s.capture_make_reel(game_reel_ids.clone(), false),
-                    ),
+                chips_bar = chips_bar.child(
+                    Btn::secondary("cap-game-reel", format!("Make reel {n}"))
+                        .compact()
+                        .disabled(busy)
+                        .on_press(move |s: &mut AppState| {
+                            s.capture_make_reel(game_reel_ids.clone(), false);
+                        }),
                 );
             }
 
@@ -3168,7 +3514,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
 
             let mut days: Vec<(String, Vec<&CaptureItem>)> = Vec::new();
             for item in &filtered {
-                let day = item.created.get(..10).unwrap_or("Recent").to_string();
+                let day = capture_local_day_key(&item.created);
                 if let Some(last) = days.last_mut()
                     && last.0 == day
                 {
@@ -3189,10 +3535,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(chips);
+                .child(chips_bar);
 
             if let Some(ref note) = ui.sheet_note {
-                scroll_col = scroll_col.child(text(note.clone()).font(type_small()).color(bad()));
+                scroll_col = scroll_col.child(
+                    text(note.clone())
+                        .font(type_small())
+                        .color(bad())
+                        .w_full()
+                        .wrap(),
+                );
             }
             if ui.list_failed {
                 scroll_col = scroll_col.child(
@@ -3200,12 +3552,12 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .gap(10.0)
                         .center_y()
                         .child(
-                            text("Exo could not read the captures folder.")
+                            text("Exo couldn’t read the captures folder.")
                                 .font(type_small())
                                 .color(bad()),
                         )
                         .child(
-                            device_btn("cap-retry-list", "Try again", false)
+                            Btn::secondary("cap-retry-list", "Try again")
                                 .on_press(|s: &mut AppState| s.load_captures()),
                         ),
                 );
@@ -3242,7 +3594,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
 
             if filtered.is_empty() && any_items {
                 scroll_col = scroll_col.child(
-                    text("Nothing here with those chips")
+                    text("Nothing here with those filters")
                         .font(type_body())
                         .color(fg_muted()),
                 );
@@ -3272,16 +3624,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
         col().w_full().h_full().child(header).child(body)
     };
 
-    let _ = (
-        CaptureListReply::default,
-        METHOD_CAPTURE_LIST,
-        METHOD_CAPTURE_STATUS,
-        HashMap::<String, String>::new,
-        format_bytes,
-        icon_folder,
-        scaled,
-    );
-
     let lb_overlay = if s.media.lightbox.is_open() {
         let slides: Vec<LightboxItem> = s
             .media
@@ -3303,32 +3645,85 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .surface_color(glass_panel_fill())
             .text_color(FG)
             .border_color(glass_rim())
+            .on_index_change(|s: &mut AppState, _, _| s.wake_top_bar_from_input())
+            .on_close(|s: &mut AppState, _| s.wake_top_bar_from_input())
             .build(s)
+            .map(|viewer| {
+                let viewer = viewer
+                    .modal_live(["top-bar", "top-bar-drag-strip"])
+                    .on_pointer_move_local(|s: &mut AppState, p, tx| {
+                        s.note_top_bar_pointer_move(p.window_y, tx);
+                    });
+                el().key("captures-lightbox-frame")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .on_key(|s: &mut AppState, _, _| {
+                        s.wake_top_bar_from_input();
+                        false
+                    })
+                    .child(viewer)
+            })
         }
     } else {
         None
     };
 
+    let viewer_menus = viewer_menu_layers(s);
+    let send_ov = viewer_open.then(|| send_to_dialog_overlay(s)).flatten();
+
     el().key("captures-sheet-backdrop")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .pt(76.0)
-        .pr(24.0)
-        .pb(24.0)
-        .pl(24.0)
-        .fill(scrim_fill())
-        .center()
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .modal(false, |s: &mut AppState| {
+            s.dismiss_captures_layer();
+        })
+        .modal_live(["top-bar", "top-bar-drag-strip"])
+        .modal_scrim(scrim_fill())
+        .focus_return("top-capture-btn")
+        .on_pointer_move_local(|s: &mut AppState, p, tx| {
+            s.note_top_bar_pointer_move(p.window_y, tx);
+        })
+        .on_key(|s: &mut AppState, _, _| {
+            s.wake_top_bar_from_input();
+            false
+        })
         .child(
-            el().key("captures-sheet")
-                .w_full()
-                .max_w(1280.0)
-                .h_full()
-                .max_h(900.0)
-                .radius(RADIUS_SHEET)
-                .continuous_corners()
-                .clip_rounded(RADIUS_SHEET)
-                .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
-                .child(sheet_inner),
+            el().key("captures-sheet-scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(BG.alpha(0.01))
+                .hit()
+                .on_press(|s: &mut AppState| {
+                    if !s.media.snip_editor.as_ref().is_some_and(|e| e.busy)
+                        && !s.media.captures_ui.send_dialog.busy
+                        && s.media.captures_ui.clip_export_busy.is_none()
+                    {
+                        s.close_captures();
+                    }
+                }),
         )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .padding(PAGE_GUTTER)
+                .center()
+                .child(
+                    el().key("captures-sheet")
+                        .role("dialog")
+                        .label("Captures")
+                        .w_full()
+                        .max_w(1280.0)
+                        .h_full()
+                        .max_h(900.0)
+                        .radius(RADIUS_SHEET)
+                        .continuous_corners()
+                        .clip_rounded(RADIUS_SHEET)
+                        .hit()
+                        .on_press(|_: &mut AppState| {})
+                        .cursor(Cursor::Default)
+                        .liquid_glass(exo_glass(ExoGlass::Sheet))
+                        .transition(modal_card_transition())
+                        .child(sheet_inner),
+                ),
+        )
+        .children(viewer_menus)
+        .children(send_ov)
         .children(lb_overlay)
 }
 
@@ -3387,5 +3782,929 @@ mod tests {
     fn format_size_mb_gb_matches_react() {
         assert_eq!(format_size_mb_gb(2_000_000_000), "1.9 GB");
         assert_eq!(format_size_mb_gb(50 * 1024 * 1024), "50.0 MB");
+    }
+
+    #[test]
+    fn capture_viewer_more_and_share_menus_anchor_to_buttons_and_close_with_viewer() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        s.media.capture_items = vec![mk_item("c1", "image", "2026-11-24T18:15:00Z", false, false)];
+        s.open_capture_item("c1");
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (more_btn, _) = rt.presented("cap-viewer-more").expect("more btn");
+        let (mx, my) = rt.find("cap-viewer-more").expect("find more");
+        rt.pointer_down(mx, my);
+        rt.pointer_up(mx, my);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        assert!(rt.state.media.captures_ui.viewer_more_open);
+        let (more_menu, _) = rt.presented("cap-viewer-more-menu").expect("more menu");
+        assert!(
+            (more_menu[1] - (more_btn[1] + more_btn[3])).abs() <= 20.0,
+            "expected more menu just below more button {more_btn:?}, got {more_menu:?}"
+        );
+        assert!(
+            ((more_menu[0] + more_menu[2]) - (more_btn[0] + more_btn[2])).abs() <= 20.0,
+            "expected more menu right-aligned to more button {more_btn:?}, got {more_menu:?}"
+        );
+
+        let (share_btn, _) = rt.presented("cap-viewer-share").expect("share btn");
+        rt.update(|st, _| {
+            st.media.captures_ui.viewer_more_open = false;
+            st.media.captures_ui.viewer_share_open = true;
+        });
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        let (share_menu, _) = rt.presented("cap-viewer-share-menu").expect("share menu");
+        assert!(
+            (share_menu[1] - (share_btn[1] + share_btn[3])).abs() <= 20.0,
+            "expected share menu below share button {share_btn:?}, got {share_menu:?}"
+        );
+
+        rt.update(|st, _| st.close_capture_item());
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.media.captures_ui.viewer_more_open);
+        assert!(!rt.state.media.captures_ui.viewer_share_open);
+        assert!(rt.presented("cap-viewer-share-menu").is_none());
+        assert!(rt.presented("cap-viewer-more-menu").is_none());
+    }
+
+    #[test]
+    fn clip_speed_and_loop_are_preview_only_and_do_not_mark_clip_dirty() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        s.media.capture_items = vec![mk_item("v1", "video", "2026-11-24T18:15:00Z", false, false)];
+        s.open_capture_item("v1");
+        s.media.clip_editor_open = true;
+
+        let mut tx = Tx::default();
+        assert!(s.handle_captures_key(
+            &KeyEvent {
+                key: Key::Text("]".into()),
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert!((s.media.captures_ui.clip_speed - 2.0).abs() < 0.01);
+
+        assert!(s.handle_captures_key(
+            &KeyEvent {
+                key: Key::Text("[".into()),
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert!((s.media.captures_ui.clip_speed - 1.0).abs() < 0.01);
+
+        assert!(s.handle_captures_key(
+            &KeyEvent {
+                key: Key::Text("l".into()),
+                mods: rune::Mods::default(),
+            },
+            &mut tx,
+        ));
+        assert!(s.media.captures_ui.clip_loop);
+
+        s.set_clip_speed(2.0);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (save_r, _) = rt.presented("clip-ed-save").expect("save trim button");
+        rt.pointer_down(save_r[0] + save_r[2] * 0.5, save_r[1] + save_r[3] * 0.5);
+        rt.pointer_up(save_r[0] + save_r[2] * 0.5, save_r[1] + save_r[3] * 0.5);
+        rt.frame(2.0 / 60.0);
+        assert!(
+            rt.state.media.captures_ui.clip_note.is_none(),
+            "speed/loop alone must not enable Save trim"
+        );
+    }
+
+    #[test]
+    fn clip_trim_strip_fits_viewport_and_keyboard_handles_move_trim() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        s.media.capture_items = vec![mk_item("v1", "video", "2026-11-24T18:15:00Z", false, false)];
+        s.open_capture_item("v1");
+        s.media.clip_editor_open = true;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (bar, _) = rt.presented("clip-trim-bar").expect("clip-trim-bar");
+        assert!(bar[2] > 200.0 && bar[0] + bar[2] <= 1280.0, "bar={bar:?}");
+
+        rt.update(|_, tx| tx.focus("clip-trim-start", false));
+        rt.frame(2.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Right,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.state.media.trim_start_pct > 0.01,
+            "Right arrow on focused trim start handle should move start forward"
+        );
+
+        rt.update(|_, tx| tx.focus("clip-trim-end", false));
+        rt.frame(4.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Left,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(5.0 / 60.0);
+        assert!(
+            rt.state.media.trim_end_pct < 0.99,
+            "Left arrow on focused trim end handle should move end backward"
+        );
+    }
+
+    #[test]
+    fn captures_loading_state_shows_spinner_before_empty_state() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        s.media.captures_loading = true;
+        s.media.capture_items.clear();
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.presented("cap-loading-state").is_some());
+        assert!(rt.presented("cap-empty-state").is_none());
+
+        rt.update(|st, _| st.media.captures_loading = false);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+        assert!(rt.presented("cap-loading-state").is_none());
+        assert!(rt.presented("cap-empty-state").is_some());
+    }
+
+    #[test]
+    fn captures_escape_closes_innermost_layer_and_lightbox_blocks_viewer_keys() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        s.media.capture_items = vec![
+            mk_item("c1", "image", "2026-11-24T18:15:00Z", false, false),
+            mk_item("c2", "image", "2026-11-24T17:15:00Z", false, false),
+        ];
+        s.open_capture_item("c1");
+        s.media.captures_ui.viewer_info_open = true;
+        s.media.captures_ui.viewer_more_open = true;
+        s.media.captures_ui.send_dialog.open = true;
+        s.media.lightbox.open(0);
+
+        let mut tx = Tx::default();
+        let esc = KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        };
+        let right = KeyEvent {
+            key: Key::Right,
+            mods: rune::Mods::default(),
+        };
+
+        assert!(!s.handle_captures_key(&esc, &mut tx));
+        assert!(!s.handle_captures_key(&right, &mut tx));
+        assert_eq!(s.media.open_capture_id.as_deref(), Some("c1"));
+        assert!(s.media.captures_ui.send_dialog.open);
+
+        s.media.lightbox.close();
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(!s.media.captures_ui.send_dialog.open);
+        assert!(s.media.captures_ui.viewer_more_open);
+
+        assert!(s.handle_captures_key(&right, &mut tx));
+        assert_eq!(
+            s.media.open_capture_id.as_deref(),
+            Some("c1"),
+            "arrows must not step viewer while more menu is open"
+        );
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(!s.media.captures_ui.viewer_more_open);
+        assert!(s.media.captures_ui.viewer_info_open);
+
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(!s.media.captures_ui.viewer_info_open);
+        assert_eq!(s.media.open_capture_id.as_deref(), Some("c1"));
+
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(s.media.open_capture_id.is_none());
+        assert!(s.media.captures_open);
+
+        s.media.captures_ui.selection = Some(HashSet::new());
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(s.media.captures_ui.selection.is_none());
+        assert!(s.media.captures_open);
+
+        assert!(s.handle_captures_key(&esc, &mut tx));
+        assert!(!s.media.captures_open);
+    }
+
+    #[test]
+    fn captures_sheet_sits_below_titlebar_and_closes_on_outside_click() {
+        let mut s = AppState::default();
+        s.media.captures_open = true;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (backdrop, _) = rt
+            .presented("captures-sheet-backdrop")
+            .expect("captures backdrop");
+        assert!(
+            backdrop[1] >= TITLEBAR_HEIGHT - 0.5,
+            "captures backdrop must sit below titlebar: {backdrop:?}"
+        );
+        let (sheet, _) = rt.presented("captures-sheet").expect("captures sheet");
+        assert!(sheet[1] >= TITLEBAR_HEIGHT, "sheet={sheet:?}");
+        assert!(sheet[0] + sheet[2] <= 1280.0, "sheet={sheet:?}");
+        assert!(sheet[1] + sheet[3] <= 800.0, "sheet={sheet:?}");
+
+        rt.pointer_down(4.0, TITLEBAR_HEIGHT + 4.0);
+        rt.pointer_up(4.0, TITLEBAR_HEIGHT + 4.0);
+        rt.frame(2.0 / 60.0);
+        assert!(
+            !rt.state.media.captures_open,
+            "clicking outside captures sheet should close it"
+        );
+    }
+
+    #[test]
+    fn local_time_helpers_and_key_labels_format_as_expected() {
+        let iso = "2026-07-15T02:30:00Z";
+        let secs = iso_to_epoch_secs(iso).expect("epoch secs");
+        let ld = to_local_date(secs);
+        assert_eq!(capture_local_day_key(iso), ld.iso_day());
+        let taken = format_capture_taken(iso);
+        assert!(taken.contains(&ld.clock_24h()), "taken={taken}");
+        assert!(taken.contains(&ld.day.to_string()), "taken={taken}");
+        assert_eq!(
+            keys_label("Ctrl+Alt+PrintScreen"),
+            "Ctrl + Alt + Print Screen"
+        );
+        assert_eq!(keys_label("Shift+PageUp"), "Shift + Page Up");
+        assert_eq!(keys_label("Alt+PageDown"), "Alt + Page Down");
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_captures_overlays_proof() {
+        std::thread::Builder::new()
+            .name("exo-captures-proof".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(render_captures_overlays_proof_inner)
+            .expect("spawn proof thread")
+            .join()
+            .expect("proof thread panicked");
+    }
+
+    fn render_captures_overlays_proof_inner() {
+        use crate::downloads::{DownloadLine, DownloadsList};
+        use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
+        use crate::snip_editor::SnipEditorState;
+        use crate::state::NoticeTone;
+        use crate::whats_new::{WhatsNewItemWire, WhatsNewMode, WhatsNewRelease};
+        use exo_kit::{EXO_GLASS_POLICY, EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS};
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::{Env, Pixels, Runtime};
+
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+
+        let make_demo_pixels = |w: u32, h: u32, tint: (u8, u8, u8)| -> Pixels {
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = ((y * w + x) * 4) as usize;
+                    let gx = (x * 255 / w.max(1)) as u8;
+                    let gy = (y * 255 / h.max(1)) as u8;
+                    let grid = if x % 64 < 2 || y % 64 < 2 { 28 } else { 0 };
+                    rgba[i] = ((tint.0 as u16 * 3 + gx as u16) / 4).min(255) as u8;
+                    rgba[i + 1] = ((tint.1 as u16 * 3 + gy as u16) / 4).min(255) as u8;
+                    rgba[i + 2] = (tint.2 as u16 + grid).min(255) as u8;
+                    rgba[i + 3] = 255;
+                }
+            }
+            let px = Pixels::new();
+            px.set(w, h, rgba);
+            px
+        };
+
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: String, configure: &dyn Fn(&mut AppState), (w, h): (u32, u32)| {
+            let mut state = AppState::with_demo_games();
+            state.chrome.top_bar_width = w as f32;
+            state.chrome.window_height = h as f32;
+            configure(&mut state);
+            let text_sys = rune::text::TextSystem::for_window(FONTS, FONT_FAMILIES);
+            let mut rt = Runtime::with_text(
+                state,
+                crate::shell::view,
+                (w as f32, h as f32),
+                Env::new(true, 1.0),
+                text_sys,
+            );
+            rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(EXO_GLASS_POLICY);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            rt.settle_all();
+            rt.frame(4.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (w, h));
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        };
+
+        let sample_items = || {
+            vec![
+                CaptureItem {
+                    id: "cap-1".into(),
+                    kind: "video".into(),
+                    game: "Counter-Strike 2".into(),
+                    game_id: Some("steam:730".into()),
+                    name: "Clutch on Mirage".into(),
+                    created: "2026-11-24T19:15:00Z".into(),
+                    size: 48_000_000,
+                    duration_ms: Some(32_000.0),
+                    favourite: true,
+                    url: "http://127.0.0.1/clip1.mp4".into(),
+                    thumb: None,
+                    derived: false,
+                },
+                CaptureItem {
+                    id: "cap-2".into(),
+                    kind: "image".into(),
+                    game: "Cyberpunk 2077".into(),
+                    game_id: Some("steam:1091500".into()),
+                    name: "Night City skyline".into(),
+                    created: "2026-11-24T18:10:00Z".into(),
+                    size: 4_200_000,
+                    duration_ms: None,
+                    favourite: false,
+                    url: "http://127.0.0.1/shot2.png".into(),
+                    thumb: None,
+                    derived: false,
+                },
+                CaptureItem {
+                    id: "cap-3".into(),
+                    kind: "video".into(),
+                    game: "Counter-Strike 2".into(),
+                    game_id: Some("steam:730".into()),
+                    name: "Ace round".into(),
+                    created: "2026-11-23T21:40:00Z".into(),
+                    size: 62_000_000,
+                    duration_ms: Some(45_000.0),
+                    favourite: false,
+                    url: "http://127.0.0.1/clip3.mp4".into(),
+                    thumb: None,
+                    derived: true,
+                },
+            ]
+        };
+
+        for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
+            let tag = format!("{}x{}", size.0, size.1);
+
+            capture(
+                format!("captures-grid-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items = sample_items();
+                },
+                size,
+            );
+            capture(
+                format!("captures-empty-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items.clear();
+                },
+                size,
+            );
+            capture(
+                format!("captures-loading-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.captures_loading = true;
+                    s.media.capture_items.clear();
+                },
+                size,
+            );
+            capture(
+                format!("captures-viewer-info-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items = sample_items();
+                    s.open_capture_item("cap-2");
+                    s.media.captures_ui.viewer_info_open = true;
+                },
+                size,
+            );
+            capture(
+                format!("captures-clip-editor-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items = sample_items();
+                    s.open_capture_item("cap-1");
+                    s.media.clip_editor_open = true;
+                    s.media.trim_start_pct = 0.15;
+                    s.media.trim_end_pct = 0.78;
+                    s.media.captures_ui.clip_speed = 2.0;
+                    s.media.captures_ui.clip_loop = true;
+                },
+                size,
+            );
+            capture(
+                format!("captures-snip-editor-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items = sample_items();
+                    s.open_capture_item("cap-2");
+                    let px = make_demo_pixels(960, 540, (44, 68, 128));
+                    let mut ed = SnipEditorState::new("cap-2".into(), Some(px));
+                    ed.canvas.push_annotation(rune::CanvasAnnotation::Arrow {
+                        from: [180.0, 140.0],
+                        to: [560.0, 320.0],
+                        color: bad(),
+                        width: 6.0,
+                    });
+                    s.media.snip_editor = Some(ed);
+                },
+                size,
+            );
+            capture(
+                format!("captures-send-dialog-{tag}.png"),
+                &|s| {
+                    s.media.captures_open = true;
+                    s.media.capture_items = sample_items();
+                    s.open_capture_item("cap-2");
+                    s.capture_open_send_dialog("cap-2");
+                    s.media.captures_ui.send_dialog.picked = vec!["dm-1".into(), "ch-1".into()];
+                },
+                size,
+            );
+            capture(
+                format!("downloads-empty-{tag}.png"),
+                &|s| {
+                    s.downloads.open = true;
+                    s.downloads.list = Some(DownloadsList::default());
+                },
+                size,
+            );
+            capture(
+                format!("downloads-loading-{tag}.png"),
+                &|s| {
+                    s.downloads.open = true;
+                    s.downloads.loading = true;
+                    s.downloads.list = None;
+                },
+                size,
+            );
+            capture(
+                format!("downloads-active-{tag}.png"),
+                &|s| {
+                    s.downloads.open = true;
+                    s.downloads.list = Some(DownloadsList {
+                        lines: vec![
+                            DownloadLine {
+                                game_id: "g1".into(),
+                                title: "Cyberpunk 2077".into(),
+                                store: "steam".into(),
+                                state: "running".into(),
+                                can_pause: true,
+                                auto_update: true,
+                            },
+                            DownloadLine {
+                                game_id: "g2".into(),
+                                title: "Counter-Strike 2".into(),
+                                store: "steam".into(),
+                                state: "queued".into(),
+                                can_pause: true,
+                                auto_update: true,
+                            },
+                            DownloadLine {
+                                game_id: "g3".into(),
+                                title: "Baldur’s Gate 3".into(),
+                                store: "gog".into(),
+                                state: "paused".into(),
+                                can_pause: false,
+                                auto_update: false,
+                            },
+                        ],
+                        paused_by_player: false,
+                        held: None,
+                    });
+                    s.install_progress = Some(exo_rpc::InstallProgress {
+                        game_id: Some("g1".into()),
+                        percent: 62.0,
+                        phase: "downloading".into(),
+                        status: Some("42.5 MB/s · 12 min left".into()),
+                        is_active: true,
+                        ..Default::default()
+                    });
+                },
+                size,
+            );
+            capture(
+                format!("toast-progress-{tag}.png"),
+                &|s| {
+                    s.push_rich_notice(RichNoticeSpec {
+                        key_id: Some("proof-prog".into()),
+                        title: Some("Exo 0.2 beta".into()),
+                        text: "Downloading · 64%".into(),
+                        progress: Some(Some(0.64)),
+                        sticky: Some(true),
+                        ..RichNoticeSpec::default()
+                    });
+                    s.push_rich_notice(RichNoticeSpec {
+                        key_id: Some("proof-act".into()),
+                        title: Some("Steam".into()),
+                        text: "Steam is having trouble. Try again in a moment.".into(),
+                        tone: NoticeTone::Bad,
+                        sticky: Some(true),
+                        action: Some(NoticeActionSpec {
+                            label: "Try again".into(),
+                            primary: true,
+                            danger: false,
+                            busy: false,
+                            confirm: None,
+                            kind: NoticeActionKind::InstallAppUpdate,
+                        }),
+                        ..RichNoticeSpec::default()
+                    });
+                },
+                size,
+            );
+            capture(
+                format!("whats-new-{tag}.png"),
+                &|s| {
+                    s.whats_new.mode = Some(WhatsNewMode::All);
+                    s.whats_new.current_version = Some("4.0.0".into());
+                    s.whats_new.latest = Some("4.1.0".into());
+                    s.whats_new.upcoming = Some(WhatsNewRelease {
+                        version: "4.1.0".into(),
+                        items: vec![
+                            WhatsNewItemWire {
+                                icon: "Scissors".into(),
+                                title: "Faster clip trimming".into(),
+                                detail: "Trim clips with keyboard handles and live preview speed."
+                                    .into(),
+                            },
+                            WhatsNewItemWire {
+                                icon: "Download".into(),
+                                title: "Clearer downloads".into(),
+                                detail: "Proportional progress bars and instant retry.".into(),
+                            },
+                        ],
+                    });
+                },
+                size,
+            );
+            capture(
+                format!("update-sheet-{tag}.png"),
+                &|s| {
+                    s.whats_new.sheet_open = true;
+                    s.whats_new.latest = Some("4.1.0".into());
+                    s.whats_new.not_now = true;
+                },
+                size,
+            );
+            capture(
+                format!("report-modal-{tag}.png"),
+                &|s| {
+                    s.wp4.report_open = true;
+                    s.wp4.report_showing_excerpt = true;
+                    s.wp4.report_excerpt = Some(
+                        "2026-11-28 INFO Launcher started\n2026-11-28 INFO Connected to host"
+                            .into(),
+                    );
+                },
+                size,
+            );
+            capture(
+                format!("key-modal-{tag}.png"),
+                &|s| {
+                    s.key_modal_open = true;
+                    s.key_input.text = "ABCDE-FGHIJ-KLMNO".into();
+                    s.key_input.sync_invariants();
+                },
+                size,
+            );
+            capture(
+                format!("island-call-{tag}.png"),
+                &|s| {
+                    s.discord.voice.state = "connected".into();
+                    s.discord.voice.channel_id = Some("vc-1".into());
+                    s.discord.voice.guild_id = Some("g-1".into());
+                    s.island.call_started_at = Some(0.0);
+                    s.island.place_channel = Some("Squad Voice".into());
+                    s.island.place_server = Some("Night Owls".into());
+                    s.island.place_members = vec![
+                        exo_rpc::DiscordVoiceMember {
+                            id: "u1".into(),
+                            name: "Alex".into(),
+                            avatar: None,
+                            ..Default::default()
+                        },
+                        exo_rpc::DiscordVoiceMember {
+                            id: "u2".into(),
+                            name: "Sam".into(),
+                            avatar: None,
+                            ..Default::default()
+                        },
+                    ];
+                    s.discord.speaking.insert("u1".into());
+                    s.island_open_person_menu_anchored(
+                        "u1".into(),
+                        "Alex".into(),
+                        0.0,
+                        0.0,
+                        Some("island-face-u1".into()),
+                    );
+                },
+                size,
+            );
+        }
+    }
+
+    #[test]
+    fn capture_hotkey_recording_works_inside_settings_and_folder_updates_art_base() {
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.switch_room(crate::state::Room::Settings);
+        s.pc.settings_section = crate::pc_state::SettingsSection::InGame;
+        assert!(!s.media.captures_open);
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mut t = 2.0 / 60.0;
+        let mut clicked = false;
+        for _ in 0..12 {
+            if let Some((rect, _)) = rt.presented("cap-hk-saveReplayKeys") {
+                let hx = rect[0] + rect[2] * 0.5;
+                let hy = rect[1] + rect[3] * 0.5;
+                if rt.element_at(hx, hy).is_some() && rt.contains("cap-hk-saveReplayKeys", hx, hy) {
+                    rt.pointer_move(hx, hy);
+                    rt.pointer_down(hx, hy);
+                    rt.pointer_up(hx, hy);
+                    rt.frame(t);
+                    clicked = true;
+                    break;
+                }
+            }
+            rt.wheel_xy(1100.0, 540.0, 0.0, -240.0);
+            rt.frame(t);
+            t += 1.0 / 60.0;
+            rt.settle_all();
+        }
+        assert!(clicked, "Save replay hotkey button must be clickable");
+        assert_eq!(
+            rt.state.media.captures_ui.listening_hotkey.as_deref(),
+            Some("saveReplayKeys")
+        );
+
+        let ev = KeyEvent {
+            key: Key::Text("r".into()),
+            mods: rune::Mods {
+                ctrl: true,
+                shift: true,
+                ..Default::default()
+            },
+        };
+        rt.update(|st, tx| {
+            assert!(st.handle_captures_key(&ev, tx));
+        });
+        assert!(rt.state.media.captures_ui.listening_hotkey.is_none());
+        assert_eq!(
+            rt.state
+                .media
+                .capture_status
+                .as_ref()
+                .and_then(|c| c.settings.as_ref())
+                .map(|c| c.save_replay_keys.as_str()),
+            Some("Ctrl+Shift+R")
+        );
+
+        rt.state.media.captures_ui.listening_hotkey = Some("snipKeys".into());
+        assert!(rt.state.dismiss_captures_layer());
+        assert!(rt.state.media.captures_ui.listening_hotkey.is_none());
+
+        rt.state
+            .capture_save_settings_patch("folder", json!({ "folder": "D:\\CapturesNew" }));
+        assert_eq!(
+            rt.state.art_base.captures_dir.as_deref(),
+            Some("D:\\CapturesNew")
+        );
+    }
+
+    #[test]
+    fn captures_sheet_reserves_card_size_shows_placeholder_and_empty_space_does_not_close() {
+        let mut s = AppState::with_demo_games();
+        s.media.captures_open = true;
+        let first_id = s.media.capture_items[0].id.clone();
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let card_rect = rt
+            .presented(&format!("cap-card-{first_id}"))
+            .expect("capture card on first frame")
+            .0;
+        assert!(card_rect[2] > 100.0 && card_rect[3] > 50.0);
+        assert!(
+            rt.presented(&format!("cap-card-placeholder-{first_id}"))
+                .is_some(),
+            "placeholder must be shown until thumbnail is ready"
+        );
+
+        let sheet_rect = rt.presented("captures-sheet").expect("captures-sheet").0;
+        let empty_x = sheet_rect[0] + sheet_rect[2] - 40.0;
+        let empty_y = sheet_rect[1] + sheet_rect[3] - 40.0;
+        rt.pointer_move(empty_x, empty_y);
+        rt.pointer_down(empty_x, empty_y);
+        rt.pointer_up(empty_x, empty_y);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        assert!(
+            rt.state.media.captures_open,
+            "clicking empty space inside captures sheet must not close it"
+        );
+
+        rt.pointer_move(4.0, 100.0);
+        rt.pointer_down(4.0, 100.0);
+        rt.pointer_up(4.0, 100.0);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert!(!rt.state.media.captures_open);
+    }
+
+    #[test]
+    fn captures_viewer_info_button_uses_info_icon() {
+        let mut s = AppState::with_demo_games();
+        s.media.captures_open = true;
+        let first_id = s.media.capture_items[0].id.clone();
+        s.media.open_capture_id = Some(first_id);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.presented("cap-viewer-info").is_some());
+        let src = include_str!("captures.rs");
+        let info_block = src
+            .split("let info_btn =")
+            .nth(1)
+            .and_then(|rest| rest.split("let bar =").next())
+            .expect("info_btn block");
+        assert!(info_block.contains("icon_info("));
+        assert!(!info_block.contains("icon_sparkles("));
+    }
+
+    #[test]
+    fn capture_sheet_loads_local_thumbnail_even_from_store_room() {
+        let dir = std::env::temp_dir().join(format!("exo-cap-thumb-test-{}", std::process::id()));
+        let game_dir = dir.join("DemoGame");
+        std::fs::create_dir_all(&game_dir).expect("create temp capture dir");
+        let thumb_path = game_dir.join("shot.png");
+        let img = image::RgbaImage::from_pixel(32, 18, image::Rgba([40, 140, 220, 255]));
+        img.save(&thumb_path).expect("write temp png");
+
+        let mut s = AppState::with_demo_games();
+        s.room = crate::state::Room::Store;
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.art_base.captures_dir = Some(dir.to_string_lossy().to_string());
+        s.media.captures_open = true;
+        s.media.capture_items = vec![exo_rpc::CaptureItem {
+            id: "local-thumb-1".into(),
+            kind: "image".into(),
+            game: "DemoGame".into(),
+            game_id: None,
+            name: "shot.png".into(),
+            url: "https://captures.exo-launcher.local/tok123/DemoGame/shot.png".into(),
+            thumb: Some("https://captures.exo-launcher.local/tok123/DemoGame/shot.png".into()),
+            size: 1024,
+            created: "2026-11-28T12:00:00Z".into(),
+            duration_ms: None,
+            derived: false,
+            favourite: false,
+        }];
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let mut loaded = false;
+        for step in 2..=80 {
+            rt.update(|st, _| {
+                let _ = st
+                    .images
+                    .borrow_mut()
+                    .settle_pending_for_room(st.current_cache_room());
+            });
+            rt.frame(step as f64 / 60.0);
+            if rt.presented("cap-card-placeholder-local-thumb-1").is_none() {
+                loaded = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            loaded,
+            "local capture thumbnail must load even when Captures sheet opens over Store room"
+        );
     }
 }

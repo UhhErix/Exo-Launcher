@@ -1,19 +1,24 @@
 use crate::devices_audio::{
-    DevicePageHeader, device_btn, device_icon_btn, device_page_shell_columns_no_rescan,
-    device_panel, device_row, device_switch, port_short, port_words,
+    DevicePageHeader, device_hero_media, device_page_shell, device_page_shell_columns_no_rescan,
+    device_panel, device_row, device_switch_press, format_local_datetime, format_thousands,
+    port_short, port_words,
 };
+use crate::shell::release_slider;
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, FG, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, SPRING_MOVE, SPRING_QUICK,
-    amoled_card, bad, card_border, fg_faint, fg_muted, filter_pill, glass_rim_bottom,
-    glass_rim_top, good, hairline, hover_fill, icon_chevron_left, icon_external, icon_gamepad,
-    icon_headphones, icon_keyboard, icon_mic, icon_mouse, icon_refresh, pressed_fill,
-    primary_button, scaled, status_badge, type_body, type_control, type_label, type_section,
+    BG, BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, Chip, EmptyTone, FG, FOCUS_RING_OFFSET,
+    FOCUS_RING_WIDTH, ListRow, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
+    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, amoled_card, card_border, chip_row, empty_state,
+    fg_faint, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top, good, hover_fill,
+    icon_chevron_left, icon_external, icon_gamepad, icon_headphones, icon_keyboard, icon_mic,
+    icon_mouse, icon_refresh, list_card, page_card, page_frame, pressed_fill, scaled,
+    selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body, type_label,
     type_small, type_title,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
-use rune::{Cursor, El, Phase, ScrollSpec, SurfaceFit, TextStyle, col, el, row, text};
+use rune::{Cursor, El, SurfaceFit, col, el, row, text};
 
 fn connection_label(conn: Option<&str>) -> &'static str {
     match conn.unwrap_or("") {
@@ -39,35 +44,17 @@ fn device_fallback_icon_name(kind: &str, role: Option<&str>) -> &'static str {
 
 fn device_fallback_icon(kind: &str, role: Option<&str>) -> El {
     let icon_el = match device_fallback_icon_name(kind, role) {
-        "mouse" => icon_mouse(44.0, FG.alpha(0.88)),
-        "keyboard" => icon_keyboard(44.0, FG.alpha(0.88)),
-        "gamepad" => icon_gamepad(44.0, FG.alpha(0.88)),
-        "mic" => icon_mic(44.0, FG.alpha(0.88)),
-        _ => icon_headphones(44.0, FG.alpha(0.88)),
-    };
-    let tint = match device_fallback_icon_name(kind, role) {
-        "mouse" => rune::oklch(0.32, 0.08, 250.0),
-        "keyboard" => rune::oklch(0.32, 0.08, 290.0),
-        "gamepad" => rune::oklch(0.32, 0.08, 165.0),
-        "mic" => rune::oklch(0.32, 0.08, 25.0),
-        _ => rune::oklch(0.32, 0.08, 210.0),
+        "mouse" => icon_mouse(44.0, FG),
+        "keyboard" => icon_keyboard(44.0, FG),
+        "gamepad" => icon_gamepad(44.0, FG),
+        "mic" => icon_mic(44.0, FG),
+        _ => icon_headphones(44.0, FG),
     };
     el().size(104.0, 104.0)
-        .radius(28.0)
+        .radius(RADIUS_SHEET)
         .continuous_corners()
-        .linear_gradient(
-            std::f32::consts::PI,
-            [
-                (0.0, tint.alpha(0.45)),
-                (1.0, exo_kit::surface_elevated_hi()),
-            ],
-        )
-        .border_gradient(
-            1.0,
-            rune::Color::WHITE.alpha(0.18),
-            rune::Color::WHITE.alpha(0.04),
-        )
-        .shadow(0.0, 14.0, BG.alpha(0.55))
+        .fill(subtle_fill())
+        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
         .center()
         .child(icon_el)
 }
@@ -176,6 +163,107 @@ fn format_battery_pct(b: f64) -> i32 {
     }
 }
 
+fn device_card_status_line(dev: &PeripheralCard, s: &AppState) -> String {
+    if let Some(ref port) = dev.port {
+        match port.better.as_deref() {
+            Some("free") => return "Move to a processor USB port for full speed".into(),
+            Some("hub") => return "Plug straight into the PC instead of a hub".into(),
+            _ => {}
+        }
+    }
+    match dev.kind.as_str() {
+        "audio" => {
+            if let Some(ref eq) = s.pc.audio_ui.eq
+                && (eq.apo.system_eq_enabled || (eq.apo.installed && eq.apo.on_output))
+            {
+                if eq.comparing {
+                    return "System EQ bypassed".into();
+                }
+                if eq.headphone.is_some() {
+                    return "System EQ on · Correction active".into();
+                }
+                return "System EQ on".into();
+            }
+            let out_ep = s.pc.audio.as_ref().and_then(|a| a.output.as_ref());
+            if dev.role.as_deref() != Some("input")
+                && let Some(ep) = out_ep
+            {
+                if ep.muted == Some(true) {
+                    return "Output muted".into();
+                }
+                if let (Some(fmt), Some(vol)) = (ep.format.as_ref(), ep.volume) {
+                    return format!("{} · {vol}% volume", fmt.rate_khz());
+                }
+                if let Some(vol) = ep.volume {
+                    return format!("{vol}% volume");
+                }
+            }
+            if dev.role.as_deref() == Some("input") {
+                "Volume and noise suppression".into()
+            } else {
+                "Open for EQ and volume".into()
+            }
+        }
+        "keyboard" => {
+            if let Some(kb) = s.pc.keyboard.as_ref().filter(|k| k.ok) {
+                let mut parts = Vec::new();
+                if let Some(a) = kb.actuation_mm {
+                    parts.push(format!("{a:.1} mm actuation"));
+                }
+                if kb.has_rapid_trigger && kb.rapid_trigger == Some(true) {
+                    parts.push("Rapid Trigger on".into());
+                }
+                if !parts.is_empty() {
+                    return parts.join(" · ");
+                }
+            }
+            if let Some(hz) = dev.polling_hz
+                && hz > 0
+            {
+                return format!(
+                    "{} Hz · Actuation and Rapid Trigger",
+                    format_thousands(hz as usize)
+                );
+            }
+            if let Some(ref lay) = dev.layout
+                && !lay.is_empty()
+            {
+                return format!("{lay} · Actuation and Rapid Trigger");
+            }
+            "Actuation, Rapid Trigger, and profiles".into()
+        }
+        "mouse" => {
+            if let Some(hz) = dev.polling_hz
+                && hz > 0
+            {
+                return format!(
+                    "{} Hz polling · DPI and profiles",
+                    format_thousands(hz as usize)
+                );
+            }
+            if let Some(short) = dev.port.as_ref().and_then(port_short) {
+                return format!("{short} · DPI and polling");
+            }
+            "DPI, polling, and profiles".into()
+        }
+        "controller" => {
+            if let Some(ref p) = s.pc.controller_ui.polling {
+                return format!(
+                    "{} Hz polling · Sticks and triggers",
+                    format_thousands(p.rate.round() as usize)
+                );
+            }
+            if let Some(hz) = dev.polling_hz
+                && hz > 0
+            {
+                return format!("{} Hz · Sticks and triggers", format_thousands(hz as usize));
+            }
+            "Sticks, triggers, and game profiles".into()
+        }
+        _ => connection_label(dev.connection.as_deref()).to_string(),
+    }
+}
+
 fn device_showcase_card(dev: &PeripheralCard, s: &AppState, scale: f32) -> El {
     device_showcase_card_sized(dev, s, scale, 468.0, 312.0)
 }
@@ -195,21 +283,24 @@ fn device_showcase_card_sized(
         s.pc.device_images.get(&dev.id)
     };
     let img = img_url.and_then(|u| s.device_image(u, scale));
+    let flight_id = format!("device-media-{}", dev.id);
 
     let media = if let Some(photo) = img {
-        el().w_full().grow(1.0).min_h(0.0).center().child(
+        col().w_full().grow(1.0).min_h(0.0).center().child(
             el().w_full()
                 .max_w(max_w)
                 .h_full()
                 .max_h(max_h)
+                .matched(flight_id)
+                .motion(SPRING_FLIGHT)
                 .pixels_fit(photo.pixels(), SurfaceFit::Fit),
         )
     } else {
-        el().w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .center()
-            .child(device_fallback_icon(&dev.kind, dev.role.as_deref()))
+        col().w_full().grow(1.0).min_h(0.0).center().child(
+            el().matched(flight_id)
+                .motion(SPRING_FLIGHT)
+                .child(device_fallback_icon(&dev.kind, dev.role.as_deref())),
+        )
     };
 
     let display_name = clean_device_name(dev, s);
@@ -223,10 +314,11 @@ fn device_showcase_card_sized(
     };
 
     let port_warn = dev.port.as_ref().and_then(|p| match p.better.as_deref() {
-        Some("free") => Some("Move to CPU USB"),
+        Some("free") => Some("Use the motherboard USB port"),
         Some("hub") => Some("Plug in without the hub"),
         _ => None,
     });
+    let status_line = device_card_status_line(dev, s);
 
     let kind_label = match (dev.kind.as_str(), dev.role.as_deref()) {
         ("mouse", _) => "Mouse",
@@ -241,21 +333,17 @@ fn device_showcase_card_sized(
         .px(10.0)
         .gap(6.0)
         .center_y()
-        .radius(exo_kit::RADIUS_PILL)
-        .fill(exo_kit::surface_elevated_hi())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .child(el().size(6.0, 6.0).radius(3.0).fill(good()))
-        .child(text(sub.clone()).font(type_small()).color(FG.alpha(0.88)));
+        .radius(RADIUS_PILL)
+        .fill(subtle_fill())
+        .border(1.0, card_border())
+        .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(good()))
+        .child(text(sub).font(type_small()).color(FG));
 
     let top_bar = row()
         .w_full()
         .justify_between()
         .center_y()
-        .child(
-            text(kind_label)
-                .font(TextStyle::new(scaled(11.0), 600.0).letter_spacing(0.04))
-                .color(fg_faint()),
-        )
+        .child(text(kind_label).font(type_label()).color(fg_faint()))
         .child(status_pill);
 
     let dev_id = dev.id.clone();
@@ -263,29 +351,24 @@ fn device_showcase_card_sized(
     let is_kb = dev.kind == "keyboard" && dev.lab;
     let is_audio = dev.kind == "audio";
     let is_controller = dev.kind == "controller";
-    col()
+    amoled_card(RADIUS_PANEL)
         .key(format!("dev-card-{}", dev.id))
         .role("button")
         .label(display_name.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
-        .press_on_down()
-        .press_scale(0.985)
-        .grow(1.0)
-        .min_w(0.0)
+        .press_scale(ROW_PRESS_SCALE)
+        .w_full()
         .h_full()
-        .pt(18.0)
-        .px(22.0)
-        .pb(20.0)
+        .px(CARD_PAD_X)
+        .py(CARD_PAD_Y)
         .gap(14.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
         .clip_rounded(RADIUS_PANEL)
-        .fill(BG)
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .hover(exo_kit::surface_elevated_hi())
-        .hover_motion(SPRING_QUICK, SPRING_MOVE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_MOVE)
         .on_press(move |s: &mut AppState| {
             if is_mouse {
@@ -321,20 +404,14 @@ fn device_showcase_card_sized(
                         .center_y()
                         .gap(12.0)
                         .child(
-                            text(if port_warn.is_some() {
-                                "Optimization available"
-                            } else {
-                                "Ready to configure"
-                            })
-                            .font(type_small())
-                            .color(fg_muted())
-                            .truncate(),
+                            col().grow(1.0).min_w(0.0).child(
+                                text(status_line)
+                                    .font(type_small())
+                                    .color(fg_muted())
+                                    .truncate(),
+                            ),
                         )
-                        .children(port_warn.map(|w| {
-                            text(w)
-                                .font(TextStyle::new(scaled(12.0), 600.0))
-                                .color(exo_kit::warn())
-                        })),
+                        .children(port_warn.map(|w| status_badge(w.into(), BadgeTone::Warn))),
                 ),
         )
 }
@@ -347,7 +424,7 @@ fn render_key_section(
 ) -> El {
     let key_h = 26.0_f32;
     let gap = 4.0_f32;
-    let lbl_font = TextStyle::new(scaled(10.0), 500.0);
+    let lbl_font = type_label();
     let mut section = col().grow(grow).min_w(0.0).gap(gap);
     for r in rows {
         let mut krow = row().w_full().gap(gap);
@@ -363,7 +440,9 @@ fn render_key_section(
                     .key(format!("kb-key-{}", cap.id))
                     .role("button")
                     .label(cap.label.clone())
+                    .checked(is_selected)
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hit()
                     .cursor(Cursor::Pointer)
                     .press_on_down()
@@ -372,30 +451,27 @@ fn render_key_section(
                     .min_w(0.0)
                     .h(key_h)
                     .px(6.0)
-                    .radius(6.0)
+                    .radius(RADIUS_SMALL)
                     .center_y()
                     .justify_between()
                     .fill(if is_selected {
-                        FG.alpha(0.18)
+                        selected_fill()
                     } else {
-                        FG.alpha(0.04)
+                        subtle_fill()
                     })
-                    .border(
-                        1.0,
-                        if is_selected {
-                            FG.alpha(0.75)
-                        } else {
-                            FG.alpha(0.16)
-                        },
-                    )
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .border(1.0, if is_selected { FG } else { card_border() })
+                    .motion(SPRING_QUICK)
                     .on_press(move |s: &mut AppState| s.toggle_keyboard_key(key_id.clone()));
                 for idx in 0..10 {
                     let seg_c = if rt_on || idx < 6 {
-                        good().alpha(0.85)
+                        good()
                     } else {
-                        FG.alpha(0.30)
+                        track_fill()
                     };
-                    bar = bar.child(el().w(5.0).h(4.0).radius(2.0).fill(seg_c));
+                    bar = bar.child(el().w(5.0).h(4.0).radius(RADIUS_PILL).fill(seg_c));
                 }
                 krow = krow.child(bar);
                 continue;
@@ -404,20 +480,20 @@ fn render_key_section(
             let is_wasd = cap.kind == KeyKind::Wasd;
             let is_mod = matches!(cap.kind, KeyKind::Mod | KeyKind::Space);
             let fill = if is_selected {
-                FG.alpha(0.18)
+                selected_fill()
             } else if is_wasd && rt_on {
-                good().alpha(0.14)
+                good().alpha(0.18)
             } else if is_mod {
-                FG.alpha(0.03)
+                surface_card()
             } else {
-                FG.alpha(0.06)
+                subtle_fill()
             };
             let border_c = if is_selected {
                 FG
             } else if is_wasd && rt_on {
-                good().alpha(0.52)
+                good()
             } else {
-                FG.alpha(0.16)
+                card_border()
             };
             let txt_c = if is_selected || !is_mod {
                 FG
@@ -429,7 +505,9 @@ fn render_key_section(
                     .key(format!("kb-key-{}", cap.id))
                     .role("button")
                     .label(cap.label.clone())
+                    .checked(is_selected)
                     .focusable(true)
+                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hit()
                     .cursor(Cursor::Pointer)
                     .press_on_down()
@@ -438,11 +516,12 @@ fn render_key_section(
                     .min_w(0.0)
                     .h(key_h)
                     .px(2.0)
-                    .radius(6.0)
+                    .radius(RADIUS_SMALL)
                     .center()
                     .fill(fill)
                     .hover(hover_fill())
                     .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
                     .border(1.0, border_c)
                     .motion(SPRING_QUICK)
                     .on_press(move |s: &mut AppState| s.toggle_keyboard_key(key_id.clone()))
@@ -459,69 +538,8 @@ fn render_key_section(
     section
 }
 
-fn format_thousands(n: i32) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (idx, ch) in s.chars().rev().enumerate() {
-        if idx > 0 && idx % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out.chars().rev().collect()
-}
-
 fn format_backup_time(iso: &str) -> String {
-    let bytes = iso.as_bytes();
-    if bytes.len() >= 16
-        && bytes[4] == b'-'
-        && bytes[7] == b'-'
-        && let (Ok(y), Ok(m), Ok(d), Ok(hr), Ok(min)) = (
-            iso[0..4].parse::<u32>(),
-            iso[5..7].parse::<usize>(),
-            iso[8..10].parse::<u32>(),
-            iso[11..13].parse::<u32>(),
-            iso[14..16].parse::<u32>(),
-        )
-        && (1..=12).contains(&m)
-    {
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        let h12 = if hr % 12 == 0 { 12 } else { hr % 12 };
-        let ampm = if hr < 12 { "AM" } else { "PM" };
-        return format!("{} {d}, {y}, {h12}:{min:02} {ampm}", MONTHS[m - 1]);
-    }
-    iso.get(..16).unwrap_or(iso).replace('T', " ")
-}
-
-fn kb_slider(key: &str, label: &str, width: f32, ratio: f32, disabled: bool) -> El {
-    let clamped = ratio.clamp(0.0, 1.0);
-    let knob = 12.0_f32;
-    let left_w = ((width - knob).max(0.0) * clamped).max(0.0);
-    row()
-        .key(key)
-        .role("slider")
-        .label(label)
-        .focusable(!disabled)
-        .hit()
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .opacity(if disabled { 0.45 } else { 1.0 })
-        .size(width, 20.0)
-        .center_y()
-        .child(el().size(left_w, 4.0).radius(2.0).fill(FG))
-        .child(el().size(knob, knob).radius(knob / 2.0).fill(FG))
-        .child(
-            el().grow(1.0)
-                .min_w(0.0)
-                .h(4.0)
-                .radius(2.0)
-                .fill(hairline()),
-        )
+    format_local_datetime(iso)
 }
 
 fn kb_tag(label: String, tone: BadgeTone) -> El {
@@ -593,7 +611,7 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
         let lbl = if tach {
             format!(
                 "Tachyon · {} Hz",
-                format_thousands(kb.max_scan_hz.unwrap_or(1000))
+                format_thousands(kb.max_scan_hz.unwrap_or(1000).max(0) as usize)
             )
         } else {
             "Tachyon Off".into()
@@ -621,11 +639,20 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
                     .grow(1.0)
                     .min_w(0.0)
                     .h(6.0)
-                    .radius(3.0)
-                    .clip_rounded(3.0)
-                    .fill(FG.alpha(0.10))
-                    .child(el().grow(ratio.max(0.005)).h(6.0).fill(FG))
-                    .child(el().grow((1.0 - ratio).max(0.005)).h(6.0)),
+                    .radius(RADIUS_PILL)
+                    .clip_rounded(RADIUS_PILL)
+                    .fill(track_fill())
+                    .child(
+                        el().grow(ratio.max(0.005))
+                            .h(6.0)
+                            .fill(FG)
+                            .motion(SPRING_MOVE),
+                    )
+                    .child(
+                        el().grow((1.0 - ratio).max(0.005))
+                            .h(6.0)
+                            .motion(SPRING_MOVE),
+                    ),
             )
             .child(
                 text(format!("{min_act:.1}–{max_act:.1} mm"))
@@ -636,7 +663,7 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
 
     let selected_cap = selected_id.and_then(|id| find_key(&spec, id));
     let note_copy = match selected_cap {
-        None => "Click any key to inspect active profile settings. Global actuation applies to all keys; open Wootility for per-key DKS, remaps, and RGB layers.".to_string(),
+        None => "Click any key to inspect its settings. The actuation setting applies to every key; open Wootility for per-key rapid trigger, key mappings, and lighting.".to_string(),
         Some(cap) if cap.kind == KeyKind::LedBar => format!(
             "{}. Brightness follows the active profile lighting setting; configure reactive effects in Wootility.",
             cap.note.as_deref().unwrap_or(&cap.label)
@@ -649,7 +676,7 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
             let rt_text = if rt_on {
                 match kb.rapid_trigger_mm {
                     Some(rtm) => format!(" · Rapid Trigger {rtm:.2} mm"),
-                    None => " · Rapid Trigger on".into(),
+                    None => " · Rapid Trigger On".into(),
                 }
             } else {
                 String::new()
@@ -657,49 +684,35 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
             let prefix = cap.note.as_deref().unwrap_or(&cap.label);
             let prof = active_prof.as_deref().unwrap_or("the active profile");
             format!(
-                "{prefix} uses {prof} global actuation ({mm_text}{rt_text}). Open Wootility for per-key DKS and remaps."
+                "{prefix} uses {prof} for every key ({mm_text}{rt_text}). Open Wootility for per-key rapid trigger and key mappings."
             )
         }
     };
 
-    let note_el = if selected_cap.is_some() {
-        col().key("kb-key-inspect").w_full().min_w(0.0).child(
-            text(note_copy)
-                .font(type_small())
-                .color(fg_muted())
-                .w_full()
-                .wrap(),
-        )
-    } else {
-        col().w_full().min_w(0.0).child(
-            text(note_copy)
-                .font(type_small())
-                .color(fg_muted())
-                .w_full()
-                .wrap(),
-        )
-    };
+    let mut note_el = col().w_full().min_w(0.0).min_h(scaled(34.0)).child(
+        text(note_copy)
+            .font(type_small())
+            .color(fg_muted())
+            .w_full()
+            .wrap(),
+    );
+    if selected_cap.is_some() {
+        note_el = note_el.key("kb-key-inspect");
+    }
 
-    amoled_card(RADIUS_PANEL)
+    page_card(Some("Keyboard map"), None)
         .key("kb-matrix")
-        .w_full()
-        .pt(16.0)
-        .px(24.0)
-        .pb(12.0)
-        .gap(10.0)
-        .child(text("Keyboard map").font(type_section()).color(FG))
         .child(
             col()
                 .w_full()
-                .pt(17.0)
-                .pb(8.0)
                 .gap(12.0)
                 .child(
-                    el().w_full()
+                    col()
+                        .w_full()
                         .padding(12.0)
                         .radius(RADIUS_CARD)
-                        .fill(FG.alpha(0.03))
-                        .border(1.0, FG.alpha(0.12))
+                        .fill(surface_card())
+                        .border(1.0, card_border())
                         .child(sections),
                 )
                 .child(tags)
@@ -720,13 +733,11 @@ fn wooting_keyboard_page(
         s.pc.device_images
             .get(&dev.id)
             .and_then(|u| s.device_image(u, scale));
-    let media = if let Some(photo) = hero_img {
-        el().w_full()
-            .h_full()
-            .pixels_fit(photo.pixels(), SurfaceFit::Fit)
-    } else {
-        icon_keyboard(56.0, fg_faint())
-    };
+    let media = device_hero_media(
+        hero_img,
+        icon_keyboard(56.0, fg_faint()),
+        Some(format!("device-media-{}", dev.id)),
+    );
 
     let mut stats = Vec::new();
     if let Some(kb) = kb_opt {
@@ -751,7 +762,7 @@ fn wooting_keyboard_page(
         if let Some(hz) = kb.max_scan_hz
             && hz > 0
         {
-            stats.push(("Scan rate", format!("{} Hz", format_thousands(hz))));
+            stats.push(("Scan rate", format!("{} Hz", format_thousands(hz as usize))));
         }
         if let Some(ref fw) = kb.firmware
             && !fw.is_empty()
@@ -777,135 +788,65 @@ fn wooting_keyboard_page(
         let rgb = kb.rgb_brightness.unwrap_or(100).clamp(0, 100);
         let can_write = kb.can_write;
 
-        if let Some(ref err) = s.pc.keyboard_error {
+        if s.pc.keyboard_error.is_some() {
             col_a.push(
-                amoled_card(RADIUS_PANEL)
-                    .key("kb-write-error")
-                    .w_full()
-                    .px(20.0)
-                    .py(14.0)
-                    .child(
-                        row()
-                            .w_full()
-                            .justify_between()
-                            .center_y()
-                            .gap(12.0)
-                            .child(
-                                col()
-                                    .grow(1.0)
-                                    .min_w(0.0)
-                                    .gap(2.0)
-                                    .child(
-                                        text("Keyboard change didn't apply")
-                                            .font(type_body())
-                                            .color(bad()),
-                                    )
-                                    .child(
-                                        text(err.clone())
-                                            .font(type_small())
-                                            .color(fg_muted())
-                                            .wrap(),
-                                    ),
-                            )
-                            .child(
-                                device_btn("kb-reread", "Re-read", false)
-                                    .on_press(|s: &mut AppState| s.reload_keyboard()),
-                            ),
-                    ),
+                list_card(
+                    None,
+                    None,
+                    vec![device_row(
+                        "Keyboard change didn’t apply",
+                        None,
+                        Some("Close Wootility if it’s open, then re-read the keyboard.".into()),
+                        Some(
+                            Btn::secondary("kb-reread", "Re-read")
+                                .on_press(|s: &mut AppState| s.reload_keyboard()),
+                        ),
+                    )],
+                )
+                .key("kb-write-error"),
             );
         }
 
         if !can_write {
             col_a.push(
-                amoled_card(RADIUS_PANEL)
-                    .key("kb-readonly-banner")
+                page_card(None, None).key("kb-readonly-banner").child(
+                    text(
+                        kb.message
+                            .clone()
+                            .unwrap_or_else(|| "Read-only mode — close Wootility to edit.".into()),
+                    )
+                    .font(type_small())
+                    .color(fg_muted())
                     .w_full()
-                    .px(20.0)
-                    .py(12.0)
-                    .child(
-                        text(
-                            kb.message.clone().unwrap_or_else(|| {
-                                "Read-only mode — close Wootility to edit.".into()
-                            }),
-                        )
-                        .font(type_small())
-                        .color(fg_muted())
-                        .wrap(),
-                    ),
+                    .wrap(),
+                ),
             );
         }
 
         if !kb.profiles.is_empty() {
-            let tabs = row()
-                .w_full()
-                .flex_wrap()
-                .gap(6.0)
-                .children(kb.profiles.iter().map(|p| {
-                    let idx = p.index;
-                    let active = kb.active_profile == idx;
-                    let key = match idx {
-                        0 => "kb-prof-0",
-                        1 => "kb-prof-1",
-                        2 => "kb-prof-2",
-                        _ => "kb-prof-3",
-                    };
-                    let mut tab = row()
-                        .key(key)
-                        .role("tab")
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .press_scale(PRESS_SCALE)
-                        .cursor(Cursor::Pointer)
-                        .h(34.0)
-                        .px(12.0)
-                        .gap(6.0)
-                        .center_y()
-                        .radius(8.0)
-                        .fill(if active {
-                            FG.alpha(0.08)
-                        } else {
-                            FG.alpha(0.02)
-                        })
-                        .border(
-                            1.0,
-                            if active {
-                                FG.alpha(0.45)
-                            } else {
-                                card_border()
-                            },
-                        )
-                        .hover(hover_fill())
-                        .motion(SPRING_QUICK)
-                        .child(
-                            text(format!("P{}", idx + 1))
-                                .font(type_small())
-                                .color(fg_muted()),
-                        )
-                        .child(text(p.name.clone()).font(type_control()).color(FG));
-                    if !active {
-                        tab = tab.on_press(move |s: &mut AppState| s.switch_keyboard_profile(idx));
-                    }
-                    tab
-                }));
+            let tabs = chip_row(kb.profiles.iter().map(|p| {
+                let idx = p.index;
+                let active = kb.active_profile == idx;
+                let key = match idx {
+                    0 => "kb-prof-0",
+                    1 => "kb-prof-1",
+                    2 => "kb-prof-2",
+                    _ => "kb-prof-3",
+                };
+                let chip = Chip::new(key, format!("P{} · {}", idx + 1, p.name), active)
+                    .aria_label(format!("Profile {}: {}", idx + 1, p.name));
+                if active {
+                    chip.build()
+                } else {
+                    chip.on_press(move |s: &mut AppState| s.switch_keyboard_profile(idx))
+                }
+            }));
             col_a.push(device_panel(
                 "Profiles",
                 vec![
-                    col()
-                        .w_full()
-                        .py(if rt_on { 10.0 } else { 18.0 })
-                        .gap(if rt_on { 10.0 } else { 12.0 })
-                        .child(
-                            col()
-                                .gap(2.0)
-                                .child(text("Onboard profiles").font(type_body()).color(FG))
-                                .child(
-                                    text("Switch active slot stored on keyboard memory")
-                                        .font(type_small())
-                                        .color(fg_muted()),
-                                ),
-                        )
-                        .child(tabs),
+                    ListRow::new("Profiles saved on the keyboard")
+                        .detail(Some("Switch the profile saved on the keyboard"))
+                        .build_stacked(tabs),
                 ],
             ));
         }
@@ -916,27 +857,25 @@ fn wooting_keyboard_page(
             } else {
                 0.0
             };
-            let act_slider = kb_slider(
+            let act_slider = release_slider(
+                s,
                 "kb-act-slider",
                 "Actuation point",
                 180.0,
                 act_ratio,
                 !can_write,
-            )
-            .on_drag(move |s: &mut AppState, d, _| {
-                if !can_write || d.phase != Phase::Up || d.cancelled() {
-                    return;
-                }
-                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                let stepped = ((min_act + r * (max_act - min_act)) * 10.0).round() / 10.0;
-                s.update_keyboard_settings(
-                    Some(stepped.clamp(min_act, max_act)),
-                    None,
-                    None,
-                    None,
-                    None,
-                );
-            });
+                move |s: &mut AppState, r| {
+                    let r = f64::from(r);
+                    let stepped = ((min_act + r * (max_act - min_act)) * 10.0).round() / 10.0;
+                    s.update_keyboard_settings(
+                        Some(stepped.clamp(min_act, max_act)),
+                        None,
+                        None,
+                        None,
+                        None,
+                    );
+                },
+            );
             let act_slider = exo_kit::slider_range(
                 act_slider,
                 act,
@@ -949,21 +888,11 @@ fn wooting_keyboard_page(
                     s.update_keyboard_settings(Some(stepped), None, None, None, None);
                 },
             );
-            let mut act_readout = el()
-                .key("kb-act-up")
-                .hit()
-                .cursor(if can_write {
-                    Cursor::Pointer
-                } else {
-                    Cursor::Default
-                })
-                .child(
-                    text(format!("{act:.1} mm"))
-                        .font(type_small())
-                        .color(fg_muted()),
-                );
-            if can_write {
-                act_readout = act_readout.on_press(move |s: &mut AppState| {
+            let act_readout = Btn::quiet("kb-act-up", format!("{act:.1} mm"))
+                .compact()
+                .aria_label(format!("Increase actuation point, currently {act:.1} mm"))
+                .disabled(!can_write)
+                .on_press(move |s: &mut AppState| {
                     s.update_keyboard_settings(
                         Some((act + 0.1).min(max_act)),
                         None,
@@ -972,7 +901,6 @@ fn wooting_keyboard_page(
                         None,
                     );
                 });
-            }
 
             let presets: &[(f64, &str)] = if min_act >= 1.0 {
                 &[
@@ -989,22 +917,14 @@ fn wooting_keyboard_page(
                     (2.0, "2.0 mm"),
                 ]
             };
-            let preset_row =
-                row()
-                    .gap(6.0)
-                    .flex_wrap()
-                    .children(presets.iter().map(|&(val, lbl)| {
-                        let on = (act - val).abs() < 0.05;
-                        let mut pill = filter_pill(format!("kb-act-p-{lbl}"), lbl, on);
-                        if can_write {
-                            pill = pill.on_press(move |s: &mut AppState| {
-                                s.update_keyboard_settings(Some(val), None, None, None, None);
-                            });
-                        } else {
-                            pill = pill.cursor(Cursor::NotAllowed).opacity(0.45);
-                        }
-                        pill
-                    }));
+            let preset_row = chip_row(presets.iter().map(|&(val, lbl)| {
+                let on = (act - val).abs() < 0.05;
+                Chip::new(format!("kb-act-p-{lbl}"), lbl, on)
+                    .disabled(!can_write)
+                    .on_press(move |s: &mut AppState| {
+                        s.update_keyboard_settings(Some(val), None, None, None, None);
+                    })
+            }));
 
             col_a.push(device_panel(
                 "Actuation",
@@ -1015,18 +935,15 @@ fn wooting_keyboard_page(
                         None,
                         Some(
                             row()
-                                .gap(10.0)
+                                .gap(ROW_CONTROL_GAP)
                                 .center_y()
                                 .child(act_slider)
                                 .child(act_readout),
                         ),
                     ),
-                    device_row(
-                        "Presets",
-                        Some("Instant global travel presets".into()),
-                        None,
-                        Some(preset_row),
-                    ),
+                    ListRow::new("Presets")
+                        .detail(Some("Instant global travel presets"))
+                        .build_stacked(preset_row),
                 ],
             ));
         }
@@ -1036,35 +953,37 @@ fn wooting_keyboard_page(
                 "Reset a key the instant it lifts",
                 None,
                 None,
-                Some(
-                    device_switch("kb-rt-toggle", "Rapid Trigger", rt_on, !can_write).on_press(
-                        move |s: &mut AppState| {
-                            if can_write {
-                                s.update_keyboard_settings(None, Some(!rt_on), None, None, None);
-                            }
-                        },
-                    ),
-                ),
+                Some(device_switch_press(
+                    "kb-rt-toggle",
+                    "Rapid Trigger",
+                    rt_on,
+                    !can_write,
+                    move |s: &mut AppState| {
+                        s.update_keyboard_settings(None, Some(!rt_on), None, None, None);
+                    },
+                )),
             )];
             if rt_on && kb.rapid_trigger_mm.is_some() {
                 let rt_ratio = ((rt_mm - 0.10) / (2.35 - 0.10)).clamp(0.0, 1.0) as f32;
-                let rt_slider =
-                    kb_slider("kb-rt-slider", "Sensitivity", 180.0, rt_ratio, !can_write).on_drag(
-                        move |s: &mut AppState, d, _| {
-                            if !can_write || d.phase != Phase::Up || d.cancelled() {
-                                return;
-                            }
-                            let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-                            let stepped = ((0.10 + r * (2.35 - 0.10)) * 20.0).round() / 20.0;
-                            s.update_keyboard_settings(
-                                None,
-                                None,
-                                Some(stepped.clamp(0.10, 2.35)),
-                                None,
-                                None,
-                            );
-                        },
-                    );
+                let rt_slider = release_slider(
+                    s,
+                    "kb-rt-slider",
+                    "Sensitivity",
+                    180.0,
+                    rt_ratio,
+                    !can_write,
+                    |s: &mut AppState, r| {
+                        let r = f64::from(r);
+                        let stepped = ((0.10 + r * (2.35 - 0.10)) * 20.0).round() / 20.0;
+                        s.update_keyboard_settings(
+                            None,
+                            None,
+                            Some(stepped.clamp(0.10, 2.35)),
+                            None,
+                            None,
+                        );
+                    },
+                );
                 let rt_slider = exo_kit::slider_range(
                     rt_slider,
                     rt_mm,
@@ -1077,21 +996,13 @@ fn wooting_keyboard_page(
                         s.update_keyboard_settings(None, None, Some(stepped), None, None);
                     },
                 );
-                let mut rt_readout = el()
-                    .key("kb-rt-up")
-                    .hit()
-                    .cursor(if can_write {
-                        Cursor::Pointer
-                    } else {
-                        Cursor::Default
-                    })
-                    .child(
-                        text(format!("{rt_mm:.2} mm"))
-                            .font(type_small())
-                            .color(fg_muted()),
-                    );
-                if can_write {
-                    rt_readout = rt_readout.on_press(move |s: &mut AppState| {
+                let rt_readout = Btn::quiet("kb-rt-up", format!("{rt_mm:.2} mm"))
+                    .compact()
+                    .aria_label(format!(
+                        "Increase Rapid Trigger sensitivity, currently {rt_mm:.2} mm"
+                    ))
+                    .disabled(!can_write)
+                    .on_press(move |s: &mut AppState| {
                         s.update_keyboard_settings(
                             None,
                             None,
@@ -1100,14 +1011,13 @@ fn wooting_keyboard_page(
                             None,
                         );
                     });
-                }
                 rt_rows.push(device_row(
                     "Sensitivity",
                     None,
                     None,
                     Some(
                         row()
-                            .gap(10.0)
+                            .gap(ROW_CONTROL_GAP)
                             .center_y()
                             .child(rt_slider)
                             .child(rt_readout),
@@ -1118,21 +1028,18 @@ fn wooting_keyboard_page(
         }
 
         if kb.has_rgb && kb.rgb_brightness.is_some() {
-            let rgb_slider = kb_slider(
+            let rgb_slider = release_slider(
+                s,
                 "kb-rgb-slider",
                 "RGB brightness",
-                180.0,
+                160.0,
                 rgb as f32 / 100.0,
                 !can_write,
-            )
-            .on_drag(move |s: &mut AppState, d, _| {
-                if !can_write || d.phase != Phase::Up || d.cancelled() {
-                    return;
-                }
-                let r = (d.x / d.w.max(1.0)).clamp(0.0, 1.0);
-                let stepped = ((r * 20.0).round() as i32 * 5).clamp(0, 100);
-                s.update_keyboard_settings(None, None, None, None, Some(stepped));
-            });
+                |s: &mut AppState, r| {
+                    let stepped = ((r * 20.0).round() as i32 * 5).clamp(0, 100);
+                    s.update_keyboard_settings(None, None, None, None, Some(stepped));
+                },
+            );
             let rgb_slider = exo_kit::slider_range(
                 rgb_slider,
                 f64::from(rgb),
@@ -1145,43 +1052,35 @@ fn wooting_keyboard_page(
                     s.update_keyboard_settings(None, None, None, None, Some(stepped));
                 },
             );
-            let mut rgb_label = el()
-                .key("kb-rgb-down")
-                .hit()
-                .child(text("RGB brightness").font(type_body()).color(FG));
-            if can_write {
-                rgb_label = rgb_label.on_press(move |s: &mut AppState| {
+            let rgb_down = Btn::quiet("kb-rgb-down", "−")
+                .compact()
+                .aria_label("Decrease RGB brightness")
+                .disabled(!can_write)
+                .on_press(move |s: &mut AppState| {
                     s.update_keyboard_settings(None, None, None, None, Some((rgb - 5).max(0)));
                 });
-            }
-            let mut rgb_readout = el()
-                .key("kb-rgb-up")
-                .hit()
-                .child(text(format!("{rgb}%")).font(type_small()).color(fg_muted()));
-            if can_write {
-                rgb_readout = rgb_readout.on_press(move |s: &mut AppState| {
+            let rgb_up = Btn::quiet("kb-rgb-up", format!("{rgb}%"))
+                .compact()
+                .aria_label(format!("Increase RGB brightness, currently {rgb}%"))
+                .disabled(!can_write)
+                .on_press(move |s: &mut AppState| {
                     s.update_keyboard_settings(None, None, None, None, Some((rgb + 5).min(100)));
                 });
-            }
             col_a.push(device_panel(
                 "Lighting",
-                vec![
-                    row()
-                        .w_full()
-                        .min_h(if rt_on { 44.0 } else { 68.0 })
-                        .py(if rt_on { 12.0 } else { 15.0 })
-                        .justify_between()
-                        .center_y()
-                        .gap(12.0)
-                        .child(rgb_label)
-                        .child(
-                            row()
-                                .gap(10.0)
-                                .center_y()
-                                .child(rgb_slider)
-                                .child(rgb_readout),
-                        ),
-                ],
+                vec![device_row(
+                    "RGB brightness",
+                    None,
+                    None,
+                    Some(
+                        row()
+                            .gap(ROW_CONTROL_GAP)
+                            .center_y()
+                            .child(rgb_down)
+                            .child(rgb_slider)
+                            .child(rgb_up),
+                    ),
+                )],
             ));
         }
 
@@ -1198,15 +1097,15 @@ fn wooting_keyboard_page(
                 "Tachyon mode",
                 Some(tach_detail.into()),
                 None,
-                Some(
-                    device_switch("kb-tach-toggle", "Tachyon mode", tach, !can_write).on_press(
-                        move |s: &mut AppState| {
-                            if can_write {
-                                s.update_keyboard_settings(None, None, None, Some(!tach), None);
-                            }
-                        },
-                    ),
-                ),
+                Some(device_switch_press(
+                    "kb-tach-toggle",
+                    "Tachyon mode",
+                    tach,
+                    !can_write,
+                    move |s: &mut AppState| {
+                        s.update_keyboard_settings(None, None, None, Some(!tach), None);
+                    },
+                )),
             ));
         }
         if let Some(ref port) = dev.port {
@@ -1215,29 +1114,28 @@ fn wooting_keyboard_page(
                 "USB port",
                 Some(port_words(port)),
                 None,
-                Some(text(badge).font(type_small()).color(fg_muted())),
+                Some(status_badge(badge, BadgeTone::Neutral)),
             ));
         }
         let woot_detail = if kb.background_service_running {
-            "Wooting Background Service running · Open for per-key DKS, remap & RGB"
+            "Wooting software is running · Open for per-key rapid trigger, key mapping, and lighting"
         } else {
-            "Open for per-key DKS, remapping & RGB layers"
+            "Open for per-key rapid trigger, key mapping, and lighting"
         };
         perf_rows.push(device_row(
             "Wootility",
             Some(woot_detail.into()),
             None,
             Some(
-                device_icon_btn(
+                Btn::secondary(
                     "kb-open-wootility",
                     if kb.wootility_installed {
                         "Open Wootility"
                     } else {
                         "Wootility Web"
                     },
-                    Some(icon_external(14.0, FG)),
-                    false,
                 )
+                .icon(icon_external(14.0, FG))
                 .on_press(|s: &mut AppState| s.open_keyboard_app()),
             ),
         ));
@@ -1245,21 +1143,21 @@ fn wooting_keyboard_page(
 
         let mut backup_rows = vec![device_row(
             "Save snapshot",
-            Some("Stores all onboard profiles locally for this keyboard".into()),
+            Some("Saves all keyboard profiles on this PC".into()),
             None,
-            Some(if can_write {
-                primary_button("kb-backup", "Save backup", None)
-                    .on_press(|s: &mut AppState| s.backup_keyboard_profiles())
-            } else {
-                device_btn("kb-backup", "Save backup", true)
-            }),
+            Some(
+                Btn::primary("kb-backup", "Save backup")
+                    .disabled(!can_write)
+                    .on_press(|s: &mut AppState| s.backup_keyboard_profiles()),
+            ),
         )];
         if s.pc.keyboard_backups.is_empty() {
             backup_rows.push(
-                el().w_full().py(10.0).child(
+                col().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(
                     text("No backups saved yet. A safety backup is created automatically before Exo writes settings.")
                         .font(type_small())
                         .color(fg_muted())
+                        .w_full()
                         .wrap(),
                 ),
             );
@@ -1276,48 +1174,44 @@ fn wooting_keyboard_page(
                 } else {
                     format!("kb-restore-{idx}")
                 };
-                backup_rows.push(device_row(
-                    format_backup_time(&bk.created_utc),
-                    Some(format!("{} · {} {prof_word}", bk.model, bk.profile_count)),
-                    None,
-                    Some(device_btn(key, "Restore", !can_write).on_press(
-                        move |s: &mut AppState| {
-                            if can_write {
-                                s.restore_keyboard_backup(fname.clone());
-                            }
-                        },
-                    )),
-                ));
+                backup_rows.push(
+                    ListRow::new(format_backup_time(&bk.created_utc))
+                        .key(format!("kb-bk-row-{idx}"))
+                        .detail(Some(format!(
+                            "{} · {} {prof_word}",
+                            bk.model, bk.profile_count
+                        )))
+                        .control(
+                            Btn::secondary(key, "Restore")
+                                .disabled(!can_write)
+                                .on_press(move |s: &mut AppState| {
+                                    s.restore_keyboard_backup(fname.clone());
+                                }),
+                        )
+                        .build(),
+                );
             }
         }
         col_b.push(device_panel("Backups", backup_rows));
     } else if s.pc.keyboard.is_some() || s.pc.keyboard_error.is_some() {
-        let err_msg =
-            s.pc.keyboard_error
-                .clone()
-                .or_else(|| s.pc.keyboard.as_ref().and_then(|k| k.message.clone()))
-                .unwrap_or_else(|| "Could not read Wooting keyboard.".into());
         col_a.push(
-            amoled_card(RADIUS_PANEL)
-                .key("kb-error-card")
-                .w_full()
-                .px(20.0)
-                .py(18.0)
-                .gap(12.0)
-                .child(text("Keyboard").font(type_section()).color(FG))
-                .child(device_row(
-                    "Couldn't read keyboard",
-                    Some(err_msg),
+            device_panel(
+                "Keyboard",
+                vec![device_row(
+                    "Couldn’t read keyboard",
                     None,
+                    Some("Check that your Wooting keyboard is connected, then try again.".into()),
                     Some(
-                        device_btn("kb-retry", "Retry", false)
+                        Btn::secondary("kb-retry", "Try again")
                             .on_press(|s: &mut AppState| s.reload_keyboard()),
                     ),
-                )),
+                )],
+            )
+            .key("kb-error-card"),
         );
     } else {
         col_a.push(
-            amoled_card(RADIUS_PANEL).w_full().px(20.0).py(18.0).child(
+            page_card(None, None).child(
                 text("Reading keyboard…")
                     .font(type_body())
                     .color(fg_muted()),
@@ -1332,7 +1226,7 @@ fn wooting_keyboard_page(
             status: status_line,
             media,
             stats,
-            credit: Some("Direct Wooting USB HID protocol"),
+            credit: Some("Connected directly to the Wooting keyboard"),
         },
         col_a,
         col_b,
@@ -1351,48 +1245,35 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             .center()
             .on_layout(|s: &mut AppState, rect| s.update_mouse_panel_layout(rect));
 
-        if let Some(ref err) = s.pc.mouse_panel_error {
-            slot = slot.child(
-                col()
-                    .center()
-                    .gap(12.0)
-                    .px(24.0)
-                    .child(
-                        text("Exo could not reach your mouse")
-                            .font(type_title())
-                            .color(FG),
-                    )
-                    .child(text(err.clone()).font(type_body()).color(fg_muted()))
-                    .child(
-                        device_btn("mouse-panel-retry", "Try again", false)
-                            .on_press(|s: &mut AppState| s.retry_mouse_panel()),
-                    ),
-            );
+        if s.pc.mouse_panel_error.is_some() {
+            slot = slot.child(empty_state(
+                "Couldn’t reach your mouse",
+                Some("Check the connection and try again."),
+                None,
+                EmptyTone::Error,
+                vec![
+                    Btn::secondary("mouse-panel-retry", "Try again")
+                        .on_press(|s: &mut AppState| s.retry_mouse_panel()),
+                ],
+            ));
         } else if s.pc.mouse_panel_loading {
             slot = slot.child(
-                text("Looking for your mouse")
+                text("Looking for your mouse…")
                     .font(type_body())
                     .color(fg_muted()),
             );
         }
 
-        return col()
+        return page_frame("Mouse")
             .key("room-devices-mouse")
-            .w_full()
-            .h_full()
-            .fill(BG)
-            .child(
-                row().w_full().pt(66.0).px(10.0).pb(0.0).center_y().child(
-                    device_icon_btn(
-                        "dev-back",
-                        "Devices",
-                        Some(icon_chevron_left(14.0, FG)),
-                        false,
-                    )
+            .scrollable(false)
+            .leading(
+                Btn::quiet("dev-back", "Devices")
+                    .icon(icon_chevron_left(14.0, FG))
                     .on_press(|s: &mut AppState| s.close_mouse_panel()),
-                ),
             )
-            .child(slot);
+            .child(slot)
+            .build();
     }
 
     let devices =
@@ -1454,74 +1335,91 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             return wooting_keyboard_page(s, dev, display_name, status_line, scale);
         }
 
-        let mut page = col()
-            .key("room-devices-detail")
-            .w_full()
-            .h_full()
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .chain_scroll_offset(crate::shell::bar_scroll_watch)
-            .pt(60.0)
-            .px(16.0)
-            .pb(36.0)
-            .gap(16.0)
-            .child(
-                row().w_full().center_y().child(
-                    device_icon_btn(
-                        "dev-back",
-                        "Devices",
-                        Some(icon_chevron_left(14.0, FG)),
-                        false,
-                    )
-                    .on_press(|s: &mut AppState| s.pc.selected_device_id = None),
-                ),
-            )
-            .child(
-                text(dev.name.clone())
-                    .font(TextStyle::new(22.0, 650.0))
-                    .color(FG),
-            );
-
-        page = page.child(
-            amoled_card(RADIUS_PANEL)
-                .w_full()
-                .px(20.0)
-                .py(18.0)
-                .gap(8.0)
-                .child(
-                    text(connection_label(dev.connection.as_deref()))
-                        .font(type_section())
-                        .color(FG),
-                )
-                .children(dev.battery.map(|b| {
-                    text(format!("Battery: {}%", format_battery_pct(b)))
-                        .font(type_body())
-                        .color(fg_muted())
-                }))
-                .children(dev.polling_hz.map(|hz| {
-                    text(format!("Polling rate: {hz} Hz"))
-                        .font(type_body())
-                        .color(fg_muted())
-                })),
+        let media = device_hero_media(
+            s.pc.device_images
+                .get(&dev.id)
+                .and_then(|u| s.device_image(u, scale)),
+            device_fallback_icon(&dev.kind, dev.role.as_deref()),
+            Some(format!("device-media-{}", dev.id)),
         );
-        return page;
+        let mut stats = Vec::new();
+        if let Some(b) = dev.battery {
+            stats.push(("Battery", format!("{}%", format_battery_pct(b))));
+        }
+        if let Some(hz) = dev.polling_hz {
+            stats.push(("Polling", format!("{hz} Hz")));
+        }
+        if let Some(ref port) = dev.port
+            && let Some(short) = port_short(port)
+        {
+            stats.push(("Port", short));
+        }
+
+        let mut detail_rows = vec![device_row(
+            "Connection",
+            None,
+            None,
+            Some(status_badge(
+                connection_label(dev.connection.as_deref()).into(),
+                BadgeTone::Neutral,
+            )),
+        )];
+        if let Some(b) = dev.battery {
+            let pct = format_battery_pct(b);
+            detail_rows.push(device_row(
+                "Battery",
+                None,
+                None,
+                Some(status_badge(
+                    format!("{pct}%"),
+                    if pct <= 20 {
+                        BadgeTone::Warn
+                    } else {
+                        BadgeTone::Good
+                    },
+                )),
+            ));
+        }
+        if let Some(hz) = dev.polling_hz {
+            detail_rows.push(device_row(
+                "Polling rate",
+                None,
+                None,
+                Some(status_badge(format!("{hz} Hz"), BadgeTone::Neutral)),
+            ));
+        }
+        if let Some(ref port) = dev.port {
+            let good_port = port.r#where.as_deref() == Some("cpu") && port.hubs == 0;
+            detail_rows.push(device_row(
+                "USB port",
+                None,
+                None,
+                Some(status_badge(
+                    port_words(port),
+                    if good_port {
+                        BadgeTone::Good
+                    } else {
+                        BadgeTone::Neutral
+                    },
+                )),
+            ));
+        }
+
+        return device_page_shell(
+            DevicePageHeader {
+                key: "room-devices-detail",
+                name: display_name,
+                status: status_line,
+                media,
+                stats,
+                credit: None,
+            },
+            vec![device_panel("Details", detail_rows)],
+            |s: &mut AppState| s.pc.selected_device_id = None,
+        );
     }
 
-    let header = row()
-        .w_full()
-        .h(32.0)
-        .justify_between()
-        .center_y()
-        .child(text("Devices").font(type_title()).color(FG))
-        .child(
-            row().gap(8.0).center_y().child(
-                device_icon_btn("dev-rescan", "Rescan", Some(icon_refresh(14.0, FG)), false)
-                    .on_press(|s: &mut AppState| s.load_pc_devices()),
-            ),
-        );
-
-    let mut ordered: Vec<&PeripheralCard> = Vec::new();
+    let mut visible: Vec<&PeripheralCard> = Vec::new();
     for kind in ["mouse", "keyboard", "audio", "controller"] {
         let mut added_audio = false;
         for dev in devices {
@@ -1537,7 +1435,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 }
                 added_audio = true;
             }
-            ordered.push(dev);
+            visible.push(dev);
         }
         if kind == "audio"
             && !added_audio
@@ -1545,178 +1443,107 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 .iter()
                 .find(|d| d.kind == "audio" && d.role.as_deref() == Some("input"))
         {
-            ordered.push(mic);
+            visible.push(mic);
         }
     }
 
-    let grid = match ordered.len() {
-        1 => col()
+    let mut ordered: Vec<&PeripheralCard> = Vec::with_capacity(visible.len());
+    for id in &s.pc.device_card_order {
+        if let Some(dev) = visible.iter().copied().find(|d| d.id == *id)
+            && !ordered.iter().any(|d| d.id == dev.id)
+        {
+            ordered.push(dev);
+        }
+    }
+    for dev in visible {
+        if !ordered.iter().any(|d| d.id == dev.id) {
+            ordered.push(dev);
+        }
+    }
+
+    let mut grid = col().key("dev-grid").w_full().gap(12.0);
+    for (row_idx, pair) in ordered.chunks(2).enumerate() {
+        let mut r = row()
+            .key(format!("dev-grid-row-{row_idx}"))
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(device_showcase_card(ordered[0], s, scale)),
-        2 => row()
-            .w_full()
-            .grow(1.0)
-            .min_h(160.0)
-            .gap(12.0)
-            .child(device_showcase_card(ordered[0], s, scale))
-            .child(device_showcase_card(ordered[1], s, scale)),
-        3 => row()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(12.0)
-            .child(device_showcase_card_sized(
-                ordered[0], s, scale, 750.0, 500.0,
-            ))
-            .child(
-                col()
+            .h(312.0)
+            .gap(12.0);
+        for dev in pair {
+            r = r.child(
+                el().key(format!("dev-grid-slot-{}", dev.id))
+                    .w(0.0)
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
-                    .gap(12.0)
-                    .child(
-                        el().w_full()
-                            .grow(1.0)
-                            .min_h(160.0)
-                            .child(device_showcase_card(ordered[1], s, scale)),
-                    )
-                    .child(
-                        el().w_full()
-                            .grow(1.0)
-                            .min_h(160.0)
-                            .child(device_showcase_card(ordered[2], s, scale)),
-                    ),
-            ),
-        5 => col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(160.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[0], s, scale))
-                    .child(device_showcase_card(ordered[1], s, scale))
-                    .child(device_showcase_card(ordered[2], s, scale)),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(160.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[3], s, scale))
-                    .child(device_showcase_card(ordered[4], s, scale)),
-            ),
-        6 => col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(160.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[0], s, scale))
-                    .child(device_showcase_card(ordered[1], s, scale))
-                    .child(device_showcase_card(ordered[2], s, scale)),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(160.0)
-                    .gap(12.0)
-                    .child(device_showcase_card(ordered[3], s, scale))
-                    .child(device_showcase_card(ordered[4], s, scale))
-                    .child(device_showcase_card(ordered[5], s, scale)),
-            ),
-        _ => {
-            let mut g = col().w_full().grow(1.0).min_h(0.0).gap(12.0);
-            for pair in ordered.chunks(2) {
-                let mut r = row().w_full().grow(1.0).min_h(160.0).gap(12.0);
-                for dev in pair {
-                    r = r.child(device_showcase_card(dev, s, scale));
-                }
-                if pair.len() == 1 {
-                    r = r.child(el().grow(1.0).min_w(0.0));
-                }
-                g = g.child(r);
-            }
-            g
+                    .child(device_showcase_card(dev, s, scale)),
+            );
         }
-    };
+        for empty_idx in pair.len()..2 {
+            r = r.child(
+                el().key(format!("dev-grid-spacer-{row_idx}-{empty_idx}"))
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full(),
+            );
+        }
+        grid = grid.child(r);
+    }
 
-    let mut page = col()
-        .key("room-devices")
-        .w_full()
-        .h_full()
-        .pt(68.0)
-        .px(24.0)
-        .pb(24.0)
-        .gap(16.0)
-        .fill(BG)
-        .child(header);
-
-    if let Some(ref err) = s.pc.devices_error
-        && !s.pc.devices_loading
-        && !devices.is_empty()
-    {
-        page = page.child(
-            amoled_card(RADIUS_PANEL)
-                .key("devices-error-banner")
-                .w_full()
-                .px(16.0)
-                .py(12.0)
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .gap(12.0)
-                        .child(
-                            text(format!("Device scan failed: {err}"))
-                                .font(type_body())
-                                .color(fg_muted())
-                                .truncate(),
-                        )
-                        .child(
-                            device_btn("devices-retry", "Try again", false)
+    let mut body = Vec::new();
+    if s.pc.devices_error.is_some() && !s.pc.devices_loading && !devices.is_empty() {
+        body.push(
+            list_card(
+                None,
+                None,
+                vec![
+                    ListRow::new("Couldn’t refresh devices")
+                        .detail(Some("Showing the last devices Exo found."))
+                        .error(Some("Check your connections and try again."))
+                        .control(
+                            Btn::secondary("devices-retry", "Try again")
                                 .on_press(|s: &mut AppState| s.load_pc_devices()),
-                        ),
-                ),
+                        )
+                        .build(),
+                ],
+            )
+            .key("devices-error-banner"),
         );
     }
 
     if devices.is_empty() {
         let empty_body = if s.pc.devices_loading {
-            text("Scanning connected devices…")
-                .font(type_section())
-                .color(fg_muted())
-        } else if let Some(ref err) = s.pc.devices_error {
-            col()
-                .center()
-                .gap(12.0)
-                .px(24.0)
-                .child(text("Could not load devices").font(type_title()).color(FG))
-                .child(text(err.clone()).font(type_body()).color(fg_muted()))
-                .child(
-                    device_btn("devices-retry", "Try again", false)
+            empty_state(
+                "Scanning connected devices…",
+                Some("Looking for connected mice, keyboards, audio gear, and controllers."),
+                None,
+                EmptyTone::Neutral,
+                Vec::new(),
+            )
+        } else if s.pc.devices_error.is_some() {
+            empty_state(
+                "Couldn’t load devices",
+                Some("Exo couldn’t read your connected devices. Try again."),
+                None,
+                EmptyTone::Error,
+                vec![
+                    Btn::secondary("devices-retry", "Try again")
                         .on_press(|s: &mut AppState| s.load_pc_devices()),
-                )
+                ],
+            )
         } else {
-            text("No peripherals detected yet.")
-                .font(type_section())
-                .color(fg_muted())
+            empty_state(
+                "No devices found yet",
+                Some("Connect a mouse, keyboard, headset, or controller and scan again."),
+                None,
+                EmptyTone::Neutral,
+                vec![
+                    Btn::secondary("devices-retry", "Scan again")
+                        .on_press(|s: &mut AppState| s.load_pc_devices()),
+                ],
+            )
         };
-        page = page.child(
+        body.push(
             amoled_card(RADIUS_PANEL)
                 .w_full()
                 .grow(1.0)
@@ -1724,10 +1551,19 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 .child(empty_body),
         );
     } else {
-        page = page.child(grid);
+        body.push(grid);
     }
 
-    page
+    page_frame("Devices")
+        .key("room-devices")
+        .action(
+            Btn::secondary("dev-rescan", "Rescan")
+                .icon(icon_refresh(14.0, FG))
+                .busy(s.pc.devices_loading)
+                .on_press(|s: &mut AppState| s.load_pc_devices()),
+        )
+        .children(body)
+        .build()
 }
 
 #[cfg(test)]
@@ -1771,5 +1607,327 @@ mod tests {
         assert_eq!(device_fallback_icon_name("mouse", None), "mouse");
         assert_eq!(device_fallback_icon_name("keyboard", None), "keyboard");
         assert_eq!(device_fallback_icon_name("controller", None), "gamepad");
+    }
+
+    #[test]
+    fn device_card_status_uses_real_data_not_filler() {
+        let s = AppState::default();
+        let mouse = PeripheralCard {
+            id: "dev:mouse".into(),
+            kind: "mouse".into(),
+            name: "Viper V3 Pro".into(),
+            connection: Some("wireless".into()),
+            battery: Some(0.84),
+            polling_hz: Some(4000),
+            ..Default::default()
+        };
+        let line = device_card_status_line(&mouse, &s);
+        assert!(!line.contains("Ready to configure"));
+        assert!(!line.contains("Optimization available"));
+        assert!(line.contains("4,000 Hz polling"));
+    }
+
+    #[test]
+    fn keyboard_readout_buttons_drop_handlers_when_read_only() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:wooting".into());
+        if let Some(ref mut kb) = s.pc.keyboard {
+            kb.actuation_mm = Some(1.0);
+            kb.rapid_trigger = Some(true);
+            kb.rapid_trigger_mm = Some(0.15);
+            kb.rgb_brightness = Some(70);
+            kb.can_write = false;
+        }
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        for key in ["kb-act-up", "kb-rt-up", "kb-rgb-down", "kb-rgb-up"] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
+        let kb = rt.state.pc.keyboard.as_ref().unwrap();
+        assert_eq!(kb.actuation_mm, Some(1.0));
+        assert_eq!(kb.rapid_trigger_mm, Some(0.15));
+        assert_eq!(kb.rgb_brightness, Some(70));
+    }
+
+    #[test]
+    #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
+    fn render_devices_proof() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(render_devices_proof_inner)
+            .expect("proof thread")
+            .join()
+            .expect("proof render");
+    }
+
+    fn render_devices_proof_inner() {
+        use crate::devices_audio::AudioEqUiState;
+        use crate::devices_controller::ControllerLabState;
+        use crate::shell;
+        use crate::state::Room;
+        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::{Env, Runtime};
+
+        let out_dir = std::path::PathBuf::from(
+            std::env::var("EXO_PROOF_DIR")
+                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
+        );
+        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let gpu = Gpu::headless();
+        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+
+        let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            rt.settle_all();
+            rt.frame(3.0 / 60.0);
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (w, h),
+            );
+            let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            target.copy(&mut enc);
+            gpu.queue.submit([enc.finish()]);
+            let pixels = target.read(&gpu.device);
+            image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
+                .expect("save proof png");
+        };
+
+        let base_state = |selected: Option<&str>| {
+            let mut s = AppState::default();
+            s.switch_room(Room::Devices);
+            s.pc.selected_device_id = selected.map(str::to_string);
+            s
+        };
+
+        let audio_state = || {
+            let mut s = base_state(Some("dev:out"));
+            s.pc.audio_ui = AudioEqUiState::demo();
+            s.pc.audio_ui.system_eq_disclosure_open = true;
+            s.pc.audio_ui.eq_row_error = Some((
+                "headphone".into(),
+                "This long description checks that wrapping rows on Devices > Audio never collide with right-hand controls at 1920x1080 or 1280x800."
+                    .into(),
+            ));
+            s
+        };
+
+        let controller_state = || {
+            let mut s = base_state(Some("dev:pad"));
+            s.pc.controller_ui = ControllerLabState::demo();
+            s.pc.controller_ui.pad_settings_error = Some(
+                "Couldn’t update vibration on the controller. Check the cable and try again."
+                    .into(),
+            );
+            s.pc.controller_ui.pad_settings_error_row = Some("vibration".into());
+            s
+        };
+
+        let mouse_state = || {
+            let mut s = base_state(Some("dev:mouse"));
+            s.pc.mouse_ui.dirty_flash = true;
+            s.pc.mouse_ui.write_error = Some(
+                "Couldn’t save your mouse profiles because the wireless receiver was busy. Wait a moment and try saving again."
+                    .into(),
+            );
+            s
+        };
+
+        let keyboard_state = || base_state(Some("dev:wooting"));
+
+        for (tag, dims) in [("1920x1080", (1920, 1080)), ("1280x800", (1280, 800))] {
+            capture(&format!("devices-grid-{tag}.png"), dims, base_state(None));
+            capture(&format!("devices-audio-{tag}.png"), dims, audio_state());
+            capture(
+                &format!("devices-controller-{tag}.png"),
+                dims,
+                controller_state(),
+            );
+            capture(&format!("devices-mouse-{tag}.png"), dims, mouse_state());
+            capture(
+                &format!("devices-keyboard-{tag}.png"),
+                dims,
+                keyboard_state(),
+            );
+        }
+
+        let mut modal_state = controller_state();
+        modal_state.open_profile_editor(None);
+        capture(
+            "devices-controller-modal-1280x800.png",
+            (1280, 800),
+            modal_state,
+        );
+    }
+
+    #[test]
+    fn late_device_card_appends_without_moving_existing_cards_or_losing_press() {
+        let mut s = AppState::default();
+        s.switch_room(crate::state::Room::Devices);
+        let initial_devs = vec![
+            exo_rpc::PeripheralCard {
+                id: "dev:mouse".into(),
+                name: "Logitech G Pro X".into(),
+                kind: "mouse".into(),
+                connection: Some("wireless".into()),
+                ..Default::default()
+            },
+            exo_rpc::PeripheralCard {
+                id: "dev:wooting".into(),
+                name: "Wooting 80HE".into(),
+                kind: "keyboard".into(),
+                connection: Some("wired".into()),
+                lab: true,
+                ..Default::default()
+            },
+            exo_rpc::PeripheralCard {
+                id: "dev:audio".into(),
+                name: "Headphones".into(),
+                kind: "audio".into(),
+                role: Some("output".into()),
+                connection: Some("wired".into()),
+                ..Default::default()
+            },
+        ];
+        let late_dev = exo_rpc::PeripheralCard {
+            id: "dev:pad".into(),
+            name: "DualSense Wireless Controller".into(),
+            kind: "controller".into(),
+            connection: Some("wireless".into()),
+            lab: true,
+            ..Default::default()
+        };
+        let mut all_devs = vec![late_dev];
+        all_devs.extend(initial_devs.clone());
+
+        s.pc.record_device_order(&initial_devs);
+        s.pc.devices = Some(exo_rpc::DevicesListReply {
+            ok: true,
+            devices: initial_devs.clone(),
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let layout_rect = |rt: &rune::Runtime<AppState>, key: &str| -> [f32; 4] {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing layout rect for {key}"))
+                .rect
+        };
+
+        let before: Vec<(String, [f32; 4])> = initial_devs
+            .iter()
+            .map(|d| {
+                let key = format!("dev-card-{}", d.id);
+                let rect = layout_rect(&rt, &key);
+                (key, rect)
+            })
+            .collect();
+
+        let target_id = initial_devs[2].id.clone();
+        let target_key = format!("dev-card-{target_id}");
+        let (tx, ty) = rt.find(&target_key).expect("card center");
+        rt.pointer_move(tx, ty);
+        rt.pointer_down(tx, ty);
+
+        let all_clone = all_devs.clone();
+        rt.update(move |st, _| {
+            st.pc.record_device_order(&all_clone);
+            if let Some(ref mut list) = st.pc.devices {
+                list.devices = all_clone;
+            }
+        });
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        for (key, old_rect) in &before {
+            let new_rect = layout_rect(&rt, key);
+            if *key == target_key {
+                let old_cx = old_rect[0] + old_rect[2] * 0.5;
+                let old_cy = old_rect[1] + old_rect[3] * 0.5;
+                let new_cx = new_rect[0] + new_rect[2] * 0.5;
+                let new_cy = new_rect[1] + new_rect[3] * 0.5;
+                assert!(
+                    (old_cx - new_cx).abs() <= 0.5 && (old_cy - new_cy).abs() <= 0.5,
+                    "{key} center shifted under pointer on late device: {old_rect:?} -> {new_rect:?}"
+                );
+                let scale = new_rect[3] / old_rect[3];
+                let unscaled_w = new_rect[2] / scale;
+                assert!(
+                    (unscaled_w - old_rect[2]).abs() <= 0.5,
+                    "{key} width resized on late device: {old_rect:?} -> {new_rect:?} (unscaled_w={unscaled_w})"
+                );
+            } else {
+                for i in 0..4 {
+                    assert!(
+                        (old_rect[i] - new_rect[i]).abs() <= 0.5,
+                        "{key} moved/resized on late device: {old_rect:?} -> {new_rect:?}"
+                    );
+                }
+            }
+        }
+
+        rt.pointer_up(tx, ty);
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.selected_device_id.as_deref(),
+            Some(target_id.as_str())
+        );
+
+        rt.update(|st, _| st.pc.selected_device_id = None);
+        rt.frame(6.0 / 60.0);
+        rt.settle_all();
+        rt.frame(7.0 / 60.0);
+        for (key, old_rect) in &before {
+            let new_rect = layout_rect(&rt, key);
+            for i in 0..4 {
+                assert!(
+                    (old_rect[i] - new_rect[i]).abs() <= 0.5,
+                    "{key} moved/resized after late device settled: {old_rect:?} -> {new_rect:?}"
+                );
+            }
+        }
+        let late_rect = layout_rect(&rt, "dev-card-dev:pad");
+        assert!(
+            late_rect[0] > before[2].1[0] + before[2].1[2] * 0.5
+                && (late_rect[1] - before[2].1[1]).abs() <= 0.5,
+            "late device card must append into row 1 col 1: {late_rect:?} vs {:?}",
+            before[2].1
+        );
     }
 }

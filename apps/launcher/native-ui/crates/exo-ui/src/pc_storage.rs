@@ -2,13 +2,13 @@ use crate::pc_ai::short_drive_model;
 use crate::pc_state::{compress_words, format_bytes};
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL, SPRING_MOVE,
-    SPRING_QUICK, amoled_card, bad, fg_muted, float_line, good, hover_fill, icon_chevron_left,
-    icon_hard_drive, icon_refresh, pressed_fill, progress_bar, status_badge, subtle_fill,
-    track_fill, type_body, type_control, type_page, type_section, type_small, type_title, warn,
+    BadgeTone, Btn, FG, ListRow, PAGE_GAP, PROGRESS_H, PROGRESS_RADIUS, ROW_CONTROL_GAP,
+    SPRING_MOVE, Switch, bad, fg_muted, icon_chevron_left, icon_hard_drive, icon_refresh,
+    list_card, page_card, page_frame, progress_bar, section_head, status_badge, track_fill,
+    type_body, type_section, type_small, warn,
 };
 use exo_rpc::{CompressListGame, DriveInfo, DrivesReply};
-use rune::{Cursor, El, Key, ScrollSpec, col, el, row, text};
+use rune::{El, Key, col, el, row, text};
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const TIB: f64 = GIB * 1024.0;
@@ -70,80 +70,6 @@ fn summary_line(drives: Option<&DrivesReply>, saved: u64) -> Option<String> {
         parts.push(format!("{} saved", format_bytes(saved)));
     }
     Some(parts.join(" · "))
-}
-
-fn list_btn(
-    key: String,
-    label: impl Into<String>,
-    primary: bool,
-    danger: bool,
-    disabled: bool,
-) -> El {
-    let lbl = label.into();
-    let (fill, hover_bg, press_bg, fg, border_col) = if danger {
-        (
-            bad(),
-            bad().alpha(0.90),
-            bad().alpha(0.80),
-            PRIMARY_FG,
-            bad(),
-        )
-    } else if primary {
-        (FG, FG.alpha(0.90), FG.alpha(0.82), PRIMARY_FG, FG)
-    } else {
-        (
-            subtle_fill(),
-            hover_fill(),
-            pressed_fill(),
-            FG,
-            float_line(),
-        )
-    };
-    el().key(key)
-        .role("button")
-        .label(lbl.clone())
-        .cursor(if disabled {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .focusable(!disabled)
-        .disabled(disabled)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(28.0)
-        .px(12.0)
-        .center()
-        .radius(RADIUS_PILL)
-        .fill(fill)
-        .hover(hover_bg)
-        .press(press_bg)
-        .border(1.0, border_col)
-        .motion(SPRING_QUICK)
-        .child(text(lbl).font(type_small()).color(fg))
-}
-
-fn inline_switch(key: String, label: impl Into<String>, on: bool) -> El {
-    let knob = el()
-        .size(18.0, 18.0)
-        .radius(9.0)
-        .fill(FG)
-        .absolute(if on { 18.0 } else { 2.0 }, 2.0)
-        .motion(SPRING_MOVE);
-    el().key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .size(38.0, 22.0)
-        .radius(RADIUS_PILL)
-        .fill(if on { good() } else { track_fill() })
-        .motion(SPRING_QUICK)
-        .child(knob)
 }
 
 fn drive_card(d: &DriveInfo) -> El {
@@ -230,12 +156,8 @@ fn drive_card(d: &DriveInfo) -> El {
         .collect::<Vec<_>>()
         .join(" · ");
 
-    let mut card = amoled_card(RADIUS_PANEL)
+    let mut card = page_card(None, None)
         .key(format!("storage-drive-{}", d.id))
-        .w_full()
-        .px(18.0)
-        .py(14.0)
-        .gap(8.0)
         .child(
             row()
                 .w_full()
@@ -288,27 +210,47 @@ fn drive_card(d: &DriveInfo) -> El {
             FG
         };
         card = card.child(
-            el().w_full().h(4.0).radius(2.0).fill(FG.alpha(0.14)).child(
-                el().w_full().h(4.0).child(
-                    el().w((520.0 * sh).max(4.0))
-                        .h(4.0)
-                        .radius(2.0)
-                        .fill(bar_color),
+            el().key(format!("storage-drive-bar-{}", d.id))
+                .w_full()
+                .h(PROGRESS_H)
+                .radius(PROGRESS_RADIUS)
+                .clip_rounded(PROGRESS_RADIUS)
+                .role("progressbar")
+                .range_value(f64::from(sh), 0.0, 1.0)
+                .fill(track_fill())
+                .child(
+                    el().w_frac(sh)
+                        .h_full()
+                        .radius(PROGRESS_RADIUS)
+                        .fill(bar_color)
+                        .motion(SPRING_MOVE),
                 ),
-            ),
         );
     }
     if !specs.is_empty() {
-        card = card.child(text(specs).font(type_small()).color(fg_muted()).wrap());
+        card = card.child(
+            text(specs)
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
     }
     if let Some(bd) = breakdown {
-        card = card.child(text(bd).font(type_small()).color(fg_muted()).wrap());
+        card = card.child(
+            text(bd)
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .wrap(),
+        );
     }
     if !top_games.is_empty() {
         card = card.child(
             text(format!("Largest: {top_games}"))
                 .font(type_small())
                 .color(fg_muted())
+                .w_full()
                 .wrap(),
         );
     }
@@ -319,21 +261,20 @@ fn drive_card(d: &DriveInfo) -> El {
                 text(v.text.clone())
                     .font(type_small())
                     .color(if v.bad { bad() } else { warn() })
+                    .w_full()
                     .wrap(),
             );
         }
-        if let Some(ref vendor) = d.vendor {
+        if let Some(ref vendor) = d.vendor
+            && !vendor.tool.is_empty()
+            && !vendor.url.is_empty()
+        {
             let url = vendor.url.clone();
             let tool = vendor.tool.clone();
             vc = vc.child(
-                list_btn(
-                    format!("storage-vendor-{}", d.id),
-                    format!("Open {tool}"),
-                    false,
-                    false,
-                    false,
-                )
-                .on_press(move |s: &mut AppState| s.open_external_url(&url)),
+                Btn::secondary(format!("storage-vendor-{}", d.id), format!("Open {tool}"))
+                    .compact()
+                    .on_press(move |s: &mut AppState| s.open_external_url(&url)),
             );
         }
         card = card.child(vc);
@@ -350,7 +291,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         .as_deref()
         .filter(|_| !matches!(c.state.as_str(), "refused" | "needsConsent"));
 
-    let mut actions = row().gap(8.0).center_y();
+    let mut actions = row().gap(ROW_CONTROL_GAP).center_y();
     if working && let Some(pct) = c.percent {
         actions = actions.child(progress_bar(96.0, pct as f32));
     }
@@ -370,15 +311,18 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         };
         let s_id2 = s_id.clone();
         let ck = confirm_key.clone();
-        list_btn(format!("comp-uncomp-{s_id}"), label, is_armed, false, false).on_press(
-            move |s: &mut AppState| {
-                if s.pc.armed_confirm.as_deref() == Some(ck.as_str()) {
-                    s.run_compress_act(&s_id2, "uncompress", None);
-                } else {
-                    s.pc.armed_confirm = Some(ck.clone());
-                }
-            },
-        )
+        let btn = if is_armed {
+            Btn::primary(format!("comp-uncomp-{s_id}"), label)
+        } else {
+            Btn::secondary(format!("comp-uncomp-{s_id}"), label)
+        };
+        btn.compact().on_press(move |s: &mut AppState| {
+            if s.pc.armed_confirm.as_deref() == Some(ck.as_str()) {
+                s.run_compress_act(&s_id2, "uncompress", None);
+            } else {
+                s.pc.armed_confirm = Some(ck.clone());
+            }
+        })
     };
 
     match c.state.as_str() {
@@ -387,26 +331,31 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_c = id.clone();
             actions = actions
                 .child(
-                    list_btn(format!("comp-pause-{id}"), "Pause", false, false, false)
+                    Btn::secondary(format!("comp-pause-{id}"), "Pause")
+                        .compact()
                         .on_press(move |s: &mut AppState| s.run_compress_act(&id_p, "pause", None)),
                 )
                 .child(
-                    list_btn(format!("comp-stop-{id}"), "Stop", false, false, false).on_press(
-                        move |s: &mut AppState| s.run_compress_act(&id_c, "cancel", None),
-                    ),
+                    Btn::secondary(format!("comp-stop-{id}"), "Stop")
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.run_compress_act(&id_c, "cancel", None)
+                        }),
                 );
         }
         "uncompressing" => {
             let id_c = id.clone();
             actions = actions.child(
-                list_btn(format!("comp-stop-{id}"), "Stop", false, false, false)
+                Btn::secondary(format!("comp-stop-{id}"), "Stop")
+                    .compact()
                     .on_press(move |s: &mut AppState| s.run_compress_act(&id_c, "cancel", None)),
             );
         }
         "queued" => {
             let id_c = id.clone();
             actions = actions.child(
-                list_btn(format!("comp-cancel-{id}"), "Cancel", false, false, false)
+                Btn::secondary(format!("comp-cancel-{id}"), "Cancel")
+                    .compact()
                     .on_press(move |s: &mut AppState| s.run_compress_act(&id_c, "cancel", None)),
             );
         }
@@ -414,9 +363,11 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_r = id.clone();
             actions = actions
                 .child(
-                    list_btn(format!("comp-resume-{id}"), "Resume", false, false, false).on_press(
-                        move |s: &mut AppState| s.run_compress_act(&id_r, "resume", None),
-                    ),
+                    Btn::secondary(format!("comp-resume-{id}"), "Resume")
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.run_compress_act(&id_r, "resume", None)
+                        }),
                 )
                 .child(uncompress_btn(id, c.saved, armed));
         }
@@ -427,14 +378,11 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_a = id.clone();
             actions = actions
                 .child(
-                    list_btn(
-                        format!("comp-again-{id}"),
-                        "Compress again",
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| s.run_compress_act(&id_a, "compress", None)),
+                    Btn::secondary(format!("comp-again-{id}"), "Compress again")
+                        .compact()
+                        .on_press(move |s: &mut AppState| {
+                            s.run_compress_act(&id_a, "compress", None)
+                        }),
                 )
                 .child(uncompress_btn(id, c.saved, armed));
         }
@@ -449,17 +397,18 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
                 };
                 let ac_c = ac.clone();
                 let id_a = id.clone();
-                actions = actions.child(
-                    list_btn(format!("comp-allow-{id}"), lbl, is_armed, false, false).on_press(
-                        move |s: &mut AppState| {
-                            if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
-                                s.run_compress_act(&id_a, "allow", Some(ac_c.clone()));
-                            } else {
-                                s.pc.armed_confirm = Some(confirm_key.clone());
-                            }
-                        },
-                    ),
-                );
+                let btn = if is_armed {
+                    Btn::primary(format!("comp-allow-{id}"), lbl)
+                } else {
+                    Btn::secondary(format!("comp-allow-{id}"), lbl)
+                };
+                actions = actions.child(btn.compact().on_press(move |s: &mut AppState| {
+                    if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
+                        s.run_compress_act(&id_a, "allow", Some(ac_c.clone()));
+                    } else {
+                        s.pc.armed_confirm = Some(confirm_key.clone());
+                    }
+                }));
             }
         }
         _ => {
@@ -474,49 +423,26 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
                 "Compress".into()
             };
             let id_a = id.clone();
-            actions = actions.child(
-                list_btn(format!("comp-go-{id}"), lbl, is_armed, false, false).on_press(
-                    move |s: &mut AppState| {
-                        if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
-                            s.run_compress_act(&id_a, "compress", None);
-                        } else {
-                            s.pc.armed_confirm = Some(confirm_key.clone());
-                        }
-                    },
-                ),
-            );
+            let btn = if is_armed {
+                Btn::primary(format!("comp-go-{id}"), lbl)
+            } else {
+                Btn::secondary(format!("comp-go-{id}"), lbl)
+            };
+            actions = actions.child(btn.compact().on_press(move |s: &mut AppState| {
+                if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
+                    s.run_compress_act(&id_a, "compress", None);
+                } else {
+                    s.pc.armed_confirm = Some(confirm_key.clone());
+                }
+            }));
         }
     }
 
-    col()
-        .w_full()
-        .child(el().w_full().h(1.0).fill(float_line()))
-        .child(
-            row()
-                .w_full()
-                .min_h(62.0)
-                .py(10.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(
-                            text(game.title.clone())
-                                .font(type_control())
-                                .color(FG)
-                                .truncate(),
-                        )
-                        .child(text(detail).font(type_small()).color(fg_muted()).wrap())
-                        .children(stopped_err.map(|err| {
-                            text(err.to_string()).font(type_small()).color(bad()).wrap()
-                        })),
-                )
-                .child(actions),
-        )
+    ListRow::new(game.title.clone())
+        .detail(Some(detail))
+        .error(stopped_err)
+        .control(actions)
+        .build()
 }
 
 pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
@@ -534,19 +460,14 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
         .key("storage-drives-panel")
         .grow(1.05)
         .min_w(0.0)
-        .pt(18.0)
-        .px(24.0)
-        .pb(14.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .fill(BG)
-        .border(1.0, float_line())
-        .child(text("Drives").font(type_title()).color(FG));
+        .gap(PAGE_GAP)
+        .child(section_head("Drives", None));
 
     if drives.is_empty() {
-        drives_panel =
-            drives_panel.child(text("Reading drives…").font(type_body()).color(fg_muted()));
+        drives_panel = drives_panel.child(
+            page_card(None, None)
+                .child(text("Reading drives…").font(type_body()).color(fg_muted())),
+        );
     } else {
         for d in drives {
             drives_panel = drives_panel.child(drive_card(d));
@@ -554,82 +475,49 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
     }
 
     if !fixes.is_empty() {
-        let mut fix_col = col()
-            .w_full()
-            .pt(8.0)
-            .gap(4.0)
-            .child(text("Drive settings").font(type_section()).color(FG));
-        for fix in fixes {
-            let key_s = fix.key.clone();
-            let busy = s.pc.drive_fix_busy.as_deref() == Some(fix.key.as_str());
-            let ctrl = if fix.applied {
-                status_badge(
-                    if fix.restart {
-                        "After restart".into()
-                    } else {
-                        "Optimal".into()
-                    },
-                    BadgeTone::Good,
-                )
-            } else {
-                list_btn(
-                    format!("storage-fix-{}", fix.key),
-                    if busy { "Applying…" } else { "Apply" },
-                    false,
-                    false,
-                    busy,
-                )
-                .on_press(move |s: &mut AppState| s.apply_drive_fix(&key_s))
-            };
-            fix_col = fix_col
-                .child(el().w_full().h(1.0).fill(float_line()))
-                .child(
-                    row()
-                        .w_full()
-                        .py(10.0)
-                        .gap(12.0)
-                        .justify_between()
-                        .center_y()
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(text(fix.label.clone()).font(type_control()).color(FG))
-                                .children((!fix.detail.is_empty()).then(|| {
-                                    text(fix.detail.clone())
-                                        .font(type_small())
-                                        .color(fg_muted())
-                                        .wrap()
-                                })),
-                        )
-                        .child(ctrl),
-                );
-        }
-        drives_panel = drives_panel.child(fix_col);
+        let fix_rows: Vec<El> = fixes
+            .iter()
+            .map(|fix| {
+                let key_s = fix.key.clone();
+                let busy = s.pc.drive_fix_busy.as_deref() == Some(fix.key.as_str());
+                let ctrl = if fix.applied {
+                    status_badge(
+                        if fix.restart {
+                            "After restart".into()
+                        } else {
+                            "Optimal".into()
+                        },
+                        BadgeTone::Good,
+                    )
+                } else {
+                    Btn::secondary(
+                        format!("storage-fix-{}", fix.key),
+                        if busy { "Applying…" } else { "Apply" },
+                    )
+                    .compact()
+                    .busy(busy)
+                    .on_press(move |s: &mut AppState| s.apply_drive_fix(&key_s))
+                };
+                ListRow::new(fix.label.clone())
+                    .detail((!fix.detail.is_empty()).then(|| fix.detail.clone()))
+                    .control(ctrl)
+                    .build()
+            })
+            .collect();
+        drives_panel = drives_panel.child(list_card(Some("Drive settings"), None, fix_rows));
     }
 
     let mut compress_panel = col()
         .key("storage-compress-panel")
         .grow(1.0)
         .min_w(0.0)
-        .pt(18.0)
-        .px(24.0)
-        .pb(14.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .fill(BG)
-        .border(1.0, float_line())
-        .child(
-            el().w_full()
-                .pb(10.0)
-                .child(text("Compress games").font(type_title()).color(FG)),
-        );
+        .gap(PAGE_GAP)
+        .child(section_head("Compress games", None));
 
     if let Some(list) = compress {
         let eligible_count = list.games.iter().filter(|g| g.eligible).count();
         let all_armed = armed == Some("compress-all");
-        let mut saved_right = row().gap(8.0).center_y().child(status_badge(
+        let mut saved_right = row().gap(ROW_CONTROL_GAP).center_y().child(status_badge(
             format_bytes(list.saved),
             if list.saved > 0 {
                 BadgeTone::Good
@@ -639,223 +527,235 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
         ));
         if list.potential > 0 {
             let lbl = if all_armed {
-                format!("Compress {eligible_count} games?")
+                format!(
+                    "Compress {eligible_count} game{}?",
+                    if eligible_count == 1 { "" } else { "s" }
+                )
             } else {
                 "Compress all".into()
             };
-            saved_right = saved_right.child(
-                list_btn("storage-compress-all".into(), lbl, all_armed, false, false).on_press(
-                    |s: &mut AppState| {
-                        if s.pc.armed_confirm.as_deref() == Some("compress-all") {
-                            s.run_compress_all();
-                        } else {
-                            s.pc.armed_confirm = Some("compress-all".into());
-                        }
-                    },
-                ),
-            );
+            let btn = if all_armed {
+                Btn::primary("storage-compress-all", lbl)
+            } else {
+                Btn::secondary("storage-compress-all", lbl)
+            };
+            saved_right = saved_right.child(btn.compact().on_press(|s: &mut AppState| {
+                if s.pc.armed_confirm.as_deref() == Some("compress-all") {
+                    s.run_compress_all();
+                } else {
+                    s.pc.armed_confirm = Some("compress-all".into());
+                }
+            }));
         }
 
         let while_idle = list.settings.while_idle;
         let after_updates = list.settings.after_updates;
 
-        compress_panel = compress_panel
-            .child(
-                row()
-                    .w_full()
-                    .min_h(62.0)
-                    .py(10.0)
-                    .justify_between()
-                    .center_y()
-                    .child(
-                        col()
-                            .gap(2.0)
-                            .child(text("Saved").font(type_control()).color(FG))
-                            .children((list.potential > 0).then(|| {
-                                text(format!("{} more to save", format_bytes(list.potential)))
-                                    .font(type_small())
-                                    .color(fg_muted())
-                            }))
-                            .children(s.pc.compress_error.as_ref().map(|err| {
-                                text(err.clone()).font(type_small()).color(bad()).wrap()
-                            })),
-                    )
-                    .child(saved_right),
-            )
-            .child(el().w_full().h(1.0).fill(float_line()))
-            .child(
-                row()
-                    .w_full()
-                    .min_h(62.0)
-                    .py(10.0)
-                    .justify_between()
-                    .center_y()
-                    .child(text("Compress while idle").font(type_control()).color(FG))
-                    .child(
-                        inline_switch("compress-idle".into(), "Compress while idle", while_idle)
-                            .on_press(move |s: &mut AppState| {
-                                s.set_compress_settings(Some(!while_idle), None);
-                            }),
-                    ),
-            )
-            .child(el().w_full().h(1.0).fill(float_line()))
-            .child(
-                row()
-                    .w_full()
-                    .min_h(62.0)
-                    .py(10.0)
-                    .justify_between()
-                    .center_y()
-                    .child(
-                        text("Compress again after updates")
-                            .font(type_control())
-                            .color(FG),
-                    )
-                    .child(
-                        inline_switch(
-                            "compress-again".into(),
-                            "Compress again after updates",
-                            after_updates,
-                        )
+        let mut compress_rows = vec![
+            ListRow::new("Saved")
+                .detail(
+                    (list.potential > 0)
+                        .then(|| format!("{} more to save", format_bytes(list.potential))),
+                )
+                .error(s.pc.compress_error.clone())
+                .control(saved_right)
+                .build(),
+            ListRow::new("Compress while idle")
+                .control(
+                    Switch::new("compress-idle", "Compress while idle", while_idle)
+                        .compact()
                         .on_press(move |s: &mut AppState| {
-                            s.set_compress_settings(None, Some(!after_updates));
+                            s.set_compress_settings(Some(!while_idle), None);
                         }),
-                    ),
-            );
+                )
+                .build(),
+            ListRow::new("Compress again after updates")
+                .control(
+                    Switch::new(
+                        "compress-again",
+                        "Compress again after updates",
+                        after_updates,
+                    )
+                    .compact()
+                    .on_press(move |s: &mut AppState| {
+                        s.set_compress_settings(None, Some(!after_updates));
+                    }),
+                )
+                .build(),
+        ];
 
         for game in list.games.iter().filter(|g| g.compress.state != "refused") {
-            compress_panel = compress_panel.child(compress_game_row(game, armed));
+            compress_rows.push(compress_game_row(game, armed));
         }
+
+        compress_panel = compress_panel.child(list_card(None, None, compress_rows));
     } else {
         compress_panel = compress_panel.child(
-            text("Reading your games")
-                .font(type_body())
-                .color(fg_muted()),
+            page_card(None, None).child(
+                text("Reading your games…")
+                    .font(type_body())
+                    .color(fg_muted()),
+            ),
         );
     }
 
-    col()
+    let mut frame = page_frame("Storage")
         .key("storage-room")
-        .w_full()
-        .h_full()
-        .pt(64.0)
-        .px(10.0)
-        .pb(20.0)
-        .gap(14.0)
-        .on_key(|s: &mut AppState, ev, _| {
-            if ev.key == Key::Escape {
-                if s.pc.armed_confirm.is_some() {
-                    s.pc.armed_confirm = None;
-                } else {
+        .leading(
+            Btn::quiet("storage-back", "Exo AI")
+                .icon(icon_chevron_left(14.0, FG))
+                .on_press(|s: &mut AppState| {
                     s.pc.exo_ai_storage_open = false;
-                }
-                true
-            } else {
-                false
-            }
-        })
+                    s.pc.armed_confirm = None;
+                }),
+        )
+        .action(
+            Btn::secondary(
+                "storage-scan",
+                if s.pc.storage_scanning {
+                    "Scanning…"
+                } else {
+                    "Scan space"
+                },
+            )
+            .icon(icon_refresh(14.0, FG))
+            .busy(s.pc.storage_scanning)
+            .on_press(|s: &mut AppState| s.scan_storage_space()),
+        )
         .child(
             row()
                 .w_full()
-                .py(2.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    row()
-                        .gap(12.0)
-                        .center_y()
-                        .child(
-                            row()
-                                .key("storage-back")
-                                .role("button")
-                                .label("Exo AI")
-                                .focusable(true)
-                                .hit()
-                                .press_on_down()
-                                .press_scale(PRESS_SCALE)
-                                .cursor(Cursor::Pointer)
-                                .h(32.0)
-                                .pl(12.0)
-                                .pr(14.0)
-                                .gap(6.0)
-                                .center_y()
-                                .radius(RADIUS_PILL)
-                                .fill(subtle_fill())
-                                .border(1.0, float_line())
-                                .hover(hover_fill())
-                                .press(pressed_fill())
-                                .motion(SPRING_QUICK)
-                                .on_press(|s: &mut AppState| {
-                                    s.pc.exo_ai_storage_open = false;
-                                    s.pc.armed_confirm = None;
-                                })
-                                .child(icon_chevron_left(14.0, FG))
-                                .child(text("Exo AI").font(type_control()).color(FG)),
-                        )
-                        .child(
-                            row()
-                                .gap(12.0)
-                                .items_end()
-                                .child(text("Storage").font(type_page()).color(FG))
-                                .children(sub.map(|line| {
-                                    el().pb(4.0)
-                                        .child(text(line).font(type_small()).color(fg_muted()))
-                                })),
-                        ),
-                )
-                .child(
-                    row()
-                        .key("storage-scan")
-                        .role("button")
-                        .label(if s.pc.storage_scanning {
-                            "Scanning…"
-                        } else {
-                            "Scan space"
-                        })
-                        .focusable(true)
-                        .hit()
-                        .press_on_down()
-                        .press_scale(PRESS_SCALE)
-                        .cursor(Cursor::Pointer)
-                        .h(32.0)
-                        .px(12.0)
-                        .gap(6.0)
-                        .center_y()
-                        .radius(RADIUS_PILL)
-                        .fill(subtle_fill())
-                        .border(1.0, float_line())
-                        .hover(hover_fill())
-                        .press(pressed_fill())
-                        .motion(SPRING_QUICK)
-                        .on_press(|s: &mut AppState| s.scan_storage_space())
-                        .child(icon_refresh(14.0, FG))
-                        .child(
-                            text(if s.pc.storage_scanning {
-                                "Scanning…"
-                            } else {
-                                "Scan space"
-                            })
-                            .font(type_control())
-                            .color(FG),
-                        ),
-                ),
-        )
-        .child(
-            col()
-                .key("storage-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(
-                    row()
-                        .w_full()
-                        .items_start()
-                        .gap(10.0)
-                        .child(drives_panel)
-                        .child(compress_panel),
-                ),
-        )
+                .items_start()
+                .gap(PAGE_GAP)
+                .child(drives_panel)
+                .child(compress_panel),
+        );
+
+    if let Some(line) = sub {
+        frame = frame.status(text(line).font(type_small()).color(fg_muted()).truncate());
+    }
+
+    frame.build().on_key(|s: &mut AppState, ev, _| {
+        if ev.key == Key::Escape {
+            if s.pc.armed_confirm.is_some() {
+                s.pc.armed_confirm = None;
+            } else {
+                s.pc.exo_ai_storage_open = false;
+            }
+            true
+        } else {
+            false
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::shell;
+    use crate::state::{AppState, Room};
+    use exo_rpc::{
+        DriveFix, DriveHealth, DriveInfo, DriveSpaceBreakdown, DriveTemp, DriveVolume, DrivesReply,
+    };
+    use rune::{Env, Runtime};
+
+    fn storage_state() -> AppState {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::ExoAi);
+        s.pc.exo_ai_storage_open = true;
+        s.pc.drives = Some(DrivesReply {
+            ok: true,
+            message: None,
+            drives: vec![DriveInfo {
+                id: "disk0".into(),
+                model: "Samsung SSD 990 PRO 2TB".into(),
+                kind: "NVMe SSD".into(),
+                temperature: Some(DriveTemp {
+                    now: 41,
+                    warn: None,
+                }),
+                health: Some(DriveHealth {
+                    life_used: Some(3),
+                    ..Default::default()
+                }),
+                volumes: vec![DriveVolume {
+                    letter: "C".into(),
+                    total_gb: 1863.0,
+                    free_gb: 620.0,
+                }],
+                space: Some(DriveSpaceBreakdown {
+                    total: 2_000_000_000_000,
+                    free: 660_000_000_000,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            fixes: vec![DriveFix {
+                key: "trim".into(),
+                label: "Automatic TRIM".into(),
+                detail: "Keeps SSD write speeds steady".into(),
+                applied: false,
+                restart: false,
+            }],
+        });
+        s
+    }
+
+    #[test]
+    fn storage_drive_bar_scales_with_viewport_and_fits_inside_card() {
+        let mut wide = Runtime::new(
+            storage_state(),
+            shell::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        wide.frame(0.0);
+        wide.settle_all();
+        wide.frame(1.0 / 60.0);
+        let (wide_panel, _) = wide
+            .presented("storage-drives-panel")
+            .expect("wide drives panel");
+
+        let mut narrow = Runtime::new(
+            storage_state(),
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        narrow.frame(0.0);
+        narrow.settle_all();
+        narrow.frame(1.0 / 60.0);
+        let (narrow_panel, _) = narrow
+            .presented("storage-drives-panel")
+            .expect("narrow drives panel");
+
+        assert!(
+            narrow_panel[2] < wide_panel[2],
+            "drives panel should flex narrower at 1280x800 ({narrow_panel:?}) than 1920x1080 ({wide_panel:?})"
+        );
+        assert!(
+            narrow_panel[0] + narrow_panel[2] <= 1280.0,
+            "drives panel must stay inside 1280px viewport: {narrow_panel:?}"
+        );
+    }
+
+    #[test]
+    fn storage_disabled_fix_button_ignores_click() {
+        let mut s = storage_state();
+        s.pc.drive_fix_busy = Some("trim".into());
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (rect, _) = rt
+            .presented("storage-fix-trim")
+            .expect("storage fix button");
+        let cx = rect[0] + rect[2] * 0.5;
+        let cy = rect[1] + rect[3] * 0.5;
+        rt.pointer_move(cx, cy);
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(2.0 / 60.0);
+        assert_eq!(rt.state.pc.drive_fix_busy.as_deref(), Some("trim"));
+        assert!(rt.state.notice.is_none());
+    }
 }

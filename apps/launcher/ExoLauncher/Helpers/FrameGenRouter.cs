@@ -269,20 +269,23 @@ internal static class FrameGenRouter
             routes.Add(BuildActiveOrBrokenModRoute(gpu, input, mod, isOfflineAcMode, isOptInPve, entry));
         }
 
+        var hasActiveMod = routes.Any(r => r.Tier == TierMod);
+        var hasThirdPartyOrBrokenMod = mod is { State: "mod" or "broken" };
+
         var shipsDlss = input.ShipsDlssFg || (input.IsWutheringWaves && input.Dx12Mode) || WikiHasTech(input.FluidFacts.Wiki, "dlss");
         var shipsFsr = input.ShipsFsrFg || (input.IsWutheringWaves && input.Dx12Mode) || WikiHasTech(input.FluidFacts.Wiki, "fsr");
         var shipsXess = input.ShipsXessFg || (input.IsWutheringWaves && input.Dx12Mode) || WikiHasTech(input.FluidFacts.Wiki, "xess");
         var shipsXessDll = input.ShipsXessFgDll || (input.IsWutheringWaves && input.Dx12Mode);
 
-        AddNativeRoutes(routes, gpu, input, shipsDlss, shipsFsr, shipsXess, isOptInPve);
+        AddNativeRoutes(routes, gpu, input, shipsDlss, shipsFsr, shipsXess, isOptInPve, hasActiveMod);
 
         var hasUsableNative = routes.Any(r => r.Tier == TierNative);
-        var hasActiveMod = routes.Any(r => r.Tier == TierMod);
+        var addedAvailableMods = false;
 
         if (!hasActiveMod && !hasUsableNative && !blocksMods && !isOptInPve && !input.IsWutheringWaves && mod is { State: "off" })
         {
-            routes.Add(BuildAvailableModRoute(gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, allowAuto: !isOfflineAcMode));
-            hasActiveMod = true;
+            AddAvailableModRoutes(routes, gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, shipsDlss, allowAuto: !isOfflineAcMode);
+            addedAvailableMods = true;
         }
 
         AddDriverRoutes(routes, gpu, input, isCompetitive, apiUnsupported, hasUsableNative, shipsDlss, shipsXessDll);
@@ -294,9 +297,9 @@ internal static class FrameGenRouter
             && !isCompetitive;
         AddExternalExoFlowRoute(routes, gpu, input, acClass, allowsExoFlow);
 
-        if (!hasActiveMod && (isOptInPve || (!blocksMods && !hasUsableNative)))
+        if (!addedAvailableMods && !hasThirdPartyOrBrokenMod && (isOptInPve || !blocksMods))
         {
-            routes.Add(BuildAvailableModRoute(gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, allowAuto: !isOfflineAcMode && !isOptInPve));
+            AddAvailableModRoutes(routes, gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, shipsDlss, allowAuto: !hasActiveMod && !isOfflineAcMode && !isOptInPve && !hasUsableNative);
         }
 
         if (routes.Count == 0)
@@ -331,7 +334,8 @@ internal static class FrameGenRouter
         bool shipsDlss,
         bool shipsFsr,
         bool shipsXess,
-        bool autoEnableConfig = false)
+        bool autoEnableConfig = false,
+        bool hasActiveMod = false)
     {
         var fsrSupported = input.IsWutheringWaves ? gpu.SupportsFsrFgWuWa : gpu.SupportsFsrFg;
         var dx12Hint = input.IsWutheringWaves ? " Requires DirectX 12 in Wuthering Waves." : "";
@@ -339,6 +343,7 @@ internal static class FrameGenRouter
         var acNote = "Safe: built into the game with no DLLs placed or hooked.";
         var configAuto = input.IsWutheringWaves && autoEnableConfig;
         var configHow = configAuto ? "Enabled automatically via LocalStorage and Engine.ini settings in Best settings." : null;
+        var nativeActive = !hasActiveMod && !input.SmoothMotionEnabled && !input.ExoFlowEnabled;
 
         void TryAddDlss()
         {
@@ -359,7 +364,7 @@ internal static class FrameGenRouter
                 AutoEnable: configAuto && routes.Count == 0,
                 LatencyNote: latency,
                 Selectable: true,
-                Active: !input.SmoothMotionEnabled && !input.ExoFlowEnabled,
+                Active: nativeActive,
                 HowToEnable: configHow));
         }
 
@@ -380,7 +385,7 @@ internal static class FrameGenRouter
                 AutoEnable: configAuto && routes.Count == 0,
                 LatencyNote: latency,
                 Selectable: true,
-                Active: !input.SmoothMotionEnabled && !input.ExoFlowEnabled,
+                Active: nativeActive,
                 HowToEnable: configHow));
         }
 
@@ -401,7 +406,7 @@ internal static class FrameGenRouter
                 AutoEnable: configAuto && routes.Count == 0,
                 LatencyNote: latency,
                 Selectable: true,
-                Active: !input.SmoothMotionEnabled && !input.ExoFlowEnabled,
+                Active: nativeActive,
                 HowToEnable: configHow));
         }
 
@@ -493,17 +498,58 @@ internal static class FrameGenRouter
             Reason: broken ? summary : null);
     }
 
-    private static FrameGenRoute BuildAvailableModRoute(FrameGenGpu gpu, FrameGenGameInput input, DlssSwapService.FrameGenStatus? mod, Models.GameEntry entry, bool isOfflineAcMode, bool isOptInPve, string? antiCheatLabel, bool allowAuto = true)
+    private static void AddAvailableModRoutes(
+        List<FrameGenRoute> routes,
+        FrameGenGpu gpu,
+        FrameGenGameInput input,
+        DlssSwapService.FrameGenStatus? mod,
+        Models.GameEntry entry,
+        bool isOfflineAcMode,
+        bool isOptInPve,
+        string? antiCheatLabel,
+        bool shipsDlss,
+        bool allowAuto)
     {
-        var path = mod?.Path;
-        if (string.IsNullOrWhiteSpace(path))
+        var primaryPath = mod?.Path;
+        if (string.IsNullOrWhiteSpace(primaryPath))
         {
-            path = gpu.Vendor == "nvidia" && gpu.Series is 20 or 30 && input.ShipsDlssFg
+            primaryPath = gpu.Vendor == "nvidia" && gpu.Series is 20 or 30 && shipsDlss
                 ? (input.ExoFgBridgeAvailable ? "exo_fg_bridge" : "dlss")
-                : input.ShipsDlssFg
+                : shipsDlss
                     ? "fsr"
                     : "optifg";
         }
+        var primary = BuildAvailableModRouteForPath(gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, primaryPath, useModPackage: true, allowAuto: allowAuto);
+        if (!routes.Any(r => string.Equals(r.Id, primary.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            routes.Add(primary);
+        }
+
+        if (gpu.Vendor == "nvidia" && gpu.Series is 20 or 30 && shipsDlss)
+        {
+            var secondaryPath = primary.Id == RouteModOptiScaler
+                ? (input.ExoFgBridgeAvailable ? "exo_fg_bridge" : "dlss")
+                : "fsr";
+            var secondary = BuildAvailableModRouteForPath(gpu, input, mod, entry, isOfflineAcMode, isOptInPve, antiCheatLabel, secondaryPath, useModPackage: false, allowAuto: false);
+            if (!routes.Any(r => string.Equals(r.Id, secondary.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                routes.Add(secondary);
+            }
+        }
+    }
+
+    private static FrameGenRoute BuildAvailableModRouteForPath(
+        FrameGenGpu gpu,
+        FrameGenGameInput input,
+        DlssSwapService.FrameGenStatus? mod,
+        Models.GameEntry entry,
+        bool isOfflineAcMode,
+        bool isOptInPve,
+        string? antiCheatLabel,
+        string path,
+        bool useModPackage,
+        bool allowAuto)
+    {
         var (id, defaultLabel) = path switch
         {
             "exo_fg_bridge" => (RouteModExoFgBridge, "Exo FG Bridge (FSR 3.1)"),
@@ -514,7 +560,7 @@ internal static class FrameGenRouter
             "optifg" => (RouteModOptiScaler, "OptiScaler FG"),
             _ => (RouteModOptiScaler, "OptiScaler"),
         };
-        var label = mod?.Package ?? defaultLabel;
+        var label = useModPackage ? (mod?.Package ?? defaultLabel) : defaultLabel;
         var offlineNote = isOfflineAcMode ? FrameGenAntiCheat.OfflineNote(entry) : null;
         var warning = isOptInPve ? mod?.RiskWarning ?? FrameGenAntiCheat.BanRiskWarning(entry, input.AntiCheat.Name ?? antiCheatLabel) : null;
         var needsConfirm = isOptInPve && mod?.RiskAccepted != true;

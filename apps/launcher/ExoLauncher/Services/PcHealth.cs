@@ -35,8 +35,33 @@ internal static partial class PcHealth
     /// <summary>A PC with two graphics chips: the one Windows picks to save power, and the one it picks for performance.</summary>
     internal sealed record HybridGpu(string PowerSaving, string HighPerformance);
 
-    /// <summary>A discrete graphics card's active and maximum PCIe link widths (e.g. running at x8 on an x16 slot).</summary>
-    internal sealed record PcieLink(string AdapterName, uint CurrentWidth, uint MaxWidth);
+    internal sealed record PcieLink(
+        string AdapterName,
+        uint CurrentWidth,
+        uint MaxWidth,
+        uint CardMaxGen = 0,
+        uint SlotMaxGen = 0,
+        uint CurrentGen = 0,
+        uint SlotMaxWidth = 0);
+
+    internal readonly record struct PcieLinkVerdict(uint EffectiveGen, uint EffectiveWidth, bool Reduced, string? Reason);
+
+    internal static PcieLinkVerdict EvaluatePcieLink(PcieLink link)
+    {
+        var effectiveWidth = link.CurrentWidth > 0 ? link.CurrentWidth : link.MaxWidth;
+        var effectiveGen = (link.CardMaxGen, link.SlotMaxGen) switch
+        {
+            (> 0, > 0) => Math.Min(link.CardMaxGen, link.SlotMaxGen),
+            (> 0, 0) => link.CardMaxGen,
+            (0, > 0) => link.SlotMaxGen,
+            _ => link.CurrentGen >= 2 ? link.CurrentGen : 0u,
+        };
+        if (link.CurrentWidth > 0 && link.MaxWidth >= 8 && link.CurrentWidth < link.MaxWidth)
+            return new(effectiveGen, effectiveWidth, true, $"Running at PCIe x{link.CurrentWidth} instead of x{link.MaxWidth}. Move the card to the top PCIe x16 slot or reseat it.");
+        if (link.SlotMaxGen > 0 && link.CardMaxGen > 0 && link.SlotMaxGen < link.CardMaxGen)
+            return new(effectiveGen, effectiveWidth, true, $"Slot limits the card to PCIe {link.SlotMaxGen}.0 instead of PCIe {link.CardMaxGen}.0. Move the card to the top PCIe slot or check BIOS link speed settings.");
+        return new(effectiveGen, effectiveWidth, false, null);
+    }
 
     internal sealed record MemorySlot(bool Populated, byte FormFactor, byte MemoryType, string? DeviceLocator, string? BankLocator);
 
@@ -167,8 +192,8 @@ internal static partial class PcHealth
             items.Add(r.FastGpuForGames
                 ? new("gpupref", "Graphics for games", $"Your games run on the {two.HighPerformance}, not the {two.PowerSaving}.", Applied: true, CanUndo: true)
                 : new("gpupref", "Graphics for games", $"Windows may run games on the {two.PowerSaving}, not the {two.HighPerformance}."));
-        if (!r.Laptop && r.GpuPcie is { CurrentWidth: > 0, MaxWidth: >= 8 } pcie && pcie.CurrentWidth < pcie.MaxWidth)
-            items.Add(new("pcie", "Graphics card slot", $"Running at PCIe x{pcie.CurrentWidth} instead of x{pcie.MaxWidth}. Move the card to the top PCIe x16 slot or reseat it."));
+        if (!r.Laptop && r.GpuPcie is { } pcie && EvaluatePcieLink(pcie) is { Reduced: true, Reason: { } pcieWhy })
+            items.Add(new("pcie", "Graphics card slot", pcieWhy));
         if (!r.Laptop && r.Hybrid is { } hybrid && r.PrimaryOnIntegrated)
             items.Add(new("gpucable", "Display cable", $"Your main monitor is plugged into the motherboard ({hybrid.PowerSaving}) instead of your {hybrid.HighPerformance}. Move the cable to the graphics card for full performance."));
         if (r.OsBuild > 0 && r.OsBuild < SystemTuning.Win11_24H2Build && IsRyzenZen3Plus(r.Cpu))

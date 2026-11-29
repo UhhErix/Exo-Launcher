@@ -4,7 +4,7 @@ namespace ExoLauncher.Services;
 
 internal static class FrameGenAntiCheat
 {
-    internal const string OnlineBlockedMessage = "Mods would get you banned";
+    internal const string OnlineBlockedMessage = "Not available: this game's anti-cheat bans modified files";
 
     internal static AntiCheatCheck.Answer AnswerFor(GameEntry? game, string? antiCheatLabel)
     {
@@ -18,8 +18,9 @@ internal static class FrameGenAntiCheat
             return new(AntiCheatCheck.Kind.None, [], "clean");
         }
 
-        if (AntiCheatCheck.IsUnknownLabel(antiCheatLabel))
-            return new(AntiCheatCheck.Kind.Unknown, [], antiCheatLabel);
+        if (AntiCheatCheck.IsUnknownLabel(antiCheatLabel)
+            || string.Equals(antiCheatLabel.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase))
+            return new(AntiCheatCheck.Kind.Unknown, [], antiCheatLabel.Trim());
 
         return new(AntiCheatCheck.Kind.Found, [antiCheatLabel], "framegen");
     }

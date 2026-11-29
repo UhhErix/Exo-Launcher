@@ -187,7 +187,7 @@ public sealed class ExoEqTests
         Assert.Equal("ZiiGaat Lush", store.LucidHeadphone);
         Assert.Equal([Phones], store.LucidOutputs);
         Assert.True(store.On);
-        Assert.Equal((true, "22:30", "07:00", false), (store.Night.On, store.Night.Start, store.Night.End, store.Night.Sync));
+        Assert.True(store.Night.On);
         // Valorant keeps the sound chosen in Exo; Rust is not Rusty Lake; Fortnite had no game EQ.
         Assert.Equal(new Dictionary<string, string> { ["riot:valorant"] = ExoEqSounds.Vocal, ["steam:730"] = ExoEqSounds.Footsteps, ["bnet:cod"] = ExoEqSounds.Footsteps },
             store.Games.OrderBy(g => g.Key).ToDictionary());
@@ -270,6 +270,76 @@ public sealed class ExoEqTests
 
         // Truncated or missing tags return null cleanly.
         Assert.Null(ExoEq.NightLightSchedule([0x43, 0x42, 0x01, 0x00]));
+    }
+
+    [Fact]
+    public void Night_light_active_parses_cloudstore_state_on_and_off()
+    {
+        byte[] on = Convert.FromHexString("434201000A0201002A06CC93EFD7062A2B0E15434201001000D00A02C61400");
+        byte[] off = Convert.FromHexString("434201000A0201002A06CC93EFD7062A2B0E1343420100D00A02C61400");
+        Assert.True(ExoEq.NightLightActive(on));
+        Assert.False(ExoEq.NightLightActive(off));
+        Assert.False(ExoEq.NightLightActive([0x43, 0x42, 0x01, 0x00]));
+    }
+
+    [Fact]
+    public void Night_schedule_follows_windows_night_light_then_sun_then_fixed_21_to_07()
+    {
+        TimeSpan T(int h, int m = 0) => new(h, m, 0);
+        var day = DateTime.Today.AddHours(14);
+        var night = DateTime.Today.AddHours(22);
+
+        var nlOn = ExoEq.ResolveNightSchedule(day, windowsNightLightOn: true, windowsNightLightSchedule: null, sun: (T(19), T(6)));
+        Assert.Equal(NightScheduleSource.WindowsNightLight, nlOn.Source);
+        Assert.True(nlOn.Active);
+
+        var nlScheduledIn = ExoEq.ResolveNightSchedule(night, windowsNightLightOn: false, windowsNightLightSchedule: (T(21, 30), T(6, 30)), sun: (T(18), T(7)));
+        Assert.Equal(NightScheduleSource.WindowsNightLight, nlScheduledIn.Source);
+        Assert.True(nlScheduledIn.Active);
+
+        var nlScheduledOut = ExoEq.ResolveNightSchedule(day, windowsNightLightOn: false, windowsNightLightSchedule: (T(21, 30), T(6, 30)), sun: (T(18), T(7)));
+        Assert.Equal(NightScheduleSource.WindowsNightLight, nlScheduledOut.Source);
+        Assert.False(nlScheduledOut.Active);
+
+        var sunIn = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(20), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: (T(18, 45), T(6, 15)));
+        Assert.Equal(NightScheduleSource.Sun, sunIn.Source);
+        Assert.True(sunIn.Active);
+
+        var sunOut = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(10), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: (T(18, 45), T(6, 15)));
+        Assert.Equal(NightScheduleSource.Sun, sunOut.Source);
+        Assert.False(sunOut.Active);
+
+        var fixedBefore = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(20).AddMinutes(59), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null);
+        Assert.Equal(NightScheduleSource.Fixed, fixedBefore.Source);
+        Assert.False(fixedBefore.Active);
+
+        var fixedStart = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(21), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null);
+        Assert.Equal(NightScheduleSource.Fixed, fixedStart.Source);
+        Assert.True(fixedStart.Active);
+
+        var fixedEndBefore = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(6).AddMinutes(59), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null);
+        Assert.Equal(NightScheduleSource.Fixed, fixedEndBefore.Source);
+        Assert.True(fixedEndBefore.Active);
+
+        var fixedEnd = ExoEq.ResolveNightSchedule(DateTime.Today.AddHours(7), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null);
+        Assert.Equal(NightScheduleSource.Fixed, fixedEnd.Source);
+        Assert.False(fixedEnd.Active);
+
+        var offStore = new EqStore { Night = new EqNight { On = false } };
+        Assert.False(ExoEq.NightNow(offStore, night, windowsNightLightOn: true, windowsNightLightSchedule: null, sun: null));
+    }
+
+    [Fact]
+    public void Old_eq_store_with_custom_night_hours_reads_cleanly_as_automatic()
+    {
+        var store = EqStore.Read("""{"version":1,"on":true,"night":{"on":true,"start":"23:30","end":"05:00","sync":false}}""");
+        Assert.True(store.Night.On);
+        Assert.True(ExoEq.NightNow(store, DateTime.Today.AddHours(21).AddMinutes(15), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null));
+        Assert.False(ExoEq.NightNow(store, DateTime.Today.AddHours(14), windowsNightLightOn: false, windowsNightLightSchedule: null, sun: null));
+        var saved = store.Text();
+        Assert.DoesNotContain("\"start\"", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"end\"", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"sync\"", saved, StringComparison.Ordinal);
     }
 
     [Theory]

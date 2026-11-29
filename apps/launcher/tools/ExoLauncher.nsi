@@ -44,6 +44,8 @@
 
 Unicode true
 ManifestDPIAware true
+ManifestLongPathAware true
+ManifestSupportedOS Win10
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
@@ -126,6 +128,8 @@ VIAddVersionKey /LANG=1033 "CompanyName" "${PRODUCT_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT_NAME} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey /LANG=1033 "InternalName" "ExoLauncher-Setup"
+VIAddVersionKey /LANG=1033 "OriginalFilename" "ExoLauncher-Setup.exe"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 ${PRODUCT_COPYRIGHT}"
 
 ; Layout is in 100% pixels on a 460 x 472 window; Px scales one value to this screen.

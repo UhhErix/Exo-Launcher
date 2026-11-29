@@ -2,10 +2,11 @@ use crate::image_cache::CacheRoom;
 use crate::library_state::gift_key;
 use crate::state::AppState;
 use exo_kit::{
-    BG, ExoGlass, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    SPRING_QUICK, apply_glass, bad, fg_muted, glass_control_fill, glass_rim, good, hover_fill,
-    icon_gift, popover_transition_for, pressed_fill, surface_card, type_control, type_section,
-    type_small,
+    BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRESS_SCALE,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, apply_glass, bad, card_border, fg_muted, focus_ring_color, hover_fill,
+    icon_gift, popover_transition_for, pressed_fill, scrim_fill, status_dot, surface_card,
+    type_section, type_small,
 };
 use exo_rpc::StoreGift;
 use rune::{Align, Cursor, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
@@ -22,10 +23,13 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             .key("home-gifts-pill")
             .role("button")
             .label(label.clone())
+            .expanded(s.lib.gifts_open)
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .h(34.0)
             .px(12.0)
             .gap(7.0)
@@ -33,16 +37,17 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(|s: &mut AppState| {
                 s.lib.gifts_open = !s.lib.gifts_open;
                 s.library_more_open = false;
                 s.library_add_open = false;
             })
-            .child(el().size(6.0, 6.0).radius(3.0).fill(good()))
+            .child(status_dot(BadgeTone::Good, 6.0, None))
             .child(icon_gift(14.0, FG))
             .child(text(label).font(type_small()).color(FG)),
-        ExoGlass::Tinted(good().alpha(0.32)),
+        ExoGlass::Control,
     ))
 }
 
@@ -63,6 +68,8 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let panel = apply_glass(
         col()
             .key("gifts-popover-panel")
+            .role("dialog")
+            .label("Gifts waiting")
             .w(560.0)
             .radius(RADIUS_PANEL)
             .continuous_corners()
@@ -80,7 +87,11 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
     .pt(10.0)
     .pb(12.0)
     .gap(8.0)
-    .child(text("Gifts waiting").font(type_small()).color(fg_muted()))
+    .child(
+        text("Gifts waiting")
+            .font(type_small())
+            .color(FG.alpha(0.82)),
+    )
     .child(
         col()
             .w_full()
@@ -93,10 +104,12 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     vec![
         el().key("gifts-popover-root")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
             .modal_tx(true, |s: &mut AppState, _: &mut Tx| {
                 s.lib.gifts_open = false
             })
+            .modal_live(["top-bar", "home-gifts-pill"])
+            .modal_scrim(scrim_fill())
             .child(panel),
     ]
 }
@@ -120,7 +133,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
             .radius(RADIUS_CARD)
             .center()
             .fill(BG)
-            .border(1.0, glass_rim())
+            .border(1.0, card_border())
             .child(icon_gift(24.0, fg_muted()))
     };
 
@@ -128,13 +141,15 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         text(gift.title.clone())
             .font(type_section())
             .color(FG)
+            .w_full()
             .truncate(),
     );
     if let Some(sender) = gift.sender.as_deref().filter(|v| !v.trim().is_empty()) {
         copy = copy.child(
             text(format!("From {sender}"))
                 .font(type_small())
-                .color(fg_muted())
+                .color(FG.alpha(0.82))
+                .w_full()
                 .truncate(),
         );
     }
@@ -142,7 +157,8 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         copy = copy.child(
             text(msg.to_string())
                 .font(type_small())
-                .color(fg_muted())
+                .color(FG.alpha(0.82))
+                .w_full()
                 .wrap(),
         );
     }
@@ -151,6 +167,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
             text(error_text.clone())
                 .font(type_small())
                 .color(bad())
+                .w_full()
                 .wrap(),
         );
     }
@@ -166,40 +183,9 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     } else {
         "Decline"
     };
-    let decline_btn = row()
-        .key(format!("gift-decline-{key}"))
-        .role("button")
-        .label(decline_label)
-        .cursor(if busy {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .focusable(!busy)
+    let decline_btn = Btn::danger(format!("gift-decline-{key}"), decline_label)
+        .armed(decline_armed)
         .disabled(busy)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(if decline_armed {
-            bad()
-        } else {
-            glass_control_fill()
-        })
-        .hover(if decline_armed {
-            bad().alpha(0.9)
-        } else {
-            hover_fill()
-        })
-        .press(pressed_fill())
-        .border(
-            if decline_armed { 0.0 } else { 1.0 },
-            if decline_armed { bad() } else { glass_rim() },
-        )
-        .motion(SPRING_QUICK)
         .on_press_tx(move |s: &mut AppState, tx| {
             if s.is_confirm_armed(&confirm_key_cb) {
                 s.disarm_confirm();
@@ -207,36 +193,14 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
             } else {
                 s.arm_confirm_key(&confirm_key_cb, tx);
             }
-        })
-        .child(text(decline_label).font(type_control()).color(FG));
+        });
 
     let accept_label = if busy { "Accepting…" } else { "Accept" };
-    let accept_btn = row()
-        .key(format!("gift-accept-{key}"))
-        .role("button")
-        .label(accept_label)
-        .cursor(if busy {
-            Cursor::NotAllowed
-        } else {
-            Cursor::Pointer
-        })
-        .focusable(!busy)
-        .disabled(busy)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .hover(FG.alpha(0.92))
-        .press(FG.alpha(0.84))
-        .motion(SPRING_QUICK)
+    let accept_btn = Btn::primary(format!("gift-accept-{key}"), accept_label)
+        .busy(busy)
         .on_press(move |s: &mut AppState| {
             s.answer_gift(&store_acc, &id_acc, true);
-        })
-        .child(text(accept_label).font(type_control()).color(PRIMARY_FG));
+        });
 
     row()
         .key(format!("gift-row-{key}"))
@@ -248,7 +212,8 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         .center_y()
         .radius(RADIUS_CARD)
         .fill(surface_card())
-        .border(1.0, glass_rim())
+        .border(1.0, card_border())
+        .motion(SPRING_MOVE)
         .child(art)
         .child(copy)
         .child(

@@ -29,11 +29,11 @@ public sealed class DiscordVoiceTests
     }
 
     [Fact]
-    public void ExoOnIsFalseWhenStandardSuppressionIsSelected()
+    public void ExoOnIsAlwaysAutomaticRegardlessOfLegacySettings()
     {
         Assert.True(VoiceProcessing.ExoOn(new AppSettings { DiscordNoiseSuppression = true, DiscordNoiseSuppressionKind = "exo" }));
-        Assert.False(VoiceProcessing.ExoOn(new AppSettings { DiscordNoiseSuppression = true, DiscordNoiseSuppressionKind = "standard" }));
-        Assert.False(VoiceProcessing.ExoOn(new AppSettings { DiscordNoiseSuppression = false, DiscordNoiseSuppressionKind = "exo" }));
+        Assert.True(VoiceProcessing.ExoOn(new AppSettings { DiscordNoiseSuppression = true, DiscordNoiseSuppressionKind = "standard" }));
+        Assert.True(VoiceProcessing.ExoOn(new AppSettings { DiscordNoiseSuppression = false, DiscordNoiseSuppressionKind = "exo" }));
     }
 
     [Fact]
@@ -470,20 +470,69 @@ public sealed class VoiceChainTests
         Assert.Equal(("exo", "exo", true), (processing.Profile, processing.Suppressor, processing.NoiseSuppression));
     }
 
-    // The settings' kind becomes the chain's suppressor: Exo Voice (and older kinds) run Exo's own chain as the
-    // Exo profile, Standard runs plain (the custom profile: none of Exo's shaping stages), off is off.
     [Fact]
     public void TheNoiseSuppressionKindChoosesTheChain()
     {
-        var settings = new AppSettings { DiscordNoiseSuppression = true };
-        foreach (var (kind, profile, suppressor) in new[] { ("exo", "exo", "exo"), ("ai", "exo", "ai"), ("krisp", "exo", "exo"), ("an-older-kind", "exo", "exo"), ("standard", "custom", "standard") })
+        var settings = new AppSettings
+        {
+            DiscordNoiseSuppression = false,
+            DiscordEchoCancellation = false,
+            DiscordAutoSensitivity = false,
+            DiscordSensitivity = -30,
+            DiscordMicAutoGain = true,
+            DiscordVoiceTier = "cpu",
+            DiscordPushToTalk = true,
+            DiscordPttDelay = 120,
+        };
+        foreach (var kind in new[] { "exo", "ai", "krisp", "an-older-kind", "standard", "exo-dfn3" })
         {
             settings.DiscordNoiseSuppressionKind = kind;
             var processing = VoiceProcessing.From(settings);
-            Assert.Equal((profile, suppressor, true), (processing.Profile, processing.Suppressor, processing.NoiseSuppression));
+            Assert.True(VoiceProcessing.ExoOn(settings));
+            Assert.Equal(("exo", "exo", true), (processing.Profile, processing.Suppressor, processing.NoiseSuppression));
+            Assert.True(processing.EchoCancellation);
+            Assert.True(processing.AutoSensitivity);
+            Assert.Equal("auto", processing.VoiceTier);
+            Assert.False(processing.MicAutoGain);
+            Assert.True(processing.PushToTalk);
+            Assert.Equal(120, processing.PttDelay);
         }
-        settings.DiscordNoiseSuppression = false;
-        Assert.False(VoiceProcessing.From(settings).NoiseSuppression);
+    }
+
+    [Fact]
+    public void VoiceChainFallsBackAutomaticallyOnFailureAndCollapse()
+    {
+        using var chain = new VoiceChain { StepsAside = false };
+        Assert.Equal(0, chain.FallbackTier);
+
+        var speech = new float[VoiceAudio.FrameFloats];
+        for (var i = 0; i < speech.Length; i++) speech[i] = 0.2f * MathF.Sin(i * 0.05f);
+
+        var nanFrame = new float[VoiceAudio.FrameFloats];
+        nanFrame[10] = float.NaN;
+        Assert.False(chain.CheckSuppressionHealth(speech, nanFrame, failed: false, "Exo neural suppressor"));
+        Assert.Equal(1, chain.FallbackTier);
+        Assert.Equal(speech[10], nanFrame[10]);
+
+        var failedFrame = new float[VoiceAudio.FrameFloats];
+        Assert.False(chain.CheckSuppressionHealth(speech, failedFrame, failed: true, "DeepFilterNet suppressor"));
+        Assert.Equal(2, chain.FallbackTier);
+        Assert.Equal(speech[0], failedFrame[0]);
+
+        var silentFrame = new float[VoiceAudio.FrameFloats];
+        for (var i = 0; i < VoiceChain.CollapseFrameLimit - 1; i++)
+        {
+            Array.Clear(silentFrame);
+            Assert.True(chain.CheckSuppressionHealth(speech, silentFrame, failed: false, "standard suppressor"));
+            Assert.Equal(2, chain.FallbackTier);
+        }
+        Array.Clear(silentFrame);
+        Assert.False(chain.CheckSuppressionHealth(speech, silentFrame, failed: false, "standard suppressor"));
+        Assert.Equal(3, chain.FallbackTier);
+        Assert.Equal(speech[5], silentFrame[5]);
+
+        chain.Process(new float[VoiceAudio.FrameFloats], VoiceProcessing.ExoVoice, "mic-a", systemGain: false);
+        Assert.Equal(0, chain.FallbackTier);
     }
 
     [Fact]

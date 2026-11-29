@@ -228,6 +228,8 @@ pub struct DiscordGifsReply {
     #[serde(default)]
     pub ok: bool,
     #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
     pub gifs: Option<Vec<DiscordGif>>,
 }
 

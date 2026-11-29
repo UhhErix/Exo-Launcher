@@ -103,6 +103,59 @@ public sealed class FrameGenRouterTests
         Assert.False(mod.AutoEnable);
         Assert.True(mod.RequiresRiskConfirm);
         Assert.Equal(AntiCheatClass.BanRiskConfirmation("Wuthering Waves", "Anti-Cheat Expert"), mod.RiskWarning);
+        var opti = Assert.Single(decision.Routes, r => r.Id == RouteModOptiScaler);
+        Assert.True(opti.Selectable);
+        Assert.False(opti.AutoEnable);
+        Assert.True(opti.RequiresRiskConfirm);
+        Assert.Equal(AntiCheatClass.BanRiskConfirmation("Wuthering Waves", "Anti-Cheat Expert"), opti.RiskWarning);
+        AssertAllRouteMetadataPresent(decision);
+    }
+
+    [Fact]
+    public void CleanGameWithNativeFsrAndDlssgOnRtx3070OffersBothDlssgSm86AndOptiScalerWithoutPrompt()
+    {
+        var ms2 = new FrameGenGameInput(
+            GameId: "steam:2584270",
+            Title: "Mortal Shell II",
+            Installed: true,
+            Readable: true,
+            IsWutheringWaves: false,
+            IsRiot: false,
+            AntiCheat: NoAntiCheat,
+            AllowsPlacedMods: true,
+            ShipsDlssFg: true,
+            ShipsFsrFg: true,
+            ShipsXessFg: false,
+            ShipsXessFgDll: false,
+            ModStatus: new DlssSwapService.FrameGenStatus("native", Path: "dlss", Package: "DLSSG SM86", CanToggle: true),
+            FluidFacts: SinglePlayerFacts("Mortal Shell II"));
+
+        var decision = Decide(Rtx3070(), ms2);
+
+        Assert.Equal(RouteNativeFsr, decision.BestRouteId);
+        var dlssg = Assert.Single(decision.Routes, r => r.Id == RouteModDlssg);
+        Assert.True(dlssg.Selectable);
+        Assert.False(dlssg.RequiresRiskConfirm);
+        Assert.Equal("safe", dlssg.AntiCheatVerdict);
+        var opti = Assert.Single(decision.Routes, r => r.Id == RouteModOptiScaler);
+        Assert.True(opti.Selectable);
+        Assert.False(opti.RequiresRiskConfirm);
+        Assert.Equal("safe", opti.AntiCheatVerdict);
+        AssertAllRouteMetadataPresent(decision);
+    }
+
+    [Fact]
+    public void WuWaWithUnknownScanStillConsultsPerGameTableAndOffersBothOptInMods()
+    {
+        var decision = Decide(Rtx3070(), WuWaInput() with
+        {
+            AntiCheat = UnknownAntiCheat,
+            ModStatus = new DlssSwapService.FrameGenStatus("native", Path: "dlss", Package: "DLSSG SM86", AntiCheat: AntiCheatCheck.Unreadable, CanToggle: true),
+        });
+
+        Assert.NotEqual(RouteUnavailable, decision.BestRouteId);
+        Assert.Contains(decision.Routes, r => r.Id == RouteModDlssg && r.Selectable && r.RequiresRiskConfirm);
+        Assert.Contains(decision.Routes, r => r.Id == RouteModOptiScaler && r.Selectable && r.RequiresRiskConfirm);
         AssertAllRouteMetadataPresent(decision);
     }
 
@@ -192,17 +245,35 @@ public sealed class FrameGenRouterTests
         Assert.True(modRoute.AutoEnable);
         Assert.Equal("safe", modRoute.AntiCheatVerdict);
 
-        var acGame = cleanGame with
+        var compAcGame = cleanGame with
         {
+            GameId = "steam:1172470",
+            Title = "Apex Legends",
             AntiCheat = EacAntiCheat,
             AllowsPlacedMods = false,
             ModStatus = new DlssSwapService.FrameGenStatus("note", AntiCheat: "Easy Anti-Cheat", Note: FrameGenAntiCheat.OnlineBlockedMessage),
         };
-        var acDecision = Decide(Rtx3070(), acGame);
+        var acDecision = Decide(Rtx3070(), compAcGame);
         Assert.Equal(RouteUnavailable, acDecision.BestRouteId);
         Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, acDecision.Word);
         Assert.DoesNotContain(acDecision.Routes, r => r.Tier == TierMod);
         AssertAllRouteMetadataPresent(acDecision);
+
+        var unlistedOptInGame = cleanGame with
+        {
+            GameId = "steam:999812",
+            Title = "Unlisted Co-op RPG",
+            AntiCheat = EacAntiCheat,
+            AllowsPlacedMods = false,
+            ModStatus = new DlssSwapService.FrameGenStatus("off", Path: "fsr", AntiCheat: "Easy Anti-Cheat", CanToggle: true, RiskWarning: AntiCheatClass.BanRiskConfirmation("Unlisted Co-op RPG", "Easy Anti-Cheat")),
+            FluidFacts = SinglePlayerFacts("Unlisted Co-op RPG"),
+        };
+        var optInDecision = Decide(Rtx3070(), unlistedOptInGame);
+        var optInMod = Assert.Single(optInDecision.Routes, r => r.Id == RouteModOptiScaler);
+        Assert.False(optInMod.AutoEnable);
+        Assert.True(optInMod.RequiresRiskConfirm);
+        Assert.Equal("confirm", optInMod.AntiCheatVerdict);
+        AssertAllRouteMetadataPresent(optInDecision);
     }
 
     [Fact]
@@ -447,15 +518,14 @@ public sealed class FrameGenRouterTests
         Assert.Equal(RouteUnavailable, competitivePvpEac.BestRouteId);
         Assert.DoesNotContain(competitivePvpEac.Routes, r => r.Id == RouteExternalExoFlow);
 
-        var unlistedEacFailsClosed = Decide(Rtx3070(), baseInput with
+        var unlistedEacOptIn = Decide(Rtx3070(), baseInput with
         {
             GameId = "steam:9999991",
-            Title = "Mystery EAC Shooter",
+            Title = "Mystery EAC Co-op",
             AntiCheat = EacAntiCheat,
-            FluidFacts = SinglePlayerFacts("Mystery EAC Shooter", over60: false),
+            FluidFacts = SinglePlayerFacts("Mystery EAC Co-op", over60: false),
         });
-        Assert.Equal(RouteUnavailable, unlistedEacFailsClosed.BestRouteId);
-        Assert.DoesNotContain(unlistedEacFailsClosed.Routes, r => r.Id == RouteExternalExoFlow);
+        Assert.Contains(unlistedEacOptIn.Routes, r => r.Id == RouteExternalExoFlow);
 
         var unknownAntiCheat = Decide(Rtx3070(), baseInput with
         {

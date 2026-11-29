@@ -41,7 +41,6 @@ use std::collections::{HashMap, HashSet};
 pub const OBS_OVERLAY_URL: &str = "http://127.0.0.1:9364/achievements";
 pub const RIOT_PRIVACY_URL: &str = "https://privacy.riotgames.com";
 pub const PRIVACY_URL: &str = "https://getexo.app/privacy";
-pub const CHANGELOG_URL: &str = "https://getexo.app/changelog";
 pub const SUPPORT_URL: &str = "https://www.buymeacoffee.com/UhhErix";
 pub const RECOVERY_CODE_LENGTH: usize = 24;
 pub const MAX_REPORT_MESSAGE: usize = 4000;
@@ -101,8 +100,34 @@ pub struct SettingsIndexEntry {
     pub label: &'static str,
     pub section: SettingsSection,
     pub page_label: &'static str,
+    pub scroll_key: Option<&'static str>,
     pub keywords: &'static [&'static str],
 }
+
+impl SettingsIndexEntry {
+    pub fn reveal_key(&self) -> String {
+        self.scroll_key.map(str::to_string).unwrap_or_else(|| {
+            if SETTINGS_KEYED_ROWS.contains(&self.id) || self.id.starts_with("about-account-") {
+                format!("{}-label", self.id)
+            } else {
+                format!("set-label-{}", self.label)
+            }
+        })
+    }
+}
+
+pub const SETTINGS_KEYED_ROWS: &[&str] = &[
+    "about-updates",
+    "general-last-backup",
+    "general-backup-file",
+    "about-privacy-sent",
+    "about-privacy-delete",
+    "library-riot-id",
+    "library-riot-hours",
+    "library-get-store",
+    "library-steam-offline",
+    "library-shaders",
+];
 
 pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
     SettingsIndexEntry {
@@ -110,6 +135,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Text size",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["small", "normal", "large", "scale", "font"],
     },
     SettingsIndexEntry {
@@ -117,6 +143,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Open Exo when Windows starts",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["startup", "windows", "autostart", "boot"],
     },
     SettingsIndexEntry {
@@ -124,6 +151,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Last backup",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["backup", "back up now", "daily"],
     },
     SettingsIndexEntry {
@@ -131,13 +159,15 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Backup file",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["export", "import", "restore", "backup"],
     },
     SettingsIndexEntry {
         id: "library-stores",
         label: "Game stores",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: Some("set-sec-head-Game stores"),
         keywords: &[
             "steam",
             "epic",
@@ -155,21 +185,24 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-steam-offline",
         label: "Offline mode",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["steam offline", "go offline", "go online"],
     },
     SettingsIndexEntry {
         id: "library-riot-id",
         label: "Riot ID",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["valorant", "league", "tft", "riot", "name"],
     },
     SettingsIndexEntry {
         id: "library-riot-hours",
         label: "Riot hours",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &[
             "valorant",
             "league of legends",
@@ -183,7 +216,8 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-get-store",
         label: "Get another store",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &[
             "install store",
             "epic",
@@ -197,154 +231,333 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "library-tools",
         label: "Show tools and soundtracks",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["tools", "soundtracks", "sdks", "servers"],
     },
     SettingsIndexEntry {
         id: "library-shaders",
         label: "Improve shader pre-compiling",
         section: SettingsSection::Library,
-        page_label: "Library",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["shaders", "d3d12", "stutter", "cache", "precompile"],
     },
     SettingsIndexEntry {
         id: "downloads-folder",
         label: "Install folder",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["default", "games folder", "directory", "location", "path"],
     },
     SettingsIndexEntry {
         id: "downloads-hours",
         label: "Download hours",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["schedule", "window", "overnight", "any time"],
     },
     SettingsIndexEntry {
         id: "downloads-auto-update",
         label: "Update games automatically",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["automatic updates", "auto update"],
     },
     SettingsIndexEntry {
         id: "downloads-upscalers",
         label: "Update DLSS, FSR and XeSS in anti-cheat games",
         section: SettingsSection::Downloads,
-        page_label: "Downloads",
+        page_label: "Library and downloads",
+        scroll_key: None,
         keywords: &["dlss", "fsr", "xess", "upscalers", "anti-cheat"],
     },
     SettingsIndexEntry {
         id: "ingame-achievements",
         label: "Show achievement pop-ups",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["achievements", "banners", "unlock", "trophy", "popups"],
     },
     SettingsIndexEntry {
         id: "ingame-sound",
         label: "Pop-up sound",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["volume", "achievement sound", "audio"],
     },
     SettingsIndexEntry {
         id: "ingame-test",
         label: "Test pop-up",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["preview", "banner", "achievement"],
     },
     SettingsIndexEntry {
         id: "ingame-obs",
         label: "OBS overlay URL",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["obs", "browser source", "stream"],
     },
     SettingsIndexEntry {
         id: "ingame-fps",
         label: "Show FPS counter",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["fps", "frame rate", "frames per second", "overlay"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-position",
         label: "Position",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: None,
         keywords: &["fps", "top left", "top middle", "top right", "corner"],
+    },
+    SettingsIndexEntry {
+        id: "ingame-fps-items",
+        label: "Also show",
+        section: SettingsSection::InGame,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "fps",
+            "overlay",
+            "metrics",
+            "1% low",
+            "frame time",
+            "gpu",
+            "cpu",
+            "vram",
+            "ram",
+            "battery",
+            "clock",
+        ],
     },
     SettingsIndexEntry {
         id: "ingame-fps-low",
         label: "1% low",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "frametime", "metrics"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-frametime",
         label: "Frame time",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "ms", "metrics"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-gpu",
         label: "GPU use",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "graphics", "utilization"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-gputemp",
         label: "GPU temperature",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "temp", "thermals"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-cpu",
         label: "CPU use",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "processor", "utilization"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-vram",
         label: "VRAM",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "video memory"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-ram",
         label: "RAM",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "memory"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-battery",
         label: "Lowest battery",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "mouse", "headset", "wireless"],
     },
     SettingsIndexEntry {
         id: "ingame-fps-clock",
         label: "Time of day",
         section: SettingsSection::InGame,
-        page_label: "In game",
+        page_label: "In game and capture",
+        scroll_key: Some("set-label-Also show"),
         keywords: &["fps", "clock", "time"],
+    },
+    SettingsIndexEntry {
+        id: "capture-missing",
+        label: "Exo Capture",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &["capture", "reinstall", "repair", "missing"],
+    },
+    SettingsIndexEntry {
+        id: "capture-replay-mode",
+        label: "Instant replay",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "replay",
+            "instant replay",
+            "recording",
+            "buffer",
+            "clip",
+            "while playing",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-replay-length",
+        label: "Replay length",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture", "replay", "duration", "seconds", "minutes", "buffer", "clip",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-voice-chat",
+        label: "Record voice chat",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "voice",
+            "discord",
+            "call",
+            "audio",
+            "mic",
+            "recording",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-hk-save-replay",
+        label: "Save replay",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &["capture", "replay", "hotkey", "shortcut", "keybind", "clip"],
+    },
+    SettingsIndexEntry {
+        id: "capture-hk-record",
+        label: "Record",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "recording",
+            "video",
+            "hotkey",
+            "shortcut",
+            "keybind",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-hk-snip",
+        label: "Snip",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &["capture", "screenshot", "hotkey", "shortcut", "keybind"],
+    },
+    SettingsIndexEntry {
+        id: "capture-print-screen",
+        label: "Print Screen snips",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "print screen",
+            "prtsc",
+            "screenshot",
+            "snip",
+            "hotkey",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-folder",
+        label: "Save to",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "folder",
+            "location",
+            "directory",
+            "path",
+            "storage",
+            "clips",
+            "screenshots",
+        ],
+    },
+    SettingsIndexEntry {
+        id: "capture-max-storage",
+        label: "Max storage",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &["capture", "storage", "limit", "gb", "disk", "space"],
+    },
+    SettingsIndexEntry {
+        id: "capture-auto-delete",
+        label: "Auto-delete after",
+        section: SettingsSection::Capture,
+        page_label: "In game and capture",
+        scroll_key: None,
+        keywords: &[
+            "capture",
+            "delete",
+            "retention",
+            "days",
+            "expire",
+            "storage",
+            "cleanup",
+        ],
     },
     SettingsIndexEntry {
         id: "music-service",
         label: "Music service",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["spotify", "apple music", "youtube music", "player"],
     },
     SettingsIndexEntry {
@@ -352,13 +565,15 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "YouTube Music notifications",
         section: SettingsSection::General,
         page_label: "General",
+        scroll_key: None,
         keywords: &["youtube music", "permissions", "alerts"],
     },
     SettingsIndexEntry {
         id: "about-updates",
         label: "Exo Launcher",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
+        scroll_key: Some("about-updates"),
         keywords: &[
             "version",
             "check for updates",
@@ -374,14 +589,26 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         id: "about-caches",
         label: "Clear caches",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
+        scroll_key: None,
         keywords: &["repair cache", "sizes", "upscalers", "storage"],
+    },
+    SettingsIndexEntry {
+        id: "about-report",
+        label: "Report a problem",
+        section: SettingsSection::About,
+        page_label: "About and privacy",
+        scroll_key: None,
+        keywords: &[
+            "bug", "feedback", "issue", "report", "problem", "logs", "help",
+        ],
     },
     SettingsIndexEntry {
         id: "about-account-sync",
         label: "Sync",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["exo account", "cloud sync", "sign in", "sign out"],
     },
     SettingsIndexEntry {
@@ -389,13 +616,30 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Change password",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["security", "password", "exo account"],
+    },
+    SettingsIndexEntry {
+        id: "about-account-passkeys",
+        label: "Passkeys",
+        section: SettingsSection::Account,
+        page_label: "Account",
+        scroll_key: None,
+        keywords: &[
+            "passkey",
+            "windows hello",
+            "security key",
+            "biometric",
+            "sign in",
+            "exo account",
+        ],
     },
     SettingsIndexEntry {
         id: "about-account-recovery",
         label: "Replace recovery code",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["recovery code", "backup code", "security"],
     },
     SettingsIndexEntry {
@@ -403,6 +647,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Signed-in PCs",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["sessions", "devices", "exo account"],
     },
     SettingsIndexEntry {
@@ -410,6 +655,7 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Export my data",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["your data", "download data", "exo account"],
     },
     SettingsIndexEntry {
@@ -417,20 +663,23 @@ pub const SETTINGS_INDEX: &[SettingsIndexEntry] = &[
         label: "Delete account",
         section: SettingsSection::Account,
         page_label: "Account",
+        scroll_key: None,
         keywords: &["remove account", "your data", "exo account"],
     },
     SettingsIndexEntry {
         id: "about-privacy-sent",
         label: "What's sent",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
+        scroll_key: None,
         keywords: &["telemetry", "crash reports", "app data", "privacy"],
     },
     SettingsIndexEntry {
         id: "about-privacy-delete",
         label: "Delete my data",
         section: SettingsSection::About,
-        page_label: "About",
+        page_label: "About and privacy",
+        scroll_key: None,
         keywords: &["telemetry", "privacy", "install id"],
     },
 ];
@@ -467,6 +716,71 @@ pub fn search_settings(query: &str) -> Vec<&'static SettingsIndexEntry> {
         }
     });
     matches
+}
+
+pub enum SettingsSearchHit {
+    Exo(&'static SettingsIndexEntry),
+    Discord {
+        idx: usize,
+        label: &'static str,
+        page: crate::discord_state::DiscordSettingsPage,
+        page_label: &'static str,
+    },
+}
+
+pub fn search_all_settings(query: &str) -> Vec<SettingsSearchHit> {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let joined = tokens.join(" ");
+    let mut hits: Vec<(u8, SettingsSearchHit)> = search_settings(query)
+        .into_iter()
+        .map(|entry| {
+            let lower = entry.label.to_lowercase();
+            let rank = if lower.starts_with(&joined) {
+                0u8
+            } else if lower.contains(&joined) {
+                1u8
+            } else {
+                2u8
+            };
+            (rank, SettingsSearchHit::Exo(entry))
+        })
+        .collect();
+
+    for (idx, &(label, page)) in crate::discord_settings::DISCORD_SETTINGS_INDEX
+        .iter()
+        .enumerate()
+    {
+        let hay = format!("discord {} {}", label, page.label()).to_lowercase();
+        if tokens.iter().all(|tok| hay.contains(tok)) {
+            let lower = label.to_lowercase();
+            let rank = if lower.starts_with(&joined) {
+                0u8
+            } else if lower.contains(&joined) {
+                1u8
+            } else {
+                2u8
+            };
+            hits.push((
+                rank,
+                SettingsSearchHit::Discord {
+                    idx,
+                    label,
+                    page,
+                    page_label: crate::discord_settings::discord_settings_page_badge(page),
+                },
+            ));
+        }
+    }
+
+    hits.sort_by_key(|(rank, _)| *rank);
+    hits.into_iter().map(|(_, hit)| hit).collect()
 }
 
 pub fn today_utc_ymd() -> String {
@@ -760,7 +1074,7 @@ pub fn later_ends(probe: &ExoAccountProbe) -> bool {
 
 pub fn clients_heading(status: &ClientsStatus) -> &'static str {
     if status.problem.is_some() && !status.needs_fix {
-        return "Exo couldn’t check your game clients";
+        return "Exo couldn’t check your stores";
     }
     let epic = status.epic.layout == "old";
     let steam = status.steam.channel == "stable";
@@ -768,7 +1082,7 @@ pub fn clients_heading(status: &ClientsStatus) -> &'static str {
         (true, true) => "Exo needs the new Epic launcher and Steam Beta",
         (true, false) => "Exo needs the new Epic launcher",
         (false, true) => "Exo needs Steam Beta",
-        (false, false) => "Your game clients are ready",
+        (false, false) => "Your stores are ready",
     }
 }
 
@@ -969,9 +1283,7 @@ pub fn store_state(store: &StoreStatus) -> (&'static str, bool) {
 
 pub fn store_layout_note(store: &StoreStatus) -> Option<&'static str> {
     if store.check_code.as_deref() == Some("layout_unrecognized") {
-        Some(
-            "Installed, but Exo found no games. The store may have moved its library; Exo logs the details.",
-        )
+        Some("Installed, but Exo found no games. Open the store and sign in, then check again.")
     } else {
         None
     }
@@ -1174,14 +1486,14 @@ pub fn report_sent_words(reply: &ReportSendReply) -> String {
     if let Some(issue) = reply.issue
         && issue > 0
     {
-        return format!("Sent, #{issue}");
+        return format!("Report sent. Issue #{issue}.");
     }
     if let Some(ref reference) = reply.r#ref
         && !reference.is_empty()
     {
-        return format!("Sent, ref {reference}");
+        return format!("Report sent. Reference {reference}.");
     }
-    "Sent".into()
+    "Report sent.".into()
 }
 
 pub fn scrub_for_url(input: &str) -> String {
@@ -1344,6 +1656,7 @@ pub enum ReportPhase {
 
 pub struct SettingsUiState {
     pub highlight_row: Option<(&'static str, f64)>,
+    pub reveal: Option<String>,
 
     pub picking_folder: bool,
     pub folder_error: Option<String>,
@@ -1354,6 +1667,7 @@ pub struct SettingsUiState {
     pub achievement_preview_index: usize,
     pub achievement_slider_dragging: bool,
     pub obs_copied_until: Option<f64>,
+    pub about_details_copied_until: Option<f64>,
 
     pub backup_busy: Option<BackupOp>,
     pub backup_outcome: Option<BackupOutcome>,
@@ -1521,6 +1835,7 @@ impl Default for SettingsUiState {
     fn default() -> Self {
         Self {
             highlight_row: None,
+            reveal: None,
             picking_folder: false,
             folder_error: None,
             download_hours_open: false,
@@ -1529,6 +1844,7 @@ impl Default for SettingsUiState {
             achievement_preview_index: 0,
             achievement_slider_dragging: false,
             obs_copied_until: None,
+            about_details_copied_until: None,
             backup_busy: None,
             backup_outcome: None,
             backup_held: None,
@@ -1719,9 +2035,9 @@ fn on_components_failed(s: &mut AppState, ev: HostEvent) -> bool {
         return false;
     };
     let msg = if feature.is_empty() {
-        "A required Exo component failed to start. Try checking your game clients.".to_string()
+        "A required Exo component failed to start. Check your stores and try again.".to_string()
     } else {
-        format!("{feature} could not start. Check your game clients and try again.")
+        format!("{feature} couldn’t start. Check your stores and try again.")
     };
     s.push_notice(msg, crate::state::NoticeTone::Bad);
     true
@@ -1793,49 +2109,82 @@ impl AppState {
         done && clients_gate_shows(self.pc.clients.as_ref(), self.wp4.clients_deferred)
     }
 
-    pub fn wp4_tick(&mut self, now: f64) -> bool {
+    pub fn wp4_tick_with_tx(&mut self, now: f64, tx: Option<&mut rune::Tx>) -> bool {
         let mut redraw = false;
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
 
-        if let Some((_, expires)) = self.wp4.highlight_row
-            && now >= expires
-        {
-            self.wp4.highlight_row = None;
-            redraw = true;
+        if let Some((_, expires)) = self.wp4.highlight_row {
+            if now >= expires {
+                self.wp4.highlight_row = None;
+                redraw = true;
+            } else {
+                schedule(expires);
+            }
         }
 
-        if let Some(until) = self.wp4.obs_copied_until
-            && now >= until
-        {
-            self.wp4.obs_copied_until = None;
-            redraw = true;
+        if let Some(until) = self.wp4.obs_copied_until {
+            if now >= until {
+                self.wp4.obs_copied_until = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
+        }
+
+        if let Some(until) = self.wp4.about_details_copied_until {
+            if now >= until {
+                self.wp4.about_details_copied_until = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
 
         if let Some(at) = self.wp4.steam_poll_at
             && self.wp4.steam_panel_open
-            && now >= at
         {
-            self.wp4.steam_poll_at = None;
-            self.wp4_steam_poll();
-            redraw = true;
+            if now >= at {
+                self.wp4.steam_poll_at = None;
+                self.wp4_steam_poll();
+                redraw = true;
+            } else {
+                schedule(at);
+            }
         }
 
         if let Some(until) = self.wp4.flow_locked_until {
             if now >= until {
                 self.wp4.flow_locked_until = None;
+                redraw = true;
+            } else {
+                schedule((now.floor() + 1.0).min(until));
+                redraw = true;
             }
-            redraw = true;
         }
 
         let installing = self.pc.clients.as_ref().is_some_and(|c| c.epic.installing);
         if installing {
             let started = *self.wp4.clients_installer_started_at.get_or_insert(now);
-            if !self.wp4.clients_installer_long && now - started >= INSTALLER_WAIT_SECS {
-                self.wp4.clients_installer_long = true;
-                redraw = true;
+            if !self.wp4.clients_installer_long {
+                if now - started >= INSTALLER_WAIT_SECS {
+                    self.wp4.clients_installer_long = true;
+                    redraw = true;
+                } else {
+                    schedule(started + INSTALLER_WAIT_SECS);
+                }
             }
             if self.wp4.clients_next_poll_at.is_none_or(|t| now >= t) {
-                self.wp4.clients_next_poll_at = Some(now + CLIENTS_POLL_INTERVAL_SECS);
+                let next = now + CLIENTS_POLL_INTERVAL_SECS;
+                self.wp4.clients_next_poll_at = Some(next);
                 self.wp4_load_clients_status(false);
+                schedule(next);
+            } else if let Some(next) = self.wp4.clients_next_poll_at {
+                schedule(next);
             }
         } else if self.wp4.clients_installer_started_at.is_some() {
             self.wp4.clients_installer_started_at = None;
@@ -1850,8 +2199,12 @@ impl AppState {
                 .account_probe_next_at
                 .get_or_insert(now + ACCOUNT_PROBE_INTERVAL_SECS);
             if now >= next {
-                self.wp4.account_probe_next_at = Some(now + ACCOUNT_PROBE_INTERVAL_SECS);
+                let after = now + ACCOUNT_PROBE_INTERVAL_SECS;
+                self.wp4.account_probe_next_at = Some(after);
                 self.wp4_probe_account_service();
+                schedule(after);
+            } else {
+                schedule(next);
             }
         } else {
             self.wp4.account_probe_next_at = None;
@@ -1874,6 +2227,9 @@ impl AppState {
             redraw = true;
         }
 
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
+        }
         redraw
     }
 
@@ -1931,10 +2287,11 @@ impl AppState {
     }
 
     pub fn wp4_jump_to_setting(&mut self, entry: &'static SettingsIndexEntry) {
-        self.pc.settings_section = entry.section;
+        self.pc.settings_section = entry.section.tab();
         self.pc.settings_query.text.clear();
         self.pc.settings_query.sync_invariants();
         self.wp4.highlight_row = Some((entry.id, self.wp4_now_secs() + 1.8));
+        self.wp4.reveal = Some(entry.reveal_key());
     }
 
     pub fn wp4_open_url(&self, url: &str) {
@@ -1963,7 +2320,10 @@ impl AppState {
                                 s.settings = set;
                                 on_done(s, Ok(()));
                             }
-                            Err(e) => on_done(s, Err(e.to_string())),
+                            Err(e) => {
+                                eprintln!("exo-ui: settings save failed: {e}");
+                                on_done(s, Err("Couldn’t save this setting. Try again.".into()));
+                            }
                         });
                     },
                 );
@@ -2015,10 +2375,14 @@ impl AppState {
                             Ok(reply) if reply.cancelled => {}
                             Ok(reply) => {
                                 s.wp4.folder_error = Some(reply.message.unwrap_or_else(|| {
-                                    "Could not open the folder picker. Try again.".into()
+                                    "Couldn’t open the folder picker. Try again.".into()
                                 }));
                             }
-                            Err(err) => s.wp4.folder_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: pick install folder failed: {err}");
+                                s.wp4.folder_error =
+                                    Some("Couldn’t open the folder picker. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -2090,9 +2454,10 @@ impl AppState {
                 &json!({ "tier": tier }),
                 move |res| {
                     if let Err(err) = res {
-                        let msg = err.to_string();
+                        eprintln!("exo-ui: achievement preview failed: {err}");
                         handle.update(move |s, _| {
-                            s.wp4.achievement_preview_error = Some(msg);
+                            s.wp4.achievement_preview_error =
+                                Some("Couldn’t show the test pop-up. Try again.".into());
                         });
                     }
                 },
@@ -2170,11 +2535,11 @@ impl AppState {
                             });
                         }
                         Err(err) => {
-                            let err = err.to_string();
+                            eprintln!("exo-ui: backup {kind:?} failed: {err}");
                             s.wp4.backup_outcome = Some(BackupOutcome {
                                 kind,
                                 ok: false,
-                                text: if err.is_empty() { fallback.into() } else { err },
+                                text: fallback.into(),
                             });
                         }
                     }
@@ -2273,17 +2638,13 @@ impl AppState {
                                 }
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: connect store {st} failed: {err}");
                                 s.wp4.store_notes.insert(
                                     st,
                                     StoreNote {
-                                        text: if err.is_empty() {
-                                            format!(
-                                                "Exo couldn’t sign in to {display_name}. Try again."
-                                            )
-                                        } else {
-                                            err
-                                        },
+                                        text: format!(
+                                            "Exo couldn’t sign in to {display_name}. Try again."
+                                        ),
                                         error: true,
                                     },
                                 );
@@ -2331,15 +2692,13 @@ impl AppState {
                                 );
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: open store {st} failed: {err}");
                                 s.wp4.store_notes.insert(
                                     st,
                                     StoreNote {
-                                        text: if err.is_empty() {
-                                            format!("Exo couldn’t open {display_name}. Try again.")
-                                        } else {
-                                            err
-                                        },
+                                        text: format!(
+                                            "Exo couldn’t open {display_name}. Try again."
+                                        ),
                                         error: true,
                                     },
                                 );
@@ -2406,9 +2765,14 @@ impl AppState {
                             );
                         }
                         Err(err) => {
-                            let err = err.to_string();
+                            eprintln!(
+                                "exo-ui: store account action {method} on {st} failed: {err}"
+                            );
                             s.wp4.account_line.remove(&st);
-                            s.wp4.account_error.insert(st.clone(), err.to_string());
+                            s.wp4.account_error.insert(
+                                st.clone(),
+                                format!("Couldn’t change the {st} account. Try again."),
+                            );
                         }
                     }
                     s.wp4_load_store_accounts();
@@ -2443,7 +2807,11 @@ impl AppState {
                                     }),
                                 ));
                             }
-                            Err(err) => s.wp4.epic_remove_error = Some((k, err.to_string())),
+                            Err(err) => {
+                                eprintln!("exo-ui: remove epic account failed: {err}");
+                                s.wp4.epic_remove_error =
+                                    Some((k, "Couldn’t remove that account. Try again.".into()));
+                            }
                             Ok(_) => {}
                         }
                         s.wp4_load_store_accounts();
@@ -2587,7 +2955,11 @@ impl AppState {
                     s.wp4.account_busy_store = None;
                     s.wp4.account_line.remove("steam");
                     if let Err(err) = res {
-                        s.wp4.account_error.insert("steam".into(), err.to_string());
+                        eprintln!("exo-ui: steam sign out failed: {err}");
+                        s.wp4.account_error.insert(
+                            "steam".into(),
+                            "Couldn’t sign out of the Steam library. Try again.".into(),
+                        );
                     }
                     s.wp4_load_steam_account();
                 });
@@ -2608,7 +2980,14 @@ impl AppState {
                 self.wp4_load_store_accounts();
                 self.wp4_load_stores_matrix();
             }
-            Ok(step) => {
+            Ok(mut step) => {
+                if step.state == "waiting" && step.challenge_url.is_none() {
+                    step.challenge_url = self
+                        .wp4
+                        .steam_step
+                        .as_ref()
+                        .and_then(|prev| prev.challenge_url.clone());
+                }
                 if step.state == "waiting" || step.state == "approve" {
                     let interval = step.interval_seconds.unwrap_or(5).max(1) as f64;
                     self.wp4.steam_poll_at = Some(self.wp4_now_secs() + interval);
@@ -2658,10 +3037,9 @@ impl AppState {
                                     Some(reply.message.unwrap_or_else(|| fallback.into()));
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: steam offline toggle failed: {err}");
                                 s.wp4.steam_offline_line = None;
-                                s.wp4.steam_offline_error =
-                                    Some(if err.is_empty() { fallback.into() } else { err });
+                                s.wp4.steam_offline_error = Some(fallback.into());
                             }
                         }
                         s.wp4_load_store_accounts();
@@ -2724,11 +3102,8 @@ impl AppState {
                             );
                         }
                         Err(err) => {
-                            let err = err.to_string();
-                            s.wp4.account_error.insert(
-                                "steam".into(),
-                                if err.is_empty() { fallback.into() } else { err },
-                            );
+                            eprintln!("exo-ui: steam website sign-in toggle failed: {err}");
+                            s.wp4.account_error.insert("steam".into(), fallback.into());
                         }
                     }
                 });
@@ -2755,14 +3130,9 @@ impl AppState {
                     s.wp4.riot_draft = TextEdit::new(&next);
                     s.wp4_reload_settings();
                 }
-                Err(err) => {
-                    let err = err.to_string();
+                Err(_) => {
                     s.wp4.riot_note = Some(StoreNote {
-                        text: if err.is_empty() {
-                            "Riot ID could not be saved. Try again.".into()
-                        } else {
-                            err
-                        },
+                        text: "Riot ID couldn’t be saved. Try again.".into(),
                         error: true,
                     });
                 }
@@ -2793,7 +3163,7 @@ impl AppState {
                                     if reply.ok {
                                         "Riot hours synced.".into()
                                     } else {
-                                        "Riot hours could not be synced.".into()
+                                        "Riot hours couldn’t sync. Try again.".into()
                                     }
                                 });
                                 s.wp4.riot_hours_note = Some(StoreNote {
@@ -2802,13 +3172,9 @@ impl AppState {
                                 });
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: riot hours sync failed: {err}");
                                 s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: if err.is_empty() {
-                                        "Riot hours could not be synced.".into()
-                                    } else {
-                                        err
-                                    },
+                                    text: "Riot hours couldn’t sync. Try again.".into(),
                                     error: true,
                                 });
                             }
@@ -2845,7 +3211,8 @@ impl AppState {
                                     if reply.ok {
                                         "Riot data export imported.".into()
                                     } else {
-                                        "Riot data export could not be imported.".into()
+                                        "The Riot data export couldn’t be imported. Try again."
+                                            .into()
                                     }
                                 });
                                 s.wp4.riot_hours_note = Some(StoreNote {
@@ -2854,13 +3221,10 @@ impl AppState {
                                 });
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: riot export import failed: {err}");
                                 s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: if err.is_empty() {
-                                        "Riot data export could not be imported.".into()
-                                    } else {
-                                        err
-                                    },
+                                    text: "The Riot data export couldn’t be imported. Try again."
+                                        .into(),
                                     error: true,
                                 });
                             }
@@ -2952,13 +3316,9 @@ impl AppState {
                                 });
                             }
                             Err(err) => {
-                                let err = err.to_string();
+                                eprintln!("exo-ui: riot baseline save failed: {err}");
                                 s.wp4.riot_hours_note = Some(StoreNote {
-                                    text: if err.is_empty() {
-                                        "Starting hours could not be saved. Try again.".into()
-                                    } else {
-                                        err
-                                    },
+                                    text: "Starting hours couldn’t be saved. Try again.".into(),
                                     error: true,
                                 });
                             }
@@ -3015,19 +3375,16 @@ impl AppState {
                             s.wp4.shaders_error = Some(
                                 v.get("message")
                                     .and_then(Value::as_str)
-                                    .unwrap_or("The shader engine did not answer.")
+                                    .unwrap_or("Exo Shaders didn’t respond. Try again.")
                                     .to_string(),
                             );
                         }
                         Ok(_) => s.wp4_load_shaders(),
                         Err(err) => {
-                            let err = err.to_string();
+                            eprintln!("exo-ui: shaders auto toggle failed: {err}");
                             s.wp4.shaders_auto = !on;
-                            s.wp4.shaders_error = Some(if err.is_empty() {
-                                "The shader engine did not answer.".into()
-                            } else {
-                                err
-                            });
+                            s.wp4.shaders_error =
+                                Some("Exo Shaders didn’t respond. Try again.".into());
                         }
                     });
                 },
@@ -3071,7 +3428,14 @@ impl AppState {
                                                     "Caches could not be cleared. Try again.".into()
                                                 }));
                                         }
-                                        Err(err) => s.wp4.caches_error = Some(err.to_string()),
+                                        Err(err) => {
+                                            eprintln!(
+                                                "exo-ui: clear caches (upscalers) failed: {err}"
+                                            );
+                                            s.wp4.caches_error = Some(
+                                                "Caches couldn’t be cleared. Try again.".into(),
+                                            );
+                                        }
                                     }
                                 });
                             },
@@ -3081,16 +3445,16 @@ impl AppState {
                         handle.update(move |s, _| {
                             s.wp4.caches_busy = false;
                             s.wp4.caches_error = Some(r.message.unwrap_or_else(|| {
-                                "Caches could not be cleared. Try again.".into()
+                                "Caches couldn’t be cleared. Try again.".into()
                             }));
                         });
                     }
                     Err(err) => {
-                        let err = err.to_string();
-                        let msg = err.to_string();
+                        eprintln!("exo-ui: clear caches (sizes) failed: {err}");
                         handle.update(move |s, _| {
                             s.wp4.caches_busy = false;
-                            s.wp4.caches_error = Some(msg);
+                            s.wp4.caches_error =
+                                Some("Caches couldn’t be cleared. Try again.".into());
                         });
                     }
                 },
@@ -3203,7 +3567,11 @@ impl AppState {
                                 s.wp4.account_passkey_error = Some(r.message);
                             }
                             Ok(r) => s.wp4.account_passkey_error = Some(r.message),
-                            Err(err) => s.wp4.account_passkey_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: passkey register failed: {err}");
+                                s.wp4.account_passkey_error =
+                                    Some("Couldn’t add a passkey. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -3235,7 +3603,11 @@ impl AppState {
                                 s.wp4_load_account_passkeys();
                             }
                             Ok(r) => s.wp4.account_passkey_error = Some(r.message),
-                            Err(err) => s.wp4.account_passkey_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: passkey delete failed: {err}");
+                                s.wp4.account_passkey_error =
+                                    Some("Couldn’t remove that passkey. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -3272,7 +3644,13 @@ impl AppState {
                                     r.message
                                 });
                             }
-                            Err(err) => s.wp4.account_form_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: passkey sign-in failed: {err}");
+                                s.wp4.account_form_error = Some(
+                                    "Passkey sign-in didn’t finish. You can use your password instead."
+                                        .into(),
+                                );
+                            }
                         }
                     });
                 },
@@ -3291,12 +3669,8 @@ impl AppState {
                 handle.update(move |s, _| match res {
                     Ok(ov) => s.wp4.account_overview = Some(ov),
                     Err(err) => {
-                        let err = err.to_string();
-                        s.wp4.account_sync_error = Some(if err.is_empty() {
-                            "Exo couldn’t sync. Try again.".into()
-                        } else {
-                            err
-                        });
+                        eprintln!("exo-ui: account sync failed: {err}");
+                        s.wp4.account_sync_error = Some("Exo couldn’t sync. Try again.".into());
                     }
                 });
             });
@@ -3310,7 +3684,11 @@ impl AppState {
             rpc.call::<_, ExoAccountOutcome>(METHOD_EXO_ACCOUNT_SIGN_OUT, &json!({}), move |res| {
                 handle.update(move |s, _| {
                     if let Err(err) = res {
-                        s.push_notice(err.to_string(), crate::state::NoticeTone::Bad);
+                        eprintln!("exo-ui: account sign out failed: {err}");
+                        s.push_notice(
+                            "Couldn’t sign out. Try again.",
+                            crate::state::NoticeTone::Bad,
+                        );
                     }
                     s.wp4_load_account_overview();
                 });
@@ -3354,7 +3732,11 @@ impl AppState {
                                     r.message
                                 });
                             }
-                            Err(err) => s.wp4.account_security_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: change password failed: {err}");
+                                s.wp4.account_security_error =
+                                    Some("The password wasn’t changed. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -3396,17 +3778,21 @@ impl AppState {
                                     s.wp4.account_recovery_failed = false;
                                 } else {
                                     s.wp4.account_security_error =
-                                        Some("The code was not made. Try again.".into());
+                                        Some("A new code couldn’t be created. Try again.".into());
                                 }
                             }
                             Ok(r) => {
                                 s.wp4.account_security_error = Some(if r.message.is_empty() {
-                                    "The code was not made. Try again.".into()
+                                    "A new code couldn’t be created. Try again.".into()
                                 } else {
                                     r.message
                                 });
                             }
-                            Err(err) => s.wp4.account_security_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: new recovery code failed: {err}");
+                                s.wp4.account_security_error =
+                                    Some("A new code couldn’t be created. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -3435,9 +3821,10 @@ impl AppState {
                             }
                         }
                         Err(err) => {
-                            let err = err.to_string();
+                            eprintln!("exo-ui: load account sessions failed: {err}");
                             s.wp4.account_sessions = Some(Vec::new());
-                            s.wp4.account_sessions_note = Some(err.to_string());
+                            s.wp4.account_sessions_note =
+                                Some("Couldn’t load signed-in PCs. Try again.".into());
                         }
                     });
                 },
@@ -3467,7 +3854,11 @@ impl AppState {
                                 r.message
                             });
                         }
-                        Err(err) => s.wp4.account_sessions_note = Some(err.to_string()),
+                        Err(err) => {
+                            eprintln!("exo-ui: revoke account session failed: {err}");
+                            s.wp4.account_sessions_note =
+                                Some("That PC wasn’t signed out. Try again.".into());
+                        }
                     });
                 },
             );
@@ -3485,10 +3876,14 @@ impl AppState {
                     Ok(r) => {
                         s.wp4.account_export_note = Some(
                             r.message
-                                .unwrap_or_else(|| "The file was not saved. Try again.".into()),
+                                .unwrap_or_else(|| "The file wasn’t saved. Try again.".into()),
                         );
                     }
-                    Err(err) => s.wp4.account_export_note = Some(err.to_string()),
+                    Err(err) => {
+                        eprintln!("exo-ui: export account data failed: {err}");
+                        s.wp4.account_export_note =
+                            Some("The file wasn’t saved. Try again.".into());
+                    }
                 });
             });
         }
@@ -3525,7 +3920,11 @@ impl AppState {
                                     r.message
                                 });
                             }
-                            Err(err) => s.wp4.account_delete_error = Some(err.to_string()),
+                            Err(err) => {
+                                eprintln!("exo-ui: delete account failed: {err}");
+                                s.wp4.account_delete_error =
+                                    Some("The account wasn’t deleted. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -3596,7 +3995,11 @@ impl AppState {
                                 r.message
                             });
                         }
-                        Err(err) => s.wp4.account_form_error = Some(err.to_string()),
+                        Err(err) => {
+                            eprintln!("exo-ui: account signed-out submit failed: {err}");
+                            s.wp4.account_form_error =
+                                Some("Exo couldn’t reach your account. Try again.".into());
+                        }
                     }
                 });
             });
@@ -3920,9 +4323,7 @@ impl AppState {
                     Ok(done) if done.ok => {
                         s.wp4.privacy_viewing = false;
                         s.wp4.privacy_payloads = None;
-                        s.wp4.privacy_message = Some(
-                            "Your data was deleted. Exo made a new install ID for this PC.".into(),
-                        );
+                        s.wp4.privacy_message = Some("Your data was deleted.".into());
                     }
                     Ok(done) => {
                         s.wp4.privacy_message = Some(
@@ -3938,8 +4339,7 @@ impl AppState {
             });
             return;
         }
-        self.wp4.privacy_message =
-            Some("Your data was deleted. Exo made a new install ID for this PC.".into());
+        self.wp4.privacy_message = Some("Your data was deleted.".into());
     }
 
     pub fn wp4_open_report(&mut self) {
@@ -4010,13 +4410,11 @@ impl AppState {
                         }));
                     }
                     Err(err) => {
-                        let err = err.to_string();
+                        eprintln!("exo-ui: send report failed: {err}");
                         s.wp4.report_phase = ReportPhase::Editing;
-                        s.wp4.report_error = Some(if err.is_empty() {
-                            "Couldn’t send the report. Try again, or use Open on GitHub.".into()
-                        } else {
-                            err
-                        });
+                        s.wp4.report_error = Some(
+                            "Couldn’t send the report. Try again, or use Open on GitHub.".into(),
+                        );
                     }
                 });
             });
@@ -4086,8 +4484,22 @@ impl AppState {
         }
         self.wp4.web_prefs_saving = true;
         self.wp4.web_prefs_error = None;
-        if let Some(ref mut prefs) = self.wp4.web_prefs {
-            prefs.notifications = notifications.to_string();
+        let next_wp = match self.wp4.web_prefs.as_mut() {
+            Some(prefs) => {
+                prefs.notifications = notifications.to_string();
+                prefs.clone()
+            }
+            None => {
+                let mut prefs = self.pc.web_preferences.clone().unwrap_or_default();
+                prefs.notifications = notifications.to_string();
+                self.wp4.web_prefs = Some(prefs.clone());
+                prefs
+            }
+        };
+        if let Some(ref mut pc_prefs) = self.pc.web_preferences {
+            pc_prefs.notifications = notifications.to_string();
+        } else {
+            self.pc.web_preferences = Some(next_wp);
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -4098,7 +4510,10 @@ impl AppState {
                     handle.update(move |s, _| {
                         s.wp4.web_prefs_saving = false;
                         match res {
-                            Ok(saved) => s.wp4.web_prefs = Some(saved),
+                            Ok(saved) => {
+                                s.pc.web_preferences = Some(saved.clone());
+                                s.wp4.web_prefs = Some(saved);
+                            }
                             Err(_) => {
                                 s.wp4.web_prefs_error =
                                     Some("The change could not be saved. Try again.".into());
@@ -4175,15 +4590,10 @@ impl AppState {
                                 }
                             }
                             Err(err) => {
-                                let err = err.to_string();
-                                s.wp4.replaced_errors.insert(
-                                    app_id,
-                                    if err.is_empty() {
-                                        format!("{name} wasn't removed. Try again.")
-                                    } else {
-                                        err
-                                    },
-                                );
+                                eprintln!("exo-ui: remove replaced app {name} failed: {err}");
+                                s.wp4
+                                    .replaced_errors
+                                    .insert(app_id, format!("{name} wasn’t removed. Try again."));
                             }
                         }
                     });
@@ -4228,7 +4638,10 @@ impl AppState {
                                     .unwrap_or_else(|| "Nothing was deleted. Try again.".into()),
                             );
                         }
-                        Err(err) => s.wp4.junk_error = Some(err.to_string()),
+                        Err(err) => {
+                            eprintln!("exo-ui: clean setup junk failed: {err}");
+                            s.wp4.junk_error = Some("Nothing was deleted. Try again.".into());
+                        }
                     }
                 });
             });
@@ -4353,7 +4766,7 @@ impl AppState {
                                     text: if reply.ok {
                                         msg
                                     } else if msg.is_empty() {
-                                        "Exo couldn’t update your clients. Try again.".into()
+                                        "Exo couldn’t update your stores. Try again.".into()
                                     } else {
                                         msg
                                     },
@@ -4361,20 +4774,16 @@ impl AppState {
                                 });
                             } else if !reply.ok {
                                 s.wp4.clients_note = Some(StoreNote {
-                                    text: "Exo couldn’t update your clients. Try again.".into(),
+                                    text: "Exo couldn’t update your stores. Try again.".into(),
                                     error: true,
                                 });
                             }
                             s.wp4_load_clients_status(false);
                         }
                         Err(err) => {
-                            let err = err.to_string();
+                            eprintln!("exo-ui: fix stores failed: {err}");
                             s.wp4.clients_note = Some(StoreNote {
-                                text: if err.is_empty() {
-                                    "Exo couldn’t update your clients. Try again.".into()
-                                } else {
-                                    err
-                                },
+                                text: "Exo couldn’t update your stores. Try again.".into(),
                                 error: true,
                             });
                         }

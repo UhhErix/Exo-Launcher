@@ -167,10 +167,8 @@ pub struct EqLibraryGame {
 #[serde(rename_all = "camelCase", default)]
 pub struct EqNightState {
     pub on: bool,
-    pub start: String,
-    pub end: String,
-    pub sync: bool,
     pub now: bool,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -418,7 +418,9 @@ impl LazyWebHostState {
                 WebEvent::NavCompleted(ok) => {
                     self.loading = false;
                     if !ok {
-                        self.error = Some("Page could not finish loading.".into());
+                        self.error = Some(
+                            "This page couldn’t load. Check your connection and try again.".into(),
+                        );
                     }
                 }
                 WebEvent::Suspended(ok) => {
@@ -683,18 +685,22 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
     #[cfg(windows)]
     {
         viewport = viewport
-            .on_pointer_move_local(|s: &mut AppState, ev, _| {
+            .on_pointer_move_local(|s: &mut AppState, ev, tx| {
                 s.web_host.forward_pointer_move(ev.x, ev.y, 1.0);
+                tx.live_only();
             })
-            .on_drag(|s: &mut AppState, d, _| {
+            .on_drag(|s: &mut AppState, d, tx| {
                 s.web_host
                     .forward_pointer_drag(d.start_x + d.dx, d.start_y + d.dy, 1.0, d.phase);
+                tx.live_only();
             })
-            .on_secondary_press_local(|s: &mut AppState, ev, _| {
+            .on_secondary_press_local(|s: &mut AppState, ev, tx| {
                 s.web_host.forward_pointer_press(ev.x, ev.y, 1.0, true);
+                tx.live_only();
             })
-            .on_wheel(|s: &mut AppState, ev, _| {
+            .on_wheel(|s: &mut AppState, ev, tx| {
                 s.web_host.forward_wheel(ev.dx, ev.dy);
+                tx.live_only();
                 true
             });
     }
@@ -914,16 +920,16 @@ mod win_wv2 {
                             pending_cb.lock().unwrap().0.push_back(PendingObj::Env(env));
                         }
                         (Err(e), _) => {
-                            events_cb
-                                .lock()
-                                .unwrap()
-                                .push_back(WebEvent::Error(format!("WebView2 env: {e}")));
+                            eprintln!("exo-ui: WebView2 env failed: {e}");
+                            events_cb.lock().unwrap().push_back(WebEvent::Error(
+                                "This page couldn’t open right now. Try again.".into(),
+                            ));
                         }
                         (Ok(()), None) => {
-                            events_cb
-                                .lock()
-                                .unwrap()
-                                .push_back(WebEvent::Error("WebView2 env was empty".into()));
+                            eprintln!("exo-ui: WebView2 env was empty");
+                            events_cb.lock().unwrap().push_back(WebEvent::Error(
+                                "This page couldn’t open right now. Try again.".into(),
+                            ));
                         }
                     }
                     if let Some(ref w) = waker_cb {
@@ -940,10 +946,10 @@ mod win_wv2 {
                     &opts_iface,
                     &env_handler,
                 ) {
-                    events
-                        .lock()
-                        .unwrap()
-                        .push_back(WebEvent::Error(format!("WebView2 init: {e}")));
+                    eprintln!("exo-ui: WebView2 init failed: {e}");
+                    events.lock().unwrap().push_back(WebEvent::Error(
+                        "This page couldn’t open right now. Try again.".into(),
+                    ));
                 }
             }
             host
@@ -962,10 +968,10 @@ mod win_wv2 {
 
         fn on_env_ready(&mut self, env: ICoreWebView2Environment) {
             let Ok(env3) = env.cast::<ICoreWebView2Environment3>() else {
-                self.events
-                    .lock()
-                    .unwrap()
-                    .push_back(WebEvent::Error("WebView2 Environment3 unavailable".into()));
+                eprintln!("exo-ui: WebView2 Environment3 unavailable");
+                self.events.lock().unwrap().push_back(WebEvent::Error(
+                    "This page couldn’t open right now. Try again.".into(),
+                ));
                 return;
             };
             self.env = Some(env);
@@ -983,16 +989,16 @@ mod win_wv2 {
                                 .push_back(PendingObj::Comp(comp));
                         }
                         (Err(e), _) => {
-                            events_cb
-                                .lock()
-                                .unwrap()
-                                .push_back(WebEvent::Error(format!("WebView2 ctrl: {e}")));
+                            eprintln!("exo-ui: WebView2 ctrl failed: {e}");
+                            events_cb.lock().unwrap().push_back(WebEvent::Error(
+                                "This page couldn’t open right now. Try again.".into(),
+                            ));
                         }
                         (Ok(()), None) => {
-                            events_cb
-                                .lock()
-                                .unwrap()
-                                .push_back(WebEvent::Error("WebView2 ctrl was empty".into()));
+                            eprintln!("exo-ui: WebView2 ctrl was empty");
+                            events_cb.lock().unwrap().push_back(WebEvent::Error(
+                                "This page couldn’t open right now. Try again.".into(),
+                            ));
                         }
                     }
                     if let Some(ref w) = waker_cb {
@@ -1005,10 +1011,10 @@ mod win_wv2 {
                 if let Err(e) =
                     env3.CreateCoreWebView2CompositionController(self.hwnd, &comp_handler)
                 {
-                    self.events
-                        .lock()
-                        .unwrap()
-                        .push_back(WebEvent::Error(format!("CreateCompositionController: {e}")));
+                    eprintln!("exo-ui: CreateCompositionController failed: {e}");
+                    self.events.lock().unwrap().push_back(WebEvent::Error(
+                        "This page couldn’t open right now. Try again.".into(),
+                    ));
                 }
             }
         }

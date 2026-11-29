@@ -170,8 +170,6 @@ pub struct ExoAiState {
     pub gaming: ExoAiGaming,
     #[serde(default)]
     pub fans: ExoAiFans,
-    #[serde(default)]
-    pub gpu_answer: Option<GpuUsageAnswer>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -523,81 +521,6 @@ pub struct OverlayAdvisorState {
     pub message: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub items: Vec<OverlayAdvisorItem>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuAdapterUsage {
-    #[serde(default)]
-    pub luid: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub vendor_id: u32,
-    #[serde(default)]
-    pub dedicated_bytes: u64,
-    #[serde(default)]
-    pub shared_bytes: u64,
-    #[serde(default)]
-    pub software: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuEngineSlice {
-    #[serde(default, rename = "type")]
-    pub kind: String,
-    #[serde(default)]
-    pub percent: f64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuProcessUsage {
-    #[serde(default)]
-    pub pid: u32,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub adapter_luid: String,
-    #[serde(default)]
-    pub adapter_name: String,
-    #[serde(default)]
-    pub total_percent: f64,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub engines: Vec<GpuEngineSlice>,
-    #[serde(default)]
-    pub local_bytes: u64,
-    #[serde(default)]
-    pub non_local_bytes: u64,
-    #[serde(default)]
-    pub protected_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuUsageAnswer {
-    #[serde(default)]
-    pub summary: String,
-    #[serde(default)]
-    pub top_gpu: Option<GpuProcessUsage>,
-    #[serde(default)]
-    pub top_vram: Option<GpuProcessUsage>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub hogs: Vec<GpuProcessUsage>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuProcessesState {
-    #[serde(default)]
-    pub ok: bool,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub adapters: Vec<GpuAdapterUsage>,
-    #[serde(default, deserialize_with = "null_as_default")]
-    pub processes: Vec<GpuProcessUsage>,
-    #[serde(default)]
-    pub answer: GpuUsageAnswer,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -2072,6 +1995,8 @@ pub struct DriverState {
     pub message: Option<String>,
     #[serde(default)]
     pub vendor: Option<String>,
+    #[serde(default)]
+    pub branch: Option<String>,
     #[serde(default)]
     pub card: Option<String>,
     #[serde(default)]

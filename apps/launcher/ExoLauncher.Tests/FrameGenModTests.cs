@@ -832,17 +832,18 @@ public sealed partial class FrameGenModTests : IDisposable
         Put(@"EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe", Pe(300));
         var before = Snapshot();
         var service = Service(dlssgOffered: dlssgOffered);
+        var competitive = new GameEntry { Id = "steam:1172470", Title = "Apex Legends", Store = StoreKind.Local, Installed = true, Path = _root };
 
-        Assert.Equal(0, await BestSettingsPass(service, gpu));
-        var refused = await On(service, gpu);
+        Assert.Equal(0, await service.FrameGenEverywhereAsync([competitive], gpu, _ => false, _ => false, TestContext.Current.CancellationToken));
+        var refused = await service.FrameGenOnAsync(competitive, gpu, TestContext.Current.CancellationToken);
 
         Assert.False(refused.Ok);
         Assert.Equal(before, Snapshot());
-        var status = State(service, gpu);
+        var status = service.FrameGenState(competitive, gpu, TestContext.Current.CancellationToken);
         Assert.Equal(("note", "Easy Anti-Cheat"), (status.State, status.AntiCheat));
         Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, status.Note);
         Assert.False(status.CanToggle);
-        Assert.Equal(FrameGenNext.Nothing, Next(service, gpu));
+        Assert.Equal(FrameGenNext.Nothing, service.FrameGenRead(competitive, gpu, TestContext.Current.CancellationToken).Next);
     }
 
     [Fact]
@@ -850,18 +851,20 @@ public sealed partial class FrameGenModTests : IDisposable
     {
         UnrealGame();
         var service = Service(dlssgOffered: true);
-        Assert.Equal(1, await BestSettingsPass(service));
-        Assert.False(service.FrameGenAfterSession(_game, TimeSpan.FromSeconds(5), Rtx3070));
+        var competitive = new GameEntry { Id = "steam:3472040", Title = "NBA 2K26", Store = StoreKind.Local, Installed = true, Path = _root };
+        Assert.Equal(1, await service.FrameGenEverywhereAsync([competitive], Rtx3070, _ => false, _ => false, TestContext.Current.CancellationToken));
+        Assert.False(service.FrameGenAfterSession(competitive, TimeSpan.FromSeconds(5), Rtx3070));
         Put(@"EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe", Pe(300));
         var before = Snapshot();
 
-        Assert.Equal(0, await BestSettingsPass(service));
-        Assert.False((await On(service)).Ok);
+        Assert.Equal(0, await service.FrameGenEverywhereAsync([competitive], Rtx3070, _ => false, _ => false, TestContext.Current.CancellationToken));
+        Assert.False((await service.FrameGenOnAsync(competitive, Rtx3070, TestContext.Current.CancellationToken)).Ok);
 
         Assert.Equal(before, Snapshot());
-        Assert.Equal(("note", "Easy Anti-Cheat"), (State(service).State, State(service).AntiCheat));
-        Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, State(service).Note);
-        Assert.Equal(FrameGenNext.Nothing, Next(service));
+        var status = service.FrameGenState(competitive, Rtx3070, TestContext.Current.CancellationToken);
+        Assert.Equal(("note", "Easy Anti-Cheat"), (status.State, status.AntiCheat));
+        Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, status.Note);
+        Assert.Equal(FrameGenNext.Nothing, service.FrameGenRead(competitive, Rtx3070, TestContext.Current.CancellationToken).Next);
     }
 
     [Fact]
@@ -979,12 +982,13 @@ public sealed partial class FrameGenModTests : IDisposable
         Put(@"EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe", Pe(300));
         var before = Snapshot();
         var service = Service();
+        var competitive = new GameEntry { Id = "steam:1172470", Title = "Apex Legends", Store = StoreKind.Local, Installed = true, Path = _root };
 
-        var refused = await On(service);
+        var refused = await service.FrameGenOnAsync(competitive, Rtx3070, TestContext.Current.CancellationToken);
 
         Assert.False(refused.Ok);
         Assert.Equal(before, Snapshot());
-        var status = State(service);
+        var status = service.FrameGenState(competitive, Rtx3070, TestContext.Current.CancellationToken);
         Assert.Equal(("note", "Easy Anti-Cheat"), (status.State, status.AntiCheat));
         Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, status.Note);
         Assert.False(status.CanToggle);
@@ -1851,8 +1855,9 @@ public sealed partial class FrameGenModTests : IDisposable
 
         Assert.Equal(before, Snapshot());
         var status = State(service);
-        Assert.Equal(("note", "Easy Anti-Cheat"), (status.State, status.AntiCheat));
+        Assert.Equal(("off", "Easy Anti-Cheat"), (status.State, status.AntiCheat));
         Assert.Contains("Easy Anti-Cheat", status.Note);
+        Assert.Equal(AntiCheatClass.BanRiskConfirmation(_game.Title, "Easy Anti-Cheat"), status.RiskWarning);
     }
 
     /// <summary>
@@ -1866,42 +1871,43 @@ public sealed partial class FrameGenModTests : IDisposable
         UnrealGame();
         Put(@"EasyAntiCheat\EasyAntiCheat_EOS_Setup.exe", Pe(300));
         var before = Snapshot();
+        var nba = new GameEntry { Id = "steam:3472040", Title = "NBA 2K26", Store = StoreKind.Local, Installed = true, Path = _root };
         var without = true;
         var prior = AntiCheatCheck.WithoutAntiCheatLaunch;
-        AntiCheatCheck.WithoutAntiCheatLaunch = game => game.Id == _game.Id
-            ? without ? new Adapters.SteamAppInfoNames.AntiCheatFreeLaunch("option1", "Frame Gen Test without EAC (offline only)", "Game.exe") : null
+        AntiCheatCheck.WithoutAntiCheatLaunch = game => game.Id == nba.Id
+            ? without ? new Adapters.SteamAppInfoNames.AntiCheatFreeLaunch("option1", "NBA 2K26 without EAC (offline only)", "Game.exe") : null
             : prior(game);
         try
         {
             var service = Service();
-            Assert.True((await On(service)).Ok);
-            Assert.Equal("on", State(service).State);
+            Assert.True((await service.FrameGenOnAsync(nba, Rtx3070, TestContext.Current.CancellationToken)).Ok);
+            Assert.Equal("on", service.FrameGenState(nba, Rtx3070, TestContext.Current.CancellationToken).State);
             Assert.NotEqual(before, Snapshot());
             // Still without: the start keeps it.
-            service.FrameGenAtLaunch(_game, Rtx3070);
-            Assert.Equal("on", State(service).State);
+            service.FrameGenAtLaunch(nba, Rtx3070);
+            Assert.Equal("on", service.FrameGenState(nba, Rtx3070, TestContext.Current.CancellationToken).State);
 
             // Back with anti-cheat through Properties: out at once, and nothing goes back in.
             without = false;
-            Assert.Equal((true, true), AntiCheatBackOn(service) is var (ok, removed, _) ? (ok, removed) : default);
+            Assert.Equal((true, true), WebHostBridge.AntiCheatBackOn(service, nba) is var (ok, removed, _) ? (ok, removed) : default);
             Assert.Equal(before, Snapshot());
-            Assert.Equal(0, await BestSettingsPass(service));
-            Assert.False((await On(service)).Ok);
+            Assert.Equal(0, await service.FrameGenEverywhereAsync([nba], Rtx3070, _ => false, _ => false, TestContext.Current.CancellationToken));
+            Assert.False((await service.FrameGenOnAsync(nba, Rtx3070, TestContext.Current.CancellationToken)).Ok);
             Assert.Equal(before, Snapshot());
-            var backStatus = State(service);
+            var backStatus = service.FrameGenState(nba, Rtx3070, TestContext.Current.CancellationToken);
             Assert.Equal(("note", "Easy Anti-Cheat"), (backStatus.State, backStatus.AntiCheat));
             Assert.Equal(FrameGenAntiCheat.OnlineBlockedMessage, backStatus.Note);
             Assert.False(backStatus.CanToggle);
             // Nothing in: taking out again is a no-op.
-            Assert.Equal((true, false), AntiCheatBackOn(service) is var (ok2, removed2, _) ? (ok2, removed2) : default);
+            Assert.Equal((true, false), WebHostBridge.AntiCheatBackOn(service, nba) is var (ok2, removed2, _) ? (ok2, removed2) : default);
 
             // In again without, then the pick goes back some other way: the start takes it out first.
             without = true;
-            Assert.True((await On(service)).Ok);
+            Assert.True((await service.FrameGenOnAsync(nba, Rtx3070, TestContext.Current.CancellationToken)).Ok);
             without = false;
-            service.FrameGenAtLaunch(_game, Rtx3070);
+            service.FrameGenAtLaunch(nba, Rtx3070);
             Assert.Equal(before, Snapshot());
-            Assert.Contains("Easy Anti-Cheat", State(service).Note);
+            Assert.Contains("Easy Anti-Cheat", service.FrameGenState(nba, Rtx3070, TestContext.Current.CancellationToken).Note);
         }
         finally { AntiCheatCheck.WithoutAntiCheatLaunch = prior; }
     }
@@ -2173,7 +2179,8 @@ public sealed partial class FrameGenModTests : IDisposable
     public void AntiCheatGameWithOwnFrameGenReportsNativeOnRtx30WithNoModFallback()
     {
         var rtx30 = FrameGenCardFor(Rtx3070);
-        Assert.Equal("native", FrameGenPath(rtx30, Game(own: true, antiCheat: AntiCheatCheck.Ace)));
+        var deltaForce = new GameEntry { Id = "steam:2507950", Title = "Delta Force", Store = StoreKind.Local, Installed = true, Path = _root };
+        Assert.Equal("native", FrameGenPath(rtx30, Game(own: true, antiCheat: AntiCheatCheck.Ace), deltaForce));
 
         UnrealGame();
         Put(@"AntiCheatExpert\ACE-CORE.sys", Pe(300));
@@ -2181,12 +2188,12 @@ public sealed partial class FrameGenModTests : IDisposable
         var before = Snapshot();
         var service = Service(dlssgOffered: true);
 
-        var status = State(service, Rtx3070);
+        var status = service.FrameGenState(deltaForce, Rtx3070, TestContext.Current.CancellationToken);
         Assert.Equal("native", status.State);
         Assert.Null(status.Path);
         Assert.False(status.CanToggle);
         Assert.Equal("Anti-Cheat Expert", status.AntiCheat);
-        Assert.Equal(FrameGenNext.Nothing, Next(service, Rtx3070));
+        Assert.Equal(FrameGenNext.Nothing, service.FrameGenRead(deltaForce, Rtx3070, TestContext.Current.CancellationToken).Next);
         Assert.Equal(before, Snapshot());
     }
 
@@ -2336,6 +2343,76 @@ public sealed partial class FrameGenModTests : IDisposable
         finally
         {
             AntiCheatCheck.WithoutAntiCheatLaunch = prior;
+        }
+    }
+
+    [Fact]
+    public async Task OptInPveRouteStateMachineSupportsBothModsRemembersConsentAndRestoresOnOff()
+    {
+        var wuwaDir = Path.Combine(_root, "WuWaStateMachine");
+        var wuwa = new GameEntry { Id = "steam:3513350", Title = "Wuthering Waves", Store = StoreKind.Steam, Path = wuwaDir, Installed = true };
+        Put(@"WuWaStateMachine\Client\Binaries\Win64\Client-Win64-Shipping.exe", Pe(4000));
+        Put(@"WuWaStateMachine\Client\Binaries\Win64\nvngx_dlssg.dll", Pe(500));
+        Put(@"WuWaStateMachine\Client\Binaries\Win64\sl.interposer.dll", Pe(500));
+        Put(@"WuWaStateMachine\Engine\Plugins\Runtime\Intel\XeSS\Binaries\ThirdParty\Win64\libxess_fg.dll", Pe(500));
+        Put(@"WuWaStateMachine\Client\Binaries\Win64\AntiCheatExpert\ACE-Base64.dll", Pe(300));
+        var before = Snapshot();
+
+        var service = Service(dlssgOffered: true);
+        var settings = new SettingsService();
+        var rtx3070 = Helpers.FrameGenRouter.FrameGenGpu.From("nvidia", Rtx3070);
+        var fluid = new FluidMotionFrames.Game(wuwa.Title);
+        var priorSteam = AntiCheatCheck.SteamSource;
+        var priorConsent = FrameGenConsentLookup;
+        AntiCheatCheck.SteamSource = _ => AntiCheatCheck.SteamWord.None;
+        FrameGenConsentLookup = id => settings.GraphicsModConsent(id);
+        try
+        {
+            var initial = await FrameGenService.ResolveAsync(wuwa, service, settings, CancellationToken.None, rtx3070, fluid);
+            Assert.Contains(initial.Routes, r => r.Id == Helpers.FrameGenRouter.RouteModDlssg && r.Selectable && r.RequiresRiskConfirm);
+            Assert.Contains(initial.Routes, r => r.Id == Helpers.FrameGenRouter.RouteModOptiScaler && r.Selectable && r.RequiresRiskConfirm);
+
+            var unconfirmed = await FrameGenService.ApplyRouteAsync(
+                wuwa, Helpers.FrameGenRouter.RouteModDlssg, null, service, settings, CancellationToken.None, acceptRisk: false, shownAntiCheat: null, gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.False(unconfirmed.Ok);
+            Assert.Equal(AntiCheatClass.BanRiskConfirmation("Wuthering Waves", "Anti-Cheat Expert"), unconfirmed.Message);
+            Assert.Equal(before, Snapshot());
+
+            var enabledDlssg = await FrameGenService.ApplyRouteAsync(
+                wuwa, Helpers.FrameGenRouter.RouteModDlssg, null, service, settings, CancellationToken.None, acceptRisk: true, shownAntiCheat: "Anti-Cheat Expert", gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.True(enabledDlssg.Ok, enabledDlssg.Message);
+            Assert.Equal("Anti-Cheat Expert", settings.GraphicsModConsent(wuwa.Id));
+            Assert.True(File.Exists(Path.Combine(wuwaDir, @"Client\Binaries\Win64\version.dll")));
+            Assert.NotNull(enabledDlssg.Decision);
+            Assert.Contains(enabledDlssg.Decision!.Routes, r => r.Id == Helpers.FrameGenRouter.RouteModDlssg && r.Active);
+            Assert.Contains(enabledDlssg.Decision.Routes, r => r.Id == Helpers.FrameGenRouter.RouteModOptiScaler && !r.RequiresRiskConfirm);
+
+            var switchedOpti = await FrameGenService.ApplyRouteAsync(
+                wuwa, Helpers.FrameGenRouter.RouteModOptiScaler, null, service, settings, CancellationToken.None, acceptRisk: false, shownAntiCheat: null, gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.True(switchedOpti.Ok, switchedOpti.Message);
+            Assert.False(File.Exists(Path.Combine(wuwaDir, @"Client\Binaries\Win64\version.dll")));
+            Assert.True(File.Exists(Path.Combine(wuwaDir, @"Client\Binaries\Win64\dxgi.dll")));
+            Assert.Contains(switchedOpti.Decision!.Routes, r => r.Id == Helpers.FrameGenRouter.RouteModOptiScaler && r.Active);
+
+            var turnedOff = await FrameGenService.ApplyRouteAsync(
+                wuwa, "off", null, service, settings, CancellationToken.None, gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.True(turnedOff.Ok, turnedOff.Message);
+            Assert.Equal(before, Snapshot());
+
+            var reenabled = await FrameGenService.ApplyRouteAsync(
+                wuwa, Helpers.FrameGenRouter.RouteModDlssg, null, service, settings, CancellationToken.None, acceptRisk: false, shownAntiCheat: null, gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.True(reenabled.Ok, reenabled.Message);
+            Assert.True(File.Exists(Path.Combine(wuwaDir, @"Client\Binaries\Win64\version.dll")));
+
+            var finalOff = await FrameGenService.ApplyRouteAsync(
+                wuwa, "off", null, service, settings, CancellationToken.None, gpuOverride: rtx3070, fluidOverride: fluid);
+            Assert.True(finalOff.Ok, finalOff.Message);
+            Assert.Equal(before, Snapshot());
+        }
+        finally
+        {
+            AntiCheatCheck.SteamSource = priorSteam;
+            FrameGenConsentLookup = priorConsent;
         }
     }
 }

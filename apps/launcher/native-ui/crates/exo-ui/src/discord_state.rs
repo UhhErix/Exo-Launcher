@@ -3,7 +3,10 @@ use crate::discord_chat_state::{ChatDrawer, DiscordChatState};
 use crate::discord_settings::DiscordSettingsState;
 use crate::discord_voice_state::DiscordVoiceUiState;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
-use exo_rpc::discord_types::{DISCORD_SNAPSHOT_VERSION, DiscordDiskSnapshot, DiscordRestricted};
+use exo_rpc::discord_types::{
+    DISCORD_SNAPSHOT_VERSION, DiscordDiskSnapshot, DiscordGuildRows, DiscordRestricted,
+    DiscordRoleBrief, DiscordThreadSummary,
+};
 use exo_rpc::{
     ActionResult, DiscordAccountItem, DiscordAccountsReply, DiscordChangedEvent, DiscordChannel,
     DiscordChannels, DiscordDm, DiscordDmMember, DiscordFriend, DiscordFriendActionReply,
@@ -19,16 +22,35 @@ use exo_rpc::{
     METHOD_DISCORD_SIGN_OUT, METHOD_DISCORD_STATUS, METHOD_DISCORD_STREAM, METHOD_DISCORD_UNREADS,
     METHOD_DISCORD_VIEW, METHOD_DISCORD_VOICE, METHOD_FRIENDS_BADGE,
 };
-use rune::TextEdit;
+use rune::{ScrollPos, TextEdit, Tx, WheelEvent};
 use serde_json::json;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const DISCORD_SNAPSHOT_FILENAME: &str = "rune-discord-snapshot.json";
+const DISCORD_SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_secs(30);
 const DISCORD_READY_BURST_SUPPRESS: Duration = Duration::from_millis(250);
 const DISCORD_PREFETCH_WORKERS: usize = 6;
+const DISCORD_MEMBERS_PAGE_THROTTLE: Duration = Duration::from_secs(4);
+
+pub(crate) fn members_page_bucket_to_request(
+    ml: &DiscordMemberList,
+    visible: std::ops::Range<usize>,
+) -> Option<usize> {
+    let total = ml.rows.unwrap_or(ml.items.len() as i32).max(0) as usize;
+    if total <= 100 {
+        return None;
+    }
+    let start = visible.start.min(total.saturating_sub(1));
+    let end = visible.end.saturating_add(20).min(total);
+    let missing =
+        (start..end).find(|&idx| ml.items.get(idx).and_then(|item| item.as_ref()).is_none())?;
+    Some((missing / 100) * 100)
+}
 
 pub(crate) fn read_discord_snapshot(path: &Path) -> Option<DiscordDiskSnapshot> {
     let bytes = std::fs::read(path).ok()?;
@@ -39,6 +61,7 @@ pub(crate) fn read_discord_snapshot(path: &Path) -> Option<DiscordDiskSnapshot> 
     Some(snap)
 }
 
+#[cfg(test)]
 pub(crate) fn write_discord_snapshot(
     snap: &DiscordDiskSnapshot,
     path: &Path,
@@ -116,12 +139,14 @@ pub enum DiscordSettingsPage {
 }
 
 impl DiscordSettingsPage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Voice,
         Self::Chat,
         Self::Notifications,
         Self::Privacy,
         Self::Account,
+        Self::Profiles,
+        Self::ConnectedApps,
         Self::Keybinds,
     ];
 
@@ -152,6 +177,19 @@ impl DiscordSettingsPage {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiscordServerHoverTarget {
+    Guild(String),
+    Folder(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscordServerHoverCard {
+    pub target: DiscordServerHoverTarget,
+    pub anchor_key: String,
+    pub classic: bool,
+}
+
 pub struct DiscordState {
     pub status: DiscordStatus,
     pub signin: Option<DiscordSignInStep>,
@@ -167,6 +205,7 @@ pub struct DiscordState {
     pub active_dm_id: Option<String>,
     pub active_guild_id: Option<String>,
     pub active_channel_id: Option<String>,
+    pub topic_expanded_channel: Option<String>,
     pub channels_by_guild: HashMap<String, DiscordChannels>,
     pub members_by_guild: HashMap<String, DiscordMemberList>,
     pub collapsed_categories: HashSet<String>,
@@ -216,6 +255,21 @@ pub struct DiscordState {
     pub prefetched_urls: HashSet<String>,
     pub prefetching_urls: HashSet<String>,
     pub warmed_image_urls: HashSet<String>,
+    pub(crate) channels_rev: u64,
+    pub(crate) members_requested_at: HashMap<String, (usize, Instant)>,
+    pub(crate) last_snapshot_saved_at: Option<Instant>,
+    pub(crate) last_snapshot_hash: Option<u64>,
+    pub band_scroll: Rc<Cell<ScrollPos>>,
+    pub band_wrap_width: f32,
+    pub band_can_left: bool,
+    pub band_can_right: bool,
+    pub band_scroll_target: Option<f32>,
+    pub band_revealed_guild: Option<String>,
+    pub band_recheck_reveal: bool,
+    pub server_hover_card: Option<DiscordServerHoverCard>,
+    pub server_hover_icon_inside: bool,
+    pub server_hover_card_inside: bool,
+    pub server_hover_from_focus: bool,
 }
 
 impl DiscordState {
@@ -242,6 +296,7 @@ impl DiscordState {
             active_dm_id: None,
             active_guild_id: None,
             active_channel_id: None,
+            topic_expanded_channel: None,
             channels_by_guild: HashMap::new(),
             members_by_guild: HashMap::new(),
             collapsed_categories: HashSet::new(),
@@ -291,6 +346,21 @@ impl DiscordState {
             prefetched_urls: HashSet::new(),
             prefetching_urls: HashSet::new(),
             warmed_image_urls: HashSet::new(),
+            channels_rev: 0,
+            members_requested_at: HashMap::new(),
+            last_snapshot_saved_at: None,
+            last_snapshot_hash: None,
+            band_scroll: Rc::new(Cell::new(ScrollPos::default())),
+            band_wrap_width: 0.0,
+            band_can_left: false,
+            band_can_right: false,
+            band_scroll_target: None,
+            band_revealed_guild: None,
+            band_recheck_reveal: false,
+            server_hover_card: None,
+            server_hover_icon_inside: false,
+            server_hover_card_inside: false,
+            server_hover_from_focus: false,
         }
     }
 
@@ -623,6 +693,14 @@ impl DiscordState {
                 dm_id: None,
             },
         ];
+        let mut demo_roles = HashMap::new();
+        demo_roles.insert(
+            "900001".into(),
+            DiscordRoleBrief {
+                name: "Squad".into(),
+                color: Some("#3dd68c".into()),
+            },
+        );
         s.channels_by_guild.insert(
             "g-exo".into(),
             DiscordChannels {
@@ -633,12 +711,24 @@ impl DiscordState {
                 events: 1,
                 can_manage: false,
                 can_manage_events: false,
-                rows: None,
-                threads: Vec::new(),
+                rows: Some(DiscordGuildRows {
+                    guide: true,
+                    events: true,
+                    browse: true,
+                    members: true,
+                }),
+                threads: vec![DiscordThreadSummary {
+                    id: "thr-strats".into(),
+                    name: "Mirage smoke lineup".into(),
+                    parent_id: "ch-general".into(),
+                    joined: true,
+                    unread: true,
+                    ..Default::default()
+                }],
                 features: Vec::new(),
                 opt_in: false,
                 moderation: None,
-                roles: HashMap::new(),
+                roles: demo_roles,
                 channels: vec![
                     DiscordChannel {
                         id: "cat-core".into(),
@@ -652,7 +742,7 @@ impl DiscordState {
                         name: "general".into(),
                         channel_type: 0,
                         kind: "text".into(),
-                        topic: Some("Daily builds, Rune DX12 progress, and game nights".into()),
+                        topic: Some("Squad chat, match plans, and game nights".into()),
                         unread: true,
                         mentions: 2,
                         can_read: Some(true),
@@ -661,10 +751,10 @@ impl DiscordState {
                     },
                     DiscordChannel {
                         id: "ch-builds".into(),
-                        name: "native-ui-builds".into(),
+                        name: "updates".into(),
                         channel_type: 0,
                         kind: "text".into(),
-                        topic: Some("Zero-bloat Rust + wgpu benchmarks and snapshots".into()),
+                        topic: Some("Patch notes, server news, and schedule updates".into()),
                         unread: true,
                         mentions: 1,
                         can_read: Some(true),
@@ -676,7 +766,7 @@ impl DiscordState {
                         name: "clips".into(),
                         channel_type: 15,
                         kind: "forum".into(),
-                        topic: Some("Instant Replay highlights and 10 MB Discord exports".into()),
+                        topic: Some("Highlights, funny plays, and clip shares".into()),
                         can_read: Some(true),
                         can_send: Some(true),
                         ..Default::default()
@@ -746,7 +836,7 @@ impl DiscordState {
                         name: "Erix".into(),
                         color: Some("#30d158".into()),
                         status: "online".into(),
-                        activity: Some("Building Exo Launcher".into()),
+                        activity: Some("Playing Counter-Strike 2".into()),
                         owner: true,
                         ..Default::default()
                     })),
@@ -782,12 +872,18 @@ impl DiscordState {
                     })),
                     Some(DiscordMemberItem::Group {
                         group: "Offline".into(),
-                        count: 3,
+                        count: 2,
                     }),
                     Some(DiscordMemberItem::Member(DiscordMember {
                         id: "200006".into(),
                         name: "Exo Bot".into(),
                         bot: true,
+                        status: "offline".into(),
+                        ..Default::default()
+                    })),
+                    Some(DiscordMemberItem::Member(DiscordMember {
+                        id: "200007".into(),
+                        name: "Kira".into(),
                         status: "offline".into(),
                         ..Default::default()
                     })),
@@ -902,12 +998,27 @@ impl AppState {
         }
         self.discord.from_snapshot = true;
         self.discord.loaded = true;
+        if let Some(u) = self
+            .discord
+            .home
+            .me
+            .as_ref()
+            .and_then(|m| m.avatar.as_deref())
+            .map(str::to_string)
+        {
+            self.clear_discord_image_failure(&u);
+        }
         self.prefetch_discord_images();
         true
     }
 
-    pub(crate) fn save_discord_snapshot(&self) {
+    pub(crate) fn save_discord_snapshot(&mut self) {
         if self.discord.home.me.is_none() || self.discord.from_snapshot {
+            return;
+        }
+        if let Some(last) = self.discord.last_snapshot_saved_at
+            && last.elapsed() < DISCORD_SNAPSHOT_MIN_INTERVAL
+        {
             return;
         }
         let Some(path) = self.discord_snapshot_path() else {
@@ -921,10 +1032,29 @@ impl AppState {
             accounts: self.discord.accounts.clone(),
             unreads: self.discord.unreads.clone(),
         };
+        let Ok(data) = serde_json::to_vec(&snap) else {
+            return;
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&data, &mut hasher);
+        let digest = std::hash::Hasher::finish(&hasher);
+        if self.discord.last_snapshot_hash == Some(digest) {
+            self.discord.last_snapshot_saved_at = Some(Instant::now());
+            return;
+        }
+        self.discord.last_snapshot_hash = Some(digest);
+        self.discord.last_snapshot_saved_at = Some(Instant::now());
         std::thread::Builder::new()
             .name("exo-dc-snap".into())
             .spawn(move || {
-                let _ = write_discord_snapshot(&snap, &path);
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let tmp = path.with_extension("json.tmp");
+                if std::fs::write(&tmp, &data).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::rename(&tmp, &path);
+                }
             })
             .ok();
     }
@@ -940,7 +1070,12 @@ impl AppState {
         self.discord.active_guild_id = None;
         self.discord.active_channel_id = None;
         self.discord.channels_by_guild.clear();
+        self.discord.channels_rev = self.discord.channels_rev.wrapping_add(1);
         self.discord.members_by_guild.clear();
+        self.discord.members_requested_at.clear();
+        self.discord.last_snapshot_saved_at = None;
+        self.discord.last_snapshot_hash = None;
+        self.close_discord_server_hover();
         if let Some(path) = self.discord_snapshot_path() {
             std::thread::Builder::new()
                 .name("exo-dc-snap-clear".into())
@@ -964,6 +1099,15 @@ impl AppState {
         let already_ready = self.discord.status.state == "ready";
         if already_ready {
             self.refresh_discord_home();
+            if !self.discord.settings_ext.user_loaded {
+                self.load_discord_user_settings();
+            }
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
     }
@@ -978,6 +1122,15 @@ impl AppState {
         let already_ready = self.discord.status.state == "ready";
         if already_ready {
             self.refresh_discord_home();
+            if !self.discord.settings_ext.user_loaded {
+                self.load_discord_user_settings();
+            }
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
         }
         self.fetch_discord_bootstrap_wave(already_ready);
     }
@@ -1001,10 +1154,20 @@ impl AppState {
                             if s.room == Room::Discord && s.discord.signin.is_none() {
                                 s.start_discord_signin();
                             }
-                        } else if ready && !already_refreshed {
-                            s.refresh_discord_home();
-                            s.load_discord_user_settings();
-                            s.load_discord_call_songs();
+                        } else if ready {
+                            if !already_refreshed {
+                                s.refresh_discord_home();
+                                s.load_discord_call_songs();
+                            }
+                            if !already_refreshed || !s.discord.settings_ext.user_loaded {
+                                s.load_discord_user_settings();
+                            }
+                            if s.discord.shop_open
+                                && s.discord.settings_ext.account.is_none()
+                                && !s.discord.settings_ext.account_loading
+                            {
+                                s.load_discord_account();
+                            }
                         }
                     }
                 },
@@ -1081,6 +1244,16 @@ impl AppState {
                         s.discord.home = home;
                         s.discord.from_snapshot = false;
                         s.discord.loaded = true;
+                        if let Some(u) = s
+                            .discord
+                            .home
+                            .me
+                            .as_ref()
+                            .and_then(|m| m.avatar.as_deref())
+                            .map(str::to_string)
+                        {
+                            s.clear_discord_image_failure(&u);
+                        }
                         if s.discord.active_dm_id.is_none() {
                             s.discord.active_dm_id = s.default_dm_id();
                         }
@@ -1680,10 +1853,14 @@ impl AppState {
     }
 
     pub fn open_discord_place(&mut self, place: DiscordPlace) {
+        self.close_discord_server_hover();
         self.discord.place = place;
         self.discord.status_menu_open = false;
         self.discord.accounts_menu_open = false;
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.discord.chat.drawer = ChatDrawer::None;
         if place == DiscordPlace::Home {
@@ -1714,10 +1891,17 @@ impl AppState {
 
     pub fn open_discord_dm(&mut self, dm_id: &str) {
         let prev = self.active_chat_channel_id();
+        if prev.as_deref() != Some(dm_id) {
+            self.clear_discord_gif_players();
+            self.discord.topic_expanded_channel = None;
+        }
         self.discord.place = DiscordPlace::Messages;
         self.discord.active_guild_id = None;
         self.discord.active_dm_id = Some(dm_id.to_string());
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.switch_composer_draft(prev.as_deref(), Some(dm_id));
         self.discord.chat.editing = None;
@@ -1745,10 +1929,16 @@ impl AppState {
     }
 
     pub fn open_discord_guild(&mut self, guild_id: &str) {
+        self.close_discord_server_hover();
         self.discord.place = DiscordPlace::Servers;
         self.discord.active_guild_id = Some(guild_id.to_string());
+        self.discord.band_revealed_guild = None;
+        self.discord.band_scroll_target = None;
         self.discord.admin.active_server_page = None;
-        self.discord.shop_open = false;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
         self.discord.inbox_open = false;
         self.discord.chat.reply_to = None;
         self.discord.chat.editing = None;
@@ -1794,6 +1984,7 @@ impl AppState {
                             .map(|c| c.id.clone());
                         s.sync_collapsed_categories(&chans);
                         s.discord.channels_by_guild.insert(gid.clone(), chans);
+                        s.discord.channels_rev = s.discord.channels_rev.wrapping_add(1);
                         if select_default
                             && s.discord.active_guild_id.as_deref() == Some(gid.as_str())
                         {
@@ -1814,39 +2005,22 @@ impl AppState {
                     }
                 },
             );
-            let open_ch = self.discord.active_channel_id.clone();
-            self.call_host_async(
-                METHOD_DISCORD_MEMBERS,
-                json!({ "guildId": gid_m, "channelId": open_ch }),
-                move |s, res: Result<DiscordMemberList, String>| {
-                    if let Ok(list) = res {
-                        let fonts: Vec<&'static str> = list
-                            .items
-                            .iter()
-                            .filter_map(|m| match m {
-                                Some(exo_rpc::DiscordMemberItem::Member(member)) => member
-                                    .look
-                                    .as_ref()
-                                    .and_then(|l| l.name_style.as_ref())
-                                    .and_then(|ns| {
-                                        crate::discord_settings::discord_font_family(ns.font)
-                                    }),
-                                _ => None,
-                            })
-                            .collect();
-                        for f in fonts {
-                            s.load_discord_font(f);
-                        }
-                        s.discord.members_by_guild.insert(gid_m, list);
-                    }
-                },
-            );
+            if self.discord.show_members
+                && self.discord.place == DiscordPlace::Servers
+                && self.discord.active_guild_id.as_deref() == Some(guild_id)
+            {
+                self.refresh_discord_members(&gid_m);
+            }
         }
     }
 
     pub fn open_discord_channel(&mut self, channel_id: &str) {
         self.discord.admin.active_server_page = None;
         let prev = self.active_chat_channel_id();
+        if prev.as_deref() != Some(channel_id) {
+            self.clear_discord_gif_players();
+            self.discord.topic_expanded_channel = None;
+        }
         self.discord.active_channel_id = Some(channel_id.to_string());
         self.switch_composer_draft(prev.as_deref(), Some(channel_id));
         self.discord.chat.editing = None;
@@ -1861,7 +2035,10 @@ impl AppState {
             self.notify_discord_view(channel_id);
             self.load_discord_messages(channel_id, None);
         }
-        if let Some(gid) = self.discord.active_guild_id.clone() {
+        if self.discord.show_members
+            && let Some(gid) = self.discord.active_guild_id.clone()
+        {
+            self.discord.members_requested_at.remove(&gid);
             self.refresh_discord_members(&gid);
         }
     }
@@ -1882,20 +2059,83 @@ impl AppState {
         if self.status != HostStatus::Connected {
             return;
         }
+        let at = self
+            .discord
+            .members_requested_at
+            .get(guild_id)
+            .map(|(bucket, _)| *bucket)
+            .unwrap_or(0);
+        self.fetch_discord_members_at(guild_id, at);
+    }
+
+    pub fn request_discord_members_page(
+        &mut self,
+        guild_id: &str,
+        visible: std::ops::Range<usize>,
+    ) -> bool {
+        let Some(ml) = self.discord.members_by_guild.get(guild_id) else {
+            return false;
+        };
+        let Some(bucket) = members_page_bucket_to_request(ml, visible) else {
+            return false;
+        };
+        if let Some(&(last_bucket, at)) = self.discord.members_requested_at.get(guild_id)
+            && last_bucket == bucket
+            && at.elapsed() < DISCORD_MEMBERS_PAGE_THROTTLE
+        {
+            return false;
+        }
+        self.discord
+            .members_requested_at
+            .insert(guild_id.to_string(), (bucket, Instant::now()));
+        if self.status != HostStatus::Connected {
+            return false;
+        }
+        self.fetch_discord_members_at(guild_id, bucket);
+        true
+    }
+
+    fn fetch_discord_members_at(&mut self, guild_id: &str, at: usize) {
+        if self.status != HostStatus::Connected {
+            return;
+        }
         #[cfg(windows)]
         {
             let gid = guild_id.to_string();
             let cid = self.discord.active_channel_id.clone();
+            let mut params = json!({ "guildId": gid, "channelId": cid });
+            if at > 0 {
+                params["at"] = json!(at);
+            }
             self.call_host_async(
                 METHOD_DISCORD_MEMBERS,
-                json!({ "guildId": gid, "channelId": cid }),
+                params,
                 move |s, res: Result<DiscordMemberList, String>| {
                     if let Ok(list) = res {
+                        let fonts: Vec<&'static str> = list
+                            .items
+                            .iter()
+                            .filter_map(|m| match m {
+                                Some(exo_rpc::DiscordMemberItem::Member(member)) => member
+                                    .look
+                                    .as_ref()
+                                    .and_then(|l| l.name_style.as_ref())
+                                    .and_then(|ns| {
+                                        crate::discord_settings::discord_font_family(ns.font)
+                                    }),
+                                _ => None,
+                            })
+                            .collect();
+                        for f in fonts {
+                            s.load_discord_font(f);
+                        }
                         s.discord.members_by_guild.insert(gid, list);
                     }
                 },
             );
         }
+        #[cfg(not(windows))]
+        let _ = (guild_id, at);
     }
 
     pub fn join_discord_voice(&mut self, guild_id: Option<&str>, channel_id: &str) {
@@ -2096,9 +2336,9 @@ impl AppState {
                         s.notice = Some("Friend request sent".into());
                         s.refresh_discord_home();
                     } else {
-                        s.notice = rep
-                            .message
-                            .or_else(|| Some("Could not send request".into()));
+                        s.notice = rep.message.or_else(|| {
+                            Some("Couldn’t send this friend request. Try again.".into())
+                        });
                     }
                 }
             },
@@ -2124,9 +2364,347 @@ impl AppState {
     }
 
     pub fn toggle_discord_folder(&mut self, folder_id: &str) {
+        self.close_discord_server_hover();
+        self.discord.band_scroll_target = None;
         if !self.discord.expanded_folders.remove(folder_id) {
             self.discord.expanded_folders.insert(folder_id.to_string());
         }
+    }
+
+    pub fn close_discord_server_hover(&mut self) -> bool {
+        self.discord.server_hover_icon_inside = false;
+        self.discord.server_hover_card_inside = false;
+        self.discord.server_hover_from_focus = false;
+        self.discord.server_hover_card.take().is_some()
+    }
+
+    pub fn hover_discord_server_icon(
+        &mut self,
+        target: DiscordServerHoverTarget,
+        anchor_key: String,
+        classic: bool,
+        inside: bool,
+        tx: &mut Tx,
+    ) {
+        if inside {
+            if self.context_menu.is_some() {
+                tx.live_only();
+                return;
+            }
+            self.discord.server_hover_icon_inside = true;
+            self.discord.server_hover_from_focus = false;
+            let next = DiscordServerHoverCard {
+                target,
+                anchor_key,
+                classic,
+            };
+            if self.discord.server_hover_card.as_ref() == Some(&next) {
+                tx.live_only();
+            } else {
+                self.discord.server_hover_card_inside = false;
+                self.discord.server_hover_card = Some(next);
+            }
+            return;
+        }
+        let matches_open = self
+            .discord
+            .server_hover_card
+            .as_ref()
+            .is_some_and(|c| c.target == target && c.anchor_key == anchor_key);
+        if !matches_open {
+            tx.live_only();
+            return;
+        }
+        self.discord.server_hover_icon_inside = false;
+        if self.discord.server_hover_card_inside || self.discord.server_hover_from_focus {
+            tx.live_only();
+        } else {
+            self.discord.server_hover_card = None;
+        }
+    }
+
+    pub fn switch_discord_server_hover_if_open(
+        &mut self,
+        target: DiscordServerHoverTarget,
+        anchor_key: String,
+        classic: bool,
+    ) {
+        if self.context_menu.is_some() || self.discord.server_hover_card.is_none() {
+            return;
+        }
+        let next = DiscordServerHoverCard {
+            target,
+            anchor_key,
+            classic,
+        };
+        self.discord.server_hover_icon_inside = true;
+        self.discord.server_hover_from_focus = false;
+        if self.discord.server_hover_card.as_ref() != Some(&next) {
+            self.discord.server_hover_card_inside = false;
+            self.discord.server_hover_card = Some(next);
+        }
+    }
+
+    pub fn hover_discord_server_card(&mut self, inside: bool, tx: &mut Tx) {
+        if self.discord.server_hover_card.is_none() {
+            tx.live_only();
+            return;
+        }
+        self.discord.server_hover_card_inside = inside;
+        if inside || self.discord.server_hover_icon_inside || self.discord.server_hover_from_focus {
+            tx.live_only();
+        } else {
+            self.discord.server_hover_card = None;
+        }
+    }
+
+    pub fn focus_discord_server_hover(
+        &mut self,
+        target: DiscordServerHoverTarget,
+        anchor_key: String,
+        classic: bool,
+    ) {
+        if self.context_menu.is_some() {
+            return;
+        }
+        let next = DiscordServerHoverCard {
+            target,
+            anchor_key,
+            classic,
+        };
+        self.discord.server_hover_from_focus = true;
+        self.discord.server_hover_icon_inside = false;
+        self.discord.server_hover_card_inside = false;
+        self.discord.server_hover_card = Some(next);
+    }
+
+    pub fn open_discord_guild_channel_preview(&mut self, guild_id: &str, channel_id: &str) {
+        self.close_discord_server_hover();
+        self.discord.place = DiscordPlace::Servers;
+        self.discord.active_guild_id = Some(guild_id.to_string());
+        self.discord.band_revealed_guild = None;
+        self.discord.band_scroll_target = None;
+        self.discord.admin.active_server_page = None;
+        if self.discord.shop_open {
+            self.discord.shop_open = false;
+            self.discord.admin.pause_shop_animations();
+        }
+        self.discord.inbox_open = false;
+        self.discord.chat.reply_to = None;
+        self.discord.chat.editing = None;
+        self.discord.chat.drawer = ChatDrawer::None;
+        self.open_discord_channel(channel_id);
+        self.load_discord_guild(guild_id, false);
+        self.load_discord_guild_colors(guild_id);
+    }
+
+    pub(crate) fn sync_discord_band_scroll(&mut self, tx: &mut Tx) {
+        let pos = self.discord.band_scroll.get();
+        let max_x = pos.max[0].max(0.0);
+        let arrow_slot = exo_kit::ICON_BTN_SIZE_COMPACT + 6.0;
+        let arrow_reserve = (if self.discord.band_can_left {
+            arrow_slot
+        } else {
+            0.0
+        }) + (if self.discord.band_can_right {
+            arrow_slot
+        } else {
+            0.0
+        });
+        let content_w = pos.viewport[0] + max_x;
+        let full_viewport = if self.discord.band_wrap_width > 1.0 {
+            self.discord.band_wrap_width
+        } else {
+            pos.viewport[0] + arrow_reserve
+        };
+        if let Some(target) = self.discord.band_scroll_target {
+            let clamped = target.clamp(0.0, max_x);
+            if (pos.offset[0] - clamped).abs() <= 1.5 {
+                self.discord.band_scroll_target = None;
+            }
+        }
+        let effective_x = self
+            .discord
+            .band_scroll_target
+            .map_or(pos.offset[0], |t| t.clamp(0.0, max_x));
+        let has_overflow = content_w > full_viewport + 1.0 && max_x > 1.0;
+        let can_left = has_overflow && effective_x > 1.0;
+        let can_right = has_overflow && effective_x + 1.0 < max_x;
+        if !has_overflow && self.discord.band_scroll_target.is_none() && pos.offset[0] > 0.5 {
+            tx.scroll_to_x("dc-band-strip", 0.0);
+        }
+        if can_left != self.discord.band_can_left || can_right != self.discord.band_can_right {
+            self.discord.band_can_left = can_left;
+            self.discord.band_can_right = can_right;
+            if self.discord.band_recheck_reveal {
+                self.discord.band_recheck_reveal = false;
+                if self.discord.place == DiscordPlace::Servers
+                    && let Some(gid) = self.discord.active_guild_id.clone()
+                {
+                    let path = self.band_guild_scroll_path(&gid);
+                    tx.scroll_into_view_in("dc-band-strip", path);
+                }
+            }
+        } else {
+            self.discord.band_recheck_reveal = false;
+            tx.live_only();
+        }
+    }
+
+    pub(crate) fn page_discord_band(&mut self, dir: f32, tile_stride: f32, tx: &mut Tx) {
+        let hover_closed = self.close_discord_server_hover();
+        self.discord.band_recheck_reveal = false;
+        let pos = self.discord.band_scroll.get();
+        let max_x = pos.max[0].max(0.0);
+        if max_x <= 1.0 {
+            self.discord.band_scroll_target = None;
+            self.discord.band_can_left = false;
+            self.discord.band_can_right = false;
+            return;
+        }
+        let arrow_slot = exo_kit::ICON_BTN_SIZE_COMPACT + 6.0;
+        let arrow_reserve = (if self.discord.band_can_left {
+            arrow_slot
+        } else {
+            0.0
+        }) + (if self.discord.band_can_right {
+            arrow_slot
+        } else {
+            0.0
+        });
+        let full_viewport = if self.discord.band_wrap_width > 1.0 {
+            self.discord.band_wrap_width
+        } else {
+            pos.viewport[0] + arrow_reserve
+        };
+        let page_viewport = (full_viewport - 2.0 * arrow_slot).max(tile_stride);
+        let step = (page_viewport - tile_stride).max(tile_stride);
+        let base = self
+            .discord
+            .band_scroll_target
+            .unwrap_or(pos.offset[0])
+            .clamp(0.0, max_x);
+        let raw_target = (base + dir * step).clamp(0.0, max_x);
+        let target = if raw_target <= 1.0 {
+            0.0
+        } else if max_x - raw_target <= 1.0 {
+            max_x
+        } else {
+            raw_target
+        };
+        let next_left = target > 1.0;
+        let next_right = target + 1.0 < max_x;
+        let arrows_changed =
+            next_left != self.discord.band_can_left || next_right != self.discord.band_can_right;
+        self.discord.band_can_left = next_left;
+        self.discord.band_can_right = next_right;
+        if self.settings.reduce_motion {
+            self.discord.band_scroll_target = None;
+            tx.scroll_to_instant("dc-band-strip", target, 0.0);
+        } else {
+            self.discord.band_scroll_target = Some(target);
+            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::SPRING_MOVE);
+        }
+        if !arrows_changed && !hover_closed {
+            tx.live_only();
+        }
+    }
+
+    pub(crate) fn wheel_discord_band(&mut self, ev: WheelEvent, tx: &mut Tx) -> bool {
+        let hover_closed = self.close_discord_server_hover();
+        self.discord.band_recheck_reveal = false;
+        if ev.mods.ctrl {
+            if !hover_closed {
+                tx.live_only();
+            }
+            return false;
+        }
+        let pos = self.discord.band_scroll.get();
+        let max_x = pos.max[0].max(0.0);
+        if max_x <= 1.0 {
+            if !hover_closed {
+                tx.live_only();
+            }
+            return false;
+        }
+        if ev.dx.abs() > ev.dy.abs() {
+            self.discord.band_scroll_target = None;
+            if !hover_closed {
+                tx.live_only();
+            }
+            return false;
+        }
+        if ev.dy.abs() < 0.001 {
+            if !hover_closed {
+                tx.live_only();
+            }
+            return false;
+        }
+        let base = if ev.precise {
+            pos.offset[0]
+        } else {
+            self.discord.band_scroll_target.unwrap_or(pos.offset[0])
+        }
+        .clamp(0.0, max_x);
+        let raw_target = (base - ev.dy).clamp(0.0, max_x);
+        let target = if raw_target <= 1.0 {
+            0.0
+        } else if max_x - raw_target <= 1.0 {
+            max_x
+        } else {
+            raw_target
+        };
+        let next_left = target > 1.0;
+        let next_right = target + 1.0 < max_x;
+        let arrows_changed =
+            next_left != self.discord.band_can_left || next_right != self.discord.band_can_right;
+        if ev.precise || self.settings.reduce_motion {
+            self.discord.band_scroll_target = None;
+            tx.scroll_to_x("dc-band-strip", target);
+        } else {
+            self.discord.band_scroll_target = Some(target);
+            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::SPRING_QUICK);
+        }
+        if arrows_changed {
+            self.discord.band_can_left = next_left;
+            self.discord.band_can_right = next_right;
+        } else if !hover_closed {
+            tx.live_only();
+        }
+        true
+    }
+
+    pub(crate) fn band_guild_scroll_path(&self, guild_id: &str) -> String {
+        let guild_ids: HashSet<&str> = self
+            .discord
+            .home
+            .guilds
+            .iter()
+            .map(|g| g.id.as_str())
+            .collect();
+        for (idx, item) in self.discord.home.rail.iter().enumerate() {
+            let member_count = item
+                .guild_ids
+                .iter()
+                .filter(|id| guild_ids.contains(id.as_str()))
+                .count();
+            if item.id.is_some()
+                && member_count > 1
+                && item.guild_ids.iter().any(|id| id == guild_id)
+            {
+                let fk = item.id.clone().unwrap_or_else(|| format!("folder-{idx}"));
+                return format!("dc-folder-open-{fk}/dc-guild-tile-{guild_id}");
+            }
+        }
+        format!("dc-guild-tile-{guild_id}")
+    }
+
+    pub(crate) fn reveal_discord_band_guild(&mut self, guild_id: &str, tx: &mut Tx) {
+        self.discord.band_revealed_guild = Some(guild_id.to_string());
+        self.discord.band_recheck_reveal = true;
+        self.discord.band_scroll_target = None;
+        let path = self.band_guild_scroll_path(guild_id);
+        tx.scroll_into_view_in("dc-band-strip", path);
     }
 
     pub fn handle_discord_state(&mut self, ev: DiscordStateEvent) {
@@ -2144,6 +2722,13 @@ impl AppState {
             }
         }
         if became_ready {
+            self.load_discord_user_settings();
+            if self.discord.shop_open
+                && self.discord.settings_ext.account.is_none()
+                && !self.discord.settings_ext.account_loading
+            {
+                self.load_discord_account();
+            }
             if self.room == Room::Discord {
                 self.discord.last_ready_refresh_at = Some(Instant::now());
                 self.refresh_discord_home();
@@ -2164,10 +2749,14 @@ impl AppState {
 
     pub fn handle_discord_changed(&mut self, ev: DiscordChangedEvent) -> bool {
         if let Some(ref gid) = ev.guild_id
-            && let Some(cnt) = ev.in_voice
             && let Some(g) = self.discord.home.guilds.iter_mut().find(|g| g.id == *gid)
         {
-            g.in_voice = cnt;
+            if let Some(cnt) = ev.in_voice {
+                g.in_voice = cnt;
+            }
+            if let Some(ref vcs) = ev.voice_channels {
+                g.voice_channels = vcs.clone();
+            }
         }
         if self.room != Room::Discord {
             self.discord_dirty_while_closed = true;
@@ -2175,7 +2764,7 @@ impl AppState {
         }
         if let Some(ref gid) = ev.guild_id {
             if self.discord.active_guild_id.as_deref() == Some(gid.as_str())
-                || self.discord.channels_by_guild.contains_key(gid)
+                || (ev.voice && self.discord.channels_by_guild.contains_key(gid))
             {
                 self.load_discord_guild(gid, false);
             }
@@ -2210,7 +2799,10 @@ impl AppState {
             self.discord_dirty_while_closed = true;
             return false;
         }
-        if self.discord.active_guild_id.as_deref() == Some(guild_id) {
+        if self.discord.show_members
+            && self.discord.place == DiscordPlace::Servers
+            && self.discord.active_guild_id.as_deref() == Some(guild_id)
+        {
             self.refresh_discord_members(guild_id);
             return true;
         }
@@ -2328,11 +2920,11 @@ impl AppState {
         true
     }
 
-    pub fn handle_discord_speaking(&mut self, user_id: &str, speaking: bool) {
+    pub fn handle_discord_speaking(&mut self, user_id: &str, speaking: bool) -> bool {
         if speaking {
-            self.discord.speaking.insert(user_id.to_string());
+            self.discord.speaking.insert(user_id.to_string())
         } else {
-            self.discord.speaking.remove(user_id);
+            self.discord.speaking.remove(user_id)
         }
     }
 
@@ -2421,6 +3013,21 @@ impl AppState {
         urls
     }
 
+    pub(crate) fn clear_discord_image_failure(&self, url: &str) {
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let url_fail_key = format!("rem-url:{canonical}");
+        let mut images = self.images.borrow_mut();
+        if images.is_failed(&url_fail_key) {
+            images.remove(&url_fail_key);
+        }
+        for dim in [64.0_f32, 128.0_f32] {
+            let key = format!("rem:{canonical}@{dim:.0}");
+            if images.is_failed(&key) {
+                images.remove(&key);
+            }
+        }
+    }
+
     pub fn discord_remote_image(&self, url: &str, scale: f32) -> Option<rune::Image> {
         self.discord_remote_image_sized(url, 360.0, scale)
     }
@@ -2431,10 +3038,91 @@ impl AppState {
         max_dim: f32,
         scale: f32,
     ) -> Option<rune::Image> {
-        if self.discord.prefetching_urls.contains(url) {
-            return None;
+        let dim = crate::image_cache::bucket_dim(max_dim);
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let cache_key = format!("rem:{canonical}@{dim:.0}");
+        let is_self_avatar = self
+            .discord
+            .home
+            .me
+            .as_ref()
+            .and_then(|m| m.avatar.as_deref())
+            .is_some_and(|m| m == url || exo_rpc::remote_art::canonical_cache_key(m) == canonical);
+        let fallback_smaller = |cache: &rune::ImageCache| -> Option<rune::Image> {
+            if dim <= 64.0 {
+                return None;
+            }
+            let small_key = format!("rem:{canonical}@64");
+            let small = self.images.borrow_mut().get(&small_key, Some(cache));
+            if let Some(Some(img)) = small
+                && img.is_ready()
+                && img.error().is_none()
+            {
+                return Some(img);
+            }
+            None
+        };
+        if let Some(cache) = self.image_cache.as_ref() {
+            let primary = self.images.borrow_mut().get(&cache_key, Some(cache));
+            if let Some(Some(img)) = primary
+                && img.error().is_none()
+            {
+                if img.is_ready() {
+                    return Some(img);
+                }
+                if let Some(small) = fallback_smaller(cache) {
+                    return Some(small);
+                }
+                return Some(img);
+            }
+            for alt_dim in [64.0_f32, 128.0_f32] {
+                if (alt_dim - dim).abs() < 0.5 || alt_dim < dim {
+                    continue;
+                }
+                let alt_key = format!("rem:{canonical}@{alt_dim:.0}");
+                let alt = self.images.borrow_mut().get(&alt_key, Some(cache));
+                if let Some(Some(img)) = alt
+                    && img.error().is_none()
+                {
+                    return Some(img);
+                }
+            }
+            let can_read_disk = self.images.borrow().is_hot_evicted(&cache_key)
+                || self.discord.warmed_image_urls.contains(url)
+                || self.discord.warmed_image_urls.contains(&canonical)
+                || is_self_avatar;
+            if can_read_disk && let Some(dir) = self.remote_cache_dir.as_ref() {
+                let path = exo_rpc::remote_art::cache_path_for(dir, url);
+                if path.is_file() && exo_rpc::remote_art::cached_file_is_valid_image(&path) {
+                    self.clear_discord_image_failure(url);
+                    let landed = self.land_remote_image(
+                        url,
+                        dim,
+                        scale,
+                        crate::image_cache::CacheRoom::Discord,
+                        path,
+                    );
+                    if let Some(ref img) = landed
+                        && !img.is_ready()
+                        && let Some(small) = fallback_smaller(cache)
+                    {
+                        return Some(small);
+                    }
+                    return landed;
+                }
+            }
         }
-        self.remote_image_sized(url, max_dim, scale)
+        if self.discord.prefetching_urls.contains(url)
+            || self.discord.prefetching_urls.contains(&canonical)
+        {
+            return self.image_cache.as_ref().and_then(fallback_smaller);
+        }
+        let fetched =
+            self.remote_image_in_room(url, max_dim, scale, crate::image_cache::CacheRoom::Discord);
+        if fetched.is_some() {
+            return fetched;
+        }
+        self.image_cache.as_ref().and_then(fallback_smaller)
     }
 
     pub fn prefetch_discord_images(&mut self) {
@@ -2482,27 +3170,35 @@ impl AppState {
                         done_batch.push((url, path));
                         if done_batch.len() >= 4 {
                             let batch = std::mem::take(&mut done_batch);
-                            handle.update(move |s, _| s.land_discord_prefetch(batch));
+                            handle.update_if(move |s, _| s.land_discord_prefetch(batch));
                         }
                     }
                     if !done_batch.is_empty() {
-                        handle.update(move |s, _| s.land_discord_prefetch(done_batch));
+                        handle.update_if(move |s, _| s.land_discord_prefetch(done_batch));
                     }
                 })
                 .ok();
         }
     }
 
-    fn land_discord_prefetch(&mut self, batch: Vec<(String, Option<PathBuf>)>) {
-        let room = self.current_cache_room();
+    fn land_discord_prefetch(&mut self, batch: Vec<(String, Option<PathBuf>)>) -> bool {
+        let mut any_changed = false;
         for (u, path) in batch {
-            self.discord.prefetching_urls.remove(&u);
-            if let Some(p) = path
-                && self.land_remote_image(&u, 360.0, 1.0, room, p).is_some()
-            {
+            let was_prefetching = self.discord.prefetching_urls.remove(&u);
+            let canonical = exo_rpc::remote_art::canonical_cache_key(&u);
+            if path.is_some() {
+                self.clear_discord_image_failure(&u);
                 self.discord.warmed_image_urls.insert(u);
+                self.discord.warmed_image_urls.insert(canonical);
+                any_changed = true;
+            } else {
+                self.discord.prefetched_urls.remove(&u);
+                if was_prefetching {
+                    any_changed = true;
+                }
             }
         }
+        any_changed && self.room == Room::Discord
     }
 
     pub fn preload_discord_images_sync(&self, scale: f32) {
@@ -2817,5 +3513,197 @@ mod tests {
         assert!(first_view_us < 100_000);
 
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn members_page_bucket_requests_missing_slices_and_deduplicates() {
+        let mut items: Vec<Option<DiscordMemberItem>> = (0..100)
+            .map(|i| {
+                Some(DiscordMemberItem::Member(DiscordMember {
+                    id: format!("u-{i}"),
+                    name: format!("Member {i}"),
+                    status: "online".into(),
+                    ..Default::default()
+                }))
+            })
+            .collect();
+        items.resize(350, None);
+        let ml = DiscordMemberList {
+            online: 120,
+            total: 350,
+            rows: Some(350),
+            items,
+        };
+        assert_eq!(members_page_bucket_to_request(&ml, 0..20), None);
+        assert_eq!(members_page_bucket_to_request(&ml, 85..105), Some(100));
+        assert_eq!(members_page_bucket_to_request(&ml, 210..240), Some(200));
+
+        let mut app = AppState::for_host_pipe();
+        app.discord.members_by_guild.insert("g-big".into(), ml);
+        assert!(!app.request_discord_members_page("g-big", 210..240));
+        assert_eq!(
+            app.discord
+                .members_requested_at
+                .get("g-big")
+                .map(|(b, _)| *b),
+            Some(200)
+        );
+    }
+
+    #[test]
+    fn land_discord_prefetch_only_rebuilds_in_discord_room_and_skips_wrong_cache_keys() {
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Library;
+        let url = "https://cdn.discordapp.com/avatars/1/a.webp?size=64".to_string();
+        app.discord.prefetching_urls.insert(url.clone());
+
+        let should_rebuild =
+            app.land_discord_prefetch(vec![(url.clone(), Some(PathBuf::from("a.webp")))]);
+        assert!(!should_rebuild);
+        assert!(!app.discord.prefetching_urls.contains(&url));
+        assert!(app.discord.warmed_image_urls.contains(&url));
+
+        app.room = Room::Discord;
+        let url2 = "https://cdn.discordapp.com/avatars/2/b.webp?size=64".to_string();
+        app.discord.prefetching_urls.insert(url2.clone());
+        let should_rebuild_dc =
+            app.land_discord_prefetch(vec![(url2.clone(), Some(PathBuf::from("b.webp")))]);
+        assert!(should_rebuild_dc);
+        assert!(app.discord.warmed_image_urls.contains(&url2));
+    }
+
+    #[test]
+    fn handle_discord_members_respects_show_members_and_place() {
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.discord.place = DiscordPlace::Servers;
+        app.discord.active_guild_id = Some("g-exo".into());
+        app.discord.show_members = false;
+        assert!(!app.handle_discord_members("g-exo"));
+
+        app.discord.show_members = true;
+        app.discord.place = DiscordPlace::Messages;
+        assert!(!app.handle_discord_members("g-exo"));
+
+        app.discord.place = DiscordPlace::Servers;
+        assert!(app.handle_discord_members("g-exo"));
+    }
+
+    #[test]
+    fn classic_layout_self_avatar_recovers_from_failure_and_prefetch_without_layout_switch() {
+        let dir = temp_cache_dir("self-avatar-classic");
+        let me_url =
+            "https://cdn.discordapp.com/avatars/42/selfhash.webp?size=256&quality=lossless"
+                .to_string();
+        let disk_path = exo_rpc::remote_art::cache_path_for(&dir, &me_url);
+        let mut png_bytes = Vec::new();
+        {
+            let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([88, 160, 240, 255]));
+            let mut cur = std::io::Cursor::new(&mut png_bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode avatar png");
+        }
+        std::fs::write(&disk_path, &png_bytes).expect("write avatar png");
+
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.settings.discord_layout = Some("classic".into());
+        app.discord.shop_open = true;
+        app.remote_cache_dir = Some(dir.clone());
+        app.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        app.discord.home.me = Some(DiscordMe {
+            id: "42".into(),
+            name: "Erix".into(),
+            avatar: Some(me_url.clone()),
+            status: Some("online".into()),
+            look: None,
+        });
+
+        let canonical = exo_rpc::remote_art::canonical_cache_key(&me_url);
+        app.images.borrow_mut().mark_failed(
+            format!("rem-url:{canonical}"),
+            crate::image_cache::CacheRoom::Discord,
+        );
+        app.images.borrow_mut().mark_failed(
+            format!("rem:{canonical}@128"),
+            crate::image_cache::CacheRoom::Discord,
+        );
+        app.discord.prefetched_urls.insert(me_url.clone());
+        app.discord.prefetching_urls.insert(me_url.clone());
+
+        let should_rebuild_on_fail = app.land_discord_prefetch(vec![(me_url.clone(), None)]);
+        assert!(should_rebuild_on_fail);
+        assert!(!app.discord.prefetching_urls.contains(&me_url));
+        assert!(!app.discord.prefetched_urls.contains(&me_url));
+
+        let img_panel = app
+            .discord_remote_image_sized(&me_url, 64.0, 1.0)
+            .expect("me_panel avatar must recover from disk without layout switch");
+        img_panel.wait().expect("decode 64px avatar");
+        assert!(img_panel.error().is_none());
+
+        let img_shop = app
+            .discord_remote_image_sized(&me_url, 128.0, 1.0)
+            .expect("shop preview avatar must recover at 128px without layout switch");
+        img_shop.wait().expect("decode 128px avatar");
+        assert!(img_shop.error().is_none());
+        assert!(
+            !app.images
+                .borrow()
+                .is_failed(&format!("rem-url:{canonical}"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discord_remote_image_sized_falls_back_to_ready_64_while_128_pending_without_refcell_panic() {
+        let url = "https://cdn.discordapp.com/avatars/99/pending128.webp?size=256&quality=lossless";
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+        let ready64 = cache.rgba(64, 64, vec![200u8; 64 * 64 * 4]);
+        ready64.wait().expect("64px avatar ready");
+        assert!(ready64.is_ready());
+
+        let mut fillers = Vec::new();
+        for i in 0..16u8 {
+            let mut b = vec![i; 2048 * 2048 * 4];
+            b[0] = i;
+            fillers.push(cache.rgba(2048, 2048, b));
+        }
+        let pending128 = cache.rgba(2048, 2048, vec![99u8; 2048 * 2048 * 4]);
+
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.image_cache = Some(cache);
+        app.images.borrow_mut().insert(
+            format!("rem:{canonical}@64"),
+            Some(ready64.clone()),
+            crate::image_cache::CacheRoom::Discord,
+            64.0,
+            1.0,
+        );
+        app.images.borrow_mut().insert(
+            format!("rem:{canonical}@128"),
+            Some(pending128.clone()),
+            crate::image_cache::CacheRoom::Discord,
+            128.0,
+            1.0,
+        );
+
+        assert!(
+            !pending128.is_ready(),
+            "@128 must still be pending so fallback_smaller executes"
+        );
+        let resolved = app
+            .discord_remote_image_sized(url, 128.0, 1.0)
+            .expect("must return ready @64 fallback without RefCell panic");
+        assert_eq!(
+            resolved.id(),
+            ready64.id(),
+            "must fall back to ready @64 while @128 is still pending"
+        );
+        assert!(resolved.is_ready());
+        drop(fillers);
     }
 }

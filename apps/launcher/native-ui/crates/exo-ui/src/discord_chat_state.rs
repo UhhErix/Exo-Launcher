@@ -1,3 +1,6 @@
+use crate::discord_admin::{
+    SHOP_ANIM_FRAME_STEP_SECS, ShopAnimClip, ShopAnimSlot, decode_shop_anim_frames,
+};
 use crate::discord_state::DiscordPlace;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
@@ -28,11 +31,1301 @@ use exo_rpc::{
     METHOD_DISCORD_STICKERS, METHOD_DISCORD_THREAD, METHOD_DISCORD_TYPING, METHOD_DISCORD_UNREADS,
     METHOD_DISCORD_UPLOAD, METHOD_FRIENDS_BADGE, METHOD_SPOTIFY_LINK, SpotifyLinkReply, base64,
 };
-use rune::TextEdit;
+use rune::{Image, Pixels, Player, PlayerState, Shape, TextEdit, Tx, Waker};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+#[cfg(windows)]
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
+
+pub const MAX_INLINE_GIF_PLAYERS: usize = 4;
+const MAX_CHAT_ANIM_DECODES: usize = 2;
+const MAX_CHAT_ANIM_CACHE_ENTRIES: usize = 24;
+const MAX_CHAT_ANIM_CACHE_BYTES: usize = 24 << 20;
+const MAX_LOTTIE_SHAPE_CACHE: usize = 64;
+const MAX_STILL_FRAME_CACHE: usize = 32;
+const GIF_SEARCH_DEBOUNCE_SECS: f64 = 0.28;
+
+pub struct GifPlayerEntry {
+    pub msg_id: String,
+    pub url: String,
+    pub player: Player,
+    pub last_used: u64,
+    pub last_failed: bool,
+    pub last_playing: bool,
+}
+
+pub struct ChatAnimPlayback {
+    pub msg_id: String,
+    pub clip: ShopAnimClip,
+    pub started_at: Option<f64>,
+    pub shown_frame: usize,
+    pub finished: bool,
+    pub last_used: u64,
+}
+
+#[cfg(windows)]
+struct ChatAnimJob {
+    cache_key: String,
+    url: String,
+    dir: PathBuf,
+    max_w: u32,
+    max_h: u32,
+    handle: rune::AppHandle<AppState>,
+}
+
+#[cfg(windows)]
+static CHAT_ANIM_QUEUE: LazyLock<Mutex<(VecDeque<ChatAnimJob>, usize)>> =
+    LazyLock::new(|| Mutex::new((VecDeque::new(), 0)));
+
+fn insert_chat_anim_slot(chat: &DiscordChatState, key: String, slot: ShopAnimSlot) {
+    let mut map = chat.chat_anim_clips.borrow_mut();
+    let mut order = chat.chat_anim_clip_order.borrow_mut();
+    map.insert(key.clone(), slot);
+    order.retain(|k| k != &key);
+    order.push_back(key);
+    let total_bytes = |m: &HashMap<String, ShopAnimSlot>| -> usize {
+        m.values()
+            .map(|s| match s {
+                ShopAnimSlot::Ready(c) => c.decoded_bytes,
+                _ => 0,
+            })
+            .sum()
+    };
+    while map.len() > MAX_CHAT_ANIM_CACHE_ENTRIES
+        || (map.len() > 1 && total_bytes(&map) > MAX_CHAT_ANIM_CACHE_BYTES)
+    {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        map.remove(&oldest);
+    }
+}
+
+#[cfg(windows)]
+fn enqueue_chat_anim_decode(job: ChatAnimJob) {
+    let mut guard = CHAT_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.0.push_back(job);
+    if guard.1 >= MAX_CHAT_ANIM_DECODES {
+        return;
+    }
+    guard.1 += 1;
+    drop(guard);
+    let _ = std::thread::Builder::new()
+        .name("exo-chat-anim".into())
+        .spawn(|| {
+            loop {
+                let job = {
+                    let mut g = CHAT_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(next) = g.0.pop_front() else {
+                        g.1 = g.1.saturating_sub(1);
+                        return;
+                    };
+                    next
+                };
+                let decoded = exo_rpc::remote_art::fetch_cached_image(&job.url, &job.dir)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|bytes| decode_shop_anim_frames(&bytes, job.max_w, job.max_h));
+                let key = job.cache_key;
+                job.handle.update_if(move |s, _| {
+                    let slot = match decoded {
+                        Some(d) => ShopAnimSlot::Ready(ShopAnimClip::from_decoded(d)),
+                        None => ShopAnimSlot::Failed,
+                    };
+                    insert_chat_anim_slot(&s.discord.chat, key, slot);
+                    s.discord.chat.gif_state_rev = s.discord.chat.gif_state_rev.saturating_add(1);
+                    s.room == Room::Discord && !s.discord.shop_open
+                });
+            }
+        });
+}
+
+#[derive(Default)]
+pub struct DiscordGifPool {
+    pub players: HashMap<String, GifPlayerEntry>,
+    pub anims: HashMap<String, ChatAnimPlayback>,
+    pub anim_epoch: Option<f64>,
+    pub anim_next_tick: Option<f64>,
+    pub picker_player: Option<(String, String, Player, bool)>,
+    pub animated_gif_lru: Vec<(String, String, u64)>,
+    pub seq: u64,
+}
+
+impl DiscordGifPool {
+    pub fn is_empty(&self) -> bool {
+        self.players.is_empty()
+            && self.anims.is_empty()
+            && self.picker_player.is_none()
+            && self.animated_gif_lru.is_empty()
+    }
+
+    pub fn has_active_anims(&self) -> bool {
+        self.anims
+            .values()
+            .any(|a| a.clip.is_animated() && !a.finished)
+    }
+
+    pub fn bind_anim(&mut self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+        if !clip.is_animated() {
+            return false;
+        }
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(existing) = self.anims.get_mut(key) {
+            if existing.clip.pixels.signature().0 == clip.pixels.signature().0 {
+                existing.last_used = seq;
+                existing.msg_id = msg_id.to_string();
+                return true;
+            }
+            self.anims.remove(key);
+        }
+        self.evict_for_slot(MAX_INLINE_GIF_PLAYERS.saturating_sub(1));
+        if let Some(first) = clip.frames.first() {
+            clip.pixels.set(clip.width, clip.height, first.rgba.clone());
+        }
+        self.anims.insert(
+            key.to_string(),
+            ChatAnimPlayback {
+                msg_id: msg_id.to_string(),
+                clip: clip.clone(),
+                started_at: self.anim_epoch,
+                shown_frame: 0,
+                finished: false,
+                last_used: seq,
+            },
+        );
+        true
+    }
+
+    pub fn unbind_anim(&mut self, key: &str) {
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+    }
+
+    pub fn step_anims(&mut self, now: f64) -> Option<f64> {
+        let mut any_running = false;
+        let mut min_next_due: Option<f64> = None;
+        let step_due = self.anim_next_tick.is_none_or(|due| now >= due);
+        let epoch = *self.anim_epoch.get_or_insert(now);
+        for entry in self.anims.values_mut() {
+            if !entry.clip.is_animated() || entry.finished {
+                continue;
+            }
+            let started = *entry.started_at.get_or_insert(epoch);
+            let elapsed = (now - started).max(0.0);
+            if step_due {
+                match entry.clip.frame_index_at(elapsed) {
+                    Some(idx) => {
+                        if idx != entry.shown_frame {
+                            entry.shown_frame = idx;
+                            if let Some(frame) = entry.clip.frames.get(idx) {
+                                entry.clip.pixels.set(
+                                    entry.clip.width,
+                                    entry.clip.height,
+                                    frame.rgba.clone(),
+                                );
+                            }
+                        }
+                        if let Some(next_elapsed) =
+                            entry.clip.next_change_after(elapsed, entry.shown_frame)
+                        {
+                            let due = (started + next_elapsed).max(now + SHOP_ANIM_FRAME_STEP_SECS);
+                            min_next_due = Some(min_next_due.map_or(due, |cur| cur.min(due)));
+                            any_running = true;
+                        } else {
+                            entry.finished = true;
+                        }
+                    }
+                    None => {
+                        entry.finished = true;
+                    }
+                }
+            } else {
+                any_running = true;
+            }
+        }
+        if !any_running {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+            return None;
+        }
+        if step_due {
+            let next = min_next_due.unwrap_or(now + SHOP_ANIM_FRAME_STEP_SECS);
+            self.anim_next_tick = Some(next);
+            Some(next)
+        } else {
+            self.anim_next_tick
+        }
+    }
+
+    pub fn sync_video_wakers(&mut self, waker: Option<Waker>) {
+        let driven_by_anims = self.has_active_anims();
+        for entry in self.players.values() {
+            let ready = matches!(
+                entry.player.state(),
+                PlayerState::Ready | PlayerState::Playing
+            );
+            if driven_by_anims && ready {
+                entry.player.set_waker(std::sync::Arc::new(|| {}));
+            } else if let Some(ref w) = waker {
+                entry.player.set_waker(w.clone());
+            }
+        }
+    }
+
+    pub fn retain_only_keys(&mut self, keep: &HashSet<String>) {
+        let drop_players: Vec<String> = self
+            .players
+            .keys()
+            .filter(|k| !keep.contains(*k))
+            .cloned()
+            .collect();
+        for k in drop_players {
+            if let Some(old) = self.players.remove(&k) {
+                old.player.pause();
+            }
+        }
+        self.anims.retain(|k, _| keep.contains(k));
+        self.animated_gif_lru.retain(|(k, _, _)| keep.contains(k));
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+    }
+
+    pub fn acquire_inline_player(
+        &mut self,
+        key: &str,
+        msg_id: &str,
+        url: &str,
+        waker: Option<Waker>,
+    ) -> Option<Player> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(entry) = self.players.get_mut(key) {
+            if entry.url == url {
+                entry.last_used = seq;
+                entry.player.set_muted(true);
+                entry.player.set_looping(true);
+                if !matches!(entry.player.state(), PlayerState::Failed(_)) {
+                    entry.player.play();
+                }
+                return Some(entry.player.clone());
+            }
+            entry.player.pause();
+            self.players.remove(key);
+        }
+        self.evict_for_slot(MAX_INLINE_GIF_PLAYERS.saturating_sub(1));
+        let player = Player::url(url.to_string());
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker {
+            player.set_waker(w);
+        }
+        player.play();
+        let out = player.clone();
+        self.players.insert(
+            key.to_string(),
+            GifPlayerEntry {
+                msg_id: msg_id.to_string(),
+                url: url.to_string(),
+                player,
+                last_used: seq,
+                last_failed: false,
+                last_playing: false,
+            },
+        );
+        Some(out)
+    }
+
+    pub fn allow_animated_gif(&mut self, key: &str, msg_id: &str) -> bool {
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(entry) = self.animated_gif_lru.iter_mut().find(|(k, _, _)| k == key) {
+            entry.2 = seq;
+            return true;
+        }
+        let max_gifs =
+            MAX_INLINE_GIF_PLAYERS.saturating_sub(self.players.len().min(MAX_INLINE_GIF_PLAYERS));
+        if max_gifs == 0 {
+            if let Some((oldest_key, oldest_seq)) = self
+                .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used))
+                && oldest_seq < seq
+            {
+                if let Some(old) = self.players.remove(&oldest_key) {
+                    old.player.pause();
+                }
+            } else {
+                return false;
+            }
+        }
+        while self.players.len() + self.animated_gif_lru.len() >= MAX_INLINE_GIF_PLAYERS {
+            if let Some(pos) = self
+                .animated_gif_lru
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, _, s))| *s)
+                .map(|(i, _)| i)
+            {
+                self.animated_gif_lru.remove(pos);
+            } else {
+                break;
+            }
+        }
+        self.animated_gif_lru
+            .push((key.to_string(), msg_id.to_string(), seq));
+        true
+    }
+
+    fn evict_for_slot(&mut self, max_remaining: usize) {
+        while self.players.len() + self.anims.len() + self.animated_gif_lru.len() > max_remaining {
+            let oldest_player = self
+                .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used));
+            let oldest_anim = self
+                .anims
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used));
+            let oldest_gif = self
+                .animated_gif_lru
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, _, s))| *s)
+                .map(|(i, (_, _, s))| (i, *s));
+            let mut best_seq = u64::MAX;
+            let mut kind = 0u8;
+            if let Some((_, s)) = &oldest_player
+                && *s <= best_seq
+            {
+                best_seq = *s;
+                kind = 1;
+            }
+            if let Some((_, s)) = &oldest_anim
+                && *s <= best_seq
+            {
+                best_seq = *s;
+                kind = 2;
+            }
+            if let Some((_, s)) = &oldest_gif
+                && *s <= best_seq
+            {
+                kind = 3;
+            }
+            match kind {
+                1 => {
+                    if let Some((pk, _)) = oldest_player
+                        && let Some(old) = self.players.remove(&pk)
+                    {
+                        old.player.pause();
+                    }
+                }
+                2 => {
+                    if let Some((ak, _)) = oldest_anim {
+                        self.anims.remove(&ak);
+                    }
+                }
+                3 => {
+                    if let Some((gi, _)) = oldest_gif {
+                        self.animated_gif_lru.remove(gi);
+                    }
+                }
+                _ => break,
+            }
+        }
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+    }
+
+    pub fn inline_player_state_tag(&self, key: &str) -> u8 {
+        match self.players.get(key).map(|e| e.player.state()) {
+            None => 0,
+            Some(PlayerState::Loading) => 1,
+            Some(PlayerState::Ready) => 2,
+            Some(PlayerState::Playing) => 3,
+            Some(PlayerState::Ended) => 4,
+            Some(PlayerState::Failed(_)) => 5,
+            Some(_) => 6,
+        }
+    }
+
+    pub fn pause_inline(&mut self, key: &str) {
+        if let Some(entry) = self.players.remove(key) {
+            entry.player.pause();
+        }
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+        self.animated_gif_lru.retain(|(k, _, _)| k != key);
+    }
+
+    pub fn remove_inline(&mut self, key: &str) {
+        if let Some(entry) = self.players.remove(key) {
+            entry.player.pause();
+        }
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+        self.animated_gif_lru.retain(|(k, _, _)| k != key);
+    }
+
+    pub fn prune_outside_messages(&mut self, visible_ids: &HashSet<&str>) -> bool {
+        let mut removed = false;
+        let stale_keys: Vec<String> = self
+            .players
+            .iter()
+            .filter(|(_, entry)| !visible_ids.contains(entry.msg_id.as_str()))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in stale_keys {
+            if let Some(entry) = self.players.remove(&key) {
+                entry.player.pause();
+                removed = true;
+            }
+        }
+        let prev_anims = self.anims.len();
+        self.anims
+            .retain(|_, entry| visible_ids.contains(entry.msg_id.as_str()));
+        if self.anims.len() != prev_anims {
+            removed = true;
+            if self.anims.is_empty() {
+                self.anim_epoch = None;
+                self.anim_next_tick = None;
+            }
+        }
+        let prev_len = self.animated_gif_lru.len();
+        self.animated_gif_lru
+            .retain(|(_, mid, _)| visible_ids.contains(mid.as_str()));
+        removed || self.animated_gif_lru.len() != prev_len
+    }
+
+    pub fn prune_picker_outside_keys(&mut self, visible_keys: &HashSet<&str>) -> bool {
+        if let Some((ref key, _, _, _)) = self.picker_player
+            && !visible_keys.contains(key.as_str())
+        {
+            self.clear_picker_player();
+            return true;
+        }
+        false
+    }
+
+    pub fn acquire_picker_player(
+        &mut self,
+        key: &str,
+        url: &str,
+        waker: Option<Waker>,
+    ) -> Option<Player> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        if let Some((ref cur_k, ref cur_u, ref p, _)) = self.picker_player {
+            if cur_k == key && cur_u == url {
+                p.set_muted(true);
+                p.set_looping(true);
+                if !matches!(p.state(), PlayerState::Failed(_)) {
+                    p.play();
+                }
+                return Some(p.clone());
+            }
+            p.pause();
+        }
+        let player = Player::url(url.to_string());
+        player.set_muted(true);
+        player.set_looping(true);
+        if let Some(w) = waker {
+            player.set_waker(w);
+        }
+        player.play();
+        let out = player.clone();
+        self.picker_player = Some((key.to_string(), url.to_string(), player, false));
+        Some(out)
+    }
+
+    pub fn clear_picker_player(&mut self) {
+        if let Some((_, _, p, _)) = self.picker_player.take() {
+            p.pause();
+        }
+    }
+
+    pub fn clear_all(&mut self) {
+        for (_, entry) in self.players.drain() {
+            entry.player.pause();
+        }
+        self.anims.clear();
+        self.anim_epoch = None;
+        self.anim_next_tick = None;
+        if let Some((_, _, p, _)) = self.picker_player.take() {
+            p.pause();
+        }
+        self.animated_gif_lru.clear();
+    }
+
+    pub fn poll_state_changes(&mut self) -> bool {
+        let mut changed = false;
+        for entry in self.players.values_mut() {
+            let st = entry.player.state();
+            let failed = matches!(st, PlayerState::Failed(_));
+            let playing = matches!(st, PlayerState::Playing);
+            if failed != entry.last_failed || playing != entry.last_playing {
+                entry.last_failed = failed;
+                entry.last_playing = playing;
+                changed = true;
+            }
+        }
+        if let Some((_, _, ref p, ref mut last_failed)) = self.picker_player {
+            let failed = matches!(p.state(), PlayerState::Failed(_));
+            if failed != *last_failed {
+                *last_failed = failed;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Mat2D {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    tx: f32,
+    ty: f32,
+}
+
+impl Mat2D {
+    fn identity() -> Self {
+        Self {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    fn mul(self, rhs: Self) -> Self {
+        Self {
+            a: self.a * rhs.a + self.c * rhs.b,
+            b: self.b * rhs.a + self.d * rhs.b,
+            c: self.a * rhs.c + self.c * rhs.d,
+            d: self.b * rhs.c + self.d * rhs.d,
+            tx: self.a * rhs.tx + self.c * rhs.ty + self.tx,
+            ty: self.b * rhs.tx + self.d * rhs.ty + self.ty,
+        }
+    }
+
+    fn pt(self, p: [f32; 2]) -> [f32; 2] {
+        [
+            self.a * p[0] + self.c * p[1] + self.tx,
+            self.b * p[0] + self.d * p[1] + self.ty,
+        ]
+    }
+
+    fn approx_scale(self) -> f32 {
+        let sx = (self.a * self.a + self.b * self.b).sqrt();
+        let sy = (self.c * self.c + self.d * self.d).sqrt();
+        ((sx + sy) * 0.5).clamp(0.05, 100.0)
+    }
+}
+
+fn lottie_num(v: &Value) -> Option<f32> {
+    if let Some(n) = v.as_f64() {
+        return n.is_finite().then_some(n as f32);
+    }
+    if let Some(arr) = v.as_array()
+        && let Some(first) = arr.first().and_then(Value::as_f64)
+    {
+        return first.is_finite().then_some(first as f32);
+    }
+    None
+}
+
+fn lottie_eval_scalar(prop: Option<&Value>, frame: f32, default: f32) -> f32 {
+    let Some(prop) = prop else {
+        return default;
+    };
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let Some(k) = prop.get("k") else {
+        return lottie_num(prop).unwrap_or(default);
+    };
+    if !animated {
+        return lottie_num(k).unwrap_or(default);
+    }
+    let Some(frames) = k.as_array() else {
+        return lottie_num(k).unwrap_or(default);
+    };
+    let mut prev_t = f32::NEG_INFINITY;
+    let mut prev_v = default;
+    for (idx, kf) in frames.iter().enumerate() {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let s = kf.get("s").and_then(lottie_num).unwrap_or(prev_v);
+        if idx == 0 && frame <= t {
+            return s;
+        }
+        if frame <= t {
+            let span = (t - prev_t).max(0.0001);
+            let frac = ((frame - prev_t) / span).clamp(0.0, 1.0);
+            let end_v = frames
+                .get(idx.saturating_sub(1))
+                .and_then(|p| p.get("e"))
+                .and_then(lottie_num)
+                .unwrap_or(s);
+            return prev_v + (end_v - prev_v) * frac;
+        }
+        prev_t = t;
+        prev_v = s;
+    }
+    prev_v
+}
+
+fn lottie_vec2_from(v: &Value) -> Option<[f32; 2]> {
+    let arr = v.as_array()?;
+    let x = arr.first()?.as_f64()? as f32;
+    let y = arr.get(1)?.as_f64()? as f32;
+    (x.is_finite() && y.is_finite()).then_some([x, y])
+}
+
+fn lottie_eval_vec2(prop: Option<&Value>, frame: f32, default: [f32; 2]) -> [f32; 2] {
+    let Some(prop) = prop else {
+        return default;
+    };
+    if prop.get("s").and_then(Value::as_bool) == Some(true) {
+        return [
+            lottie_eval_scalar(prop.get("x"), frame, default[0]),
+            lottie_eval_scalar(prop.get("y"), frame, default[1]),
+        ];
+    }
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let Some(k) = prop.get("k") else {
+        return lottie_vec2_from(prop).unwrap_or(default);
+    };
+    if !animated {
+        return lottie_vec2_from(k).unwrap_or(default);
+    }
+    let Some(frames) = k.as_array() else {
+        return lottie_vec2_from(k).unwrap_or(default);
+    };
+    let mut prev_t = f32::NEG_INFINITY;
+    let mut prev_v = default;
+    for (idx, kf) in frames.iter().enumerate() {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let s = kf.get("s").and_then(lottie_vec2_from).unwrap_or(prev_v);
+        if idx == 0 && frame <= t {
+            return s;
+        }
+        if frame <= t {
+            let span = (t - prev_t).max(0.0001);
+            let frac = ((frame - prev_t) / span).clamp(0.0, 1.0);
+            let end_v = frames
+                .get(idx.saturating_sub(1))
+                .and_then(|p| p.get("e"))
+                .and_then(lottie_vec2_from)
+                .unwrap_or(s);
+            return [
+                prev_v[0] + (end_v[0] - prev_v[0]) * frac,
+                prev_v[1] + (end_v[1] - prev_v[1]) * frac,
+            ];
+        }
+        prev_t = t;
+        prev_v = s;
+    }
+    prev_v
+}
+
+fn lottie_color_from(v: &Value) -> Option<[f32; 4]> {
+    let arr = v.as_array()?;
+    let mut r = arr.first()?.as_f64()? as f32;
+    let mut g = arr.get(1)?.as_f64()? as f32;
+    let mut b = arr.get(2)?.as_f64()? as f32;
+    let a = arr.get(3).and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    if r > 1.0 || g > 1.0 || b > 1.0 {
+        r /= 255.0;
+        g /= 255.0;
+        b /= 255.0;
+    }
+    Some([
+        r.clamp(0.0, 1.0),
+        g.clamp(0.0, 1.0),
+        b.clamp(0.0, 1.0),
+        a.clamp(0.0, 1.0),
+    ])
+}
+
+fn lottie_eval_color(prop: Option<&Value>, frame: f32) -> Option<[f32; 4]> {
+    let prop = prop?;
+    let animated = prop.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let k = prop.get("k")?;
+    if !animated {
+        return lottie_color_from(k);
+    }
+    let frames = k.as_array()?;
+    let mut last = None;
+    for kf in frames {
+        let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let c = kf.get("s").and_then(lottie_color_from);
+        if last.is_none() || frame >= t {
+            if c.is_some() {
+                last = c;
+            }
+        } else {
+            break;
+        }
+    }
+    last
+}
+
+fn lottie_transform(ks: Option<&Value>, frame: f32) -> (Mat2D, f32) {
+    let Some(ks) = ks else {
+        return (Mat2D::identity(), 1.0);
+    };
+    let anchor = lottie_eval_vec2(ks.get("a"), frame, [0.0, 0.0]);
+    let pos = lottie_eval_vec2(ks.get("p"), frame, [0.0, 0.0]);
+    let scale = lottie_eval_vec2(ks.get("s"), frame, [100.0, 100.0]);
+    let rot_deg = lottie_eval_scalar(ks.get("r"), frame, 0.0);
+    let opacity = (lottie_eval_scalar(ks.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+    let (sin_r, cos_r) = rot_deg.to_radians().sin_cos();
+    let sx = scale[0] / 100.0;
+    let sy = scale[1] / 100.0;
+    let t_pos = Mat2D {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: pos[0],
+        ty: pos[1],
+    };
+    let rot = Mat2D {
+        a: cos_r,
+        b: sin_r,
+        c: -sin_r,
+        d: cos_r,
+        tx: 0.0,
+        ty: 0.0,
+    };
+    let scl = Mat2D {
+        a: sx,
+        b: 0.0,
+        c: 0.0,
+        d: sy,
+        tx: 0.0,
+        ty: 0.0,
+    };
+    let t_anc = Mat2D {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: -anchor[0],
+        ty: -anchor[1],
+    };
+    (t_pos.mul(rot).mul(scl).mul(t_anc), opacity)
+}
+
+fn lottie_bezier_path(ks: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let animated = ks.get("a").and_then(Value::as_i64).unwrap_or(0) == 1;
+    let k = ks.get("k")?;
+    let shape_obj = if animated {
+        let frames = k.as_array()?;
+        let mut chosen = None;
+        for kf in frames {
+            let t = kf.get("t").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let s = kf
+                .get("s")
+                .and_then(|sv| sv.as_array().and_then(|a| a.first()).or(Some(sv)));
+            if chosen.is_none() || frame >= t {
+                if s.is_some() {
+                    chosen = s;
+                }
+            } else {
+                break;
+            }
+        }
+        chosen?
+    } else {
+        k
+    };
+    let verts: Vec<[f32; 2]> = shape_obj
+        .get("v")?
+        .as_array()?
+        .iter()
+        .filter_map(lottie_vec2_from)
+        .collect();
+    if verts.len() < 2 {
+        return None;
+    }
+    let ins: Vec<[f32; 2]> = shape_obj
+        .get("i")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|v| lottie_vec2_from(v).unwrap_or([0.0, 0.0]))
+                .collect()
+        })
+        .unwrap_or_default();
+    let outs: Vec<[f32; 2]> = shape_obj
+        .get("o")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|v| lottie_vec2_from(v).unwrap_or([0.0, 0.0]))
+                .collect()
+        })
+        .unwrap_or_default();
+    let closed = shape_obj.get("c").and_then(Value::as_bool).unwrap_or(false);
+    let mut path = rune::Path::new().move_to(mat.pt(verts[0]));
+    let n = verts.len();
+    let segs = if closed { n } else { n - 1 };
+    for idx in 0..segs {
+        let next = (idx + 1) % n;
+        let v0 = verts[idx];
+        let v1 = verts[next];
+        let o0 = outs.get(idx).copied().unwrap_or([0.0, 0.0]);
+        let i1 = ins.get(next).copied().unwrap_or([0.0, 0.0]);
+        if o0 == [0.0, 0.0] && i1 == [0.0, 0.0] {
+            path = path.line_to(mat.pt(v1));
+        } else {
+            let c1 = mat.pt([v0[0] + o0[0], v0[1] + o0[1]]);
+            let c2 = mat.pt([v1[0] + i1[0], v1[1] + i1[1]]);
+            path = path.cubic_to(c1, c2, mat.pt(v1));
+        }
+    }
+    if closed {
+        path = path.close();
+    }
+    Some(path)
+}
+
+fn lottie_ellipse_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let s = lottie_eval_vec2(item.get("s"), frame, [0.0, 0.0]);
+    let rx = s[0] * 0.5;
+    let ry = s[1] * 0.5;
+    if rx.abs() < 0.01 || ry.abs() < 0.01 {
+        return None;
+    }
+    const K: f32 = 0.552_284_8;
+    let kx = rx * K;
+    let ky = ry * K;
+    let (cx, cy) = (p[0], p[1]);
+    let path = rune::Path::new()
+        .move_to(mat.pt([cx, cy - ry]))
+        .cubic_to(
+            mat.pt([cx + kx, cy - ry]),
+            mat.pt([cx + rx, cy - ky]),
+            mat.pt([cx + rx, cy]),
+        )
+        .cubic_to(
+            mat.pt([cx + rx, cy + ky]),
+            mat.pt([cx + kx, cy + ry]),
+            mat.pt([cx, cy + ry]),
+        )
+        .cubic_to(
+            mat.pt([cx - kx, cy + ry]),
+            mat.pt([cx - rx, cy + ky]),
+            mat.pt([cx - rx, cy]),
+        )
+        .cubic_to(
+            mat.pt([cx - rx, cy - ky]),
+            mat.pt([cx - kx, cy - ry]),
+            mat.pt([cx, cy - ry]),
+        )
+        .close();
+    Some(path)
+}
+
+fn lottie_rect_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let s = lottie_eval_vec2(item.get("s"), frame, [0.0, 0.0]);
+    let hw = s[0] * 0.5;
+    let hh = s[1] * 0.5;
+    if hw.abs() < 0.01 || hh.abs() < 0.01 {
+        return None;
+    }
+    let r = lottie_eval_scalar(item.get("r"), frame, 0.0)
+        .abs()
+        .min(hw.abs())
+        .min(hh.abs());
+    let (x0, y0, x1, y1) = (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh);
+    if r < 0.5 {
+        return Some(
+            rune::Path::new()
+                .move_to(mat.pt([x0, y0]))
+                .line_to(mat.pt([x1, y0]))
+                .line_to(mat.pt([x1, y1]))
+                .line_to(mat.pt([x0, y1]))
+                .close(),
+        );
+    }
+    const K: f32 = 0.552_284_8;
+    let kr = r * K;
+    Some(
+        rune::Path::new()
+            .move_to(mat.pt([x0 + r, y0]))
+            .line_to(mat.pt([x1 - r, y0]))
+            .cubic_to(
+                mat.pt([x1 - r + kr, y0]),
+                mat.pt([x1, y0 + r - kr]),
+                mat.pt([x1, y0 + r]),
+            )
+            .line_to(mat.pt([x1, y1 - r]))
+            .cubic_to(
+                mat.pt([x1, y1 - r + kr]),
+                mat.pt([x1 - r + kr, y1]),
+                mat.pt([x1 - r, y1]),
+            )
+            .line_to(mat.pt([x0 + r, y1]))
+            .cubic_to(
+                mat.pt([x0 + r - kr, y1]),
+                mat.pt([x0, y1 - r + kr]),
+                mat.pt([x0, y1 - r]),
+            )
+            .line_to(mat.pt([x0, y0 + r]))
+            .cubic_to(
+                mat.pt([x0, y0 + r - kr]),
+                mat.pt([x0 + r - kr, y0]),
+                mat.pt([x0 + r, y0]),
+            )
+            .close(),
+    )
+}
+
+fn lottie_polystar_path(item: &Value, frame: f32, mat: Mat2D) -> Option<rune::Path> {
+    let pts = lottie_eval_scalar(item.get("pt"), frame, 5.0)
+        .round()
+        .clamp(3.0, 32.0) as usize;
+    let p = lottie_eval_vec2(item.get("p"), frame, [0.0, 0.0]);
+    let rot =
+        lottie_eval_scalar(item.get("r"), frame, 0.0).to_radians() - std::f32::consts::FRAC_PI_2;
+    let or = lottie_eval_scalar(item.get("or"), frame, 20.0).abs();
+    let ir = lottie_eval_scalar(item.get("ir"), frame, or * 0.5).abs();
+    let star = item.get("sy").and_then(Value::as_i64).unwrap_or(1) == 1;
+    let total = if star { pts * 2 } else { pts };
+    let mut path = rune::Path::new();
+    for i in 0..total {
+        let ang = rot + std::f32::consts::TAU * (i as f32 / total as f32);
+        let rad = if star && i % 2 == 1 { ir } else { or };
+        let pt = mat.pt([p[0] + ang.cos() * rad, p[1] + ang.sin() * rad]);
+        if i == 0 {
+            path = path.move_to(pt);
+        } else {
+            path = path.line_to(pt);
+        }
+    }
+    Some(path.close())
+}
+
+fn lottie_emit_shapes(
+    items: &[Value],
+    frame: f32,
+    mat: Mat2D,
+    opacity: f32,
+    view_scale: f32,
+    out: &mut Shape,
+) {
+    if out.ops.len() >= 512 || opacity <= 0.01 {
+        return;
+    }
+    let mut group_mat = mat;
+    let mut group_op = opacity;
+    for it in items {
+        if it.get("ty").and_then(Value::as_str) == Some("tr") {
+            let (m, o) = lottie_transform(Some(it), frame);
+            group_mat = group_mat.mul(m);
+            group_op *= o;
+        }
+    }
+    if group_op <= 0.01 {
+        return;
+    }
+    let mut paths: Vec<rune::Path> = Vec::new();
+    for it in items {
+        if out.ops.len() >= 512 {
+            break;
+        }
+        if it.get("hd").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        match it.get("ty").and_then(Value::as_str).unwrap_or("") {
+            "gr" => {
+                if let Some(sub) = it.get("it").and_then(Value::as_array) {
+                    lottie_emit_shapes(sub, frame, group_mat, group_op, view_scale, out);
+                }
+            }
+            "sh" => {
+                if let Some(ks) = it.get("ks")
+                    && let Some(p) = lottie_bezier_path(ks, frame, group_mat)
+                {
+                    paths.push(p);
+                }
+            }
+            "el" => {
+                if let Some(p) = lottie_ellipse_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "rc" => {
+                if let Some(p) = lottie_rect_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "sr" => {
+                if let Some(p) = lottie_polystar_path(it, frame, group_mat) {
+                    paths.push(p);
+                }
+            }
+            "fl" => {
+                if let Some(c) = lottie_eval_color(it.get("c"), frame) {
+                    let fo =
+                        (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                    let a = (c[3] * fo * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: c[0],
+                            g: c[1],
+                            b: c[2],
+                            a,
+                        };
+                        for p in &paths {
+                            *out = std::mem::take(out).fill_path(p, col);
+                        }
+                    }
+                }
+            }
+            "gf" => {
+                let fo = (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                let stop_arr = it
+                    .get("g")
+                    .and_then(|g| g.get("k"))
+                    .and_then(|k| k.get("k"))
+                    .and_then(Value::as_array);
+                if let Some(arr) = stop_arr
+                    && arr.len() >= 4
+                {
+                    let r = arr[1].as_f64().unwrap_or(0.6) as f32;
+                    let g = arr[2].as_f64().unwrap_or(0.6) as f32;
+                    let b = arr[3].as_f64().unwrap_or(0.6) as f32;
+                    let a = (fo * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: r.clamp(0.0, 1.0),
+                            g: g.clamp(0.0, 1.0),
+                            b: b.clamp(0.0, 1.0),
+                            a,
+                        };
+                        for p in &paths {
+                            *out = std::mem::take(out).fill_path(p, col);
+                        }
+                    }
+                }
+            }
+            "st" => {
+                if let Some(c) = lottie_eval_color(it.get("c"), frame) {
+                    let so =
+                        (lottie_eval_scalar(it.get("o"), frame, 100.0) / 100.0).clamp(0.0, 1.0);
+                    let w = lottie_eval_scalar(it.get("w"), frame, 2.0).max(0.5);
+                    let a = (c[3] * so * group_op).clamp(0.0, 1.0);
+                    if a > 0.01 {
+                        let col = rune::Color {
+                            r: c[0],
+                            g: c[1],
+                            b: c[2],
+                            a,
+                        };
+                        let stroke_w =
+                            (w * group_mat.approx_scale() * view_scale).clamp(0.75, 16.0);
+                        for p in &paths {
+                            *out = std::mem::take(out).stroke_path(
+                                p,
+                                stroke_w,
+                                rune::LineCap::Round,
+                                col,
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn lottie_layer_chain_transform(
+    layers: &[Value],
+    layer: &Value,
+    frame: f32,
+    depth: usize,
+) -> (Mat2D, f32) {
+    let (local_m, local_o) = lottie_transform(layer.get("ks"), frame);
+    if depth >= 8 {
+        return (local_m, local_o);
+    }
+    if let Some(parent_id) = layer.get("parent").and_then(Value::as_i64)
+        && let Some(parent) = layers
+            .iter()
+            .find(|l| l.get("ind").and_then(Value::as_i64) == Some(parent_id))
+    {
+        let (pm, _) = lottie_layer_chain_transform(layers, parent, frame, depth + 1);
+        return (pm.mul(local_m), local_o);
+    }
+    (local_m, local_o)
+}
+
+fn parse_lottie_hex_color(s: &str) -> Option<rune::Color> {
+    let hex_str = s.trim().trim_start_matches('#');
+    if hex_str.len() != 6 {
+        return None;
+    }
+    let v = u32::from_str_radix(hex_str, 16).ok()?;
+    Some(rune::Color {
+        r: ((v >> 16) & 0xFF) as f32 / 255.0,
+        g: ((v >> 8) & 0xFF) as f32 / 255.0,
+        b: (v & 0xFF) as f32 / 255.0,
+        a: 1.0,
+    })
+}
+
+struct LottieRenderCtx<'a> {
+    assets: &'a HashMap<String, &'a [Value]>,
+    view_scale: f32,
+}
+
+fn lottie_emit_layers(
+    layers: &[Value],
+    ctx: &LottieRenderCtx<'_>,
+    frame: f32,
+    parent_mat: Mat2D,
+    parent_op: f32,
+    depth: usize,
+    out: &mut Shape,
+) {
+    if depth > 4 || out.ops.len() >= 512 {
+        return;
+    }
+    for layer in layers.iter().rev() {
+        if out.ops.len() >= 512 {
+            break;
+        }
+        if layer.get("hd").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        let ip = layer.get("ip").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        let op = layer.get("op").and_then(Value::as_f64).unwrap_or(1000.0) as f32;
+        if frame < ip || frame >= op {
+            continue;
+        }
+        let (lm, lo) = lottie_layer_chain_transform(layers, layer, frame, 0);
+        let combined_mat = parent_mat.mul(lm);
+        let combined_op = parent_op * lo;
+        if combined_op <= 0.01 {
+            continue;
+        }
+        match layer.get("ty").and_then(Value::as_i64).unwrap_or(-1) {
+            4 => {
+                if let Some(shapes) = layer.get("shapes").and_then(Value::as_array) {
+                    lottie_emit_shapes(
+                        shapes,
+                        frame,
+                        combined_mat,
+                        combined_op,
+                        ctx.view_scale,
+                        out,
+                    );
+                }
+            }
+            0 => {
+                if let Some(ref_id) = layer.get("refId").and_then(Value::as_str)
+                    && let Some(sub_layers) = ctx.assets.get(ref_id)
+                {
+                    let st = layer.get("st").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    lottie_emit_layers(
+                        sub_layers,
+                        ctx,
+                        frame - st,
+                        combined_mat,
+                        combined_op,
+                        depth + 1,
+                        out,
+                    );
+                }
+            }
+            1 => {
+                let sw = layer.get("sw").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                let sh = layer.get("sh").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                if sw > 0.0
+                    && sh > 0.0
+                    && let Some(sc) = layer.get("sc").and_then(Value::as_str)
+                    && let Some(mut c) = parse_lottie_hex_color(sc)
+                {
+                    c.a = combined_op;
+                    let pts = vec![
+                        combined_mat.pt([0.0, 0.0]),
+                        combined_mat.pt([sw, 0.0]),
+                        combined_mat.pt([sw, sh]),
+                        combined_mat.pt([0.0, sh]),
+                    ];
+                    *out = std::mem::take(out).fill(pts, c);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn compile_lottie_static_shape(json_str: &str) -> Option<Shape> {
+    let root: Value = serde_json::from_str(json_str).ok()?;
+    let w = root.get("w").and_then(Value::as_f64).unwrap_or(512.0) as f32;
+    let h = root.get("h").and_then(Value::as_f64).unwrap_or(512.0) as f32;
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let ip = root.get("ip").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let op = root
+        .get("op")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::from(ip) + 60.0) as f32;
+    let layers = root.get("layers")?.as_array()?;
+    let mut assets: HashMap<String, &[Value]> = HashMap::new();
+    if let Some(arr) = root.get("assets").and_then(Value::as_array) {
+        for a in arr {
+            if let (Some(id), Some(sub)) = (
+                a.get("id").and_then(Value::as_str),
+                a.get("layers").and_then(Value::as_array),
+            ) {
+                assets.insert(id.to_string(), sub.as_slice());
+            }
+        }
+    }
+    let ctx = LottieRenderCtx {
+        assets: &assets,
+        view_scale: (96.0 / w.max(h)).clamp(0.05, 2.0),
+    };
+    let candidates = [ip + (op - ip) * 0.25, ip, ip + (op - ip) * 0.5];
+    for frame in candidates {
+        let mut shape = Shape::new().view_box(w, h);
+        lottie_emit_layers(layers, &ctx, frame, Mat2D::identity(), 1.0, 0, &mut shape);
+        if !shape.is_empty() {
+            return Some(shape);
+        }
+    }
+    None
+}
 
 #[derive(Debug, Clone)]
 pub struct PendingAttachment {
@@ -94,13 +1387,18 @@ pub struct ExpressionPickerState {
     pub emojis_favorites_loaded: bool,
     pub gifs: Vec<DiscordGif>,
     pub gifs_loading: bool,
+    pub gifs_error: Option<String>,
+    pub gifs_search_due_at: Option<f64>,
+    pub hovered_gif_key: Option<String>,
     pub gif_favorites: Vec<DiscordFavoriteGif>,
     pub gif_favorites_loaded: bool,
     pub stickers: Vec<DiscordStickerGroup>,
     pub sticker_favorites: Vec<String>,
     pub stickers_guild_id: Option<String>,
     pub stickers_loading: bool,
+    pub hovered_sticker_id: Option<String>,
     pub sticker_lottie_json: HashMap<String, Option<String>>,
+    pub pending_lottie_fetches: RefCell<Vec<String>>,
 }
 
 impl Default for ExpressionPickerState {
@@ -121,13 +1419,18 @@ impl Default for ExpressionPickerState {
             emojis_favorites_loaded: false,
             gifs: Vec::new(),
             gifs_loading: false,
+            gifs_error: None,
+            gifs_search_due_at: None,
+            hovered_gif_key: None,
             gif_favorites: Vec::new(),
             gif_favorites_loaded: false,
             stickers: Vec::new(),
             sticker_favorites: Vec::new(),
             stickers_guild_id: None,
             stickers_loading: false,
+            hovered_sticker_id: None,
             sticker_lottie_json: HashMap::new(),
+            pending_lottie_fetches: RefCell::new(Vec::new()),
         }
     }
 }
@@ -523,6 +1826,7 @@ pub struct LinkCardsState {
     pub image_menu: Option<ImageMenuState>,
     pub lightbox: rune::LightboxState,
     pub lightbox_slides: Vec<LightboxSlide>,
+    pub lightbox_stage_size: [f32; 2],
     pub guild_colors: HashMap<String, HashMap<String, String>>,
     pub guild_colors_requested: HashSet<String>,
 }
@@ -568,6 +1872,15 @@ pub struct DiscordChatState {
     pub char_limit: usize,
     pub too_long_prompt: bool,
     pub highlighted_message_id: Option<String>,
+    pub hovered_message_id: Option<String>,
+    pub gif_manual_play: HashSet<String>,
+    pub gif_state_rev: u64,
+    pub gif_pool: RefCell<DiscordGifPool>,
+    pub chat_anim_clips: RefCell<HashMap<String, ShopAnimSlot>>,
+    pub chat_anim_clip_order: RefCell<VecDeque<String>>,
+    pub visible_message_range: Option<(String, std::ops::Range<usize>)>,
+    pub lottie_shapes: RefCell<HashMap<String, Option<Shape>>>,
+    pub still_frames: RefCell<HashMap<(u64, u64), Pixels>>,
     pub friends_badge_count: u32,
     pub typing_by_channel: HashMap<String, (String, Instant)>,
     pub last_typing_sent: Option<Instant>,
@@ -617,6 +1930,15 @@ impl DiscordChatState {
             char_limit: 2000,
             too_long_prompt: false,
             highlighted_message_id: None,
+            hovered_message_id: None,
+            gif_manual_play: HashSet::new(),
+            gif_state_rev: 0,
+            gif_pool: RefCell::new(DiscordGifPool::default()),
+            chat_anim_clips: RefCell::new(HashMap::new()),
+            chat_anim_clip_order: RefCell::new(VecDeque::new()),
+            visible_message_range: None,
+            lottie_shapes: RefCell::new(HashMap::new()),
+            still_frames: RefCell::new(HashMap::new()),
             friends_badge_count: 0,
             typing_by_channel: HashMap::new(),
             last_typing_sent: None,
@@ -652,7 +1974,9 @@ impl DiscordChatState {
             id: "1309000000000000001".into(),
             channel_id: "ch-general".into(),
             author: erix.clone(),
-            content: "Just landed **Phase 5b** — virtualized `El::virtual_rows` chat timeline + native GPU Discord Markdown with zero extra crates.".into(),
+            content:
+                "Squad night is **on for 8 PM** — warm up in `aim_botz` before we queue Premier."
+                    .into(),
             timestamp: "2026-11-22T18:10:00.000Z".into(),
             reactions: vec![
                 DiscordReaction {
@@ -663,7 +1987,10 @@ impl DiscordChatState {
                         name: Some("🔥".into()),
                         animated: false,
                     },
-                    count_details: Some(DiscordReactionCountDetails { normal: 4, burst: 0 }),
+                    count_details: Some(DiscordReactionCountDetails {
+                        normal: 4,
+                        burst: 0,
+                    }),
                     me_burst: false,
                     burst_colors: Vec::new(),
                 },
@@ -675,7 +2002,10 @@ impl DiscordChatState {
                         name: Some("🚀".into()),
                         animated: false,
                     },
-                    count_details: Some(DiscordReactionCountDetails { normal: 2, burst: 0 }),
+                    count_details: Some(DiscordReactionCountDetails {
+                        normal: 2,
+                        burst: 0,
+                    }),
                     me_burst: false,
                     burst_colors: Vec::new(),
                 },
@@ -692,7 +2022,7 @@ impl DiscordChatState {
                     id: "1309000000000000002".into(),
                     channel_id: "ch-general".into(),
                     author: erix.clone(),
-                    content: "```rust\ncol().growth(GrowthSpec::default())\n    .virtual_rows(msgs.len(), 68.0, key_fn, build_fn)\n```".into(),
+                    content: "```cfg\ncl_crosshairsize 2\ncl_crosshairgap -3\ncl_crosshaircolor 4\n```".into(),
                     timestamp: "2026-11-22T18:11:10.000Z".into(),
                     ..Default::default()
                 },
@@ -700,7 +2030,7 @@ impl DiscordChatState {
                     id: "1309000000000000003".into(),
                     channel_id: "ch-general".into(),
                     author: ada.clone(),
-                    content: "> Zero WebView2 overhead on scrolling channels\n<@100001> that scroll smoothness at 120Hz is unreal! Also testing ~~old parser~~ ||secret benchmark: 0.4ms frame CPU||".into(),
+                    content: "> Warm up in aim_botz before we queue Premier\n<@100001> <@&900001> I’m in! Switching from ~~Inferno~~ to Mirage — ||calling the mid smoke strat round 1||".into(),
                     timestamp: "2026-11-22T18:12:45.000Z".into(),
                     mentions: vec![erix.clone()],
                     referenced_message: Some(Box::new(first_general.clone())),
@@ -722,35 +2052,35 @@ impl DiscordChatState {
                     id: "1309000000000000004".into(),
                     channel_id: "ch-general".into(),
                     author: kai.clone(),
-                    content: "Build telemetry from tonight's DX12 pass:".into(),
+                    content: "Switching to DX12 mode fixed my stutter on Mirage — ready to queue?".into(),
                     timestamp: "2026-11-22T18:14:20.000Z".into(),
                     embeds: vec![DiscordEmbed {
-                        title: Some("Exo Native UI · DX12 Run".into()),
-                        description: Some("All 6 rooms live in Rust + wgpu with contract-verified host RPC.".into()),
+                        title: Some("Friday Premier Lobby".into()),
+                        description: Some("Five-stack queue for Counter-Strike 2. Mic check in Main Lounge five minutes before launch.".into()),
                         color: Some(0x3dd68c),
                         author: Some(DiscordEmbedAuthor {
-                            name: Some("Exo CI".into()),
+                            name: Some("Match Bot".into()),
                             url: None,
                         }),
                         fields: vec![
                             DiscordEmbedField {
-                                name: "Frame CPU".into(),
-                                value: "0.42 ms".into(),
+                                name: "Maps".into(),
+                                value: "Mirage · Ancient".into(),
                                 inline: true,
                             },
                             DiscordEmbedField {
-                                name: "Memory".into(),
-                                value: "68 MB RSS".into(),
+                                name: "Slots".into(),
+                                value: "4 of 5 ready".into(),
                                 inline: true,
                             },
                             DiscordEmbedField {
-                                name: "Contract".into(),
-                                value: "host-v1 · 100% checked".into(),
+                                name: "Region".into(),
+                                value: "NA East".into(),
                                 inline: true,
                             },
                         ],
                         footer: Some(DiscordEmbedFooter {
-                            text: Some("wgpu DX12 · Geist Variable".into()),
+                            text: Some("Exo HQ · Season 2".into()),
                             ..Default::default()
                         }),
                         ..Default::default()
@@ -767,7 +2097,7 @@ impl DiscordChatState {
                     id: "1309000000000001001".into(),
                     channel_id: "dm-ada".into(),
                     author: ada.clone(),
-                    content: "Down for ranked once your build finishes?".into(),
+                    content: "Down for ranked once you wrap up?".into(),
                     timestamp: "2026-11-22T18:02:00.000Z".into(),
                     ..Default::default()
                 },
@@ -775,7 +2105,7 @@ impl DiscordChatState {
                     id: "1309000000000001002".into(),
                     channel_id: "dm-ada".into(),
                     author: erix,
-                    content: "Yep — 2 minutes, just checking the chat composer & file drop.".into(),
+                    content: "Yep — 2 minutes, grabbing water and hopping in voice.".into(),
                     timestamp: "2026-11-22T18:03:15.000Z".into(),
                     ..Default::default()
                 },
@@ -844,6 +2174,20 @@ pub fn parse_date_range_ms(raw: &str, now_ms: i64) -> Option<(i64, i64)> {
         }
         _ => None,
     }
+}
+
+fn now_utc_iso8601() -> String {
+    let dur = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = dur.as_secs() as i64;
+    let millis = dur.subsec_millis();
+    let d = exo_rpc::local_time::to_utc_date(secs);
+    let sec = secs.rem_euclid(60);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        d.year, d.month, d.day, d.hour, d.min, sec, millis
+    )
 }
 
 fn civil_ymd_ms(year: i32, month: u32, day: u32) -> Option<i64> {
@@ -1258,34 +2602,82 @@ impl AppState {
         self.discord.chat.links.lightbox.open(clamped);
     }
 
-    pub fn open_channel_image_lightbox(
+    pub fn open_channel_media_lightbox(
         &mut self,
         channel_id: &str,
+        clicked_media_id: Option<&str>,
         clicked_src: &str,
         clicked_orig: &str,
         clicked_caption: &str,
         clicked_alt: &str,
     ) {
         let mut slides = Vec::new();
-        let mut start = None;
+        let mut id_match = None;
+        let mut url_match = None;
+        let clicked_src_canon = exo_rpc::remote_art::canonical_cache_key(clicked_src);
+        let clicked_orig_canon = exo_rpc::remote_art::canonical_cache_key(clicked_orig);
+        let url_matches = |cand: &str| -> bool {
+            if cand.is_empty() {
+                return false;
+            }
+            if cand == clicked_src || cand == clicked_orig {
+                return true;
+            }
+            let c = exo_rpc::remote_art::canonical_cache_key(cand);
+            (!clicked_src_canon.is_empty() && c == clicked_src_canon)
+                || (!clicked_orig_canon.is_empty() && c == clicked_orig_canon)
+        };
         if let Some(msgs) = self.discord.chat.messages_by_channel.get(channel_id) {
             for msg in msgs {
                 for att in &msg.attachments {
                     if !att.is_image() {
                         continue;
                     }
-                    let src = att
-                        .proxy_url
-                        .clone()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| att.url.clone());
+                    let mid = format!("att:{}", att.id);
+                    if let Some(classified) = exo_rpc::remote_art::classify_gif_attachment(att) {
+                        let src = classified
+                            .animated_image_url
+                            .clone()
+                            .or_else(|| classified.poster_url.clone())
+                            .unwrap_or_else(|| classified.open_url.clone());
+                        if !src.is_empty() {
+                            let orig = classified.open_url.clone();
+                            if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                id_match = Some(slides.len());
+                            }
+                            if url_match.is_none()
+                                && (url_matches(&src)
+                                    || url_matches(&orig)
+                                    || classified.poster_url.as_deref().is_some_and(&url_matches)
+                                    || classified.save_url.as_deref().is_some_and(&url_matches)
+                                    || url_matches(att.best_image_url())
+                                    || url_matches(&att.url))
+                            {
+                                url_match = Some(slides.len());
+                            }
+                            slides.push(LightboxSlide {
+                                src,
+                                original_url: orig,
+                                caption: classified.title,
+                                alt: att
+                                    .description
+                                    .clone()
+                                    .unwrap_or_else(|| att.filename.clone()),
+                            });
+                        }
+                        continue;
+                    }
+                    let src = att.best_image_url().to_string();
                     let orig = if att.url.is_empty() {
                         src.clone()
                     } else {
                         att.url.clone()
                     };
-                    if start.is_none() && (src == clicked_src || orig == clicked_orig) {
-                        start = Some(slides.len());
+                    if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                        id_match = Some(slides.len());
+                    }
+                    if url_match.is_none() && (url_matches(&src) || url_matches(&orig)) {
+                        url_match = Some(slides.len());
                     }
                     slides.push(LightboxSlide {
                         src,
@@ -1294,30 +2686,126 @@ impl AppState {
                         alt: att.description.clone().unwrap_or_default(),
                     });
                 }
-                for emb in &msg.embeds {
-                    if let Some(ref im) = emb.image {
-                        let src = im
-                            .proxy_url
-                            .clone()
-                            .or_else(|| im.url.clone())
-                            .unwrap_or_default();
-                        if src.is_empty() {
+                if (msg.flags & 4) == 0 {
+                    for (embed_idx, emb) in msg.embeds.iter().enumerate() {
+                        if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
+                            let src = classified
+                                .animated_image_url
+                                .clone()
+                                .or_else(|| classified.poster_url.clone())
+                                .unwrap_or_else(|| classified.open_url.clone());
+                            if !src.is_empty() {
+                                let orig = classified.open_url.clone();
+                                let mid = format!("emb:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none()
+                                    && (url_matches(&src)
+                                        || url_matches(&orig)
+                                        || classified
+                                            .poster_url
+                                            .as_deref()
+                                            .is_some_and(&url_matches)
+                                        || classified.save_url.as_deref().is_some_and(&url_matches))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: classified.title,
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                            }
                             continue;
                         }
-                        let orig = im.url.clone().unwrap_or_else(|| src.clone());
-                        if start.is_none() && (src == clicked_src || orig == clicked_orig) {
-                            start = Some(slides.len());
+                        if let Some(ref im) = emb.image {
+                            let src = im
+                                .proxy_url
+                                .clone()
+                                .or_else(|| im.url.clone())
+                                .unwrap_or_default();
+                            if !src.is_empty() && !exo_rpc::remote_art::is_video_url(&src) {
+                                let orig = im.url.clone().unwrap_or_else(|| src.clone());
+                                let mid = format!("emb-img:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none() && (url_matches(&src) || url_matches(&orig))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: emb.title.clone().unwrap_or_default(),
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                                continue;
+                            }
                         }
-                        slides.push(LightboxSlide {
-                            src,
-                            original_url: orig,
-                            caption: emb.title.clone().unwrap_or_default(),
-                            alt: emb.title.clone().unwrap_or_default(),
-                        });
+                        if let Some(ref th) = emb.thumbnail {
+                            let src = th
+                                .proxy_url
+                                .clone()
+                                .or_else(|| th.url.clone())
+                                .unwrap_or_default();
+                            if !src.is_empty() && !exo_rpc::remote_art::is_video_url(&src) {
+                                let orig = th.url.clone().unwrap_or_else(|| src.clone());
+                                let mid = format!("emb-thumb:{}:{embed_idx}", msg.id);
+                                if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                    id_match = Some(slides.len());
+                                }
+                                if url_match.is_none() && (url_matches(&src) || url_matches(&orig))
+                                {
+                                    url_match = Some(slides.len());
+                                }
+                                slides.push(LightboxSlide {
+                                    src,
+                                    original_url: orig,
+                                    caption: emb.title.clone().unwrap_or_default(),
+                                    alt: emb.title.clone().unwrap_or_default(),
+                                });
+                            }
+                        }
+                    }
+                    for (link_idx, link_gif) in
+                        exo_rpc::remote_art::extract_plain_gif_links(&msg.content, &msg.embeds)
+                            .iter()
+                            .enumerate()
+                    {
+                        let src = link_gif
+                            .animated_image_url
+                            .clone()
+                            .or_else(|| link_gif.poster_url.clone())
+                            .unwrap_or_else(|| link_gif.open_url.clone());
+                        if !src.is_empty() {
+                            let orig = link_gif.open_url.clone();
+                            let mid = format!("link:{}:{link_idx}", msg.id);
+                            if id_match.is_none() && clicked_media_id == Some(mid.as_str()) {
+                                id_match = Some(slides.len());
+                            }
+                            if url_match.is_none()
+                                && (url_matches(&src)
+                                    || url_matches(&orig)
+                                    || link_gif.poster_url.as_deref().is_some_and(&url_matches)
+                                    || link_gif.save_url.as_deref().is_some_and(&url_matches))
+                            {
+                                url_match = Some(slides.len());
+                            }
+                            slides.push(LightboxSlide {
+                                src,
+                                original_url: orig,
+                                caption: link_gif.title.clone(),
+                                alt: link_gif.title.clone(),
+                            });
+                        }
                     }
                 }
             }
         }
+        let mut start = id_match.or(url_match);
         if start.is_none() {
             start = Some(slides.len());
             slides.push(LightboxSlide {
@@ -1338,6 +2826,10 @@ impl AppState {
     pub fn dismiss_discord_chat_layer(&mut self) -> bool {
         if self.discord.chat.links.image_menu.is_some() {
             self.discord.chat.links.image_menu = None;
+            return true;
+        }
+        if self.discord.chat.apps.open_select_id.is_some() {
+            self.discord.chat.apps.open_select_id = None;
             return true;
         }
         if self.discord.chat.links.lightbox.is_open() {
@@ -1366,7 +2858,11 @@ impl AppState {
             self.discord.chat.forward_dialog = None;
             return true;
         }
-        if self.discord.chat.invite_dialog.is_some() {
+        if let Some(ref mut dlg) = self.discord.chat.invite_dialog {
+            if dlg.editing {
+                dlg.editing = false;
+                return true;
+            }
             self.discord.chat.invite_dialog = None;
             return true;
         }
@@ -1382,12 +2878,17 @@ impl AppState {
             self.discord.chat.reactors_dialog = None;
             return true;
         }
-        if self.discord.chat.profile_dialog.is_some() {
+        if let Some(ref mut dlg) = self.discord.chat.profile_dialog {
+            if dlg.role_picker_open {
+                dlg.role_picker_open = false;
+                return true;
+            }
             self.discord.chat.profile_dialog = None;
             return true;
         }
         if self.discord.chat.picker.open_for_composer
             || self.discord.chat.picker.open_for_reaction.is_some()
+            || self.discord.chat.emoji_picker_for.is_some()
         {
             self.discord.chat.picker.open_for_composer = false;
             self.discord.chat.composer_emoji_open = false;
@@ -1403,6 +2904,11 @@ impl AppState {
             self.discord.chat.apps.active_command = None;
             return true;
         }
+        if self.has_open_composer_autocomplete() {
+            self.discord.chat.autocomplete.dismissed_token =
+                Some(self.discord.chat.composer.text.clone());
+            return true;
+        }
         if self.discord.chat.editing.is_some() {
             self.discord.chat.editing = None;
             return true;
@@ -1411,7 +2917,54 @@ impl AppState {
             self.discord.chat.reply_to = None;
             return true;
         }
+        if self.dismiss_discord_search_escape() {
+            return true;
+        }
+        if self.discord.dm_search_open {
+            self.discord.dm_search_open = false;
+            self.discord.dm_search_query = TextEdit::default();
+            return true;
+        }
         false
+    }
+
+    pub fn dismiss_discord_search_escape(&mut self) -> bool {
+        if self.discord.chat.drawer != ChatDrawer::Search {
+            return false;
+        }
+        if self.discord.chat.search.show_filters {
+            self.discord.chat.search.show_filters = false;
+            return true;
+        }
+        if !self.discord.chat.search_input.text.is_empty()
+            || !self.discord.chat.search.chips.is_empty()
+        {
+            self.discord.chat.search_input.text.clear();
+            self.discord.chat.search_input.sync_invariants();
+            self.discord.chat.search.chips.clear();
+            self.discord.chat.search_results.clear();
+            self.discord.chat.search.error = None;
+            return true;
+        }
+        self.discord.chat.drawer = ChatDrawer::None;
+        true
+    }
+
+    pub fn has_open_composer_autocomplete(&self) -> bool {
+        if self.discord.chat.apps.active_command.is_some() {
+            return false;
+        }
+        let raw = self.discord.chat.composer.text.as_str();
+        if self.discord.chat.autocomplete.dismissed_token.as_deref() == Some(raw) {
+            return false;
+        }
+        if raw
+            .strip_prefix('/')
+            .is_some_and(|rest| !rest.contains(' '))
+        {
+            return true;
+        }
+        active_mention_token(raw).is_some()
     }
 
     pub fn active_chat_channel_id(&self) -> Option<String> {
@@ -1774,6 +3327,7 @@ impl AppState {
                     let data = res
                         .ok()
                         .and_then(|v| v.get("json").and_then(|j| j.as_str()).map(str::to_string));
+                    s.discord.chat.lottie_shapes.borrow_mut().remove(&id);
                     s.discord.chat.picker.sticker_lottie_json.insert(id, data);
                 },
             );
@@ -1819,7 +3373,7 @@ impl AppState {
 
     pub fn join_invite_code(&mut self, code: &str) {
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Joined invite {code}"));
+            self.notice = Some("Joined invite.".into());
             return;
         }
         #[cfg(windows)]
@@ -1908,10 +3462,12 @@ impl AppState {
                     Ok(rep) => {
                         s.notice = Some(
                             rep.message
-                                .unwrap_or_else(|| "Could not claim this gift.".into()),
+                                .unwrap_or_else(|| "Couldn’t claim this gift. Try again.".into()),
                         );
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t claim this gift. Try again.".into());
+                    }
                 },
             );
         }
@@ -2010,12 +3566,14 @@ impl AppState {
                         });
                     }
                     Ok(rep) => {
-                        s.notice = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Exo couldn't process that image.".into()),
-                        );
+                        s.notice =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t process that image. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t process that image. Try again.".into());
+                    }
                 },
             );
         }
@@ -2269,11 +3827,14 @@ impl AppState {
                                 }
                             }
                             Ok(rep) => {
-                                error = rep.message.or_else(|| Some("Upload failed".into()));
+                                error = rep.message.or_else(|| {
+                                    Some("Upload failed. Remove the file and try again.".into())
+                                });
                                 break;
                             }
-                            Err(e) => {
-                                error = Some(e.to_string());
+                            Err(_) => {
+                                error =
+                                    Some("Upload failed. Remove the file and try again.".into());
                                 break;
                             }
                         }
@@ -2474,7 +4035,7 @@ impl AppState {
                 bot: false,
             },
             content: content.clone(),
-            timestamp: "2026-11-22T18:15:00.000Z".into(),
+            timestamp: now_utc_iso8601(),
             pending: self.status == HostStatus::Connected,
             ..Default::default()
         };
@@ -2540,13 +4101,15 @@ impl AppState {
                         Ok(rep) => {
                             if let Some(m) = list.iter_mut().find(|m| m.id == lid_c) {
                                 m.pending = false;
-                                m.failed = rep.message.or_else(|| Some("Send failed".into()));
+                                m.failed = rep
+                                    .message
+                                    .or_else(|| Some("Message wasn’t sent. Try again.".into()));
                             }
                         }
-                        Err(err) => {
+                        Err(_) => {
                             if let Some(m) = list.iter_mut().find(|m| m.id == lid_c) {
                                 m.pending = false;
-                                m.failed = Some(err);
+                                m.failed = Some("Message wasn’t sent. Try again.".into());
                             }
                         }
                     }
@@ -2581,7 +4144,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't send that sticker.".into()),
+                            .unwrap_or_else(|| "Couldn’t send that sticker. Try again.".into()),
                     );
                 }
             },
@@ -2616,6 +4179,10 @@ impl AppState {
     pub fn switch_expression_tab(&mut self, tab: ExpressionTab) {
         self.discord.chat.picker.tab = tab;
         self.discord.chat.picker.query = TextEdit::default();
+        self.discord.chat.picker.hovered_gif_key = None;
+        self.discord.chat.picker.hovered_sticker_id = None;
+        self.discord.chat.picker.gifs_search_due_at = None;
+        self.clear_picker_gif_player();
         self.load_expression_tab_data(tab);
     }
 
@@ -2746,21 +4313,29 @@ impl AppState {
             return;
         }
         self.discord.chat.picker.gifs_loading = true;
+        self.discord.chat.picker.gifs_error = None;
+        self.discord.chat.picker.gifs_search_due_at = None;
         #[cfg(windows)]
         {
             let params = match query.filter(|q| !q.trim().is_empty()) {
                 Some(q) => json!({ "query": q }),
                 None => json!({}),
             };
-            self.call_host_async(
+            self.call_host_replaceable(
+                "discord.gifs",
                 METHOD_DISCORD_GIFS,
                 params,
                 |s, res: Result<DiscordGifsReply, String>| {
                     s.discord.chat.picker.gifs_loading = false;
-                    if let Ok(rep) = res
-                        && rep.ok
-                    {
-                        s.discord.chat.picker.gifs = rep.gifs.unwrap_or_default();
+                    match res {
+                        Ok(rep) if rep.ok => {
+                            s.discord.chat.picker.gifs = rep.gifs.unwrap_or_default();
+                            s.discord.chat.picker.gifs_error = None;
+                        }
+                        _ => {
+                            s.discord.chat.picker.gifs_error =
+                                Some("Couldn’t load GIFs. Try again.".into());
+                        }
                     }
                 },
             );
@@ -2781,6 +4356,8 @@ impl AppState {
                     && rep.ok
                 {
                     s.discord.chat.picker.gif_favorites = rep.gifs.unwrap_or_default();
+                } else {
+                    s.discord.chat.picker.gif_favorites_loaded = false;
                 }
             },
         );
@@ -2794,6 +4371,11 @@ impl AppState {
             .gif_favorites
             .iter()
             .any(|g| g.url == url);
+        let format = if exo_rpc::remote_art::is_video_url(src) {
+            2
+        } else {
+            1
+        };
         if already {
             self.discord
                 .chat
@@ -2806,7 +4388,7 @@ impl AppState {
                 DiscordFavoriteGif {
                     url: url.to_string(),
                     src: src.to_string(),
-                    format: 2,
+                    format,
                     width,
                     height,
                 },
@@ -2834,6 +4416,450 @@ impl AppState {
                 }
             },
         );
+    }
+
+    pub fn discord_reduce_motion(&self) -> bool {
+        self.settings.reduce_motion || self.discord.settings_ext.reduce_motion
+    }
+
+    pub fn discord_gif_auto_play(&self) -> bool {
+        self.room == Room::Discord
+            && !self.discord.shop_open
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+            && self.discord.settings_ext.user.gif_auto_play
+    }
+
+    pub fn discord_gif_should_play(&self, gif_key: &str) -> bool {
+        self.room == Room::Discord
+            && !self.discord.shop_open
+            && self.chrome.window_focused
+            && (self.discord_gif_auto_play() || self.discord.chat.gif_manual_play.contains(gif_key))
+    }
+
+    pub fn discord_msg_is_visible(&self, msg_id: &str) -> bool {
+        let Some((ref cid, ref range)) = self.discord.chat.visible_message_range else {
+            return true;
+        };
+        if self.active_chat_channel_id().as_deref() != Some(cid.as_str()) {
+            return true;
+        }
+        let Some(list) = self.discord.chat.messages_by_channel.get(cid) else {
+            return true;
+        };
+        if list.is_empty() || range.is_empty() {
+            return true;
+        }
+        let start = range.start.min(list.len());
+        let end = range.end.min(list.len());
+        list[start..end].iter().any(|m| m.id == msg_id)
+    }
+
+    pub fn discord_gif_should_play_msg(&self, gif_key: &str, msg_id: &str) -> bool {
+        self.discord_gif_should_play(gif_key) && self.discord_msg_is_visible(msg_id)
+    }
+
+    pub fn discord_chat_anim_cache_key(url: &str, max_w: u32, max_h: u32) -> String {
+        let mw = max_w.clamp(32, 420);
+        let mh = max_h.clamp(32, 320);
+        format!(
+            "chat-anim:{}@{mw}x{mh}",
+            exo_rpc::remote_art::canonical_cache_key(url)
+        )
+    }
+
+    pub fn discord_chat_anim_clip_status(
+        &self,
+        url: &str,
+        max_w: u32,
+        max_h: u32,
+    ) -> Option<ShopAnimSlot> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        let mw = max_w.clamp(32, 420);
+        let mh = max_h.clamp(32, 320);
+        let anim_key = Self::discord_chat_anim_cache_key(url, mw, mh);
+        let cached = self
+            .discord
+            .chat
+            .chat_anim_clips
+            .borrow()
+            .get(&anim_key)
+            .cloned();
+        if let Some(slot) = cached {
+            return Some(slot);
+        }
+
+        #[cfg(windows)]
+        if let (Some(dir), Some(handle)) = (self.remote_cache_dir.clone(), self.handle.clone()) {
+            insert_chat_anim_slot(&self.discord.chat, anim_key.clone(), ShopAnimSlot::Loading);
+            enqueue_chat_anim_decode(ChatAnimJob {
+                cache_key: anim_key,
+                url: url.to_string(),
+                dir,
+                max_w: mw,
+                max_h: mh,
+                handle,
+            });
+            return Some(ShopAnimSlot::Loading);
+        }
+
+        if let Some(ref dir) = self.remote_cache_dir {
+            let cached_path = exo_rpc::remote_art::cache_path_for(dir, url);
+            #[cfg(test)]
+            let path = if !cached_path.is_file()
+                && let Some(fetcher) = self.test_remote_fetcher.as_ref()
+                && let Some(fetched) = fetcher(url, dir)
+            {
+                fetched
+            } else {
+                cached_path
+            };
+            #[cfg(not(test))]
+            let path = cached_path;
+            if path.is_file()
+                && let Ok(bytes) = std::fs::read(&path)
+                && let Some(decoded) = decode_shop_anim_frames(&bytes, mw, mh)
+            {
+                let clip = ShopAnimClip::from_decoded(decoded);
+                let slot = ShopAnimSlot::Ready(clip);
+                insert_chat_anim_slot(&self.discord.chat, anim_key, slot.clone());
+                return Some(slot);
+            }
+            if path.is_file() {
+                insert_chat_anim_slot(&self.discord.chat, anim_key, ShopAnimSlot::Failed);
+                return Some(ShopAnimSlot::Failed);
+            }
+        }
+        None
+    }
+
+    pub fn discord_chat_anim_slot_tag(
+        &self,
+        url: &str,
+        max_w: u32,
+        max_h: u32,
+    ) -> (u8, u32, u32, bool) {
+        let Some(slot) = self.discord_chat_anim_clip_status(url, max_w, max_h) else {
+            return (0, 0, 0, false);
+        };
+        match slot {
+            ShopAnimSlot::Loading => (1, 0, 0, false),
+            ShopAnimSlot::Ready(clip) => (2, clip.natural_w, clip.natural_h, clip.is_animated()),
+            ShopAnimSlot::Failed => (3, 0, 0, false),
+        }
+    }
+
+    pub fn bind_discord_chat_anim(&self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .bind_anim(key, msg_id, clip)
+    }
+
+    pub fn unbind_discord_chat_anim(&self, key: &str) {
+        self.discord.chat.gif_pool.borrow_mut().unbind_anim(key);
+    }
+
+    pub fn static_clip_frame_pixels(&self, clip: &ShopAnimClip) -> Pixels {
+        let sig = clip.pixels.signature();
+        let cached = self.discord.chat.still_frames.borrow().get(&sig).cloned();
+        if let Some(px) = cached {
+            return px;
+        }
+        let px = Pixels::new();
+        if let Some(first) = clip.frames.first()
+            && clip.width > 0
+            && clip.height > 0
+            && !first.rgba.is_empty()
+        {
+            px.set(clip.width, clip.height, first.rgba.clone());
+        }
+        let mut cache = self.discord.chat.still_frames.borrow_mut();
+        if cache.len() >= MAX_STILL_FRAME_CACHE {
+            cache.clear();
+        }
+        cache.insert(sig, px.clone());
+        px
+    }
+
+    pub fn discord_emoji_should_animate(&self, hovered: bool) -> bool {
+        hovered
+            && self.room == Room::Discord
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+            && self.discord.settings_ext.user.animate_emoji
+    }
+
+    pub fn discord_sticker_should_animate(&self, hovered: bool) -> bool {
+        let mode = self.discord.settings_ext.user.animate_stickers;
+        self.room == Room::Discord
+            && self.chrome.window_focused
+            && mode != 2
+            && (hovered || (mode == 0 && !self.discord_reduce_motion()))
+    }
+
+    pub fn discord_avatar_should_animate(&self, hovered_or_focused: bool) -> bool {
+        hovered_or_focused
+            && self.room == Room::Discord
+            && self.chrome.window_focused
+            && !self.discord_reduce_motion()
+    }
+
+    pub fn acquire_discord_gif_player(&self, key: &str, msg_id: &str, url: &str) -> Option<Player> {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .acquire_inline_player(key, msg_id, url, self.store_ext.waker.clone())
+    }
+
+    pub fn acquire_picker_gif_player(&self, key: &str, url: &str) -> Option<Player> {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .acquire_picker_player(key, url, self.store_ext.waker.clone())
+    }
+
+    pub fn clear_picker_gif_player(&mut self) {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .clear_picker_player();
+    }
+
+    pub fn allow_discord_animated_gif(&self, key: &str, msg_id: &str) -> bool {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .allow_animated_gif(key, msg_id)
+    }
+
+    pub fn static_frame_pixels(&self, img: &Image) -> Pixels {
+        let sig = img.pixels().signature();
+        let cached = self.discord.chat.still_frames.borrow().get(&sig).cloned();
+        if let Some(px) = cached {
+            return px;
+        }
+        let (w, h, rgba) = img.pixels().to_rgba8();
+        let px = Pixels::new();
+        if w > 0 && h > 0 && !rgba.is_empty() {
+            px.set(w, h, rgba);
+        }
+        let mut cache = self.discord.chat.still_frames.borrow_mut();
+        if cache.len() >= MAX_STILL_FRAME_CACHE {
+            cache.clear();
+        }
+        cache.insert(sig, px.clone());
+        px
+    }
+
+    pub fn prune_offscreen_discord_gif_players(
+        &mut self,
+        channel_id: &str,
+        visible: std::ops::Range<usize>,
+    ) -> bool {
+        self.discord.chat.visible_message_range = Some((channel_id.to_string(), visible.clone()));
+        let empty = self.discord.chat.gif_pool.borrow().is_empty();
+        if empty {
+            return false;
+        }
+        let visible_ids: HashSet<&str> = self
+            .discord
+            .chat
+            .messages_by_channel
+            .get(channel_id)
+            .map(|list| {
+                let start = visible.start.min(list.len());
+                let end = visible.end.min(list.len());
+                list[start..end].iter().map(|m| m.id.as_str()).collect()
+            })
+            .unwrap_or_default();
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .prune_outside_messages(&visible_ids);
+        false
+    }
+
+    pub fn toggle_discord_gif_play(&mut self, key: &str) {
+        if self.discord.chat.gif_manual_play.remove(key) {
+            self.discord.chat.gif_pool.borrow_mut().pause_inline(key);
+        } else {
+            self.discord.chat.gif_manual_play.insert(key.to_string());
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn retry_discord_gif(
+        &mut self,
+        key: &str,
+        poster_url: Option<&str>,
+        anim_url: Option<&str>,
+        max_dim: f32,
+    ) {
+        self.discord.chat.gif_pool.borrow_mut().remove_inline(key);
+        if let Some(p) = poster_url {
+            self.retry_remote_image(p, max_dim);
+        }
+        if let Some(a) = anim_url {
+            let prefix = format!("chat-anim:{}@", exo_rpc::remote_art::canonical_cache_key(a));
+            self.discord
+                .chat
+                .chat_anim_clips
+                .borrow_mut()
+                .retain(|k, _| !k.starts_with(&prefix));
+            self.discord
+                .chat
+                .chat_anim_clip_order
+                .borrow_mut()
+                .retain(|k| !k.starts_with(&prefix));
+            self.retry_remote_image(a, max_dim);
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn pause_all_discord_gifs(&mut self) {
+        self.discord.chat.gif_pool.borrow_mut().clear_all();
+        self.discord.chat.gif_manual_play.clear();
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn clear_discord_gif_players(&mut self) {
+        self.discord.chat.gif_pool.borrow_mut().clear_all();
+        self.discord.chat.gif_manual_play.clear();
+        self.discord.chat.visible_message_range = None;
+        self.discord.chat.hovered_message_id = None;
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn sync_discord_gif_focus(&mut self, focused: bool) {
+        if !focused || self.room != Room::Discord {
+            self.discord.chat.gif_pool.borrow_mut().clear_all();
+            self.discord.chat.picker.hovered_gif_key = None;
+        }
+        self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+    }
+
+    pub fn queue_lottie_sticker_fetch(&self, sticker_id: &str) {
+        if self.status != HostStatus::Connected
+            || self
+                .discord
+                .chat
+                .picker
+                .sticker_lottie_json
+                .contains_key(sticker_id)
+        {
+            return;
+        }
+        let mut q = self.discord.chat.picker.pending_lottie_fetches.borrow_mut();
+        if q.len() < 16 && !q.iter().any(|id| id == sticker_id) {
+            q.push(sticker_id.to_string());
+        }
+    }
+
+    pub fn schedule_gif_search(&mut self) {
+        let due = self.clock_secs() + GIF_SEARCH_DEBOUNCE_SECS;
+        self.discord.chat.picker.gifs_search_due_at = Some(due);
+    }
+
+    pub fn tick_discord_media(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        let chat_active =
+            self.chrome.window_focused && self.room == Room::Discord && !self.discord.shop_open;
+        if !chat_active {
+            let has_pool = !self.discord.chat.gif_pool.borrow().is_empty();
+            if has_pool {
+                self.discord.chat.gif_pool.borrow_mut().clear_all();
+            }
+        } else {
+            let picker_active = self.discord.chat.picker.open_for_composer
+                && self.discord.chat.picker.tab == ExpressionTab::Gif
+                && self.discord.chat.picker.hovered_gif_key.is_some()
+                && !self.discord_reduce_motion();
+            let has_picker = self.discord.chat.gif_pool.borrow().picker_player.is_some();
+            if !picker_active && has_picker {
+                self.discord
+                    .chat
+                    .gif_pool
+                    .borrow_mut()
+                    .clear_picker_player();
+            }
+            if !self.discord_gif_auto_play() {
+                let manual = self.discord.chat.gif_manual_play.clone();
+                self.discord
+                    .chat
+                    .gif_pool
+                    .borrow_mut()
+                    .retain_only_keys(&manual);
+            }
+            let next_anim_wake = self.discord.chat.gif_pool.borrow_mut().step_anims(now);
+            let waker = self.store_ext.waker.clone();
+            self.discord
+                .chat
+                .gif_pool
+                .borrow_mut()
+                .sync_video_wakers(waker);
+            if let Some(due) = next_anim_wake {
+                tx.wake_at(due);
+            }
+        }
+        let queued: Vec<String> = {
+            let mut q = self.discord.chat.picker.pending_lottie_fetches.borrow_mut();
+            if q.is_empty() {
+                Vec::new()
+            } else {
+                let take = q.len().min(4);
+                q.drain(..take).collect()
+            }
+        };
+        for id in queued {
+            self.fetch_sticker_data(&id);
+        }
+        if let Some(due) = self.discord.chat.picker.gifs_search_due_at {
+            if now >= due {
+                self.discord.chat.picker.gifs_search_due_at = None;
+                if self.discord.chat.picker.open_for_composer
+                    && self.discord.chat.picker.tab == ExpressionTab::Gif
+                {
+                    let q = self.discord.chat.picker.query.text.trim().to_string();
+                    self.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
+                    changed = true;
+                }
+            } else {
+                tx.wake_at(due);
+            }
+        }
+        let pool_changed = self.discord.chat.gif_pool.borrow_mut().poll_state_changes();
+        if pool_changed {
+            self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn lottie_sticker_shape(&self, sticker_id: &str) -> Option<Shape> {
+        if let Some(cached) = self.discord.chat.lottie_shapes.borrow().get(sticker_id) {
+            return cached.clone();
+        }
+        let json_str = self
+            .discord
+            .chat
+            .picker
+            .sticker_lottie_json
+            .get(sticker_id)
+            .and_then(|o| o.as_deref())?;
+        let parsed = compile_lottie_static_shape(json_str);
+        let mut map = self.discord.chat.lottie_shapes.borrow_mut();
+        if map.len() >= MAX_LOTTIE_SHAPE_CACHE {
+            map.clear();
+        }
+        map.insert(sticker_id.to_string(), parsed.clone());
+        parsed
     }
 
     pub fn ensure_stickers_loaded(&mut self, guild_id: Option<&str>) {
@@ -2995,12 +5021,14 @@ impl AppState {
                             dlg.error = None;
                         }
                         Ok(rep) => {
-                            dlg.error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't send who reacted.".into()),
-                            );
+                            dlg.error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t load reactions. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.error = Some(e),
+                        Err(_) => {
+                            dlg.error = Some("Couldn’t load reactions. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3158,14 +5186,14 @@ impl AppState {
                         pc.busy = false;
                         pc.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't post the poll.".into()),
+                                .unwrap_or_else(|| "Couldn’t post the poll. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut pc) = s.discord.chat.poll_creator {
                         pc.busy = false;
-                        pc.error = Some(e);
+                        pc.error = Some("Couldn’t post the poll. Try again.".into());
                     }
                 }
             },
@@ -3227,7 +5255,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't take that vote.".into()),
+                            .unwrap_or_else(|| "Couldn’t record your vote. Try again.".into()),
                     );
                 }
             },
@@ -3260,7 +5288,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't end that poll.".into()),
+                            .unwrap_or_else(|| "Couldn’t end that poll. Try again.".into()),
                     );
                 }
             },
@@ -3319,10 +5347,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.for_you_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send your notifications.".into()
+                                    "Couldn’t load your notifications. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.for_you_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.for_you_error =
+                                Some("Couldn’t load your notifications. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3448,10 +5479,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.mentions_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send your mentions.".into()
+                                    "Couldn’t load your mentions. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.mentions_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.mentions_error =
+                                Some("Couldn’t load your mentions. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3498,12 +5532,14 @@ impl AppState {
                         s.discord.chat.inbox.saved_places.extend(rep.places);
                     }
                     Ok(rep) => {
-                        s.discord.chat.inbox.saved_error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't send what you saved.".into()),
-                        );
+                        s.discord.chat.inbox.saved_error = Some(rep.message.unwrap_or_else(|| {
+                            "Couldn’t load your saved items. Try again.".into()
+                        }));
                     }
-                    Err(e) => s.discord.chat.inbox.saved_error = Some(e),
+                    Err(_) => {
+                        s.discord.chat.inbox.saved_error =
+                            Some("Couldn’t load your saved items. Try again.".into());
+                    }
                 }
             },
         );
@@ -3547,10 +5583,13 @@ impl AppState {
                         Ok(rep) => {
                             s.discord.chat.inbox.saved_error =
                                 Some(rep.message.unwrap_or_else(|| {
-                                    "Discord didn't send what you saved.".into()
+                                    "Couldn’t load your saved items. Try again.".into()
                                 }));
                         }
-                        Err(e) => s.discord.chat.inbox.saved_error = Some(e),
+                        Err(_) => {
+                            s.discord.chat.inbox.saved_error =
+                                Some("Couldn’t load your saved items. Try again.".into());
+                        }
                     }
                 },
             );
@@ -3601,12 +5640,14 @@ impl AppState {
                         });
                     }
                     Ok(rep) => {
-                        s.notice = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't save that message.".into()),
-                        );
+                        s.notice =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t save that message. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.notice = Some(e),
+                    Err(_) => {
+                        s.notice = Some("Couldn’t save that message. Try again.".into());
+                    }
                 },
             );
         }
@@ -3639,10 +5680,9 @@ impl AppState {
                 if let Ok(rep) = res
                     && !rep.ok
                 {
-                    s.notice = Some(
-                        rep.message
-                            .unwrap_or_else(|| "Discord didn't remove that saved message.".into()),
-                    );
+                    s.notice = Some(rep.message.unwrap_or_else(|| {
+                        "Couldn’t remove that saved message. Try again.".into()
+                    }));
                 }
             },
         );
@@ -3718,22 +5758,22 @@ impl AppState {
                             s.open_discord_dm(&cid);
                         } else if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some("Discord didn't make that DM.".into());
+                            dlg.error = Some("Couldn’t create this DM. Try again.".into());
                         }
                     }
                     Ok(rep) => {
                         if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't make that DM.".into()),
-                            );
+                            dlg.error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t create this DM. Try again.".into()
+                                }));
                         }
                     }
-                    Err(e) => {
+                    Err(_) => {
                         if let Some(ref mut dlg) = s.discord.chat.create_dm {
                             dlg.busy = false;
-                            dlg.error = Some(e);
+                            dlg.error = Some("Couldn’t create this DM. Try again.".into());
                         }
                     }
                 },
@@ -3819,10 +5859,12 @@ impl AppState {
                     Ok(rep) => {
                         dlg.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't make an invite.".into()),
+                                .unwrap_or_else(|| "Couldn’t create an invite. Try again.".into()),
                         );
                     }
-                    Err(e) => dlg.error = Some(e),
+                    Err(_) => {
+                        dlg.error = Some("Couldn’t create an invite. Try again.".into());
+                    }
                 }
             },
         );
@@ -3946,16 +5988,16 @@ impl AppState {
                         Ok(rep) => {
                             if let Some(ref mut dlg) = s.discord.chat.forward_dialog {
                                 dlg.busy = false;
-                                dlg.error = Some(
-                                    rep.message
-                                        .unwrap_or_else(|| "Discord didn't forward that.".into()),
-                                );
+                                dlg.error = Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t forward that message. Try again.".into()
+                                }));
                             }
                         }
-                        Err(e) => {
+                        Err(_) => {
                             if let Some(ref mut dlg) = s.discord.chat.forward_dialog {
                                 dlg.busy = false;
-                                dlg.error = Some(e);
+                                dlg.error =
+                                    Some("Couldn’t forward that message. Try again.".into());
                             }
                         }
                     },
@@ -4021,7 +6063,7 @@ impl AppState {
                         s.open_discord_channel(&thread.id);
                     } else if let Some(ref mut dlg) = s.discord.chat.new_thread_dialog {
                         dlg.busy = false;
-                        dlg.error = Some("Discord didn't start the thread.".into());
+                        dlg.error = Some("Couldn’t start the thread. Try again.".into());
                     }
                 }
                 Ok(rep) => {
@@ -4029,14 +6071,14 @@ impl AppState {
                         dlg.busy = false;
                         dlg.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't start the thread.".into()),
+                                .unwrap_or_else(|| "Couldn’t start the thread. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut dlg) = s.discord.chat.new_thread_dialog {
                         dlg.busy = false;
-                        dlg.error = Some(e);
+                        dlg.error = Some("Couldn’t start the thread. Try again.".into());
                     }
                 }
             },
@@ -4117,12 +6159,14 @@ impl AppState {
                         dlg.error = None;
                     }
                     Ok(rep) => {
-                        dlg.error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't submit that report.".into()),
-                        );
+                        dlg.error =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t submit that report. Try again.".into()
+                            }));
                     }
-                    Err(e) => dlg.error = Some(e),
+                    Err(_) => {
+                        dlg.error = Some("Couldn’t submit that report. Try again.".into());
+                    }
                 }
             },
         );
@@ -4209,20 +6253,19 @@ impl AppState {
                         {
                             dlg.loading = false;
                             if dlg.profile.is_none() {
-                                dlg.error =
-                                    Some(rep.message.unwrap_or_else(|| {
-                                        "Discord didn't send this profile.".into()
-                                    }));
+                                dlg.error = Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t load this profile. Try again.".into()
+                                }));
                             }
                         }
                     }
-                    Err(e) => {
+                    Err(_) => {
                         if let Some(ref mut dlg) = s.discord.chat.profile_dialog
                             && dlg.user_id == uid
                         {
                             dlg.loading = false;
                             if dlg.profile.is_none() {
-                                dlg.error = Some(e);
+                                dlg.error = Some("Couldn’t load this profile. Try again.".into());
                             }
                         }
                     }
@@ -4279,12 +6322,14 @@ impl AppState {
                             dlg.note_error = None;
                         }
                         Ok(rep) => {
-                            dlg.note_error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't save your note.".into()),
-                            );
+                            dlg.note_error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t save your note. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.note_error = Some(e),
+                        Err(_) => {
+                            dlg.note_error = Some("Couldn’t save your note. Try again.".into());
+                        }
                     }
                 }
             },
@@ -4378,12 +6423,14 @@ impl AppState {
                             dlg.role_error = None;
                         }
                         Ok(rep) => {
-                            dlg.role_error = Some(
-                                rep.message
-                                    .unwrap_or_else(|| "Discord didn't change that role.".into()),
-                            );
+                            dlg.role_error =
+                                Some(rep.message.unwrap_or_else(|| {
+                                    "Couldn’t update that role. Try again.".into()
+                                }));
                         }
-                        Err(e) => dlg.role_error = Some(e),
+                        Err(_) => {
+                            dlg.role_error = Some("Couldn’t update that role. Try again.".into());
+                        }
                     }
                 },
             );
@@ -4551,15 +6598,15 @@ impl AppState {
                         c.busy = false;
                         c.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "The application did not respond.".into()),
+                                .unwrap_or_else(|| "The app didn’t respond. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     s.discord.chat.apps.app_status = None;
                     if let Some(ref mut c) = s.discord.chat.apps.active_command {
                         c.busy = false;
-                        c.error = Some(e);
+                        c.error = Some("The app didn’t respond. Try again.".into());
                     }
                 }
             },
@@ -4573,7 +6620,7 @@ impl AppState {
         self.discord.chat.apps.open_select_id = None;
         self.discord.chat.apps.component_error = None;
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Pressed component {}", req.custom_id));
+            self.notice = Some("Button pressed.".into());
             return;
         }
         self.discord.chat.apps.component_busy = Some(req.custom_id.to_string());
@@ -4610,12 +6657,13 @@ impl AppState {
                         s.discord.chat.apps.component_busy = None;
                         s.discord.chat.apps.component_error = Some(
                             rep.message
-                                .unwrap_or_else(|| "This interaction failed".into()),
+                                .unwrap_or_else(|| "This action failed. Try again.".into()),
                         );
                     }
-                    Err(e) => {
+                    Err(_) => {
                         s.discord.chat.apps.component_busy = None;
-                        s.discord.chat.apps.component_error = Some(e);
+                        s.discord.chat.apps.component_error =
+                            Some("This action failed. Try again.".into());
                     }
                 },
             );
@@ -4695,14 +6743,14 @@ impl AppState {
                         m.busy = false;
                         m.error = Some(
                             rep.message
-                                .unwrap_or_else(|| "Discord didn't send the form.".into()),
+                                .unwrap_or_else(|| "Couldn’t submit that form. Try again.".into()),
                         );
                     }
                 }
-                Err(e) => {
+                Err(_) => {
                     if let Some(ref mut m) = s.discord.chat.apps.active_modal {
                         m.busy = false;
-                        m.error = Some(e);
+                        m.error = Some("Couldn’t submit that form. Try again.".into());
                     }
                 }
             },
@@ -4811,7 +6859,7 @@ impl AppState {
         flags: u32,
     ) {
         if self.status != HostStatus::Connected {
-            self.notice = Some(format!("Action {action} applied"));
+            self.notice = Some("Action applied.".into());
             return;
         }
         #[cfg(windows)]
@@ -4830,7 +6878,7 @@ impl AppState {
                 {
                     s.notice = Some(
                         rep.message
-                            .unwrap_or_else(|| "Discord didn't take that action.".into()),
+                            .unwrap_or_else(|| "Couldn’t complete that action. Try again.".into()),
                     );
                 }
             },
@@ -5142,12 +7190,15 @@ impl AppState {
                         s.discord.chat.search.error = None;
                     }
                     Ok(rep) => {
-                        s.discord.chat.search.error = Some(
-                            rep.message
-                                .unwrap_or_else(|| "Discord didn't finish that search.".into()),
-                        );
+                        s.discord.chat.search.error =
+                            Some(rep.message.unwrap_or_else(|| {
+                                "Couldn’t finish that search. Try again.".into()
+                            }));
                     }
-                    Err(e) => s.discord.chat.search.error = Some(e),
+                    Err(_) => {
+                        s.discord.chat.search.error =
+                            Some("Couldn’t finish that search. Try again.".into());
+                    }
                 }
             },
         );
@@ -5398,6 +7449,32 @@ impl AppState {
         is_active
     }
 
+    pub fn tick_discord_typing(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        if self.discord.chat.typing_by_channel.is_empty() {
+            return false;
+        }
+        let active_cid = self.active_chat_channel_id();
+        let had_active = active_cid
+            .as_deref()
+            .is_some_and(|cid| self.discord.chat.typing_by_channel.contains_key(cid));
+        self.discord
+            .chat
+            .typing_by_channel
+            .retain(|_, (_, at)| at.elapsed() < Duration::from_secs(10));
+        let has_active = active_cid
+            .as_deref()
+            .and_then(|cid| self.discord.chat.typing_by_channel.get(cid));
+        if self.room == Room::Discord
+            && let Some((_, at)) = has_active
+        {
+            let rem = Duration::from_secs(10).saturating_sub(at.elapsed());
+            if !rem.is_zero() {
+                tx.wake_at(now + rem.as_secs_f64());
+            }
+        }
+        self.room == Room::Discord && had_active && has_active.is_none()
+    }
+
     pub fn handle_discord_poll_vote(&mut self, ev: DiscordPollVoteEvent) -> bool {
         let is_active = self.room == Room::Discord
             && self.active_chat_channel_id().as_deref() == Some(ev.channel_id.as_str());
@@ -5480,9 +7557,10 @@ impl AppState {
             }
             "failure" => {
                 let msg = if ev.activity {
-                    "This app opens an Activity, which Exo does not run.".to_string()
+                    "This app opens a Discord Activity that Exo can’t run. Open it in Discord instead."
+                        .to_string()
                 } else {
-                    "This interaction failed".to_string()
+                    "This action failed. Try again.".to_string()
                 };
                 let kind = ev
                     .nonce
@@ -6047,14 +8125,165 @@ mod tests {
         assert_eq!(s.discord.home.dms[1].line.as_deref(), Some("vc"));
 
         let msg = &s.discord.chat.messages_by_channel[&second_id][0];
-        assert_eq!(msg.time_short_12h(), "12:21 PM");
-        assert_eq!(msg.day_label(), "November 18, 2026");
+        assert_eq!(
+            msg.time_short_12h_in(exo_rpc::local_time::to_utc_date),
+            "12:21 PM"
+        );
+        assert_eq!(
+            msg.day_label_in(exo_rpc::local_time::to_utc_date),
+            "November 18, 2026"
+        );
 
         let morning = DiscordMessage {
             timestamp: "2026-11-14T00:18:00.000Z".into(),
             ..Default::default()
         };
-        assert_eq!(morning.time_short_12h(), "12:18 AM");
-        assert_eq!(morning.day_label(), "November 14, 2026");
+        assert_eq!(
+            morning.time_short_12h_in(exo_rpc::local_time::to_utc_date),
+            "12:18 AM"
+        );
+        assert_eq!(
+            morning.day_label_in(exo_rpc::local_time::to_utc_date),
+            "November 14, 2026"
+        );
+    }
+
+    #[test]
+    fn optimistic_discord_send_uses_current_utc_timestamp() {
+        let mut s = AppState::default();
+        let ch = "ch-live-ts".to_string();
+        s.discord.place = crate::discord_state::DiscordPlace::Messages;
+        s.discord.active_dm_id = Some(ch.clone());
+        s.discord.chat.composer = rune::TextEdit::new("hello now");
+        let before = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        s.send_discord_message();
+        let after = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let msg = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get(&ch)
+            .and_then(|v| v.last())
+            .expect("optimistic message");
+        assert_ne!(msg.timestamp, "2026-11-22T18:15:00.000Z");
+        let parsed = crate::state::parse_iso_utc_ms(&msg.timestamp)
+            .unwrap_or_else(|| panic!("invalid iso timestamp: {}", msg.timestamp))
+            / 1000;
+        assert!(
+            parsed >= before - 2 && parsed <= after + 2,
+            "optimistic timestamp {} ({parsed}) not within [{before}, {after}]",
+            msg.timestamp
+        );
+    }
+
+    #[test]
+    fn dismiss_discord_chat_layer_closes_select_quick_emoji_and_dm_search() {
+        let mut s = AppState::default();
+        s.discord.chat.apps.open_select_id = Some("m1:0".into());
+        s.discord.chat.emoji_picker_for = Some("m1".into());
+        s.discord.dm_search_open = true;
+        s.discord.dm_search_query = TextEdit::new("ada");
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(s.discord.chat.apps.open_select_id, None);
+        assert_eq!(s.discord.chat.emoji_picker_for.as_deref(), Some("m1"));
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(s.discord.chat.emoji_picker_for, None);
+        assert!(s.discord.dm_search_open);
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(!s.discord.dm_search_open);
+        assert!(s.discord.dm_search_query.text.is_empty());
+        assert!(!s.dismiss_discord_chat_layer());
+    }
+
+    #[test]
+    fn dismiss_discord_chat_layer_closes_nested_pickers_and_autocomplete() {
+        let mut s = AppState::default();
+        s.discord.chat.invite_dialog = Some(InviteDialogState {
+            guild_name: "Exo HQ".into(),
+            channel_id: "ch-1".into(),
+            channel_name: Some("general".into()),
+            url: Some("https://discord.gg/exo".into()),
+            max_age: 86400,
+            max_uses: 0,
+            temporary: false,
+            editing: true,
+            query: TextEdit::default(),
+            sent_to: HashSet::new(),
+            busy: false,
+            copied: false,
+            error: None,
+        });
+        s.discord.chat.profile_dialog = Some(ProfileDialogState {
+            user_id: "u1".into(),
+            guild_id: Some("g1".into()),
+            full: true,
+            tab: ProfileTab::About,
+            fallback_name: "Ada".into(),
+            fallback_username: "ada".into(),
+            fallback_avatar: None,
+            profile: None,
+            extras: None,
+            note: TextEdit::default(),
+            saved_note: String::new(),
+            note_error: None,
+            mutual_friends: None,
+            role_person: None,
+            role_picker_open: true,
+            role_query: TextEdit::default(),
+            role_busy: false,
+            role_error: None,
+            loading: false,
+            error: None,
+        });
+        s.discord.chat.composer = TextEdit::new("hello @ada");
+        s.discord.chat.reply_to = Some(("m1".into(), "Ada".into()));
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(!s.discord.chat.invite_dialog.as_ref().unwrap().editing);
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.invite_dialog.is_none());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(
+            !s.discord
+                .chat
+                .profile_dialog
+                .as_ref()
+                .unwrap()
+                .role_picker_open
+        );
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.profile_dialog.is_none());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(
+            s.discord.chat.autocomplete.dismissed_token.as_deref(),
+            Some("hello @ada")
+        );
+        assert!(s.discord.chat.reply_to.is_some());
+
+        assert!(s.dismiss_discord_chat_layer());
+        assert!(s.discord.chat.reply_to.is_none());
+        assert!(!s.dismiss_discord_chat_layer());
+
+        s.discord.chat.composer = TextEdit::new("/play");
+        assert!(s.dismiss_discord_chat_layer());
+        assert_eq!(
+            s.discord.chat.autocomplete.dismissed_token.as_deref(),
+            Some("/play")
+        );
+        assert!(!s.dismiss_discord_chat_layer());
+
+        s.discord.chat.composer = TextEdit::new("/play song");
+        assert!(!s.dismiss_discord_chat_layer());
     }
 }

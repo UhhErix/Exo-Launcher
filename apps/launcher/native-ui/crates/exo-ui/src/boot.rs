@@ -1,10 +1,10 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    BG, FG, RADIUS_PANEL, RADIUS_PILL, SPRING_FLIGHT, SPRING_INTRO, SPRING_MOVE, bad, exo_app_icon,
-    fg_muted, glass_button, glass_button_opt, glass_panel, good, icon_alert, icon_check, icon_cpu,
-    icon_monitor, primary_button, progress_bar, scaled, track_fill, type_body, type_small,
-    type_title,
+    BG, Btn, FG, RADIUS_PANEL, RADIUS_PILL, SPRING_FLIGHT, SPRING_INTRO, SPRING_MOVE, bad,
+    exo_app_icon, fg_muted, glass_button, glass_button_opt, glass_panel, good, icon_alert,
+    icon_check, icon_cpu, icon_monitor, primary_button, progress_bar, scaled, track_fill,
+    type_body, type_small, type_title,
 };
 use exo_rpc::HostEvent;
 use rune::{Color, El, SpringPair, Transition, col, el, row, text};
@@ -171,9 +171,24 @@ impl DriverInstall {
     }
 }
 
+const BOOT_INTRO_SECS: f64 = 0.9;
+const BOOT_INTRO_WARM_FRAMES: u8 = 3;
+const BOOT_INTRO_FRAME_SECS: f64 = 1.0 / 60.0;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum BootIntro {
+    Waiting(u8),
+    Playing {
+        until: f64,
+    },
+    #[default]
+    Done,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BootState {
     pub painted_sent: bool,
+    pub intro: BootIntro,
     pub room_crash: Option<(String, String)>,
     pub driver_install: Option<DriverInstall>,
 }
@@ -485,7 +500,10 @@ impl AppState {
                 if ok {
                     s.push_notice("Copied logs to clipboard", NoticeTone::Good);
                 } else {
-                    s.push_notice("Could not copy logs.", NoticeTone::Bad);
+                    s.push_notice(
+                        "Couldn’t copy logs. Try again, or open the logs.",
+                        NoticeTone::Bad,
+                    );
                 }
             },
         );
@@ -523,6 +541,36 @@ impl AppState {
     pub fn should_show_boot_gate(&self) -> bool {
         matches!(self.status, HostStatus::Connecting | HostStatus::Error(_))
             || self.whats_new.holds_boot()
+            || self.boot.intro != BootIntro::Done
+    }
+
+    pub fn tick_boot_intro(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        if self.boot.intro != BootIntro::Done && self.effective_reduce_motion() {
+            self.boot.intro = BootIntro::Done;
+            return true;
+        }
+        match self.boot.intro {
+            BootIntro::Done => false,
+            BootIntro::Waiting(seen) if seen < BOOT_INTRO_WARM_FRAMES => {
+                self.boot.intro = BootIntro::Waiting(seen + 1);
+                tx.wake_at(now + BOOT_INTRO_FRAME_SECS);
+                true
+            }
+            BootIntro::Waiting(_) => {
+                let until = now + BOOT_INTRO_SECS;
+                self.boot.intro = BootIntro::Playing { until };
+                tx.wake_at(until);
+                true
+            }
+            BootIntro::Playing { until } if now >= until => {
+                self.boot.intro = BootIntro::Done;
+                true
+            }
+            BootIntro::Playing { until } => {
+                tx.wake_at(until);
+                false
+            }
+        }
     }
 }
 
@@ -587,13 +635,13 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
         );
     }
 
-    if matches!(s.status, HostStatus::Connecting) || s.whats_new.holds_boot() {
+    if !matches!(s.status, HostStatus::Error(_)) {
         let aria = if s.whats_new.holds_boot() {
             "Checking for updates"
         } else {
             "Preparing library and game tools"
         };
-        let (root_t, glow_t, mark_t) = if s.settings.reduce_motion {
+        let (root_t, glow_t, mark_t) = if s.effective_reduce_motion() {
             (Transition::none(), Transition::none(), Transition::none())
         } else {
             (
@@ -612,16 +660,20 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                 .springs(SpringPair::new(SPRING_INTRO, SPRING_FLIGHT)),
             )
         };
+        let splash = col()
+            .key("boot-splash")
+            .role("status")
+            .label(aria)
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(BG)
+            .hit()
+            .center()
+            .transition(root_t);
+        if matches!(s.boot.intro, BootIntro::Waiting(_)) {
+            return Some(splash);
+        }
         return Some(
-            col()
-                .key("boot-splash")
-                .role("status")
-                .label(aria)
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(BG)
-                .hit()
-                .center()
-                .transition(root_t)
+            splash
                 .child(
                     el().key("boot-splash-glow")
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -820,9 +872,9 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             "The driver didn’t install"
         };
         let retry_hint = if install.kind == DriverInstallKind::Chipset {
-            "Windows kept the driver you had. Try the update again from PC › Updates."
+            "Windows kept the driver you had. Try the update again from Exo AI › Updates."
         } else {
-            "Windows kept the driver you had. Try the update again from PC › Graphics."
+            "Windows kept the driver you had. Try the update again from Exo AI › Graphics."
         };
         body = body.child(text(title).font(type_title()).color(FG));
         if !named.is_empty() {
@@ -893,29 +945,21 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
                 body = body.child(text(err.clone()).font(type_body()).color(bad()).wrap());
             }
             let busy = install.restart_busy;
-            let mut not_now = glass_button("driver-not-now", "Not now", None)
+            let not_now = Btn::secondary("driver-not-now", "Not now")
                 .disabled(busy)
-                .opacity(if busy { 0.45 } else { 1.0 });
-            if !busy {
-                not_now = not_now.on_press(|s: &mut AppState| s.dismiss_driver_install());
-            }
-            let mut restart = primary_button(
+                .on_press(|s: &mut AppState| s.dismiss_driver_install());
+            let restart = Btn::primary(
                 "driver-restart-now",
                 if busy { "Restarting…" } else { "Restart now" },
-                None,
             )
             .disabled(busy)
-            .opacity(if busy { 0.45 } else { 1.0 });
-            if !busy {
-                restart = restart.on_press(|s: &mut AppState| s.restart_windows_for_driver());
-            }
+            .on_press(|s: &mut AppState| s.restart_windows_for_driver());
             foot = foot.child(not_now).child(restart);
         }
         DriverInstallPhase::Failed => {
-            let err_copy = install
-                .message
-                .clone()
-                .unwrap_or_else(|| "Driver install failed".into());
+            let err_copy = install.message.clone().unwrap_or_else(|| {
+                "Driver install failed. Copy the logs, then try again from Exo AI › Updates.".into()
+            });
             foot = foot
                 .child(
                     glass_button("driver-copy-logs", "Copy logs", None).on_press(
@@ -1004,6 +1048,32 @@ mod tests {
     }
 
     #[test]
+    fn startup_intro_holds_the_splash_then_lets_go_once() {
+        let mut s = AppState::with_demo_games();
+        assert!(boot_splash_if_needed(&s).is_none());
+        s.boot.intro = BootIntro::Waiting(0);
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 720.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.poll = Some(|s: &mut AppState, now, tx| s.tick_boot_intro(now, tx));
+        rt.frame(0.0);
+        assert!(rt.find("boot-splash").is_some());
+        for step in 1..=4 {
+            rt.frame(f64::from(step) * 0.02);
+        }
+        assert!(rt.find("boot-splash-mark").is_some());
+        assert!(matches!(rt.state.boot.intro, BootIntro::Playing { .. }));
+        rt.frame(0.5);
+        assert!(rt.state.should_show_boot_gate());
+        rt.frame(1.3);
+        assert_eq!(rt.state.boot.intro, BootIntro::Done);
+        assert!(!rt.state.should_show_boot_gate());
+    }
+
+    #[test]
     fn boot_gate_shows_splash_while_connecting_and_error_card_on_failure() {
         let mut s = AppState::for_host_pipe();
         assert!(boot_splash_if_needed(&s).is_some());
@@ -1014,5 +1084,22 @@ mod tests {
         s.status = HostStatus::Connected;
         s.whats_new.boot_hold_active = false;
         assert!(boot_splash_if_needed(&s).is_none());
+    }
+
+    #[test]
+    fn reduced_motion_skips_boot_intro_hold() {
+        for via_system in [false, true] {
+            let mut s = AppState::with_demo_games();
+            s.boot.intro = BootIntro::Waiting(0);
+            if via_system {
+                s.chrome.system_reduced_motion.set(true);
+            } else {
+                s.settings.reduce_motion = true;
+            }
+            let mut tx = rune::Tx::default();
+            assert!(s.tick_boot_intro(0.0, &mut tx));
+            assert_eq!(s.boot.intro, BootIntro::Done);
+            assert!(!s.should_show_boot_gate());
+        }
     }
 }

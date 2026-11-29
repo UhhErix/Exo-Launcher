@@ -3,6 +3,7 @@ name = "exo-shaders"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Shader cache service for Exo Launcher"
 
 [lib]
 name = "exo_shaders"

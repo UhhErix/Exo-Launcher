@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -48,9 +47,6 @@ internal static class LucidImport
         }
         store.On = Bool(lucid, "LastEqState", true);
         store.Night.On = Bool(lucid, "NightShiftEnabled", false);
-        store.Night.Sync = Bool(lucid, "NightShiftSyncWithWindows", false);
-        if (Clock(Text(lucid, "NightShiftStartTime")) is { } start) store.Night.Start = start;
-        if (Clock(Text(lucid, "NightShiftEndTime")) is { } end) store.Night.End = end;
         // Game Mode on: each game Lucid gave its own EQ gets Exo's Footsteps sound, unless the player chose one in Exo.
         if (Bool(lucid, "OptimizeForEsports", Bool(lucid, "AutoDetectionEnabled", true)) && lucid["GameSettings"] is JsonObject perGame)
             foreach (var (lucidName, value) in perGame)
@@ -114,10 +110,6 @@ internal static class LucidImport
     }
 
     private static string Plain(string text) => new([.. text.ToLowerInvariant().Where(char.IsLetterOrDigit)]);
-
-    private static string? Clock(string text) =>
-        TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var time) && time >= TimeSpan.Zero && time.TotalHours < 24
-            ? time.ToString(@"hh\:mm", CultureInfo.InvariantCulture) : null;
 
     private static bool Bool(JsonObject root, string name, bool fallback) =>
         root[name]?.GetValueKind() switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => fallback };

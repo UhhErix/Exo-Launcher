@@ -582,4 +582,86 @@ public sealed class DiscordCacheTests
         cache.LoadReady(nextReady.RootElement);
         Assert.False(cache.TryGetNote("cap-599", out _));
     }
+
+    [Fact]
+    public void HomeAndChangedExposeCachedVoiceSummaryWithCapsVisibilityAndUnknownNames()
+    {
+        var channelsJson = string.Join(",", Enumerable.Range(0, 7).Select(i =>
+            $$"""{ "id": "{{200 + i}}", "type": 2, "name": "Room {{i}}", "position": {{i}} }"""))
+            + ","
+            + """{ "id": "299", "type": 2, "name": "Hidden Room", "position": 0, "permission_overwrites": [ { "id": "1", "type": 0, "allow": "0", "deny": "1024" } ] }""";
+        var voiceStatesJson = string.Join(",",
+            Enumerable.Range(1, 10).Select(i =>
+                $$"""{ "channel_id": "200", "user_id": "{{500 + i}}", "self_stream": {{(i == 1 ? "true" : "false")}}, "self_mute": {{(i == 2 ? "true" : "false")}}, "member": { "user": { "id": "{{500 + i}}", "username": "user{{i}}", "global_name": "Member {{i}}" } } }""")
+            .Concat([
+                """{ "channel_id": "201", "user_id": "601", "member": { "user": { "id": "601", "username": "known" }, "nick": "Known Nick" } }""",
+                """{ "channel_id": "201", "user_id": "602" }""",
+                """{ "channel_id": "202", "user_id": "603", "member": { "user": { "id": "603", "username": "c2" } } }""",
+                """{ "channel_id": "203", "user_id": "604", "member": { "user": { "id": "604", "username": "c3" } } }""",
+                """{ "channel_id": "204", "user_id": "605", "member": { "user": { "id": "605", "username": "c4" } } }""",
+                """{ "channel_id": "205", "user_id": "606", "member": { "user": { "id": "606", "username": "c5" } } }""",
+                """{ "channel_id": "206", "user_id": "607", "member": { "user": { "id": "607", "username": "c6" } } }""",
+                """{ "channel_id": "299", "user_id": "699", "member": { "user": { "id": "699", "username": "secret" } } }"""
+            ]));
+        var cache = Load($$"""
+            {
+              "session_id": "s",
+              "user": { "id": "100", "username": "me" },
+              "guilds": [{
+                "id": "1",
+                "name": "Guild",
+                "owner_id": "9",
+                "roles": [ { "id": "1", "permissions": "3072" } ],
+                "members": [ { "user": { "id": "100" }, "roles": [] } ],
+                "channels": [ {{channelsJson}} ],
+                "voice_states": [ {{voiceStatesJson}} ]
+              }],
+              "private_channels": [],
+              "read_state": { "entries": [] }
+            }
+            """);
+
+        var homeGuild = JsonSerializer.SerializeToElement(cache.Home()).GetProperty("guilds")[0];
+        Assert.Equal(17, homeGuild.GetProperty("inVoice").GetInt32());
+        var vcs = homeGuild.GetProperty("voiceChannels").EnumerateArray().ToList();
+        Assert.Equal(6, vcs.Count);
+        Assert.DoesNotContain(vcs, c => c.GetProperty("id").GetString() == "299");
+        Assert.DoesNotContain(vcs, c => c.GetProperty("id").GetString() == "206");
+
+        var room0 = vcs[0];
+        Assert.Equal("Room 0", room0.GetProperty("name").GetString());
+        Assert.Equal(10, room0.GetProperty("memberCount").GetInt32());
+        var room0Members = room0.GetProperty("members").EnumerateArray().ToList();
+        Assert.Equal(8, room0Members.Count);
+        Assert.True(room0Members[0].GetProperty("stream").GetBoolean());
+        Assert.True(room0Members[1].GetProperty("mute").GetBoolean());
+
+        var room1 = vcs[1];
+        Assert.Equal("Room 1", room1.GetProperty("name").GetString());
+        Assert.Equal(2, room1.GetProperty("memberCount").GetInt32());
+        var room1Members = room1.GetProperty("members").EnumerateArray().ToList();
+        Assert.Single(room1Members);
+        Assert.Equal("Known Nick", room1Members[0].GetProperty("name").GetString());
+
+        using var update = JsonDocument.Parse("""
+            {
+              "guild_id": "1",
+              "channel_id": "201",
+              "user_id": "602",
+              "self_video": true,
+              "member": { "user": { "id": "602", "username": "late", "global_name": "Late Joiner" } }
+            }
+            """);
+        var changed = cache.Apply("VOICE_STATE_UPDATE", update.RootElement)
+            .Single(e => e.Name == "discord.changed");
+        var evData = JsonSerializer.SerializeToElement(changed.Data);
+        Assert.Equal(17, evData.GetProperty("inVoice").GetInt32());
+        var updatedRoom1 = evData.GetProperty("voiceChannels").EnumerateArray()
+            .Single(c => c.GetProperty("id").GetString() == "201");
+        Assert.Equal(2, updatedRoom1.GetProperty("memberCount").GetInt32());
+        var updatedNames = updatedRoom1.GetProperty("members").EnumerateArray()
+            .Select(m => m.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("Known Nick", updatedNames);
+        Assert.Contains("Late Joiner", updatedNames);
+    }
 }

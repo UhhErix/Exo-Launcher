@@ -1,8 +1,8 @@
 use crate::pc_actions::parse_shader_snap_games;
 use crate::pc_state::{
     AutoClearedEntry, AutoTuneStageId, AutoTuneStageStatus, BloatAppInfo,
-    DriverInstallOverlayState, RemovedAppEntry, best_steps_list, compute_initial_auto_tune_stages,
-    format_bytes, has_interrupts_work, leftover_cleared_line, trim_stop,
+    DriverInstallOverlayState, RemovedAppEntry, compute_initial_auto_tune_stages, format_bytes,
+    has_interrupts_work, leftover_cleared_line, trim_stop,
 };
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
@@ -125,11 +125,15 @@ impl AppState {
                             s.pc.gpu_short_name = Some(g.clone());
                         }
                         let screen_lbl = match (
-                            gp.screen.name.as_deref().filter(|n| !n.is_empty()),
+                            gp.screen
+                                .name
+                                .as_deref()
+                                .filter(|n| !n.is_empty())
+                                .map(|n| crate::pc_ai::friendly_display_name(n, 0, 1)),
                             (gp.screen.hz > 0.0).then_some(gp.screen.hz.round() as u64),
                         ) {
                             (Some(n), Some(hz)) => Some(format!("{n} · {hz} Hz")),
-                            (Some(n), None) => Some(n.to_string()),
+                            (Some(n), None) => Some(n),
                             (None, Some(hz)) => Some(format!("Main screen · {hz} Hz")),
                             (None, None) => None,
                         };
@@ -142,14 +146,16 @@ impl AppState {
                 }
             });
 
-            let branch = self.pc.gpu_driver_branch.clone();
             let h = handle.clone();
             rpc.call::<_, DriverState>(
                 METHOD_GPU_DRIVER,
-                &json!({ "action": "state", "branch": branch }),
+                &json!({ "action": "state" }),
                 move |res| {
                     if let Ok(drv) = res {
                         h.update(move |s, _| {
+                            if let Some(ref b) = drv.branch {
+                                s.pc.gpu_driver_branch = b.clone();
+                            }
                             s.pc.gpu_driver = Some(drv);
                             s.refresh_auto_tune_stages_if_idle();
                         });
@@ -321,6 +327,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn run_system_tuning_migrate(&mut self) {
         if self.pc.tuning_busy.is_some() {
             return;
@@ -471,7 +478,8 @@ impl AppState {
                                  id: AutoTuneStageId,
                                  st: AutoTuneStageStatus,
                                  detail: Option<String>| {
-                    h.update(move |s, _| {
+                    h.update(move |s, tx| {
+                        tx.animated();
                         if let Some(stage) = s.pc.auto_tune_stages.iter_mut().find(|x| x.id == id) {
                             stage.status = st;
                             if let Some(d) = detail {
@@ -506,7 +514,10 @@ impl AppState {
                                         let h_hp = handle.clone();
                                         h_hp.update(move |s, _| s.pc.health = Some(hp));
                                     }
-                                    Err(_) => warn_msg = Some("Step could not finish".into()),
+                                    Err(_) => {
+                                        warn_msg =
+                                            Some("This step couldn’t finish. Try again.".into())
+                                    }
                                 }
                             }
                             if let Some(w) = warn_msg {
@@ -534,9 +545,10 @@ impl AppState {
                                             )
                                         }
                                     }
-                                    Err(_) => {
-                                        (AutoTuneStageStatus::Warn, "Step could not finish".into())
-                                    }
+                                    Err(_) => (
+                                        AutoTuneStageStatus::Warn,
+                                        "This step couldn’t finish. Try again.".into(),
+                                    ),
                                 }
                             }
                         }
@@ -557,7 +569,9 @@ impl AppState {
                                         let h_gp = handle.clone();
                                         h_gp.update(move |s, _| s.pc.gpu_profile = Some(gp));
                                     }
-                                    Err(_) => problems.push("GPU profile not applied".into()),
+                                    Err(_) => problems.push(
+                                        "The graphics profile wasn’t applied. Try again.".into(),
+                                    ),
                                 }
                             }
                             for sid in &screen_ids {
@@ -575,7 +589,8 @@ impl AppState {
                                         let h_d = handle.clone();
                                         h_d.update(move |s, _| s.pc.display_state = Some(disp));
                                     }
-                                    Err(_) => problems.push("Display mode not changed".into()),
+                                    Err(_) => problems
+                                        .push("The display mode wasn’t changed. Try again.".into()),
                                 }
                             }
                             if hdr_todo {
@@ -585,7 +600,8 @@ impl AppState {
                                     &json!({ "hdrForGames": true }),
                                 ) {
                                     Ok(ns) => handle.update(move |s, _| s.settings = ns),
-                                    Err(_) => problems.push("HDR preference not saved".into()),
+                                    Err(_) => problems
+                                        .push("The HDR setting wasn’t saved. Try again.".into()),
                                 }
                             }
                             if fg_todo {
@@ -595,9 +611,10 @@ impl AppState {
                                     &json!({ "frameGenEverywhere": true }),
                                 ) {
                                     Ok(ns) => handle.update(move |s, _| s.settings = ns),
-                                    Err(_) => {
-                                        problems.push("Frame generation setting not saved".into())
-                                    }
+                                    Err(_) => problems.push(
+                                        "The frame generation setting wasn’t saved. Try again."
+                                            .into(),
+                                    ),
                                 }
                             }
                             if problems.is_empty() {
@@ -627,9 +644,8 @@ impl AppState {
                                         needs_restart |= t.restart;
                                         handle.update(move |s, _| s.pc.tuning = Some(t));
                                     }
-                                    Err(_) => {
-                                        problems.push("System tweaks could not finish".into())
-                                    }
+                                    Err(_) => problems
+                                        .push("Windows changes couldn’t finish. Try again.".into()),
                                 }
                             }
                             if let Some(act) = interrupts_action {
@@ -647,7 +663,10 @@ impl AppState {
                                         needs_restart |= ir.restart;
                                         handle.update(move |s, _| s.pc.interrupts = Some(ir));
                                     }
-                                    Err(_) => problems.push("Interrupts could not finish".into()),
+                                    Err(_) => problems.push(
+                                        "Device interrupt changes couldn’t finish. Try again."
+                                            .into(),
+                                    ),
                                 }
                             }
                             match call_sync::<QosState>(
@@ -663,9 +682,10 @@ impl AppState {
                                     }
                                     handle.update(move |s, _| s.pc.qos_state = Some(q));
                                 }
-                                Err(_) => {
-                                    problems.push("Game network priority could not finish".into())
-                                }
+                                Err(_) => problems.push(
+                                    "Game network priority changes couldn’t finish. Try again."
+                                        .into(),
+                                ),
                             }
                             match call_sync::<OverlayAdvisorState>(
                                 &rpc,
@@ -680,7 +700,8 @@ impl AppState {
                                     }
                                     handle.update(move |s, _| s.pc.overlays_state = Some(o));
                                 }
-                                Err(_) => problems.push("Overlays could not finish".into()),
+                                Err(_) => problems
+                                    .push("Overlay changes couldn’t finish. Try again.".into()),
                             }
                             {
                                 match call_sync::<PcHealth>(
@@ -696,9 +717,8 @@ impl AppState {
                                         }
                                         handle.update(move |s, _| s.pc.health = Some(hp));
                                     }
-                                    Err(_) => {
-                                        problems.push("Network tweaks could not finish".into())
-                                    }
+                                    Err(_) => problems
+                                        .push("Network changes couldn’t finish. Try again.".into()),
                                 }
                             }
                             if drives_todo {
@@ -716,7 +736,8 @@ impl AppState {
                                         needs_restart |= dr.fixes.iter().any(|f| f.restart);
                                         handle.update(move |s, _| s.pc.drives = Some(dr));
                                     }
-                                    Err(_) => problems.push("Drive tweaks could not finish".into()),
+                                    Err(_) => problems
+                                        .push("Drive changes couldn’t finish. Try again.".into()),
                                 }
                             }
                             if !problems.is_empty() {
@@ -738,7 +759,7 @@ impl AppState {
                             let (bloat_status, mut bloat_detail) = if bloat_ids.is_empty() {
                                 (
                                     AutoTuneStageStatus::Done,
-                                    "No bloat Store apps installed".into(),
+                                    "No unnecessary preinstalled apps installed".into(),
                                 )
                             } else {
                                 match call_sync::<AppsPackagesPlanReply>(
@@ -761,7 +782,7 @@ impl AppState {
                                                                 .as_deref()
                                                                 .map(trim_stop)
                                                                 .unwrap_or_else(|| {
-                                                                    "Bloat removal could not finish"
+                                                                    "Could not remove the preinstalled apps. Try again."
                                                                         .into()
                                                                 }),
                                                         )
@@ -771,7 +792,7 @@ impl AppState {
                                                         (
                                                             AutoTuneStageStatus::Done,
                                                             format!(
-                                                                "{} bloat app{s} removed (restore anytime in Apps)",
+                                                                "{} unnecessary preinstalled app{s} removed (restore anytime in Apps)",
                                                                 rem.removed
                                                             ),
                                                         )
@@ -779,7 +800,7 @@ impl AppState {
                                                 }
                                                 Err(_) => (
                                                     AutoTuneStageStatus::Warn,
-                                                    "Bloat removal could not finish".into(),
+                                                    "Could not remove the preinstalled apps. Try again.".into(),
                                                 ),
                                             }
                                         } else {
@@ -794,7 +815,7 @@ impl AppState {
                                     }
                                     Err(_) => (
                                         AutoTuneStageStatus::Warn,
-                                        "Bloat removal could not finish".into(),
+                                        "Could not remove the preinstalled apps. Try again.".into(),
                                     ),
                                 }
                             };
@@ -803,7 +824,7 @@ impl AppState {
                                 let ids = app_bloat_ids.clone();
                                 handle.update(move |s, _| s.uninstall_many_apps(ids));
                                 bloat_detail = format!(
-                                    "{bloat_detail} · removing {n} app{} you didn’t ask for",
+                                    "{bloat_detail} · removing {n} preinstalled app{} you didn’t choose",
                                     if n == 1 { "" } else { "s" }
                                 );
                             }
@@ -825,7 +846,7 @@ impl AppState {
                                     if ids.is_empty() {
                                         (
                                             AutoTuneStageStatus::Done,
-                                            "Caches already clean (cookies & logins kept)".into(),
+                                            "Caches already clean (cookies and logins kept)".into(),
                                         )
                                     } else {
                                         match call_sync::<JunkCleanReply>(
@@ -842,20 +863,21 @@ impl AppState {
                                                 };
                                                 if clean.message.is_some() {
                                                     let suffix = if bytes > 0 {
-                                                        "in-use files skipped (cookies & logins kept)"
+                                                        "Files in use were skipped (cookies and logins kept)"
                                                     } else {
-                                                        "caches clean · in-use files skipped"
+                                                        "Caches clean · files in use were skipped"
                                                     };
                                                     (
                                                         AutoTuneStageStatus::Done,
                                                         format!("{freed} · {suffix}"),
                                                     )
                                                 } else {
+                                                    let n = clean.files.unwrap_or(0);
                                                     (
                                                         AutoTuneStageStatus::Done,
                                                         format!(
-                                                            "{freed} across {} files (cookies & logins kept)",
-                                                            clean.files.unwrap_or(0)
+                                                            "{freed} across {n} file{} (cookies and logins kept)",
+                                                            if n == 1 { "" } else { "s" }
                                                         ),
                                                     )
                                                 }
@@ -867,19 +889,20 @@ impl AppState {
                                                     .as_deref()
                                                     .map(trim_stop)
                                                     .unwrap_or_else(|| {
-                                                        "Cleanup could not finish".into()
+                                                        "Cleanup couldn’t finish. Try again.".into()
                                                     }),
                                             ),
                                             Err(_) => (
                                                 AutoTuneStageStatus::Warn,
-                                                "Cleanup could not finish".into(),
+                                                "Cleanup couldn’t finish. Try again.".into(),
                                             ),
                                         }
                                     }
                                 }
-                                Err(_) => {
-                                    (AutoTuneStageStatus::Warn, "Cleanup could not finish".into())
-                                }
+                                Err(_) => (
+                                    AutoTuneStageStatus::Warn,
+                                    "Cleanup couldn’t finish. Try again.".into(),
+                                ),
                             }
                         }
                         AutoTuneStageId::Drivers => {
@@ -930,7 +953,8 @@ impl AppState {
                     .duration_since(UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(1);
-                handle.update(move |s, _| {
+                handle.update(move |s, tx| {
+                    tx.animated();
                     s.pc.auto_tune_running = false;
                     s.pc.auto_tune_finished = true;
                     if !warned {
@@ -944,6 +968,28 @@ impl AppState {
     pub fn run_system_tune_action(&mut self, part: &str, action: &str) {
         self.pc.tune_errors.remove(part);
         self.pc.armed_confirm = None;
+        self.disarm_confirm();
+        if self.status == HostStatus::Standalone {
+            if let Some(ref mut tune) = self.pc.auto_tune
+                && let Some(p) = tune.parts.iter_mut().find(|x| x.id == part)
+            {
+                match action {
+                    "start" => {
+                        p.state = "testing".into();
+                        p.minutes_left = (p.minutes > 0.0).then_some(p.minutes);
+                    }
+                    "stop" | "undo" => {
+                        p.state = "ready".into();
+                        p.minutes_left = None;
+                        if action == "undo" {
+                            p.can_undo = false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let part_s = part.to_string();
@@ -985,6 +1031,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn autopilot_remove_rule(&mut self, field: &str, name: &str) {
         let Some(ref ap) = self.pc.autopilot else {
             return;
@@ -1014,10 +1061,9 @@ impl AppState {
                 handle.update(move |s, _| match res {
                     Ok(ans) => {
                         if !ans.ok {
-                            s.pc.autopilot_error = Some(
-                                ans.message
-                                    .unwrap_or_else(|| "Windows didn’t take that.".into()),
-                            );
+                            s.pc.autopilot_error = Some(ans.message.unwrap_or_else(|| {
+                                "Windows didn’t apply the change. Try again.".into()
+                            }));
                         }
                         s.pc.autopilot = Some(ans.state);
                     }
@@ -1027,6 +1073,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn autopilot_toggle_memory_integrity(&mut self, turn_on_tweak: bool) {
         self.pc.armed_confirm = None;
         self.pc.autopilot_error = None;
@@ -1095,6 +1142,7 @@ impl AppState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn run_system_tuning_item(&mut self, key: &str, on: bool) {
         if self.pc.tuning_busy.is_some() {
             return;
@@ -1135,101 +1183,7 @@ impl AppState {
         }
     }
 
-    pub fn run_best_setup_all(&mut self) {
-        if self.pc.best_setup_running.is_some() {
-            return;
-        }
-        let pending: Vec<(&'static str, String)> = best_steps_list(&self.pc, &self.settings)
-            .into_iter()
-            .filter(|s| !s.done)
-            .map(|s| (s.key, s.what))
-            .collect();
-        if pending.is_empty() {
-            return;
-        }
-        self.pc.best_setup_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            std::thread::spawn(move || {
-                let mut failures: Vec<String> = Vec::new();
-                for (key, what) in pending {
-                    handle.update(move |s, _| s.pc.best_setup_running = Some(key.into()));
-                    let problem: Option<String> = match key {
-                        "power" => call_sync::<PcHealth>(
-                            &rpc,
-                            METHOD_SYSTEM_HEALTH,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "profile" => call_sync::<GpuProfile>(
-                            &rpc,
-                            METHOD_GPU_PROFILE,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "network" => call_sync::<PcHealth>(
-                            &rpc,
-                            METHOD_SYSTEM_HEALTH,
-                            &json!({ "action": "network" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "system" => call_sync::<SystemTuningState>(
-                            &rpc,
-                            METHOD_SYSTEM_TUNING,
-                            &json!({ "action": "apply" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "drives" => call_sync::<DrivesReply>(
-                            &rpc,
-                            METHOD_SYSTEM_DRIVES,
-                            &json!({ "action": "all" }),
-                        )
-                        .map(|r| (!r.ok).then(|| r.message.unwrap_or_else(|| "Not changed".into())))
-                        .unwrap_or_else(|_| Some("Not changed".into())),
-                        "hdr" => match call_sync::<LauncherSettings>(
-                            &rpc,
-                            METHOD_SETTINGS_SET,
-                            &json!({ "hdrForGames": true }),
-                        ) {
-                            Ok(ns) => {
-                                handle.update(move |s, _| s.settings = ns);
-                                None
-                            }
-                            Err(_) => Some("Not saved".into()),
-                        },
-                        "frameGen" => match call_sync::<LauncherSettings>(
-                            &rpc,
-                            METHOD_SETTINGS_SET,
-                            &json!({ "frameGenEverywhere": true }),
-                        ) {
-                            Ok(ns) => {
-                                handle.update(move |s, _| s.settings = ns);
-                                None
-                            }
-                            Err(_) => Some("Not saved".into()),
-                        },
-                        _ => None,
-                    };
-                    if let Some(p) = problem {
-                        failures.push(format!("{what}: {}", trim_stop(&p)));
-                    }
-                }
-                handle.update(move |s, _| {
-                    s.pc.best_setup_running = None;
-                    if !failures.is_empty() {
-                        s.pc.best_setup_error =
-                            Some(format!("{}. Try again.", failures.join(". ")));
-                    }
-                    s.load_pc_exo_ai();
-                });
-            });
-        }
-    }
-
+    #[allow(dead_code)]
     pub fn run_interrupts_action(&mut self, action: &str, device: Option<&str>) {
         self.pc.interrupts_error = None;
         #[cfg(windows)]
@@ -1259,56 +1213,6 @@ impl AppState {
         }
     }
 
-    pub fn run_gpu_profile_action(&mut self, action: &str) {
-        self.pc.gpu_profile_error = None;
-        let vendor = self.pc.gpu_profile.as_ref().and_then(|p| p.vendor.clone());
-        let chosen_ll = self.pc.gpu_low_latency_choice.take();
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let mut body = serde_json::Map::new();
-            body.insert("action".into(), json!(action));
-            if action == "apply" {
-                match vendor.as_deref() {
-                    Some("nvidia") => {
-                        body.insert("lowLatency".into(), json!("on"));
-                    }
-                    Some("intel") => {
-                        let ll = chosen_ll
-                            .or_else(|| {
-                                self.pc
-                                    .gpu_profile
-                                    .as_ref()
-                                    .and_then(|p| p.low_latency.clone())
-                            })
-                            .unwrap_or_else(|| "on".into());
-                        body.insert("lowLatency".into(), json!(ll));
-                    }
-                    _ => {}
-                }
-            }
-            rpc.call::<_, GpuProfile>(METHOD_GPU_PROFILE, &Value::Object(body), move |res| {
-                handle.update(move |s, _| match res {
-                    Ok(gp) => {
-                        if !gp.ok {
-                            s.pc.gpu_profile_error = Some(
-                                gp.message
-                                    .as_deref()
-                                    .map(trim_stop)
-                                    .filter(|m| !m.is_empty())
-                                    .unwrap_or_else(|| {
-                                        "The driver did not answer. Try again.".into()
-                                    }),
-                            );
-                        }
-                        s.pc.gpu_profile = Some(gp);
-                        s.refresh_auto_tune_stages_if_idle();
-                    }
-                    Err(_) => s.pc.gpu_profile_error = Some("Not changed. Try again.".into()),
-                });
-            });
-        }
-    }
-
     pub fn set_gpu_driver_branch(&mut self, branch: &str) {
         self.pc.gpu_driver_branch = branch.to_string();
         self.pc.gpu_driver_error = None;
@@ -1321,6 +1225,9 @@ impl AppState {
                 move |res| {
                     if let Ok(drv) = res {
                         handle.update(move |s, _| {
+                            if let Some(ref br) = drv.branch {
+                                s.pc.gpu_driver_branch = br.clone();
+                            }
                             s.pc.gpu_driver = Some(drv);
                             s.refresh_auto_tune_stages_if_idle();
                         });
@@ -1395,14 +1302,14 @@ impl AppState {
                                     .as_deref()
                                     .map(trim_stop)
                                     .filter(|m| !m.is_empty())
-                                    .unwrap_or_else(|| "Not changed. Try again".into());
+                                    .unwrap_or_else(|| "Not changed. Try again.".into());
                                 s.pc.display_error = Some((key_s, msg));
                             }
                             s.pc.display_state = Some(next);
                             s.refresh_auto_tune_stages_if_idle();
                         }
                         Err(_) => {
-                            s.pc.display_error = Some((key_s, "Not changed. Try again".into()));
+                            s.pc.display_error = Some((key_s, "Not changed. Try again.".into()));
                         }
                     }
                 });
@@ -1449,13 +1356,75 @@ impl AppState {
                     Ok(ans) if !ans.ok => {
                         s.notice = ans
                             .message
-                            .or_else(|| Some("Control panel didn’t open.".into()));
+                            .or_else(|| Some("Could not open Control Panel. Try again.".into()));
                     }
-                    Err(_) => s.notice = Some("Control panel didn’t open.".into()),
+                    Err(_) => s.notice = Some("Could not open Control Panel. Try again.".into()),
                     _ => {}
                 });
             });
         }
+    }
+
+    pub fn check_updates_now(&mut self) {
+        if self.pc.updates_checking > 0 {
+            return;
+        }
+        self.pc.drivers_error = None;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.pc.updates_checking = 3;
+            let finish = |s: &mut AppState| {
+                s.pc.updates_checking = s.pc.updates_checking.saturating_sub(1);
+                if s.pc.updates_checking == 0 {
+                    s.pc.updates_checked = true;
+                }
+            };
+            let h = handle.clone();
+            rpc.call::<_, DriversState>(
+                METHOD_SYSTEM_DRIVERS,
+                &json!({ "fresh": true }),
+                move |res| {
+                    h.update(move |s, tx| {
+                        tx.animated();
+                        match res {
+                            Ok(ds) => s.pc.drivers_state = Some(ds),
+                            Err(_) => {
+                                s.pc.drivers_error =
+                                    Some("Couldn’t check for driver updates. Try again.".into())
+                            }
+                        }
+                        finish(s);
+                    });
+                },
+            );
+            let h = handle.clone();
+            let branch = self.pc.gpu_driver_branch.clone();
+            rpc.call::<_, DriverState>(
+                METHOD_GPU_DRIVER,
+                &json!({ "action": "state", "branch": branch }),
+                move |res| {
+                    h.update(move |s, tx| {
+                        tx.animated();
+                        if let Ok(drv) = res {
+                            s.pc.gpu_driver = Some(drv);
+                            s.refresh_auto_tune_stages_if_idle();
+                        }
+                        finish(s);
+                    });
+                },
+            );
+            rpc.call::<_, RuntimesListReply>(METHOD_RUNTIMES_LIST, &json!({}), move |res| {
+                handle.update(move |s, tx| {
+                    tx.animated();
+                    if let Ok(reply) = res {
+                        s.pc.runtimes = Some(reply.items);
+                    }
+                    finish(s);
+                });
+            });
+            return;
+        }
+        self.pc.updates_checked = true;
     }
 
     pub fn run_drivers_update_all(&mut self) {
@@ -1665,7 +1634,7 @@ impl AppState {
                 parts.push(format!("{installed} installed"));
             }
             if newer > 0 {
-                parts.push(format!("{newer} already newer"));
+                parts.push(format!("{newer} already up to date"));
             }
             if restart > 0 {
                 parts.push(format!(
@@ -1677,7 +1646,7 @@ impl AppState {
                 parts.push(format!("{failed} failed"));
             }
             let text = if parts.is_empty() {
-                "Nothing needed installing.".into()
+                "Everything is already installed.".into()
             } else {
                 format!("{}.", parts.join(", "))
             };
@@ -1813,13 +1782,13 @@ impl AppState {
                                     .and_then(|m| m.as_str())
                                     .map(str::to_string)
                                     .or_else(|| {
-                                        Some("The shader engine did not answer. Try again.".into())
+                                        Some("Exo Shaders didn’t respond. Try again.".into())
                                     });
                                 break;
                             }
                         }
                         Err(_) => {
-                            err_msg = Some("The shader engine did not answer. Try again.".into());
+                            err_msg = Some("Exo Shaders didn’t respond. Try again.".into());
                             break;
                         }
                     }
@@ -2133,14 +2102,14 @@ impl AppState {
                                     s.pc.apps_errors.insert(
                                         app_id,
                                         r.message.unwrap_or_else(|| {
-                                            format!("{app_name} wasn't removed. Try again.")
+                                            format!("{app_name} wasn’t removed. Try again.")
                                         }),
                                     );
                                 }
                                 Err(_) => {
                                     s.pc.apps_errors.insert(
                                         app_id,
-                                        format!("{app_name} wasn't removed. Try again."),
+                                        format!("{app_name} wasn’t removed. Try again."),
                                     );
                                 }
                             }
@@ -2167,14 +2136,14 @@ impl AppState {
                                 s.pc.apps_errors.insert(
                                     app_id,
                                     find.message.unwrap_or_else(|| {
-                                        format!("{app_name} wasn't removed. Try again.")
+                                        format!("{app_name} wasn’t removed. Try again.")
                                     }),
                                 );
                             }
                             Err(_) => {
                                 s.pc.apps_errors.insert(
                                     app_id,
-                                    format!("{app_name} wasn't removed. Try again."),
+                                    format!("{app_name} wasn’t removed. Try again."),
                                 );
                             }
                         }
@@ -2208,7 +2177,7 @@ impl AppState {
                 else {
                     handle.update(|s, _| {
                         s.pc.apps_errors
-                            .insert("many".into(), "The apps weren’t removed.".into());
+                            .insert("many".into(), "The apps weren’t removed. Try again.".into());
                     });
                     return;
                 };
@@ -2223,7 +2192,7 @@ impl AppState {
                 if !agreed.ok {
                     let msg = agreed
                         .message
-                        .unwrap_or_else(|| "Nothing was removed.".into());
+                        .unwrap_or_else(|| "Nothing was removed. Try again.".into());
                     handle.update(move |s, _| {
                         s.pc.apps_errors.insert("many".into(), msg);
                     });
@@ -2234,7 +2203,7 @@ impl AppState {
                 match call_sync::<RestorePointReply>(&rpc, METHOD_APPS_RESTORE_POINT, &json!({})) {
                     Ok(pt) if !pt.ok && pt.declined => {
                         let msg = pt.message.unwrap_or_else(|| {
-                            "Windows’ permission was declined. Nothing was removed.".into()
+                            "Windows blocked the removal. Approve the prompt and try again.".into()
                         });
                         handle.update(move |s, _| {
                             s.pc.apps_run = None;
@@ -2295,7 +2264,7 @@ impl AppState {
                             Ok(r) => {
                                 let aid = app.id.clone();
                                 let msg = r.message.unwrap_or_else(|| {
-                                    format!("{app_name} wasn't removed. Try again.")
+                                    format!("{app_name} wasn’t removed. Try again.")
                                 });
                                 handle.update(move |s, _| {
                                     s.pc.apps_errors.insert(aid, msg);
@@ -2306,7 +2275,7 @@ impl AppState {
                                 handle.update(move |s, _| {
                                     s.pc.apps_errors.insert(
                                         aid,
-                                        format!("{app_name} wasn't removed. Try again."),
+                                        format!("{app_name} wasn’t removed. Try again."),
                                     );
                                 });
                             }
@@ -2334,7 +2303,7 @@ impl AppState {
                             Ok(find) => {
                                 let aid = app.id.clone();
                                 let msg = find.message.unwrap_or_else(|| {
-                                    format!("{app_name} wasn't removed. Try again.")
+                                    format!("{app_name} wasn’t removed. Try again.")
                                 });
                                 handle.update(move |s, _| {
                                     s.pc.apps_errors.insert(aid, msg);
@@ -2345,7 +2314,7 @@ impl AppState {
                                 handle.update(move |s, _| {
                                     s.pc.apps_errors.insert(
                                         aid,
-                                        format!("{app_name} wasn't removed. Try again."),
+                                        format!("{app_name} wasn’t removed. Try again."),
                                     );
                                 });
                             }
@@ -2360,9 +2329,8 @@ impl AppState {
                         let stayed = chosen_len - went;
                         let line = if stayed > 0 {
                             format!(
-                                "Uninstalled {went} of {chosen_len}: {stayed} {} why beside {}.",
-                                if stayed == 1 { "app says" } else { "apps say" },
-                                if stayed == 1 { "it" } else { "them" }
+                                "Uninstalled {went} of {chosen_len}. {stayed} {} couldn’t be removed. Check each app for details.",
+                                if stayed == 1 { "app" } else { "apps" }
                             )
                         } else {
                             format!("Uninstalled {went} of {chosen_len}.")
@@ -2723,13 +2691,13 @@ impl AppState {
                                 s.notice = Some("Windows app restored.".into());
                             }
                             Ok(r) => {
-                                s.pc.apps_packages_error = Some(
-                                    r.message
-                                        .unwrap_or_else(|| "Could not add app back.".into()),
-                                );
+                                s.pc.apps_packages_error = Some(r.message.unwrap_or_else(|| {
+                                    "Could not add the app back. Try again.".into()
+                                }));
                             }
                             Err(_) => {
-                                s.pc.apps_packages_error = Some("Could not add app back.".into());
+                                s.pc.apps_packages_error =
+                                    Some("Could not add the app back. Try again.".into());
                             }
                         }
                         s.load_pc_apps();
@@ -2750,11 +2718,13 @@ impl AppState {
                             s.notice = Some("Microsoft Edge allowed again.".into());
                         }
                         Ok(r) => {
-                            s.notice = r
-                                .message
-                                .or_else(|| Some("Could not allow Microsoft Edge.".into()));
+                            s.notice = r.message.or_else(|| {
+                                Some("Could not allow Microsoft Edge. Try again.".into())
+                            });
                         }
-                        Err(_) => s.notice = Some("Could not allow Microsoft Edge.".into()),
+                        Err(_) => {
+                            s.notice = Some("Could not allow Microsoft Edge. Try again.".into())
+                        }
                     }
                     s.load_pc_apps();
                 });
@@ -2789,7 +2759,10 @@ impl AppState {
                         }
                         s.pc.fps_counter_state = Some(st);
                     }
-                    Err(e) => s.notice = Some(format!("FPS counter failed: {e}")),
+                    Err(e) => {
+                        eprintln!("exo-ui: fps counter toggle failed: {e}");
+                        s.notice = Some("The FPS counter failed. Try again.".into());
+                    }
                 });
             });
         }

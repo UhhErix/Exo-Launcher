@@ -138,7 +138,7 @@ public sealed class StoreGameFactsTests
 
         var text = StoreService.AboutText(html);
 
-        Assert.Equal("About This Game\n\nTom & Jerry's big day.\n\nDamage < 10 still hurts.\n\n\u2022 Two players\n\u2022 No ads\n\nDouble encoded", text);
+        Assert.Equal("## About This Game\n\nTom & Jerry's big day.\n\nDamage < 10 still hurts.\n\n\u2022 Two players\n\u2022 No ads\n\nDouble encoded", text);
     }
 
     [Fact]
@@ -149,5 +149,61 @@ public sealed class StoreGameFactsTests
         Assert.NotNull(text);
         Assert.True(text.Length <= StoreService.AboutMost + 1);
         Assert.EndsWith(".\u2026", text);
+    }
+
+    [Fact]
+    public void About_keeps_paragraph_bullets_inline_drops_orphan_video_captions_and_keeps_allowed_steam_images()
+    {
+        var html = """
+            <p class="bb_paragraph">A 1-4 player fishing game.</p>
+            <p class="bb_paragraph"><strong>Here is a gif:</strong></p>
+            <p class="bb_paragraph"><span class="bb_img_ctn"><video class="bb_img" poster="https://shared.akamai.steamstatic.com/a.poster.avif"><source src="https://shared.akamai.steamstatic.com/a.webm"></video></span></p>
+            <p class="bb_paragraph"><strong>What you do in the game:</strong></p>
+            <ul class="bb_ul"><li><p class="bb_paragraph">Fish fish, kill fish, sell fish</p></li><li><p class="bb_paragraph">Fight bosses</p></li></ul>
+            <p class="bb_paragraph"><strong>Screenshot preview:</strong></p>
+            <p class="bb_paragraph"><img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png?t=1" /></p>
+            <p class="bb_paragraph"><strong>Another one:</strong></p>
+            <p class="bb_paragraph"><span class="bb_img_ctn"><video class="bb_img"><source src="https://shared.akamai.steamstatic.com/b.mp4"></video></span></p>
+            """;
+
+        var text = StoreService.AboutText(html);
+
+        Assert.NotNull(text);
+        Assert.Contains("## What you do in the game:\n\n\u2022 Fish fish, kill fish, sell fish\n\u2022 Fight bosses", text);
+        Assert.DoesNotContain("\u2022\n", text);
+        Assert.DoesNotContain("Here is a gif:", text);
+        Assert.DoesNotContain("Another one:", text);
+        Assert.Contains("## Screenshot preview:", text);
+        Assert.Contains("![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png?t=1)", text);
+    }
+
+    [Fact]
+    public void About_normalizes_non_breaking_hyphens_and_strips_soft_hyphens()
+    {
+        var html = "<p>Fan\u2011favorite all&#8209;new close\u2010quarters cover\u2011based combat re\u00adimagined to dis&shy;cover.</p>";
+
+        var text = StoreService.AboutText(html);
+
+        Assert.Equal("Fan-favorite all-new close-quarters cover-based combat reimagined to discover.", text);
+
+        var game = Detail("""{ "name": "Gears", "short_description": "All\u2011new cover\u2010based re\u00adimagined" }""");
+        Assert.Equal("All-new cover-based reimagined", game.Description);
+    }
+
+    [Fact]
+    public void About_preserves_steam_headings_and_standalone_bold_section_lines()
+    {
+        var html = """
+            <h2 class="bb_tag">Satisfying Whip Action</h2>
+            <p class="bb_paragraph">Castlevania's <strong>iconic</strong> whip action is more satisfying than ever!</p>
+            <h3 class="bb_tag">Diverse Bosses and the Arcana System</h3>
+            <p class="bb_paragraph">Face-off against legendary bosses.<br><br><strong>Community-translated languages</strong><br>Valheim has community translations.</p>
+            """;
+
+        var text = StoreService.AboutText(html);
+
+        Assert.Equal(
+            "## Satisfying Whip Action\n\nCastlevania's iconic whip action is more satisfying than ever!\n\n## Diverse Bosses and the Arcana System\n\nFace-off against legendary bosses.\n\n## Community-translated languages\n\nValheim has community translations.",
+            text);
     }
 }

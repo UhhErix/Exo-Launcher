@@ -418,6 +418,14 @@ internal sealed class MousePanelService
                     : JsonDocument.Parse(JsonSerializer.Serialize(new { action }));
                 return await WebHostBridge.SystemMouseCoreAsync(doc.RootElement, true, ct).ConfigureAwait(false);
             }
+            case "exo.mouseDiag.status":
+                return await WebHostBridge.MouseDiagStatusAsync(ct).ConfigureAwait(false);
+            case "exo.mouseDiag.measure":
+                return await WebHostBridge.MouseDiagMeasureAsync(p, hasParams, ct).ConfigureAwait(false);
+            case "exo.mouseDiag.cancel":
+                return WebHostBridge.MouseDiagCancel();
+            case "exo.mouseDiag.fix":
+                return await WebHostBridge.MouseDiagFixAsync(p, hasParams, ct).ConfigureAwait(false);
             default:
                 throw new InvalidOperationException("Unsupported mouse panel method.");
         }

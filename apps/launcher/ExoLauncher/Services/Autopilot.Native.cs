@@ -210,7 +210,15 @@ internal static class Autopilot
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return PowerProfiles.CpuClass.Unknown; }
     });
 
-    internal static AutopilotSettings LiveSettings(AutopilotSettings? stored) => (stored ?? new()).Copy();
+    internal static AutopilotSettings LiveSettings(AutopilotSettings? stored)
+    {
+        var copy = (stored ?? new()).Copy();
+        copy.On = true;
+        copy.GamePriority = "above";
+        copy.KeepGameMode = false;
+        copy.CoreParking = true;
+        return copy;
+    }
 
     internal static AutopilotSettings ApplyPatch(
         AutopilotSettings? stored,
@@ -222,10 +230,6 @@ internal static class Autopilot
         List<string>? suspend = null)
     {
         var next = LiveSettings(stored);
-        if (on is { } o) next.On = o;
-        if (gamePriority is { } gp) next.GamePriority = AutopilotSettings.NormalizePriority(gp);
-        if (keepGameMode is { } kgm) next.KeepGameMode = kgm;
-        if (coreParking is { } cp) next.CoreParking = cp;
         if (alwaysDemote is not null) next.AlwaysDemote = alwaysDemote;
         if (suspend is not null) next.Suspend = [.. suspend.Where(name => AutopilotSafety.WhyLeftAlone(name) is null)];
         return next.Copy();

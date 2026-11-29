@@ -16,11 +16,33 @@ use exo_rpc::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
-use rune::{Image, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, Pixels, Player, TextEdit};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+pub const MUSIC_LIVE_WORD_CAP: usize = 48;
+
+pub fn lyric_word_color(w: &exo_rpc::LyricsWord, pos_ms: f64) -> Color {
+    let fg = exo_kit::FG;
+    if pos_ms >= w.end {
+        if w.bg { fg.alpha(0.84) } else { fg }
+    } else if pos_ms >= w.start {
+        let frac = ((pos_ms - w.start) / (w.end - w.start).max(40.0)).clamp(0.0, 1.0) as f32;
+        let a = if w.bg {
+            0.58 + 0.26 * frac
+        } else {
+            0.65 + 0.35 * frac
+        };
+        fg.alpha(a)
+    } else if w.bg {
+        fg.alpha(0.56)
+    } else {
+        fg.alpha(0.64)
+    }
+}
 
 const MUSIC_SNAPSHOT_FILENAME: &str = "rune-music-snapshot.json";
 
@@ -56,6 +78,7 @@ const MUSIC_SIGN_IN_POLL_MS: u64 = 2000;
 const MUSIC_SIGN_IN_MAX_ATTEMPTS: u32 = 300;
 #[cfg(windows)]
 const MUSIC_HOME_RETRY_MS: u64 = 1000;
+pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
 const FRIENDS_POLL_S: f64 = 30.0;
 const JAM_ACTIVE_POLL_S: f64 = 5.0;
@@ -110,9 +133,7 @@ impl MusicService {
 
     pub fn liked_name(self) -> &'static str {
         match self {
-            Self::Apple => "Favorites",
-            Self::YouTube => "Liked Music",
-            Self::Spotify => "Liked Songs",
+            Self::Apple | Self::YouTube | Self::Spotify => "Liked songs",
         }
     }
 
@@ -125,7 +146,7 @@ impl MusicService {
 
     pub fn new_playlist_name(self, count: usize) -> Option<String> {
         match self {
-            Self::Spotify => Some(format!("My Playlist #{}", count + 1)),
+            Self::Spotify => Some(format!("My playlist #{}", count + 1)),
             _ => None,
         }
     }
@@ -434,7 +455,7 @@ impl MusicPanel {
         match self {
             Self::NowPlaying => "Now playing",
             Self::Queue => "Queue",
-            Self::Devices => "Devices",
+            Self::Devices => "Play on",
             Self::Friends => "Friend activity",
             Self::Jam => "Jam",
             Self::Sound => "Sound",
@@ -466,6 +487,10 @@ pub enum MusicMenu {
         card: PlayerCard,
         in_folder: bool,
         anchor_key: String,
+    },
+    CardMore {
+        card: PlayerCard,
+        point: (f32, f32),
     },
     PageMore {
         anchor_key: String,
@@ -504,6 +529,7 @@ pub struct PlaylistSheetState {
     pub cover_preview: Option<Image>,
     pub track_uri: Option<String>,
     pub folder_uri: Option<String>,
+    pub return_focus: Option<String>,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -594,6 +620,305 @@ impl std::ops::DerefMut for MediaState {
     }
 }
 
+pub const MUSIC_LEVEL_BAR_COUNT: usize = 16;
+pub const MUSIC_LEVEL_BAR_W: f32 = 4.0;
+pub const MUSIC_LEVEL_BAR_MAX_H: f32 = 34.0;
+pub const MUSIC_LEVEL_BAR_MIN_H: f32 = 4.0;
+pub const MUSIC_IMMERSION_CHROME_IDLE_S: f64 = 4.0;
+const COVER_PALETTE_CACHE_CAP: usize = 48;
+
+#[derive(Clone)]
+pub struct CoverPalette {
+    pub primary: Color,
+    pub secondary: Color,
+    pub accent: Color,
+    pub ambient: Color,
+    pub blurred: Option<Pixels>,
+}
+
+pub fn music_level_bar_rect(level: f32) -> [f32; 4] {
+    let clamped = if level.is_finite() {
+        level.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let shaped = clamped.powf(0.72);
+    let h = MUSIC_LEVEL_BAR_MIN_H + (MUSIC_LEVEL_BAR_MAX_H - MUSIC_LEVEL_BAR_MIN_H) * shaped;
+    [0.0, MUSIC_LEVEL_BAR_MAX_H - h, MUSIC_LEVEL_BAR_W, h]
+}
+
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let h = if delta <= 1e-5 {
+        0.0
+    } else if (max - r).abs() <= 1e-5 {
+        60.0 * (((g - b) / delta).rem_euclid(6.0))
+    } else if (max - g).abs() <= 1e-5 {
+        60.0 * (((b - r) / delta) + 2.0)
+    } else {
+        60.0 * (((r - g) / delta) + 4.0)
+    };
+    let s = if max <= 1e-5 { 0.0 } else { delta / max };
+    (h, s, max)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
+    let h = h.rem_euclid(360.0);
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r1, g1, b1) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+    )
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn srgb_color(r: f32, g: f32, b: f32) -> Color {
+    Color {
+        r: srgb_to_linear(r),
+        g: srgb_to_linear(g),
+        b: srgb_to_linear(b),
+        a: 1.0,
+    }
+}
+
+fn tune_palette_color(r: f32, g: f32, b: f32, min_v: f32, max_v: f32, sat_scale: f32) -> Color {
+    let (h, s, v) = rgb_to_hsv(r, g, b);
+    let s2 = (s * sat_scale).clamp(0.0, 0.88);
+    let v2 = v.clamp(min_v, max_v);
+    let (rr, gg, bb) = hsv_to_rgb(h, s2, v2);
+    srgb_color(rr, gg, bb)
+}
+
+fn box_blur_rgba(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
+    let mut tmp = vec![0u8; src.len()];
+    let mut dst = vec![0u8; src.len()];
+    let span = (radius * 2 + 1) as u32;
+    for y in 0..h {
+        let row_off = y * w;
+        for x in 0..w {
+            let mut acc = [0u32; 4];
+            for dx in -(radius as isize)..=(radius as isize) {
+                let sx = (x as isize + dx).clamp(0, (w - 1) as isize) as usize;
+                let idx = (row_off + sx) * 4;
+                acc[0] += u32::from(src[idx]);
+                acc[1] += u32::from(src[idx + 1]);
+                acc[2] += u32::from(src[idx + 2]);
+                acc[3] += u32::from(src[idx + 3]);
+            }
+            let out = (row_off + x) * 4;
+            tmp[out] = (acc[0] / span) as u8;
+            tmp[out + 1] = (acc[1] / span) as u8;
+            tmp[out + 2] = (acc[2] / span) as u8;
+            tmp[out + 3] = (acc[3] / span) as u8;
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let mut acc = [0u32; 4];
+            for dy in -(radius as isize)..=(radius as isize) {
+                let sy = (y as isize + dy).clamp(0, (h - 1) as isize) as usize;
+                let idx = (sy * w + x) * 4;
+                acc[0] += u32::from(tmp[idx]);
+                acc[1] += u32::from(tmp[idx + 1]);
+                acc[2] += u32::from(tmp[idx + 2]);
+                acc[3] += u32::from(tmp[idx + 3]);
+            }
+            let out = (y * w + x) * 4;
+            dst[out] = (acc[0] / span) as u8;
+            dst[out + 1] = (acc[1] / span) as u8;
+            dst[out + 2] = (acc[2] / span) as u8;
+            dst[out + 3] = (acc[3] / span) as u8;
+        }
+    }
+    dst
+}
+
+fn build_preblurred_cover(w: u32, h: u32, rgba: &[u8]) -> Option<Pixels> {
+    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+        return None;
+    }
+    const OUT_DIM: usize = 48;
+    let sw = w as usize;
+    let sh = h as usize;
+    let mut small = vec![0u8; OUT_DIM * OUT_DIM * 4];
+    for oy in 0..OUT_DIM {
+        let y0 = oy * sh / OUT_DIM;
+        let y1 = ((oy + 1) * sh / OUT_DIM).max(y0 + 1).min(sh);
+        for ox in 0..OUT_DIM {
+            let x0 = ox * sw / OUT_DIM;
+            let x1 = ((ox + 1) * sw / OUT_DIM).max(x0 + 1).min(sw);
+            let mut acc = [0u64; 3];
+            let mut count = 0u64;
+            let step_y = ((y1 - y0) / 4).max(1);
+            let step_x = ((x1 - x0) / 4).max(1);
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    let idx = (y * sw + x) * 4;
+                    acc[0] += u64::from(rgba[idx]);
+                    acc[1] += u64::from(rgba[idx + 1]);
+                    acc[2] += u64::from(rgba[idx + 2]);
+                    count += 1;
+                    x += step_x;
+                }
+                y += step_y;
+            }
+            let n = count.max(1);
+            let out = (oy * OUT_DIM + ox) * 4;
+            small[out] = (acc[0] / n) as u8;
+            small[out + 1] = (acc[1] / n) as u8;
+            small[out + 2] = (acc[2] / n) as u8;
+            small[out + 3] = 255;
+        }
+    }
+    let b1 = box_blur_rgba(&small, OUT_DIM, OUT_DIM, 4);
+    let b2 = box_blur_rgba(&b1, OUT_DIM, OUT_DIM, 4);
+    let mut b3 = box_blur_rgba(&b2, OUT_DIM, OUT_DIM, 3);
+    for px in b3.as_chunks_mut::<4>().0 {
+        let r = f32::from(px[0]) / 255.0;
+        let g = f32::from(px[1]) / 255.0;
+        let b = f32::from(px[2]) / 255.0;
+        let (hh, ss, vv) = rgb_to_hsv(r, g, b);
+        let (rr, gg, bb) = hsv_to_rgb(hh, (ss * 1.15).min(0.92), (vv * 0.62).clamp(0.03, 0.42));
+        px[0] = (rr * 255.0).round() as u8;
+        px[1] = (gg * 255.0).round() as u8;
+        px[2] = (bb * 255.0).round() as u8;
+        px[3] = 255;
+    }
+    let pixels = Pixels::new();
+    pixels.set(OUT_DIM as u32, OUT_DIM as u32, b3);
+    Some(pixels)
+}
+
+pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
+    let fallback = CoverPalette {
+        primary: srgb_color(0.14, 0.16, 0.22),
+        secondary: srgb_color(0.08, 0.09, 0.14),
+        accent: srgb_color(0.72, 0.76, 0.86),
+        ambient: srgb_color(0.10, 0.11, 0.16),
+        blurred: None,
+    };
+    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
+        return fallback;
+    }
+    const BUCKETS: usize = 18;
+    const GRID: usize = 32;
+    let sw = w as usize;
+    let sh = h as usize;
+    let mut buckets = [(0.0f64, 0.0f64, 0.0f64, 0.0f64); BUCKETS];
+    let mut avg = [0.0f64; 4];
+    for gy in 0..GRID {
+        let y = (gy * sh + sh / 2) / GRID;
+        let y = y.min(sh - 1);
+        for gx in 0..GRID {
+            let x = (gx * sw + sw / 2) / GRID;
+            let x = x.min(sw - 1);
+            let idx = (y * sw + x) * 4;
+            if rgba[idx + 3] < 32 {
+                continue;
+            }
+            let r = f32::from(rgba[idx]) / 255.0;
+            let g = f32::from(rgba[idx + 1]) / 255.0;
+            let b = f32::from(rgba[idx + 2]) / 255.0;
+            avg[0] += f64::from(r);
+            avg[1] += f64::from(g);
+            avg[2] += f64::from(b);
+            avg[3] += 1.0;
+            let (hue, sat, val) = rgb_to_hsv(r, g, b);
+            let chroma_w =
+                sat.powf(1.35) * (0.25 + 0.75 * val) * (1.0 - (val - 0.55).abs().min(0.55) * 0.45);
+            if chroma_w > 0.025 {
+                let bi = ((hue / (360.0 / BUCKETS as f32)).floor() as usize) % BUCKETS;
+                let w64 = f64::from(chroma_w);
+                buckets[bi].0 += f64::from(r) * w64;
+                buckets[bi].1 += f64::from(g) * w64;
+                buckets[bi].2 += f64::from(b) * w64;
+                buckets[bi].3 += w64;
+            }
+        }
+    }
+    let blurred = build_preblurred_cover(w, h, rgba);
+    let mut ranked: Vec<(usize, f64)> = buckets
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.3 > 0.25)
+        .map(|(i, b)| (i, b.3))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let mut chosen: Vec<(usize, (f32, f32, f32))> = Vec::with_capacity(3);
+    for (bi, _) in ranked {
+        let far_enough = chosen.iter().all(|(prev, _)| {
+            let d = bi.abs_diff(*prev);
+            d.min(BUCKETS - d) >= 2
+        });
+        if far_enough {
+            let b = buckets[bi];
+            chosen.push((
+                bi,
+                ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32),
+            ));
+            if chosen.len() == 3 {
+                break;
+            }
+        }
+    }
+
+    if chosen.is_empty() {
+        let n = avg[3].max(1.0);
+        let r = (avg[0] / n) as f32;
+        let g = (avg[1] / n) as f32;
+        let b = (avg[2] / n) as f32;
+        return CoverPalette {
+            primary: tune_palette_color(r, g, b, 0.16, 0.26, 0.85),
+            secondary: tune_palette_color(r, g, b, 0.09, 0.17, 0.70),
+            accent: tune_palette_color(r, g, b, 0.68, 0.84, 0.65),
+            ambient: tune_palette_color(r, g, b, 0.11, 0.19, 0.75),
+            blurred,
+        };
+    }
+
+    let c0 = chosen[0].1;
+    let c1 = chosen.get(1).map(|(_, c)| *c).unwrap_or_else(|| {
+        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
+        hsv_to_rgb((h + 32.0) % 360.0, (s * 0.85).clamp(0.15, 0.85), v * 0.75)
+    });
+    let c2 = chosen.get(2).map(|(_, c)| *c).unwrap_or_else(|| {
+        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
+        hsv_to_rgb((h + 325.0) % 360.0, (s * 0.75).clamp(0.12, 0.78), v * 0.65)
+    });
+
+    CoverPalette {
+        primary: tune_palette_color(c0.0, c0.1, c0.2, 0.22, 0.36, 1.05),
+        secondary: tune_palette_color(c1.0, c1.1, c1.2, 0.13, 0.26, 0.95),
+        accent: tune_palette_color(c0.0, c0.1, c0.2, 0.66, 0.86, 0.88),
+        ambient: tune_palette_color(c2.0, c2.1, c2.2, 0.10, 0.20, 0.90),
+        blurred,
+    }
+}
+
 pub struct MediaStateInner {
     pub music_service: MusicService,
     pub music_room_state: MusicRoomState,
@@ -602,9 +927,34 @@ pub struct MediaStateInner {
     pub music_history: Vec<MusicNav>,
     pub music_panel: Option<MusicPanel>,
     pub music_immersion: bool,
+    pub music_immersion_return_focus: Option<String>,
+    pub music_immersion_drawer: Option<MusicPanel>,
     pub playback: Option<MusicPlayback>,
     pub music_playback_anchor_s: f64,
     pub music_clock_s: f64,
+    pub music_live_pos_text: LiveText,
+    pub music_live_rem_text: LiveText,
+    pub music_live_bar_fill: Live<[f32; 4]>,
+    pub music_live_bar_thumb: Live<[f32; 2]>,
+    pub music_live_imm_fill: Live<[f32; 4]>,
+    pub music_live_imm_thumb: Live<[f32; 2]>,
+    pub music_live_imm_width: Cell<f32>,
+    pub music_immersion_palettes: RefCell<HashMap<String, CoverPalette>>,
+    pub music_immersion_palette_pending: RefCell<HashSet<String>>,
+    pub music_level_watching: Cell<bool>,
+    #[cfg(test)]
+    pub music_level_watch_log: RefCell<Vec<bool>>,
+    pub music_level_available: bool,
+    pub music_level_smoothed: f32,
+    pub music_level_history: [f32; MUSIC_LEVEL_BAR_COUNT],
+    pub music_live_bg_scale: Live<f32>,
+    pub music_live_bg_glow: Live<f32>,
+    pub music_live_ring_opacity: Live<f32>,
+    pub music_live_ring_scale: Live<f32>,
+    pub music_live_bars: [Live<[f32; 4]>; MUSIC_LEVEL_BAR_COUNT],
+    pub music_live_imm_chrome_opacity: Live<f32>,
+    pub music_immersion_last_activity_s: Cell<f64>,
+    pub music_immersion_chrome_faded: Cell<bool>,
     pub current_art_key: Option<String>,
     pub current_art: Option<Image>,
     pub music_volume: f64,
@@ -648,6 +998,9 @@ pub struct MediaStateInner {
 
     pub music_recent: Vec<PlayerCard>,
     pub music_home_sections: Vec<PlayerSection>,
+    pub music_home_frozen: bool,
+    pub music_home_pending: Option<Vec<PlayerSection>>,
+    pub music_recent_pending: Option<Vec<PlayerCard>>,
     pub music_page_data: Option<PlayerViewData>,
     pub music_page_loading: bool,
     pub music_page_error: Option<String>,
@@ -691,7 +1044,12 @@ pub struct MediaStateInner {
     pub music_lyrics_synced: bool,
     pub music_lyrics_loading: bool,
     pub music_lyrics_error: Option<String>,
+    pub music_lyrics_active_idx: Option<usize>,
     pub music_lyrics_scrolled_idx: Option<usize>,
+    pub music_lyrics_scroll_pending: bool,
+    pub music_lyrics_viewport_rect: Live<[f32; 4]>,
+    pub music_lyrics_scroll_y: std::rc::Rc<Cell<f32>>,
+    pub music_live_word_colors: Vec<Live<Color>>,
     pub music_last_play_request: Option<String>,
     pub music_related_uri: String,
     pub music_related_sections: Vec<PlayerSection>,
@@ -730,6 +1088,7 @@ pub struct MediaStateInner {
     pub music_sound_error: Option<String>,
     pub music_sound_failed: Option<String>,
     pub music_sleep_deadline_ms: Option<i64>,
+    pub music_sleep_minutes: Option<i64>,
 
     pub music_user_playlists: Vec<PlayerCard>,
     pub music_user_playlists_rev: u64,
@@ -748,6 +1107,9 @@ pub struct MediaStateInner {
     pub music_sign_in_message: Option<String>,
     pub music_sign_in_status: Option<String>,
     pub music_home_loading: bool,
+    pub music_home_loading_since_s: f64,
+    pub music_home_error: Option<String>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub music_snapshot_reading: Option<MusicService>,
     pub music_warmed_at_s: f64,
     pub music_restarts_s: Vec<f64>,
@@ -787,9 +1149,40 @@ impl MediaState {
                 music_history: Vec::new(),
                 music_panel: None,
                 music_immersion: false,
+                music_immersion_return_focus: None,
+                music_immersion_drawer: None,
                 playback: None,
                 music_playback_anchor_s: 0.0,
                 music_clock_s: 0.0,
+                music_live_pos_text: LiveText::new("0:00"),
+                music_live_rem_text: LiveText::new("–:––"),
+                music_live_bar_fill: Live::new([0.0, 0.0, 0.0, exo_kit::SLIDER_TRACK]),
+                music_live_bar_thumb: Live::new([
+                    0.0,
+                    (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
+                ]),
+                music_live_imm_fill: Live::new([0.0, 0.0, 0.0, exo_kit::SLIDER_TRACK]),
+                music_live_imm_thumb: Live::new([
+                    0.0,
+                    (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
+                ]),
+                music_live_imm_width: Cell::new(264.0),
+                music_immersion_palettes: RefCell::new(HashMap::new()),
+                music_immersion_palette_pending: RefCell::new(HashSet::new()),
+                music_level_watching: Cell::new(false),
+                #[cfg(test)]
+                music_level_watch_log: RefCell::new(Vec::new()),
+                music_level_available: false,
+                music_level_smoothed: 0.0,
+                music_level_history: [0.0; MUSIC_LEVEL_BAR_COUNT],
+                music_live_bg_scale: Live::new(1.0),
+                music_live_bg_glow: Live::new(0.0),
+                music_live_ring_opacity: Live::new(0.0),
+                music_live_ring_scale: Live::new(1.0),
+                music_live_bars: std::array::from_fn(|_| Live::new(music_level_bar_rect(0.0))),
+                music_live_imm_chrome_opacity: Live::new(1.0),
+                music_immersion_last_activity_s: Cell::new(0.0),
+                music_immersion_chrome_faded: Cell::new(false),
                 current_art_key: None,
                 current_art: None,
                 music_volume: 0.75,
@@ -831,6 +1224,9 @@ impl MediaState {
                 music_folder_name_edit: TextEdit::new(""),
                 music_recent: Vec::new(),
                 music_home_sections: Vec::new(),
+                music_home_frozen: false,
+                music_home_pending: None,
+                music_recent_pending: None,
                 music_page_data: None,
                 music_page_loading: false,
                 music_page_error: None,
@@ -870,7 +1266,14 @@ impl MediaState {
                 music_lyrics_synced: false,
                 music_lyrics_loading: false,
                 music_lyrics_error: None,
+                music_lyrics_active_idx: None,
                 music_lyrics_scrolled_idx: None,
+                music_lyrics_scroll_pending: false,
+                music_lyrics_viewport_rect: Live::new([0.0; 4]),
+                music_lyrics_scroll_y: std::rc::Rc::new(Cell::new(0.0)),
+                music_live_word_colors: (0..MUSIC_LIVE_WORD_CAP)
+                    .map(|_| Live::new(exo_kit::FG))
+                    .collect(),
                 music_last_play_request: None,
                 music_related_uri: String::new(),
                 music_related_sections: Vec::new(),
@@ -904,6 +1307,7 @@ impl MediaState {
                 music_sound_error: None,
                 music_sound_failed: None,
                 music_sleep_deadline_ms: None,
+                music_sleep_minutes: None,
                 music_user_playlists: Vec::new(),
                 music_user_playlists_rev: 0,
                 music_playlist_sheet: None,
@@ -919,6 +1323,8 @@ impl MediaState {
                 music_sign_in_message: None,
                 music_sign_in_status: None,
                 music_home_loading: false,
+                music_home_loading_since_s: 0.0,
+                music_home_error: None,
                 music_snapshot_reading: None,
                 music_warmed_at_s: -10.0,
                 music_restarts_s: Vec::new(),
@@ -978,7 +1384,7 @@ impl MediaState {
             PlayerCard {
                 uri: "am:liked".into(),
                 kind: "collection".into(),
-                title: "Favorites".into(),
+                title: "Liked songs".into(),
                 subtitle: String::new(),
                 image: String::new(),
                 url: None,
@@ -1040,7 +1446,7 @@ impl MediaState {
             PlayerCard {
                 uri: "am:album:r3".into(),
                 kind: "album".into(),
-                title: "Favorites".into(),
+                title: "Liked songs".into(),
                 ..Default::default()
             },
             PlayerCard {
@@ -1075,7 +1481,7 @@ impl MediaState {
             },
         ];
         s.music_home_sections = vec![PlayerSection {
-            title: "Best New Songs".into(),
+            title: "Best new songs".into(),
             more: None,
             items: vec![
                 PlayerCard {
@@ -1253,6 +1659,81 @@ impl MediaState {
         }
         Some(((deadline - now) as f64 / 60_000.0).round().max(1.0) as i64)
     }
+
+    pub fn sync_live_music_progress(&self) {
+        if self.music_immersion
+            && self.music_immersion_chrome_faded.get()
+            && self.music_seek_preview_ms.is_none()
+        {
+            return;
+        }
+        let pos_ms = self.current_position_ms();
+        let dur_ms = self
+            .playback
+            .as_ref()
+            .filter(|p| p.has_track())
+            .and_then(|p| p.duration_ms);
+        let frac = match (pos_ms, dur_ms) {
+            (Some(p), Some(d)) if d > 0 => (p as f32 / d as f32).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        let pos_str = format_time_clock(pos_ms);
+        if self.music_live_pos_text.get().as_ref() != pos_str.as_str() {
+            self.music_live_pos_text.set(pos_str);
+        }
+        let rem_str = format_remaining_clock(pos_ms, dur_ms);
+        if self.music_live_rem_text.get().as_ref() != rem_str.as_str() {
+            self.music_live_rem_text.set(rem_str);
+        }
+        if !self.music_immersion {
+            let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
+            if self.music_live_bar_fill.get() != bar_fill {
+                self.music_live_bar_fill.set(bar_fill);
+            }
+            if self.music_live_bar_thumb.get() != bar_thumb {
+                self.music_live_bar_thumb.set(bar_thumb);
+            }
+        } else if !self.music_immersion_chrome_faded.get() {
+            let imm_w = self.music_live_imm_width.get().max(160.0);
+            let (imm_fill, imm_thumb) = slider_live_geometry(imm_w, frac);
+            if self.music_live_imm_fill.get() != imm_fill {
+                self.music_live_imm_fill.set(imm_fill);
+            }
+            if self.music_live_imm_thumb.get() != imm_thumb {
+                self.music_live_imm_thumb.set(imm_thumb);
+            }
+        }
+    }
+
+    pub fn reset_music_level_motion(&self) {
+        self.music_live_bg_scale.set(1.0);
+        self.music_live_bg_glow.set(0.0);
+        self.music_live_ring_opacity.set(0.0);
+        self.music_live_ring_scale.set(1.0);
+        let rest = music_level_bar_rect(0.0);
+        for bar in &self.music_live_bars {
+            bar.set(rest);
+        }
+    }
+}
+
+pub const MUSIC_BAR_SEEK_W: f32 = 240.0;
+
+pub fn slider_live_geometry(width: f32, fraction: f32) -> ([f32; 4], [f32; 2]) {
+    let frac = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let len = width.max(exo_kit::SLIDER_THUMB);
+    let filled = (len * frac * 2.0).round() * 0.5;
+    let r = exo_kit::SLIDER_THUMB * 0.5;
+    let thumb_at = (filled.clamp(r, (len - r).max(r)) - r).round();
+    let thumb_side = (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5;
+    (
+        [0.0, 0.0, filled, exo_kit::SLIDER_TRACK],
+        [thumb_at, thumb_side],
+    )
 }
 
 pub fn now_epoch_ms() -> i64 {
@@ -1481,6 +1962,18 @@ pub fn format_time_clock(ms: Option<f64>) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
+pub fn format_remaining_clock(pos_ms: Option<f64>, dur_ms: Option<i64>) -> String {
+    match (pos_ms, dur_ms) {
+        (Some(p), Some(d)) if p.is_finite() && d > 0 => {
+            let rem_ms = (d as f64 - p).max(0.0);
+            let secs = (rem_ms / 1000.0).ceil() as u64;
+            format!("-{}:{:02}", secs / 60, secs % 60)
+        }
+        (None, Some(d)) if d > 0 => format_time_clock(Some(d as f64)),
+        _ => "–:––".into(),
+    }
+}
+
 pub fn format_ago_ms(at_ms: i64, now_ms: i64) -> String {
     let minutes = ((now_ms - at_ms) as f64 / 60_000.0).round() as i64;
     if minutes < 60 {
@@ -1597,6 +2090,8 @@ impl AppState {
             self.media.music_sign_in_message = None;
             self.media.music_sign_in_status = None;
             self.media.music_home_loading = false;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+            self.media.music_home_error = None;
             self.media.music_start_gen = self.media.music_start_gen.wrapping_add(1);
             self.media.music_start_time_s = self.media.music_clock_s;
             self.stop_listen_along(None);
@@ -1707,12 +2202,14 @@ impl AppState {
             .map(|p| p.join(MUSIC_SNAPSHOT_FILENAME))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn music_lists_filled(&self) -> bool {
         !self.media.music_home_sections.is_empty()
             || !self.media.music_library.is_empty()
             || !self.media.music_recent.is_empty()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn hydrate_music_snapshot(&mut self) {
         let service = self.media.music_service;
         if self.music_lists_filled() || self.media.music_snapshot_reading == Some(service) {
@@ -1740,6 +2237,7 @@ impl AppState {
         let _ = path;
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn apply_music_snapshot(
         &mut self,
         service: MusicService,
@@ -1766,6 +2264,9 @@ impl AppState {
         }
         self.media.music_home_sections = entry.home_sections;
         self.media.music_recent = entry.recent;
+        if !self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = true;
+        }
         self.media.music_library = entry.library;
         self.media.music_library_filters = entry.library_filters;
         self.media.music_library_top_filters = entry.library_top_filters;
@@ -1856,7 +2357,25 @@ impl AppState {
             return;
         }
         self.sync_music_service_from_settings();
-        self.hydrate_music_snapshot();
+        if let Some(pending) = self.media.music_home_pending.take()
+            && !pending.is_empty()
+        {
+            self.media.music_home_sections = pending;
+        }
+        if let Some(pending) = self.media.music_recent_pending.take()
+            && !pending.is_empty()
+        {
+            self.media.music_recent = pending;
+        }
+        if self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = false;
+            self.media.music_home_loading = true;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+            self.media.music_home_error = None;
+        } else {
+            self.media.music_home_frozen = true;
+            self.media.music_home_error = None;
+        }
         if matches!(self.media.music_room_state, MusicRoomState::Error(_)) {
             self.media.music_room_state = MusicRoomState::Loading;
             self.media.music_room_message = None;
@@ -1925,6 +2444,14 @@ impl AppState {
     }
 
     pub fn on_music_playback_changed(&mut self) {
+        if !self.media.playback.as_ref().is_some_and(|p| p.has_track()) {
+            self.chrome.mini_volume_open = false;
+        }
+        if self.media.playback.as_ref().is_some_and(|p| p.is_playing())
+            && !self.media.music_home_sections.is_empty()
+        {
+            self.media.music_home_frozen = true;
+        }
         let now = self.media.music_clock_s;
         let age_s = self
             .media
@@ -1935,6 +2462,8 @@ impl AppState {
             .unwrap_or(0.0)
             / 1000.0;
         self.media.music_playback_anchor_s = (now - age_s).max(0.0);
+        self.media.sync_live_music_progress();
+        self.sync_music_level_watch();
 
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             self.listen_along_on_playback();
@@ -1942,10 +2471,185 @@ impl AppState {
 
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
             self.load_music_player_state();
-            if self.media.music_panel == Some(MusicPanel::Queue) {
+            if self.media.music_panel == Some(MusicPanel::Queue) || self.media.music_immersion {
                 self.load_music_queue();
             }
         }
+    }
+
+    pub fn should_watch_music_level(&self) -> bool {
+        self.room == Room::Music
+            && self.media.music_immersion
+            && self.chrome.window_focused
+            && self.media.playback.as_ref().is_some_and(|p| p.is_playing())
+            && self.media.music_elsewhere_device_id.is_none()
+            && !self.effective_reduce_motion()
+    }
+
+    pub fn sync_music_level_watch(&self) {
+        let want = self.should_watch_music_level();
+        let prev = self.media.music_level_watching.get();
+        if want != prev {
+            self.media.music_level_watching.set(want);
+            #[cfg(test)]
+            self.media.music_level_watch_log.borrow_mut().push(want);
+            if !want {
+                self.media.reset_music_level_motion();
+            }
+            #[cfg(windows)]
+            if self.status == HostStatus::Connected {
+                self.call_host_async(
+                    "music.levelWatch",
+                    json!({ "on": want }),
+                    |_, _: Result<Value, String>| {},
+                );
+            }
+        } else if !want {
+            self.media.reset_music_level_motion();
+        }
+    }
+
+    pub fn apply_music_level(&mut self, data: &Value) -> bool {
+        if !self.should_watch_music_level() {
+            self.sync_music_level_watch();
+            return false;
+        }
+        let available = data
+            .get("available")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !available {
+            let was = self.media.music_level_available;
+            self.media.music_level_available = false;
+            self.media.music_level_smoothed = 0.0;
+            self.media.music_level_history = [0.0; MUSIC_LEVEL_BAR_COUNT];
+            self.media.reset_music_level_motion();
+            return was;
+        }
+        let raw = data
+            .get("peak")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let prev = self.media.music_level_smoothed;
+        let alpha = if raw > prev { 0.48 } else { 0.16 };
+        let smoothed = (prev + (raw - prev) * alpha).clamp(0.0, 1.0);
+        self.media.music_level_smoothed = smoothed;
+        self.media.music_level_history.rotate_left(1);
+        self.media.music_level_history[MUSIC_LEVEL_BAR_COUNT - 1] = raw.max(smoothed * 0.85);
+        let bg_scale = ((1.0 + smoothed * 0.042) * 200.0).round() / 200.0;
+        if (self.media.music_live_bg_scale.get() - bg_scale).abs() > 1e-4 {
+            self.media.music_live_bg_scale.set(bg_scale);
+        }
+        let bg_glow = ((smoothed * 0.34) * 50.0).round() / 50.0;
+        if (self.media.music_live_bg_glow.get() - bg_glow).abs() > 1e-4 {
+            self.media.music_live_bg_glow.set(bg_glow);
+        }
+        let ring_op = ((0.14 + smoothed * 0.68) * 50.0).round() / 50.0;
+        if (self.media.music_live_ring_opacity.get() - ring_op).abs() > 1e-4 {
+            self.media.music_live_ring_opacity.set(ring_op);
+        }
+        let ring_scale = ((1.0 + smoothed * 0.032) * 250.0).round() / 250.0;
+        if (self.media.music_live_ring_scale.get() - ring_scale).abs() > 1e-4 {
+            self.media.music_live_ring_scale.set(ring_scale);
+        }
+        for (bar, &lvl) in self
+            .media
+            .music_live_bars
+            .iter()
+            .zip(self.media.music_level_history.iter())
+        {
+            let next_rect = music_level_bar_rect(lvl);
+            let cur_rect = bar.get();
+            if (cur_rect[1] - next_rect[1]).abs() >= 0.5
+                || (cur_rect[3] - next_rect[3]).abs() >= 0.5
+            {
+                bar.set(next_rect);
+            }
+        }
+        let was = self.media.music_level_available;
+        self.media.music_level_available = true;
+        !was
+    }
+
+    pub fn wake_immersion_controls(&self, tx: Option<&mut rune::Tx>) {
+        self.media
+            .music_immersion_last_activity_s
+            .set(self.media.music_clock_s);
+        let was_faded = self.media.music_immersion_chrome_faded.replace(false);
+        self.media.music_live_imm_chrome_opacity.set(1.0);
+        if was_faded {
+            self.media.sync_live_music_progress();
+        }
+        if let Some(t) = tx {
+            t.live_only();
+        }
+    }
+
+    pub fn ensure_immersion_palette(
+        &self,
+        track_key: &str,
+        art: Option<&Image>,
+    ) -> Option<CoverPalette> {
+        if track_key.is_empty() {
+            return None;
+        }
+        if let Some(pal) = self.media.music_immersion_palettes.borrow().get(track_key) {
+            return Some(pal.clone());
+        }
+        let img = art?;
+        #[cfg(windows)]
+        if let Some(handle) = self.handle.clone() {
+            {
+                let mut pending = self.media.music_immersion_palette_pending.borrow_mut();
+                if !pending.insert(track_key.to_string()) {
+                    return None;
+                }
+            }
+            let pixels = img.pixels().clone();
+            let key = track_key.to_string();
+            let _ = std::thread::Builder::new()
+                .name("exo-cover-palette".into())
+                .spawn(move || {
+                    let (w, h, rgba) = pixels.to_rgba8();
+                    if w == 0 || h == 0 || rgba.is_empty() {
+                        handle.update_if(move |s, _| {
+                            s.media
+                                .music_immersion_palette_pending
+                                .borrow_mut()
+                                .remove(&key);
+                            false
+                        });
+                        return;
+                    }
+                    let palette = extract_cover_palette(w, h, &rgba);
+                    handle.update(move |s, _| {
+                        s.media
+                            .music_immersion_palette_pending
+                            .borrow_mut()
+                            .remove(&key);
+                        let mut cache = s.media.music_immersion_palettes.borrow_mut();
+                        if cache.len() >= COVER_PALETTE_CACHE_CAP {
+                            cache.clear();
+                        }
+                        cache.insert(key, palette);
+                    });
+                });
+            return None;
+        }
+        let (w, h, rgba) = img.pixels().to_rgba8();
+        if w == 0 || h == 0 || rgba.is_empty() {
+            return None;
+        }
+        let palette = extract_cover_palette(w, h, &rgba);
+        let mut cache = self.media.music_immersion_palettes.borrow_mut();
+        if cache.len() >= COVER_PALETTE_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(track_key.to_string(), palette.clone());
+        Some(palette)
     }
 
     #[cfg(test)]
@@ -1953,117 +2657,268 @@ impl AppState {
         self.music_tick_with_tx(now_s, None)
     }
 
-    pub fn music_tick_with_tx(&mut self, now_s: f64, mut tx: Option<&mut rune::Tx>) -> bool {
+    pub fn music_tick_with_tx(&mut self, now_s: f64, tx: Option<&mut rune::Tx>) -> bool {
         let prev_sec = self.media.music_clock_s.floor() as i64;
         self.media.music_clock_s = now_s;
         let mut redraw = false;
+        let mut next_wake: Option<f64> = None;
+        let mut schedule = |due: f64| {
+            if due > now_s && next_wake.is_none_or(|cur| due < cur) {
+                next_wake = Some(due);
+            }
+        };
 
-        if let Some(deadline) = self.media.music_sleep_deadline_ms
-            && now_epoch_ms() >= deadline
-        {
-            self.media.music_sleep_deadline_ms = None;
-            self.music_control("pause");
-            redraw = true;
+        if let Some(deadline) = self.media.music_sleep_deadline_ms {
+            let wall = now_epoch_ms();
+            if wall >= deadline {
+                self.media.music_sleep_deadline_ms = None;
+                self.media.music_sleep_minutes = None;
+                self.music_control("pause");
+                redraw = true;
+            } else {
+                let remaining_s = (deadline - wall) as f64 / 1000.0;
+                schedule(now_s + remaining_s);
+                if self.room == Room::Music && self.media.music_panel == Some(MusicPanel::Sound) {
+                    let cur_sec = now_s.floor() as i64;
+                    if cur_sec / 60 != prev_sec / 60 {
+                        redraw = true;
+                    }
+                    let rem_mod_s = ((deadline - wall) % 60_000) as f64 / 1000.0;
+                    schedule(now_s + rem_mod_s.max(1.0));
+                }
+            }
         }
 
-        if let Some((_, until)) = self.media.music_bar_failed
-            && now_s >= until
-        {
-            self.media.music_bar_failed = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_bar_failed {
+            if now_s >= until {
+                self.media.music_bar_failed = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, _, _, until)) = self.media.music_track_feedback
-            && now_s >= until
-        {
-            self.media.music_track_feedback = None;
-            redraw = true;
+        if let Some((_, _, _, until)) = self.media.music_track_feedback {
+            if now_s >= until {
+                self.media.music_track_feedback = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, until)) = self.media.music_library_said
-            && now_s >= until
-        {
-            self.media.music_library_said = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_library_said {
+            if now_s >= until {
+                self.media.music_library_said = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if let Some((_, until)) = self.media.music_page_status
-            && now_s >= until
-        {
-            self.media.music_page_status = None;
-            redraw = true;
+        if let Some((_, until)) = self.media.music_page_status {
+            if now_s >= until {
+                self.media.music_page_status = None;
+                redraw = true;
+            } else {
+                schedule(until);
+            }
         }
-        if self.media.music_jam_copied_until_s > 0.0 && now_s >= self.media.music_jam_copied_until_s
-        {
-            self.media.music_jam_copied_until_s = 0.0;
-            redraw = true;
+        if self.media.music_jam_copied_until_s > 0.0 {
+            if now_s >= self.media.music_jam_copied_until_s {
+                self.media.music_jam_copied_until_s = 0.0;
+                redraw = true;
+            } else {
+                schedule(self.media.music_jam_copied_until_s);
+            }
         }
 
         if self.media.music_listen_along.status != ListenAlongStatus::Off {
             let wall = now_epoch_ms();
-            if let Some(away) = self.media.music_listen_along.away_deadline_ms
-                && wall >= away
-            {
-                self.media.music_listen_along.away_deadline_ms = None;
-                self.media.music_listen_along.paused = true;
-                self.media.music_listen_along.status = ListenAlongStatus::Paused;
-                self.music_control("pause");
-                redraw = true;
+            if let Some(away) = self.media.music_listen_along.away_deadline_ms {
+                if wall >= away {
+                    self.media.music_listen_along.away_deadline_ms = None;
+                    self.media.music_listen_along.paused = true;
+                    self.media.music_listen_along.status = ListenAlongStatus::Paused;
+                    self.music_control("pause");
+                    redraw = true;
+                } else {
+                    schedule(now_s + (away - wall) as f64 / 1000.0);
+                }
             }
-            if let Some(end) = self.media.music_listen_along.end_deadline_ms
-                && wall >= end
-            {
-                let name = self
-                    .media
-                    .music_listen_along
-                    .friend
-                    .as_ref()
-                    .map(|f| f.name.clone())
-                    .unwrap_or_default();
-                self.stop_listen_along(Some(format!("{name} stopped listening.")));
-                redraw = true;
+            if let Some(end) = self.media.music_listen_along.end_deadline_ms {
+                if wall >= end {
+                    let name = self
+                        .media
+                        .music_listen_along
+                        .friend
+                        .as_ref()
+                        .map(|f| f.name.clone())
+                        .unwrap_or_default();
+                    self.stop_listen_along(Some(format!("{name} stopped listening.")));
+                    redraw = true;
+                } else {
+                    schedule(now_s + (end - wall) as f64 / 1000.0);
+                }
             }
         }
 
+        self.sync_music_level_watch();
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
-            let cur_sec = now_s.floor() as i64;
-            let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
-            if playing && self.media.music_immersion {
-                if !self.settings.reduce_motion {
+            if self.media.music_home_loading
+                && self.media.music_home_sections.is_empty()
+                && self.media.music_recent.is_empty()
+            {
+                let deadline = self.media.music_home_loading_since_s + MUSIC_HOME_LOAD_TIMEOUT_S;
+                if now_s >= deadline {
+                    self.fail_music_home_load(None);
                     redraw = true;
-                    if let Some(ref mut t) = tx {
-                        t.wake_after(std::time::Duration::from_millis(16));
-                    }
-                } else if self.media.music_lyrics_synced || cur_sec != prev_sec {
-                    redraw = true;
+                } else {
+                    schedule(deadline);
                 }
+            }
+            let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
+            let focused = self.chrome.window_focused;
+            let reduced = self.effective_reduce_motion();
+            if playing && focused {
+                let progress_visible = !self.media.music_immersion
+                    || !self.media.music_immersion_chrome_faded.get()
+                    || self.media.music_seek_preview_ms.is_some();
+                if progress_visible {
+                    let cur_sec = now_s.floor() as i64;
+                    if cur_sec != prev_sec || self.media.music_seek_preview_ms.is_some() {
+                        self.media.sync_live_music_progress();
+                    }
+                    schedule(now_s.floor() + 1.0);
+                }
+            }
+            if self.media.music_immersion {
+                let can_fade = playing
+                    && focused
+                    && !reduced
+                    && self.media.music_immersion_drawer.is_none()
+                    && !self.media.music_seek_dragging
+                    && !self.media.music_volume_dragging;
+                if can_fade {
+                    let fade_at = self.media.music_immersion_last_activity_s.get()
+                        + MUSIC_IMMERSION_CHROME_IDLE_S;
+                    if now_s >= fade_at {
+                        if !self.media.music_immersion_chrome_faded.replace(true) {
+                            self.media.music_live_imm_chrome_opacity.set(0.0);
+                        }
+                    } else {
+                        if self.media.music_immersion_chrome_faded.replace(false) {
+                            self.media.music_live_imm_chrome_opacity.set(1.0);
+                            self.media.sync_live_music_progress();
+                        }
+                        schedule(fade_at);
+                    }
+                } else if self.media.music_immersion_chrome_faded.replace(false) {
+                    self.media.music_live_imm_chrome_opacity.set(1.0);
+                    self.media.sync_live_music_progress();
+                }
+            } else if self.media.music_immersion_chrome_faded.replace(false) {
+                self.media.music_live_imm_chrome_opacity.set(1.0);
+                self.media.sync_live_music_progress();
+            }
+            if playing && focused && self.media.music_immersion {
                 if self.media.music_lyrics_synced && !self.media.music_lyrics_lines.is_empty() {
-                    let active = lyrics_active_index(
-                        &self.media.music_lyrics_lines,
-                        true,
-                        self.media.current_position_ms(),
-                    );
+                    let pos_ms = self.media.current_position_ms();
+                    let active = lyrics_active_index(&self.media.music_lyrics_lines, true, pos_ms);
                     if active != self.media.music_lyrics_scrolled_idx {
                         self.media.music_lyrics_scrolled_idx = active;
-                        if let (Some(idx), Some(t)) = (active, tx) {
-                            t.scroll_into_view(format!("music-lyric-{idx}"));
-                        }
+                        self.media.music_lyrics_scroll_pending = active.is_some();
                         redraw = true;
+                    }
+                    if let Some(pos_ms) = pos_ms {
+                        let active_has_words = !reduced
+                            && active
+                                .and_then(|i| self.media.music_lyrics_lines.get(i))
+                                .is_some_and(|l| !l.words.is_empty());
+                        if active_has_words {
+                            let mut any_sweeping = false;
+                            let mut next_word_start: Option<f64> = None;
+                            if let Some(idx) = active
+                                && let Some(line) = self.media.music_lyrics_lines.get(idx)
+                            {
+                                for (wi, w) in line
+                                    .words
+                                    .iter()
+                                    .take(self.media.music_live_word_colors.len())
+                                    .enumerate()
+                                {
+                                    let col = lyric_word_color(w, pos_ms);
+                                    let cur = self.media.music_live_word_colors[wi].get();
+                                    if (cur.a - col.a).abs() >= 0.02
+                                        || (cur.r - col.r).abs() >= 0.01
+                                        || (cur.g - col.g).abs() >= 0.01
+                                        || (cur.b - col.b).abs() >= 0.01
+                                    {
+                                        self.media.music_live_word_colors[wi].set(col);
+                                    }
+                                    if pos_ms >= w.start && pos_ms < w.end {
+                                        any_sweeping = true;
+                                    } else if w.start > pos_ms {
+                                        next_word_start = Some(
+                                            next_word_start.map_or(w.start, |cur| cur.min(w.start)),
+                                        );
+                                    }
+                                }
+                            }
+                            if any_sweeping {
+                                schedule(now_s + 0.10);
+                            } else if let Some(next_ms) = next_word_start.or_else(|| {
+                                self.media
+                                    .music_lyrics_lines
+                                    .iter()
+                                    .map(|l| l.start)
+                                    .find(|&ms| ms > pos_ms)
+                            }) {
+                                schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                            }
+                        } else if let Some(next_ms) = self
+                            .media
+                            .music_lyrics_lines
+                            .iter()
+                            .map(|l| l.start)
+                            .find(|&ms| ms > pos_ms)
+                        {
+                            schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                        }
                     }
                 }
             } else {
                 if !self.media.music_immersion && self.media.music_lyrics_scrolled_idx.is_some() {
                     self.media.music_lyrics_scrolled_idx = None;
+                    self.media.music_lyrics_scroll_pending = false;
                 }
                 if playing
+                    && focused
                     && self.media.music_panel == Some(MusicPanel::NowPlaying)
-                    && (self.media.music_lyrics_synced || cur_sec != prev_sec)
+                    && self.media.music_lyrics_synced
+                    && !self.media.music_lyrics_lines.is_empty()
                 {
-                    redraw = true;
+                    let pos_ms = self.media.current_position_ms();
+                    let active = lyrics_active_index(&self.media.music_lyrics_lines, true, pos_ms);
+                    if active != self.media.music_lyrics_active_idx {
+                        self.media.music_lyrics_active_idx = active;
+                        redraw = true;
+                    }
+                    if let Some(pos_ms) = pos_ms
+                        && let Some(next_ms) = self
+                            .media
+                            .music_lyrics_lines
+                            .iter()
+                            .map(|l| l.start)
+                            .find(|&ms| ms > pos_ms)
+                    {
+                        schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                    }
                 }
             }
-            if self.media.music_panel == Some(MusicPanel::Friends)
-                && now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S
-            {
-                self.media.music_friends_last_poll_s = now_s;
-                self.load_music_friends();
+            if self.media.music_panel == Some(MusicPanel::Friends) {
+                if now_s - self.media.music_friends_last_poll_s >= FRIENDS_POLL_S {
+                    self.media.music_friends_last_poll_s = now_s;
+                    self.load_music_friends();
+                }
+                schedule(self.media.music_friends_last_poll_s + FRIENDS_POLL_S);
             }
             if self.media.music_panel == Some(MusicPanel::Jam) && self.media.music_service.has_jam()
             {
@@ -2076,7 +2931,11 @@ impl AppState {
                     self.media.music_jam_last_poll_s = now_s;
                     self.load_music_jam();
                 }
+                schedule(self.media.music_jam_last_poll_s + interval);
             }
+        }
+        if let (Some(due), Some(t)) = (next_wake, tx) {
+            t.wake_at(due);
         }
         redraw
     }
@@ -2173,21 +3032,95 @@ impl AppState {
         }
     }
 
-    pub fn load_music_views(&mut self) {
-        self.load_music_views_attempt(self.media.music_start_gen, 0);
+    pub fn apply_music_home_sections(&mut self, sections: Vec<PlayerSection>, explicit: bool) {
+        if explicit || self.media.music_home_sections.is_empty() || !self.media.music_home_frozen {
+            self.media.music_home_sections = sections;
+            self.media.music_home_pending = None;
+            if !self.media.music_home_sections.is_empty() {
+                self.media.music_home_frozen = true;
+            }
+            self.save_music_snapshot();
+        } else {
+            let mut filled = false;
+            for cur in &mut self.media.music_home_sections {
+                if cur.items.is_empty()
+                    && let Some(inc) = sections
+                        .iter()
+                        .find(|s| s.title == cur.title && !s.items.is_empty())
+                {
+                    cur.items = inc.items.clone();
+                    filled = true;
+                }
+            }
+            if filled {
+                self.save_music_snapshot();
+            }
+            if !sections.is_empty() {
+                self.media.music_home_pending = Some(sections);
+            }
+        }
+        self.media.music_home_loading = false;
+        self.media.music_home_error = None;
     }
 
-    fn load_music_views_attempt(&mut self, generation: u64, retry: u32) {
+    pub fn fail_music_home_load(&mut self, message: Option<String>) {
+        self.media.music_home_loading = false;
+        if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
+            let msg = message.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| {
+                format!("Couldn’t load {} Home.", self.media.music_service.label())
+            });
+            self.media.music_home_error = Some(msg);
+        }
+    }
+
+    pub fn apply_music_recent(&mut self, items: Vec<PlayerCard>, explicit: bool) {
+        if !items.is_empty() {
+            self.media.music_home_loading = false;
+            self.media.music_home_error = None;
+        }
+        if explicit || self.media.music_recent.is_empty() || !self.media.music_home_frozen {
+            self.media.music_recent = items;
+            self.media.music_recent_pending = None;
+            self.save_music_snapshot();
+        } else if !items.is_empty() {
+            self.media.music_recent_pending = Some(items);
+        }
+    }
+
+    pub fn load_music_views(&mut self) {
+        self.load_music_views_attempt(self.media.music_start_gen, 0, false);
+    }
+
+    pub fn refresh_music_home(&mut self) {
+        self.media.music_home_frozen = false;
+        self.media.music_home_error = None;
+        if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
+            self.media.music_home_loading = true;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+        }
+        if self.media.music_room_state != MusicRoomState::Running {
+            self.load_music_room();
+            return;
+        }
+        self.load_music_views_attempt(self.media.music_start_gen, 0, true);
+    }
+
+    fn load_music_views_attempt(&mut self, generation: u64, retry: u32, explicit: bool) {
         if self.status == HostStatus::Standalone {
             return;
         }
         let service = self.media.music_service;
         let Some(view_method) = service.view_method() else {
+            self.media.music_home_loading = false;
             return;
         };
         let has_recent = service.has_recent();
         if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
             self.media.music_home_loading = true;
+            if retry == 0 {
+                self.media.music_home_loading_since_s = self.media.music_clock_s;
+            }
+            self.media.music_home_error = None;
         }
         self.load_music_library();
         self.load_music_player_state();
@@ -2195,20 +3128,23 @@ impl AppState {
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let h_home = handle.clone();
             rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "home" }), move |res| {
-                let sections = res
-                    .ok()
-                    .filter(|reply| reply.ok)
-                    .and_then(|reply| reply.data)
-                    .map(|data| data.sections)
-                    .filter(|sections| !sections.is_empty());
+                let (sections, failed, err_msg) = match res {
+                    Ok(reply) if reply.ok => {
+                        let sections = reply
+                            .data
+                            .map(|data| data.sections)
+                            .filter(|sections| !sections.is_empty());
+                        (sections, false, None)
+                    }
+                    Ok(reply) => (None, true, reply.message),
+                    Err(_) => (None, true, None),
+                };
                 h_home.update(move |s, _| {
                     if s.media.music_start_gen != generation || s.media.music_service != service {
                         return;
                     }
                     if let Some(sections) = sections {
-                        s.media.music_home_sections = sections;
-                        s.media.music_home_loading = false;
-                        s.save_music_snapshot();
+                        s.apply_music_home_sections(sections, explicit);
                         return;
                     }
                     if retry < 2
@@ -2231,13 +3167,20 @@ impl AppState {
                                         && s.media.music_room_state == MusicRoomState::Running
                                         && s.media.music_home_sections.is_empty()
                                     {
-                                        s.load_music_views_attempt(generation, next_retry);
+                                        s.load_music_views_attempt(
+                                            generation, next_retry, explicit,
+                                        );
                                     }
                                 });
                             });
                         return;
                     }
-                    s.media.music_home_loading = false;
+                    if failed {
+                        s.fail_music_home_load(err_msg);
+                    } else {
+                        s.media.music_home_loading = false;
+                        s.media.music_home_error = None;
+                    }
                 });
             });
             if has_recent {
@@ -2254,11 +3197,7 @@ impl AppState {
                                 if s.media.music_service != service {
                                     return;
                                 }
-                                if !data.items.is_empty() {
-                                    s.media.music_home_loading = false;
-                                }
-                                s.media.music_recent = data.items;
-                                s.save_music_snapshot();
+                                s.apply_music_recent(data.items, explicit);
                             });
                         }
                     },
@@ -2266,7 +3205,7 @@ impl AppState {
             }
         }
         #[cfg(not(windows))]
-        let _ = (generation, retry, has_recent);
+        let _ = (generation, retry, explicit, has_recent);
     }
 
     pub fn load_music_library(&mut self) {
@@ -2327,11 +3266,18 @@ impl AppState {
                         Ok(reply) => {
                             s.media.music_library_error =
                                 Some(reply.message.unwrap_or_else(|| {
-                                    format!("{} could not load your library.", service.label())
+                                    format!(
+                                        "{} couldn’t load your library. Try again.",
+                                        service.label()
+                                    )
                                 }));
                         }
                         Err(e) => {
-                            s.media.music_library_error = Some(e.to_string());
+                            eprintln!("music library load failed: {e}");
+                            s.media.music_library_error = Some(format!(
+                                "{} couldn’t load your library. Try again.",
+                                service.label()
+                            ));
                         }
                     }
                 });
@@ -2463,7 +3409,7 @@ impl AppState {
     pub fn music_start_create_folder(&mut self) {
         self.media.music_menu = None;
         self.media.music_folder_naming = Some("new".into());
-        self.media.music_folder_name_edit = TextEdit::new("New Folder");
+        self.media.music_folder_name_edit = TextEdit::new("New folder");
     }
 
     pub fn music_start_rename_folder(&mut self, uri: String, current_name: String) {
@@ -2508,8 +3454,10 @@ impl AppState {
                     {
                         s.music_bump_revision();
                     } else {
-                        s.media.music_library_failed =
-                            Some(format!("{} did not take that. Try again.", service.label()));
+                        s.media.music_library_failed = Some(format!(
+                            "{} couldn’t update your library. Try again.",
+                            service.label()
+                        ));
                     }
                 });
             });
@@ -2519,6 +3467,13 @@ impl AppState {
     }
 
     pub fn music_start_new_playlist(&mut self, track_uri: Option<String>) {
+        let return_focus = match &self.media.music_menu {
+            Some(MusicMenu::LibraryCreate) => Some("music-lib-create".to_string()),
+            Some(MusicMenu::TrackMore { anchor_key, .. }) => Some(anchor_key.clone()),
+            Some(MusicMenu::LibraryRow { anchor_key, .. }) => Some(anchor_key.clone()),
+            Some(MusicMenu::PageMore { anchor_key }) => Some(anchor_key.clone()),
+            _ => Some("music-lib-create".to_string()),
+        };
         self.media.music_menu = None;
         let folder = self.media.music_folder_stack.last().map(|f| f.uri.clone());
         let owned_count = self
@@ -2559,7 +3514,7 @@ impl AppState {
                             }
                         } else {
                             s.media.music_library_failed = Some(format!(
-                                "{} could not make a playlist. Try again.",
+                                "{} couldn’t create a playlist. Try again.",
                                 service.label()
                             ));
                         }
@@ -2584,6 +3539,7 @@ impl AppState {
                 cover_preview: None,
                 track_uri,
                 folder_uri: folder,
+                return_focus,
                 busy: false,
                 error: None,
             });
@@ -2598,6 +3554,11 @@ impl AppState {
         privacy: Option<String>,
         image_url: String,
     ) {
+        let return_focus = match &self.media.music_menu {
+            Some(MusicMenu::PageMore { anchor_key }) => Some(anchor_key.clone()),
+            Some(MusicMenu::LibraryRow { anchor_key, .. }) => Some(anchor_key.clone()),
+            _ => Some("music-page-more-btn".to_string()),
+        };
         self.media.music_menu = None;
         self.media.music_playlist_sheet = Some(PlaylistSheetState {
             uri: Some(uri),
@@ -2612,6 +3573,7 @@ impl AppState {
             cover_preview: None,
             track_uri: None,
             folder_uri: None,
+            return_focus,
             busy: false,
             error: None,
         });
@@ -2690,7 +3652,10 @@ impl AppState {
                                 sh.busy = false;
                                 sh.error =
                                     Some(res.ok().and_then(|r| r.message).unwrap_or_else(|| {
-                                        format!("{} did not take that. Try again.", service.label())
+                                        format!(
+                                            "{} couldn’t update the playlist picture. Try again.",
+                                            service.label()
+                                        )
                                     }));
                             }
                         });
@@ -2736,7 +3701,10 @@ impl AppState {
                 }
                 other => {
                     let msg = other.ok().and_then(|r| r.message).unwrap_or_else(|| {
-                        format!("{} did not take that. Try again.", service.label())
+                        format!(
+                            "{} couldn’t save playlist changes. Try again.",
+                            service.label()
+                        )
                     });
                     handle.update(move |s, _| {
                         if let Some(ref mut sh) = s.media.music_playlist_sheet {
@@ -2840,7 +3808,6 @@ impl AppState {
         }
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let q_sent = query.clone();
             rpc.call::<_, PlayerViewReply>(
                 view_method,
                 &json!({ "view": "songs", "query": query, "offset": offset }),
@@ -2882,14 +3849,20 @@ impl AppState {
                             Ok(reply) => {
                                 s.media.music_songs_error =
                                     Some(reply.message.unwrap_or_else(|| {
-                                        format!("{} could not load your songs.", service.label())
+                                        format!(
+                                            "{} couldn’t load your songs. Try again.",
+                                            service.label()
+                                        )
                                     }));
                             }
                             Err(e) => {
-                                s.media.music_songs_error = Some(e.to_string());
+                                eprintln!("music songs load failed: {e}");
+                                s.media.music_songs_error = Some(format!(
+                                    "{} couldn’t load your songs. Try again.",
+                                    service.label()
+                                ));
                             }
                         }
-                        let _ = q_sent;
                     });
                 },
             );
@@ -2908,7 +3881,7 @@ impl AppState {
         };
         let (params, ratings_uri, auto_edit) = match &self.media.music_nav {
             MusicNav::Home => {
-                self.load_music_views();
+                self.refresh_music_home();
                 return;
             }
             MusicNav::Songs => {
@@ -2998,11 +3971,18 @@ impl AppState {
                     }
                     Ok(reply) => {
                         s.media.music_page_error = Some(reply.message.unwrap_or_else(|| {
-                            format!("{} could not load this page.", service.label())
+                            format!(
+                                "{} couldn’t load this page. Go back and try again.",
+                                service.label()
+                            )
                         }));
                     }
                     Err(e) => {
-                        s.media.music_page_error = Some(e);
+                        eprintln!("music page load failed: {e}");
+                        s.media.music_page_error = Some(format!(
+                            "{} couldn’t load this page. Go back and try again.",
+                            service.label()
+                        ));
                     }
                 }
             },
@@ -3107,7 +4087,8 @@ impl AppState {
                                 }
                             }
                         } else {
-                            s.media.music_page_failed = Some("Didn't work. Try again.".into());
+                            s.media.music_page_failed =
+                                Some("Couldn’t load more items. Try again.".into());
                         }
                     });
                 },
@@ -3169,7 +4150,7 @@ impl AppState {
                         s.load_music_playback();
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not start playback. Try again.", service.label()),
+                            format!("{} couldn’t start playback. Try again.", service.label()),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3193,6 +4174,9 @@ impl AppState {
     ) {
         if uri.is_empty() {
             return;
+        }
+        if !self.media.music_home_sections.is_empty() {
+            self.media.music_home_frozen = true;
         }
         self.media.music_last_play_request = Some(uri.to_string());
         if self.status == HostStatus::Standalone {
@@ -3228,7 +4212,7 @@ impl AppState {
                         s.load_music_playback();
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not start playback. Try again.", service.label()),
+                            format!("{} couldn’t start playback. Try again.", service.label()),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3277,7 +4261,10 @@ impl AppState {
                         }
                     } else {
                         s.media.music_bar_failed = Some((
-                            format!("{} did not take that. Try again.", service.label()),
+                            format!(
+                                "{} couldn’t complete that action. Try again.",
+                                service.label()
+                            ),
                             s.media.music_clock_s + 4.5,
                         ));
                     }
@@ -3315,7 +4302,8 @@ impl AppState {
                                 edit: false,
                             });
                         } else {
-                            s.media.music_page_failed = Some("Didn't work. Try again.".into());
+                            s.media.music_page_failed =
+                                Some("Couldn’t start radio. Try again.".into());
                         }
                     });
                 },
@@ -3497,11 +4485,18 @@ impl AppState {
                         }
                         Ok(reply) => {
                             s.media.music_queue_error = Some(reply.message.unwrap_or_else(|| {
-                                format!("{} could not load the queue.", service.label())
+                                format!(
+                                    "{} couldn’t load the queue. Close and reopen it to try again.",
+                                    service.label()
+                                )
                             }));
                         }
                         Err(e) => {
-                            s.media.music_queue_error = Some(e.to_string());
+                            eprintln!("music queue load failed: {e}");
+                            s.media.music_queue_error = Some(format!(
+                                "{} couldn’t load the queue. Close and reopen it to try again.",
+                                service.label()
+                            ));
                         }
                     }
                 });
@@ -3567,6 +4562,9 @@ impl AppState {
         self.media.music_lyrics_loading = true;
         self.media.music_lyrics_error = None;
         self.media.music_lyrics_lines.clear();
+        self.media.music_lyrics_synced = false;
+        self.media.music_lyrics_active_idx = None;
+        self.media.music_lyrics_scrolled_idx = None;
         let target_uri = uri.to_string();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
@@ -3589,10 +4587,15 @@ impl AppState {
                                 }
                             }
                             Ok(reply) => {
-                                s.media.music_lyrics_error = reply.message;
+                                s.media.music_lyrics_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load lyrics. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_lyrics_error = Some(e.to_string());
+                                eprintln!("music lyrics load failed: {e}");
+                                s.media.music_lyrics_error =
+                                    Some("Couldn’t load lyrics. Try again.".into());
                             }
                         }
                     });
@@ -3639,10 +4642,15 @@ impl AppState {
                                 }
                             }
                             Ok(reply) => {
-                                s.media.music_related_error = reply.message;
+                                s.media.music_related_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load related music. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_related_error = Some(e.to_string());
+                                eprintln!("music related load failed: {e}");
+                                s.media.music_related_error =
+                                    Some("Couldn’t load related music. Try again.".into());
                             }
                         }
                     });
@@ -3679,10 +4687,16 @@ impl AppState {
                                     reply.data.map(|d| d.devices).unwrap_or_default();
                             }
                             Ok(reply) => {
-                                s.media.music_devices_error = reply.message;
+                                s.media.music_devices_error = Some(reply.message.unwrap_or_else(
+                                    || "Couldn’t load devices. Close and reopen Play on to try again.".into(),
+                                ));
                             }
                             Err(e) => {
-                                s.media.music_devices_error = Some(e.to_string());
+                                eprintln!("music devices load failed: {e}");
+                                s.media.music_devices_error = Some(
+                                    "Couldn’t load devices. Close and reopen Play on to try again."
+                                        .into(),
+                                );
                             }
                         }
                     });
@@ -3709,7 +4723,8 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_devices_error = Some("Didn't work. Try again.".into());
+                            s.media.music_devices_error =
+                                Some("Couldn’t switch playback device. Try again.".into());
                         }
                         s.load_music_devices();
                         s.load_music_player_state();
@@ -3748,10 +4763,16 @@ impl AppState {
                                 s.media.music_friends = list;
                             }
                             Ok(reply) => {
-                                s.media.music_friends_error = reply.message;
+                                s.media.music_friends_error = Some(reply.message.unwrap_or_else(
+                                    || "Couldn’t load friend activity. Close and reopen it to try again.".into(),
+                                ));
                             }
                             Err(e) => {
-                                s.media.music_friends_error = Some(e.to_string());
+                                eprintln!("music friends load failed: {e}");
+                                s.media.music_friends_error = Some(
+                                    "Couldn’t load friend activity. Close and reopen it to try again."
+                                        .into(),
+                                );
                             }
                         }
                     });
@@ -3785,10 +4806,14 @@ impl AppState {
                             }
                         }
                         Ok(reply) => {
-                            s.media.music_jam_error = reply.message;
+                            s.media.music_jam_error = Some(reply.message.unwrap_or_else(|| {
+                                "Couldn’t load Jam. Close and reopen it to try again.".into()
+                            }));
                         }
                         Err(e) => {
-                            s.media.music_jam_error = Some(e.to_string());
+                            eprintln!("music jam load failed: {e}");
+                            s.media.music_jam_error =
+                                Some("Couldn’t load Jam. Close and reopen it to try again.".into());
                         }
                     }
                 });
@@ -3816,9 +4841,12 @@ impl AppState {
                     s.media.music_jam_busy = false;
                     if !res.ok().is_some_and(|r| r.ok) {
                         s.media.music_jam_error = Some(match action_owned.as_str() {
-                            "jamStart" => "Spotify could not start a Jam. Try again.".into(),
-                            "jamJoin" => "Spotify could not join that Jam. Check the link.".into(),
-                            _ => "Spotify did not take that. Try again.".into(),
+                            "jamStart" => "Spotify couldn’t start a Jam. Try again.".into(),
+                            "jamJoin" => {
+                                "Spotify couldn’t join that Jam. Check the link and try again."
+                                    .into()
+                            }
+                            _ => "Spotify couldn’t update the Jam. Try again.".into(),
                         });
                     }
                     s.load_music_jam();
@@ -3890,10 +4918,15 @@ impl AppState {
                                 s.media.music_credits_data = reply.data;
                             }
                             Ok(reply) => {
-                                s.media.music_credits_error = reply.message;
+                                s.media.music_credits_error =
+                                    Some(reply.message.unwrap_or_else(|| {
+                                        "Couldn’t load credits. Try again.".into()
+                                    }));
                             }
                             Err(e) => {
-                                s.media.music_credits_error = Some(e.to_string());
+                                eprintln!("music credits load failed: {e}");
+                                s.media.music_credits_error =
+                                    Some("Couldn’t load credits. Try again.".into());
                             }
                         }
                     });
@@ -3931,10 +4964,16 @@ impl AppState {
                                     s.media.music_sound_spotify = reply.data;
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = reply.message;
+                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                        || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
+                                    ));
                                 }
                                 Err(e) => {
-                                    s.media.music_sound_error = Some(e.to_string());
+                                    eprintln!("music sound load failed: {e}");
+                                    s.media.music_sound_error = Some(
+                                        "Couldn’t load sound settings. Close and reopen Sound to try again."
+                                            .into(),
+                                    );
                                 }
                             }
                         });
@@ -3959,10 +4998,16 @@ impl AppState {
                                     }
                                 }
                                 Ok(reply) => {
-                                    s.media.music_sound_error = reply.message;
+                                    s.media.music_sound_error = Some(reply.message.unwrap_or_else(
+                                        || "Couldn’t load sound settings. Close and reopen Sound to try again.".into(),
+                                    ));
                                 }
                                 Err(e) => {
-                                    s.media.music_sound_error = Some(e.to_string());
+                                    eprintln!("music sound load failed: {e}");
+                                    s.media.music_sound_error = Some(
+                                        "Couldn’t load sound settings. Close and reopen Sound to try again."
+                                            .into(),
+                                    );
                                 }
                             }
                         });
@@ -3994,7 +5039,7 @@ impl AppState {
                 handle.update(move |s, _| {
                     if !res.ok().is_some_and(|r| r.ok) {
                         s.media.music_sound_failed =
-                            Some("Spotify did not take that. Try again.".into());
+                            Some("Spotify couldn’t update sound settings. Try again.".into());
                     }
                     s.load_music_sound();
                 });
@@ -4021,8 +5066,10 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed =
-                                Some(format!("{} did not take that. Try again.", service.label()));
+                            s.media.music_sound_failed = Some(format!(
+                                "{} couldn’t update audio quality. Try again.",
+                                service.label()
+                            ));
                         }
                         s.load_music_sound();
                     });
@@ -4049,8 +5096,10 @@ impl AppState {
                 move |res| {
                     handle.update(move |s, _| {
                         if !res.ok().is_some_and(|r| r.ok) {
-                            s.media.music_sound_failed =
-                                Some(format!("{} did not take that. Try again.", service.label()));
+                            s.media.music_sound_failed = Some(format!(
+                                "{} couldn’t change playback speed. Try again.",
+                                service.label()
+                            ));
                             s.load_music_player_state();
                         }
                     });
@@ -4063,6 +5112,7 @@ impl AppState {
 
     pub fn music_set_sleep_minutes(&mut self, minutes: Option<i64>) {
         self.media.music_menu = None;
+        self.media.music_sleep_minutes = minutes;
         self.media.music_sleep_deadline_ms = minutes.map(|m| now_epoch_ms() + m * 60_000);
     }
 
@@ -4555,6 +5605,7 @@ impl AppState {
             self.media.music_playback_anchor_s = self.media.music_clock_s;
         }
         self.media.music_seek_preview_ms = None;
+        self.media.sync_live_music_progress();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let sent_ms = now_epoch_ms();
@@ -4591,6 +5642,216 @@ impl AppState {
         self.music_seek_ms((pos + delta_ms).max(0.0));
         true
     }
+}
+
+#[derive(Debug, Clone)]
+pub enum MusicFallbackPlay {
+    Context(String),
+    Track {
+        uri: String,
+        title: String,
+        artist: String,
+        context: Option<String>,
+        index: Option<usize>,
+    },
+    Card(PlayerCard),
+}
+
+impl AppState {
+    pub fn music_fallback_play_target(&self) -> Option<MusicFallbackPlay> {
+        if let Some(ref last) = self.media.music_last_play_request
+            && !last.is_empty()
+        {
+            if last.contains(":track:") {
+                return Some(MusicFallbackPlay::Track {
+                    uri: last.clone(),
+                    title: self
+                        .media
+                        .music_player_title
+                        .clone()
+                        .unwrap_or_else(|| "Last played".into()),
+                    artist: String::new(),
+                    context: None,
+                    index: None,
+                });
+            }
+            return Some(MusicFallbackPlay::Context(last.clone()));
+        }
+        if let Some(t) = self
+            .media
+            .music_queue_history
+            .iter()
+            .find(|t| !t.uri.is_empty())
+        {
+            return Some(MusicFallbackPlay::Track {
+                uri: t.uri.clone(),
+                title: t.title.clone(),
+                artist: t.artist_line(),
+                context: None,
+                index: None,
+            });
+        }
+        match &self.media.music_nav {
+            MusicNav::Songs => {
+                if let Some((idx, t)) = self
+                    .media
+                    .music_songs_tracks
+                    .iter()
+                    .enumerate()
+                    .find(|(_, t)| !t.uri.is_empty())
+                {
+                    return Some(MusicFallbackPlay::Track {
+                        uri: t.uri.clone(),
+                        title: t.title.clone(),
+                        artist: t.artist_line(),
+                        context: None,
+                        index: Some(idx),
+                    });
+                }
+            }
+            MusicNav::Collection { uri, .. } => {
+                if let Some(ref data) = self.media.music_page_data
+                    && let Some((idx, t)) = data
+                        .tracks
+                        .iter()
+                        .enumerate()
+                        .find(|(_, t)| !t.uri.is_empty())
+                {
+                    return Some(MusicFallbackPlay::Track {
+                        uri: t.uri.clone(),
+                        title: t.title.clone(),
+                        artist: t.artist_line(),
+                        context: (!uri.is_empty()).then(|| uri.clone()),
+                        index: Some(idx),
+                    });
+                }
+                if !uri.is_empty() {
+                    return Some(MusicFallbackPlay::Context(uri.clone()));
+                }
+            }
+            MusicNav::Search => {
+                if let Some(ref data) = self.media.music_page_data {
+                    if let Some(t) = data.tracks.iter().find(|t| !t.uri.is_empty()) {
+                        return Some(MusicFallbackPlay::Track {
+                            uri: t.uri.clone(),
+                            title: t.title.clone(),
+                            artist: t.artist_line(),
+                            context: None,
+                            index: None,
+                        });
+                    }
+                    if let Some(card) = data
+                        .sections
+                        .iter()
+                        .flat_map(|sec| sec.items.iter())
+                        .find(|c| !c.uri.is_empty() && c.kind != "folder")
+                    {
+                        return Some(MusicFallbackPlay::Card(card.clone()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(card) = self
+            .media
+            .music_recent
+            .iter()
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        if let Some(card) = self
+            .media
+            .music_home_sections
+            .iter()
+            .flat_map(|sec| sec.items.iter())
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        if let Some(card) = self
+            .media
+            .music_library
+            .iter()
+            .find(|c| !c.uri.is_empty() && c.kind != "folder")
+        {
+            return Some(MusicFallbackPlay::Card(card.clone()));
+        }
+        None
+    }
+
+    pub fn music_transport_toggle(&mut self) {
+        if self.media.playback.as_ref().is_some_and(|p| p.has_track()) {
+            self.music_control("toggle");
+            return;
+        }
+        let Some(target) = self.music_fallback_play_target() else {
+            return;
+        };
+        let standalone = self.status == HostStatus::Standalone;
+        match target {
+            MusicFallbackPlay::Card(card) => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title: card.title.clone(),
+                        artist: card.subtitle.clone(),
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_card(&card);
+            }
+            MusicFallbackPlay::Track {
+                uri,
+                title,
+                artist,
+                context,
+                index,
+            } => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title,
+                        artist,
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_uri(&uri, context.as_deref(), index);
+            }
+            MusicFallbackPlay::Context(ctx) => {
+                if standalone {
+                    self.media.playback = Some(MusicPlayback {
+                        provider: self.media.music_service.id().into(),
+                        source: "session".into(),
+                        status: "playing".into(),
+                        title: self
+                            .media
+                            .music_player_title
+                            .clone()
+                            .unwrap_or_else(|| "Playing".into()),
+                        can_play: true,
+                        can_pause: true,
+                        can_prev: true,
+                        can_next: true,
+                        ..Default::default()
+                    });
+                }
+                self.music_play_context(&ctx);
+            }
+        }
+    }
 
     pub fn music_control(&mut self, action: &str) {
         let wire_action = if action == "prev" { "previous" } else { action };
@@ -4609,7 +5870,11 @@ impl AppState {
                 "pause" => pb.status = "paused".into(),
                 _ => {}
             }
+            if pb.is_playing() && !self.media.music_home_sections.is_empty() {
+                self.media.music_home_frozen = true;
+            }
         }
+        self.sync_music_level_watch();
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             rpc.call::<_, MusicControlReply>(
@@ -4765,12 +6030,20 @@ impl AppState {
         self.pc.settings_section = crate::pc_state::SettingsSection::Capture;
     }
 
+    fn clear_capture_viewer_popups(&mut self) {
+        self.media.captures_ui.viewer_more_open = false;
+        self.media.captures_ui.viewer_share_open = false;
+        self.media.captures_ui.viewer_info_open = false;
+        self.media.viewer_note = None;
+    }
+
     pub fn open_captures(&mut self, game_id: Option<String>) {
         self.media.captures_open = true;
         self.media.capture_popover_open = false;
         self.media.capture_game_filter = game_id;
         self.media.open_capture_id = None;
         self.media.clip_player = None;
+        self.clear_capture_viewer_popups();
         self.load_captures();
         self.sync_mouse_panel_visibility();
     }
@@ -4782,6 +6055,7 @@ impl AppState {
         self.media.snip_editor = None;
         self.media.captures_ui.send_dialog.open = false;
         self.media.captures_ui.selection = None;
+        self.clear_capture_viewer_popups();
         self.media.lightbox.close();
         self.media.lightbox_urls.clear();
         self.media.clip_player = None;
@@ -4812,6 +6086,17 @@ impl AppState {
                     match res {
                         Ok(list) => {
                             s.media.captures_ui.list_failed = false;
+                            let scale = s.effective_scale();
+                            for item in list.items.iter().take(15) {
+                                let src =
+                                    item.thumb.as_deref().filter(|u| !u.is_empty()).or_else(|| {
+                                        (item.kind == "image" && !item.url.is_empty())
+                                            .then_some(item.url.as_str())
+                                    });
+                                if let Some(u) = src {
+                                    let _ = s.capture_thumb_image(u, scale);
+                                }
+                            }
                             s.media.capture_items = list.items;
                         }
                         Err(_) => {
@@ -4829,6 +6114,9 @@ impl AppState {
         self.media.trim_end_pct = 1.0;
         self.media.clip_player = None;
         self.media.clip_playing = false;
+        self.media.captures_ui.clip_speed = 1.0;
+        self.media.captures_ui.clip_loop = false;
+        self.clear_capture_viewer_popups();
 
         let Some(url) = self
             .media
@@ -4864,7 +6152,13 @@ impl AppState {
         }
         let player = Player::file(path);
         player.set_muted(self.media.clip_muted);
-        player.set_looping(true);
+        player.set_looping(self.media.captures_ui.clip_loop);
+        let speed = if self.media.captures_ui.clip_speed > 0.1 {
+            self.media.captures_ui.clip_speed
+        } else {
+            1.0
+        };
+        player.set_rate(speed);
         player.play();
         self.media.clip_player = Some(player);
         self.media.clip_playing = true;
@@ -4878,6 +6172,11 @@ impl AppState {
         self.media.clip_player = None;
         self.media.clip_playing = false;
         self.media.open_capture_id = None;
+        self.media.clip_editor_open = false;
+        self.media.snip_editor = None;
+        self.media.captures_ui.clip_speed = 1.0;
+        self.media.captures_ui.clip_loop = false;
+        self.clear_capture_viewer_popups();
     }
 
     pub fn toggle_clip_play(&mut self) {
@@ -4958,7 +6257,7 @@ pub fn apply_music_start_reply(
             }
             if attempt >= MUSIC_START_MAX_ATTEMPTS {
                 if media.music_room_state != MusicRoomState::Running {
-                    let msg = format!("{} did not open. Try again.", media.music_service.label());
+                    let msg = format!("{} didn’t open. Try again.", media.music_service.label());
                     media.music_room_message = Some(msg.clone());
                     media.music_room_state = MusicRoomState::Error(msg);
                 }
@@ -4977,6 +6276,8 @@ pub fn apply_music_start_reply(
         Ok(reply) if reply.state == "signedOut" => {
             media.music_room_state = MusicRoomState::SignedOut;
             media.music_room_message = reply.message;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             if in_music_room && media.music_sign_in_pending && attempt < MUSIC_SIGN_IN_MAX_ATTEMPTS
             {
                 MusicStartAction::RetryAfter {
@@ -4990,6 +6291,8 @@ pub fn apply_music_start_reply(
         Ok(reply) if reply.state == "notPremium" => {
             media.music_room_state = MusicRoomState::NotPremium;
             media.music_room_message = reply.message;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             if in_music_room && media.music_sign_in_pending && attempt < MUSIC_SIGN_IN_MAX_ATTEMPTS
             {
                 MusicStartAction::RetryAfter {
@@ -5002,17 +6305,23 @@ pub fn apply_music_start_reply(
         }
         Ok(reply) => {
             media.music_sign_in_pending = false;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             let msg = reply
                 .message
-                .unwrap_or_else(|| "Unable to start music engine.".into());
+                .unwrap_or_else(|| "Exo couldn’t start the music player. Try again.".into());
             media.music_room_message = Some(msg.clone());
             media.music_room_state = MusicRoomState::Error(msg);
             MusicStartAction::Stop
         }
         Err(err) => {
+            eprintln!("music start failed: {err}");
             media.music_sign_in_pending = false;
-            media.music_room_message = Some(err.clone());
-            media.music_room_state = MusicRoomState::Error(err);
+            media.music_home_loading = false;
+            media.music_home_error = None;
+            let msg = "Exo couldn’t start the music player. Try again.".to_string();
+            media.music_room_message = Some(msg.clone());
+            media.music_room_state = MusicRoomState::Error(msg);
             MusicStartAction::Stop
         }
     }

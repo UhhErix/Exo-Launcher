@@ -1,68 +1,15 @@
-use crate::settings::{set_btn, set_danger_btn, settings_card};
+use crate::settings_shell::{
+    Group, SetRow, card_block, card_note, controls, divider, settings_card,
+};
 use crate::settings_state::{BackupOp, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
 use exo_kit::{
-    BG, FG, RADIUS_SMALL, bad, fg_muted, glass_rim_bottom, glass_rim_top, hairline, scaled,
-    type_body, type_section, type_small,
+    BG, Btn, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, fg_muted, glass_rim_bottom, glass_rim_top,
+    type_small,
 };
-use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{ScrollFade, ScrollSpec, col, text};
 
-fn row_box(
-    key: &str,
-    title: &str,
-    detail: Option<&str>,
-    error: Option<&str>,
-    highlight: bool,
-    control: El,
-) -> El {
-    let mut left = col().grow(1.0).min_w(0.0).gap(3.0).child(
-        text(title.to_string())
-            .key(format!("set-label-{title}"))
-            .font(TextStyle::new(scaled(13.0), 500.0))
-            .color(FG),
-    );
-    if let Some(sub) = detail {
-        left = left.child(
-            text(sub.to_string())
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(fg_muted())
-                .wrap(),
-        );
-    }
-    if let Some(err) = error {
-        left = left.child(
-            text(err.to_string())
-                .font(TextStyle::new(scaled(12.0), 400.0))
-                .color(bad())
-                .wrap(),
-        );
-    }
-    let mut wrap = el().key(key.to_string()).w_full().py(12.0).px(18.0);
-    if highlight {
-        wrap = wrap.fill(FG.alpha(0.06));
-    }
-    wrap.child(
-        row()
-            .w_full()
-            .min_h(38.0)
-            .gap(16.0)
-            .justify_between()
-            .center_y()
-            .child(left)
-            .child(control),
-    )
-}
-
-fn sec_head(title: &str) -> El {
-    row().w_full().min_h(28.0).px(2.0).center_y().child(
-        text(title.to_string())
-            .key(format!("set-sec-head-{title}"))
-            .font(type_section())
-            .color(FG),
-    )
-}
-
-pub fn backup_section(s: &AppState) -> El {
+pub fn backup_section(s: &AppState) -> Group {
     let today = today_utc_ymd();
     let last_label = match s.pc.backup.as_ref() {
         None => String::new(),
@@ -84,96 +31,74 @@ pub fn backup_section(s: &AppState) -> El {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
 
     let now_disabled = held.is_some() || busy.is_some_and(|b| b != BackupOp::Now);
-    let mut now_btn = set_btn(
+    let now_btn = Btn::secondary(
         "set-backup-now",
         if busy == Some(BackupOp::Now) {
             "Backing up…"
         } else {
             "Back up now"
         },
-        None,
     )
     .disabled(now_disabled)
-    .opacity(if now_disabled { 0.45 } else { 1.0 });
-    if !now_disabled {
-        now_btn = now_btn.on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Now));
-    }
+    .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Now));
 
-    let mut export_btn = set_btn(
+    let export_btn = Btn::secondary(
         "set-backup-export",
         if busy == Some(BackupOp::Export) {
             "Exporting…"
         } else {
             "Export"
         },
-        None,
     )
     .disabled(locked)
-    .opacity(if locked { 0.45 } else { 1.0 });
-    if !locked {
-        export_btn = export_btn.on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Export));
-    }
+    .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Export));
 
     let import_ctrl = if s.wp4.backup_confirm_import {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(
-                set_btn("set-backup-import-cancel", "Cancel", None)
-                    .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
+        controls(vec![
+            Btn::secondary("set-backup-import-cancel", "Cancel")
+                .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
+            Btn::danger(
+                "set-backup-import-confirm",
+                "Replace what’s here and restart?",
             )
-            .child(
-                set_danger_btn(
-                    "set-backup-import-confirm",
-                    "Replace what's here and restart?",
-                    None,
-                )
-                .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
-            )
+            .armed(true)
+            .disabled(locked)
+            .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
+        ])
     } else {
-        let mut btn = set_btn(
+        Btn::secondary(
             "set-backup-import",
             if busy == Some(BackupOp::Import) {
                 "Importing…"
             } else {
                 "Import"
             },
-            None,
         )
         .disabled(locked)
-        .opacity(if locked { 0.45 } else { 1.0 });
-        if !locked {
-            btn = btn.on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true);
-        }
-        btn
+        .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = true)
     };
 
     let mut card = settings_card()
-        .child(row_box(
-            "general-last-backup",
-            "Last backup",
-            None,
-            failed(BackupOp::Now),
-            hi("general-last-backup"),
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(text(last_label).font(type_small()).color(fg_muted()))
-                .child(now_btn),
-        ))
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(row_box(
-            "general-backup-file",
-            "Backup file",
-            None,
-            failed(BackupOp::Export).or_else(|| failed(BackupOp::Import)),
-            hi("general-backup-file"),
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(export_btn)
-                .child(import_ctrl),
-        ));
+        .child(
+            SetRow::new("Last backup")
+                .key("general-last-backup")
+                .error(failed(BackupOp::Now))
+                .highlight(hi("general-last-backup"))
+                .control(controls(vec![
+                    text(last_label).font(type_small()).color(fg_muted()),
+                    now_btn,
+                ]))
+                .build(),
+        )
+        .child(divider())
+        .child(
+            SetRow::new("Backup file")
+                .key("general-backup-file")
+                .error(failed(BackupOp::Export).or_else(|| failed(BackupOp::Import)))
+                .highlight(hi("general-backup-file"))
+                .control(controls(vec![export_btn, import_ctrl]))
+                .build(),
+        );
 
     let note = s
         .wp4
@@ -188,59 +113,37 @@ pub fn backup_section(s: &AppState) -> El {
         .filter(|n| !n.is_empty());
 
     if let Some(line) = note {
-        card = card.child(el().w_full().h(1.0).fill(hairline())).child(
-            el().w_full()
-                .px(18.0)
-                .py(10.0)
-                .child(text(line.to_string()).font(type_small()).color(FG).wrap()),
-        );
+        card = card.child(divider()).child(card_note(line, FG));
     }
     if let Some(line) = held {
-        card = card.child(el().w_full().h(1.0).fill(hairline())).child(
-            el().w_full()
-                .px(18.0)
-                .py(10.0)
-                .child(text(line.to_string()).font(type_small()).color(FG).wrap()),
-        );
+        card = card.child(divider()).child(card_note(line, FG));
     } else if let Some(out) = s.wp4.backup_outcome.as_ref().filter(|o| o.ok) {
-        card = card.child(el().w_full().h(1.0).fill(hairline())).child(
-            el().w_full().px(18.0).py(10.0).child(
-                text(out.text.clone())
-                    .font(type_small())
-                    .color(fg_muted())
-                    .wrap(),
-            ),
-        );
+        card = card
+            .child(divider())
+            .child(card_note(out.text.clone(), fg_muted()));
     }
 
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(sec_head("Backups"))
-        .child(card)
+    Group::card("Backups", None, card)
 }
 
-pub fn privacy_section(s: &AppState) -> El {
+pub fn privacy_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let viewing = s.wp4.privacy_viewing;
 
-    let mut card = settings_card().child(row_box(
-        "about-privacy-sent",
-        "What's sent",
-        None,
-        None,
-        hi("about-privacy-sent"),
-        set_btn(
-            "set-privacy-view",
-            if viewing { "Hide" } else { "View" },
-            None,
-        )
-        .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
-    ));
+    let mut card = settings_card().child(
+        SetRow::new("What's sent")
+            .key("about-privacy-sent")
+            .highlight(hi("about-privacy-sent"))
+            .control(
+                Btn::secondary("set-privacy-view", if viewing { "Hide" } else { "View" })
+                    .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
+            )
+            .build(),
+    );
 
     if viewing {
         let body = if s.wp4.privacy_failed {
-            text("What was sent could not be read.")
+            text("Exo couldn’t read what was sent. Try again.")
                 .font(type_small())
                 .color(fg_muted())
                 .wrap()
@@ -253,80 +156,71 @@ pub fn privacy_section(s: &AppState) -> El {
                     .font(type_small())
                     .color(fg_muted()),
                 Some(list) => {
-                    let mut items = col().w_full().gap(8.0);
+                    let mut items = col().w_full().min_w(0.0).gap(8.0);
                     for (idx, payload) in list.iter().enumerate() {
                         items = items.child(
-                            el().key(format!("privacy-payload-{idx}"))
+                            col()
+                                .key(format!("privacy-payload-{idx}"))
                                 .w_full()
+                                .min_w(0.0)
                                 .padding(10.0)
                                 .radius(RADIUS_SMALL)
                                 .fill(BG)
                                 .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
                                 .child(
                                     text(payload.clone())
-                                        .font(TextStyle::new(scaled(12.0), 400.0))
+                                        .w_full()
+                                        .font(type_small())
                                         .color(fg_muted())
-                                        .wrap(),
+                                        .wrap_anywhere(),
                                 ),
                         );
                     }
                     col()
                         .key("privacy-payloads-scroll")
                         .w_full()
+                        .min_w(0.0)
                         .max_h(240.0)
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })
+                        .scroll_fade(
+                            ScrollFade::strength(0.0)
+                                .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+                        )
                         .child(items)
                 }
             }
         };
-        card = card
-            .child(el().w_full().h(1.0).fill(hairline()))
-            .child(el().w_full().px(18.0).py(12.0).child(body));
+        card = card.child(divider()).child(card_block(body));
     }
 
     let delete_ctrl = if s.wp4.privacy_confirming {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(
-                set_btn("set-privacy-cancel", "Cancel", None)
-                    .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
-            )
-            .child(
-                set_danger_btn("set-privacy-delete-go", "Delete", None)
-                    .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
-            )
+        controls(vec![
+            Btn::secondary("set-privacy-cancel", "Cancel")
+                .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
+            Btn::danger("set-privacy-delete-go", "Delete")
+                .armed(true)
+                .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
+        ])
     } else {
-        set_btn("set-privacy-delete", "Delete", None)
-            .cursor(Cursor::Pointer)
+        Btn::secondary("set-privacy-delete", "Delete")
             .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true)
     };
 
-    card = card
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(row_box(
-            "about-privacy-delete",
-            "Delete my data",
-            None,
-            None,
-            hi("about-privacy-delete"),
-            delete_ctrl,
-        ));
+    card = card.child(divider()).child(
+        SetRow::new("Delete my data")
+            .key("about-privacy-delete")
+            .highlight(hi("about-privacy-delete"))
+            .control(delete_ctrl)
+            .build(),
+    );
 
     if let Some(ref msg) = s.wp4.privacy_message {
-        card = card.child(el().w_full().h(1.0).fill(hairline())).child(
-            el().w_full()
-                .px(18.0)
-                .py(10.0)
-                .child(text(msg.clone()).font(type_body()).color(fg_muted()).wrap()),
-        );
+        card = card
+            .child(divider())
+            .child(card_note(msg.clone(), fg_muted()));
     }
 
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(sec_head("Privacy"))
-        .child(card)
+    Group::card("Privacy", None, card)
 }

@@ -25,7 +25,11 @@ public class MousePanelRelayTests
     [InlineData("exo.motion")]
     [InlineData("exo.theme")]
     [InlineData("exo.mouseCore")]
-    public void AllowList_PermitsExactSixteenRelayMethods(string method)
+    [InlineData("exo.mouseDiag.status")]
+    [InlineData("exo.mouseDiag.measure")]
+    [InlineData("exo.mouseDiag.cancel")]
+    [InlineData("exo.mouseDiag.fix")]
+    public void AllowList_PermitsExactRelayMethods(string method)
     {
         Assert.True(MousePanelRelay.IsAllowedMethod(method));
     }

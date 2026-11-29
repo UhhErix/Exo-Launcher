@@ -989,9 +989,10 @@ public sealed partial class DlssSwapService
 
     internal const string DlssgGoneNote = "This game no longer has DLSS Frame Generation";
 
-    public FrameGenStatus FrameGenState(GameEntry game, string? gpu, CancellationToken ct) => FrameGenRead(game, gpu, ct).Status;
+    public FrameGenStatus FrameGenState(GameEntry game, string? gpu, CancellationToken ct, string? consentedAntiCheat = null) =>
+        FrameGenRead(game, gpu, ct, consentedAntiCheat).Status;
 
-    internal FrameGenVerdict FrameGenRead(GameEntry game, string? gpu, CancellationToken ct)
+    internal FrameGenVerdict FrameGenRead(GameEntry game, string? gpu, CancellationToken ct, string? consentedAntiCheat = null)
     {
         var root = ResolveInstallRoot(game.Path);
         if (root is null || IsWindowsAppsPath(root)) return FrameGenDecide(new(Readable: false, Unread: "unread"));
@@ -1009,7 +1010,7 @@ public sealed partial class DlssSwapService
             FrameGenGame layout;
             try { layout = ReadFrameGenGame(game, root, CachedScan(game, ct), ct); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return FrameGenDecide(new(Readable: false, Note: note, Unread: "unread")); }
-            var facts = FrameGenFactsFor(game, card, layout, note);
+            var facts = FrameGenFactsFor(game, card, layout, note, consentedAntiCheat);
             var verdict = FrameGenDecide(facts);
             switch (verdict.Next)
             {
@@ -1041,13 +1042,13 @@ public sealed partial class DlssSwapService
         return verdict with { Status = status };
     }
 
-    private FrameGenFacts FrameGenFactsFor(GameEntry game, FrameGenCard? card, FrameGenGame layout, string? note)
+    private FrameGenFacts FrameGenFactsFor(GameEntry game, FrameGenCard? card, FrameGenGame layout, string? note, string? consentedAntiCheat = null)
     {
         var wanted = FrameGenPath(card, layout, game);
         var native = card is { DlssFrameGen: true } && (layout.DlssFrameGen || layout.OwnFrameGen) || (wanted == "native");
         var antiCheat = layout.AntiCheat;
         var optInPve = antiCheat is not null && FrameGenAntiCheat.IsDllOptInWithConsent(game, antiCheat);
-        var riskAccepted = optInPve && FrameGenRiskAccepted(game, antiCheat, null);
+        var riskAccepted = optInPve && FrameGenRiskAccepted(game, antiCheat, consentedAntiCheat);
         var riskWarning = optInPve ? FrameGenAntiCheat.BanRiskWarning(game, antiCheat) : null;
         var disallowed = FrameGenAntiCheat.IsDllDisallowed(game, antiCheat);
         var fallbackPath = !disallowed && wanted == "native" ? FrameGenModFallbackPath(card, layout, game) : null;
@@ -1173,7 +1174,7 @@ public sealed partial class DlssSwapService
     internal static string? FrameGenTakeOut(FrameGenCard? card, FrameGenMod mod, string? antiCheat, string folder, FrameGenInstall install, string? wanted, bool gone = false, bool antiCheatAccepted = false)
     {
         if (card is null && install.Auto) return "Taken out: this graphics card can't run it";
-        if (mod == OptiScaler && wanted == "dlss" && install.Input != "upscaler") return "Taken out: this card uses DLSS Frame Generation";
+        if (mod == OptiScaler && install.Auto && wanted == "dlss" && install.Input != "upscaler") return "Taken out: this card uses DLSS Frame Generation";
         if (card is { MultiFrame: true } && !(mod == OptiScaler && install.Input == "upscaler")) return "Taken out: this card has DLSS Multi Frame Generation";
         if (card is { DlssFrameGen: true } && !(mod == OptiScaler && install.Input == "upscaler") && mod != MfgUnlocker) return "Taken out: this card has DLSS Frame Generation";
         if (mod == DlssgSm86 && card is not { Vendor: "nvidia", Series: 20 or 30 }) return "Taken out: this card uses a different frame generation";
@@ -1223,7 +1224,29 @@ public sealed partial class DlssSwapService
     /// fetched and checked, then the refusals again under the game's write lock from a fresh walk. Best settings calls this
     /// (<see cref="FrameGenEverywhereAsync"/>), so the game's first session has to prove it.
     /// </summary>
-    internal async Task<(bool Ok, string Message)> FrameGenOnAsync(GameEntry game, string? gpu, CancellationToken ct, bool auto = true, string? acceptedAntiCheat = null)
+    internal static string? ResolveRequestedModPath(FrameGenCard? card, FrameGenGame layout, GameEntry game, bool auto, string? preferredPath)
+    {
+        if (FrameGenAntiCheat.IsDllDisallowed(game, layout.AntiCheat))
+            return null;
+        if (!auto && !string.IsNullOrWhiteSpace(preferredPath))
+        {
+            return preferredPath.Trim().ToLowerInvariant() switch
+            {
+                "optiscaler" or "mod_optiscaler" => layout.DlssFrameGen ? "fsr" : "optifg",
+                "fsr" => layout.DlssFrameGen ? "fsr" : "optifg",
+                "optifg" => "optifg",
+                "dlss" or "mod_dlssg" or "mod_exo_fg_bridge" => card is { Vendor: "nvidia", Series: 20 or 30 } && layout.DlssFrameGen && !layout.Vulkan && layout.Api != "dx11" && layout.Streamline is >= 2 && layout.DlssgMajor >= 310 ? "dlss" : null,
+                "mfg" or "mod_mfg" => card is { Vendor: "nvidia", Series: >= 20 and <= 40 } && layout.DlssFrameGen ? "mfg" : null,
+                _ => null,
+            };
+        }
+        var path = FrameGenPath(card, layout, game);
+        if (!auto && path == "native" && FrameGenModFallbackPath(card, layout, game) is { } fb)
+            path = fb;
+        return path;
+    }
+
+    internal async Task<(bool Ok, string Message)> FrameGenOnAsync(GameEntry game, string? gpu, CancellationToken ct, bool auto = true, string? acceptedAntiCheat = null, string? preferredPath = null)
     {
         var root = ResolveInstallRoot(game.Path);
         if (root is null) return (false, "The install folder is unavailable.");
@@ -1231,12 +1254,14 @@ public sealed partial class DlssSwapService
         var card = FrameGenCardFor(gpu);
         var effectiveCard = card ?? (auto ? null : new FrameGenCard("other", 0));
         var layout = ReadFrameGenGame(game, root, ScanAndStore(game, ct), ct);
-        var path = layout.Installed is null ? FrameGenPath(card, layout, game) : null;
-        if (!auto && path == "native" && FrameGenModFallbackPath(card, layout, game) is { } fb) path = fb;
+        var requestedPath = ResolveRequestedModPath(card, layout, game, auto, preferredPath);
+        var desiredMod = FrameGenModForPath(requestedPath);
+        var switching = !auto && !string.IsNullOrWhiteSpace(preferredPath) && layout.Installed is { Out: false } existing && desiredMod is not null && !string.Equals(existing.Mod, desiredMod.Name, StringComparison.OrdinalIgnoreCase);
+        var path = layout.Installed is null || switching ? requestedPath : null;
         if (FrameGenRefusal(game, layout, path, auto, acceptedAntiCheat) is { } refused) return (false, refused);
-        if (layout.Installed is not null) return (true, "Already on.");
+        if (layout.Installed is not null && !switching) return (true, "Already on.");
         if (effectiveCard is null) return (false, "This graphics card can't run frame generation from a mod.");
-        var mod = FrameGenModForPath(path);
+        var mod = desiredMod;
         if (mod is null) return (false, "This game has no frame generation mod route.");
         if (UnofferedReason(mod) is { } unavailable) return (false, unavailable);
 
@@ -1254,21 +1279,26 @@ public sealed partial class DlssSwapService
             return (false, $"Could not get {mod.Name}: {ex.Message}");
         }
 
+        if (switching)
+        {
+            var (removedOk, removedMsg) = FrameGenOff(game);
+            if (!removedOk) return (false, removedMsg);
+        }
+
         (bool Ok, string Message) result;
         using (var mutation = AcquireMutationGate(game))
             lock (mutation.Sync)
-                result = FrameGenOnLocked(game, root, effectiveCard, mod, release, source, auto, acceptedAntiCheat);
+                result = FrameGenOnLocked(game, root, effectiveCard, mod, release, source, auto, acceptedAntiCheat, preferredPath);
         ScanAndStore(game);
         return result;
     }
 
     private (bool Ok, string Message) FrameGenOnLocked(
-        GameEntry game, string root, FrameGenCard card, FrameGenMod mod, FrameGenRelease release, string source, bool auto, string? acceptedAntiCheat = null)
+        GameEntry game, string root, FrameGenCard card, FrameGenMod mod, FrameGenRelease release, string source, bool auto, string? acceptedAntiCheat = null, string? preferredPath = null)
     {
         if (IsGameRunning(game, root)) return (false, GameRunningMessage);
         var fresh = ReadFrameGenGame(game, root, ScanGame(game), CancellationToken.None);
-        var path = FrameGenPath(card.Vendor == "other" ? null : card, fresh, game);
-        if (!auto && path == "native" && FrameGenModFallbackPath(card.Vendor == "other" ? null : card, fresh, game) is { } fb) path = fb;
+        var path = ResolveRequestedModPath(card.Vendor == "other" ? null : card, fresh, game, auto, preferredPath);
         if (FrameGenRefusal(game, fresh, path, auto, acceptedAntiCheat) is { } refused) return (false, refused);
         if (fresh.Installed is not null) return (true, "Already on.");
         if (FrameGenModForPath(path) != mod) return (false, "The game changed. Try again.");
@@ -1341,7 +1371,7 @@ public sealed partial class DlssSwapService
     }
 
     internal async Task<(bool Ok, string Message)> FrameGenSetAsync(
-        GameEntry game, string? gpu, bool enabled, bool acceptRisk, string? shownAntiCheat, CancellationToken ct)
+        GameEntry game, string? gpu, bool enabled, bool acceptRisk, string? shownAntiCheat, CancellationToken ct, string? preferredPath = null)
     {
         if (!enabled)
         {
@@ -1352,7 +1382,7 @@ public sealed partial class DlssSwapService
         ForgetReplaced(game.Id);
         ChangeFrameGenMemory(game.Id, memory => memory with { KeptOff = null, PutBack = 0 });
         var accepted = acceptRisk ? shownAntiCheat : null;
-        return await FrameGenOnAsync(game, gpu, ct, auto: false, acceptedAntiCheat: accepted).ConfigureAwait(false);
+        return await FrameGenOnAsync(game, gpu, ct, auto: false, acceptedAntiCheat: accepted, preferredPath: preferredPath).ConfigureAwait(false);
     }
 
     internal Task<(bool Ok, string Message)> FrameGenSetAsync(

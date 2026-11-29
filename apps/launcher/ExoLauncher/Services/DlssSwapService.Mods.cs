@@ -146,7 +146,11 @@ public sealed partial class DlssSwapService
             claimed = true;
             found.Add(UnnamedMod);
         }
-        var beside = MarkersIn(Path.GetDirectoryName(full)!, markers);
+        var isFrameGenFile = name.Contains("dlssg", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("framegeneration", StringComparison.OrdinalIgnoreCase);
+        var beside = MarkersIn(Path.GetDirectoryName(full)!, markers)
+            .Where(mod => isFrameGenFile || !IsFrameGenOnlyMod(mod))
+            .ToList();
         if (beside.Count > 0 && (claimed || !Vendors()))
         {
             claimed = true;
@@ -154,6 +158,9 @@ public sealed partial class DlssSwapService
         }
         return claimed ? MostSpecific(found) : null;
     }
+
+    private static bool IsFrameGenOnlyMod(string mod) =>
+        mod is "DLSSG SM86" or "dlssg-to-fsr3" or "MFG Unlocker";
 
     private static string MostSpecific(IEnumerable<string> mods) =>
         mods.OrderBy(mod => Array.FindIndex(UpscalerMods, known => known.Name == mod) is var at and >= 0 ? at : UpscalerMods.Length)
@@ -178,7 +185,7 @@ public sealed partial class DlssSwapService
                 var mod = entry is DirectoryInfo
                     ? FolderOwner(entry.Name)
                     : UpscalerMods.FirstOrDefault(item => item.Files.Contains(entry.Name, StringComparer.OrdinalIgnoreCase))?.Name;
-                if (exos && mod is "OptiScaler" or "dlssg-to-fsr3" or "MFG Unlocker") continue;
+                if (exos && mod is "OptiScaler" or "dlssg-to-fsr3" or "MFG Unlocker" or "DLSSG SM86") continue;
                 if (mod is not null && !found.Contains(mod)) found.Add(mod);
             }
             foreach (var mod in UpscalerMods.Where(item => item.Inside?.Any(path => Path.Exists(Path.Combine(folder, path))) == true))

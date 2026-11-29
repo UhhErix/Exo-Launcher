@@ -2,9 +2,11 @@ use crate::components::popover_transition_from;
 use crate::glass::{ExoGlass, apply_glass};
 use crate::icons::{icon_check, icon_chevron_down};
 use crate::tokens::{
-    FG, PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, SPRING_QUICK, TRANSPARENT, fg_faint,
-    fg_muted, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hover_fill, pressed_fill,
-    type_control,
+    BTN_GAP, BTN_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
+    MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, RADIUS_CARD,
+    RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, fg_muted,
+    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hover_fill,
+    pressed_fill, selected_fill, type_control,
 };
 use rune::{Align, Cursor, El, Key, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -89,7 +91,6 @@ impl SelectTrigger {
         self
     }
 
-    /// A flat field (no backdrop blur), as React's library header controls are.
     pub fn flat(mut self, flat: bool) -> Self {
         self.flat = flat;
         self
@@ -115,9 +116,9 @@ pub fn select_trigger<S: 'static>(
         .role("combobox")
         .label(aria_label)
         .expanded(open)
-        .h(32.0)
+        .h(BTN_H)
         .px(12.0)
-        .gap(6.0)
+        .gap(BTN_GAP)
         .center_y()
         .radius(RADIUS_PILL)
         .hit()
@@ -132,14 +133,14 @@ pub fn select_trigger<S: 'static>(
     if flat {
         trigger = trigger
             .fill(if open {
-                hover_fill()
+                selected_fill()
             } else {
                 glass_still_control_fill()
             })
             .border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
     } else {
         if open {
-            trigger = trigger.fill(hover_fill());
+            trigger = trigger.fill(selected_fill());
         }
         trigger = apply_glass(trigger, ExoGlass::Control);
     }
@@ -149,8 +150,23 @@ pub fn select_trigger<S: 'static>(
         let toggle_key = on_toggle;
         trigger = trigger
             .press_on_down()
+            .press_scale(PRESS_SCALE)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .focus_ring(
+                if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
+                if gamepad_focus {
+                    3.0
+                } else {
+                    FOCUS_RING_OFFSET
+                },
+                if gamepad_focus {
+                    FG
+                } else {
+                    focus_ring_color()
+                },
+            )
             .on_press_tx(move |s: &mut S, tx| toggle_press(s, tx))
             .on_key(move |s: &mut S, ev, tx| {
                 let is_space = matches!(&ev.key, Key::Text(t) if t == " ");
@@ -160,14 +176,8 @@ pub fn select_trigger<S: 'static>(
                 }
                 false
             });
-        if flat {
-            trigger = trigger.press_scale(PRESS_SCALE);
-        }
-        if gamepad_focus {
-            trigger = trigger.focus_ring(2.0, 3.0, FG);
-        }
     } else {
-        trigger = trigger.on_hover(|_: &mut S| {});
+        trigger = trigger.opacity(DISABLED_ALPHA).on_hover(|_: &mut S| {});
     }
 
     if let Some(ic) = leading_icon {
@@ -175,15 +185,8 @@ pub fn select_trigger<S: 'static>(
     }
 
     trigger
-        .child(text(display_label).font(type_control()).color(if disabled {
-            fg_faint()
-        } else {
-            FG
-        }))
-        .child(icon_chevron_down(
-            12.0,
-            if disabled { fg_faint() } else { fg_muted() },
-        ))
+        .child(text(display_label).font(type_control()).color(FG))
+        .child(icon_chevron_down(12.0, fg_muted()))
 }
 
 pub struct SelectMenuSpec<S: 'static> {
@@ -231,9 +234,9 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 .checked(is_selected)
                 .focus_selected(is_selected)
                 .w_full()
-                .min_h(34.0)
-                .px(10.0)
-                .gap(10.0)
+                .min_h(MENU_ROW_MIN_H)
+                .px(MENU_ROW_PAD_X)
+                .gap(MENU_ROW_GAP)
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .continuous_corners()
@@ -243,7 +246,7 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 .cursor(if opt.disabled {
                     Cursor::NotAllowed
                 } else {
-                    Cursor::Default
+                    Cursor::Pointer
                 })
                 .fill(TRANSPARENT)
                 .motion(SPRING_QUICK);
@@ -253,18 +256,30 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 let dismiss_cb = Rc::clone(&on_dismiss);
                 item = item
                     .press_on_down()
-                    .press_scale(0.985)
-                    .focus_highlight(hover_fill())
+                    .press_scale(ROW_PRESS_SCALE)
+                    .hover(hover_fill())
                     .press(pressed_fill())
+                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .focus_fill(selected_fill())
+                    .focus_ring(
+                        if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
+                        if gamepad_focus {
+                            3.0
+                        } else {
+                            FOCUS_RING_OFFSET
+                        },
+                        if gamepad_focus {
+                            FG
+                        } else {
+                            focus_ring_color()
+                        },
+                    )
                     .on_press_tx(move |s: &mut S, tx| {
                         select_cb(s, &value, tx);
                         dismiss_cb(s, tx);
                     });
-                if gamepad_focus {
-                    item = item.focus_ring(2.0, 3.0, FG);
-                }
             } else {
-                item = item.on_hover(|_: &mut S| {});
+                item = item.opacity(DISABLED_ALPHA).on_hover(|_: &mut S| {});
             }
 
             if has_icon_col {
@@ -275,12 +290,7 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 item = item.child(slot);
             }
 
-            item = item.child(
-                text(opt.label)
-                    .font(type_control())
-                    .color(if opt.disabled { fg_faint() } else { FG })
-                    .grow(1.0),
-            );
+            item = item.child(text(opt.label).font(type_control()).color(FG).grow(1.0));
 
             if is_selected {
                 item = item.child(icon_check(14.0, FG));
@@ -297,9 +307,9 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
             .role("listbox")
             .focus_group()
             .min_w(width)
-            .px(6.0)
-            .py(6.0)
-            .gap(2.0)
+            .px(MENU_SURFACE_PAD)
+            .py(MENU_SURFACE_PAD)
+            .gap(MENU_SURFACE_GAP)
             .radius(panel_radius)
             .continuous_corners()
             .clip_rounded(panel_radius)

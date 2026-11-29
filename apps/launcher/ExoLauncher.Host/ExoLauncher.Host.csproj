@@ -38,8 +38,8 @@
     <TieredPGO>false</TieredPGO>
     <DefineConstants>$(DefineConstants);EXO_HEADLESS_HOST</DefineConstants>
 
-    <Product>Exo Launcher Host</Product>
-    <AssemblyTitle>Exo Launcher Headless Host</AssemblyTitle>
+    <Product>Exo Launcher</Product>
+    <AssemblyTitle>Exo Launcher host</AssemblyTitle>
     <Company>Exo</Company>
     <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
   </PropertyGroup>
@@ -92,7 +92,7 @@
     <_SteamIpcPub>$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\bin\x64\$(Configuration)\native-publish\</_SteamIpcPub>
   </PropertyGroup>
   <ItemGroup>
-    <_SteamIpcInputs Include="$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.cs;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.csproj;$(MSBuildThisFileDirectory)..\ExoLauncher\Adapters\SteamProgressCounters.cs;$(MSBuildThisFileDirectory)..\Directory.Build.props;$(MSBuildThisFileDirectory)..\global.json;$(MSBuildThisFileDirectory)..\VERSION;$(MSBuildThisFileFullPath)" />
+    <_SteamIpcInputs Include="$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.cs;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\*.csproj;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\app.manifest;$(MSBuildThisFileDirectory)..\ExoLauncher\Assets\ExoLauncher.ico;$(MSBuildThisFileDirectory)..\ExoLauncher\Adapters\SteamProgressCounters.cs;$(MSBuildThisFileDirectory)..\Directory.Build.props;$(MSBuildThisFileDirectory)..\global.json;$(MSBuildThisFileDirectory)..\VERSION;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <Target Name="PrepareSteamIpc" Inputs="@(_SteamIpcInputs)" Outputs="$(_SteamIpcPub)ExoLauncher.SteamIpc.exe" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)..\ExoLauncher.SteamIpc\ExoLauncher.SteamIpc.csproj&quot; -c $(Configuration) -r win-x64 -p:Platform=x64 --self-contained true -p:PublishAot=true --output &quot;$(_SteamIpcPub).&quot;"

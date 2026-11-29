@@ -130,7 +130,10 @@ impl AppState {
                                 s.notice = reply.message.clone();
                                 s.pc.update_check = Some(reply);
                             }
-                            Err(e) => s.notice = Some(format!("Update check failed: {e}")),
+                            Err(e) => {
+                                eprintln!("exo-ui: app update check failed: {e}");
+                                s.notice = Some("Could not check for updates. Try again.".into());
+                            }
                         }
                     });
                 },
@@ -150,7 +153,10 @@ impl AppState {
                             s.notice = reply.message.clone();
                             s.pc.update_check = Some(reply);
                         }
-                        Err(e) => s.notice = Some(format!("Update failed: {e}")),
+                        Err(e) => {
+                            eprintln!("exo-ui: app update install failed: {e}");
+                            s.notice = Some("The update failed. Try again.".into());
+                        }
                     }
                 });
             });
@@ -305,7 +311,7 @@ impl AppState {
             .map(|g| g.id.clone())
             .collect();
         if let Some(first) = ids.first() {
-            self.notice = Some("Starting shader pre-compilation…".into());
+            self.notice = Some("Preparing shaders…".into());
             #[cfg(windows)]
             if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
                 rpc.call::<_, ActionResult>(
@@ -314,43 +320,14 @@ impl AppState {
                     move |res| {
                         handle.update(move |s, _| {
                             if let Ok(r) = res {
-                                s.notice =
-                                    r.message.or_else(|| Some("Shader compile started.".into()));
+                                s.notice = r
+                                    .message
+                                    .or_else(|| Some("Shader preparation started.".into()));
                             }
                         });
                     },
                 );
             }
-        }
-    }
-
-    pub fn run_latency_check(&mut self) {
-        if self.pc.latency_running {
-            return;
-        }
-        self.pc.latency_running = true;
-        self.notice = Some("Running 10-second kernel DPC/ISR latency check…".into());
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            rpc.call::<_, SystemTuningState>(
-                METHOD_SYSTEM_TUNING,
-                &json!({ "action": "latency" }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        s.pc.latency_running = false;
-                        match res {
-                            Ok(t) => {
-                                s.notice = t
-                                    .message
-                                    .clone()
-                                    .or_else(|| Some("Latency check complete.".into()));
-                                s.pc.tuning = Some(t);
-                            }
-                            Err(e) => s.notice = Some(format!("Latency check failed: {e}")),
-                        }
-                    });
-                },
-            );
         }
     }
 
@@ -617,6 +594,7 @@ impl AppState {
                             s.pc.audio_output_id = out_id;
                             s.pc.audio_mic_id = mic_id;
                             s.pc.keyboard_id = kb_id;
+                            s.pc.record_device_order(&list.devices);
                             s.pc.devices = Some(list);
                         });
                         for (dev_id, payload) in photo_reqs {
@@ -668,10 +646,11 @@ impl AppState {
                         );
                     }
                     Err(e) => {
-                        let err = e.to_string();
+                        eprintln!("exo-ui: devices list failed: {e}");
                         h1.update(move |s, _| {
                             s.pc.devices_loading = false;
-                            s.pc.devices_error = Some(err);
+                            s.pc.devices_error =
+                                Some("Could not load your devices. Try again.".into());
                         });
                     }
                 },
@@ -748,11 +727,13 @@ impl AppState {
                 self.pc.keyboard_error = kb
                     .message
                     .clone()
-                    .or_else(|| Some("Could not read Wooting keyboard.".into()));
+                    .or_else(|| Some("Could not read the Wooting keyboard. Try again.".into()));
                 self.pc.keyboard = Some(kb);
             }
             Err(err) => {
-                self.pc.keyboard_error = Some(format!("Could not read Wooting keyboard: {err}"));
+                eprintln!("exo-ui: wooting keyboard read failed: {err}");
+                self.pc.keyboard_error =
+                    Some("Could not read the Wooting keyboard. Try again.".into());
             }
         }
     }
@@ -777,8 +758,9 @@ impl AppState {
                 self.pc.keyboard_error = Some(msg);
             }
             Err(err) => {
+                eprintln!("exo-ui: wooting keyboard write failed ({fallback_err}): {err}");
                 self.pc.keyboard = prev;
-                self.pc.keyboard_error = Some(format!("{fallback_err}: {err}"));
+                self.pc.keyboard_error = Some(fallback_err.to_string());
             }
         }
     }
@@ -850,7 +832,7 @@ impl AppState {
                         s.apply_keyboard_write_reply(
                             prev,
                             res.map_err(|e| e.to_string()),
-                            "Failed to switch keyboard profile",
+                            "Could not switch keyboard profile. Try again.",
                         );
                     });
                 },
@@ -951,7 +933,7 @@ impl AppState {
                         s.apply_keyboard_write_reply(
                             prev,
                             res.map_err(|e| e.to_string()),
-                            "Failed to save keyboard settings",
+                            "Could not save keyboard settings. Try again.",
                         );
                     });
                 },
@@ -979,12 +961,13 @@ impl AppState {
                     Ok(b) => {
                         let msg = b
                             .message
-                            .unwrap_or_else(|| "Keyboard backup failed.".into());
+                            .unwrap_or_else(|| "Keyboard backup failed. Try again.".into());
                         s.pc.keyboard_error = Some(msg.clone());
                         s.notice = Some(msg);
                     }
                     Err(e) => {
-                        let msg = format!("Keyboard backup failed: {e}");
+                        eprintln!("exo-ui: keyboard backup failed: {e}");
+                        let msg = "Keyboard backup failed. Try again.".to_string();
                         s.pc.keyboard_error = Some(msg.clone());
                         s.notice = Some(msg);
                     }
@@ -1026,12 +1009,13 @@ impl AppState {
                         Ok(kb) => {
                             let msg = kb
                                 .message
-                                .unwrap_or_else(|| "Keyboard restore failed.".into());
+                                .unwrap_or_else(|| "Keyboard restore failed. Try again.".into());
                             s.pc.keyboard_error = Some(msg.clone());
                             s.notice = Some(msg);
                         }
                         Err(e) => {
-                            let msg = format!("Keyboard restore failed: {e}");
+                            eprintln!("exo-ui: keyboard restore failed: {e}");
+                            let msg = "Keyboard restore failed. Try again.".to_string();
                             s.pc.keyboard_error = Some(msg.clone());
                             s.notice = Some(msg);
                         }
@@ -1197,7 +1181,7 @@ impl AppState {
                 Ok(r) => {
                     let msg = r
                         .message
-                        .unwrap_or_else(|| "Exo Mouse could not open.".into());
+                        .unwrap_or_else(|| "Exo Mouse couldn’t open. Try again.".into());
                     if msg.contains("not attached") {
                         let fallback = msg.clone();
                         rpc_probe.call::<_, ActionResult>(
@@ -1239,11 +1223,12 @@ impl AppState {
                     }
                 }
                 Err(e) => {
-                    let msg = e.to_string();
+                    eprintln!("exo-ui: mouse panel open failed: {e}");
                     handle.update(move |s, _| {
                         if s.pc.mouse_panel_open {
                             s.pc.mouse_panel_loading = false;
-                            s.pc.mouse_panel_error = Some(msg);
+                            s.pc.mouse_panel_error =
+                                Some("Exo Mouse couldn’t open. Try again.".into());
                         }
                     });
                 }

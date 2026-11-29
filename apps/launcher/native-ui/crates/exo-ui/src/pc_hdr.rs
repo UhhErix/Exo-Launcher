@@ -1,16 +1,16 @@
 use crate::events::HostEventKind;
-use crate::pc_menus::{menu_btn, menu_row, menu_switch};
+use crate::pc_menus::menu_row;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BadgeTone, FG, RADIUS_PILL, fg_muted, float_line, status_badge, subtle_fill, type_control,
-    type_small, warn,
+    BadgeTone, Btn, FG, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch, divider,
+    status_badge, type_control, type_small, warn,
 };
 use exo_rpc::{
     HdrAutoHdr, HdrCalibrateResult, HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo,
     HdrGame, HdrLaptopCheckItem, HdrLaptopChecks, HdrPeakHealth, HdrState, HostEvent,
     METHOD_HDR_CALIBRATE, METHOD_HDR_STATE,
 };
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use serde_json::json;
 
 #[derive(Default)]
@@ -41,9 +41,11 @@ pub fn color_mode_label(mode: &str) -> &str {
 
 pub fn format_peak_summary(edid: Option<i32>, dxgi: Option<i32>) -> Option<String> {
     match (edid.filter(|&v| v > 0), dxgi.filter(|&v| v > 0)) {
-        (Some(e), Some(d)) => Some(format!("{e} nits EDID · {d} nits reported")),
-        (Some(e), None) => Some(format!("{e} nits EDID")),
-        (None, Some(d)) => Some(format!("{d} nits reported")),
+        (Some(e), Some(d)) => Some(format!(
+            "Display maximum {e} nits · Windows reports {d} nits"
+        )),
+        (Some(e), None) => Some(format!("Display maximum {e} nits")),
+        (None, Some(d)) => Some(format!("Windows reports {d} nits")),
         (None, None) => None,
     }
 }
@@ -68,7 +70,7 @@ pub fn laptop_check_status_label(status: &str, is_warn: bool) -> &'static str {
         "active" if is_warn => "Active",
         "active" => "On",
         "off" => "Off",
-        _ => "Can't detect",
+        _ => "Can’t detect",
     }
 }
 
@@ -114,10 +116,11 @@ pub fn show_cursor_fix(screen: &HdrState, game: &HdrGame) -> bool {
 
 pub fn cursor_fix_word(game: &HdrGame) -> String {
     if game.cursor_fix {
-        "Raises SDR white to 220 nits while playing and restores on exit".into()
+        "Raises non-HDR brightness to 220 nits while playing and restores it when the game closes"
+            .into()
     } else {
         let nits = game.sdr_white_nits.unwrap_or(0.0).round() as i32;
-        format!("SDR white is {nits} nits (dim hardware cursor in HDR)")
+        format!("Non-HDR brightness is {nits} nits (dims the mouse pointer in HDR games)")
     }
 }
 
@@ -182,7 +185,7 @@ impl AppState {
                     self.pc.hdr_ui.cal_result = Some(Box::new(HdrCalibrateResult {
                         ok: true,
                         status: "undone".into(),
-                        message: "Neutral-pair calibration removed and display restored.".into(),
+                        message: "Brightness calibration removed and display restored.".into(),
                         manual_steps: None,
                         entry: None,
                     }));
@@ -210,7 +213,7 @@ impl AppState {
                     self.pc.hdr_ui.cal_result = Some(Box::new(HdrCalibrateResult {
                         ok: true,
                         status: "ok".into(),
-                        message: "Neutral pair found.".into(),
+                        message: "Brightness level found.".into(),
                         manual_steps: None,
                         entry: Some(entry),
                     }));
@@ -264,38 +267,33 @@ impl AppState {
     }
 }
 
-fn internal_panel_badge() -> El {
-    el().key("hdr-internal-badge")
-        .h(22.0)
-        .px(8.0)
-        .radius(RADIUS_PILL)
-        .center()
-        .fill(subtle_fill())
-        .border(1.0, float_line())
-        .child(text("Internal panel").font(type_small()).color(fg_muted()))
-}
-
 fn warn_row(label: impl Into<String>, detail: Option<String>, right: El) -> El {
-    col()
-        .w_full()
-        .child(el().w_full().h(1.0).fill(float_line()))
-        .child(
-            row()
-                .w_full()
-                .py(10.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(label.into()).font(type_control()).color(FG))
-                        .children(detail.map(|d| text(d).font(type_small()).color(warn()).wrap())),
-                )
-                .child(right),
-        )
+    col().w_full().child(divider()).child(
+        row()
+            .w_full()
+            .min_h(ROW_MIN_H)
+            .py(ROW_PAD_Y)
+            .gap(ROW_GAP)
+            .justify_between()
+            .center_y()
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(label.into())
+                            .font(type_control())
+                            .color(FG)
+                            .w_full()
+                            .wrap(),
+                    )
+                    .children(
+                        detail.map(|d| text(d).font(type_small()).color(warn()).w_full().wrap()),
+                    ),
+            )
+            .child(row().justify_end().center_y().child(right)),
+    )
 }
 
 pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
@@ -307,9 +305,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
     let mut body = col().key("pc-hdr-rows").w_full();
 
     let good_hdr = hdr.verdict.as_deref() != Some("weak");
-    let mut hdr_right = row().gap(8.0).center_y();
+    let mut hdr_right = row().gap(ROW_CONTROL_GAP).center_y();
     if hdr.internal {
-        hdr_right = hdr_right.child(internal_panel_badge());
+        hdr_right = hdr_right.child(
+            status_badge("Internal panel".into(), BadgeTone::Neutral).key("hdr-internal-badge"),
+        );
     }
     hdr_right = hdr_right.child(status_badge(
         verdict_text(hdr.verdict.as_deref()).into(),
@@ -331,9 +331,9 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         };
         let badge = status_badge(summary, tone);
         body = body.child(if let Some(ref w) = health.warning {
-            warn_row("Peak luminance", Some(w.clone()), badge)
+            warn_row("Peak brightness", Some(w.clone()), badge)
         } else {
-            menu_row("Peak luminance", None, None, badge)
+            menu_row("Peak brightness", None, None, badge)
         });
     }
 
@@ -342,15 +342,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         "Auto-enable HDR for HDR games",
         None,
         None,
-        menu_switch(
-            "set-hdr-games".into(),
-            "Auto-enable HDR for HDR games",
-            hdr_games,
-            false,
-        )
-        .on_press(move |s: &mut AppState| {
-            s.set_bool_setting("hdrForGames", !hdr_games);
-        }),
+        Switch::new("set-hdr-games", "Auto-enable HDR for HDR games", hdr_games)
+            .compact()
+            .on_press(move |s: &mut AppState| {
+                s.set_bool_setting("hdrForGames", !hdr_games);
+            }),
     ));
 
     if hdr.internal {
@@ -358,7 +354,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             body = body.child(menu_row(
                 "Laptop HDR calibration",
                 Some(
-                    "Panel EDID peak is unavailable, so neutral-pair calibration is skipped."
+                    "Exo can’t read this display’s maximum brightness, so calibration was skipped. Check for a graphics driver update and try again."
                         .into(),
                 ),
                 None,
@@ -378,7 +374,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                 lines.join("\n")
             } else if let Some(c) = cal {
                 format!(
-                    "Brightness {}% · HDR content brightness {} nits · reports {} nits (EDID {} nits)",
+                    "Brightness {}% · HDR content {} nits · Windows reports {} nits (display maximum {} nits)",
                     c.global_brightness,
                     c.sdr_white_nits.round() as i32,
                     c.measured_peak_nits,
@@ -389,7 +385,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             {
                 res.message.clone()
             } else {
-                "Finds the brightness pair where games see this panel’s true EDID peak on launch and restores yours on exit.".into()
+                "Finds the brightness level where games match this display’s maximum, then restores your setting when they close.".into()
             };
 
             let right = if ui.calibrating {
@@ -400,31 +396,27 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             } else if let Some(c) = cal {
                 let next_en = !c.enabled;
                 row()
-                    .gap(6.0)
+                    .gap(ROW_CONTROL_GAP)
                     .center_y()
                     .child(
-                        menu_switch(
-                            "hdr-laptop-cal-toggle".into(),
-                            "Apply calibrated laptop HDR brightness pair on game launch",
+                        Switch::new(
+                            "hdr-laptop-cal-toggle",
+                            "Use the calibrated brightness when HDR games open",
                             c.enabled,
-                            false,
                         )
+                        .compact()
                         .on_press(move |s: &mut AppState| {
                             s.run_hdr_calibrate("toggle", Some(next_en));
                         }),
                     )
                     .child(
-                        menu_btn(
-                            "hdr-laptop-recal".into(),
-                            "Recalibrate",
-                            false,
-                            false,
-                            false,
-                        )
-                        .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None)),
+                        Btn::secondary("hdr-laptop-recal", "Recalibrate")
+                            .compact()
+                            .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None)),
                     )
                     .child(
-                        menu_btn("hdr-laptop-undo".into(), "Undo", false, false, false)
+                        Btn::secondary("hdr-laptop-undo", "Undo")
+                            .compact()
                             .on_press(|s: &mut AppState| s.run_hdr_calibrate("undo", None)),
                     )
             } else {
@@ -432,14 +424,15 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                     .peak_health
                     .as_ref()
                     .is_some_and(|h| h.status == "mismatch");
-                menu_btn(
-                    "hdr-laptop-cal-run".into(),
-                    "Calibrate",
-                    is_mismatch,
-                    false,
-                    false,
-                )
-                .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
+                if is_mismatch {
+                    Btn::primary("hdr-laptop-cal-run", "Calibrate")
+                        .compact()
+                        .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
+                } else {
+                    Btn::secondary("hdr-laptop-cal-run", "Calibrate")
+                        .compact()
+                        .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
+                }
             };
 
             body = body.child(menu_row(
@@ -458,11 +451,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         if hdr.calibrated {
             status_badge("Calibrated".into(), BadgeTone::Good)
         } else {
-            menu_btn("disp-hdr-cal".into(), "Calibrate", false, false, false).on_press(
-                |s: &mut AppState| {
+            Btn::secondary("disp-hdr-cal", "Calibrate")
+                .compact()
+                .on_press(|s: &mut AppState| {
                     s.open_external_url("ms-windows-store://pdp/?productid=9N7F2SM5D1LR");
-                },
-            )
+                })
         },
     ));
 
@@ -478,8 +471,12 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
 
     let color_mode_txt = hdr.color_mode.as_deref().map(color_mode_label);
     let auto_hdr_detail = match hdr.auto_hdr_global {
-        Some(true) => Some("Windows Auto HDR is on globally (read-only).".to_string()),
-        Some(false) => Some("Windows Auto HDR is off globally (read-only).".to_string()),
+        Some(true) => {
+            Some("Windows Auto HDR is on for every game. Exo can’t change it here.".to_string())
+        }
+        Some(false) => {
+            Some("Windows Auto HDR is off for every game. Exo can’t change it here.".to_string())
+        }
         None => None,
     };
     if color_mode_txt.is_some() || auto_hdr_detail.is_some() {
@@ -541,7 +538,7 @@ pub fn demo_hdr_internal_state() -> HdrState {
             dxgi_nits: Some(420),
             gap_percent: Some(30),
             warning: Some(
-                "Windows reports 420 nits instead of this panel’s 600-nit EDID peak. Run calibration to find the neutral brightness pair.".into(),
+                "Windows reports 420 nits instead of this display’s 600-nit maximum. Run calibration to find the right brightness.".into(),
             ),
         }),
         calibration: None,
@@ -555,19 +552,19 @@ pub fn demo_hdr_internal_state() -> HdrState {
                     label: "Content adaptive brightness".into(),
                     status: "active".into(),
                     warn: true,
-                    detail: "Windows CABC dims HDR highlights on laptops; set to Off in Settings > Display.".into(),
+                    detail: "Windows’ adaptive brightness dims HDR highlights on laptops; set it to Off in Settings > Display.".into(),
                 },
                 HdrLaptopCheckItem {
                     id: "varibright".into(),
                     label: "AMD Vari-Bright".into(),
                     status: "off".into(),
                     warn: false,
-                    detail: "Off on AC power.".into(),
+                    detail: "Off while plugged in.".into(),
                 },
             ],
         }),
         brightness_warning: Some(
-            "Brightness moved while HDR was active; games may clip above 420 nits until restored."
+            "Brightness changed while HDR was active. Restore the previous brightness before playing."
                 .into(),
         ),
         displays: vec![HdrDisplayInfo {
@@ -649,11 +646,11 @@ mod tests {
     fn peak_health_and_progress_formatting_match_react() {
         assert_eq!(
             format_peak_summary(Some(600), Some(420)).as_deref(),
-            Some("600 nits EDID · 420 nits reported")
+            Some("Display maximum 600 nits · Windows reports 420 nits")
         );
         assert_eq!(
             format_peak_summary(Some(1000), None).as_deref(),
-            Some("1000 nits EDID")
+            Some("Display maximum 1000 nits")
         );
         assert_eq!(format_peak_summary(None, None), None);
         assert_eq!(
@@ -679,12 +676,12 @@ mod tests {
         assert!(!show_cursor_fix(&internal, &game));
         assert_eq!(
             cursor_fix_word(&game),
-            "SDR white is 120 nits (dim hardware cursor in HDR)"
+            "Non-HDR brightness is 120 nits (dims the mouse pointer in HDR games)"
         );
         game.cursor_fix = true;
         assert_eq!(
             cursor_fix_word(&game),
-            "Raises SDR white to 220 nits while playing and restores on exit"
+            "Raises non-HDR brightness to 220 nits while playing and restores it when the game closes"
         );
         assert_eq!(
             build_game_hdr_word(&game, true, None),
@@ -716,13 +713,13 @@ mod tests {
         assert!(s.apply_host_event(HostEvent::HdrWarning(HdrWarningEvent {
             device_path: "DISPLAY#INTERNAL#1".into(),
             kind: "brightness".into(),
-            message: "Slider moved externally".into(),
+            message: "Brightness changed in Windows".into(),
         })));
         assert_eq!(
             s.pc.hdr
                 .as_ref()
                 .and_then(|h| h.brightness_warning.as_deref()),
-            Some("Slider moved externally")
+            Some("Brightness changed in Windows")
         );
     }
 

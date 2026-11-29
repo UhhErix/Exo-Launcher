@@ -1,14 +1,19 @@
-use crate::glass::{ExoGlass, apply_glass, apply_glass_opt};
+use crate::button::{Btn, Chip, IconBtn};
+use crate::glass::{ExoGlass, apply_glass};
 use crate::icons::{icon_close, icon_minimize, icon_win_maximize, icon_win_restore};
+use crate::layout::ListRow;
 use crate::tokens::{
-    BG, FG, GAP, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
-    SPRING_POPOVER, SPRING_QUICK, SPRING_SMOOTH, SPRING_SNAPPY, TITLEBAR_HEIGHT, TRANSPARENT, bad,
-    card_border, fg_muted, glass_rim, good, hover_fill, pressed_fill, subtle_fill, surface_card,
-    track_fill, type_control, type_section, type_small, warn,
+    ACTIVITY_PERIOD, BG, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, PRESS_SCALE,
+    PRIMARY_FG, PROGRESS_H, PROGRESS_RADIUS, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
+    SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, SWITCH_COMPACT_H, SWITCH_COMPACT_HIT_H,
+    SWITCH_COMPACT_KNOB, SWITCH_COMPACT_W, SWITCH_H, SWITCH_KNOB, SWITCH_W, TITLEBAR_HEIGHT,
+    TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, glass_rim, good, hover_fill,
+    pressed_fill, primary_hover_fill, primary_press_fill, selected_fill, subtle_fill, surface_card,
+    track_fill, type_section, type_small, warn,
 };
 use rune::{
-    Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, Side, SpringPair, Titlebar,
-    Transition, Vec2, col, el, row, text,
+    Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
+    Titlebar, Transition, Tx, Vec2, col, el, row, text,
 };
 
 pub const CAPTION_BUTTON_WIDTH: f32 = 34.0;
@@ -87,7 +92,7 @@ pub fn popover_transition_from(anchor: Vec2) -> Transition {
     enter.insertion.offset = slide;
     let exit =
         Transition::scale_anchor(0.965, anchor).combined(Transition::offset(slide.x, slide.y));
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_POPOVER, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
 }
 
 pub fn modal_scrim_transition() -> Transition {
@@ -139,6 +144,7 @@ pub fn exo_play_button(key: &'static str, label: &'static str, icon: Option<El>)
         .role("button")
         .label(label)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -151,8 +157,8 @@ pub fn exo_play_button(key: &'static str, label: &'static str, icon: Option<El>)
         .center_y()
         .radius(RADIUS_PILL)
         .fill(FG)
-        .hover(FG.alpha(0.92))
-        .press(FG.alpha(0.84))
+        .hover(primary_hover_fill())
+        .press(primary_press_fill())
         .shadow(2.0, 10.0, BG.alpha(0.35))
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK);
@@ -173,24 +179,10 @@ pub fn glass_icon_circle_opt(
     icon: El,
     blur: bool,
 ) -> El {
-    let btn = el()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(size, size)
-        .center()
-        .radius(RADIUS_PILL)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
-        .child(icon);
-    apply_glass_opt(btn, ExoGlass::Control, blur)
+    IconBtn::secondary(key, label, icon)
+        .glass(blur)
+        .custom_size(size)
+        .build()
 }
 
 pub fn primary_button(key: &'static str, label: &'static str, icon: Option<El>) -> El {
@@ -202,30 +194,7 @@ pub fn primary_button_dyn(
     label: impl Into<String>,
     icon: Option<El>,
 ) -> El {
-    let label_str = label.into();
-    let mut btn = row()
-        .key(key)
-        .role("button")
-        .label(label_str.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(FG)
-        .hover(FG.alpha(0.92))
-        .press(FG.alpha(0.84))
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label_str).font(type_control()).color(PRIMARY_FG))
+    Btn::primary(key, label).icon_opt(icon).build()
 }
 
 pub fn glass_button(key: &'static str, label: &'static str, icon: Option<El>) -> El {
@@ -238,61 +207,14 @@ pub fn glass_button_dyn(
     icon: Option<El>,
     blur: bool,
 ) -> El {
-    let label_str = label.into();
-    let mut btn = apply_glass_opt(
-        row()
-            .key(key)
-            .role("button")
-            .label(label_str.clone())
-            .focusable(true)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(32.0)
-            .px(12.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK),
-        ExoGlass::Control,
-        blur,
-    );
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label_str).font(type_control()).color(FG))
+    Btn::secondary(key, label)
+        .icon_opt(icon)
+        .glass(blur)
+        .build()
 }
 
 pub fn danger_button_dyn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
-    let label_str = label.into();
-    let mut btn = row()
-        .key(key)
-        .role("button")
-        .label(label_str.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(bad().alpha(0.14))
-        .hover(bad().alpha(0.24))
-        .press(bad().alpha(0.32))
-        .border(1.0, bad().alpha(0.36))
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label_str).font(type_control()).color(bad()))
+    Btn::danger(key, label).icon_opt(icon).build()
 }
 
 pub fn glass_button_opt(
@@ -301,63 +223,14 @@ pub fn glass_button_opt(
     icon: Option<El>,
     blur: bool,
 ) -> El {
-    let mut btn = apply_glass_opt(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(32.0)
-            .px(12.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK),
-        ExoGlass::Control,
-        blur,
-    );
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label).font(type_control()).color(FG))
+    Btn::secondary(key, label)
+        .icon_opt(icon)
+        .glass(blur)
+        .build()
 }
 
 pub fn filter_pill(key: impl Into<String>, label: impl Into<String>, active: bool) -> El {
-    let label: String = label.into();
-    el().key(key.into())
-        .role("tab")
-        .label(label.clone())
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(30.0)
-        .px(13.0)
-        .radius(RADIUS_PILL)
-        .center()
-        .fill(if active { FG } else { TRANSPARENT })
-        .hover(if active { FG } else { hover_fill() })
-        .press(if active { FG } else { pressed_fill() })
-        .border(if active { 0.0 } else { 1.0 }, glass_rim())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
-        .child(
-            text(label)
-                .font(if active {
-                    type_section()
-                } else {
-                    type_control()
-                })
-                .color(if active { PRIMARY_FG } else { FG }),
-        )
+    Chip::new(key, label, active).build()
 }
 
 pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -> El {
@@ -365,7 +238,10 @@ pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -
         .key(key)
         .role("tab")
         .label(label)
+        .checked(active)
+        .focus_selected(active)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
@@ -376,8 +252,22 @@ pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -
         .center_y()
         .radius(RADIUS_PILL)
         .fill(if active { FG } else { TRANSPARENT })
-        .hover(if active { FG } else { hover_fill() })
-        .press(if active { FG } else { pressed_fill() })
+        .hover(if active {
+            primary_hover_fill()
+        } else {
+            hover_fill()
+        })
+        .press(if active {
+            primary_press_fill()
+        } else {
+            pressed_fill()
+        })
+        .focus_fill(if active {
+            primary_hover_fill()
+        } else {
+            selected_fill()
+        })
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .child(icon)
         .child(
@@ -388,29 +278,7 @@ pub fn nav_tab(key: &'static str, label: &'static str, active: bool, icon: El) -
 }
 
 pub fn danger_button(key: &'static str, label: &'static str, icon: Option<El>) -> El {
-    let mut btn = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .px(12.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(bad())
-        .hover(bad().alpha(0.90))
-        .press(bad().alpha(0.80))
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    btn.child(text(label).font(type_control()).color(PRIMARY_FG))
+    Btn::danger(key, label).icon_opt(icon).build()
 }
 
 pub fn discount_badge(discount: i32) -> El {
@@ -438,20 +306,200 @@ pub fn stat_chip(label: &'static str, value: String) -> El {
         .child(text(value).font(type_section()).color(FG))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwitchSize {
+    Standard,
+    Compact,
+}
+
+impl SwitchSize {
+    pub const fn track_size(self) -> (f32, f32) {
+        match self {
+            Self::Standard => (SWITCH_W, SWITCH_H),
+            Self::Compact => (SWITCH_COMPACT_W, SWITCH_COMPACT_H),
+        }
+    }
+
+    pub const fn hit_size(self) -> (f32, f32) {
+        match self {
+            Self::Standard => (SWITCH_W, SWITCH_H),
+            Self::Compact => (SWITCH_COMPACT_W, SWITCH_COMPACT_HIT_H),
+        }
+    }
+
+    pub const fn knob_size(self) -> f32 {
+        match self {
+            Self::Standard => SWITCH_KNOB,
+            Self::Compact => SWITCH_COMPACT_KNOB,
+        }
+    }
+}
+
+pub struct Switch {
+    key: String,
+    label: String,
+    on: bool,
+    size: SwitchSize,
+    disabled: bool,
+}
+
+impl Switch {
+    pub fn new(key: impl Into<String>, label: impl Into<String>, on: bool) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            on,
+            size: SwitchSize::Standard,
+            disabled: false,
+        }
+    }
+
+    pub fn size(mut self, size: SwitchSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.size = SwitchSize::Compact;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn build(self) -> El {
+        let interactive = !self.disabled;
+        let (track_w, track_h) = self.size.track_size();
+        let (hit_w, hit_h) = self.size.hit_size();
+        let knob_sz = self.size.knob_size();
+        let inset = (track_h - knob_sz) * 0.5;
+        let knob_x = if self.on {
+            track_w - knob_sz - inset
+        } else {
+            inset
+        };
+        let knob = el()
+            .size(knob_sz, knob_sz)
+            .radius(knob_sz * 0.5)
+            .fill(FG)
+            .shadow(1.0, 3.0, BG.alpha(0.35))
+            .absolute(knob_x, inset)
+            .motion(SPRING_MOVE);
+
+        let track_bg = if self.on { good() } else { track_fill() };
+        let hover_bg = hover_fill();
+        let press_bg = if self.on {
+            BG.alpha(0.14)
+        } else {
+            pressed_fill()
+        };
+
+        let mut root = if self.size == SwitchSize::Standard {
+            let mut node = el()
+                .size(hit_w, hit_h)
+                .radius(RADIUS_PILL)
+                .fill(track_bg)
+                .motion(SPRING_QUICK);
+            if interactive {
+                node = node
+                    .hover(hover_bg)
+                    .press(press_bg)
+                    .hover_motion(SPRING_QUICK, SPRING_BASE);
+            }
+            node.child(knob)
+        } else {
+            let mut track = el()
+                .size(track_w, track_h)
+                .radius(RADIUS_PILL)
+                .fill(track_bg)
+                .motion(SPRING_QUICK);
+            if interactive {
+                track = track.child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .radius(RADIUS_PILL)
+                        .fill(hover_bg)
+                        .group_opacity(0.0, 1.0)
+                        .a11y_hidden(),
+                );
+            }
+            track = track.child(knob);
+            let mut wrap = el().size(hit_w, hit_h).center().radius(RADIUS_PILL);
+            if interactive {
+                wrap = wrap.hover_group().hover_motion(SPRING_QUICK, SPRING_BASE);
+            }
+            wrap.child(track)
+        };
+
+        root = root
+            .key(self.key)
+            .role("switch")
+            .label(self.label)
+            .checked(self.on)
+            .hit()
+            .disabled(self.disabled)
+            .focusable(interactive)
+            .cursor(if interactive {
+                Cursor::Pointer
+            } else {
+                Cursor::NotAllowed
+            });
+
+        if interactive {
+            root.press_on_down().press_scale(PRESS_SCALE).focus_ring(
+                FOCUS_RING_WIDTH,
+                FOCUS_RING_OFFSET,
+                focus_ring_color(),
+            )
+        } else {
+            root.opacity(DISABLED_ALPHA)
+        }
+    }
+
+    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
+        let interactive = !self.disabled;
+        let node = self.build();
+        if interactive { node.on_press(f) } else { node }
+    }
+
+    pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        let interactive = !self.disabled;
+        let node = self.build();
+        if interactive {
+            node.on_press_tx(f)
+        } else {
+            node
+        }
+    }
+}
+
+pub fn switch(key: impl Into<String>, label: impl Into<String>, on: bool) -> Switch {
+    Switch::new(key, label, on)
+}
+
 pub fn switch_pill(key: &'static str, label: &'static str, on: bool) -> El {
     switch_pill_keyed(key, label, on)
 }
 
 pub fn switch_track(on: bool) -> El {
+    let inset = (SWITCH_H - SWITCH_KNOB) * 0.5;
     let knob = el()
-        .size(20.0, 20.0)
-        .radius(10.0)
+        .size(SWITCH_KNOB, SWITCH_KNOB)
+        .radius(SWITCH_KNOB * 0.5)
         .fill(FG)
         .shadow(1.0, 3.0, BG.alpha(0.35))
-        .absolute(if on { 18.0 } else { 2.0 }, 2.0)
-        .motion(SPRING_SNAPPY);
+        .absolute(
+            if on {
+                SWITCH_W - SWITCH_KNOB - inset
+            } else {
+                inset
+            },
+            inset,
+        )
+        .motion(SPRING_MOVE);
 
-    el().size(40.0, 24.0)
+    el().size(SWITCH_W, SWITCH_H)
         .radius(RADIUS_PILL)
         .fill(if on { good() } else { track_fill() })
         .motion(SPRING_QUICK)
@@ -459,96 +507,86 @@ pub fn switch_track(on: bool) -> El {
 }
 
 pub fn switch_pill_keyed(key: impl Into<String>, label: impl Into<String>, on: bool) -> El {
-    switch_track(on)
-        .key(key)
-        .role("switch")
-        .label(label)
-        .checked(on)
-        .focusable(true)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
+    Switch::new(key, label, on).build()
 }
 
-pub fn slider_track(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    width: f32,
-    fraction: f32,
-    _dragging: bool,
-    disabled: bool,
-) -> El {
-    let frac = fraction.clamp(0.0, 1.0);
-    let fill_w = (width * frac).max(4.0);
-    let knob = 14.0_f32;
-    let knob_x = ((width - knob) * frac).clamp(0.0, (width - knob).max(0.0));
-    let cursor = if disabled {
-        Cursor::NotAllowed
+fn clamp_fraction(fraction: f32) -> f32 {
+    if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
     } else {
-        Cursor::Pointer
-    };
-    el().key(key)
-        .role("slider")
-        .label(label)
-        .focusable(!disabled)
-        .disabled(disabled)
-        .hit()
-        .cursor(cursor)
-        .w(width)
-        .h(20.0)
-        .child(
-            el().absolute(0.0, 8.0)
-                .w(width)
-                .h(4.0)
-                .radius(2.0)
-                .fill(Color::WHITE.alpha(0.16))
-                .child(el().w(fill_w).h(4.0).radius(2.0).fill(FG)),
-        )
-        .child(
-            el().absolute(knob_x, 3.0)
-                .size(knob, knob)
-                .radius(knob * 0.5)
-                .fill(FG)
-                .shadow(1.0, 3.0, BG.alpha(0.35)),
-        )
-}
-
-pub fn slider_range<S: 'static>(
-    track: El,
-    value: f64,
-    min: f64,
-    max: f64,
-    step: f64,
-    enabled: bool,
-    set: impl Fn(&mut S, f64) + Clone + 'static,
-) -> El {
-    let track = track.range_value(value, min, max).range_step(step);
-    if !enabled {
-        return track;
+        0.0
     }
-    let stepped = set.clone();
-    track
-        .on_step(move |s: &mut S, delta, _| {
-            stepped(s, slider_stepped(value, min, max, step, delta));
-        })
-        .on_set_value(move |s: &mut S, target, _| set(s, target))
-}
-
-pub fn slider_stepped(value: f64, min: f64, max: f64, step: f64, delta: i32) -> f64 {
-    (value + f64::from(delta) * step).clamp(min, max.max(min))
 }
 
 pub fn progress_bar(width: f32, fraction: f32) -> El {
-    let fill_w = (width * fraction.clamp(0.0, 1.0)).max(2.0);
+    let frac = clamp_fraction(fraction);
+    let fill_w = if frac > 0.0 {
+        (width * frac).max(PROGRESS_RADIUS).min(width)
+    } else {
+        0.0
+    };
     el().w(width)
-        .h(4.0)
-        .radius(2.0)
-        .fill(Color::WHITE.alpha(0.16))
-        .child(el().w(fill_w).h(4.0).radius(2.0).fill(FG))
+        .h(PROGRESS_H)
+        .radius(PROGRESS_RADIUS)
+        .clip_rounded(PROGRESS_RADIUS)
+        .role("progressbar")
+        .range_value(f64::from(frac), 0.0, 1.0)
+        .fill(track_fill())
+        .child(
+            el().w(fill_w)
+                .h(PROGRESS_H)
+                .radius(PROGRESS_RADIUS)
+                .fill(FG)
+                .motion(SPRING_MOVE),
+        )
 }
 
-#[derive(Clone, Copy)]
+pub fn progress_bar_fill(fraction: f32) -> El {
+    let frac = clamp_fraction(fraction);
+    el().w_full()
+        .h(PROGRESS_H)
+        .radius(PROGRESS_RADIUS)
+        .clip_rounded(PROGRESS_RADIUS)
+        .role("progressbar")
+        .range_value(f64::from(frac), 0.0, 1.0)
+        .fill(track_fill())
+        .child(
+            el().w_frac(frac)
+                .h_full()
+                .radius(PROGRESS_RADIUS)
+                .fill(FG)
+                .motion(SPRING_MOVE),
+        )
+}
+
+pub fn progress_bar_indeterminate() -> El {
+    el().w_full()
+        .h(PROGRESS_H)
+        .radius(PROGRESS_RADIUS)
+        .clip_rounded(PROGRESS_RADIUS)
+        .role("progressbar")
+        .fill(track_fill())
+        .child(
+            el().w_frac(0.3)
+                .h_full()
+                .radius(PROGRESS_RADIUS)
+                .fill(FG)
+                .looping(LoopSpec::slide(
+                    f64::from(ACTIVITY_PERIOD),
+                    [-1.0, 0.0],
+                    [3.4, 0.0],
+                )),
+        )
+}
+
+pub fn activity_bar(fraction: Option<f32>) -> El {
+    match fraction {
+        Some(f) => progress_bar_fill(f),
+        None => progress_bar_indeterminate(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadgeTone {
     Good,
     Warn,
@@ -571,52 +609,31 @@ pub fn status_badge(label: String, tone: BadgeTone) -> El {
         .child(text(label).font(type_small()).color(fg))
 }
 
-pub fn section_card(title: &'static str, subtitle: Option<String>) -> El {
-    let mut header = col()
-        .w_full()
-        .gap(2.0)
-        .child(text(title).font(type_section()).color(FG));
-    if let Some(sub) = subtitle {
-        header = header.child(
-            text(sub)
-                .font(type_small())
-                .color(fg_muted())
-                .w_full()
-                .wrap(),
-        );
+pub fn status_dot(tone: BadgeTone, size: f32, ring: Option<(f32, Color)>) -> El {
+    let color = match tone {
+        BadgeTone::Good => good(),
+        BadgeTone::Warn => warn(),
+        BadgeTone::Bad => bad(),
+        BadgeTone::Neutral => fg_muted(),
+    };
+    status_dot_color(color, size, ring)
+}
+
+pub fn status_dot_color(color: Color, size: f32, ring: Option<(f32, Color)>) -> El {
+    let mut dot = el().size(size, size).radius(RADIUS_PILL).fill(color);
+    if let Some((ring_w, ring_color)) = ring
+        && ring_w > 0.0
+    {
+        dot = dot.border(ring_w, ring_color);
     }
-    col()
-        .w_full()
-        .px(18.0)
-        .py(16.0)
-        .gap(12.0)
-        .radius(RADIUS_PANEL)
-        .fill(subtle_fill())
-        .child(header)
+    dot
 }
 
 pub fn setting_row(title: &'static str, description: &'static str, control: El) -> El {
-    row()
-        .w_full()
-        .py(10.0)
-        .gap(16.0)
-        .justify_between()
-        .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(title).font(type_control()).color(FG))
-                .child(
-                    text(description)
-                        .font(type_small())
-                        .color(fg_muted())
-                        .w_full()
-                        .wrap(),
-                ),
-        )
-        .child(control)
+    ListRow::new(title)
+        .detail(Some(description))
+        .control(control)
+        .build()
 }
 
 pub fn segmented_bar(segments: &[(f32, Color)]) -> El {
@@ -625,7 +642,7 @@ pub fn segmented_bar(segments: &[(f32, Color)]) -> El {
         .h(8.0)
         .radius(4.0)
         .clip_rounded(4.0)
-        .fill(Color::WHITE.alpha(0.10))
+        .fill(track_fill())
         .gap(1.5)
         .children(
             segments

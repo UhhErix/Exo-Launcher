@@ -13,11 +13,16 @@ internal static class FrameGenService
         GameEntry game,
         DlssSwapService dlss,
         SettingsService settings,
-        CancellationToken ct)
+        CancellationToken ct,
+        FrameGenRouter.FrameGenGpu? gpuOverride = null,
+        FluidMotionFrames.Game? fluidOverride = null)
     {
-        var gpu = await Task.Run(ReadGpu, ct).ConfigureAwait(false);
-        var fluidTask = FrameGenFacts.WithinAsync(game, FactsWait, ct);
-        var scanTask = Task.Run(() => InspectGame(game, dlss, gpu, ct), ct);
+        var gpu = gpuOverride ?? await Task.Run(ReadGpu, ct).ConfigureAwait(false);
+        var fluidTask = fluidOverride is not null
+            ? Task.FromResult(fluidOverride)
+            : FrameGenFacts.WithinAsync(game, FactsWait, ct);
+        var savedConsent = settings.GraphicsModConsent(game.Id);
+        var scanTask = Task.Run(() => InspectGame(game, dlss, gpu, savedConsent, ct), ct);
         await Task.WhenAll(fluidTask, scanTask).ConfigureAwait(false);
 
         var fluid = await fluidTask.ConfigureAwait(false);
@@ -68,10 +73,12 @@ internal static class FrameGenService
         SettingsService settings,
         CancellationToken ct,
         bool acceptRisk = false,
-        string? shownAntiCheat = null)
+        string? shownAntiCheat = null,
+        FrameGenRouter.FrameGenGpu? gpuOverride = null,
+        FluidMotionFrames.Game? fluidOverride = null)
     {
-        var gpu = await Task.Run(ReadGpu, ct).ConfigureAwait(false);
-        var current = await ResolveAsync(game, dlss, settings, ct).ConfigureAwait(false);
+        var gpu = gpuOverride ?? await Task.Run(ReadGpu, ct).ConfigureAwait(false);
+        var current = await ResolveAsync(game, dlss, settings, ct, gpu, fluidOverride).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(xessOverride))
         {
@@ -80,7 +87,7 @@ internal static class FrameGenService
             var saved = await Task.Run(() => IntelProfileService.Shared.SetFrameGen(game.Id, xessOverride), ct).ConfigureAwait(false);
             if (!saved) return new RouteResult(false, current, "Could not save Intel XeSS-FG override.");
             if (string.IsNullOrWhiteSpace(routeId))
-                return new RouteResult(true, await ResolveAsync(game, dlss, settings, ct).ConfigureAwait(false));
+                return new RouteResult(true, await ResolveAsync(game, dlss, settings, ct, gpu, fluidOverride).ConfigureAwait(false));
         }
 
         if (string.IsNullOrWhiteSpace(routeId))
@@ -90,7 +97,7 @@ internal static class FrameGenService
         {
             var err = await TurnOffActiveRoutesAsync(game, dlss, settings, ct).ConfigureAwait(false);
             settings.SetFrameGenRoute(game.Id, "off");
-            var next = await ResolveAsync(game, dlss, settings, ct).ConfigureAwait(false);
+            var next = await ResolveAsync(game, dlss, settings, ct, gpu, fluidOverride).ConfigureAwait(false);
             return new RouteResult(err is null, next, err);
         }
 
@@ -143,7 +150,14 @@ internal static class FrameGenService
                 }
             }
             settings.SetFrameGenKeptOff(game.Id, false);
-            var (ok, message) = await dlss.FrameGenOnAsync(game, SystemSpecs.FrameGenGpu, ct, auto: false, acceptedAntiCheat: acceptedAntiCheat).ConfigureAwait(false);
+            var preferredPath = target.Id switch
+            {
+                FrameGenRouter.RouteModOptiScaler => "optiscaler",
+                FrameGenRouter.RouteModDlssg or FrameGenRouter.RouteModExoFgBridge => "dlss",
+                FrameGenRouter.RouteModMfg => "mfg",
+                _ => null,
+            };
+            var (ok, message) = await dlss.FrameGenOnAsync(game, gpu.Name, ct, auto: false, acceptedAntiCheat: acceptedAntiCheat, preferredPath: preferredPath).ConfigureAwait(false);
             if (!ok) applyError = message;
             else
             {
@@ -177,12 +191,14 @@ internal static class FrameGenService
         else if (target.Tier == FrameGenRouter.TierNative)
         {
             await ApplySmoothMotionAsync(game, false, settings, ct).ConfigureAwait(false);
+            if (current.Routes.Any(r => r.Tier == FrameGenRouter.TierMod && r.Active && r.Kind != FrameGenRouter.RouteModOther))
+                await Task.Run(() => dlss.FrameGenOff(game), ct).ConfigureAwait(false);
             if (GameSettings.IsWutheringWavesEntry(game) || GameSettings.IsWutheringWaves(game))
                 await Task.Run(() => DlssSwapService.ApplyWuWaNativeFrameGenConfig(game, gpu.Name, target.Id), ct).ConfigureAwait(false);
             settings.SetFrameGenRoute(game.Id, target.Id);
         }
 
-        var refreshed = await ResolveAsync(game, dlss, settings, ct).ConfigureAwait(false);
+        var refreshed = await ResolveAsync(game, dlss, settings, ct, gpu, fluidOverride).ConfigureAwait(false);
         return new RouteResult(applyError is null, refreshed, applyError);
     }
 
@@ -259,7 +275,7 @@ internal static class FrameGenService
         bool ShipsXessDll,
         DlssSwapService.FrameGenStatus? ModStatus);
 
-    private static InspectedGame InspectGame(GameEntry game, DlssSwapService dlss, FrameGenRouter.FrameGenGpu gpu, CancellationToken ct)
+    private static InspectedGame InspectGame(GameEntry game, DlssSwapService dlss, FrameGenRouter.FrameGenGpu gpu, string? savedConsent, CancellationToken ct)
     {
         var isWuWa = GameSettings.IsWutheringWavesEntry(game) || GameSettings.IsWutheringWaves(game);
         if (!game.Installed)
@@ -272,7 +288,7 @@ internal static class FrameGenService
         var shipsDlss = files.Any(r => r.Dll.Mod is null && r.Dll.FileName.Equals("nvngx_dlssg.dll", StringComparison.OrdinalIgnoreCase));
         var shipsFsr = files.Any(r => r.Dll.Mod is null && r.Dll.FileName.Equals("amd_fidelityfx_framegeneration_dx12.dll", StringComparison.OrdinalIgnoreCase));
         var shipsXessDll = files.Any(r => r.Dll.Mod is null && r.Dll.FileName.Equals("libxess_fg.dll", StringComparison.OrdinalIgnoreCase));
-        var modStatus = dlss.FrameGenState(game, gpu.Name, ct);
+        var modStatus = dlss.FrameGenState(game, gpu.Name, ct, savedConsent);
         var readable = !(modStatus.State == "hidden" && modStatus.Reason == "unread") || isWuWa;
         var antiCheat = AntiCheatCheck.Cached(game);
         var allowsPlaced = AntiCheatCheck.Allows(game, antiCheat, AntiCheatCheck.Change.FrameGenMod);

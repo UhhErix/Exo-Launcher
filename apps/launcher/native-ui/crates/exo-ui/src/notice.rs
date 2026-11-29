@@ -1,10 +1,10 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
-    FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    bad, danger_button_dyn, fg_muted, glass_button_dyn, glass_panel, good, hover_fill, icon_alert,
-    icon_bell, icon_check, icon_close, pressed_fill, primary_button_dyn, selected_fill, track_fill,
-    type_body, type_section, type_small,
+    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
+    ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar, bad, fg_muted,
+    focus_ring_color, glass_panel, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close,
+    pressed_fill, scaled, selected_fill, type_body, type_section, type_small,
 };
 use exo_rpc::HostEvent;
 use rune::{Cursor, El, Phase, Spring, SpringPair, SurfaceFit, Transition, col, el, row, text};
@@ -140,7 +140,9 @@ pub fn stay_for_secs(
     body: &str,
     has_action: bool,
 ) -> f64 {
-    let chars = title.map_or(0, str::len) + where_label.map_or(0, str::len) + body.len();
+    let chars = title.map_or(0, |s| s.chars().count())
+        + where_label.map_or(0, |s| s.chars().count())
+        + body.chars().count();
     let min_ms = if has_action { 7000.0 } else { 4000.0 };
     let ms = (2000.0 + chars as f64 * 50.0).clamp(min_ms, 10_000.0);
     ms / 1000.0
@@ -178,8 +180,7 @@ pub fn register_events(reg: &mut EventRegistry) {
                 },
             }),
             ..RichNoticeSpec::default()
-        });
-        true
+        }) != 0
     });
 
     reg.on_raw("stores.outage", |state, data| {
@@ -256,8 +257,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             avatar_url,
             avatar_initial: Some(initial),
             ..RichNoticeSpec::default()
-        });
-        true
+        }) != 0
     });
 
     reg.on_raw("discord.notifyClear", |state, data| {
@@ -316,8 +316,10 @@ pub fn register_events(reg: &mut EventRegistry) {
         if feature.is_empty() {
             return false;
         }
-        state.push_notice(format!("{feature} couldn't be set up"), NoticeTone::Bad);
-        true
+        state.push_notice(
+            format!("{feature} couldn’t be set up. Try again, or restart Exo."),
+            NoticeTone::Bad,
+        ) != 0
     });
 
     reg.on(HostEventKind::BackupStopped, |state, ev| {
@@ -336,8 +338,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             tone: NoticeTone::Bad,
             lasting: true,
             ..RichNoticeSpec::default()
-        });
-        true
+        }) != 0
     });
 
     reg.on_raw("components.failed", |state, data| {
@@ -349,8 +350,10 @@ pub fn register_events(reg: &mut EventRegistry) {
         if feature.is_empty() {
             return false;
         }
-        state.push_notice(format!("{feature} couldn't be set up"), NoticeTone::Bad);
-        true
+        state.push_notice(
+            format!("{feature} couldn’t be set up. Try again, or restart Exo."),
+            NoticeTone::Bad,
+        ) != 0
     });
 
     reg.on_raw("backup.stopped", |state, data| {
@@ -374,8 +377,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             tone: NoticeTone::Bad,
             lasting: true,
             ..RichNoticeSpec::default()
-        });
-        true
+        }) != 0
     });
 
     reg.on_raw("app.notify", |state, data| {
@@ -408,8 +410,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             tone,
             sticky: data.get("sticky").and_then(|v| v.as_bool()),
             ..RichNoticeSpec::default()
-        });
-        true
+        }) != 0
     });
 
     reg.on_raw("app.notifyClear", |state, data| {
@@ -442,6 +443,12 @@ impl AppState {
         if outage.store.is_empty() {
             return false;
         }
+        let opposite = if outage.state == "back" {
+            format!("{}:down", outage.id)
+        } else {
+            format!("{}:back", outage.id)
+        };
+        self.notice_runtime.said_outages.remove(&opposite);
         let dedup_key = format!("{}:{}", outage.id, outage.state);
         if !self.notice_runtime.said_outages.insert(dedup_key) {
             return false;
@@ -785,7 +792,7 @@ impl AppState {
                                         .map(|s| s.to_string())
                                 })
                                 .unwrap_or_else(|| {
-                                    "Could not switch to offline mode. Try again.".into()
+                                    "Couldn’t switch to offline mode. Try again.".into()
                                 });
                             s.push_rich_notice(RichNoticeSpec {
                                 key_id: Some(notice_key),
@@ -839,10 +846,13 @@ impl AppState {
                                 v.get("message")
                                     .and_then(Value::as_str)
                                     .filter(|m| !m.is_empty())
-                                    .unwrap_or("Steam's Downloads couldn't be opened.")
+                                    .unwrap_or("Couldn’t open Steam downloads. Make sure Steam is running, then try again.")
                                     .to_string(),
                             ),
-                            Err(_) => Some("Steam's Downloads couldn't be opened.".into()),
+                            Err(_) => Some(
+                                "Couldn’t open Steam downloads. Make sure Steam is running, then try again."
+                                    .into(),
+                            ),
                         };
                         if let Some(msg) = failed {
                             s.push_notice(msg, NoticeTone::Bad);
@@ -948,12 +958,18 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
             .role("button")
             .label(item.title.clone().unwrap_or_else(|| item.text.clone()))
             .focusable(true)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .cursor(Cursor::Pointer)
             .press_on_down()
-            .radius(RADIUS_CARD)
+            .press_scale(ROW_PRESS_SCALE)
+            .px(6.0)
+            .py(4.0)
+            .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
             .on_press(move |s: &mut AppState| s.execute_notice_open(id, okind.clone()));
     }
 
@@ -968,54 +984,39 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         };
         let act_kind = action.kind.clone();
         let has_confirm = action.confirm.is_some();
-        let mut act_btn = if action.danger {
-            danger_button_dyn(confirm_key.clone(), label, None)
+        let act_btn = if action.danger {
+            Btn::danger(confirm_key.clone(), label)
         } else if action.primary || armed {
-            primary_button_dyn(confirm_key.clone(), label, None)
+            Btn::primary(confirm_key.clone(), label)
         } else {
-            glass_button_dyn(confirm_key.clone(), label, None, false)
+            Btn::secondary(confirm_key.clone(), label)
         }
-        .h(28.0)
-        .px(10.0)
-        .disabled(action.busy)
-        .opacity(if action.busy { 0.5 } else { 1.0 });
-
-        if !action.busy {
-            act_btn = act_btn.on_press_tx(move |s: &mut AppState, tx| {
-                if has_confirm && !s.is_confirm_armed(&confirm_key) {
-                    let deadline = tx.clock() + 3.0;
-                    s.armed_confirm = Some((confirm_key.clone(), deadline));
-                    tx.wake_at(deadline);
-                } else {
-                    s.disarm_confirm();
-                    s.execute_notice_action(act_kind.clone());
-                }
-            });
-        }
+        .compact()
+        .busy(action.busy)
+        .on_press_tx(move |s: &mut AppState, tx| {
+            if has_confirm && !s.is_confirm_armed(&confirm_key) {
+                let deadline = tx.clock() + 3.0;
+                s.armed_confirm = Some((confirm_key.clone(), deadline));
+                tx.wake_at(deadline);
+            } else {
+                s.disarm_confirm();
+                s.execute_notice_action(act_kind.clone());
+            }
+        });
         end_col = end_col.child(act_btn);
     }
 
     if !item.lasting {
-        let close_btn = el()
-            .key(format!("notice-close-{id}"))
-            .role("button")
-            .label("Dismiss")
-            .focusable(true)
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .size(24.0, 24.0)
-            .radius(RADIUS_PILL)
-            .center()
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .motion(SPRING_QUICK)
-            .on_press_tx(move |s: &mut AppState, tx| {
-                tx.animated();
-                s.dismiss_notice(id);
-            })
-            .child(icon_close(13.0, fg_muted()));
+        let close_btn = IconBtn::quiet(
+            format!("notice-close-{id}"),
+            "Dismiss",
+            icon_close(13.0, fg_muted()),
+        )
+        .compact()
+        .on_press_tx(move |s: &mut AppState, tx| {
+            tx.animated();
+            s.dismiss_notice(id);
+        });
         end_col = end_col.child(close_btn);
     }
 
@@ -1023,31 +1024,20 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .px(12.0)
-        .py(10.0)
+        .pl(if item.on_open.is_some() { 6.0 } else { 12.0 })
+        .pr(12.0)
+        .py(if item.on_open.is_some() { 6.0 } else { 10.0 })
         .child(main_area)
         .child(end_col);
 
-    let mut card_col = col().w_full().child(content_row);
+    let mut card_col = col().w_full().max_h(scaled(220.0)).child(content_row);
     if let Some(prog) = item.progress {
-        let frac = prog.unwrap_or(0.35).clamp(0.0, 1.0);
-        let fill_color = if item.tone == NoticeTone::Good {
-            good()
-        } else if item.tone == NoticeTone::Bad {
-            bad()
-        } else {
-            PRIMARY_FG
-        };
-        let bar_fg = if fill_color == PRIMARY_FG {
-            FG
-        } else {
-            fill_color
-        };
         card_col = card_col.child(
-            el().w_full()
-                .h(3.0)
-                .fill(track_fill())
-                .child(el().w(TOAST_WIDTH * frac).h(3.0).fill(bar_fg)),
+            el().key(format!("notice-progress-{id}"))
+                .w_full()
+                .px(12.0)
+                .pb(10.0)
+                .child(activity_bar(prog)),
         );
     }
 
@@ -1119,6 +1109,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .pin(None, None, Some(20.0), Some(bottom_inset))
         .w(TOAST_WIDTH)
         .gap(8.0)
+        .motion(SPRING_MOVE)
         .children(s.notices.iter().map(|item| toast_card(s, item, scale)))
 }
 
@@ -1153,7 +1144,7 @@ mod tests {
     #[test]
     fn store_outage_deduplicates_and_offers_steam_offline_mode() {
         let mut s = AppState::default();
-        let ev = HostEvent::Raw {
+        let down = HostEvent::Raw {
             event: "stores.outage".into(),
             data: json!({
                 "id": "out-1",
@@ -1164,12 +1155,39 @@ mod tests {
                 "canPlayOffline": true
             }),
         };
-        assert!(s.apply_host_event(ev.clone()));
-        assert!(!s.apply_host_event(ev));
+        assert!(s.apply_host_event(down.clone()));
+        assert!(!s.apply_host_event(down.clone()));
         let n = s.notices.back().expect("outage notice");
         let act = n.action.as_ref().expect("offline action");
         assert_eq!(act.label, "Play offline");
         assert_eq!(act.confirm.as_deref(), Some("Restart Steam offline?"));
+
+        let back = HostEvent::Raw {
+            event: "stores.outage".into(),
+            data: json!({
+                "id": "out-1",
+                "store": "steam",
+                "state": "back",
+                "title": "Steam is back",
+                "text": "Steam servers are reachable again.",
+                "canPlayOffline": false
+            }),
+        };
+        assert!(s.apply_host_event(back));
+        assert!(
+            s.apply_host_event(down),
+            "outage notice must show again after recovery"
+        );
+    }
+
+    #[test]
+    fn stay_for_secs_counts_characters_not_bytes() {
+        let ascii = "a".repeat(50);
+        let multibyte = "…".repeat(50);
+        assert_eq!(
+            stay_for_secs(None, None, &ascii, false),
+            stay_for_secs(None, None, &multibyte, false),
+        );
     }
 
     #[test]
@@ -1227,7 +1245,10 @@ mod tests {
             data: json!({ "feature": "Game Capture" }),
         }));
         assert_eq!(s.notices.len(), 1);
-        assert_eq!(s.notices[0].text, "Game Capture couldn't be set up");
+        assert_eq!(
+            s.notices[0].text,
+            "Game Capture couldn’t be set up. Try again, or restart Exo."
+        );
         assert_eq!(s.notices[0].tone, NoticeTone::Bad);
 
         assert!(s.apply_host_event(HostEvent::Raw {

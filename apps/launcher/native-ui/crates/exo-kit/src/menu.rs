@@ -2,8 +2,10 @@ use crate::components::popover_transition_from;
 use crate::glass::{ExoGlass, exo_glass};
 use crate::icons::{icon_check, icon_chevron_right};
 use crate::tokens::{
-    FG, RADIUS_CARD, RADIUS_SMALL, SPRING_QUICK, TRANSPARENT, bad, fg_faint, fg_muted, hairline,
-    hover_fill, pressed_fill, type_control, type_small,
+    DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP, MENU_ROW_MIN_H,
+    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, RADIUS_CARD, RADIUS_SMALL, ROW_PRESS_SCALE,
+    SPRING_BASE, SPRING_QUICK, TRANSPARENT, bad, fg_muted, focus_ring_color, hairline, hover_fill,
+    pressed_fill, selected_fill, type_control, type_small,
 };
 use rune::{Align, Cursor, El, Key, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -27,6 +29,7 @@ pub struct MenuItem<S: 'static> {
     pub trailing_icon: Option<El>,
     pub hint: Option<String>,
     pub checked: bool,
+    checkable: bool,
     pub danger: bool,
     pub disabled: bool,
     pub on_select: Option<MenuAction<S>>,
@@ -42,6 +45,7 @@ impl<S: 'static> MenuItem<S> {
             trailing_icon: None,
             hint: None,
             checked: false,
+            checkable: false,
             danger: false,
             disabled: false,
             on_select: None,
@@ -66,6 +70,7 @@ impl<S: 'static> MenuItem<S> {
 
     pub fn checked(mut self, on: bool) -> Self {
         self.checked = on;
+        self.checkable = true;
         self
     }
 
@@ -123,9 +128,9 @@ fn glass_menu_surface(key: String, width: f32, origin: Vec2) -> El {
     col()
         .key(key)
         .min_w(width)
-        .px(6.0)
-        .py(6.0)
-        .gap(2.0)
+        .px(MENU_SURFACE_PAD)
+        .py(MENU_SURFACE_PAD)
+        .gap(MENU_SURFACE_GAP)
         .radius(radius)
         .continuous_corners()
         .clip_rounded(radius)
@@ -136,7 +141,7 @@ fn glass_menu_surface(key: String, width: f32, origin: Vec2) -> El {
 }
 
 fn keycap_badge(hint: String) -> El {
-    text(hint).font(type_small()).color(fg_faint())
+    text(hint).font(type_small()).color(fg_muted())
 }
 
 fn first_enabled_key<S: 'static>(entries: &[MenuEntry<S>]) -> Option<String> {
@@ -188,10 +193,10 @@ fn build_menu_rows<S: 'static>(
             MenuEntry::Section(title) => {
                 rows.push(
                     el().w_full()
-                        .px(10.0)
+                        .px(MENU_ROW_PAD_X)
                         .pt(if idx > 0 { 10.0 } else { 4.0 })
                         .pb(2.0)
-                        .child(text(title).font(type_small()).color(fg_faint())),
+                        .child(text(title).font(type_small()).color(fg_muted())),
                 );
             }
             MenuEntry::Item(item) => {
@@ -202,6 +207,7 @@ fn build_menu_rows<S: 'static>(
                     trailing_icon,
                     hint,
                     checked,
+                    checkable,
                     danger,
                     disabled,
                     on_select,
@@ -216,22 +222,16 @@ fn build_menu_rows<S: 'static>(
                     active_sub = Some((key.clone(), sub_entries));
                 }
 
-                let text_color = if disabled {
-                    fg_faint()
-                } else if danger {
-                    bad()
-                } else {
-                    FG
-                };
+                let text_color = if danger { bad() } else { FG };
 
                 let mut item_row = row()
                     .key(key.clone())
                     .role("menuitem")
                     .label(label.clone())
                     .w_full()
-                    .min_h(34.0)
-                    .px(10.0)
-                    .gap(10.0)
+                    .min_h(MENU_ROW_MIN_H)
+                    .px(MENU_ROW_PAD_X)
+                    .gap(MENU_ROW_GAP)
                     .center_y()
                     .radius(RADIUS_SMALL)
                     .continuous_corners()
@@ -239,26 +239,59 @@ fn build_menu_rows<S: 'static>(
                     .disabled(disabled)
                     .focusable(!disabled)
                     .cursor(if disabled {
-                        Cursor::Default
+                        Cursor::NotAllowed
                     } else {
                         item_cursor
                     })
                     .fill(if is_sub_open {
-                        hover_fill()
+                        selected_fill()
                     } else {
                         TRANSPARENT
                     })
                     .motion(SPRING_QUICK);
 
+                if checkable || checked {
+                    item_row = item_row.checked(checked);
+                }
+
                 if !disabled {
+                    let item_hover = if danger {
+                        crate::tokens::danger_hover_fill()
+                    } else if is_sub_open {
+                        crate::tokens::subtle_fill()
+                    } else {
+                        hover_fill()
+                    };
+                    let item_press = if danger {
+                        crate::tokens::danger_press_fill()
+                    } else {
+                        pressed_fill()
+                    };
+                    let item_focus = if danger {
+                        crate::tokens::danger_fill()
+                    } else {
+                        selected_fill()
+                    };
                     item_row = item_row
                         .press_on_down()
-                        .press_scale(0.985)
-                        .focus_highlight(hover_fill())
-                        .press(pressed_fill());
-                    if gamepad_focus {
-                        item_row = item_row.focus_ring(2.0, 3.0, FG);
-                    }
+                        .press_scale(ROW_PRESS_SCALE)
+                        .hover(item_hover)
+                        .press(item_press)
+                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .focus_fill(item_focus)
+                        .focus_ring(
+                            if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
+                            if gamepad_focus {
+                                3.0
+                            } else {
+                                FOCUS_RING_OFFSET
+                            },
+                            if gamepad_focus {
+                                FG
+                            } else {
+                                focus_ring_color()
+                            },
+                        );
 
                     if has_sub {
                         let on_sub_hover = Rc::clone(on_submenu);
@@ -316,7 +349,7 @@ fn build_menu_rows<S: 'static>(
                         }
                     }
                 } else {
-                    item_row = item_row.on_hover(|_: &mut S| {});
+                    item_row = item_row.opacity(DISABLED_ALPHA).on_hover(|_: &mut S| {});
                 }
 
                 if has_icon_col {

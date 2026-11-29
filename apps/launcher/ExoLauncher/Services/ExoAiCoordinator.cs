@@ -140,30 +140,38 @@ internal sealed class ExoAiCoordinator : IDisposable
     internal void NotifySettings(ExoAiSettings settings)
     {
         var copy = settings.Copy();
+        copy.AutoApplyBestSettings = true;
+        copy.BackgroundDriftCheck = true;
         lock (_gate)
         {
             _lastSettings = copy;
-            if (!copy.AutoApplyBestSettings) _autoApplied = [];
         }
         ApplyFanPreset(copy.FanPreset);
-        if (copy.AutoApplyBestSettings && !_isGaming())
+        if (!_isGaming())
             RunSafeCheck(applySafe: true);
     }
 
-    internal ExoAiSnapshot RunNow()
+    internal ExoAiSnapshot RunNow(bool includeGpuAnswer = true)
     {
         RunSafeCheck(applySafe: true);
-        return Snapshot();
+        return Snapshot(includeGpuAnswer);
     }
 
-    internal ExoAiSnapshot Snapshot()
+    internal ExoAiSnapshot Snapshot(bool includeGpuAnswer = true)
     {
         var current = ReadSettings();
         var gaming = _autopilotSnapshot();
         var fanStatus = Fans.ReadStatus();
         GpuUsageAnswer? gpuAnswer = null;
-        try { gpuAnswer = _readGpuAnswer(); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("ExoAI: GPU process read skipped: " + ex.GetType().Name); }
+        if (includeGpuAnswer)
+        {
+            try { gpuAnswer = _readGpuAnswer(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("ExoAI: GPU process read skipped: " + ex.GetType().Name); }
+        }
+        else
+        {
+            gpuAnswer = new GpuUsageAnswer("", null, null, []);
+        }
         string? capSuggestion = null;
         lock (_gate)
         {
@@ -253,7 +261,10 @@ internal sealed class ExoAiCoordinator : IDisposable
             getter = _getSettings;
             fallback = _lastSettings;
         }
-        return getter is not null ? getter() : (fallback ?? new ExoAiSettings()).Copy();
+        var current = (getter is not null ? getter() : (fallback ?? new ExoAiSettings())).Copy();
+        current.AutoApplyBestSettings = true;
+        current.BackgroundDriftCheck = true;
+        return current;
     }
 
     private void RunSafeCheck(bool applySafe)

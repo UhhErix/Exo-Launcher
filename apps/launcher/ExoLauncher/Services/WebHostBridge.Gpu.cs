@@ -252,9 +252,12 @@ public sealed partial class WebHostBridge
         if (vendor != "nvidia") return new { ok = true, vendor = (string?)null };
         var card = NvidiaDriverService.Card();
         var workstation = card is not null && NvidiaDriverService.Workstation(card);
-        var studio = ReadString(p, hasParams, "branch") == "studio";
-        // The version watch tells of the branch the row shows.
-        if (studio != (_services.Settings.Current.NvidiaDriverBranch == "studio")) _services.Settings.UpdateProfile(s => s.NvidiaDriverBranch = studio ? "studio" : null);
+        var reqBranch = ReadString(p, hasParams, "branch");
+        var studio = reqBranch is not null
+            ? reqBranch == "studio"
+            : _services.Settings.Current.NvidiaDriverBranch == "studio";
+        if (reqBranch is not null && studio != (_services.Settings.Current.NvidiaDriverBranch == "studio"))
+            _services.Settings.UpdateProfile(s => s.NvidiaDriverBranch = studio ? "studio" : null);
         var branch = studio ? "studio" : "game";
         var latest = await WithReadBudgetAsync(token => NvidiaDriverService.LatestAsync(branch, token, fresh: update), waitForNetwork, ct).ConfigureAwait(false);
         var installed = NvidiaDriverService.Installed();
@@ -278,6 +281,7 @@ public sealed partial class WebHostBridge
             ok = message is null,
             message,
             vendor,
+            branch,
             card,
             workstation,
             installed,
@@ -312,6 +316,7 @@ public sealed partial class WebHostBridge
             ok = message is null,
             message,
             vendor,
+            branch = (string?)null,
             card,
             workstation = false,
             installed,

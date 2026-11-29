@@ -1,5 +1,4 @@
-use crate::pc_state::PcTab;
-use crate::state::{AppState, HostStatus, NoticeAction, NoticeTone, Room};
+use crate::state::{AppState, HostStatus, NoticeAction, NoticeTone};
 use exo_rpc::{
     ActionResult, ArtworkMutationResponse, CompressProgressEvent, CompressState,
     CompressStateReply, DequeueReply, DlssNewerItem, DlssNewerReply, DlssRunResult, DlssStatus,
@@ -13,8 +12,8 @@ use exo_rpc::{
     METHOD_GAME_PROGRESS, METHOD_GAME_PROPERTIES, METHOD_GAME_PROPERTIES_SET, METHOD_GAME_REPAIR,
     METHOD_GAME_RESUME_DOWNLOAD, METHOD_GAME_SETTINGS, METHOD_GAME_STOP, METHOD_GAME_UNINSTALL,
     METHOD_GPU_GAME, METHOD_HDR_GAME, METHOD_HDR_STATE, METHOD_KEEP_STATUS, METHOD_SETTINGS_SET,
-    METHOD_SHADERS_STATUS, METHOD_SHELL_OPEN_URL, OpenUrlReply, PropertyChoice, ShaderStatus,
-    UninstallResponse,
+    METHOD_SHADERS_PREPARE_START, METHOD_SHADERS_STATUS, METHOD_SHELL_OPEN_URL, OpenUrlReply,
+    PropertyChoice, ShaderStatus, UninstallResponse,
 };
 use rune::{TextEdit, Tx};
 use serde_json::json;
@@ -45,6 +44,12 @@ pub enum ArtAction {
     Replace,
     Reset,
     Refetch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GamePerfSheet {
+    Upscalers,
+    Shaders,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,6 +172,7 @@ pub struct GamePageState {
     pub primary_busy: bool,
     pub status_msg: Option<String>,
     pub selected_variant_id: Option<String>,
+    pub perf_sheet: Option<GamePerfSheet>,
     pub move_poll_due: Option<f64>,
     pub move_poll_interval: f64,
     pub move_last_done: Option<u64>,
@@ -892,7 +898,33 @@ pub struct UpscalerView {
     pub locked: bool,
     pub updatable: usize,
     pub restorable: usize,
+    pub mod_files: usize,
     pub mods: Vec<String>,
+}
+
+pub fn upscaler_mod_matches_file(mod_name: Option<&str>, file_name: &str) -> bool {
+    let Some(raw) = mod_name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let lower_mod = raw.to_ascii_lowercase();
+    let fg_only = lower_mod.contains("dlssg") || lower_mod.contains("mfg unlocker");
+    if !fg_only {
+        return true;
+    }
+    let lower_file = file_name.to_ascii_lowercase();
+    lower_file.contains("dlssg") || lower_file.contains("framegeneration")
+}
+
+pub fn plain_upscaler_mod_name(mod_name: Option<&str>, file_name: &str) -> Option<String> {
+    let raw = mod_name.map(str::trim).filter(|s| !s.is_empty())?;
+    if !upscaler_mod_matches_file(Some(raw), file_name) {
+        return None;
+    }
+    if raw.eq_ignore_ascii_case("DLSSG SM86") {
+        Some("NVIDIA DLSS frame generation mod".into())
+    } else {
+        Some(raw.to_string())
+    }
 }
 
 fn state_severity(state: &str) -> usize {
@@ -956,15 +988,18 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
             .filter(|s| !s.is_empty())
             .unwrap_or(&item.file_name)
             .to_string();
-        let state = item.state.as_deref().unwrap_or("unknown").to_string();
+        let raw_state = item.state.as_deref().unwrap_or("unknown");
+        let is_mod = raw_state == "mod"
+            && upscaler_mod_matches_file(item.mod_name.as_deref(), &item.file_name);
+        let state = if raw_state == "mod" && !is_mod {
+            "current".to_string()
+        } else {
+            raw_state.to_string()
+        };
         let version = row_version(item, &state);
-        let mod_name = if state == "mod" {
-            let m = item
-                .mod_name
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Mod")
-                .to_string();
+        let mod_name = if is_mod {
+            let m = plain_upscaler_mod_name(item.mod_name.as_deref(), &item.file_name)
+                .unwrap_or_else(|| "Mod".to_string());
             if mods_seen.insert(m.clone()) {
                 mods.push(m.clone());
             }
@@ -1013,6 +1048,15 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
         .filter(|i| i.can_restore == Some(true))
         .count();
 
+    let mut mod_file_keys: HashSet<String> = HashSet::new();
+    for item in &st.items {
+        if item.state.as_deref() == Some("mod")
+            && upscaler_mod_matches_file(item.mod_name.as_deref(), &item.file_name)
+        {
+            mod_file_keys.insert(item.file_name.to_ascii_lowercase());
+        }
+    }
+
     UpscalerView {
         rows,
         anti_cheat_name,
@@ -1020,6 +1064,7 @@ pub fn upscaler_view(status: Option<&DlssStatus>) -> UpscalerView {
         locked,
         updatable,
         restorable,
+        mod_files: mod_file_keys.len(),
         mods,
     }
 }
@@ -1086,7 +1131,11 @@ pub fn upscaler_line_word(view: &UpscalerView, scan_error: Option<&str>) -> Line
     let own: Vec<&UpscalerRow> = view.rows.iter().filter(|r| r.state != "mod").collect();
     let families = upscaler_families(&own);
     if families.is_empty() {
-        return LineWord::plain("Not updated: a mod owns these files");
+        return LineWord::plain(if view.mod_files <= 1 {
+            "Using a mod".to_string()
+        } else {
+            format!("{} files use a mod", view.mod_files)
+        });
     }
     let outdated = families.iter().filter(|r| r.state == "outdated").count();
     let outdated = if outdated > 0 {
@@ -1101,6 +1150,13 @@ pub fn upscaler_line_word(view: &UpscalerView, scan_error: Option<&str>) -> Line
             "1 update".to_string()
         } else {
             format!("{outdated} updates")
+        });
+    }
+    if view.mod_files > 0 {
+        return LineWord::plain(if view.mod_files == 1 {
+            "1 file uses a mod".to_string()
+        } else {
+            format!("{} files use a mod", view.mod_files)
         });
     }
     let known: Vec<&UpscalerRow> = families
@@ -1152,7 +1208,7 @@ pub fn frame_gen_word(state: &FrameGenMod) -> Option<LineWord> {
     match state.state.as_str() {
         "hidden" => Some(LineWord::plain(
             if state.reason.as_deref() == Some("unread") {
-                "Could not check"
+                "Could not check frame generation. Reopen this game to try again."
             } else {
                 "Not supported in this game"
             },
@@ -1167,12 +1223,16 @@ pub fn frame_gen_word(state: &FrameGenMod) -> Option<LineWord> {
         "broken" => {
             let text = match state.reason.as_deref() {
                 Some("replaced") => format!(
-                    "{} replaced Exo’s loader",
+                    "{} replaced Exo’s loader. Open Properties to review the upscaler files.",
                     curly_quotes(state.mod_name.as_deref().unwrap_or("Another mod"))
                 ),
-                Some("changed") => "Exo’s files were changed".into(),
+                Some("changed") => {
+                    "Exo’s files were changed. Open Properties to review the upscaler files.".into()
+                }
                 Some("gone") => "This game no longer has DLSS Frame Generation".into(),
-                _ => "Exo’s files were removed".into(),
+                _ => {
+                    "Exo’s files were removed. Open Properties to review the upscaler files.".into()
+                }
             };
             Some(LineWord::bad(text))
         }
@@ -1211,9 +1271,9 @@ pub fn optimize_word(
     }
     if work_failed {
         return LineWord::bad(if work_on {
-            "Could not optimize"
+            "Could not optimize. Try again."
         } else {
-            "Could not put back"
+            "Could not put your settings back. Try again."
         });
     }
     if state.running == Some(true) {
@@ -1228,7 +1288,7 @@ pub fn optimize_word(
         });
     }
     match state.standing.as_deref() {
-        Some("unfound") => LineWord::plain("Settings not found"),
+        Some("unfound") => LineWord::plain("Launch the game once, close it, then try again."),
         Some("partly") => LineWord::plain("Partly optimized"),
         Some("applied") => {
             if kept == Some("wontKeepSome") {
@@ -1253,8 +1313,12 @@ pub fn shader_word(status: &ShaderStatus) -> Option<LineWord> {
         )),
         "ready" | "record" => Some(LineWord::plain("Not compiled")),
         "unsupported" => Some(LineWord::plain("Not supported in this game")),
-        "noApp" => Some(LineWord::plain("Missing from this install")),
-        "error" => Some(LineWord::bad("Could not check")),
+        "noApp" => Some(LineWord::plain(
+            "Exo Shaders is missing from this install. Reinstall Exo to repair it.",
+        )),
+        "error" => Some(LineWord::bad(
+            "Could not check shaders. Reopen this game to try again.",
+        )),
         _ => None,
     }
 }
@@ -1564,14 +1628,14 @@ impl AppState {
                             .message
                             .filter(|m| !m.trim().is_empty())
                             .unwrap_or_else(|| {
-                                "Exo couldn’t read this game's properties. Try again.".into()
+                                "Exo couldn’t read this game’s properties. Try again.".into()
                             });
                         s.game_page.props_load_error = Some(msg);
                     }
                     Err(e) => {
-                        s.game_page.props_load_error = Some(format!(
-                            "Exo couldn’t read this game's properties. Try again. ({e})"
-                        ));
+                        eprintln!("game.properties failed: {e}");
+                        s.game_page.props_load_error =
+                            Some("Exo couldn’t read this game’s properties. Try again.".into());
                     }
                 }
             });
@@ -1695,7 +1759,9 @@ impl AppState {
                 s.game_page.dlss_inflight.remove(&key);
                 let st = res.unwrap_or_else(|_| DlssStatus {
                     ok: Some(false),
-                    message: Some("Could not check the files.".into()),
+                    message: Some(
+                        "Could not check the upscaler files. Reopen this game to try again.".into(),
+                    ),
                     items: Vec::new(),
                     ..Default::default()
                 });
@@ -1824,10 +1890,142 @@ impl AppState {
         }
     }
 
-    pub fn open_game_system_page(&mut self, _page: &str) {
-        self.close_game_page();
-        self.switch_room(Room::ExoAi);
-        self.switch_pc_tab(PcTab::ExoAi);
+    pub fn open_game_perf_sheet(&mut self, sheet: GamePerfSheet) {
+        self.game_page.perf_sheet = Some(sheet);
+    }
+
+    pub fn close_game_perf_sheet(&mut self) {
+        self.game_page.perf_sheet = None;
+    }
+
+    pub fn dlss_update_all_game(&mut self, id: &str) {
+        self.game_page.set_note("upscalers", "", false);
+        if self.status == HostStatus::Standalone {
+            if let Some(ref mut dlss) = self.game_page.dlss {
+                for item in &mut dlss.items {
+                    if item.state.as_deref() == Some("outdated") || item.can_update == Some(true) {
+                        if let Some(ref latest) = item.latest_version {
+                            item.current_version = Some(latest.clone());
+                        }
+                        item.state = Some("current".into());
+                        item.can_update = Some(false);
+                        item.can_restore = Some(true);
+                    }
+                }
+            }
+            self.game_page
+                .set_note("upscalers", "Upscalers updated.", false);
+            return;
+        }
+        self.game_page.props_busy = Some("upscalers".into());
+        let epoch = self.game_page.generation;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let gid = id.to_string();
+            rpc.call::<_, DlssRunResult>(
+                METHOD_DLSS_UPDATE_ALL,
+                &json!({ "id": gid }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        if s.game_page.generation != epoch {
+                            return;
+                        }
+                        s.game_page.props_busy = None;
+                        s.game_page.dlss_invalidate(&gid);
+                        s.fetch_game_dlss_rpc(&gid, false, epoch);
+                        match res {
+                            Ok(r) => {
+                                let failed = r
+                                    .files
+                                    .iter()
+                                    .find(|f| f.state.as_deref() == Some("failed"));
+                                let bad = !r.ok || failed.is_some();
+                                let msg =
+                                    failed.and_then(|f| f.message.clone()).unwrap_or_else(|| {
+                                        if r.ok {
+                                            "Upscalers updated.".into()
+                                        } else {
+                                            r.message.unwrap_or_else(|| {
+                                                "Exo couldn’t update the upscalers. Try again."
+                                                    .into()
+                                            })
+                                        }
+                                    });
+                                s.game_page.set_note("upscalers", msg, bad);
+                            }
+                            Err(_) => {
+                                s.game_page.set_note(
+                                    "upscalers",
+                                    "Exo couldn’t update the upscalers. Try again.",
+                                    true,
+                                );
+                            }
+                        }
+                    });
+                },
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = (id, epoch);
+    }
+
+    pub fn prepare_game_shaders(&mut self, id: &str) {
+        self.game_page.set_note("shaders", "", false);
+        if self.status == HostStatus::Standalone {
+            if let Some(ref mut sh) = self.game_page.shaders {
+                sh.state = "warmed".into();
+                sh.reason = None;
+            }
+            self.game_page
+                .set_note("shaders", "Shader compilation started.", false);
+            return;
+        }
+        self.game_page.props_busy = Some("shaders".into());
+        let epoch = self.game_page.generation;
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            let gid = id.to_string();
+            rpc.call::<_, ActionResult>(
+                METHOD_SHADERS_PREPARE_START,
+                &json!({ "id": gid }),
+                move |res| {
+                    handle.update(move |s, _| {
+                        if s.game_page.generation != epoch {
+                            return;
+                        }
+                        s.game_page.props_busy = None;
+                        s.fetch_game_shaders_rpc(&gid, epoch);
+                        match res {
+                            Ok(r) if r.ok => {
+                                let msg = r
+                                    .message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| "Shader compilation started.".into());
+                                s.game_page.set_note("shaders", msg, false);
+                            }
+                            Ok(r) => {
+                                let msg = r
+                                    .message
+                                    .filter(|m| !m.trim().is_empty())
+                                    .unwrap_or_else(|| {
+                                        "Exo couldn’t start shader compilation. Try again.".into()
+                                    });
+                                s.game_page.set_note("shaders", msg, true);
+                            }
+                            Err(_) => {
+                                s.game_page.set_note(
+                                    "shaders",
+                                    "Exo couldn’t start shader compilation. Try again.",
+                                    true,
+                                );
+                            }
+                        }
+                    });
+                },
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = (id, epoch);
     }
 
     pub fn set_game_window_mode(&mut self, mode: &str) {
@@ -2456,7 +2654,7 @@ impl AppState {
         self.game_page.set_note("restore", "", false);
         if self.status == HostStatus::Standalone {
             self.game_page
-                .set_note("restore", "The game's own files are back.", false);
+                .set_note("restore", "The game’s own files are back.", false);
             return;
         }
         self.game_page.props_busy = Some("restore".into());
@@ -2481,7 +2679,7 @@ impl AppState {
                             let bad = !r.ok || failed.is_some();
                             let msg = failed.and_then(|f| f.message.clone()).unwrap_or_else(|| {
                                 if r.ok {
-                                    "The game's own files are back.".into()
+                                    "The game’s own files are back.".into()
                                 } else {
                                     r.message.unwrap_or_else(|| {
                                         "Exo couldn’t make that change. Try again.".into()
@@ -2513,9 +2711,9 @@ impl AppState {
             .as_ref()
             .and_then(|d| d.anti_cheat.clone());
         let done_msg = if allow {
-            "Exo may update this game's upscalers."
+            "Exo may update this game’s upscalers."
         } else if restore_after {
-            "Stopped. The game's own files are back."
+            "Stopped. The game’s own files are back."
         } else {
             "Stopped."
         };
@@ -2728,7 +2926,8 @@ impl AppState {
                                 r.message
                                     .filter(|m| !m.trim().is_empty())
                                     .unwrap_or_else(|| {
-                                        "Could not remove this game from the queue.".into()
+                                        "Could not remove this game from the queue. Try again."
+                                            .into()
                                     });
                             s.game_page.status_msg = Some(msg.clone());
                             s.notice = Some(msg);
@@ -2774,7 +2973,10 @@ impl AppState {
                             }
                         }
                         Err(e) => {
-                            s.notice = Some(format!("Could not resume download: {e}"));
+                            eprintln!("game.resumeDownload failed: {e}");
+                            s.notice = Some(
+                                "Could not resume the download. Try again from Downloads.".into(),
+                            );
                         }
                     });
                 },
@@ -2838,7 +3040,7 @@ impl AppState {
                             let msg = r
                                 .message
                                 .filter(|m| !m.trim().is_empty())
-                                .unwrap_or_else(|| "Could not close the game.".into());
+                                .unwrap_or_else(|| "Could not close the game. Try again.".into());
                             s.game_page.status_msg = Some(msg.clone());
                             s.notice = Some(msg);
                         }
@@ -2868,8 +3070,9 @@ impl AppState {
                 &json!({ "url": target }),
                 move |res| {
                     if let Err(e) = res {
+                        eprintln!("shell.openUrl failed: {e}");
                         handle.update(move |s, _| {
-                            s.notice = Some(format!("Could not open link: {e}"));
+                            s.notice = Some("Could not open the link. Try again.".into());
                         });
                     }
                 },
@@ -2898,17 +3101,19 @@ impl AppState {
                             s.notice = Some(crate::discord_md::lookalike_question(&brand));
                             s.discord.link_confirm = Some(target);
                         } else {
-                            s.notice = Some(
-                                reply
-                                    .message
-                                    .unwrap_or_else(|| "Could not open that link.".into()),
-                            );
+                            s.notice =
+                                Some(reply.message.unwrap_or_else(|| {
+                                    "Could not open the link. Try again.".into()
+                                }));
                         }
                     }),
                     Ok(_) => {}
-                    Err(e) => handle.update(move |s, _| {
-                        s.notice = Some(format!("Could not open link: {e}"));
-                    }),
+                    Err(e) => {
+                        eprintln!("shell.openUrl guarded failed: {e}");
+                        handle.update(move |s, _| {
+                            s.notice = Some("Could not open the link. Try again.".into());
+                        });
+                    }
                 },
             );
         }
@@ -3241,11 +3446,16 @@ impl AppState {
                         let msg = done
                             .message
                             .filter(|m| !m.trim().is_empty())
-                            .unwrap_or_else(|| "Exo couldn't download it.".into());
+                            .unwrap_or_else(|| {
+                                "Exo couldn’t download the newer upscalers. Try again.".into()
+                            });
                         s.push_notice(msg, NoticeTone::Bad);
                     }
                     Err(_) => {
-                        s.push_notice("Exo couldn't download it.", NoticeTone::Bad);
+                        s.push_notice(
+                            "Exo couldn’t download the newer upscalers. Try again.",
+                            NoticeTone::Bad,
+                        );
                     }
                 });
             });

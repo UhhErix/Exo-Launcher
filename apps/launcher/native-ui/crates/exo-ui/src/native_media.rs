@@ -64,6 +64,7 @@ pub struct DashTrack {
     pub height: u32,
     pub init_url: String,
     pub segment_urls: Vec<String>,
+    pub segment_duration_secs: Option<f64>,
     pub playready_pro_b64: Option<String>,
     #[allow(dead_code)]
     pub default_kid: Option<String>,
@@ -74,6 +75,7 @@ pub struct ParsedDash {
     pub video: DashTrack,
     #[allow(dead_code)]
     pub audio: Option<DashTrack>,
+    pub duration_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,6 +84,7 @@ pub enum NativeMediaState {
     Loading,
     Playing,
     Paused,
+    Ended,
     Failed,
 }
 
@@ -165,6 +168,38 @@ pub fn build_playready_pssh(pro_bytes: &[u8]) -> Vec<u8> {
     box_bytes
 }
 
+pub fn parse_iso8601_duration(input: &str) -> Option<f64> {
+    let s = input.trim();
+    let rest = s.strip_prefix('P')?;
+    let t_idx = rest.find('T')?;
+    let time_part = &rest[t_idx + 1..];
+    if time_part.is_empty() {
+        return None;
+    }
+    let mut total = 0.0_f64;
+    let mut num = String::new();
+    let mut saw_unit = false;
+    for ch in time_part.chars() {
+        if ch.is_ascii_digit() || ch == '.' {
+            num.push(ch);
+        } else {
+            let val: f64 = num.parse().ok()?;
+            num.clear();
+            match ch {
+                'H' | 'h' => total += val * 3600.0,
+                'M' | 'm' => total += val * 60.0,
+                'S' | 's' => total += val,
+                _ => return None,
+            }
+            saw_unit = true;
+        }
+    }
+    if !saw_unit || !num.is_empty() || !total.is_finite() || total <= 0.0 {
+        return None;
+    }
+    Some(total)
+}
+
 pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<ParsedDash, String> {
     let base_dir = mpd_url
         .rsplit_once('/')
@@ -172,9 +207,18 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
         .unwrap_or_else(|| mpd_url.to_string());
     let top_base = extract_tag_body(xml, "BaseURL").unwrap_or_default();
     let root_base = join_url(&base_dir, &top_base);
+    let mpd_duration = first_element(xml, "MPD")
+        .and_then(|el| attr(open_tag(el), "mediaPresentationDuration"))
+        .and_then(|v| parse_iso8601_duration(&v))
+        .or_else(|| {
+            first_element(xml, "Period")
+                .and_then(|el| attr(open_tag(el), "duration"))
+                .and_then(|v| parse_iso8601_duration(&v))
+        });
 
     let mut video_candidates = Vec::new();
     let mut audio_candidates = Vec::new();
+    let mut inferred_duration: Option<f64> = None;
 
     for set in split_elements(xml, "AdaptationSet") {
         let set_open = open_tag(set);
@@ -221,20 +265,44 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
             let start_num = attr(tpl_open, "startNumber")
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(1);
+            let timescale = attr(tpl_open, "timescale")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(1);
+            let tpl_duration = attr(tpl_open, "duration")
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0);
+            let seg_dur = tpl_duration.map(|d| d as f64 / timescale as f64);
+
+            let effective_max = if max_segments > 0 {
+                max_segments
+            } else if let (Some(total_s), Some(sd)) = (mpd_duration, seg_dur) {
+                ((total_s / sd).ceil() as usize).clamp(1, 2000)
+            } else if media_pat.contains("$Time") {
+                2000
+            } else {
+                120
+            };
 
             let init_rel = expand_template(&init_pat, &id, bandwidth, None, None);
             let init_url = join_url(&rep_base, &init_rel);
-            let segment_urls = build_segment_urls(
+            let (segment_urls, timeline_dur) = build_segment_urls(
                 tpl,
                 &rep_base,
                 &media_pat,
                 &id,
                 bandwidth,
                 start_num,
-                max_segments,
+                timescale,
+                effective_max,
             );
             if segment_urls.is_empty() {
                 continue;
+            }
+            if inferred_duration.is_none()
+                && let Some(td) = timeline_dur.filter(|&v| v > 0.0)
+            {
+                inferred_duration = Some(td);
             }
             let track = DashTrack {
                 mime_type: mime.clone(),
@@ -244,6 +312,7 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
                 height,
                 init_url,
                 segment_urls,
+                segment_duration_secs: seg_dur,
                 playready_pro_b64: extract_tag_body(rep, "mspr:pro").or_else(|| set_pro.clone()),
                 default_kid: attr(rep, "cenc:default_KID").or_else(|| set_kid.clone()),
             };
@@ -271,9 +340,15 @@ pub fn parse_dash_mpd(mpd_url: &str, xml: &str, max_segments: usize) -> Result<P
         (aac, t.bandwidth)
     });
     let audio = audio_candidates.pop();
-    Ok(ParsedDash { video, audio })
+    let duration_secs = mpd_duration.or(inferred_duration);
+    Ok(ParsedDash {
+        video,
+        audio,
+        duration_secs,
+    })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_segment_urls(
     tpl_xml: &str,
     base: &str,
@@ -281,9 +356,11 @@ fn build_segment_urls(
     id: &str,
     bandwidth: u64,
     start_num: u64,
+    timescale: u64,
     max_segments: usize,
-) -> Vec<String> {
+) -> (Vec<String>, Option<f64>) {
     let mut out = Vec::new();
+    let mut total_ticks: u64 = 0;
     if media_pat.contains("$Time") {
         let mut cur_t: u64 = 0;
         let mut idx = 0usize;
@@ -306,20 +383,24 @@ fn build_segment_urls(
                 let rel = expand_template(media_pat, id, bandwidth, None, Some(cur_t));
                 out.push(join_url(base, &rel));
                 cur_t = cur_t.saturating_add(d);
+                total_ticks = total_ticks.saturating_add(d);
                 idx += 1;
                 if idx >= max_segments {
-                    return out;
+                    let dur = (total_ticks > 0).then(|| total_ticks as f64 / timescale as f64);
+                    return (out, dur);
                 }
             }
         }
+        let dur = (total_ticks > 0).then(|| total_ticks as f64 / timescale as f64);
+        (out, dur)
     } else {
         for i in 0..max_segments {
             let n = start_num + i as u64;
             let rel = expand_template(media_pat, id, bandwidth, Some(n), None);
             out.push(join_url(base, &rel));
         }
+        (out, None)
     }
-    out
 }
 
 fn expand_template(
@@ -483,10 +564,12 @@ fn next_layer_id() -> u64 {
 #[derive(Default)]
 struct SharedSessionState {
     state: NativeMediaState,
+    desired_playing: bool,
     error: Option<String>,
     opm_status: Option<String>,
     duration: Option<f64>,
     current_time: f64,
+    frames_rendered: u64,
     muted: bool,
     cues: Vec<CaptionCue>,
 }
@@ -494,6 +577,7 @@ struct SharedSessionState {
 pub struct NativeMediaSession {
     surface: NativeSurface,
     shared: Arc<Mutex<SharedSessionState>>,
+    waker: Option<Waker>,
     #[cfg(windows)]
     cmd_tx: Arc<Mutex<Option<std::sync::mpsc::Sender<SessionCmd>>>>,
     #[cfg(windows)]
@@ -507,11 +591,24 @@ enum SessionCmd {
     SetMuted(bool),
     Seek(f64),
     Resize(i32, i32),
+    FrameReady,
     Stop,
 }
 
 impl NativeMediaSession {
+    #[allow(dead_code)]
     pub fn start(source: NativeMediaSource, muted: bool, waker: Option<Waker>) -> Self {
+        Self::start_with_options(source, muted, true, None, None, waker)
+    }
+
+    pub fn start_with_options(
+        source: NativeMediaSource,
+        muted: bool,
+        autoplay: bool,
+        initial_seek: Option<f64>,
+        initial_dur: Option<f64>,
+        waker: Option<Waker>,
+    ) -> Self {
         let surface = NativeSurface::new();
         if let Some(ref w) = waker {
             surface.set_waker(w.clone());
@@ -519,8 +616,15 @@ impl NativeMediaSession {
         #[cfg(windows)]
         surface.seed_opaque_mask(16, 9);
 
+        let start_pos = initial_seek
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .unwrap_or(0.0);
+        let known_dur = initial_dur.filter(|d| d.is_finite() && *d > 0.0);
         let shared = Arc::new(Mutex::new(SharedSessionState {
             state: NativeMediaState::Loading,
+            desired_playing: autoplay,
+            duration: known_dur,
+            current_time: start_pos,
             muted,
             ..Default::default()
         }));
@@ -537,7 +641,7 @@ impl NativeMediaSession {
             let cmd_cb = Arc::clone(&cmd_tx);
             let started_cb = Arc::clone(&started);
             let shutdown_cb = Arc::clone(&shutdown);
-            let waker_cb = waker;
+            let waker_cb = waker.clone();
 
             surface.set_external_host(Some(Arc::new(move |ev: ExternalHostEvent| {
                 if let Some(tx) = cmd_cb.lock().unwrap().as_ref() {
@@ -547,6 +651,7 @@ impl NativeMediaSession {
                     return;
                 }
                 let (tx, rx) = std::sync::mpsc::channel();
+                let notify_tx = tx.clone();
                 *cmd_cb.lock().unwrap() = Some(tx);
                 let src = source.clone();
                 let surf = surf_cb.clone();
@@ -556,16 +661,31 @@ impl NativeMediaSession {
                 let hwnd = ev.hwnd;
                 let w = ev.rect[2].max(320);
                 let h = ev.rect[3].max(180);
+                let seek_at_start = (start_pos > 0.05).then_some(start_pos);
                 let _ = std::thread::Builder::new()
                     .name("exo-mf-native-media".into())
                     .spawn(move || {
-                        win_mf::run_session_thread(src, hwnd, w, h, muted, surf, st, sd, wk, rx);
+                        win_mf::run_session_thread(
+                            src,
+                            hwnd,
+                            w,
+                            h,
+                            muted,
+                            seek_at_start,
+                            surf,
+                            st,
+                            sd,
+                            wk,
+                            notify_tx,
+                            rx,
+                        );
                     });
             })));
 
             Self {
                 surface,
                 shared,
+                waker,
                 cmd_tx,
                 shutdown,
             }
@@ -574,7 +694,36 @@ impl NativeMediaSession {
         #[cfg(not(windows))]
         {
             let _ = source;
-            Self { surface, shared }
+            Self {
+                surface,
+                shared,
+                waker,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        state: NativeMediaState,
+        current_time: f64,
+        duration: Option<f64>,
+    ) -> Self {
+        let surface = NativeSurface::new();
+        let shared = Arc::new(Mutex::new(SharedSessionState {
+            state,
+            desired_playing: state == NativeMediaState::Playing,
+            current_time,
+            duration,
+            ..Default::default()
+        }));
+        Self {
+            surface,
+            shared,
+            waker: None,
+            #[cfg(windows)]
+            cmd_tx: Arc::new(Mutex::new(None)),
+            #[cfg(windows)]
+            shutdown: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -586,6 +735,12 @@ impl NativeMediaSession {
         self.shared.lock().unwrap().state
     }
 
+    pub fn is_playing(&self) -> bool {
+        let g = self.shared.lock().unwrap();
+        g.state == NativeMediaState::Playing
+            || (g.state == NativeMediaState::Loading && g.desired_playing)
+    }
+
     #[allow(dead_code)]
     pub fn time(&self) -> f64 {
         self.shared.lock().unwrap().current_time
@@ -594,6 +749,22 @@ impl NativeMediaSession {
     #[allow(dead_code)]
     pub fn duration(&self) -> Option<f64> {
         self.shared.lock().unwrap().duration
+    }
+
+    pub fn frames_rendered(&self) -> u64 {
+        self.shared.lock().unwrap().frames_rendered
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_time(&self, secs: f64, frames: u64) {
+        let mut g = self.shared.lock().unwrap();
+        g.current_time = secs;
+        g.frames_rendered = frames;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn error(&self) -> Option<String> {
+        self.shared.lock().unwrap().error.clone()
     }
 
     #[allow(dead_code)]
@@ -617,16 +788,39 @@ impl NativeMediaSession {
     }
 
     pub fn play(&self) {
+        {
+            let mut g = self.shared.lock().unwrap();
+            g.desired_playing = true;
+            if matches!(g.state, NativeMediaState::Paused | NativeMediaState::Ended) {
+                if g.state == NativeMediaState::Ended {
+                    g.current_time = 0.0;
+                }
+                g.state = NativeMediaState::Playing;
+            }
+        }
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
             let _ = tx.send(SessionCmd::Play);
         }
+        if let Some(ref w) = self.waker {
+            w();
+        }
     }
 
     pub fn pause(&self) {
+        {
+            let mut g = self.shared.lock().unwrap();
+            g.desired_playing = false;
+            if g.state == NativeMediaState::Playing {
+                g.state = NativeMediaState::Paused;
+            }
+        }
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
             let _ = tx.send(SessionCmd::Pause);
+        }
+        if let Some(ref w) = self.waker {
+            w();
         }
     }
 
@@ -640,9 +834,28 @@ impl NativeMediaSession {
 
     #[allow(dead_code)]
     pub fn seek(&self, secs: f64) {
+        let clamped = {
+            let mut g = self.shared.lock().unwrap();
+            let target = match g.duration {
+                Some(d) if d.is_finite() && d > 0.0 => secs.clamp(0.0, d),
+                _ => secs.max(0.0),
+            };
+            g.current_time = target;
+            if g.state == NativeMediaState::Ended {
+                g.state = if g.desired_playing {
+                    NativeMediaState::Playing
+                } else {
+                    NativeMediaState::Paused
+                };
+            }
+            target
+        };
         #[cfg(windows)]
         if let Some(tx) = self.cmd_tx.lock().unwrap().as_ref() {
-            let _ = tx.send(SessionCmd::Seek(secs.max(0.0)));
+            let _ = tx.send(SessionCmd::Seek(clamped));
+        }
+        if let Some(ref w) = self.waker {
+            w();
         }
     }
 
@@ -834,6 +1047,8 @@ mod win_mf {
     struct EngineNotifyState {
         can_play: AtomicBool,
         first_frame: AtomicBool,
+        seeked: AtomicBool,
+        ended: AtomicBool,
         error_code: AtomicU32,
         error_hr: AtomicU32,
         cvar: (Mutex<()>, Condvar),
@@ -842,6 +1057,7 @@ mod win_mf {
     #[implement(IMFMediaEngineNotify)]
     struct NotifyImpl {
         state: Arc<EngineNotifyState>,
+        cmd_tx: std::sync::mpsc::Sender<SessionCmd>,
     }
 
     impl IMFMediaEngineNotify_Impl for NotifyImpl_Impl {
@@ -852,6 +1068,14 @@ mod win_mf {
                 }
                 MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY => {
                     self.state.first_frame.store(true, Ordering::SeqCst);
+                    let _ = self.cmd_tx.send(SessionCmd::FrameReady);
+                }
+                MF_MEDIA_ENGINE_EVENT_SEEKED => {
+                    self.state.seeked.store(true, Ordering::SeqCst);
+                    let _ = self.cmd_tx.send(SessionCmd::FrameReady);
+                }
+                MF_MEDIA_ENGINE_EVENT_ENDED => {
+                    self.state.ended.store(true, Ordering::SeqCst);
                 }
                 MF_MEDIA_ENGINE_EVENT_ERROR => {
                     self.state.error_code.store(param1 as u32, Ordering::SeqCst);
@@ -1473,10 +1697,12 @@ mod win_mf {
         width: i32,
         height: i32,
         muted: bool,
+        initial_seek: Option<f64>,
         surface: NativeSurface,
         shared: Arc<Mutex<SharedSessionState>>,
         shutdown: Arc<AtomicBool>,
         waker: Option<Waker>,
+        notify_tx: std::sync::mpsc::Sender<SessionCmd>,
         rx: std::sync::mpsc::Receiver<SessionCmd>,
     ) {
         let wake = || {
@@ -1521,7 +1747,7 @@ mod win_mf {
             }
         };
         let mpd_xml = String::from_utf8_lossy(&mpd_bytes);
-        let parsed = match parse_dash_mpd(&mpd_url, &mpd_xml, 8) {
+        let parsed = match parse_dash_mpd(&mpd_url, &mpd_xml, 0) {
             Ok(p) => p,
             Err(e) => {
                 fail(format!("MPD parse: {e}"));
@@ -1538,10 +1764,12 @@ mod win_mf {
                 width,
                 height,
                 muted,
+                initial_seek,
                 &surface,
                 &shared,
                 &shutdown,
                 &waker,
+                notify_tx,
                 rx,
             )
         };
@@ -1563,10 +1791,12 @@ mod win_mf {
         width: i32,
         height: i32,
         muted: bool,
+        initial_seek: Option<f64>,
         surface: &NativeSurface,
         shared: &Arc<Mutex<SharedSessionState>>,
         shutdown: &Arc<AtomicBool>,
         waker: &Option<Waker>,
+        notify_tx: std::sync::mpsc::Sender<SessionCmd>,
         rx: std::sync::mpsc::Receiver<SessionCmd>,
     ) -> Result<(), String> {
         let mut device: Option<ID3D11Device> = None;
@@ -1796,6 +2026,7 @@ mod win_mf {
         let notify_state = Arc::new(EngineNotifyState::default());
         let notify: IMFMediaEngineNotify = NotifyImpl {
             state: Arc::clone(&notify_state),
+            cmd_tx: notify_tx,
         }
         .into();
         unsafe {
@@ -1812,9 +2043,14 @@ mod win_mf {
                 let _ = attrs.SetUINT64(&MF_MEDIA_ENGINE_OPM_HWND, hwnd_raw as u64);
             }
         }
+        let create_flags = if playready_la.is_some() {
+            MF_MEDIA_ENGINE_REAL_TIME_MODE.0 as u32
+        } else {
+            0u32
+        };
         let engine = unsafe {
             factory
-                .CreateInstance(MF_MEDIA_ENGINE_REAL_TIME_MODE.0 as u32, &attrs)
+                .CreateInstance(create_flags, &attrs)
                 .map_err(|e| format!("CreateInstance(IMFMediaEngine): {e}"))?
         };
         let engine_ex: IMFMediaEngineEx = engine
@@ -1878,35 +2114,171 @@ mod win_mf {
             mse.AddSourceBuffer(&v_bstr, &buf_notify)
                 .map_err(|e| format!("AddSourceBuffer(video): {e}"))?
         };
-        let init_bytes = http_get(&parsed.video.init_url)?;
-        append_bytes(&v_buf, &buf_state, &init_bytes)?;
-        for seg_url in parsed.video.segment_urls.iter().take(4) {
-            if shutdown.load(Ordering::SeqCst) {
-                return Ok(());
+
+        let mut audio_pipe: Option<(IMFSourceBuffer, Arc<BufState>, &DashTrack)> = None;
+        if let Some(ref a_track) = parsed.audio {
+            let a_state = Arc::new(BufState::default());
+            let a_notify: IMFSourceBufferNotify = BufNotifyImpl {
+                state: Arc::clone(&a_state),
             }
-            let seg_bytes = http_get(seg_url)?;
-            append_bytes(&v_buf, &buf_state, &seg_bytes)?;
+            .into();
+            let a_type = if a_track.codecs.is_empty() {
+                a_track.mime_type.clone()
+            } else {
+                format!("{};codecs=\"{}\"", a_track.mime_type, a_track.codecs)
+            };
+            let a_bstr = BSTR::from(a_type.as_str());
+            if let Ok(a_buf) = unsafe { mse.AddSourceBuffer(&a_bstr, &a_notify) }
+                && let Ok(a_init) = http_get(&a_track.init_url)
+                && append_bytes(&a_buf, &a_state, &a_init).is_ok()
+            {
+                audio_pipe = Some((a_buf, a_state, a_track));
+            }
         }
 
-        let dst = RECT {
+        if let Some(dur) = parsed.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
+            unsafe {
+                let _ = mse.SetDuration(dur);
+            }
+            shared.lock().unwrap().duration = Some(dur);
+        }
+
+        let init_bytes = http_get(&parsed.video.init_url)?;
+        append_bytes(&v_buf, &buf_state, &init_bytes)?;
+
+        let total_segs = parsed.video.segment_urls.len();
+        let seg_dur = parsed
+            .video
+            .segment_duration_secs
+            .filter(|&d| d.is_finite() && d > 0.1)
+            .unwrap_or(3.0);
+        let mut appended = vec![false; total_segs];
+        let mut hard_end = total_segs;
+        let mut eos_signaled = false;
+
+        let append_segment =
+            |idx: usize, appended: &mut [bool], hard_end: &mut usize| -> Result<bool, String> {
+                if idx >= *hard_end || appended[idx] || shutdown.load(Ordering::SeqCst) {
+                    return Ok(false);
+                }
+                let seg_url = &parsed.video.segment_urls[idx];
+                match http_get(seg_url) {
+                    Ok(seg_bytes) => {
+                        if shutdown.load(Ordering::SeqCst) {
+                            return Ok(false);
+                        }
+                        append_bytes(&v_buf, &buf_state, &seg_bytes)?;
+                        if let Some((ref a_buf, ref a_state, a_track)) = audio_pipe
+                            && let Some(a_url) = a_track.segment_urls.get(idx)
+                            && let Ok(a_bytes) = http_get(a_url)
+                            && !shutdown.load(Ordering::SeqCst)
+                        {
+                            let _ = append_bytes(a_buf, a_state, &a_bytes);
+                        }
+                        appended[idx] = true;
+                        Ok(true)
+                    }
+                    Err(e) if e.contains("HTTP 404") || e.contains("HTTP 410") => {
+                        *hard_end = idx;
+                        Ok(false)
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+
+        let start_seek = initial_seek.and_then(|raw_t| {
+            if !raw_t.is_finite() || raw_t <= 0.05 {
+                return None;
+            }
+            let clamped = match parsed.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
+                Some(d) => raw_t.clamp(0.0, d),
+                None => raw_t.max(0.0),
+            };
+            (clamped > 0.05).then_some(clamped)
+        });
+        if let Some(seek_t) = start_seek {
+            let target_seg = ((seek_t / seg_dur).floor() as usize).min(hard_end.saturating_sub(1));
+            let seek_end = (target_seg + 3).min(hard_end);
+            for idx in target_seg..seek_end {
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let _ = append_segment(idx, &mut appended, &mut hard_end)?;
+            }
+            if seek_end >= hard_end && !eos_signaled && (target_seg..hard_end).all(|i| appended[i])
+            {
+                unsafe {
+                    let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                }
+                eos_signaled = true;
+            }
+        } else {
+            let init_count = 3.min(total_segs);
+            for idx in 0..init_count {
+                if shutdown.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let _ = append_segment(idx, &mut appended, &mut hard_end)?;
+            }
+            if hard_end <= init_count && !eos_signaled {
+                unsafe {
+                    let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                }
+                eos_signaled = true;
+            }
+        }
+
+        let mut current_dst = RECT {
             left: 0,
             top: 0,
             right: width.max(16),
             bottom: height.max(16),
         };
+        let want_play = shared.lock().unwrap().desired_playing;
         unsafe {
-            let _ = engine_ex.UpdateVideoStream(None, Some(&dst), None);
-            let _ = engine.Play();
+            if let Some(seek_t) = start_seek {
+                let _ = engine.SetCurrentTime(seek_t);
+                shared.lock().unwrap().current_time = seek_t;
+            }
+            let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
+            if want_play {
+                let _ = engine.Play();
+            } else {
+                let _ = engine.Pause();
+            }
         }
 
-        if let Ok(swapchain_handle) = unsafe { engine_ex.GetVideoSwapchainHandle() }
-            && !swapchain_handle.is_invalid()
-        {
-            surface.set_external_layer(Some(ExternalLayer {
-                id: next_layer_id(),
-                handle: swapchain_handle.0 as usize,
-            }));
-        }
+        let mut current_swapchain: usize = 0;
+        let mut publish_swapchain = || {
+            if let Ok(swapchain_handle) = unsafe { engine_ex.GetVideoSwapchainHandle() }
+                && !swapchain_handle.is_invalid()
+            {
+                let raw = swapchain_handle.0 as usize;
+                if raw != current_swapchain {
+                    current_swapchain = raw;
+                    surface.set_external_layer(Some(ExternalLayer {
+                        id: next_layer_id(),
+                        handle: raw,
+                    }));
+                }
+            }
+        };
+
+        let read_frames_rendered = || -> u64 {
+            unsafe {
+                engine_ex
+                    .GetStatistics(MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED)
+                    .ok()
+                    .and_then(|pv| {
+                        u64::try_from(&pv)
+                            .ok()
+                            .or_else(|| u32::try_from(&pv).ok().map(u64::from))
+                            .or_else(|| i64::try_from(&pv).ok().map(|v| v.max(0) as u64))
+                            .or_else(|| i32::try_from(&pv).ok().map(|v| v.max(0) as u64))
+                    })
+                    .unwrap_or(0)
+            }
+        };
 
         if let Ok(opm) = engine.cast::<IMFMediaEngineOPMInfo>() {
             let mut status = MF_MEDIA_ENGINE_OPM_STATUS::default();
@@ -1915,51 +2287,279 @@ mod win_mf {
                 shared.lock().unwrap().opm_status = Some(format!("{status:?}"));
             }
         }
-        shared.lock().unwrap().state = NativeMediaState::Playing;
+
+        let mut last_raw_frames: u64 = 0;
+        let mut total_frames_rendered: u64 = 0;
+
+        let sample_frames = |last_raw: &mut u64, total: &mut u64| -> u64 {
+            let raw = read_frames_rendered();
+            let delta = if raw >= *last_raw {
+                raw - *last_raw
+            } else {
+                raw
+            };
+            *last_raw = raw;
+            *total = total.saturating_add(delta);
+            *total
+        };
+
+        let initial_frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+        let initial_frame_ready =
+            notify_state.first_frame.load(Ordering::SeqCst) || initial_frames > 0;
+        if initial_frame_ready {
+            publish_swapchain();
+        }
+        {
+            let mut g = shared.lock().unwrap();
+            if initial_frame_ready {
+                g.frames_rendered = initial_frames.max(1);
+                g.state = if g.desired_playing {
+                    NativeMediaState::Playing
+                } else {
+                    NativeMediaState::Paused
+                };
+            } else if g.desired_playing {
+                g.state = NativeMediaState::Playing;
+            } else {
+                g.state = NativeMediaState::Loading;
+            }
+        }
         if let Some(w) = waker {
             w();
         }
+
+        let mut is_active = shared.lock().unwrap().desired_playing;
+        let mut last_progress_t = -1.0_f64;
+        let mut stall_ticks: u32 = 0;
 
         loop {
             if shutdown.load(Ordering::SeqCst) {
                 break;
             }
-            match rx.recv_timeout(Duration::from_millis(60)) {
+            let recv_res = if is_active {
+                rx.recv_timeout(Duration::from_millis(80))
+            } else {
+                rx.recv()
+                    .map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+            };
+            match recv_res {
                 Ok(SessionCmd::Play) => unsafe {
+                    let known_dur = shared.lock().unwrap().duration.unwrap_or(0.0);
+                    let cur_t = engine.GetCurrentTime();
+                    let at_end = engine.IsEnded().as_bool()
+                        || notify_state.ended.load(Ordering::SeqCst)
+                        || (known_dur > 0.0 && cur_t.is_finite() && cur_t >= known_dur - 0.25);
+                    if at_end {
+                        notify_state.ended.store(false, Ordering::SeqCst);
+                        let _ = append_segment(0, &mut appended, &mut hard_end);
+                        let _ = engine.SetCurrentTime(0.0);
+                        last_raw_frames = 0;
+                        shared.lock().unwrap().current_time = 0.0;
+                    }
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                     let _ = engine.Play();
-                    shared.lock().unwrap().state = NativeMediaState::Playing;
+                    if notify_state.first_frame.load(Ordering::SeqCst) || total_frames_rendered > 0
+                    {
+                        publish_swapchain();
+                    }
+                    is_active = true;
+                    stall_ticks = 0;
+                    last_progress_t = -1.0;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        g.desired_playing = true;
+                        g.state = NativeMediaState::Playing;
+                    }
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::Pause) => unsafe {
                     let _ = engine.Pause();
-                    shared.lock().unwrap().state = NativeMediaState::Paused;
+                    let t = engine.GetCurrentTime();
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    is_active = false;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        if t.is_finite() {
+                            g.current_time = t;
+                        }
+                        g.frames_rendered = frames;
+                        g.desired_playing = false;
+                        g.state = NativeMediaState::Paused;
+                    }
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::SetMuted(m)) => unsafe {
                     let _ = engine.SetMuted(m);
                 },
-                Ok(SessionCmd::Seek(t)) => unsafe {
+                Ok(SessionCmd::Seek(raw_t)) => unsafe {
+                    let known_dur = shared.lock().unwrap().duration;
+                    let t = match known_dur {
+                        Some(d) if d > 0.0 => raw_t.clamp(0.0, d),
+                        _ => raw_t.max(0.0),
+                    };
+                    let target_seg =
+                        ((t / seg_dur).floor() as usize).min(hard_end.saturating_sub(1));
+                    let seek_end = (target_seg + 2).min(hard_end);
+                    for idx in target_seg..seek_end {
+                        if let Ok(true) = append_segment(idx, &mut appended, &mut hard_end) {
+                            eos_signaled = false;
+                        }
+                    }
+                    if target_seg + 2 >= hard_end
+                        && !eos_signaled
+                        && (target_seg..hard_end).all(|i| appended[i])
+                    {
+                        let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                        eos_signaled = true;
+                    }
+                    notify_state.ended.store(false, Ordering::SeqCst);
                     let _ = engine.SetCurrentTime(t);
+                    last_raw_frames = 0;
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
+                    publish_swapchain();
+                    stall_ticks = 0;
+                    last_progress_t = t;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        g.current_time = t;
+                        if g.state == NativeMediaState::Ended {
+                            g.state = if g.desired_playing {
+                                is_active = true;
+                                NativeMediaState::Playing
+                            } else {
+                                NativeMediaState::Paused
+                            };
+                        }
+                    }
+                    if let Some(w) = waker {
+                        w();
+                    }
                 },
                 Ok(SessionCmd::Resize(w, h)) => unsafe {
-                    let r = RECT {
+                    current_dst = RECT {
                         left: 0,
                         top: 0,
                         right: w.max(16),
                         bottom: h.max(16),
                     };
-                    let _ = engine_ex.UpdateVideoStream(None, Some(&r), None);
+                    let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                 },
+                Ok(SessionCmd::FrameReady) => {
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    let has_frame = notify_state.first_frame.load(Ordering::SeqCst) || frames > 0;
+                    if has_frame {
+                        unsafe {
+                            let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
+                        }
+                        publish_swapchain();
+                        let t = unsafe { engine.GetCurrentTime() };
+                        let d = unsafe { engine.GetDuration() };
+                        {
+                            let mut g = shared.lock().unwrap();
+                            if t.is_finite() && t > 0.0 {
+                                g.current_time = t;
+                            }
+                            if d.is_finite() && d > 0.0 && g.duration.is_none() {
+                                g.duration = Some(d);
+                            }
+                            g.frames_rendered = g.frames_rendered.max(frames.max(1));
+                            if g.state == NativeMediaState::Loading {
+                                g.state = if g.desired_playing {
+                                    NativeMediaState::Playing
+                                } else {
+                                    NativeMediaState::Paused
+                                };
+                            }
+                        }
+                        if let Some(w) = waker {
+                            w();
+                        }
+                    }
+                }
                 Ok(SessionCmd::Stop) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     break;
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     let t = unsafe { engine.GetCurrentTime() };
                     let d = unsafe { engine.GetDuration() };
-                    let mut g = shared.lock().unwrap();
-                    if t.is_finite() {
-                        g.current_time = t;
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    let has_frame = notify_state.first_frame.load(Ordering::SeqCst) || frames > 0;
+                    if has_frame {
+                        publish_swapchain();
                     }
-                    if d.is_finite() && d > 0.0 {
-                        g.duration = Some(d);
+                    let cur_t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+                    let cur_idx = (cur_t / seg_dur).floor() as usize;
+                    let lookahead_end = (cur_idx + 6).min(hard_end);
+                    if let Some(next_idx) = (cur_idx..lookahead_end).find(|&i| !appended[i])
+                        && !shutdown.load(Ordering::SeqCst)
+                    {
+                        if let Ok(true) = append_segment(next_idx, &mut appended, &mut hard_end) {
+                            eos_signaled = false;
+                        }
+                    } else if !eos_signaled
+                        && lookahead_end >= hard_end
+                        && (cur_idx.min(hard_end)..hard_end).all(|i| appended[i])
+                    {
+                        unsafe {
+                            let _ = mse.SetEndOfStream(MF_MSE_ERROR_NOERROR);
+                        }
+                        eos_signaled = true;
+                    }
+
+                    if (cur_t - last_progress_t).abs() < 0.005 {
+                        stall_ticks = stall_ticks.saturating_add(1);
+                    } else {
+                        last_progress_t = cur_t;
+                        stall_ticks = 0;
+                    }
+
+                    let known_dur = shared
+                        .lock()
+                        .unwrap()
+                        .duration
+                        .or_else(|| (d.is_finite() && d > 0.0).then_some(d))
+                        .unwrap_or(0.0);
+                    let ended = unsafe { engine.IsEnded().as_bool() }
+                        || notify_state.ended.load(Ordering::SeqCst)
+                        || (eos_signaled
+                            && known_dur > 0.0
+                            && cur_t >= known_dur - 0.15
+                            && stall_ticks >= 4);
+
+                    let mut notify = false;
+                    {
+                        let mut g = shared.lock().unwrap();
+                        if t.is_finite() {
+                            if (t - g.current_time).abs() >= 0.05 {
+                                notify = true;
+                            }
+                            g.current_time = t;
+                        }
+                        if d.is_finite() && d > 0.0 && g.duration.is_none() {
+                            g.duration = Some(d);
+                            notify = true;
+                        }
+                        let effective_frames = if has_frame { frames.max(1) } else { frames };
+                        if effective_frames > g.frames_rendered {
+                            g.frames_rendered = effective_frames;
+                            notify = true;
+                        }
+                        if ended {
+                            g.state = NativeMediaState::Ended;
+                            g.desired_playing = false;
+                            if let Some(dur) = g.duration {
+                                g.current_time = dur;
+                            }
+                            is_active = false;
+                            notify = true;
+                        }
+                    }
+                    if notify && let Some(w) = waker {
+                        w();
                     }
                 }
             }
@@ -1969,6 +2569,7 @@ mod win_mf {
         unsafe {
             let _ = engine.Shutdown();
         }
+        drop(audio_pipe);
         drop(session_keep);
         drop(prot_mgr_keep);
         drop(pmp_keep);
@@ -2047,5 +2648,38 @@ mod tests {
         assert_eq!(cues[0].text, "Subtitles: Bip!");
         assert!((cues[0].start_sec - 1.0).abs() < 1e-6);
         assert!((cues[0].end_sec - 3.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn parses_iso8601_duration_and_full_steam_dash_segment_count() {
+        assert_eq!(parse_iso8601_duration("PT1M39.2S"), Some(99.2));
+        assert_eq!(parse_iso8601_duration("PT45S"), Some(45.0));
+        assert_eq!(parse_iso8601_duration("PT1H2M3.5S"), Some(3723.5));
+        assert_eq!(parse_iso8601_duration("invalid"), None);
+
+        let xml = r#"<MPD mediaPresentationDuration="PT1M39.2S"><Period>
+            <AdaptationSet contentType="video">
+                <Representation id="0" mimeType="video/mp4" codecs="av01.0.05M.08" bandwidth="2600000" width="960" height="540">
+                    <SegmentTemplate timescale="1000000" duration="3000000" initialization="dash_av1/init-stream$RepresentationID$.m4s" media="dash_av1/chunk-stream$RepresentationID$-$Number%05d$.m4s" startNumber="1" />
+                </Representation>
+            </AdaptationSet>
+            <AdaptationSet contentType="audio">
+                <Representation id="3" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="192000">
+                    <SegmentTemplate timescale="1000000" duration="3000000" initialization="dash_av1/init-stream$RepresentationID$.m4s" media="dash_av1/chunk-stream$RepresentationID$-$Number%05d$.m4s" startNumber="1" />
+                </Representation>
+            </AdaptationSet>
+        </Period></MPD>"#;
+        let parsed = parse_dash_mpd("https://cdn.test/trailer/dash_av1.mpd", xml, 0).unwrap();
+        assert_eq!(parsed.duration_secs, Some(99.2));
+        assert_eq!(parsed.video.segment_duration_secs, Some(3.0));
+        assert_eq!(parsed.video.segment_urls.len(), 34);
+        assert_eq!(
+            parsed.video.segment_urls.last().map(String::as_str),
+            Some("https://cdn.test/trailer/dash_av1/chunk-stream0-00034.m4s")
+        );
+        assert_eq!(
+            parsed.audio.as_ref().map(|a| a.segment_urls.len()),
+            Some(34)
+        );
     }
 }

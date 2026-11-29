@@ -58,7 +58,7 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
         Assert.Equal(GameGraphicsFeatures.RouteDll, up.RouteKind);
         Assert.True(up.CanToggle);
         Assert.True(up.NeedsAntiCheatConfirm);
-        Assert.Equal("Genshin Impact runs HoYoKProtect. A mod loading into it can get the account banned.", up.AntiCheatWarning);
+        Assert.Equal(AntiCheatClass.BanRiskConfirmation("Genshin Impact", "HoYoKProtect"), up.AntiCheatWarning);
 
         var refused = GameGraphicsFeatures.Set(game, GameGraphicsFeatures.FeatureUpscalers, true, acceptAntiCheatRisk: false, null, ctx);
         Assert.False(refused.Ok);
@@ -223,7 +223,7 @@ public sealed class GameGraphicsFeaturesTests : IDisposable
         File.WriteAllBytes(Path.Combine(install, "nvngx_dlss.dll"), [0x4D, 0x5A]);
         File.WriteAllText(Path.Combine(install, "OptiScaler.ini"), "[Upscalers]\r\nDx12Upscaler=auto\r\n");
 
-        var game = new GameEntry { Id = "steam:777001", Title = "Online Shooter", Store = StoreKind.Steam, Installed = true, Path = install };
+        var game = new GameEntry { Id = "steam:3472040", Title = "NBA 2K26", Store = StoreKind.Steam, Installed = true, Path = install };
         var eac = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Found, ["Easy Anti-Cheat"], "test");
         var unknownAc = new AntiCheatCheck.Answer(AntiCheatCheck.Kind.Unknown, [], "test");
         var stateRoot = Path.Combine(_root, "state-ac");
