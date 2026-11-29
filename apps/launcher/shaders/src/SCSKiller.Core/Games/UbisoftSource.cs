@@ -30,15 +30,17 @@ public sealed class UbisoftSource : IGameSource, ILeavesOut
                     using var root = hive.OpenSubKey(path);
                     if (root == null) continue;
                     foreach (var id in root.GetSubKeyNames())
-                    {
-                        using var key = root.OpenSubKey(id);
-                        if (key?.GetValue("InstallDir") is not string { Length: > 0 } install || leftOut(install) || !Directory.Exists(install) || ids.Contains(id)) continue;
-                        var dir = GameFiles.DirKey(install);
-                        if (dirs.Contains(dir) || GameFiles.FindExe(install) is not { } exe) continue;
-                        ids.Add(id);
-                        dirs.Add(dir);
-                        games.Add(new Game($"ubisoft:{id}", Title(id) ?? GameFiles.FolderName(install), Store.Other, install, exe));
-                    }
+                        try
+                        {
+                            using var key = root.OpenSubKey(id);
+                            if (key?.GetValue("InstallDir") is not string { Length: > 0 } install || leftOut(install) || !Directory.Exists(install) || ids.Contains(id)) continue;
+                            var dir = GameFiles.DirKey(install);
+                            if (dirs.Contains(dir) || GameFiles.FindExe(install) is not { } exe) continue;
+                            ids.Add(id);
+                            dirs.Add(dir);
+                            games.Add(new Game($"ubisoft:{id}", Title(id) ?? GameFiles.FolderName(install), Store.Other, install, exe));
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException) { GameFiles.Skip("Ubisoft Connect", $"ubisoft:{id}", e); }
                 }
                 catch (Exception e) when (e is SecurityException or IOException or UnauthorizedAccessException or ArgumentException) { }
             }
