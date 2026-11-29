@@ -8577,6 +8577,10 @@ mod tests {
             );
         }
 
+        assert!(
+            rt.state.art_is_settled(),
+            "animated channel embeds must not leave pending image decodes before the zero-commit window"
+        );
         let commits_before = rt.stats.commits;
         let start = rt.clock;
         let end = start + 1.0;

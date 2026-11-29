@@ -2049,11 +2049,6 @@ fn shop_load_item_pixels(
     let sc = if detailed { scale.clamp(1.0, 2.0) } else { 1.0 };
     let cap_w = if detailed { 320.0 } else { 240.0 };
     let cap_h = if detailed { 320.0 } else { 192.0 };
-    let still_dim = display_w.max(display_h).max(32.0);
-    let static_cands = shop_item_static_candidates(item, prod_sku);
-    let static_refs: Vec<&str> = static_cands.iter().map(String::as_str).collect();
-    let (static_img, static_failed) = shop_load_still_chain(s, &static_refs, still_dim, scale);
-
     let mut anim_failed = false;
     if animate {
         let anim_cands = shop_item_animated_image_candidates(item, prod_sku);
@@ -2072,6 +2067,10 @@ fn shop_load_item_pixels(
         }
     }
 
+    let still_dim = display_w.max(display_h).max(32.0);
+    let static_cands = shop_item_static_candidates(item, prod_sku);
+    let static_refs: Vec<&str> = static_cands.iter().map(String::as_str).collect();
+    let (static_img, static_failed) = shop_load_still_chain(s, &static_refs, still_dim, scale);
     (
         static_img.map(|img| img.pixels().clone()),
         anim_failed,
@@ -11865,13 +11864,18 @@ mod tests {
         );
         rt.poll = Some(|st, now, tx| st.tick_art(now, tx));
         rt.set_system_reduced_motion(false);
-        for _ in 0..8 {
+        for _ in 0..32 {
             rt.frame(1.0 / 60.0);
+            rt.state.wait_pending_art();
+            rt.frame(0.15);
+            if rt.state.art_is_settled() {
+                break;
+            }
         }
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        for _ in 0..4 {
-            rt.frame(1.0 / 60.0);
-        }
+        assert!(
+            rt.state.art_is_settled(),
+            "pre-hover still images must finish decoding and settling before hover"
+        );
 
         let (cx, cy) = rt
             .find("dc-shop-card-zc-bundle-1")

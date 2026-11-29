@@ -166,6 +166,14 @@ impl ImageLruCache {
     }
 
     #[cfg(test)]
+    pub fn wait_pending(&self) {
+        let images: Vec<Image> = self.pending.iter().map(|w| w.image.clone()).collect();
+        for img in images {
+            let _ = img.wait();
+        }
+    }
+
+    #[cfg(test)]
     pub fn failed_len(&self) -> usize {
         self.failed
             .values()

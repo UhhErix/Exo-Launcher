@@ -3589,6 +3589,18 @@ impl AppState {
         discord_changed || test_fetch_changed
     }
 
+    #[cfg(test)]
+    pub fn wait_pending_art(&self) {
+        self.images.borrow().wait_pending();
+    }
+
+    #[cfg(test)]
+    pub fn art_is_settled(&self) -> bool {
+        self.test_remote_completions.borrow().is_empty()
+            && self.images.borrow().pending_len() == 0
+            && !self.art_settle_dirty
+    }
+
     pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
         self.prune_inactive_rooms(self.clock_secs, true);
         self.enforce_cache_bounds();
