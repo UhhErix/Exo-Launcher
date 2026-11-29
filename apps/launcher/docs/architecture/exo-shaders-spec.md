@@ -347,19 +347,80 @@ Unreal Engine 4 and 5 cover the largest share of stutter-prone before-first-play
 
 ## 5. Capability `recording`: optional clean-game recording (last to migrate)
 
-*(Full Phase 5 recording requirements and Sections 6–8 appendices follow immediately in the next commit.)*
+Recording is the **last** capability to migrate from the GPL fork to the native MIT engine because it carries the highest safety stakes and is only needed for games whose pipeline state cannot be derived statically from files before first play.
 
-- Strictly gated by Section 0.3 (zero anti-cheat + player consent + Exo-launched session + defence-in-depth engine check).
-- Optional MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through) and Vulkan `vk_loader_settings.json` layer, SHA-256 tracked cleanup on exit.
+### 5.1 When recording applies
+
+Recording adds value on top of file-based extraction when:
+
+- An engine builds D3D12 root signatures dynamically at runtime in ways not statically derivable from shader containers.
+- A GPU vendor caches pipelines keyed on full fixed-function state (rasterizer, blend, depth-stencil, render-target formats, or input layout) where real gameplay recordings provide exact pipeline descriptors.
+- A game uses runtime-generated shaders or linked ray-tracing state objects not stored in a static pipeline cache.
+
+### 5.2 Non-negotiable refusal and gating rules
+
+In-process recording may activate **only** when every condition below holds simultaneously:
+
+1. **Host anti-cheat verdict:** Exo Launcher's MIT `AntiCheatCheck` (`ExoLauncher\Services\AntiCheatCheck.cs` / `exo-rpc\src\anticheat.rs`) reports `noRecorder: false` and a clean offline class. Every protected, competitive, unknown, unreadable, VAC, BattlEye, EAC, Ricochet, Javelin, nProtect, XIGNCODE3, or Riot/Vanguard title is permanently refused.
+2. **Explicit per-game player consent:** the user explicitly enabled recording for that game via `recorder.set` (`{id, on: true}`). Global opt-in without per-game consent is forbidden.
+3. **Exo-launched session:** recording is armed only for a game session launched by Exo Launcher, never attached to an already-running process and never left armed globally for external launches.
+4. **Defence-in-depth engine check:** before staging any recorder artifact, the engine performs its own bounded read-only walk of the game install directory (strict depth/file budget, no symlink traversal). If any anti-cheat marker is found, any directory is unreadable, the walk hits its safety budget without finishing, or a symlink escapes the install root, recording is refused with a plain-language reason.
+5. **Permanently forbidden methods:** `recorder.offline`, `recorder.startOffline`, `recorder.checkRisk`, and `recorder.startRisk` must always return an explicit refusal error and never write to any game folder.
+6. **Zero writes on refusal:** zero files may ever be created, modified, renamed, or deleted inside a refused game folder or `--safe` session.
+
+### 5.3 Clean-room MIT recorder design requirements
+
+- **D3D12 / D3D11:** an optional MIT-licensed pass-through COM proxy DLL (`exo-shaders-recorder.dll`) built solely from Microsoft's public D3D12/D3D11/DXGI interfaces, recording pipeline creation descriptors (`CreateGraphicsPipelineState`, `CreateComputePipelineState`, `CreatePipelineState`, `CreateStateObject`, D3D11 shader/state pairs) to `<dataDir>\games\<id>\` without modifying rendering output or injecting overlays.
+- **Vulkan:** an optional MIT-licensed Vulkan implicit layer activated strictly per-executable via Khronos's documented `vk_loader_settings.json` (`HKCU\SOFTWARE\Khronos\Vulkan\LoaderSettings`), never modifying the game's binaries.
+- **Content-addressed storage:** reference shader bytecodes already present in the game's static archives by content hash instead of duplicating gigabytes of bytecode under `<dataDir>`.
+- **Tracked cleanup (`--offline-cleanup <gameId>`):** every file placed for a permitted clean session is recorded with its exact path and SHA-256 hash in `<dataDir>\recorder-manifest.json` before launch. On game exit — and automatically on next engine startup after a crash — verify each tracked file's hash and remove it cleanly.
 
 ## 6. Independently verified per-game observations
 
-*(Full verified table follows in the next commit.)*
+Only facts verified from public non-GPL documentation or direct read-only inspection on Windows are listed here. Broader per-game coverage (fork overrides, custom encryption handling, or per-title quirks) must be discovered empirically by observation and documented with a non-GPL source before inclusion.
+
+| Subject / game | Observable fact | Source |
+| --- | --- | --- |
+| Unreal Engine 5 cooked titles (general pattern) | Archives live under `<Project>\Content\Paks\*.pak`, `*.utoc`, `*.ucas`; bundled PSO caches under `<Project>\Content\PipelineCaches\<Platform>\*.stable.upipelinecache`; user PSO caches under `%LOCALAPPDATA%\<Project>\Saved\*_PCD3D_SM6.upipelinecache`. | Unreal Engine public docs; observed read-only on disk (`HellIsUs`, `MortalShell2`, `ProjectPBZ` under `%LOCALAPPDATA%\<Project>\Saved\`) |
+| Unreal Engine 4 titles with local driver bytecode cache | Local D3D12 shader precache blobs appear under `%LOCALAPPDATA%\<Project>\Saved\D3DDriverByteCodeBlob_*.ushaderprecache` and `%LOCALAPPDATA%\<Project>\Saved\CollectedPSOs\*.upipelinecache`. | Unreal Engine public PSO docs; observed read-only on disk under `%LOCALAPPDATA%` |
+| Unity standalone Windows games | `UnityPlayer.dll` sits beside `<Name>_Data\globalgamemanagers` and `<Name>_Data\app.info`; last graphics API appears in `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log`. | Unity Manual (public) |
+| Steam Vulkan / Fossilize titles | Pre-cached `.foz` archives sit in `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\*.foz` with 10-byte magic `0x81 "FOSSILIZE"`. | `ValveSoftware/Fossilize` (MIT); Steam client on-disk structure |
+| Source 2 titles (for example Deadlock, Counter-Strike 2, Dota 2) | Assets live in `*.vpk` archives and compiled shaders in `.vcs` files; Valve multiplayer Source 2 titles carry VAC and must never receive an in-process recorder. | `ValveResourceFormat` (MIT); Exo `AntiCheatCheck.cs` (MIT) |
+| Riot Games titles (VALORANT, League of Legends) | Installed under `\Riot Games\` with Vanguard (`vgk.sys`, `vgc.exe`); permanently excluded from recording and omitted by Exo Launcher's shader library sync. | Exo `AGENTS.md` and `AntiCheatCheck.cs` (MIT) |
 
 ## 7. What I am not telling you and why
 
-*(Full clean-room omission list follows in the next commit.)*
+Because the author of this specification previously inspected SCSKiller's GPL-3.0-or-later source code, the following technical details are **deliberately omitted** so the clean-room MIT implementation remains legally unencumbered. For each item, the implementer must derive the answer independently from public specifications, permissive libraries, or black-box experiments on real hardware:
+
+1. **Undocumented GPU driver cache-keying and state-sensitivity matrices:** exact D3D12 fixed-function fields (blend, rasterizer, depth-stencil, render-target formats, MSAA, input layout, view instancing, root signature flags) that trigger recompiles vs cache hits on NVIDIA, AMD, and Intel drivers; exact AMD `DxcCache` filename hashing and `COMMIT_RESULTS` flush mechanics; exact NVIDIA 621+ `D3DSCache` SQLite flushing behaviour; exact Intel Arc per-executable cache size caps and hashing; exact NVIDIA Aftermath cache-key interaction flags; and exact AMD AGS driver registration key overrides.
+   - *How to derive cleanly:* write a standalone MIT GPU probe executable (`exo-shaders-probe`) that creates pairs of minimal D3D12/D3D11/Vulkan PSOs varying one state field at a time across separate processes and measures cold vs warm creation latency and cache file deltas on real NVIDIA, AMD, and Intel GPUs.
+2. **Exact Unreal Engine D3D12 root-signature layouts per minor version and game fork:** how each UE 4.x / 5.x version orders SRV/CBV/UAV/sampler descriptor tables, root CBVs, static samplers, quantizer table sizes, bindless heap flags, and fork-specific vendor extension slots (note that Epic's UE source code also carries a non-MIT EULA).
+   - *How to derive cleanly:* inspect `PSV0` / `SHEX` resource bindings from DXBC/DXIL containers (public LLVM/DXC spec), inspect root signatures created by minimal clean Unreal sample projects compiled locally or recorded in clean consented test runs, and test synthesized root signatures against `ID3D12Device::CreateGraphicsPipelineState` / `CreateComputePipelineState` on real hardware.
+3. **Proprietary third-party game engine archive and shader formats without public permissive parsers:** internal binary layouts for RE Engine, REDengine, Frostbite, Snowdrop, Northlight, Nixxes DSAR, Dagor, RAGE, Decima, Luminous, ForzaTech, FromSoftware, Santa Monica, Naughty Dog, BlackSpace, Tank, Swarm, and CryEngine, plus undocumented UE4 `.ushaderprecache` / `.upsoprecache` disk-cache struct offsets.
+   - *How to derive cleanly:* start with engines backed by public docs or permissive OSS (Unreal via CUE4Parse Apache-2.0, Vulkan/Fossilize MIT, Unity MIT references, Source 2 via ValveResourceFormat MIT, Microsoft ASD public SDK). Support other engines initially via safe opt-in recording on clean games, adding static readers only when backed by public specs, permissive OSS, or independent clean-room observation.
+4. **Curated per-game databases and heuristics:** per-game known-stutter tables, precompiles-at-boot lists, multi-game collection split tables, per-game maximum-mode hints, custom fork detection tables, middleware pack lists, and SCSKiller's own anti-cheat ID table.
+   - *How to derive cleanly:* rely on Exo Launcher's own MIT `AntiCheatCheck.cs` for anti-cheat policy, and build any shader-specific per-game rules solely from independent testing and black-box observation.
+5. **Custom recorder anti-tamper stamp formats, traversal-stutter hooks, and in-game frame-time overlays:** internal details of SCSKiller's `.cfg` HMAC stamp layout, AGS/Streamline preload chains, DX11 input-layout capture tricks, traversal stutter hooks, and present-hook overlay rendering.
+   - *How to derive cleanly:* design Exo's optional MIT recorder (`exo-shaders-recorder`) independently from Microsoft's public D3D12/DXGI COM interfaces and Khronos's public Vulkan implicit layer / `vk_loader_settings.json` specification, keeping it minimal and strictly scoped to clean, consented Exo-launched sessions.
+6. **SCSKiller internal architecture, file layout, and planner algorithms:** how SCSKiller structures its C# projects, internal interfaces, set-cover heuristics, or binary plan/database serialization formats.
+   - *How to derive cleanly:* design native Rust data structures and on-disk formats (`exo-shaders`) from first principles around this specification and [CONTRACT.md](../../shaders/engine/CONTRACT.md).
 
 ## 8. Public and permissive references
 
-*(Full reference table follows in the next commit.)*
+| Topic | Reference | Licence |
+| --- | --- | --- |
+| Exo IPC contract | `apps\launcher\shaders\engine\CONTRACT.md` | Exo project contract (allowed reference) |
+| Exo anti-cheat policy | `apps\launcher\ExoLauncher\Services\AntiCheatCheck.cs`, `apps\launcher\native-ui\crates\exo-rpc\src\anticheat.rs` | MIT (Exo Launcher) |
+| Direct3D 12 APIs, PSOs, Pipeline Libraries, Root Signatures | Microsoft Learn Direct3D 12 docs (`learn.microsoft.com/en-us/windows/win32/direct3d12/`) and DirectX-Specs (`microsoft.github.io/DirectX-Specs/`) | Public documentation |
+| DirectX 12 Agility SDK & Advanced Shader Delivery (SODB/PSDB) | Microsoft DirectX Developer Blog & Agility SDK docs (`devblogs.microsoft.com/directx/`) | Public documentation |
+| DirectX Container (DXBC / DXIL, `ISGN`, `OSGN`, `PSV0`, `RDAT`, `SHEX`) | LLVM DirectX Container docs (`llvm.org/docs/DirectX/DXContainer.html`); `microsoft/DirectXShaderCompiler` (`DxilContainer.h`, `DXIL.rst`) | Apache-2.0 with LLVM exception / NCSA |
+| Unreal Engine packaging, IoStore, Shared Material Shader Code, Bundled PSO Cache | Unreal Engine public documentation (`dev.epicgames.com/documentation/en-us/unreal-engine/`) — documentation only, not UE source | Public documentation |
+| Unreal `.pak`, `.utoc`/`.ucas`, `FShaderCodeArchive`, `FIoStoreShaderCodeArchive` | `FabianFG/CUE4Parse` (`github.com/FabianFG/CUE4Parse`) — exclude any game decryption keys | Apache-2.0 |
+| Unity Player structure, `Player.log`, CLI flags, AssetBundles / `UnityFS` | Unity Manual (`docs.unity3d.com/Manual/`); `K0lb3/UnityPy` | Public documentation / MIT |
+| Vulkan pipeline caching & loader settings (`vk_loader_settings.json`) | Khronos Vulkan Specification (`registry.khronos.org/vulkan/`); `KhronosGroup/Vulkan-Loader` | Apache-2.0 |
+| Fossilize `.foz` archive format & replayer | `ValveSoftware/Fossilize` (`github.com/ValveSoftware/Fossilize`) | MIT |
+| Source 2 `.vpk` archives & `.vcs` compiled shaders | `ValveResourceFormat/ValveResourceFormat` (`github.com/ValveResourceFormat/ValveResourceFormat`) | MIT |
+| NVIDIA NVAPI DRS (`PS_SHADERDISKCACHE_MAX_SIZE_ID`) | `NVIDIA/nvapi` public SDK headers (`NvApiDriverSettings.h`) | MIT / NVIDIA SDK |
+| NVIDIA Nsight Aftermath | NVIDIA Nsight Aftermath public SDK documentation (`developer.nvidia.com/nsight-aftermath`) | Public documentation |
+| AMD GPU Services (AGS) | `GPUOpen-LibrariesAndSDKs/AGS_SDK` (`github.com/GPUOpen-LibrariesAndSDKs/AGS_SDK`) | MIT |
+| Windows Disk Cleanup `D3D Shader Cache` handler | Microsoft Learn (`learn.microsoft.com/en-us/windows/win32/shell/disk-cleanup` and `automating-disk-cleanup-tool`) | Public documentation |
