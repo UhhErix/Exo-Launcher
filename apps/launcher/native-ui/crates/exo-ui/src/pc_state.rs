@@ -527,6 +527,7 @@ pub struct SettingsAndPcState {
     pub hdr_ui: crate::pc_hdr::HdrCalibrationUiState,
     pub power_guard_ui: Box<crate::power_guard::PowerGuardUiState>,
     pub hw_sensors_ui: Box<crate::hw_sensors::HwSensorsUiState>,
+    pub shaders_board: crate::shaders_board::ShaderBoardState,
 }
 
 impl SettingsAndPcState {
@@ -756,6 +757,7 @@ impl SettingsAndPcState {
                 present: true,
                 state: Some("idle".into()),
                 message: Some("16 games precompiled".into()),
+                can_compile: Some(true),
                 snapshot: None,
             }),
             auto_tune: Some(AutoTuneState {
@@ -1315,6 +1317,7 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
+            shaders_board: crate::shaders_board::ShaderBoardState::default(),
         }
     }
 
@@ -1502,6 +1505,7 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
+            shaders_board: crate::shaders_board::ShaderBoardState::default(),
         }
     }
 }

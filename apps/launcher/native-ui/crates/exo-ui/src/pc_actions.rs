@@ -42,6 +42,7 @@ impl AppState {
             rpc.call::<_, Value>(METHOD_SHADERS_ADDON, &json!({}), move |res| {
                 if let Ok(v) = res {
                     let present = v.get("present").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let can_compile = v.get("canCompile").and_then(|x| x.as_bool());
                     let status = ShadersAddonStatus {
                         ok: v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true),
                         present,
@@ -50,10 +51,14 @@ impl AppState {
                             .get("message")
                             .and_then(|x| x.as_str())
                             .map(str::to_string),
+                        can_compile,
                         snapshot: None,
                     };
                     h4.update(move |s, _| {
                         s.pc.shaders = Some(status);
+                        if let Some(cc) = can_compile {
+                            s.pc.shaders_board.set_capability(cc, None);
+                        }
                         if let Some(snap_val) = v.get("snapshot") {
                             s.apply_shaders_snapshot_value(snap_val);
                         }
@@ -220,6 +225,7 @@ impl AppState {
             rpc.call::<_, Value>(METHOD_SHADERS_ADDON, &json!({}), move |res| {
                 if let Ok(v) = res {
                     let present = v.get("present").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let can_compile = v.get("canCompile").and_then(|x| x.as_bool());
                     let snap_games = v
                         .get("snapshot")
                         .map(parse_shader_snap_games)
@@ -232,6 +238,7 @@ impl AppState {
                             .get("message")
                             .and_then(|x| x.as_str())
                             .map(str::to_string),
+                        can_compile,
                         snapshot: None,
                     };
                     let h5_snap = h5.clone();
@@ -240,6 +247,9 @@ impl AppState {
                             s.pc.shader_snap_games = snap_games;
                         }
                         s.pc.shaders = Some(status);
+                        if let Some(cc) = can_compile {
+                            s.pc.shaders_board.set_capability(cc, None);
+                        }
                         if let Some(snap_val) = v.get("snapshot") {
                             s.apply_shaders_snapshot_value(snap_val);
                         }
@@ -1311,8 +1321,17 @@ pub(crate) fn parse_shader_snap_games(v: &Value) -> Vec<ShaderSnapGame> {
                     .get("installDir")
                     .and_then(|x| x.as_str())
                     .map(str::to_string),
+                status: g.get("status").and_then(|x| x.as_str()).map(str::to_string),
                 status_text: g
                     .get("statusText")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string),
+                status_title: g
+                    .get("statusTitle")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string),
+                status_reason: g
+                    .get("statusReason")
                     .and_then(|x| x.as_str())
                     .map(str::to_string),
                 tone: g.get("tone").and_then(|x| x.as_str()).map(str::to_string),
@@ -1322,6 +1341,12 @@ pub(crate) fn parse_shader_snap_games(v: &Value) -> Vec<ShaderSnapGame> {
                     .and_then(|x| x.as_bool())
                     .unwrap_or(false),
                 percent: g.get("percent").and_then(|x| x.as_f64()),
+                pipelines: g.get("pipelines").and_then(|x| x.as_u64()),
+                shaders: g.get("shaders").and_then(|x| x.as_u64()),
+                cache_text: g
+                    .get("cacheText")
+                    .and_then(|x| x.as_str())
+                    .map(str::to_string),
                 estimate,
                 in_add_all_ready: g
                     .get("inAddAllReady")
