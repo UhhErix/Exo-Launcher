@@ -1187,7 +1187,10 @@ if ($Verify) {
         WorkingDirectory = $repo
         Env = @{}
     })
-    $toolsTests = @('tools/exo.test.mjs', 'tools/e2e/lib/affected.test.mjs')
+    $toolsTests = @('tools/exo.test.mjs')
+    if ([IO.File]::Exists((Join-Path $repo 'tools\e2e\lib\affected.test.mjs'))) {
+        $toolsTests += 'tools/e2e/lib/affected.test.mjs'
+    }
     if ([IO.File]::Exists((Join-Path $repo 'tools\build-exo.test.mjs'))) {
         $toolsTests += 'tools/build-exo.test.mjs'
     }

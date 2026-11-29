@@ -399,6 +399,7 @@ pub struct MixedRadixFft {
 
 impl MixedRadixFft {
     pub fn new(n: usize) -> Self {
+        assert!(n >= 1, "MixedRadixFft requires n >= 1");
         let full_plan = StockhamPlan::new(n);
         let (half_plan, rfft_tw) = if n >= 2 && n.is_multiple_of(2) {
             let m = n / 2;

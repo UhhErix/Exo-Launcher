@@ -190,8 +190,7 @@ public sealed class HistoricalBugHostIpcPropertyTests
                     c.Args,
                     readEnv: c.ThrowEnv ? _ => throw new InvalidOperationException("env fail") : _ => null,
                     fileExists: c.ThrowEnv ? _ => throw new IOException("fs fail") : _ => false,
-                    onWarning: _ => { },
-                    allowClassic: c.AllowClassic);
+                    onWarning: _ => { });
 
                 if (opts is not null && !opts.SpawnUi)
                 {
