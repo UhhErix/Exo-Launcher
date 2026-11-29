@@ -20,8 +20,8 @@ $installedExe = Join-Path $installedData 'app\ExoLauncher.exe'
 
 if (-not $HostExe) {
     $candidates = @(
-        (Join-Path $launcherRoot 'ExoLauncher\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\ExoLauncher.exe'),
-        (Join-Path $launcherRoot 'ExoLauncher\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\ExoLauncher.exe')
+        (Join-Path $launcherRoot 'ExoLauncher\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\ExoLauncher.exe'),
+        (Join-Path $launcherRoot 'ExoLauncher\bin\x64\Release\net11.0-windows10.0.26100.0\win-x64\ExoLauncher.exe')
     )
     $HostExe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 }

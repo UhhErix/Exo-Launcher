@@ -6,7 +6,7 @@
   -->
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
@@ -35,7 +35,7 @@
     <!-- The Discord voice libraries the app ships (voice/build.ps1), beside the test run: the tests that load them check the same files. -->
     <Content Include="..\voice\out\*.dll" Condition="Exists('..\voice\out')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\native-ui\target\release-cdylib\exo_voice_ml.dll" Condition="Exists('..\native-ui\target\release-cdylib\exo_voice_ml.dll')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.31.1\runtimes\win-x64\native\onnxruntime.dll" Condition="Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.31.1\runtimes\win-x64\native\onnxruntime.dll')" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.32.0\runtimes\win-x64\native\onnxruntime.dll" Condition="Exists('$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.32.0\runtimes\win-x64\native\onnxruntime.dll')" Link="onnxruntime.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

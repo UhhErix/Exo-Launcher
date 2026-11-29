@@ -13,8 +13,8 @@ const INSTALLED_EXE = resolve(process.env.LOCALAPPDATA || '', 'ExoLauncher', 'ap
 export function resolveRepoHostExe(override = null) {
   const candidates = [
     override,
-    join(LAUNCHER_ROOT, 'ExoLauncher', 'bin', 'x64', 'Debug', 'net10.0-windows10.0.26100.0', 'win-x64', 'ExoLauncher.exe'),
-    join(LAUNCHER_ROOT, 'ExoLauncher', 'bin', 'x64', 'Release', 'net10.0-windows10.0.26100.0', 'win-x64', 'ExoLauncher.exe'),
+    join(LAUNCHER_ROOT, 'ExoLauncher', 'bin', 'x64', 'Debug', 'net11.0-windows10.0.26100.0', 'win-x64', 'ExoLauncher.exe'),
+    join(LAUNCHER_ROOT, 'ExoLauncher', 'bin', 'x64', 'Release', 'net11.0-windows10.0.26100.0', 'win-x64', 'ExoLauncher.exe'),
   ].filter(Boolean)
   for (const p of candidates) {
     const full = resolve(p)

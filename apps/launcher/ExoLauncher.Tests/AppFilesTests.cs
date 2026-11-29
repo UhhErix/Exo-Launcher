@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using ExoLauncher.Helpers;
 using ExoLauncher.Services;
-using ZstdSharp;
 
 namespace ExoLauncher.Tests;
 
@@ -183,11 +182,7 @@ public sealed class AppFilesTests : IDisposable
         Assert.Empty(AppFiles.Ranges([]));
     }
 
-    private static byte[] Frame(byte[] bytes)
-    {
-        using var compressor = new Compressor(3);
-        return compressor.Wrap(bytes).ToArray();
-    }
+    private static byte[] Frame(byte[] bytes) => AppFiles.Compress(bytes, 3);
 
     [Fact]
     public async Task DecompressesAndVerifiesEachFile()

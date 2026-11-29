@@ -45,12 +45,13 @@ The .NET SDK in `global.json`:
 ```
 pwsh engine\build\publish-service.ps1
 dotnet build engine\src\ExoShaders.Service\ExoShaders.Service.csproj -c Release -p:ExoBuild=true
-dotnet test engine\tests\ExoShaders.Service.Tests -c Release
 ```
 
 The first lands the add-on's engine in `engine\out\service`; Exo Launcher's release build (`tools\Build-Release.ps1`)
 runs it through `tools\Build-ShadersEngine.ps1` and ships it as `addons\shaders\engine`. The protocol tests run the built
-service in `--safe` mode on a temporary data folder. SCSKiller's own tests are in `tests/` (`build\test.ps1`).
+service in `--safe` mode on a temporary data folder; run them from `apps\launcher`, whose `global.json` runs tests on
+Microsoft.Testing.Platform: `dotnet test --project shaders\engine\tests\ExoShaders.Service.Tests -c Release`.
+SCSKiller's own tests are in `tests/` (`build\test.ps1`).
 
 ## License
 

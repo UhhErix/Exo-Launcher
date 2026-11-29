@@ -42,7 +42,7 @@
 - **Screen readers can press more.** Discord channels, server tiles and the Shop button, Exo AI tiles and Sessions, and the Settings button can be activated by assistive tools; every reaction is named; the small player's mute button says Mute music. _Checked in code only._
 - **Startup and small layout fixes.** A turned-off startup app with no date says Turned off and shows its own icon, Report a problem lines up its two rows, and the small player stays in the top bar while Ctrl+K is open. _Checked in code only._
 - **More small fixes.** Report a problem puts Attach logs and Show what's sent on their own rows, the Exo AI chart fills its width and labels its real time span, and a Library tile can be chosen by a screen reader without starting the game. _Checked in code only._
-- **Newer parts.** Exo is built with the .NET 10.0.404 SDK on the .NET 10.0.15 runtime, and reads its in-app update files with ZstdSharp 0.9.1 (zstd 1.6.0). _Checked in code only._
+- **Newer parts.** Exo runs on .NET 11 (the 11.0.0 runtime, built with the 11.0.100 SDK), and reads its in-app update files with the zstd built into .NET, so one library fewer ships with it. Voice noise suppression and Only My Voice run on ONNX Runtime 1.32.0. On a processor without AVX2, Exo can take a little longer to start. _Checked in code only._
 
 ## 4.0.0 — November 28, 2026
 - **Exo is now 0.1 beta.** The new native app starts its own version line: this release shows as 0.1 beta in Settings › About, What's New, Setup and Windows' Installed apps. It is a beta, so expect some bugs; report anything odd from Settings › About › Report a problem. _Verified: on screen._

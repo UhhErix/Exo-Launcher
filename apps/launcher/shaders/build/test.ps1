@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$dll = Join-Path $PSScriptRoot "..\tests\SCSKiller.Tests\bin\$Configuration\net10.0-windows\SCSKiller.Tests.dll"
+$dll = Join-Path $PSScriptRoot "..\tests\SCSKiller.Tests\bin\$Configuration\net11.0-windows\SCSKiller.Tests.dll"
 if (-not (Test-Path $dll)) { throw "not built: $dll" }
 
 $app = 'FullyQualifiedName~Platform.AppTests.'

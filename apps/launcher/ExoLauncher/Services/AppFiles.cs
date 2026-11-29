@@ -1,7 +1,8 @@
+using System.Buffers;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using ZstdSharp;
 
 namespace ExoLauncher.Services;
 
@@ -88,16 +89,12 @@ internal static class AppFiles
 
         var compressed = new byte[ordered.Length][];
         var raw = new (long Size, string Sha)[ordered.Length];
-        Parallel.For(0, ordered.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
-            () => new Compressor(level),
-            (i, _, compressor) =>
-            {
-                var bytes = File.ReadAllBytes(ordered[i].FullPath);
-                raw[i] = (bytes.LongLength, Convert.ToHexStringLower(SHA256.HashData(bytes)));
-                compressed[i] = compressor.Wrap(bytes).ToArray();
-                return compressor;
-            },
-            compressor => compressor.Dispose());
+        Parallel.For(0, ordered.Length, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
+        {
+            var bytes = File.ReadAllBytes(ordered[i].FullPath);
+            raw[i] = (bytes.LongLength, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+            compressed[i] = Compress(bytes, level);
+        });
 
         Directory.CreateDirectory(outDirectory);
         var entries = new List<Entry>(ordered.Length);
@@ -117,6 +114,13 @@ internal static class AppFiles
         var manifest = new Manifest(version, revision, offset, Convert.ToHexStringLower(packHash.GetHashAndReset()), entries);
         File.WriteAllBytes(System.IO.Path.Combine(outDirectory, ManifestName), Write(manifest));
         return manifest;
+    }
+
+    internal static byte[] Compress(ReadOnlySpan<byte> bytes, int level)
+    {
+        var buffer = new byte[ZstandardEncoder.GetMaxCompressedLength(bytes.Length)];
+        if (!ZstandardEncoder.TryCompress(bytes, buffer, out var written, level, 0)) throw new InvalidDataException("zstd did not fit its own bound.");
+        return buffer[..written];
     }
 
     /// <summary>The list as UTF-8 JSON, field by field in a fixed order.</summary>
@@ -259,28 +263,35 @@ internal static class AppFiles
     internal static async Task WriteVerifiedAsync(Stream compressed, Entry entry, string destination, CancellationToken ct)
     {
         var bounded = new ExactStream(compressed, entry.Length);
-        try
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var zstd = new ZstandardDecoder();
+        var input = new byte[1 << 16];
+        var output = new byte[1 << 16];
+        int start = 0, end = 0;
+        long written = 0;
+        var status = OperationStatus.NeedMoreData;
+        await using (var file = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
         {
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long written = 0;
-            await using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
-            await using (var zstd = new DecompressionStream(bounded, leaveOpen: true))
+            while (status != OperationStatus.Done)
             {
-                var buffer = new byte[1 << 16];
-                int read;
-                while ((read = await zstd.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                if (status == OperationStatus.NeedMoreData && start == end)
                 {
-                    written += read;
-                    if (written > entry.Size) throw new InvalidDataException($"{entry.Path} decompressed past its size.");
-                    hash.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    start = 0;
+                    end = await bounded.ReadAsync(input, ct).ConfigureAwait(false);
+                    if (end == 0) throw new InvalidDataException($"{entry.Path} ends inside its compressed frame.");
                 }
+                status = zstd.Decompress(input.AsSpan(start, end - start), output, out var consumed, out var produced);
+                if (status == OperationStatus.InvalidData) throw new InvalidDataException($"{entry.Path} is not a zstd frame.");
+                start += consumed;
+                written += produced;
+                if (written > entry.Size) throw new InvalidDataException($"{entry.Path} decompressed past its size.");
+                hash.AppendData(output, 0, produced);
+                await file.WriteAsync(output.AsMemory(0, produced), ct).ConfigureAwait(false);
             }
-            if (bounded.Remaining != 0) throw new InvalidDataException($"{entry.Path} has bytes after its compressed frame.");
-            if (written != entry.Size || !FixedTimeHexEquals(Convert.ToHexStringLower(hash.GetHashAndReset()), entry.Sha256))
-                throw new InvalidDataException($"{entry.Path} did not match its SHA-256.");
         }
-        catch (ZstdException ex) { throw new InvalidDataException($"{entry.Path} is not a zstd frame: {ex.Message}", ex); }
+        if (start != end || bounded.Remaining != 0) throw new InvalidDataException($"{entry.Path} has bytes after its compressed frame.");
+        if (written != entry.Size || !FixedTimeHexEquals(Convert.ToHexStringLower(hash.GetHashAndReset()), entry.Sha256))
+            throw new InvalidDataException($"{entry.Path} did not match its SHA-256.");
     }
 
     internal static async Task<Manifest> UnpackAsync(string manifestPath, string packPath, string outDirectory, CancellationToken ct)

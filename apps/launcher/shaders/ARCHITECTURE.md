@@ -17,7 +17,7 @@ the warmer read only the caps.
 both UIs).
 
 **Core** (`src/SCSKiller.Core/`). The `ScsKiller` facade (`App/ScsKiller.cs`) owns the per-game state (`AppStore`),
-the compile queue and the recorder's lifecycle. It builds for Windows (`net10.0-windows`) and Linux (`net10.0`):
+the compile queue and the recorder's lifecycle. It builds for Windows (`net11.0-windows`) and Linux (`net11.0`):
 `*.Windows.cs` compiles only into the Windows build and `*.Linux.cs` only into the Linux one.
 
 - *Scan* (`Games/`): an `IGameSource` per store, and `ManualSource` for games the user adds by their exe or that it
