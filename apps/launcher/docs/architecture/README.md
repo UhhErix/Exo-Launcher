@@ -14,7 +14,7 @@ For the detailed runtime notes, read [Exo Launcher architecture](../../ARCHITECT
 ```mermaid
 flowchart TB
     UI["One shell WebView2: React 19<br/>ui/<br/>ui/src/lib/host.ts"]
-    HOST["WinUI 3 / .NET 10 host<br/>ExoLauncher/MainWindow.xaml.cs<br/>ExoLauncher/Services/WebHostBridge.cs<br/>ExoLauncher/Services/"]
+    HOST["WinUI 3 / .NET 11 host<br/>ExoLauncher/MainWindow.xaml.cs<br/>ExoLauncher/Services/WebHostBridge.cs<br/>ExoLauncher/Services/"]
     CONTRACT["JSON-RPC contract<br/>ui/contracts/host-v1.json"]
     UI <-->|"JSON-RPC requests, replies and events"| HOST
     CONTRACT -.-> UI

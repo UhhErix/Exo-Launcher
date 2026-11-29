@@ -42,7 +42,7 @@ The native Rune UI is the default (`docs/decisions/2026-11-20-native-ui-rune.md`
 
 Classic React runs only in a Debug build: `--ui=web`, `EXO_UI=web`, or no `exo-ui.exe` beside the host. A shipped build always starts the native UI (`RuneHostSession.ClassicUiAllowed`; `--ui=web` there only logs a warning), and with no `exo-ui.exe` it says "Exo is missing a file. Reinstall Exo to repair it." in a message box and exits with code 2. `TrimUnusedPublishFiles` in `ExoLauncher.csproj` deletes the React bundle from `wwwroot` when `exo-ui.exe` is published.
 
-Classic: WinUI 3 + Windows App SDK 2 + .NET 10 host (stable only; .NET 11 waits on `docs/RUNTIME_RELEASE_READINESS.md`), one WebView2, React 19 + Tailwind 4 + Lucide icons (named for Exo in `ui/scripts/lucide-map.mjs`, used through `ui/src/brand/icons.tsx`, data written by `npm run icons`) in `ui/`, with native controls in `ui/src/components/ui/` (no component library). `WebHostBridge.cs` dispatches JSON-RPC named in `ui/src/lib/host.ts`; the manifest is `ui/contracts/host-v1.json`. Windows 11 x64 only.
+Classic: WinUI 3 + Windows App SDK 2 + .NET 11 host (stable only; the next runtime comes in through `docs/RUNTIME_RELEASE_READINESS.md`), one WebView2, React 19 + Tailwind 4 + Lucide icons (named for Exo in `ui/scripts/lucide-map.mjs`, used through `ui/src/brand/icons.tsx`, data written by `npm run icons`) in `ui/`, with native controls in `ui/src/components/ui/` (no component library). `WebHostBridge.cs` dispatches JSON-RPC named in `ui/src/lib/host.ts`; the manifest is `ui/contracts/host-v1.json`. Windows 11 x64 only.
 
 ## How to work
 

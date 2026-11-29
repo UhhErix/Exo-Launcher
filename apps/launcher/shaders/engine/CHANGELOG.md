@@ -25,6 +25,8 @@ repository's root `CHANGELOG.md`.
 
 **In Exo Launcher's repository**
 
+- Builds on .NET 11 (SDK 11.0.100, runtime 11.0.0): every project's target framework moved from `net10.0` to
+  `net11.0`, with no code change; the service builds with the same warnings as on .NET 10.
 - The source moved into Exo Launcher's repository as `apps/launcher/shaders` (UPSTREAM.md: SCSKiller v1.4.6, imported
   from exo-shaders af4f4f645ff9, the engine 3.25.0 and 3.26.0 shipped). Exo Launcher's release builds it from there and
   publishes it at getexo.app/source from the same commit. Upstream's apps, Linux packaging and signing are left out, and
