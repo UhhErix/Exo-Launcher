@@ -7,6 +7,7 @@ on:
       - 'apps/launcher/contracts/host-v1.json'
       - 'apps/launcher/contracts/keyboard-layouts.json'
       - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - '.github/workflows/native-ui-ci.yml'
   push:
@@ -16,6 +17,7 @@ on:
       - 'apps/launcher/contracts/host-v1.json'
       - 'apps/launcher/contracts/keyboard-layouts.json'
       - 'apps/launcher/contracts/whats-new.json'
+      - 'apps/launcher/docs/media/logo.png'
       - 'apps/launcher/CHANGELOG.md'
       - '.github/workflows/native-ui-ci.yml'
 
@@ -52,6 +54,7 @@ jobs:
           sparse-checkout: |
             apps/launcher/native-ui
             apps/launcher/contracts
+            apps/launcher/docs/media
             apps/launcher/CHANGELOG.md
             apps/launcher/ExoLauncher/Assets/Fonts
           persist-credentials: false
