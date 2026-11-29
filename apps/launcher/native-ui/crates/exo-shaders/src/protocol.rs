@@ -1,235 +1,56 @@
-use crate::driver_cache::{
-    DriverCacheInventory, DriverChange, check_driver_change, default_driver_cache_roots,
-    format_bytes, scan_driver_caches,
-};
-use crate::game_cache::{GameShaderProfile, classify_status_label, scan_game_directory};
-use crate::policy::AntiCheatClass;
-use crate::pso_dx12::recommended_worker_threads;
-use serde::{Deserialize, Serialize};
+use crate::driver_cache::format_bytes;
+use crate::engine::Engine;
+use crate::nvidia_drs::cache_size_choices;
+use crate::policy::RecorderConsent;
+use crate::types::{EngineConfig, HostGameInput, Snapshot};
 use serde_json::{Value, json};
-use std::collections::HashSet;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::Duration;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostGameInput {
-    pub id: String,
-    #[serde(alias = "title")]
-    pub name: String,
-    #[serde(default)]
-    pub install_dir: Option<String>,
-    #[serde(default)]
-    pub store: Option<String>,
-    #[serde(default)]
-    pub anti_cheat_class: Option<AntiCheatClass>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ServiceState {
-    pub rev: u64,
-    pub safe: bool,
+    pub engine: Engine,
     pub ui_visible: bool,
     pub exit_when_idle_secs: Option<u64>,
-    pub scanning: bool,
-    pub compiling: bool,
-    pub paused: bool,
-    pub recorder_auto: bool,
-    pub queue: Vec<String>,
-    pub inventory: DriverCacheInventory,
-    pub driver_change: DriverChange,
-    pub games: Vec<GameShaderProfile>,
-    #[serde(skip)]
-    pub data_dir: PathBuf,
-    #[serde(skip)]
-    pub last_activity: Instant,
 }
 
 impl ServiceState {
     pub fn new(data_dir: PathBuf, safe: bool) -> Self {
-        let roots = default_driver_cache_roots();
-        let inventory = scan_driver_caches(&roots);
-        let driver_change = if safe {
-            DriverChange::Unchanged {
-                current: crate::driver_cache::DriverStamp {
-                    adapter_name: inventory.gpu.name.clone(),
-                    driver_version: inventory.gpu.driver_version.clone(),
-                    driver_raw: inventory.gpu.driver_raw,
-                },
-            }
-        } else {
-            check_driver_change(&data_dir, &inventory.gpu)
-        };
+        let mut cfg = EngineConfig::new(data_dir, safe);
+        cfg.defer_initial_cache_scan = true;
         Self {
-            rev: 1,
-            safe,
+            engine: Engine::new(cfg),
             ui_visible: true,
             exit_when_idle_secs: None,
-            scanning: false,
-            compiling: false,
-            paused: false,
-            recorder_auto: false,
-            queue: Vec::new(),
-            inventory,
-            driver_change,
-            games: Vec::new(),
-            data_dir,
-            last_activity: Instant::now(),
         }
     }
 
-    pub fn touch(&mut self) {
-        self.last_activity = Instant::now();
+    pub fn with_engine(engine: Engine) -> Self {
+        Self {
+            engine,
+            ui_visible: true,
+            exit_when_idle_secs: None,
+        }
     }
 
     pub fn idle_expired(&self) -> bool {
         let Some(secs) = self.exit_when_idle_secs else {
             return false;
         };
-        !self.compiling
-            && !self.scanning
-            && self.queue.is_empty()
-            && self.last_activity.elapsed() >= Duration::from_secs(secs.max(5))
+        !self.engine.is_busy()
+            && self.engine.last_activity_elapsed() >= Duration::from_secs(secs.max(5))
     }
 
     pub fn snapshot_json(&self, at_rest: bool) -> Value {
-        let threads = recommended_worker_threads();
-        let cores = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4);
-        let status = if at_rest {
-            "idle"
-        } else if self.scanning {
-            "scanning"
-        } else if self.compiling {
-            if self.paused { "paused" } else { "compiling" }
-        } else {
-            "idle"
-        };
-        let games_json: Vec<Value> = self
-            .games
-            .iter()
-            .map(|g| {
-                let (st, reason) = classify_status_label(g);
-                json!({
-                    "id": g.id,
-                    "name": g.name,
-                    "status": st,
-                    "statusTitle": reason,
-                    "statusReason": reason,
-                    "pipelines": g.estimated_pipelines,
-                    "engine": g.engine,
-                    "antiCheatClass": g.anti_cheat.class,
-                    "antiCheatMarkers": g.anti_cheat.markers,
-                })
-            })
-            .collect();
-        let queue_items: Vec<Value> = if at_rest {
-            Vec::new()
-        } else {
-            self.queue.iter().map(|id| json!({ "id": id })).collect()
-        };
-        json!({
-            "rev": if at_rest { 0 } else { self.rev },
-            "app": {
-                "status": status,
-                "statusLine": if status == "idle" { "Idle" } else { status },
-                "scanning": !at_rest && self.scanning,
-                "summary": format!("{} games scanned · {} driver cache", self.games.len(), format_bytes(self.inventory.total_bytes)),
-                "readyCount": self.games.len(),
-                "recommendedCount": self.games.len(),
-                "waitingCount": queue_items.len(),
-                "speedNote": format!("Native MIT Rust · {threads} of {cores} threads"),
-                "librarySort": "status",
-                "gpu": {
-                    "name": self.inventory.gpu.name,
-                    "vendor": self.inventory.gpu.vendor,
-                    "vendorName": self.inventory.gpu.vendor_name,
-                    "driver": self.inventory.gpu.driver_version,
-                    "driverLine": format!("Driver {}", self.inventory.gpu.driver_version),
-                },
-                "cache": {
-                    "used": self.inventory.total_bytes,
-                    "usedText": format_bytes(self.inventory.total_bytes),
-                    "upperBound": false,
-                    "limitText": "managed by driver",
-                    "limitCurrent": "Auto",
-                    "isDriverDefault": false,
-                    "percent": 0,
-                    "configurable": self.inventory.gpu.vendor == "nvidia",
-                    "largest": false,
-                    "path": self.inventory.dirs.first().map(|d| d.path.as_str()).unwrap_or(""),
-                    "oldDriver": 0,
-                    "intro": "Native Rust shader cache index",
-                },
-                "driverMode": "When the PC is idle",
-                "driverModeNote": "Re-warms automatically while idle after GPU driver updates.",
-                "recording": { "count": "0", "space": "0 B", "games": [] },
-                "launchers": [],
-            },
-            "games": games_json,
-            "hidden": [],
-            "queue": {
-                "running": !at_rest && self.compiling,
-                "paused": !at_rest && self.paused,
-                "items": queue_items,
-            },
-            "settings": {},
-            "recorder": { "auto": self.recorder_auto },
-            "sharing": { "upload": false },
-            "policy": {
-                "on": !self.safe,
-                "summary": "Clean-room MIT Rust engine. Pauses within 50 ms on input, game launch, or GPU >78 C.",
-                "threads": threads,
-                "processorCount": cores,
-                "memoryGB": 4,
-                "ramGB": 16,
-                "lines": [
-                    format!("Compiles with {threads} of {cores} CPU threads at below-normal priority"),
-                    "Zero GPL dependencies, zero phone-home requests",
-                ],
-            },
-            "manualFolders": [],
-        })
+        snapshot_to_json(&self.engine.snapshot(), at_rest)
     }
 
     pub fn write_at_rest_snapshot(&self) {
-        if self.safe {
-            return;
-        }
-        let path = self.data_dir.join("exo-snapshot.json");
-        if let Ok(bytes) = serde_json::to_vec_pretty(&self.snapshot_json(true)) {
-            let _ = fs::create_dir_all(&self.data_dir);
-            let _ = fs::write(path, bytes);
-        }
+        let snap = self.snapshot_json(true);
+        self.engine.write_at_rest_snapshot(&snap);
     }
 
     pub fn handle_method(&mut self, method: &str, params: Option<&Value>) -> Result<Value, String> {
-        self.touch();
-        let mutating = matches!(
-            method,
-            "game.compile"
-                | "queue.add"
-                | "queue.move"
-                | "queue.remove"
-                | "queue.start"
-                | "queue.pause"
-                | "queue.resume"
-                | "queue.stop"
-                | "recorder.auto"
-                | "recorder.set"
-                | "driver.setCacheLimit"
-                | "driver.setCleanupGuard"
-                | "cache.freeOldDriver"
-                | "asd.refresh"
-                | "game.verify"
-        );
-        if self.safe && mutating {
-            return Err("not available in safe mode".into());
-        }
-
+        self.engine.touch();
         match method {
             "snapshot" => Ok(self.snapshot_json(false)),
             "ui.visible" => {
@@ -246,106 +67,100 @@ impl ServiceState {
                     .and_then(|p| p.get("seconds"))
                     .and_then(Value::as_u64)
                     .unwrap_or(15);
-                self.exit_when_idle_secs = Some(secs.max(5));
+                self.exit_when_idle_secs = if secs == 0 {
+                    None
+                } else {
+                    Some(secs.clamp(5, 3600))
+                };
                 Ok(json!({ "ok": true }))
             }
             "exo.library" => {
-                if let Some(arr) = params
+                let arr = params
                     .and_then(|p| p.get("games"))
                     .and_then(Value::as_array)
-                {
-                    let mut scanned = Vec::new();
-                    let mut seen = HashSet::new();
-                    for item in arr {
-                        if let Ok(g) = serde_json::from_value::<HostGameInput>(item.clone())
-                            && seen.insert(g.id.clone())
-                        {
-                            let dir = g
-                                .install_dir
-                                .as_deref()
-                                .map(Path::new)
-                                .unwrap_or_else(|| Path::new(""));
-                            scanned.push(scan_game_directory(
-                                &g.id,
-                                &g.name,
-                                dir,
-                                g.anti_cheat_class,
-                                None,
-                            ));
-                        }
+                    .ok_or_else(|| "missing games array".to_string())?;
+                let mut parsed = Vec::with_capacity(arr.len());
+                for item in arr {
+                    if let Ok(g) = serde_json::from_value::<HostGameInput>(item.clone()) {
+                        parsed.push(g);
                     }
-                    self.games = scanned;
-                    self.rev += 1;
                 }
-                Ok(json!({ "ok": true, "count": self.games.len() }))
-            }
-            "scan" => {
-                let roots = default_driver_cache_roots();
-                self.inventory = scan_driver_caches(&roots);
-                self.rev += 1;
+                let report = self
+                    .engine
+                    .sync_library(parsed, false)
+                    .map_err(|e| e.to_string())?;
                 Ok(json!({
                     "ok": true,
-                    "files": self.inventory.total_files,
-                    "bytes": self.inventory.total_bytes,
-                    "scanUs": self.inventory.scan_us,
+                    "changed": report.changed,
+                    "games": report.accepted,
+                    "refused": report.refused,
+                }))
+            }
+            "scan" => {
+                let games = self.engine.discover().map_err(|e| e.to_string())?;
+                let snap = self.engine.snapshot();
+                Ok(json!({
+                    "ok": true,
+                    "games": games.len(),
+                    "files": snap.cache_inventory.total_files,
+                    "bytes": snap.cache_inventory.total_bytes,
+                    "scanUs": snap.cache_inventory.scan_us,
                 }))
             }
             "queue.add" => {
-                if let Some(ids) = params.and_then(|p| p.get("ids")).and_then(Value::as_array) {
-                    for id in ids.iter().filter_map(Value::as_str) {
-                        if !self.queue.iter().any(|q| q == id) {
-                            self.queue.push(id.to_string());
-                        }
+                let mut ids = Vec::new();
+                if let Some(arr) = params.and_then(|p| p.get("ids")).and_then(Value::as_array) {
+                    for id in arr.iter().filter_map(Value::as_str) {
+                        ids.push(id.to_string());
                     }
-                } else if let Some(id) = params.and_then(|p| p.get("id")).and_then(Value::as_str)
-                    && !self.queue.iter().any(|q| q == id)
-                {
-                    self.queue.push(id.to_string());
+                } else if let Some(id) = params.and_then(|p| p.get("id")).and_then(Value::as_str) {
+                    ids.push(id.to_string());
+                } else {
+                    return Err("missing id or ids".into());
                 }
-                self.rev += 1;
+                self.engine.queue_add(&ids).map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "queue.move" => {
-                if let (Some(id), Some(index)) = (
-                    params.and_then(|p| p.get("id")).and_then(Value::as_str),
-                    params.and_then(|p| p.get("index")).and_then(Value::as_u64),
-                ) && let Some(pos) = self.queue.iter().position(|q| q == id)
-                {
-                    let item = self.queue.remove(pos);
-                    let dst = (index as usize).min(self.queue.len());
-                    self.queue.insert(dst, item);
-                    self.rev += 1;
-                }
+                let id = params
+                    .and_then(|p| p.get("id"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing id".to_string())?;
+                let index = params
+                    .and_then(|p| p.get("index"))
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| "missing index".to_string())?
+                    as usize;
+                self.engine
+                    .queue_move(id, index)
+                    .map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "queue.remove" => {
-                if let Some(id) = params.and_then(|p| p.get("id")).and_then(Value::as_str) {
-                    self.queue.retain(|q| q != id);
-                    self.rev += 1;
-                }
+                let id = params
+                    .and_then(|p| p.get("id"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing id".to_string())?;
+                self.engine.queue_remove(id).map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "queue.start" => {
-                self.compiling = !self.queue.is_empty();
-                self.paused = false;
-                self.rev += 1;
-                Ok(json!({ "ok": true }))
+                let results = self.engine.queue_start().map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "results": results,
+                }))
             }
             "queue.pause" => {
-                self.paused = true;
-                self.rev += 1;
+                self.engine.queue_pause().map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "queue.resume" => {
-                self.paused = false;
-                self.rev += 1;
+                self.engine.queue_resume().map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "queue.stop" => {
-                self.compiling = false;
-                self.paused = false;
-                self.queue.clear();
-                self.rev += 1;
+                self.engine.queue_stop().map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "game.compile" => {
@@ -353,51 +168,297 @@ impl ServiceState {
                     .and_then(|p| p.get("id"))
                     .and_then(Value::as_str)
                     .ok_or_else(|| "missing game id".to_string())?;
-                if !self.queue.iter().any(|q| q == id) {
-                    self.queue.push(id.to_string());
-                }
-                self.compiling = true;
-                self.paused = false;
-                self.rev += 1;
-                Ok(json!({ "ok": true }))
+                let prog = self.engine.compile_game(id).map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "progress": prog,
+                }))
             }
             "game.verify" => {
                 let id = params
                     .and_then(|p| p.get("id"))
                     .and_then(Value::as_str)
-                    .unwrap_or("");
-                let exists = self.games.iter().any(|g| g.id == id);
-                Ok(json!({ "started": exists }))
+                    .ok_or_else(|| "missing game id".to_string())?;
+                let proof = self.engine.verify_game(id).map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "started": false,
+                    "proof": proof,
+                }))
             }
             "recorder.auto" => {
-                if let Some(on) = params.and_then(|p| p.get("on")).and_then(Value::as_bool) {
-                    self.recorder_auto = on;
-                    self.rev += 1;
-                }
+                let on = params
+                    .and_then(|p| p.get("on"))
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| "missing on".to_string())?;
+                self.engine
+                    .set_recorder_auto(on)
+                    .map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
             "recorder.set" => {
+                let id = params
+                    .and_then(|p| p.get("id"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing game id".to_string())?;
                 let on = params
                     .and_then(|p| p.get("on"))
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                if on {
-                    return Err("exo-shaders never loads recorder DLLs into games.".into());
-                }
-                self.rev += 1;
+                let host_clean = params
+                    .and_then(|p| p.get("hostClean"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let player_consented = params
+                    .and_then(|p| p.get("playerConsented"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let exo_session = params
+                    .and_then(|p| p.get("session"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let running = params
+                    .and_then(|p| p.get("gameRunning"))
+                    .and_then(Value::as_bool);
+                let consent = RecorderConsent {
+                    host_clean,
+                    player_consented,
+                    exo_started_session: exo_session,
+                };
+                let deployed = self
+                    .engine
+                    .set_recorder(id, on, consent, running)
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({ "ok": true, "deployed": deployed }))
+            }
+            "driver.setCacheLimit" => {
+                let index = params
+                    .and_then(|p| p.get("index"))
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| "missing index".to_string())? as u32;
+                let free_override = params
+                    .and_then(|p| p.get("freeGbOverride"))
+                    .and_then(Value::as_u64);
+                let status = self
+                    .engine
+                    .set_nvidia_cache_limit(index, free_override)
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "text": format!("Shader cache limit set to {}.", status.limit_current),
+                    "cacheLimit": status,
+                }))
+            }
+            "driver.setCleanupGuard" => {
+                let on = params
+                    .and_then(|p| p.get("on"))
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| "missing boolean 'on'".to_string())?;
+                self.engine
+                    .set_windows_cleanup_guard(on)
+                    .map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
             }
-            "driver.setCacheLimit"
-            | "driver.setCleanupGuard"
-            | "cache.freeOldDriver"
-            | "asd.refresh" => {
-                self.rev += 1;
+            "cache.freeOldDriver" => {
+                let report = self
+                    .engine
+                    .clean_old_driver_caches()
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "inspected": report.inspected,
+                    "keptValid": report.kept_valid,
+                    "cleared": report.cleared,
+                    "backedUpBytes": report.backed_up_bytes,
+                    "backupPaths": report.backup_paths,
+                }))
+            }
+            "asd.refresh" => {
+                let status = self.engine.probe_asd().map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "asd": status,
+                }))
+            }
+            "shutdown" => {
+                self.engine.shutdown();
                 Ok(json!({ "ok": true }))
             }
-            "shutdown" => Ok(json!({ "ok": true })),
             other => Err(format!("unknown method '{other}'")),
         }
     }
+}
+
+pub fn snapshot_to_json(snap: &Snapshot, at_rest: bool) -> Value {
+    let status_str = if at_rest {
+        "idle"
+    } else {
+        snap.status.as_str()
+    };
+    let old_driver_note = if snap.old_driver_bytes > 0 {
+        Some(format!(
+            "{} from older drivers",
+            format_bytes(snap.old_driver_bytes)
+        ))
+    } else {
+        None
+    };
+
+    let games_json: Vec<Value> = snap
+        .games
+        .iter()
+        .map(|g| {
+            let mut obj = json!({
+                "id": g.id,
+                "name": g.name,
+                "store": g.store,
+                "installDir": g.install_dir,
+                "engine": g.engine.display_name(),
+                "engineFamily": g.engine,
+                "status": g.status.as_str(),
+                "statusText": g.status_text,
+                "statusTitle": g.status_text,
+                "statusReason": g.status_reason,
+                "tone": g.status.tone(),
+                "queued": !at_rest && g.queued,
+                "compiling": !at_rest && g.compiling,
+                "inAddAllReady": g.can_compile,
+                "pipelines": g.estimated_pipelines,
+                "compiledPipelines": g.compiled_pipelines,
+                "failedPipelines": g.failed_pipelines,
+                "skippedPipelines": g.skipped_pipelines,
+                "antiCheatClass": g.anti_cheat.class,
+                "antiCheatMarkers": g.anti_cheat.markers,
+                "recorder": {
+                    "on": g.recorder_installed,
+                    "canSet": g.can_record,
+                    "refusal": g.recorder_refusal,
+                    "installed": g.recorder_installed,
+                },
+                "actions": {
+                    "compile": g.can_compile,
+                    "compileText": if g.can_compile { "Compile" } else { &g.status_text },
+                },
+            });
+            if let Some(pct) = g.percent
+                && !at_rest
+            {
+                obj["percent"] = json!(pct);
+            }
+            if let Some(ref err) = g.error {
+                obj["error"] = json!(err);
+            }
+            if let Some(ref proof) = g.last_verification {
+                obj["verification"] = json!(proof);
+            }
+            obj
+        })
+        .collect();
+
+    let queue_json = if at_rest {
+        json!({
+            "running": false,
+            "compiling": false,
+            "paused": false,
+            "canStart": snap.ready_count > 0,
+            "canClear": false,
+            "waiting": [],
+            "finished": [],
+        })
+    } else {
+        json!({
+            "running": snap.queue.running,
+            "compiling": snap.queue.compiling,
+            "paused": snap.queue.paused,
+            "pauseReason": snap.queue.pause_reason,
+            "canStart": snap.queue.can_start,
+            "canClear": snap.queue.can_clear,
+            "current": snap.queue.current,
+            "waiting": snap.queue.waiting,
+            "finished": snap.queue.finished,
+        })
+    };
+
+    let cache_sizes: Vec<Value> = cache_size_choices()
+        .into_iter()
+        .map(|(index, label)| json!({ "index": index, "label": label }))
+        .collect();
+
+    json!({
+        "rev": if at_rest { 0 } else { snap.rev },
+        "capabilities": snap.capabilities,
+        "app": {
+            "status": status_str,
+            "statusLine": if status_str == "idle" { "Idle" } else { status_str },
+            "scanning": !at_rest && snap.scanning,
+            "verifying": if at_rest { Value::Null } else { json!(snap.verifying_game_id) },
+            "summary": format!(
+                "{} games found · {} ready · {} driver cache",
+                snap.games.len(),
+                snap.ready_count,
+                format_bytes(snap.cache_inventory.total_bytes)
+            ),
+            "readyCount": snap.ready_count,
+            "recommendedCount": snap.ready_count,
+            "waitingCount": if at_rest { 0 } else { snap.queue.waiting.len() },
+            "speedNote": format!(
+                "Native MIT Rust · {} of {} threads",
+                snap.policy.threads, snap.policy.processor_count
+            ),
+            "librarySort": "status",
+            "version": env!("CARGO_PKG_VERSION"),
+            "engineVersion": env!("CARGO_PKG_VERSION"),
+            "gpu": {
+                "name": snap.gpu.name,
+                "vendor": snap.gpu.vendor,
+                "vendorName": snap.gpu.vendor_name,
+                "driver": snap.gpu.driver_version,
+                "driverLine": format!("Driver {}", snap.gpu.driver_version),
+            },
+            "cache": {
+                "used": snap.cache_inventory.total_bytes,
+                "usedText": format_bytes(snap.cache_inventory.total_bytes),
+                "upperBound": false,
+                "limitText": snap.nvidia_cache_limit.limit_current,
+                "limitCurrent": snap.nvidia_cache_limit.limit_current,
+                "isDriverDefault": snap.nvidia_cache_limit.is_driver_default,
+                "percent": 0,
+                "configurable": snap.nvidia_cache_limit.configurable,
+                "largest": snap.nvidia_cache_limit.largest,
+                "off": snap.nvidia_cache_limit.off_warning,
+                "path": snap.cache_inventory.dirs.first().map(|d| d.path.as_str()).unwrap_or(""),
+                "oldDriver": snap.old_driver_bytes,
+                "oldDriverNote": old_driver_note,
+                "intro": "Native Rust driver shader cache inventory",
+            },
+            "driverMode": "Ask me first",
+            "driverModeNote": "Reports stale games after driver updates.",
+            "recording": { "count": "0", "space": "0 B", "games": [] },
+            "launchers": [],
+        },
+        "games": games_json,
+        "hidden": [],
+        "queue": queue_json,
+        "progress": if at_rest { Value::Null } else { json!(snap.active_progress) },
+        "settings": {
+            "meta": {
+                "processorCount": snap.policy.processor_count,
+                "cacheSizes": cache_sizes,
+            }
+        },
+        "recorder": { "auto": snap.recorder_auto },
+        "sharing": { "upload": false },
+        "policy": {
+            "on": snap.policy.active,
+            "summary": snap.policy.summary,
+            "threads": snap.policy.threads,
+            "processorCount": snap.policy.processor_count,
+            "memoryGB": 4,
+            "ramGB": 16,
+            "lines": snap.policy.lines,
+        },
+        "manualFolders": [],
+    })
 }
 
 pub const SUPPORTED_METHODS: &[&str] = &[
@@ -435,6 +496,7 @@ mod tests {
         let snap = st.handle_method("snapshot", None).expect("snapshot ok");
         assert!(snap.get("games").is_some());
         assert!(snap.get("queue").is_some());
+        assert!(snap.get("capabilities").is_some());
         let err = st
             .handle_method("game.compile", Some(&json!({"id": "steam:1"})))
             .unwrap_err();
@@ -442,10 +504,16 @@ mod tests {
     }
 
     #[test]
-    fn unknown_method_returns_error() {
+    fn unknown_method_and_unsupported_methods_are_honest() {
         let dir = std::env::temp_dir().join(format!("exo-proto2-{}", std::process::id()));
-        let mut st = ServiceState::new(dir, true);
-        let err = st.handle_method("nope", None).unwrap_err();
-        assert_eq!(err, "unknown method 'nope'");
+        let mut st = ServiceState::new(dir, false);
+        assert_eq!(
+            st.handle_method("nope", None).unwrap_err(),
+            "unknown method 'nope'"
+        );
+        let err = st
+            .handle_method("driver.setCleanupGuard", Some(&json!({"on": true})))
+            .unwrap_err();
+        assert!(err.starts_with("not supported yet"));
     }
 }

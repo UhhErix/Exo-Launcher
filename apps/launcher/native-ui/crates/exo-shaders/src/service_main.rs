@@ -96,7 +96,7 @@ fn main() -> ExitCode {
         }
     };
     if args.log_stderr {
-        eprintln!("[exo] starting native MIT Rust exo-shaders-service");
+        eprintln!("[exo] starting native MIT Rust exo-shaders NDJSON adapter");
     }
 
     let mut state = ServiceState::new(args.data_dir.clone(), args.safe);
