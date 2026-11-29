@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **More mice in Devices.** Exo Mouse now sets up the LEOBOG GM3, Xiaomi Mi Gaming Mouse, UtechSmart Venus MMO, Kmart 43499755, Redragon M901 Perdition and Cosmic Byte Kilonova 3335IC, shows Sades A825 mice, changes an Attack Shark X3's settings instead of only showing it, names Pulsar mice on the CrazyLight 8K dongle (the ZywOo The Chosen X too) and a G-Wolves Fenrir Pro behind its receiver, reads a VXE R1 Pro on its 1K dongle and a Scyrox V8 on its cable, and keeps an Attack Shark X11's other settings when you change one. The DPI light offers brightness only where the mouse takes it, and the maker shown under a mouse's name is the one it reports. Starlight X settings work as before. _Checked in code only._
 - **Greyed-out buttons stay off.** A button that is busy or unavailable no longer does anything when pressed, across every room. Graphics tuning now refuses Apply, Test, Undervolt and Reset until you accept its warning, and Tune CPU asks before it starts its long test. _Checked in code only._
 - **Text no longer runs under buttons.** Long descriptions beside a button or switch wrap in their own column on Devices, Settings, Storage, Apps and the game page. _Verified: on screen._
 - **One look for every page.** Buttons, chips, switches, cards, rows, search boxes and dialogs are now the same shared pieces in every room, pages share one frame and title row, and Apps lost its outer box. _Verified: on screen._
