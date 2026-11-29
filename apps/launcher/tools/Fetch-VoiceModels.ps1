@@ -38,11 +38,42 @@ $upstreamFallbacks = @{
     'silero_vad_16k_op15.onnx' = 'https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad_16k_op15.onnx'
 }
 
-$cache = Join-Path $repo 'artifacts\voice-models'
+$sharedBase = if (-not [string]::IsNullOrWhiteSpace($env:EXO_BUILD_CACHE)) {
+    Join-Path $env:EXO_BUILD_CACHE 'voice-models'
+} elseif (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    Join-Path $env:LOCALAPPDATA 'ExoLauncher\build-cache\voice-models'
+} else {
+    Join-Path $repo 'artifacts\voice-models'
+}
+$cache = $sharedBase
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
+$seedDirs = [System.Collections.Generic.List[string]]::new()
+$seedDirs.Add((Join-Path $repo 'artifacts\voice-models'))
+if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $seedDirs.Add((Join-Path $env:LOCALAPPDATA 'ExoLauncher\app\voice\models'))
+}
+try {
+    $gitCommon = (& git -C $repo rev-parse --git-common-dir 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitCommon)) {
+        $commonFull = if ([IO.Path]::IsPathRooted($gitCommon)) { $gitCommon } else { [IO.Path]::GetFullPath((Join-Path $repo $gitCommon)) }
+        $mainRoot = Split-Path -Parent $commonFull
+        $seedDirs.Add((Join-Path $mainRoot 'apps\launcher\artifacts\voice-models'))
+    }
+} catch {
+}
 foreach ($pin in $pins) {
     $cached = Join-Path $cache $pin.Name
     if (Test-Pin $pin $cached) { continue }
+    $seeded = $false
+    foreach ($seedDir in $seedDirs) {
+        $candidate = Join-Path $seedDir $pin.Name
+        if ((Test-Path -LiteralPath $candidate -PathType Leaf) -and (Test-Pin $pin $candidate)) {
+            Copy-Item -LiteralPath $candidate $cached -Force
+            $seeded = $true
+            break
+        }
+    }
+    if ($seeded -and (Test-Pin $pin $cached)) { continue }
     $partial = "$cached.download"
     $urls = @("https://github.com/$($pin.Owner)/$($pin.Repo)/releases/download/$($pin.Tag)/$($pin.Name)")
     if ($upstreamFallbacks.ContainsKey($pin.Name)) { $urls += $upstreamFallbacks[$pin.Name] }

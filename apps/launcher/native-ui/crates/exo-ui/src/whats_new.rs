@@ -86,7 +86,7 @@ pub fn load_changelog_md() -> &'static str {
             }
         }
         if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
-            let dev_path = std::path::Path::new(manifest_dir).join("../../../../CHANGELOG.md");
+            let dev_path = std::path::Path::new(manifest_dir).join("../../../CHANGELOG.md");
             if let Ok(text) = std::fs::read_to_string(dev_path) {
                 return text;
             }

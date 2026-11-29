@@ -3,7 +3,7 @@
 # writes the finished installer to -Out (Build-Release does this).
 #   pwsh -File setup\build.ps1 [-Engine path\to\engine.exe -AppBytes n -Out path\to\ExoLauncher-Setup.exe]
 [CmdletBinding()]
-param([string]$Engine, [long]$AppBytes, [string]$Out)
+param([string]$Engine, [long]$AppBytes, [string]$Out, [switch]$JoinOnly)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path -Parent $here
@@ -11,6 +11,8 @@ $version = (Get-Content (Join-Path $repo 'VERSION') -Raw).Trim()
 $label = if ($version -match '^4\.(\d+)\.(\d+)') { if ([int]$Matches[2]) { "0.$([int]$Matches[1] + 1).$([int]$Matches[2]) beta" } else { "0.$([int]$Matches[1] + 1) beta" } } else { $version }
 $build = Join-Path $here 'build'
 $outDir = Join-Path $here 'out'
+$shell = Join-Path $outDir 'ExoSetup.exe'
+if (-not $JoinOnly) {
 New-Item -ItemType Directory -Force -Path $build, $outDir | Out-Null
 
 $ui = Join-Path $build 'ui'
@@ -43,9 +45,11 @@ $commands = @(
 ) -join ' && '
 cmd /c $commands
 if ($LASTEXITCODE) { throw "Exo Setup build failed ($LASTEXITCODE)." }
-$shell = Join-Path $outDir 'ExoSetup.exe'
 Copy-Item (Join-Path $native 'ExoSetup.exe') $shell -Force
 Write-Output "Exo Setup window: $shell"
+} elseif (-not (Test-Path -LiteralPath $shell)) {
+    throw "ExoSetup.exe not found at $shell for -JoinOnly."
+}
 
 # The finished installer: the window, then the engine, its size, the app's size (for progress) and the mark.
 if ($Engine) {

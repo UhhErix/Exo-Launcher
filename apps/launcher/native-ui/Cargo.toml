@@ -140,3 +140,13 @@ opt-level = 3
 inherits = "release"
 panic = "unwind"
 
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.release-cdylib-fast]
+inherits = "release-cdylib"
+lto = false
+codegen-units = 16
+

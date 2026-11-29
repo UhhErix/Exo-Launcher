@@ -116,7 +116,7 @@
 
 
 
-  <Target Name="BuildWwwroot" Condition="Exists('$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs')">
+  <Target Name="BuildWwwroot" Condition="Exists('$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs') and '$(SkipWebUiBuild)' != 'true'">
     <Error Condition="Exists('$(MSBuildThisFileDirectory)..\mouse\package.json') and !Exists('$(MSBuildThisFileDirectory)..\mouse\node_modules')" Text="mouse/node_modules is missing. Run: npm ci --prefix mouse" />
     <Exec Command="node &quot;$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs&quot;" WorkingDirectory="$(MSBuildThisFileDirectory).." IgnoreExitCode="false" />
   </Target>

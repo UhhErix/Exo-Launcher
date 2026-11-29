@@ -39,7 +39,7 @@ if ($Root) {
     $found = Get-ChildItem -LiteralPath $resolvedRoot -Recurse -File -Filter '*.exe' |
         Where-Object {
             $rel = $_.FullName.Substring($resolvedRoot.Length).TrimStart('\', '/')
-            $rel -notmatch '^addons\\capture\\obs\\'
+            $rel -notmatch '^addons\\capture\\obs\\' -and $rel -notmatch '^RestartAgent\.exe$'
         }
     foreach ($item in $found) {
         $targets.Add($item.FullName)
