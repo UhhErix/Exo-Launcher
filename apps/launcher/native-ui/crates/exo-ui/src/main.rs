@@ -7120,10 +7120,13 @@ mod motion_audit {
             },
             |rt| {
                 let (bar_r, _) = rt.presented("dc-voice-bar").expect("dc-voice-bar");
-                for uid in ["200001", "200002", "200004"] {
-                    let key = format!("dc-stage-tile-{uid}");
+                for key in [
+                    "dc-stage-tile-200001",
+                    "dc-stage-tile-200002",
+                    "dc-stage-tile-200004",
+                ] {
                     let (tile_r, _) = rt
-                        .presented(&key)
+                        .presented(key)
                         .unwrap_or_else(|| panic!("missing participant tile {key}"));
                     assert!(
                         tile_r[1] + tile_r[3] <= bar_r[1] - 4.0,
