@@ -61,6 +61,8 @@ public sealed class ProtocolTests
 
         // driver.setAutoShader is no longer refused as policy-owned.
         Assert.NotEqual("Exo Shaders sets this itself: there is no option for it", (string?)(await s.Reply(s.Send("driver.setAutoShader", new JsonObject { ["level"] = "medium" })))["error"]);
+        foreach (string method in new[] { "settings.set", "recorder.offline", "recorder.startOffline", "recorder.checkRisk", "recorder.startRisk" })
+            Assert.Equal("Exo Shaders sets this itself: there is no option for it", (string?)(await s.Reply(s.Send(method, new JsonObject { ["id"] = "steam:1", ["on"] = true })))["error"]);
 
         // A line that isn't JSON gets an answer with a null id.
         s.Write("{not json");
