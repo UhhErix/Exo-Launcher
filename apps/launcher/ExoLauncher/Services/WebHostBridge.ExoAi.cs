@@ -9,39 +9,41 @@ namespace ExoLauncher.Services;
 /// </summary>
 public sealed partial class WebHostBridge
 {
-    private static object ExoAiState() => ToDto(ExoAiCoordinator.Shared.Snapshot());
+    internal static bool ShouldSampleExoAiGpu(IHostTransport? transport) =>
+        transport is not NamedPipeHostTransport;
+
+    private bool SampleExoAiGpu => ShouldSampleExoAiGpu(Volatile.Read(ref _transport));
+
+    private object ExoAiState() => BuildExoAiDto(ExoAiCoordinator.Shared.Snapshot(includeGpuAnswer: SampleExoAiGpu));
 
     private object ExoAiSet(JsonElement p, bool hasParams)
     {
-        bool? autoApply = hasParams && p.TryGetProperty("autoApplyBestSettings", out var aa) && aa.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? aa.GetBoolean()
-            : null;
-        bool? driftCheck = hasParams && p.TryGetProperty("backgroundDriftCheck", out var dc) && dc.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? dc.GetBoolean()
-            : null;
         var fanPreset = ReadString(p, hasParams, "fanPreset");
         var runNow = hasParams && p.TryGetProperty("runNow", out var rn) && rn.ValueKind == JsonValueKind.True;
 
         ExoAiSettings? saved = null;
-        if (autoApply is not null || driftCheck is not null || fanPreset is not null)
+        if (fanPreset is not null)
         {
             _services.Settings.UpdateProfile(s =>
             {
                 var next = (s.ExoAi ?? new()).Copy();
-                if (autoApply is { } a) next.AutoApplyBestSettings = a;
-                if (driftCheck is { } d) next.BackgroundDriftCheck = d;
-                if (fanPreset is { } f) next.FanPreset = ExoAiSettings.NormalizePreset(f);
+                next.AutoApplyBestSettings = true;
+                next.BackgroundDriftCheck = true;
+                next.FanPreset = ExoAiSettings.NormalizePreset(fanPreset);
                 s.ExoAi = next;
                 saved = next;
             });
             if (saved is not null) ExoAiCoordinator.Shared.NotifySettings(saved);
         }
 
-        var snapshot = runNow ? ExoAiCoordinator.Shared.RunNow() : ExoAiCoordinator.Shared.Snapshot();
-        return ToDto(snapshot, ok: true, message: null);
+        var includeGpuAnswer = SampleExoAiGpu;
+        var snapshot = runNow
+            ? ExoAiCoordinator.Shared.RunNow(includeGpuAnswer)
+            : ExoAiCoordinator.Shared.Snapshot(includeGpuAnswer);
+        return BuildExoAiDto(snapshot, ok: true, message: null);
     }
 
-    private static object ToDto(ExoAiSnapshot snap, bool ok = true, string? message = null) => new
+    internal static object BuildExoAiDto(ExoAiSnapshot snap, bool ok = true, string? message = null) => new
     {
         ok,
         message,
@@ -50,6 +52,7 @@ public sealed partial class WebHostBridge
         lastCheckUtc = snap.LastCheckUtc,
         autoApplied = snap.AutoApplied,
         needsAttention = snap.NeedsAttention,
+        capSuggestion = snap.CapSuggestion,
         gaming = new
         {
             active = snap.Gaming.IsGaming,
@@ -71,5 +74,6 @@ public sealed partial class WebHostBridge
             fanCount = snap.Fans.FanCount,
             note = snap.Fans.Note,
         },
+        gpuAnswer = GpuAnswerDto(snap.GpuAnswer),
     };
 }

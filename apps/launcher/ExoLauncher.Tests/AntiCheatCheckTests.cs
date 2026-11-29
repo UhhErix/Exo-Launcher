@@ -851,6 +851,53 @@ public sealed class AntiCheatCheckTests : IDisposable
         Assert.True(Allows(game, answer, Change.GameSettingsFile));
     }
 
+    [Fact]
+    public void DrmLaunchersAndCrashReportersAreNotTreatedAsAntiCheat()
+    {
+        Ship(
+            "MortalShell2.exe",
+            "MortalShell2/Binaries/Win64/MortalShell2-Win64-Shipping.exe",
+            "Engine/Binaries/Win64/CrashReportClient.exe",
+            "Engine/Binaries/Win64/CrashReportClient_BE.exe",
+            "Engine/Binaries/Win64/EpicWebHelper.exe",
+            "Engine/Programs/CrashReportClient/Content/Paks/CrashReportClient.pak",
+            "crashpad_handler.exe",
+            "crashpad_wer.dll",
+            "BsSndRpt64.exe",
+            "BugSplat64.dll",
+            "GameLauncher.exe",
+            "RedPrelauncher.exe",
+            "LariLauncher.exe",
+            "EADesktop.exe",
+            "UbisoftConnect.exe",
+            "denuvo.dll",
+            "denuvo64.dll",
+            "denuvo-anti-tamper.dll",
+            "dbdata.dll",
+            "Denuvo Anti-Tamper/activation.bin",
+            "Engine/Plugins/Runtime/Nvidia/StreamlineCore/Binaries/ThirdParty/Win64/nvngx_dlssg.dll",
+            "Engine/Plugins/Marketplace/FSR4/Source/fidelityfx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll");
+
+        var services = new (string Name, string ImagePath)[]
+        {
+            ("denuvo-anti-tamper", Path.Combine(Install, "denuvo-anti-tamper.dll")),
+            ("CrashReporterSvc", Path.Combine(Install, "Engine", "Binaries", "Win64", "CrashReportClient.exe")),
+        };
+
+        var game = new GameEntry { Id = "steam:2584270", Title = "Mortal Shell II", Store = StoreKind.Steam, Installed = true, Path = Install, LaunchTarget = "2584270" };
+        var answer = Of(game, services, _ => SteamWord.None, Ct);
+
+        Assert.Equal(Kind.None, answer.Kind);
+        Assert.Null(answer.Label);
+        Assert.Equal(GameAntiCheatClass.NoAntiCheat, AntiCheatClass.Classify(game, answer));
+        Assert.Equal(DllModPolicy.Allowed, AntiCheatClass.DllPolicyFor(AntiCheatClass.Classify(game, answer)));
+
+        Ship("DenuvoAC/denuvo-anti-cheat.sys");
+        var withDenuvoAc = Of(game, NoServices, _ => SteamWord.None, Ct);
+        Assert.Equal(Kind.Found, withDenuvoAc.Kind);
+        Assert.Equal("Denuvo Anti-Cheat", withDenuvoAc.Label);
+    }
+
     // ------------------------------------------------------------------ fixture helpers
 
     /// <summary>Arguments, Run as admin and the sentence of a launch override's verdict.</summary>

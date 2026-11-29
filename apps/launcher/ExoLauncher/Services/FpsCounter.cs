@@ -100,6 +100,10 @@ internal static class FpsCounter
         "discord", "spotify", "obs64", "obs32", "streamlabs obs",
     };
 
+    internal sealed record LiveReading(int Fps, int? Low, long TickMs);
+    private static volatile LiveReading? _lastReading;
+    internal static LiveReading? LastReading => _lastReading;
+
     private static volatile PresentTrace? _trace;
     private static volatile HashSet<int> _tree = [];
     private static volatile LaunchOrchestrator? _launcher;
@@ -434,6 +438,7 @@ internal static class FpsCounter
         var next = LookAfter(frontIsGame, exclusiveFullScreen: false, transientNullForeground: transientNullFront);
         if (!frontIsGame)
         {
+            _lastReading = null;
             trace.Run(PresentTrace.ForOverlay, false);
             _sampler?.Dispose();
             _sampler = null;
@@ -442,6 +447,7 @@ internal static class FpsCounter
         trace.Run(PresentTrace.ForOverlay, true);
         var reading = trace.Read(front, items.Contains(FpsItems.Low));
         if (!reading.Seen) return new(null, next);
+        _lastReading = new LiveReading(reading.Fps, reading.Low, Environment.TickCount64);
         if (items.Count == 0) return new(new(reading.Fps, null), next);
         var sample = (_sampler ??= new Sampler()).Next(items);
         return new(new(reading.Fps, FpsItems.Text(items, reading.Fps, reading.Low, sample, DateTime.Now)), next);

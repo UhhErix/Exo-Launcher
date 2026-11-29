@@ -66,11 +66,11 @@ public sealed partial class WebHostBridge
             mic = Given("mic") is { } mic ? ReadAudioEndpoint(mic) : null,
             voice = new
             {
-                custom = s.DiscordInputProfile == "custom",
-                noise = !s.DiscordNoiseSuppression ? "off" : s.DiscordNoiseSuppressionKind,
+                custom = false,
+                noise = "exo",
                 pushToTalk = s.DiscordPushToTalk,
-                sensitivity = s.DiscordAutoSensitivity ? (int?)null : s.DiscordSensitivity,
-                focus = s.DiscordVoiceFocus,
+                sensitivity = (int?)null,
+                focus = false,
             },
         };
     }
@@ -141,17 +141,6 @@ public sealed partial class WebHostBridge
             // The cards stand without their ports.
             Helpers.AppLog.Warn("Devices: ports not read: " + ex.Message);
             return new { ok = true, devices = cards.Select(Labbed).ToList(), cpuPorts = (UsbPorts.CpuPorts?)null };
-        }
-    }
-
-    /// <summary>devices.usbMap: every USB controller and what hangs from it (<see cref="UsbPorts.Map"/>), read when asked.</summary>
-    private object DevicesUsbMap()
-    {
-        try { return new { ok = true, controllers = UsbPorts.ReadMap(Peripherals.List(() => _services.Launcher.AnyGameRunning || MainWindow.RunningLibraryGames().Count > 0)) }; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            Helpers.AppLog.Warn("Devices: USB map not read: " + ex.Message);
-            return new { ok = false, message = "Exo couldn't read your USB.", controllers = Array.Empty<UsbPorts.MapController>() };
         }
     }
 

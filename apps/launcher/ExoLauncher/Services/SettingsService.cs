@@ -8,12 +8,6 @@ namespace ExoLauncher.Services;
 
 public sealed class SettingsService
 {
-    private static readonly JsonSerializerOptions JsonOpts = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
-
     private readonly object _stateGate = new();
     private readonly object _persistenceGate = new();
     private AppSettings _current = new();
@@ -124,7 +118,6 @@ public sealed class SettingsService
                 else
                 {
                     newFile = true;
-                    // A first start takes Reduce motion from Windows' animation effects; from then on Exo's own switch decides.
                     loaded.ReduceMotion = !WindowsAnimates();
                 }
             }
@@ -158,7 +151,7 @@ public sealed class SettingsService
     }
 
     /// <summary>Windows' "Animation effects" (SPI_GETCLIENTAREAANIMATION); animating when it can't be read.</summary>
-    private static bool WindowsAnimates()
+    internal static bool WindowsAnimates()
     {
         try { return !SystemParametersInfo(0x1042, 0, out var on, 0) || on; }
         catch { return true; }
@@ -180,7 +173,9 @@ public sealed class SettingsService
         loaded.PreferredGameSources = NormalizePreferredGameSources(loaded.PreferredGameSources);
         loaded.LastPlayed = CopyStrings(loaded.LastPlayed);
         loaded.UpscalerAntiCheatConsent = CopyStrings(loaded.UpscalerAntiCheatConsent);
+        loaded.GraphicsModAntiCheatConsent = CopyStrings(loaded.GraphicsModAntiCheatConsent);
         loaded.HdrGameModes = CopyStrings(loaded.HdrGameModes);
+        loaded.HdrCursorFixGames = NormalizeHiddenGames(loaded.HdrCursorFixGames);
         loaded.NvidiaColor = CopyStrings(loaded.NvidiaColor);
         loaded.SdrGammaBefore = CopyStrings(loaded.SdrGammaBefore);
         loaded.HdrGameScreens = CopyStrings(loaded.HdrGameScreens);
@@ -222,7 +217,7 @@ public sealed class SettingsService
     /// </summary>
     private static AppSettings? DeserializeSalvaging(string json, JsonElement root)
     {
-        try { return JsonSerializer.Deserialize<AppSettings>(json, JsonOpts); }
+        try { return JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings); }
         catch (JsonException first)
         {
             var kept = new System.Text.Json.Nodes.JsonObject();
@@ -230,12 +225,12 @@ public sealed class SettingsService
             foreach (var property in root.EnumerateObject())
             {
                 var single = new System.Text.Json.Nodes.JsonObject { [property.Name] = System.Text.Json.Nodes.JsonNode.Parse(property.Value.GetRawText()) };
-                try { JsonSerializer.Deserialize<AppSettings>(single.ToJsonString(), JsonOpts); kept[property.Name] = single[property.Name]!.DeepClone(); }
+                try { JsonSerializer.Deserialize(single.ToJsonString(), SettingsJsonContext.Default.AppSettings); kept[property.Name] = single[property.Name]!.DeepClone(); }
                 catch (JsonException) { dropped.Add(property.Name); }
             }
             if (dropped.Count == 0) throw;
             AppLog.Warn($"Settings: {dropped.Count} field(s) did not read and are back at their defaults ({string.Join(", ", dropped.Take(10))}); the rest are kept. {first.Message}");
-            return JsonSerializer.Deserialize<AppSettings>(kept.ToJsonString(), JsonOpts);
+            return JsonSerializer.Deserialize(kept.ToJsonString(), SettingsJsonContext.Default.AppSettings);
         }
     }
 
@@ -325,7 +320,7 @@ public sealed class SettingsService
     /// replacement succeeds. A failed write cannot change the meaning of a retry
     /// or roll back a different writer's successful change.
     /// </summary>
-    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error)
+    private bool TryCommitMutation(Action<AppSettings> mutate, out string? error, bool fromSync = false)
     {
         error = null;
         lock (_persistenceGate)
@@ -335,6 +330,7 @@ public sealed class SettingsService
                 AppLog.Info("Settings: a change after the restore is not written; the restored settings.json stays.");
                 return true;
             }
+            AppSettings before;
             AppSettings candidate;
             lock (_stateGate)
             {
@@ -344,6 +340,7 @@ public sealed class SettingsService
                     AppLog.Warn(error);
                     return false;
                 }
+                before = Clone(_current);
                 candidate = Clone(_current);
             }
 
@@ -352,7 +349,7 @@ public sealed class SettingsService
             // A profile callback may retain its argument; never publish that
             // caller-owned object as mutable service state.
             var committed = Clone(candidate);
-            var json = JsonSerializer.Serialize(committed, JsonOpts);
+            var json = JsonSerializer.Serialize(committed, SettingsJsonContext.Default.AppSettings);
             if (string.Equals(json, _lastWrittenJson, StringComparison.Ordinal))
                 return true;
             try
@@ -367,11 +364,18 @@ public sealed class SettingsService
             }
 
             _lastWrittenJson = json;
-            AccountSyncHooks.SettingsSaved(committed);
             lock (_stateGate)
             {
                 _current = committed;
                 _revision++;
+            }
+            if (!fromSync)
+            {
+                var changedKeys = AccountSyncRules.ChangedKeys(
+                    AccountSyncMap.SettingsValue(before).ToJsonString(),
+                    AccountSyncMap.SettingsValue(committed).ToJsonString());
+                if (changedKeys.Count > 0)
+                    AccountSyncHooks.SettingsSaved(committed, changedKeys);
             }
             // The settings file is the commit point. A stale advisory marker
             // cannot override that explicit value on the next load.
@@ -380,9 +384,9 @@ public sealed class SettingsService
         return true;
     }
 
-    private void CommitMutation(Action<AppSettings> mutate)
+    private void CommitMutation(Action<AppSettings> mutate, bool fromSync = false)
     {
-        if (!TryCommitMutation(mutate, out var error))
+        if (!TryCommitMutation(mutate, out var error, fromSync))
             throw new InvalidOperationException(error ?? "Could not save settings.");
     }
 
@@ -497,14 +501,11 @@ public sealed class SettingsService
         if (afterUpdates is { } again) settings.RecompressAfterUpdates = again;
     });
 
-    /// <summary>Settings: the store clients stay quiet (on) or are put back as they were (off).</summary>
-    public void ApplyStoreQuiet(bool quiet) => CommitMutation(settings => settings.StoreClientsQuiet = quiet);
 
     public void ApplyPatch(
         string? sortMode = null,
         string? defaultInstallRoot = null,
         bool? onboardingComplete = null,
-        bool? reduceMotion = null,
         bool? startMaximized = null,
         string? textColour = null,
         string? textSize = null,
@@ -517,8 +518,10 @@ public sealed class SettingsService
         bool? hdrSdrGamma = null,
         bool? discordNoiseSuppression = null,
         bool? discordQuietWhilePlaying = null,
+        string? discordLayout = null,
         string? whatsNewSeen = null,
-        bool? frameGenEverywhere = null)
+        bool? frameGenEverywhere = null,
+        bool? graphicsFeaturesBestSettings = null)
     {
         if (whatsNewSeen is not null && (whatsNewSeen.Length is 0 or > 32 || !whatsNewSeen.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')))
             throw new InvalidDataException("Invalid What's New version.");
@@ -530,8 +533,7 @@ public sealed class SettingsService
             if (defaultInstallRoot is not null)
                 settings.DefaultInstallRoot = string.IsNullOrWhiteSpace(defaultInstallRoot) ? null : defaultInstallRoot;
             if (onboardingComplete is not null) settings.OnboardingComplete = onboardingComplete.Value;
-            if (reduceMotion is not null)
-                settings.ReduceMotion = reduceMotion.Value;
+
             if (startMaximized is not null)
                 settings.StartMaximized = startMaximized.Value;
             if (textColour is not null)
@@ -550,12 +552,16 @@ public sealed class SettingsService
                 settings.HdrForGames = hdrForGames.Value;
             if (frameGenEverywhere is not null)
                 settings.FrameGenEverywhere = frameGenEverywhere.Value;
+            if (graphicsFeaturesBestSettings is not null)
+                settings.GraphicsFeaturesBestSettings = graphicsFeaturesBestSettings.Value;
             if (hdrSdrGamma is not null)
                 settings.HdrSdrGamma = hdrSdrGamma.Value;
             if (discordNoiseSuppression is not null)
                 settings.DiscordNoiseSuppression = discordNoiseSuppression.Value;
             if (discordQuietWhilePlaying is not null)
                 settings.DiscordQuietWhilePlaying = discordQuietWhilePlaying.Value;
+            if (discordLayout is not null)
+                settings.DiscordLayout = string.Equals(discordLayout, "classic", StringComparison.OrdinalIgnoreCase) ? "classic" : "exo";
             if (preferredGameSources is not null)
             {
                 foreach (var pair in preferredGameSources)
@@ -649,6 +655,15 @@ public sealed class SettingsService
         });
     }
 
+    internal void ApplySynced(Action<AppSettings> apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        CommitMutation(settings =>
+        {
+            apply(settings);
+        }, fromSync: true);
+    }
+
     /// <summary>The anti-cheat the user accepted the risk of for this game's upscaler files, or null.</summary>
     public string? UpscalerConsent(string gameId)
     {
@@ -671,11 +686,36 @@ public sealed class SettingsService
         });
     }
 
+    public string? GraphicsModConsent(string gameId)
+    {
+        lock (_stateGate)
+            return _current.GraphicsModAntiCheatConsent.TryGetValue(gameId, out var antiCheat) ? antiCheat : null;
+    }
+
+    public void SetGraphicsModConsent(string gameId, string? antiCheat)
+    {
+        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 512 || gameId.Any(char.IsControl))
+            throw new InvalidDataException("Invalid game id.");
+        CommitMutation(settings =>
+        {
+            if (antiCheat is null) settings.GraphicsModAntiCheatConsent.Remove(gameId);
+            else settings.GraphicsModAntiCheatConsent[gameId] = antiCheat;
+            if (settings.GraphicsModAntiCheatConsent.Count > 1_000)
+                throw new InvalidDataException("Too many graphics mod consents are saved.");
+        });
+    }
+
     /// <summary>"auto", "on" or "off" for HDR while this game runs.</summary>
     public string HdrGameMode(string gameId)
     {
         lock (_stateGate)
             return _current.HdrGameModes.TryGetValue(gameId, out var mode) ? mode : "auto";
+    }
+
+    public bool HdrCursorFix(string gameId)
+    {
+        lock (_stateGate)
+            return _current.HdrCursorFixGames.Contains(gameId, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Library > folders: the whole list, as the Library has it now. Returns what was kept.</summary>
@@ -765,6 +805,42 @@ public sealed class SettingsService
         });
     }
 
+    public string? FrameGenRouteFor(string gameId)
+    {
+        lock (_stateGate)
+            return _current.FrameGenRoute.TryGetValue(gameId, out var route) ? route : null;
+    }
+
+    public void SetFrameGenRoute(string gameId, string? route)
+    {
+        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
+        CommitMutation(settings =>
+        {
+            var next = CopyStrings(settings.FrameGenRoute);
+            if (string.IsNullOrWhiteSpace(route)) next.Remove(gameId);
+            else next[gameId] = route.Trim();
+            settings.FrameGenRoute = next;
+        });
+    }
+
+    public GameFrameCapPref? FrameCapFor(string gameId)
+    {
+        lock (_stateGate)
+            return _current.FrameCap.TryGetValue(gameId, out var pref) ? pref.Copy() : null;
+    }
+
+    public void SetFrameCap(string gameId, GameFrameCapPref? pref)
+    {
+        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
+        CommitMutation(settings =>
+        {
+            var next = CopyFrameCaps(settings.FrameCap);
+            if (pref is null) next.Remove(gameId);
+            else next[gameId] = pref.Copy();
+            settings.FrameCap = next;
+        });
+    }
+
     /// <summary>Settings › General › Open Exo when Windows starts.</summary>
     public void SetStartWithWindows(bool on) => CommitMutation(settings => settings.StartWithWindows = on);
     /// <summary>Whether the player set this Steam game to Launch without anti-cheat (<see cref="AppSettings.SteamWithoutAntiCheat"/>).</summary>
@@ -819,6 +895,16 @@ public sealed class SettingsService
             else settings.HdrGameModes[gameId] = mode;
             if (settings.HdrGameModes.Count > 5_000)
                 throw new InvalidDataException("Too many HDR choices are saved.");
+        });
+    }
+
+    public void SetHdrCursorFix(string gameId, bool enabled)
+    {
+        if (!ValidId(gameId, 512)) throw new InvalidDataException("Invalid game id.");
+        CommitMutation(settings =>
+        {
+            var rest = settings.HdrCursorFixGames.Where(id => !string.Equals(id, gameId, StringComparison.OrdinalIgnoreCase));
+            settings.HdrCursorFixGames = NormalizeHiddenGames(enabled ? rest.Append(gameId) : rest);
         });
     }
 
@@ -957,6 +1043,8 @@ public sealed class SettingsService
         settings.CopyPortableIntoLibrary = false;
         settings.AllowResize = false;
         settings.CheckForUpdates = true;
+        settings.StoreClientsQuiet = true;
+        settings.ReduceMotion = !WindowsAnimates();
         settings.TextColour = NormalizeTextColour(settings.TextColour);
         settings.TextSize = NormalizeTextSize(settings.TextSize);
         settings.Background = NormalizeBackground(settings.Background);
@@ -1010,6 +1098,8 @@ public sealed class SettingsService
         Recent = source.Recent.ToList(),
         LastPlayed = CopyStrings(source.LastPlayed),
         UpscalerAntiCheatConsent = CopyStrings(source.UpscalerAntiCheatConsent),
+        GraphicsModAntiCheatConsent = CopyStrings(source.GraphicsModAntiCheatConsent),
+        GraphicsFeaturesBestSettings = source.GraphicsFeaturesBestSettings,
         HdrGameModes = CopyStrings(source.HdrGameModes),
         NvidiaColor = CopyStrings(source.NvidiaColor),
         NvidiaGsync = source.NvidiaGsync,
@@ -1041,10 +1131,16 @@ public sealed class SettingsService
         HdrSdrGamma = source.HdrSdrGamma,
         DiscordNoiseSuppression = source.DiscordNoiseSuppression,
         DiscordNoiseSuppressionKind = source.DiscordNoiseSuppressionKind,
+        DiscordVoiceTier = source.DiscordVoiceTier,
+        DiscordVoiceIsolation = source.DiscordVoiceIsolation,
+        DiscordLoopbackEchoCancellation = source.DiscordLoopbackEchoCancellation,
         DiscordOthersNoiseSuppression = source.DiscordOthersNoiseSuppression,
         DiscordOnlyMyVoice = source.DiscordOnlyMyVoice,
         DiscordEvenVoices = source.DiscordEvenVoices,
+        DiscordVoiceTargetLufs = Math.Clamp(source.DiscordVoiceTargetLufs, (int)DiscordClient.Voice.VoiceLeveling.MinTargetLufs, (int)DiscordClient.Voice.VoiceLeveling.MaxTargetLufs),
+        DiscordMicAutoGain = source.DiscordMicAutoGain,
         DiscordQuietWhilePlaying = source.DiscordQuietWhilePlaying,
+        DiscordLayout = string.Equals(source.DiscordLayout, "classic", StringComparison.OrdinalIgnoreCase) ? "classic" : "exo",
         DiscordInputDevice = source.DiscordInputDevice is { Length: > 0 and <= 512 } input ? input : null,
         DiscordOutputDevice = source.DiscordOutputDevice is { Length: > 0 and <= 512 } output ? output : null,
         DiscordInputVolume = Math.Clamp(source.DiscordInputVolume, 0, 200),
@@ -1100,6 +1196,8 @@ public sealed class SettingsService
         SteamOverlay = CopyStrings(source.SteamOverlay),
         SteamOverlayPrior = CopyStrings(source.SteamOverlayPrior),
         SmoothMotion = CopyBools(source.SmoothMotion),
+        FrameGenRoute = CopyStrings(source.FrameGenRoute),
+        FrameCap = CopyFrameCaps(source.FrameCap),
         ControllerSound = source.ControllerSound,
         SteamInput = CopyStrings(source.SteamInput),
         ThroughSteam = [.. (source.ThroughSteam ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase)],
@@ -1120,6 +1218,15 @@ public sealed class SettingsService
         if (source is null) return copy;
         foreach (var pair in source)
             if (pair.Key is not null && pair.Value is not null) copy[pair.Key] = pair.Value;
+        return copy;
+    }
+
+    private static Dictionary<string, GameFrameCapPref> CopyFrameCaps(IDictionary<string, GameFrameCapPref>? source)
+    {
+        var copy = new Dictionary<string, GameFrameCapPref>(StringComparer.OrdinalIgnoreCase);
+        if (source is null) return copy;
+        foreach (var pair in source)
+            if (pair.Key is not null && pair.Value is not null) copy[pair.Key] = pair.Value.Copy();
         return copy;
     }
 

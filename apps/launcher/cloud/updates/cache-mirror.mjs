@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const WRANGLER = 'wrangler@4.165.0'
+export const WRANGLER = 'wrangler@4.169.0'
 export const BUCKET = 'exo-releases'
 export const STATE_KEY = '_mirror/manifest.json'
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -231,7 +231,9 @@ function gitShow(launcher, rev, path) {
  */
 /** Repos whose releases Exo may not redistribute, with the reason. Their pins stay in the Launcher until it drops them. */
 export const EXCLUDED_REPOS = new Map([
-  ['sdli1995/dlssg_for_sm86', 'no licence file at its release; Exo may not redistribute it (owner decision, 2026-11-09)'],
+  ['sdli1995/dlssg_for_sm86', 'C++ source is MIT (0.4.2 LICENSE.md) but release bundles proprietary NVIDIA runtime and derived kernels (THIRD_PARTY_NOTICES.txt); downloaded directly from GitHub upstream, never redistributed by Exo'],
+  ['optiscaler/OptiScaler', 'a third-party frame generation mod: players take it from GitHub and Exo does not re-host it (owner decision, 2026-11-26)'],
+  ['dashdogy/MFG-Unlocker', 'a third-party frame generation mod: players take it from GitHub and Exo does not re-host it (owner decision, 2026-11-26)'],
 ])
 
 export function planObjects({ vendor, tools: allTools, zips = [] }) {

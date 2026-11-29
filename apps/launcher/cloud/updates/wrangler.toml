@@ -1,4 +1,4 @@
-# Exo's update address (README.md). Deployed by `npx wrangler@4.165.0 deploy` from this folder.
+# Exo's update address (README.md). Deployed by `npx wrangler@4.169.0 deploy` from this folder.
 name = "exo-updates"
 main = "src/worker.js"
 compatibility_date = "2026-11-18"
@@ -15,6 +15,11 @@ enabled = false
 [[r2_buckets]]
 binding = "MIRROR"
 bucket_name = "replace-with-bucket-name"
+
+# Error counters (src/signal.js): one Analytics Engine data point per counted request (Worker, route, status class), no logs and no identifier. README.md in cloud/updates, "Error counters".
+[[analytics_engine_datasets]]
+binding = "SIGNAL"
+dataset = "exo_signal"
 
 # Secrets, set with `wrangler secret put` and never kept here: DISCORD_WEBHOOK_<APP> (the release card's channel) and
 # DISCORD_ROLE_<APP> (optional role id), for LAUNCHER and CINEMA. README.md, "At each release".

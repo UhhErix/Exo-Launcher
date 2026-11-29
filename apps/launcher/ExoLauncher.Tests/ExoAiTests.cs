@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ExoLauncher.Models;
 using ExoLauncher.Services;
 
@@ -152,6 +153,10 @@ public sealed class ExoAiTests
         coordinator.RunDriftCheck();
         Assert.Equal(1, applyCalls);
         var snap = coordinator.Snapshot();
+        Assert.True(snap.AutoApplyBestSettings);
+        Assert.True(snap.BackgroundDriftCheck);
+        Assert.Equal("balanced", snap.Fans.Preset);
+        Assert.Equal(50, snap.Fans.TargetPercent);
         Assert.Equal(["Exo power plan active"], snap.AutoApplied);
         Assert.Equal(["Memory speed"], snap.NeedsAttention);
         Assert.NotNull(snap.LastCheckUtc);
@@ -162,17 +167,105 @@ public sealed class ExoAiTests
         coordinator.RunDriftCheck();
         Assert.Equal(1, applyCalls);
 
-        // Even if legacy settings had AutoApplyBestSettings off, safe optimization stays automated at runtime.
         gaming = false;
         settings.ExoAi.AutoApplyBestSettings = false;
+        coordinator.NotifySettings(settings.ExoAi);
+        Assert.Equal(2, applyCalls);
+        var disabledApplySnap = coordinator.Snapshot();
+        Assert.True(disabledApplySnap.AutoApplyBestSettings);
+        Assert.True(disabledApplySnap.BackgroundDriftCheck);
+        Assert.Equal(["Exo power plan active"], disabledApplySnap.AutoApplied);
+
+        coordinator.RunDriftCheck();
+        Assert.Equal(3, applyCalls);
+
+        settings.ExoAi.BackgroundDriftCheck = false;
+        var disabledBothSnap = coordinator.Snapshot();
+        Assert.True(disabledBothSnap.AutoApplyBestSettings);
+        Assert.True(disabledBothSnap.BackgroundDriftCheck);
+
         timestamp = timestamp.AddMinutes(5);
         var after = coordinator.RunNow();
-        Assert.Equal(2, applyCalls);
+        Assert.Equal(4, applyCalls);
+        Assert.True(after.AutoApplyBestSettings);
+        Assert.True(after.BackgroundDriftCheck);
         Assert.Equal(["Exo power plan active"], after.AutoApplied);
         Assert.Equal(["Memory speed"], after.NeedsAttention);
 
         coordinator.Shutdown();
         Assert.True(fanBackend.Disposed);
+    }
+
+    [Fact]
+    public void CoordinatorAppliesUserFanPresetAndEnforcesAutomaticDriftCheck()
+    {
+        var applyCalls = 0;
+        var attentionCalls = 0;
+        var fanBackend = new FakeFanBackend { TempC = 55 };
+        var settings = new AppSettings
+        {
+            ExoAi = new ExoAiSettings { AutoApplyBestSettings = false, BackgroundDriftCheck = false, FanPreset = "performance" },
+        };
+        var timestamp = new DateTimeOffset(2026, 11, 20, 18, 0, 0, TimeSpan.Zero);
+
+        using var coordinator = new ExoAiCoordinator(
+            new ExoAiFans(() => fanBackend),
+            () => false,
+            () => { applyCalls++; return ["Exo power plan active"]; },
+            () => { attentionCalls++; return ["Memory speed"]; },
+            () => new ExoAiAutopilotSnapshot(false, null, null, 0, false, false),
+            () => timestamp);
+
+        coordinator.Start(() => settings);
+        var initialSnap = coordinator.Snapshot();
+        Assert.Equal("performance", initialSnap.Fans.Preset);
+        Assert.Equal(ExoAiFans.EvaluateCurve("performance", 55), initialSnap.Fans.TargetPercent);
+        Assert.True(initialSnap.AutoApplyBestSettings);
+        Assert.True(initialSnap.BackgroundDriftCheck);
+
+        coordinator.RunDriftCheck();
+        Assert.Equal(1, applyCalls);
+        Assert.Equal(1, attentionCalls);
+
+        settings.ExoAi.FanPreset = "quiet";
+        coordinator.NotifySettings(settings.ExoAi);
+        var quietSnap = coordinator.Snapshot();
+        Assert.Equal("quiet", quietSnap.Fans.Preset);
+        Assert.Equal(ExoAiFans.EvaluateCurve("quiet", 55), quietSnap.Fans.TargetPercent);
+
+        settings.ExoAi.FanPreset = "auto";
+        coordinator.NotifySettings(settings.ExoAi);
+        var autoSnap = coordinator.Snapshot();
+        Assert.Equal("auto", autoSnap.Fans.Preset);
+        Assert.Equal(ExoAiFans.EvaluateCurve("auto", 55), autoSnap.Fans.TargetPercent);
+    }
+
+    [Fact]
+    public void AutopilotLiveSettingsAndPatchEnforceAutomaticDefaults()
+    {
+        var legacy = new AutopilotSettings
+        {
+            On = false,
+            GamePriority = "high",
+            KeepGameMode = true,
+            CoreParking = false,
+            AlwaysDemote = ["OneDrive"],
+            Suspend = ["Updater"],
+        };
+        var live = Autopilot.LiveSettings(legacy);
+        Assert.True(live.On);
+        Assert.Equal("above", live.GamePriority);
+        Assert.False(live.KeepGameMode);
+        Assert.True(live.CoreParking);
+        Assert.Equal(["OneDrive"], live.AlwaysDemote);
+        Assert.Equal(["Updater"], live.Suspend);
+
+        var patched = Autopilot.ApplyPatch(legacy, on: false, gamePriority: "high", keepGameMode: true, coreParking: false, alwaysDemote: ["Dropbox"]);
+        Assert.True(patched.On);
+        Assert.Equal("above", patched.GamePriority);
+        Assert.False(patched.KeepGameMode);
+        Assert.True(patched.CoreParking);
+        Assert.Equal(["Dropbox"], patched.AlwaysDemote);
     }
 
     [Fact]
@@ -191,5 +284,60 @@ public sealed class ExoAiTests
 
         fans.ResetCache();
         Assert.Equal([(0, 72), (1, 72)], backend.Applied);
+    }
+
+    [Fact]
+    public void SnapshotSkippingGpuAnswerSkipsSamplingAndPreservesJsonShape()
+    {
+        var gpuSamples = 0;
+        var fanBackend = new FakeFanBackend { TempC = 58 };
+        var timestamp = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+
+        using var coordinator = new ExoAiCoordinator(
+            new ExoAiFans(() => fanBackend),
+            () => false,
+            () => ["Exo power plan active"],
+            () => [],
+            () => new ExoAiAutopilotSnapshot(false, null, null, 0, false, false),
+            () => timestamp,
+            readGpuAnswer: () =>
+            {
+                gpuSamples++;
+                return new GpuUsageAnswer("Live summary", null, null, []);
+            });
+
+        var skipped = coordinator.Snapshot(includeGpuAnswer: false);
+        Assert.Equal(0, gpuSamples);
+        Assert.NotNull(skipped.GpuAnswer);
+        Assert.Equal("", skipped.GpuAnswer.Summary);
+        Assert.Null(skipped.GpuAnswer.TopGpu);
+        Assert.Null(skipped.GpuAnswer.TopVram);
+        Assert.Empty(skipped.GpuAnswer.Hogs);
+
+        var runNowSkipped = coordinator.RunNow(includeGpuAnswer: false);
+        Assert.Equal(0, gpuSamples);
+        Assert.NotNull(runNowSkipped.GpuAnswer);
+        Assert.Equal("", runNowSkipped.GpuAnswer.Summary);
+        Assert.Empty(runNowSkipped.GpuAnswer.Hogs);
+
+        var json = JsonSerializer.Serialize(WebHostBridge.BuildExoAiDto(skipped), ExoBridgeProtocol.JsonOptions);
+        using var doc = JsonDocument.Parse(json);
+        Assert.True(doc.RootElement.TryGetProperty("gpuAnswer", out var gpuAnswer));
+        Assert.Equal(JsonValueKind.Object, gpuAnswer.ValueKind);
+        Assert.Equal("", gpuAnswer.GetProperty("summary").GetString());
+        Assert.Equal(JsonValueKind.Array, gpuAnswer.GetProperty("hogs").ValueKind);
+        Assert.Equal(0, gpuAnswer.GetProperty("hogs").GetArrayLength());
+
+        var sampled = coordinator.Snapshot(includeGpuAnswer: true);
+        Assert.Equal(1, gpuSamples);
+        Assert.Equal("Live summary", sampled.GpuAnswer?.Summary);
+    }
+
+    [Fact]
+    public void ShouldSampleExoAiGpuIsFalseForNamedPipeAndTrueOtherwise()
+    {
+        using var pipe = new NamedPipeHostTransport("exo-test-exoai-skip");
+        Assert.False(WebHostBridge.ShouldSampleExoAiGpu(pipe));
+        Assert.True(WebHostBridge.ShouldSampleExoAiGpu(null));
     }
 }

@@ -1,51 +1,537 @@
+use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
-use crate::state::{AppState, PaletteItem, PaletteTarget};
+use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    FG, RADIUS_SHEET, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TRANSPARENT, fg_muted,
-    glass_panel_opt, hairline, hover_fill, icon_gamepad, icon_key, icon_refresh, icon_search,
-    icon_sparkles, modal_card_transition, modal_scrim_transition, scaled, scrim_fill, type_body,
-    type_control, type_small,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE,
+    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, fg_muted, focus_ring_color,
+    glass_enter, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
+    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
+    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, pressed_fill,
+    scaled, scrim_fill, type_body, type_control, type_small,
 };
+use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
-    El, Key, KeyEvent, ScrollSpec, Spring, TextStyle, Tx, col, edit_access, el, row, text,
-    text_input,
+    Cursor, El, Key, KeyEvent, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Vec2, col,
+    edit_access, el, row, text, text_input,
 };
+use serde_json::json;
+
+fn settings_page_keywords(sec: SettingsSection) -> &'static [&'static str] {
+    match sec {
+        SettingsSection::General => &[
+            "dark mode",
+            "amoled",
+            "pure black",
+            "text size",
+            "startup",
+            "start with windows",
+            "window",
+            "music service",
+            "spotify",
+            "apple music",
+            "youtube music",
+        ],
+        SettingsSection::Library => &[
+            "game stores",
+            "sign in",
+            "account",
+            "steam",
+            "epic",
+            "gog",
+            "amazon",
+            "riot",
+            "ea",
+            "ubisoft",
+            "battle.net",
+            "xbox",
+            "offline mode",
+            "soundtracks",
+            "shaders",
+        ],
+        SettingsSection::Downloads => &[
+            "downloads",
+            "install folder",
+            "download hours",
+            "automatic updates",
+            "anti-cheat",
+            "dlss",
+            "fsr",
+            "xess",
+        ],
+        SettingsSection::InGame => &[
+            "in game",
+            "achievements",
+            "pop-ups",
+            "obs overlay url",
+            "fps counter",
+            "frame rate",
+            "overlay",
+            "gpu use",
+            "vram",
+            "ram",
+            "battery",
+        ],
+        SettingsSection::Capture => &[
+            "capture",
+            "exo capture",
+            "instant replay",
+            "replay",
+            "record",
+            "recording",
+            "clips",
+            "snip",
+            "screenshot",
+            "print screen",
+            "hotkeys",
+            "voice chat",
+        ],
+        SettingsSection::Account => &[
+            "account",
+            "exo account",
+            "sign in",
+            "sign out",
+            "password",
+            "passkeys",
+            "recovery code",
+            "signed-in pcs",
+            "export my data",
+            "delete account",
+        ],
+        SettingsSection::About => &[
+            "about",
+            "version",
+            "updates",
+            "caches",
+            "what's new",
+            "changelog",
+            "privacy",
+            "app data",
+            "telemetry",
+            "crash reports",
+        ],
+    }
+}
+
+pub(crate) fn append_settings_pages(query: &str, items: &mut Vec<PaletteItem>) {
+    let named = |sec: SettingsSection| {
+        settings_page_keywords(sec)
+            .iter()
+            .any(|k| k.contains(query))
+    };
+    for tab in SettingsSection::TABS {
+        let title = crate::settings::nav_label(tab);
+        let anchor = SettingsSection::ALL
+            .into_iter()
+            .find(|&sec| sec != tab && sec.tab() == tab && named(sec));
+        let target = if "settings".contains(query) {
+            Some(tab)
+        } else {
+            anchor.or_else(|| (title.to_lowercase().contains(query) || named(tab)).then_some(tab))
+        };
+        if let Some(target) = target {
+            items.push(PaletteItem {
+                id: format!("pal-set-{}", tab.key()),
+                group: "Go to",
+                title: title.into(),
+                detail: Some("Settings".into()),
+                target: PaletteTarget::SettingsSection(target),
+            });
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PaletteChannelItem {
+    pub id: String,
+    pub guild_id: String,
+    pub name: String,
+    pub server: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PaletteExtrasState {
+    pub dms: Vec<(String, String)>,
+    pub servers: Vec<(String, String)>,
+    pub channels: Vec<PaletteChannelItem>,
+}
+
+impl AppState {
+    pub fn load_palette_extras(&mut self) {
+        self.sync_palette_discord_from_cache();
+        #[cfg(windows)]
+        {
+            self.call_host_async(
+                "discord.home",
+                json!({}),
+                |s, res: Result<DiscordHome, String>| {
+                    if let Ok(home) = res {
+                        s.palette_extras.dms = home
+                            .dms
+                            .iter()
+                            .map(|d| (d.id.clone(), d.name.clone()))
+                            .collect();
+                        s.palette_extras.servers = home
+                            .guilds
+                            .iter()
+                            .map(|g| (g.id.clone(), g.name.clone()))
+                            .collect();
+                        s.palette_extras.channels.clear();
+                        for g in home.guilds {
+                            let gid = g.id.clone();
+                            let gname = g.name.clone();
+                            s.call_host_async(
+                                "discord.channels",
+                                json!({ "guildId": gid }),
+                                move |s2, ch_res: Result<DiscordChannels, String>| {
+                                    if let Ok(list) = ch_res {
+                                        s2.palette_extras.channels.retain(|c| c.guild_id != gid);
+                                        for c in list.channels {
+                                            if c.kind == "category" {
+                                                continue;
+                                            }
+                                            s2.palette_extras.channels.push(PaletteChannelItem {
+                                                id: c.id,
+                                                guild_id: gid.clone(),
+                                                name: c.name,
+                                                server: gname.clone(),
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                        }
+                    }
+                },
+            );
+        }
+    }
+
+    pub fn sync_palette_discord_from_cache(&mut self) {
+        if self.palette_extras.dms.is_empty() && !self.discord.home.dms.is_empty() {
+            self.palette_extras.dms = self
+                .discord
+                .home
+                .dms
+                .iter()
+                .map(|d| (d.id.clone(), d.name.clone()))
+                .collect();
+        }
+        if self.palette_extras.servers.is_empty() && !self.discord.home.guilds.is_empty() {
+            self.palette_extras.servers = self
+                .discord
+                .home
+                .guilds
+                .iter()
+                .map(|g| (g.id.clone(), g.name.clone()))
+                .collect();
+        }
+        if self.palette_extras.channels.is_empty() && !self.discord.channels_by_guild.is_empty() {
+            for (gid, list) in &self.discord.channels_by_guild {
+                for c in &list.channels {
+                    if c.kind == "category" {
+                        continue;
+                    }
+                    self.palette_extras.channels.push(PaletteChannelItem {
+                        id: c.id.clone(),
+                        guild_id: gid.clone(),
+                        name: c.name.clone(),
+                        server: list.name.clone().unwrap_or_default(),
+                    });
+                }
+            }
+        }
+    }
+
+    pub fn append_palette_extras(&self, query: &str, items: &mut Vec<PaletteItem>) {
+        if let Some(sel) = self.selected_game() {
+            let play_title = format!("Play {}", sel.title);
+            if query.is_empty()
+                || play_title.to_lowercase().contains(query)
+                || "play".contains(query)
+            {
+                items.push(PaletteItem {
+                    id: "pal-action-play-selected".into(),
+                    group: "Actions",
+                    title: play_title,
+                    detail: None,
+                    target: PaletteTarget::PlaySelected(sel.id.clone()),
+                });
+            }
+            let install_title = format!("Install {}", sel.title);
+            if !sel.installed
+                && (query.is_empty()
+                    || install_title.to_lowercase().contains(query)
+                    || "install".contains(query))
+            {
+                items.push(PaletteItem {
+                    id: "pal-action-install-selected".into(),
+                    group: "Actions",
+                    title: install_title,
+                    detail: None,
+                    target: PaletteTarget::InstallSelected(sel.id.clone()),
+                });
+            }
+        }
+
+        let extra_actions: [(&str, &str, &[&str], PaletteTarget); 2] = [
+            (
+                "pal-action-downloads",
+                "Downloads",
+                &["queue", "install", "updates", "pause"],
+                PaletteTarget::OpenDownloads,
+            ),
+            (
+                "pal-action-whats-new",
+                "What’s new",
+                &["changelog", "release notes", "updates", "what's new"],
+                PaletteTarget::OpenWhatsNew,
+            ),
+        ];
+        for (id, title, keywords, target) in extra_actions {
+            if query.is_empty()
+                || title.to_lowercase().contains(query)
+                || keywords.iter().any(|k| k.contains(query))
+            {
+                items.push(PaletteItem {
+                    id: id.into(),
+                    group: "Actions",
+                    title: title.into(),
+                    detail: None,
+                    target,
+                });
+            }
+        }
+
+        for (id, name) in &self.palette_extras.dms {
+            if query.is_empty()
+                || name.to_lowercase().contains(query)
+                || "dm".contains(query)
+                || "discord".contains(query)
+            {
+                items.push(PaletteItem {
+                    id: format!("pal-dm-{id}"),
+                    group: "Discord",
+                    title: name.clone(),
+                    detail: None,
+                    target: PaletteTarget::DiscordDm(id.clone()),
+                });
+            }
+        }
+        for (id, name) in &self.palette_extras.servers {
+            if query.is_empty()
+                || name.to_lowercase().contains(query)
+                || "server".contains(query)
+                || "discord".contains(query)
+            {
+                items.push(PaletteItem {
+                    id: format!("pal-server-{id}"),
+                    group: "Discord",
+                    title: name.clone(),
+                    detail: None,
+                    target: PaletteTarget::DiscordServer(id.clone()),
+                });
+            }
+        }
+        if !query.is_empty() {
+            for ch in &self.palette_extras.channels {
+                if ch.name.to_lowercase().contains(query)
+                    || ch.server.to_lowercase().contains(query)
+                {
+                    items.push(PaletteItem {
+                        id: format!("pal-ch-{}-{}", ch.guild_id, ch.id),
+                        group: "Discord",
+                        title: ch.name.clone(),
+                        detail: Some(ch.server.clone()),
+                        target: PaletteTarget::DiscordChannel {
+                            guild_id: ch.guild_id.clone(),
+                            channel_id: ch.id.clone(),
+                        },
+                    });
+                }
+            }
+        }
+
+        let music_cmds: [(&str, &str, &[&str], PaletteTarget); 4] = [
+            (
+                "pal-music-toggle",
+                "Play or pause",
+                &["music", "song", "audio"],
+                PaletteTarget::MusicToggle,
+            ),
+            (
+                "pal-music-next",
+                "Next song",
+                &["music", "skip", "track"],
+                PaletteTarget::MusicNext,
+            ),
+            (
+                "pal-music-prev",
+                "Previous song",
+                &["music", "back", "track"],
+                PaletteTarget::MusicPrevious,
+            ),
+            (
+                "pal-music-open",
+                "Open Music",
+                &["player", "spotify", "songs"],
+                PaletteTarget::MusicOpen,
+            ),
+        ];
+        for (id, title, keywords, target) in music_cmds {
+            if query.is_empty()
+                || title.to_lowercase().contains(query)
+                || keywords.iter().any(|k| k.contains(query))
+            {
+                items.push(PaletteItem {
+                    id: id.into(),
+                    group: "Music",
+                    title: title.into(),
+                    detail: None,
+                    target,
+                });
+            }
+        }
+    }
+
+    pub fn execute_palette_extra(&mut self, target: PaletteTarget) {
+        match target {
+            PaletteTarget::PlaySelected(id) => self.launch_game(&id),
+            PaletteTarget::InstallSelected(id) => self.install_game(&id),
+            PaletteTarget::OpenDownloads => self.open_downloads(),
+            PaletteTarget::OpenWhatsNew => self.open_whats_new_all(),
+            PaletteTarget::DiscordDm(dm_id) => {
+                self.switch_room(Room::Discord);
+                self.open_discord_dm(&dm_id);
+            }
+            PaletteTarget::DiscordServer(guild_id) => {
+                self.switch_room(Room::Discord);
+                self.open_discord_guild(&guild_id);
+            }
+            PaletteTarget::DiscordChannel {
+                guild_id,
+                channel_id,
+            } => {
+                self.switch_room(Room::Discord);
+                self.open_discord_guild(&guild_id);
+                self.open_discord_channel(&channel_id);
+            }
+            PaletteTarget::MusicToggle => self.music_control("toggle"),
+            PaletteTarget::MusicNext => self.music_control("next"),
+            PaletteTarget::MusicPrevious => self.music_control("previous"),
+            PaletteTarget::MusicOpen => self.switch_room(Room::Music),
+            _ => {}
+        }
+    }
+}
 
 fn palette_icon(target: &PaletteTarget) -> El {
     match target {
         PaletteTarget::Room(room) => room_icon(*room, false),
-        PaletteTarget::OpenGame(_) => icon_gamepad(16.0, fg_muted()),
-        PaletteTarget::RefreshLibrary => icon_refresh(16.0, fg_muted()),
+        PaletteTarget::SettingsSection(_) => icon_settings(16.0, fg_muted()),
+        PaletteTarget::PcSection(_) => icon_sparkles(16.0, fg_muted()),
+        PaletteTarget::OpenGame(_) | PaletteTarget::AddGame => icon_gamepad(16.0, fg_muted()),
+        PaletteTarget::RefreshLibrary | PaletteTarget::CheckUpdates => {
+            icon_refresh(16.0, fg_muted())
+        }
         PaletteTarget::ActivateKey => icon_key(16.0, fg_muted()),
-        PaletteTarget::StartTour => icon_sparkles(16.0, fg_muted()),
+        PaletteTarget::StartTour | PaletteTarget::ResumeSetup | PaletteTarget::OpenWhatsNew => {
+            icon_sparkles(16.0, fg_muted())
+        }
+        PaletteTarget::MinimizeWindow => icon_minimize(16.0, fg_muted()),
+        PaletteTarget::CloseWindow => icon_close(16.0, fg_muted()),
+        PaletteTarget::ReportProblem => icon_settings(16.0, fg_muted()),
+        PaletteTarget::PlaySelected(_) => icon_play(16.0, fg_muted()),
+        PaletteTarget::InstallSelected(_) | PaletteTarget::OpenDownloads => {
+            icon_download(16.0, fg_muted())
+        }
+        PaletteTarget::DiscordDm(_) | PaletteTarget::DiscordChannel { .. } => {
+            icon_chat(16.0, fg_muted())
+        }
+        PaletteTarget::DiscordServer(_) => icon_server(16.0, fg_muted()),
+        PaletteTarget::MusicToggle => icon_pause(16.0, fg_muted()),
+        PaletteTarget::MusicNext => icon_skip_forward(16.0, fg_muted()),
+        PaletteTarget::MusicPrevious => icon_skip_back(16.0, fg_muted()),
+        PaletteTarget::MusicOpen => icon_music(16.0, fg_muted()),
     }
 }
 
-fn palette_row(item: PaletteItem, index: usize, selected: bool) -> El {
+fn game_cover_icon(s: &AppState, target: &PaletteTarget, scale: f32) -> Option<El> {
+    let PaletteTarget::OpenGame(id) = target else {
+        return None;
+    };
+    let game = s.games.iter().find(|g| &g.id == id)?;
+    let cover = s.cover_image(game, scale)?;
+    Some(
+        el().size(scaled(20.0), scaled(28.0))
+            .radius(4.0)
+            .clip_rounded(4.0)
+            .pixels_fit(cover.pixels(), SurfaceFit::Fill),
+    )
+}
+
+fn focused_palette_index(items: &[PaletteItem], focused: Option<&str>) -> Option<usize> {
+    let key = focused?;
+    let id = key.strip_prefix("command-palette-")?;
+    items.iter().position(|item| item.id == id)
+}
+
+fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El>) -> El {
     let target = item.target.clone();
-    let icon = palette_icon(&target);
+    let icon = cover.unwrap_or_else(|| palette_icon(&target));
+    let label = match item.detail {
+        Some(ref detail) => format!("{}, {}", item.title, detail),
+        None => item.title.clone(),
+    };
+    let mut text_col = col().grow(1.0).min_w(0.0).child(
+        text(item.title)
+            .font(type_control())
+            .color(FG)
+            .w_full()
+            .truncate(),
+    );
+    if let Some(detail) = item.detail {
+        text_col = text_col.child(
+            text(detail)
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .truncate(),
+        );
+    }
     row()
-        .key(item.id)
+        .key(format!("command-palette-{}", item.id))
         .role("option")
-        .label(item.title.clone())
+        .checked(selected)
+        .focus_selected(selected)
+        .label(label)
         .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
+        .cursor(Cursor::Pointer)
         .press_on_down()
+        .press_scale(ROW_PRESS_SCALE)
         .w_full()
-        .h(scaled(44.0))
+        .min_h(scaled(44.0))
         .px(scaled(10.0))
+        .py(scaled(8.0))
         .gap(scaled(12.0))
         .center_y()
-        .radius(RADIUS_SMALL + 2.0)
-        .fill(if selected { hover_fill() } else { TRANSPARENT })
+        .radius(RADIUS_SMALL)
+        .fill(if selected {
+            exo_kit::selected_fill()
+        } else {
+            TRANSPARENT
+        })
         .hover(hover_fill())
-        .hover_motion(Spring::NONE, SPRING_QUICK)
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.palette_index = index;
             s.execute_palette_target(target.clone(), tx);
         })
         .child(icon)
-        .child(text(item.title).font(type_control()).color(FG).truncate())
+        .child(text_col)
 }
 
 pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -56,34 +542,91 @@ pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
             true
         }
         Key::Down => {
-            let len = s.palette_results().len();
-            if len > 0 {
-                s.palette_index = (s.palette_index + 1) % len;
+            let items = s.palette_results();
+            if !items.is_empty() {
+                let row_focused = focused_palette_index(&items, tx.focused());
+                let cur = row_focused.unwrap_or(s.palette_index.min(items.len() - 1));
+                s.palette_index = (cur + 1) % items.len();
+                let key = format!("command-palette-{}", items[s.palette_index].id);
+                tx.scroll_into_view(key.clone());
+                if row_focused.is_some() {
+                    tx.focus(key, true);
+                }
             }
             true
         }
         Key::Up => {
-            let len = s.palette_results().len();
-            if len > 0 {
-                s.palette_index = (s.palette_index + len - 1) % len;
+            let items = s.palette_results();
+            if !items.is_empty() {
+                let row_focused = focused_palette_index(&items, tx.focused());
+                let cur = row_focused.unwrap_or(s.palette_index.min(items.len() - 1));
+                s.palette_index = (cur + items.len() - 1) % items.len();
+                let key = format!("command-palette-{}", items[s.palette_index].id);
+                tx.scroll_into_view(key.clone());
+                if row_focused.is_some() {
+                    tx.focus(key, true);
+                }
             }
             true
         }
         Key::Enter => {
             tx.instant();
             let items = s.palette_results();
-            if let Some(item) = items.get(s.palette_index) {
+            let idx = focused_palette_index(&items, tx.focused()).unwrap_or(s.palette_index);
+            if let Some(item) = items.get(idx) {
+                s.palette_index = idx;
                 s.execute_palette_target(item.target.clone(), tx);
             } else {
                 s.close_palette();
             }
             true
         }
+        Key::Text(ref t)
+            if t == " "
+                && !ev.mods.ctrl
+                && !ev.mods.cmd
+                && !ev.mods.alt
+                && tx.focused() != Some("palette-input") =>
+        {
+            let items = s.palette_results();
+            if let Some(idx) = focused_palette_index(&items, tx.focused()) {
+                tx.instant();
+                s.palette_index = idx;
+                s.execute_palette_target(items[idx].target.clone(), tx);
+                return true;
+            }
+            false
+        }
+        Key::Text(ref t)
+            if !ev.mods.ctrl
+                && !ev.mods.cmd
+                && !ev.mods.alt
+                && tx.focused() != Some("palette-input") =>
+        {
+            s.palette_query.text.push_str(t);
+            let len = s.palette_query.text.len();
+            s.palette_query.focus = len;
+            s.palette_query.anchor = len;
+            s.palette_query.sync_invariants();
+            s.palette_index = 0;
+            tx.focus("palette-input", false);
+            true
+        }
+        Key::Backspace if tx.focused() != Some("palette-input") => {
+            s.palette_query.text.pop();
+            let len = s.palette_query.text.len();
+            s.palette_query.focus = len;
+            s.palette_query.anchor = len;
+            s.palette_query.sync_invariants();
+            s.palette_index = 0;
+            tx.focus("palette-input", false);
+            true
+        }
         _ => false,
     }
 }
 
-pub fn view(s: &AppState) -> El {
+pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     let items = s.palette_results();
     let clamped = if items.is_empty() {
         0
@@ -116,10 +659,11 @@ pub fn view(s: &AppState) -> El {
         .px(scaled(16.0))
         .gap(scaled(12.0))
         .center_y()
+        .cursor(Cursor::Text)
         .child(icon_search(16.0, fg_muted()))
         .child(input);
 
-    let max_palette_h = 520.0;
+    let max_palette_h = 580.0;
     let body = if items.is_empty() {
         el().w_full().h(72.0).center().child(
             text("No matching games or commands")
@@ -132,25 +676,27 @@ pub fn view(s: &AppState) -> El {
         for (i, item) in items.into_iter().enumerate() {
             if last_group != Some(item.group) {
                 rows.push(
-                    el().w_full()
+                    el().key(format!("pal-grp-{}", item.group))
+                        .w_full()
                         .px(scaled(10.0))
                         .pt(if last_group.is_some() {
-                            scaled(12.0)
+                            scaled(14.0)
                         } else {
-                            scaled(8.0)
+                            scaled(10.0)
                         })
-                        .pb(scaled(4.0))
-                        .child(
-                            text(item.group)
-                                .font(TextStyle::new(scaled(12.0), 500.0))
-                                .color(fg_muted()),
-                        ),
+                        .pb(scaled(6.0))
+                        .child(text(item.group).font(type_small()).color(fg_muted())),
                 );
                 last_group = Some(item.group);
             }
-            rows.push(palette_row(item, i, i == clamped));
+            let cover = game_cover_icon(s, &item.target, scale);
+            rows.push(palette_row(item, i, i == clamped, cover));
         }
         col()
+            .key("command-palette-list")
+            .role("listbox")
+            .label("Search results")
+            .focus_group()
             .w_full()
             .max_h(max_palette_h - header_h - 1.0)
             .px(scaled(6.0))
@@ -159,24 +705,273 @@ pub fn view(s: &AppState) -> El {
                 stick_bottom: false,
             })
             .clip_fade_linear(0.0, 0.0, 0.0, 28.0)
-            .children(rows)
+            .child(
+                col()
+                    .key("command-palette-rows")
+                    .w_full()
+                    .gap(scaled(2.0))
+                    .growth(rune::GrowthSpec::default())
+                    .virtualize(scaled(40.0))
+                    .reveal_selected(true)
+                    .children(rows),
+            )
     };
 
-    let card = glass_panel_opt("command-palette", scaled(576.0), true)
+    let pal_transition = Transition::asymmetric(
+        glass_enter(0.98, Vec2::new(0.5, 0.5)),
+        Transition::scale(0.98),
+    )
+    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+
+    let card = col()
+        .key("command-palette")
+        .role("dialog")
+        .label("Search")
+        .w(scaled(576.0))
         .max_h(max_palette_h)
         .radius(RADIUS_SHEET)
+        .continuous_corners()
         .clip_rounded(RADIUS_SHEET)
+        .hit()
+        .cursor(Cursor::Default)
+        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
         .motion(SPRING_BASE)
-        .transition(modal_card_transition())
+        .transition(pal_transition)
+        .focus_return("search-capsule")
+        .modal_tx(true, |s: &mut AppState, tx| {
+            tx.instant();
+            s.close_palette();
+        })
+        .modal_live(["top-bar"])
+        .modal_scrim(scrim_fill())
         .child(header)
         .child(el().w_full().h(1.0).fill(hairline()))
         .child(body);
 
-    el().key("palette-scrim")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(scrim_fill())
-        .hit()
-        .transition(modal_scrim_transition())
-        .on_press(|s: &mut AppState| s.close_palette())
-        .child(col().w_full().h_full().pt(130.0).items_center().child(card))
+    let host = col()
+        .key("palette-host")
+        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pt(36.0)
+        .items_center()
+        .transition(Transition::none())
+        .child(card);
+
+    vec![host]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_settings_pages_follow_the_settings_nav() {
+        let mut s = AppState::default();
+        s.palette_query.text = "sett".into();
+        s.palette_query.sync_invariants();
+        let pages: Vec<String> = s
+            .palette_results()
+            .into_iter()
+            .filter(|i| matches!(i.target, PaletteTarget::SettingsSection(_)))
+            .map(|i| i.title)
+            .collect();
+        let nav: Vec<String> = SettingsSection::TABS
+            .into_iter()
+            .map(|sec| crate::settings::nav_label(sec).to_string())
+            .collect();
+        assert_eq!(pages, nav);
+        assert!(pages.iter().any(|t| t == "In game and capture"));
+
+        let mut items = Vec::new();
+        append_settings_pages("instant replay", &mut items);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "pal-set-set-sec-ingame");
+        assert!(matches!(
+            items[0].target,
+            PaletteTarget::SettingsSection(SettingsSection::Capture)
+        ));
+
+        let mut items = Vec::new();
+        append_settings_pages("discord layout", &mut items);
+        assert!(items.is_empty());
+    }
+
+    #[test]
+    fn palette_includes_selected_game_discord_and_music_extras() {
+        let mut s = AppState::default();
+        s.palette_extras.dms.push(("dm1".into(), "Alex".into()));
+        s.palette_extras.servers.push(("g1".into(), "Squad".into()));
+        s.palette_extras.channels.push(PaletteChannelItem {
+            id: "c1".into(),
+            guild_id: "g1".into(),
+            name: "clips".into(),
+            server: "Squad".into(),
+        });
+
+        let all = s.palette_results();
+        assert!(all.iter().any(|i| i.title == "Take the tour"));
+        assert!(all.iter().any(|i| i.title == "Minimize window"));
+        assert!(all.iter().any(|i| i.title == "Close window"));
+        assert!(all.iter().any(|i| i.title.starts_with("Play ")));
+        let selected_installed = s.selected_game().is_some_and(|g| g.installed);
+        assert_eq!(
+            all.iter().any(|i| i.title.starts_with("Install ")),
+            !selected_installed
+        );
+        let selected_id = s.selected_game().map(|g| g.id.clone()).expect("selected");
+        if let Some(game) = s.games.iter_mut().find(|g| g.id == selected_id) {
+            game.installed = !selected_installed;
+        }
+        assert_eq!(
+            s.palette_results()
+                .iter()
+                .any(|i| i.title.starts_with("Install ")),
+            selected_installed
+        );
+        assert!(!all.iter().any(|i| i.title == "New note"));
+        assert!(
+            all.iter()
+                .any(|i| i.title == "Alex" && i.group == "Discord")
+        );
+        assert!(
+            all.iter()
+                .any(|i| i.title == "Squad" && i.group == "Discord")
+        );
+        assert!(
+            all.iter()
+                .any(|i| i.title == "Play or pause" && i.group == "Music")
+        );
+        assert!(
+            all.iter()
+                .any(|i| i.title == "Next song" && i.group == "Music")
+        );
+        assert!(
+            all.iter()
+                .any(|i| i.title == "Previous song" && i.group == "Music")
+        );
+
+        s.palette_query.text = "clips".into();
+        let filtered = s.palette_results();
+        assert!(
+            filtered
+                .iter()
+                .any(|i| i.title == "clips" && i.detail.as_deref() == Some("Squad"))
+        );
+
+        s.palette_query.text = "benchmark".into();
+        assert!(!s.palette_results().iter().any(|i| i.title == "Build notes"));
+    }
+
+    #[test]
+    fn palette_renders_visible_liquid_glass_sheet_geometry() {
+        let mut s = AppState::with_demo_games();
+        s.palette_open = true;
+        s.palette_needs_focus = true;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1440.0, 900.0),
+            rune::Env::new(true, 2.0),
+        );
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        // Simulate startup poll focusing the palette input before frame 0 paints:
+        // initial glass shapes must still land materialized (1.0) on the first frame.
+        rt.update(|s, tx| {
+            s.palette_needs_focus = false;
+            tx.focus("palette-input", false);
+        });
+        rt.frame(0.0);
+        let rect = rt
+            .presented("command-palette")
+            .map(|(r, _)| r)
+            .expect("command-palette presented");
+        let shapes = &rt.liquid_glass_frame().shapes;
+        assert!(
+            rect[2] > 500.0 && rect[3] > 200.0,
+            "command-palette collapsed: {rect:?}"
+        );
+        let pal_shape = shapes
+            .iter()
+            .find(|sh| {
+                (sh.rect[2] - rect[2] * 2.0).abs() < 8.0 && (sh.rect[3] - rect[3] * 2.0).abs() < 8.0
+            })
+            .expect("command-palette missing from liquid_glass shapes");
+        assert!(
+            pal_shape.extra[3] > 0.99,
+            "command-palette should be fully materialized on frame 0, got {}",
+            pal_shape.extra[3]
+        );
+        assert!(
+            shapes.iter().all(|sh| sh.extra[3] > 0.99),
+            "all initial liquid_glass shapes must land materialized on frame 0"
+        );
+    }
+
+    #[test]
+    fn palette_dialog_a11y_and_tab_focus_enter_sync() {
+        let mut s = AppState::with_demo_games();
+        s.palette_open = true;
+        s.palette_index = 0;
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| format!("{:?}", n.role()) == "Dialog" && n.label() == Some("Search")),
+            "palette must expose dialog role and Search label"
+        );
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Search results")),
+            "palette list must expose Search results label"
+        );
+        let items = rt.state.palette_results();
+        let target_idx = items
+            .iter()
+            .position(|it| matches!(it.target, PaletteTarget::Room(Room::Store)))
+            .expect("Store room entry in palette");
+        assert_ne!(target_idx, 0);
+        let target_key = format!("command-palette-{}", items[target_idx].id);
+        rt.update(|_, tx| tx.focus(target_key, true));
+        rt.frame(2.0 / 60.0);
+
+        let mut handled = false;
+        rt.update(|s, tx| {
+            handled = handle_palette_key(
+                s,
+                &KeyEvent {
+                    key: Key::Enter,
+                    mods: rune::Mods::default(),
+                },
+                tx,
+            );
+        });
+        assert!(handled);
+        assert_eq!(rt.state.room, Room::Store);
+        assert!(!rt.state.palette_open);
+
+        rt.update(|s, _| {
+            s.palette_open = true;
+            s.palette_query.text = "settings".into();
+        });
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        rt.frame(4.0 / 60.0);
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label().is_some_and(|l| l.contains(", Settings"))),
+            "palette rows with details must separate title and detail"
+        );
+    }
 }

@@ -43,9 +43,9 @@ public sealed partial class WebHostBridge
         var memory = Running(entries);
         var items = entries.Select(entry =>
         {
-            // Its icon through apps.icons, from the program it starts.
-            var icon = entry.Program is { } program && File.Exists(program) ? "startup:" + entry.Id : null;
-            if (icon is not null) IconFiles[icon] = entry.Program;
+            var iconSource = entry.Icon ?? entry.Program;
+            var icon = iconSource is { } sourcePath && File.Exists(StoreLogo(sourcePath)) ? "startup:" + entry.Id : null;
+            if (icon is not null) IconFiles[icon] = iconSource;
             return (object)new
             {
                 id = entry.Id,
@@ -61,6 +61,7 @@ public sealed partial class WebHostBridge
                 unneeded = StartupEntries.Unneeded(entry),
                 missing = entry.Missing,
                 locked = entry.Locked,
+                lockKind = entry.Locked ? entry.Lock.ToString().ToLowerInvariant() : null,
                 readOnly = entry.ReadOnly,
                 // One plain sentence for a row Exo leaves alone or can't hold, and the guard's state for the page.
                 status = entry.Locked ? StartupLocks.Sentence(entry.Lock) : entry.Status,

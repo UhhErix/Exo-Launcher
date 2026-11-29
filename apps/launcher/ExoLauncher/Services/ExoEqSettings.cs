@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -44,10 +43,6 @@ internal sealed class EqOutput
 internal sealed class EqNight
 {
     public bool On { get; set; }
-    public string Start { get; set; } = "21:00";
-    public string End { get; set; } = "06:00";
-    /// <summary>The hours follow Windows' Night light schedule.</summary>
-    public bool Sync { get; set; }
 }
 
 /// <summary>
@@ -139,9 +134,6 @@ internal static class ExoEqSounds
     /// <summary>Whether <paramref name="now"/> is inside start to end (across midnight when end comes first).</summary>
     internal static bool InHours(TimeSpan now, TimeSpan start, TimeSpan end) =>
         start == end || (start < end ? now >= start && now < end : now >= start || now < end);
-
-    internal static TimeSpan? Clock(string text) =>
-        TimeSpan.TryParseExact(text, @"hh\:mm", CultureInfo.InvariantCulture, out var time) && time.TotalHours < 24 ? time : null;
 
     /// <summary>What an output plays now: its correction, then the running game's automatic or saved sound or its own, then Night Shift.</summary>
     internal static EqChain Chain(string guid, EqOutput output, EqStore store, (string Id, string Title)? game, bool night, string? autoSound = null, bool desktopFlat = false)

@@ -219,7 +219,7 @@ internal sealed partial class StoreService
     /// <summary>What a store page's About says: Steam's full text, else its short one when the full one holds only pictures or says less.</summary>
     private static string? About(JsonElement d)
     {
-        var brief = Blank(Decoded(Str(d, "short_description")));
+        var brief = Blank(NormalizeAboutHyphens(Decoded(Str(d, "short_description"))));
         var full = AboutText(Str(d, "about_the_game")) ?? AboutText(Str(d, "detailed_description"));
         return full is not null && full.Length >= (brief?.Length ?? 0) ? full : brief;
     }
@@ -234,23 +234,168 @@ internal sealed partial class StoreService
         if (Blank(html) is not { } text) return null;
         for (var pass = 0; pass < 2; pass++)
         {
-            text = AboutDropped().Replace(text, "");
+            text = AboutImg().Replace(text, m => KeepAboutImage(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+            text = AboutDroppedCode().Replace(text, "");
+            text = AboutDroppedMedia().Replace(text, "\n\u001e\n");
+            text = AboutHeadingTag().Replace(text, m => FormatAboutHeading(m.Groups[1].Value));
+            text = AboutItemOpen().Replace(text, "\n\u2022 ");
+            text = AboutItemClose().Replace(text, "");
             text = LineBreak().Replace(text, "\n");
             text = AboutItem().Replace(text, "\n\u2022 ");
             text = AboutBlock().Replace(text, "\n\n");
+            text = AboutBoldLine().Replace(text, m => FormatAboutBoldLine(m.Value, m.Groups[2].Value));
             text = AboutTag().Replace(text, "");
             text = Decoded(text) ?? "";
         }
-        var lines = text.Replace('\u00a0', ' ').Replace("\r", "").Split('\n').Select(line => Spaces().Replace(line, " ").Trim());
-        text = AboutGaps().Replace(string.Join('\n', lines), "\n\n").Trim();
+        var rawLines = NormalizeAboutHyphens(text)!.Replace('\u00a0', ' ').Replace("\r", "").Split('\n')
+            .Select(line => Spaces().Replace(line, " ").Trim())
+            .ToList();
+        var merged = new List<string>(rawLines.Count);
+        var pendingBullet = false;
+        foreach (var line in rawLines)
+        {
+            if (line.Length == 0)
+            {
+                if (!pendingBullet) merged.Add("");
+                continue;
+            }
+            if (line == "\u2022")
+            {
+                pendingBullet = true;
+                continue;
+            }
+            if (line == "\u001e")
+            {
+                pendingBullet = false;
+                var back = merged.Count - 1;
+                while (back >= 0 && merged[back].Length == 0) back--;
+                if (back >= 0 && IsShortAboutCaption(StripAboutHeadingPrefix(merged[back])))
+                {
+                    merged.RemoveAt(back);
+                }
+                continue;
+            }
+            if (line[0] == '\u001f')
+            {
+                pendingBullet = false;
+                var heading = StripAboutHeadingPrefix(line[1..].Trim());
+                if (heading.Length > 0)
+                {
+                    if (merged.Count > 0 && merged[^1].Length > 0) merged.Add("");
+                    merged.Add("## " + heading);
+                    merged.Add("");
+                }
+                continue;
+            }
+            if (pendingBullet)
+            {
+                pendingBullet = false;
+                if (line.StartsWith("![image](", StringComparison.Ordinal))
+                {
+                    merged.Add(line);
+                }
+                else
+                {
+                    merged.Add(line.StartsWith("\u2022", StringComparison.Ordinal)
+                        ? "\u2022 " + line[1..].TrimStart()
+                        : "\u2022 " + line);
+                }
+                continue;
+            }
+            merged.Add(line);
+        }
+        text = AboutGaps().Replace(string.Join('\n', merged), "\n\n").Trim();
         if (text.Length <= AboutMost) return Blank(text);
         var cut = text[..AboutMost];
         var end = new[] { cut.LastIndexOf("\n", StringComparison.Ordinal), cut.LastIndexOf(". ", StringComparison.Ordinal) + 1 }.Max();
-        return (end > AboutMost / 2 ? cut[..end] : cut).TrimEnd() + "\u2026";
+        var sliced = (end > AboutMost / 2 ? cut[..end] : cut).TrimEnd();
+        while (true)
+        {
+            var lastNl = sliced.LastIndexOf('\n');
+            var tail = lastNl >= 0 ? sliced[(lastNl + 1)..] : sliced;
+            if ((tail.StartsWith("![image](", StringComparison.Ordinal) && !tail.EndsWith(')'))
+                || tail.StartsWith("## ", StringComparison.Ordinal))
+            {
+                sliced = lastNl > 0 ? sliced[..lastNl].TrimEnd() : "";
+                continue;
+            }
+            break;
+        }
+        return Blank(sliced) is { } kept ? kept + "\u2026" : null;
     }
 
-    [GeneratedRegex(@"<\s*(script|style|noscript|iframe|video|svg)\b[^>]*>.*?<\s*/\s*\1\s*>|<\s*(img|source|input)\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex AboutDropped();
+    private static string? NormalizeAboutHyphens(string? text) =>
+        text?.Replace('\u2011', '-').Replace('\u2010', '-').Replace("\u00ad", "", StringComparison.Ordinal);
+
+    private static string StripAboutHeadingPrefix(string line) =>
+        line.StartsWith("## ", StringComparison.Ordinal) ? line[3..].TrimStart() : line;
+
+    private static string FormatAboutHeading(string inner)
+    {
+        var plain = Spaces().Replace(AboutTag().Replace(LineBreak().Replace(inner, " "), ""), " ").Trim();
+        return plain.Length > 0 ? $"\n\n\u001f{plain}\n\n" : "\n\n";
+    }
+
+    private static string FormatAboutBoldLine(string whole, string inner)
+    {
+        if (inner.Contains("</strong", StringComparison.OrdinalIgnoreCase)
+            || inner.Contains("</b", StringComparison.OrdinalIgnoreCase)
+            || inner.Contains('\u001e')
+            || inner.Contains('\u001f')
+            || inner.Contains("![image](", StringComparison.Ordinal))
+        {
+            return whole;
+        }
+        var plain = Spaces().Replace(AboutTag().Replace(inner, ""), " ").Trim();
+        if (plain.Length is 0 or > 100 || plain.StartsWith("\u2022", StringComparison.Ordinal))
+        {
+            return whole;
+        }
+        return "\u001f" + plain;
+    }
+
+    private static bool IsShortAboutCaption(string line) =>
+        line.Length is > 0 and <= 80 && !line.StartsWith("\u2022 ", StringComparison.Ordinal) && line.EndsWith(':');
+
+    private static string KeepAboutImage(string rawUrl)
+    {
+        var url = Blank(Decoded(rawUrl));
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return "\n\u001e\n";
+        var host = uri.Host.ToLowerInvariant();
+        var allowedHost = host is "steamcdn-a.akamaihd.net" or "store.steampowered.com" or "steamstatic.com"
+            || host.EndsWith(".steamstatic.com", StringComparison.Ordinal);
+        if (!allowedHost) return "\n\u001e\n";
+        var path = uri.AbsolutePath.ToLowerInvariant();
+        var allowedExt = path.EndsWith(".png", StringComparison.Ordinal)
+            || path.EndsWith(".jpg", StringComparison.Ordinal)
+            || path.EndsWith(".jpeg", StringComparison.Ordinal)
+            || path.EndsWith(".webp", StringComparison.Ordinal)
+            || path.EndsWith(".gif", StringComparison.Ordinal);
+        if (!allowedExt) return "\n\u001e\n";
+        return $"\n![image]({url})\n";
+    }
+
+    [GeneratedRegex(@"<\s*img\b[^>]*\bsrc\s*=\s*(?:""([^""]*)""|'([^']*)')[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutImg();
+
+    [GeneratedRegex(@"<\s*(script|style|noscript|iframe|svg)\b[^>]*>.*?<\s*/\s*\1\s*>|<\s*input\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutDroppedCode();
+
+    [GeneratedRegex(@"<\s*video\b[^>]*>.*?<\s*/\s*video\s*>|<\s*(img|source)\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutDroppedMedia();
+
+    [GeneratedRegex(@"<\s*h[1-3]\b[^>]*>(.*?)<\s*/\s*h[1-3]\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutHeadingTag();
+
+    [GeneratedRegex(@"^[ \t]*<\s*(strong|b)\b[^>]*>([^\r\n]+?)<\s*/\s*\1\s*>[ \t]*$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex AboutBoldLine();
+
+    [GeneratedRegex(@"<\s*li\b[^>]*>(?:\s*<\s*(?:p|div)\b[^>]*>)+", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutItemOpen();
+
+    [GeneratedRegex(@"(?:<\s*/\s*(?:p|div)\s*>\s*)+<\s*/\s*li\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex AboutItemClose();
 
     [GeneratedRegex(@"<\s*li\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex AboutItem();

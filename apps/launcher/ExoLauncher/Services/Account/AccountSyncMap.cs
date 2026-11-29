@@ -18,9 +18,9 @@ internal static class AccountSyncMap
     internal static readonly string[] SyncedSettings =
     [
         "AchievementBanners", "AchievementVolume", "AntiCheatSafeMode", "AutoInstallRedistributables", "AutoUpdateGames",
-        "Background", "CloseStoreClientsAfterLaunch", "ControllerSound", "DownloadHoursEnd", "DownloadHoursStart", "FpsCounter",
+        "Background", "CloseStoreClientsAfterLaunch", "ControllerSound", "DiscordLayout", "DownloadHoursEnd", "DownloadHoursStart", "FpsCounter",
         "FpsCounterHideOverBuiltIn", "FpsCounterItems", "HiddenGames", "KeepAwakeDownloads", "LibraryShowInstalled", "LibraryShowOwned",
-        "MinimizeWhilePlaying", "PauseDownloadsWhilePlaying", "ReduceMotion", "ShowLibraryTools", "SortMode",
+        "MinimizeWhilePlaying", "PauseDownloadsWhilePlaying", "ShowLibraryTools", "SortMode",
         "StoreClientsQuiet", "TextColour", "TextSize", "UiPrefs",
     ];
 
@@ -36,20 +36,20 @@ internal static class AccountSyncMap
         "AllowResize", "AppVersion", "AutoUpdateChipset", "CompressWhileIdle", "RecompressAfterUpdates", "AutoUpdateUpscalers", "CheckForUpdates", "CopyPortableIntoLibrary", "DefaultInstallRoot",
         "DiscordAttenuateOthers", "DiscordAttenuateSelf", "DiscordAttenuation", "DiscordAutoSensitivity",
         "DiscordDesktopNotifications", "DiscordDisableAllSounds", "DiscordDisabledSounds", "DiscordEchoCancellation",
-        "DiscordEvenVoices", "DiscordInputDevice", "DiscordInputProfile", "DiscordInputVolume",
-        "DiscordKeybinds", "DiscordNoiseSuppression", "DiscordNoiseSuppressionKind", "DiscordOnlyMyVoice",
+        "DiscordEvenVoices", "DiscordVoiceTargetLufs", "DiscordMicAutoGain", "DiscordInputDevice", "DiscordInputProfile", "DiscordInputVolume",
+        "DiscordKeybinds", "DiscordNoiseSuppression", "DiscordNoiseSuppressionKind", "DiscordVoiceTier", "DiscordVoiceIsolation", "DiscordLoopbackEchoCancellation", "DiscordOnlyMyVoice",
         "DiscordOthersNoiseSuppression", "DiscordOutputDevice", "DiscordOutputVolume", "DiscordPttDelay",
         "DiscordPushToTalk", "DiscordQuietWhilePlaying", "DiscordSelectedChannelSound",
         "DiscordSensitivity", "DiscordSoundVolume", "DiscordSoundboardMuted", "DiscordSoundboardVolume",
         "DiscordGoLiveFps", "DiscordGoLiveHeight", "DiscordGoLiveHevc",
         "DiscordTaskbarFlash", "DiscordUnreadBadge", "DiscordVoiceFocus", "DiscordVoiceTunes",
-        "AutoUpdateOff", "Autopilot", "ExoAi", "FastGpuForGames", "FpsCounterPosition", "FrameGenEverywhere", "FrameGenKeptOff", "FramelessMode",
-        "FramelessPinSide", "FramelessPinTop", "HdrForGames", "HdrGameModes", "HdrGameScreens", "HdrSdrGamma",
+        "AutoUpdateOff", "Autopilot", "ExoAi", "FastGpuForGames", "FpsCounterPosition", "FrameCap", "FrameGenEverywhere", "FrameGenKeptOff", "FrameGenRoute", "FramelessMode",
+        "FramelessPinSide", "FramelessPinTop", "HdrCursorFixGames", "HdrForGames", "HdrGameModes", "HdrGameScreens", "HdrSdrGamma",
         "HdrSwitchedOn", "HdrSwitchedRamp", "LastPlayed", "LaunchOverrides", "LibraryFolders", "StartLucidWithExo",
         "MouseBridge", "MouseBridgeAppAutostart", "MouseBridgeAppPath", "NvidiaColor", "NvidiaDriverBranch", "NvidiaGsync", "NvidiaLowLatency",
-        "AccountAsked", "OnboardingComplete", "PlayStationPadSeen", "PreferredGameSources", "Recent", "RtxVideoDriver", "RtxVideoHdr",
+        "AccountAsked", "OnboardingComplete", "PlayStationPadSeen", "PreferredGameSources", "Recent", "ReduceMotion", "RtxVideoDriver", "RtxVideoHdr",
         "RtxVideoSuperResolution", "SdrGammaBefore", "SmoothMotion", "StartMaximized", "StartWithWindows", "StartupHandedToExo", "StartupMigrationVersion", "SteamBetaJoined",
-        "SteamInput", "SteamOverlay", "SteamOverlayPrior", "SteamShortcuts", "SteamWithoutAntiCheat", "ThroughSteam", "UpscalerAntiCheatConsent", "UpscalerAntiCheatEverywhere", "UpscalerAutoUpdateDefaulted", "CustomCoverImages",
+        "SteamInput", "SteamOverlay", "SteamOverlayPrior", "SteamShortcuts", "SteamWithoutAntiCheat", "ThroughSteam", "UpscalerAntiCheatConsent", "UpscalerAntiCheatEverywhere", "UpscalerAutoUpdateDefaulted", "GraphicsModAntiCheatConsent", "GraphicsFeaturesBestSettings", "CustomCoverImages",
         "WhatsNewSeen", "UiPrefsMoved",
     ];
 

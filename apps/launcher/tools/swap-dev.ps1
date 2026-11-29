@@ -14,9 +14,10 @@ robocopy $pub $incoming /E /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -gt 7) { throw "robocopy failed with exit code $LASTEXITCODE" }
 if (-not (Test-Path -LiteralPath (Join-Path $incoming 'ExoLauncher.exe'))) { throw 'staged copy is missing ExoLauncher.exe' }
 $nativeUi = Join-Path $repo 'native-ui\target\release\exo-ui.exe'
-if ((Test-Path -LiteralPath $nativeUi) -and -not (Test-Path -LiteralPath (Join-Path $incoming 'exo-ui.exe'))) {
+if (Test-Path -LiteralPath $nativeUi) {
     Copy-Item -LiteralPath $nativeUi -Destination (Join-Path $incoming 'exo-ui.exe') -Force
 }
+& (Join-Path $PSScriptRoot 'Fetch-VoiceModels.ps1') -Destination $incoming | Out-Null
 # dotnet publish carries no add-ons (Build-Release.ps1 adds them): keep each installed one the publish lacks, or the swap
 # drops Exo Capture and Settings says it is not installed. Lucid (addons\lucid, hosted until 3.25) is not carried over.
 $installedAddons = Join-Path $app 'addons'
@@ -26,6 +27,13 @@ if (Test-Path -LiteralPath $installedAddons) {
         if ($addon.Name -eq 'lucid' -or (Test-Path -LiteralPath $target)) { continue }
         robocopy $addon.FullName $target /E /NFL /NDL /NJH /NJS | Out-Null
         if ($LASTEXITCODE -gt 7) { throw "robocopy of add-on $($addon.Name) failed with exit code $LASTEXITCODE" }
+    }
+}
+foreach ($setupFile in @('ExoSetup.exe', 'Uninstall.exe')) {
+    $installedSetupFile = Join-Path $app $setupFile
+    $stagedSetupFile = Join-Path $incoming $setupFile
+    if ((Test-Path -LiteralPath $installedSetupFile) -and -not (Test-Path -LiteralPath $stagedSetupFile)) {
+        Copy-Item -LiteralPath $installedSetupFile -Destination $stagedSetupFile
     }
 }
 $uiTargets = @(Get-Process 'exo-ui' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $app 'exo-ui.exe') })
