@@ -9,9 +9,9 @@ This is the record of taking SCSKiller v1.4.9 (`05205ef1f6c3914b1f1245d133ebc710
 
 There are no commits after v1.4.9 on upstream's `main`: `origin/main` was `05205ef1` on 2026-11-28.
 
-## First: the engine Exo Launcher 4.0.0 ships is not this one
+## Engine selection (resolved: shipping `shaders/` again)
 
-Since 4.0.0 (`dc328fb0`, "add clean-room MIT Rust exo-shaders engine replacing GPL SCSKiller"), `tools/Build-Release.ps1` calls `tools/Build-ShadersEngine.ps1`. That script builds `native-ui/crates/exo-shaders` (the `exo-shaders-service` binary) and ships it as `addons\shaders\engine\ExoShaders.Service.exe`.
+`tools/Build-ShadersEngine.ps1` is switched back to build `shaders/engine/build/publish-service.ps1` (SCSKiller 1.4.9-exo.1) and `tools/Build-Release.ps1` again checks `ExoBuild.Enabled` and copies `LICENSE-EXCEPTION.txt`. The notes below record why `dc328fb0`'s MIT Rust stub could not replace it yet:
 
 The C# engine in `shaders/` runs only when a copy is installed under `%LOCALAPPDATA%\ExoLauncher\addons\shaders`: `ShadersAddon.Root` prefers that folder. So nothing in this update reaches players until a release ships the GPL engine again. Read from the code; nothing was run:
 

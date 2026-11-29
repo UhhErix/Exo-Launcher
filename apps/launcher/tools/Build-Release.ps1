@@ -163,8 +163,10 @@ $addon = Join-Path $publish.FullName 'addons\shaders'
 New-Item -ItemType Directory -Force -Path $addon | Out-Null
 robocopy $engine (Join-Path $addon 'engine') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying the Shaders engine failed ($LASTEXITCODE)." }
+$exoBuild = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $addon 'engine\SCSKiller.Core.dll'))).GetType('SCSKiller.Core.App.ExoBuild').GetField('Enabled').GetRawConstantValue()
+if ($exoBuild -ne $true) { throw "The Exo Shaders engine in $engine is not the Exo build (ExoBuild.Enabled is off)." }
 $shadersCommit = (Get-Content (Join-Path $shaders 'commit.txt') -Raw).Trim()
-foreach ($notice in 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
+foreach ($notice in 'LICENSE', 'LICENSE-EXCEPTION.txt', 'THIRD-PARTY-NOTICES.md') {
     $source = Join-Path $shaders $notice
     if (Test-Path $source) { Copy-Item $source (Join-Path $addon $notice) -Force }
 }
