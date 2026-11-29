@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **The shader board tells the truth.** Exo AI now shows a game as compiling only when shader progress is actually advancing, stops animating and says "Not progressing. Try again" with a retry button if progress stalls, says when nothing was found to compile instead of calling zero shaders compiled, and hides Compile with a clear one-line status when the bundled shader engine cannot precompile. _Checked in code only._
 - **Greyed-out buttons stay off.** A button that is busy or unavailable no longer does anything when pressed, across every room. Graphics tuning now refuses Apply, Test, Undervolt and Reset until you accept its warning, and Tune CPU asks before it starts its long test. _Checked in code only._
 - **Text no longer runs under buttons.** Long descriptions beside a button or switch wrap in their own column on Devices, Settings, Storage, Apps and the game page. _Verified: on screen._
 - **One look for every page.** Buttons, chips, switches, cards, rows, search boxes and dialogs are now the same shared pieces in every room, pages share one frame and title row, and Apps lost its outer box. _Verified: on screen._
