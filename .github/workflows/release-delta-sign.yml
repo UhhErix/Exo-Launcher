@@ -33,11 +33,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: blob:none
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
             apps/launcher/native-ui
             apps/launcher/tools/AppFiles
+            apps/launcher/ExoLauncher/Assets/ExoLauncher.ico
             apps/launcher/ExoLauncher/Services/AppFiles.cs
+            apps/launcher/VERSION
             apps/launcher/global.json
+            apps/launcher/Directory.Build.props
+            apps/launcher/Directory.Build.targets
+            apps/launcher/BannedSymbols.txt
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
