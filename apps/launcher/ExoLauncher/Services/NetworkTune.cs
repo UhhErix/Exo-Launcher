@@ -90,13 +90,15 @@ internal sealed partial class NetworkTune(NetworkTune.IAdapters adapters, Networ
         new("GigaLite", "0", "Gigabit Lite on", Wireless: false),
         // Intel's DMA coalescing holds packets to save power; off by default, back off if something turned it on.
         new("DMACoalescing", "0", "DMA coalescing on", Wireless: false),
-        new("*FlowControl", "0", "flow control on", Wireless: false, DesktopOnly: true),
         // Buffers an "optimizer" shrank: too few and the adapter runs out of them under a download's load.
         new("*ReceiveBuffers", "", "network buffers shrunk", Wireless: false, UpToDefault: true),
         new("*TransmitBuffers", "", "network buffers shrunk", Wireless: false, UpToDefault: true),
         // Receive-side scaling is on by default (Microsoft's standardized *RSS): off, every packet is handled on one core.
         // Only put back; the queue count stays the driver's.
         new("*RSS", "1", "receive-side scaling off", Wireless: false),
+        new("*LsoV2IPv4", "1", "large send offload disabled", Wireless: false),
+        new("*LsoV2IPv6", "1", "large send offload disabled", Wireless: false),
+        new("*InterruptModeration", "1", "interrupt moderation disabled", Wireless: false),
         // Intel Wi-Fi's Throughput Booster is off by default: on, it bursts packets and takes airtime from every other
         // device on the router (Intel's own advanced-settings page). Put back off.
         new("ThroughputBoosterEnabled", "0", "Throughput Booster on", Wireless: true),
@@ -157,6 +159,10 @@ internal sealed partial class NetworkTune(NetworkTune.IAdapters adapters, Networ
         var rules = Rules.Where(r => r.Wireless == adapter.Wireless && !(r.DesktopOnly && portable))
             .Select(r => adapter.Params.TryGetValue(r.Keyword, out var p) ? Wanted(r, p) : null).OfType<Rule>()
             .DistinctBy(r => r.Keyword, StringComparer.OrdinalIgnoreCase).ToList();
+        if (!adapter.Wireless && adapter.Params.TryGetValue("ITR", out var itr) && itr.Now == "0" && PickSafeItrValue(itr) is { } safeItr)
+            rules.Add(new Rule("ITR", safeItr, "interrupt moderation disabled", Wireless: false));
+        if (!adapter.Wireless && adapter.Params.TryGetValue("*SpeedDuplex", out var speed) && speed.Allowed.ContainsKey("0") && speed.Now is not null && speed.Now != "0" && TopSpeed(adapter) is { } top && top > Gigabit)
+            rules.Add(new Rule("*SpeedDuplex", "0", "link speed forced instead of auto-negotiation", Wireless: false));
         if (!portable && adapter.Params.TryGetValue(PnpCapabilitiesKey, out var pnp))
         {
             var cur = uint.TryParse(pnp.Now, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0u;
@@ -168,8 +174,35 @@ internal sealed partial class NetworkTune(NetworkTune.IAdapters adapters, Networ
         return rules;
     }
 
+    internal static string? PickSafeItrValue(Param itr)
+    {
+        if (itr.Allowed.Count == 0) return null;
+        if (!string.IsNullOrEmpty(itr.Default) && itr.Default != "0" && itr.Allowed.ContainsKey(itr.Default) && NumberValue().IsMatch(itr.Default))
+            return itr.Default;
+        foreach (var (key, label) in itr.Allowed)
+        {
+            if (key != "0" && NumberValue().IsMatch(key) && label.Equals("Low", StringComparison.OrdinalIgnoreCase))
+                return key;
+        }
+        foreach (var (key, label) in itr.Allowed)
+        {
+            if (key != "0" && NumberValue().IsMatch(key) && label.Equals("Adaptive", StringComparison.OrdinalIgnoreCase))
+                return key;
+        }
+        var numeric = itr.Allowed.Keys
+            .Where(k => NumberValue().IsMatch(k) && int.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n > 0)
+            .Select(k => (Key: k, Value: int.Parse(k, NumberStyles.Integer, CultureInfo.InvariantCulture)))
+            .OrderBy(x => x.Value)
+            .ToList();
+        if (numeric.Count == 0) return null;
+        var safe = numeric.FirstOrDefault(x => x.Value >= 64);
+        return safe.Key ?? numeric[0].Key;
+    }
+
     private static void AddRssRules(Adapter adapter, RssPlan plan, List<Rule> rules)
     {
+        if (!adapter.Params.ContainsKey(RssBaseProcKey) && !adapter.Params.ContainsKey(MaxRssProcessorsKey))
+            return;
         if (adapter.Params.TryGetValue(RssBaseProcKey, out var rssBase))
         {
             var wantBase = plan.BaseCpu.ToString(CultureInfo.InvariantCulture);

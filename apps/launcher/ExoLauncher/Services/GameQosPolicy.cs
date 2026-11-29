@@ -15,6 +15,8 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
     internal const string TcpipQosKey = @"SYSTEM\CurrentControlSet\Services\Tcpip\QoS";
     internal const string DoNotUseNlaValue = "Do not use NLA";
     internal const int DscpExpeditedForwarding = 46;
+    internal const string VoicePolicyName = "Exo_DSCP_ExoVoice";
+    internal const string VoiceExeName = "ExoLauncher.exe";
     internal const string RouterNote = "Tags outgoing game traffic with DSCP 46 (EF). Only routers with SQM/DSCP QoS (OpenWrt CAKE, ASUS/Ubiquiti) or Wi-Fi WMM honor it; ISPs strip DSCP on the internet.";
 
     internal static GameQosPolicy Shared { get; } = new(new NativeSystem(), DefaultPath);
@@ -24,16 +26,29 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
         IReadOnlyDictionary<string, (string AppName, int Dscp)> ReadPolicies();
         string? ReadDoNotUseNla();
         Task<bool> RunElevatedAsync(IReadOnlyList<string> lines, CancellationToken ct);
+        bool TryAttachLivePolicy(string policyName, string exeName) => false;
     }
 
     internal sealed record Entry(string GameId, string Title, string ExeName, string PolicyName, bool Enabled);
 
     internal sealed record State(IReadOnlyList<Entry> Games, bool NlaBypassed, string Note);
 
-    internal sealed record Saved(string? PriorDoNotUseNla, Dictionary<string, string> Policies);
+    internal sealed record Saved(string? PriorDoNotUseNla, Dictionary<string, string> Policies, Dictionary<string, string>? ObservedExes = null);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private static readonly string[] StubSubstrings =
+    [
+        "bootstrapper", "bootstrap", "launcher",
+        "crashreporter", "crashreport", "crashhandler", "crashpad", "bugsplat", "sentry", "werfault", "dumpsender", "bssndrpt", "minidump",
+        "unins", "uninst", "setup", "install", "prereq",
+        "redist", "vcredist", "vc_redist", "dxsetup", "directx", "dotnet", "oalinst",
+        "updater", "patcher", "diagnos",
+        "webhelper", "cefprocess",
+        "easyanticheat", "battleye", "beservice", "belauncher", "beclient", "bedaisy", "anticheat", "vanguard", "gameguard", "punkbuster", "pbsvc",
+        "socialclub", "activationui", "link2ea", "eadesktop", "ubisoftconnect",
+    ];
 
     internal static string PolicyNameFor(string gameId)
     {
@@ -43,19 +58,194 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
         return "Exo_DSCP_" + clean;
     }
 
-    internal static string? ExeNameFor(GameEntry game)
+    internal static bool IsStubOrHelperExe(string? fileName)
     {
+        if (!IsSafeExeName(fileName)) return true;
+        if (AntiCheatCheck.ForFile(fileName!) is not null) return true;
+        var stem = Path.GetFileNameWithoutExtension(fileName!);
+        if (string.IsNullOrWhiteSpace(stem)) return true;
+        foreach (var word in StubSubstrings)
+        {
+            if (stem.Contains(word, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        if (stem.StartsWith("eac", StringComparison.OrdinalIgnoreCase)
+            || stem.StartsWith("ndp", StringComparison.OrdinalIgnoreCase)
+            || stem.EndsWith("_eac", StringComparison.OrdinalIgnoreCase)
+            || stem.EndsWith("-eac", StringComparison.OrdinalIgnoreCase)
+            || stem.EndsWith("_be", StringComparison.OrdinalIgnoreCase)
+            || stem.EndsWith("-be", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    internal static bool IsShippingExe(string? fileName) =>
+        !string.IsNullOrWhiteSpace(fileName)
+        && (fileName.EndsWith("-Win64-Shipping.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("-WinGDK-Shipping.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("-Shipping.exe", StringComparison.OrdinalIgnoreCase));
+
+    internal static string? SelectBestExe(IEnumerable<string> candidatePaths)
+    {
+        var candidates = new List<(string Name, bool Shipping, long Size, bool InBinaries, int Order)>();
+        var order = 0;
+        foreach (var raw in candidatePaths)
+        {
+            order++;
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var name = Path.GetFileName(raw.Trim());
+            if (!IsSafeExeName(name) || IsStubOrHelperExe(name)) continue;
+            long size = 0;
+            try
+            {
+                var info = new FileInfo(raw);
+                if (info.Exists) size = info.Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or PathTooLongException) { }
+            var norm = raw.Replace('/', '\\');
+            var inBinaries = norm.Contains(@"\Binaries\Win64\", StringComparison.OrdinalIgnoreCase)
+                || norm.Contains(@"\Binaries\WinGDK\", StringComparison.OrdinalIgnoreCase)
+                || norm.Contains(@"\bin\win64\", StringComparison.OrdinalIgnoreCase)
+                || norm.Contains(@"\x64\", StringComparison.OrdinalIgnoreCase);
+            candidates.Add((name, IsShippingExe(name), size, inBinaries, order));
+        }
+        if (candidates.Count == 0) return null;
+        return candidates
+            .OrderByDescending(c => c.Shipping)
+            .ThenByDescending(c => c.Size)
+            .ThenByDescending(c => c.InBinaries)
+            .ThenBy(c => c.Order)
+            .First().Name;
+    }
+
+    internal static string? ExeNameFor(GameEntry game) => ExeNameFor(game, null);
+
+    internal static string? ExeNameFor(GameEntry game, IReadOnlyDictionary<string, string>? observed)
+    {
+        if (observed is not null && observed.TryGetValue(game.Id, out var seen) && IsSafeExeName(seen) && !IsStubOrHelperExe(seen))
+            return seen;
+
         if (!string.IsNullOrWhiteSpace(game.Path))
         {
-            var name = Path.GetFileName(game.Path.Trim());
-            if (IsSafeExeName(name)) return name;
+            var trimmed = game.Path.Trim();
+            if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(trimmed);
+                if (IsSafeExeName(name) && !IsStubOrHelperExe(name)) return name;
+                var parent = Path.GetDirectoryName(trimmed);
+                if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
+                    return SelectBestExe(EnumerateCandidatePaths(parent, game.LaunchTarget));
+                return null;
+            }
         }
-        foreach (var path in GpuPreference.ProgramsOf(game))
+
+        var found = new List<string>(GpuPreference.ProgramsOf(game));
+        if (!string.IsNullOrWhiteSpace(game.Path) && Directory.Exists(game.Path))
         {
-            var name = Path.GetFileName(path);
-            if (IsSafeExeName(name)) return name;
+            foreach (var extra in EnumerateCandidatePaths(game.Path, game.LaunchTarget))
+            {
+                if (!found.Contains(extra, StringComparer.OrdinalIgnoreCase)) found.Add(extra);
+            }
         }
-        return null;
+        return SelectBestExe(found);
+    }
+
+    private static IReadOnlyList<string> EnumerateCandidatePaths(string root, string? launchTarget)
+    {
+        var found = new List<string>();
+        void AddFile(string file)
+        {
+            try
+            {
+                var full = Path.GetFullPath(file);
+                if (found.Count < 48 && File.Exists(full) && PathHelper.IsUnderRoot(full, root)
+                    && !found.Contains(full, StringComparer.OrdinalIgnoreCase))
+                    found.Add(full);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }
+        }
+        if (!string.IsNullOrWhiteSpace(launchTarget) && launchTarget.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            AddFile(launchTarget);
+        string[] usual = ["", "bin", "Bin", "x64", "Win64", @"Binaries\Win64", @"Binaries\WinGDK", @"Binaries\Win32", @"bin\x64", @"game\bin\win64"];
+        var extraDirs = new List<string>(usual);
+        try
+        {
+            foreach (var sub in Directory.EnumerateDirectories(root).Take(16))
+            {
+                var rel = Path.GetRelativePath(root, sub);
+                if (rel.Equals("Engine", StringComparison.OrdinalIgnoreCase)) continue;
+                extraDirs.Add(Path.Combine(rel, "Binaries", "Win64"));
+                extraDirs.Add(Path.Combine(rel, "Binaries", "WinGDK"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        foreach (var rel in extraDirs)
+        {
+            try
+            {
+                var dir = Path.Combine(root, rel);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*.exe", SearchOption.TopDirectoryOnly).Take(40))
+                    AddFile(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return found;
+    }
+
+    internal static string? ResolveLiveExeName(int foregroundPid, IReadOnlyCollection<int> gameTreePids, IReadOnlyList<ProcessRow> processes)
+    {
+        if (gameTreePids.Count == 0 || processes.Count == 0) return null;
+        var tree = gameTreePids as IReadOnlySet<int> ?? gameTreePids.ToHashSet();
+        var candidates = new List<(string Name, bool Foreground, bool Shipping, long WorkingSet, long CpuTime)>();
+        foreach (var row in processes)
+        {
+            if (row.Pid <= 4 || !tree.Contains(row.Pid) || string.IsNullOrWhiteSpace(row.Name)) continue;
+            var name = row.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? row.Name : row.Name + ".exe";
+            if (!IsSafeExeName(name) || IsStubOrHelperExe(name)) continue;
+            candidates.Add((name, row.Pid == foregroundPid, IsShippingExe(name), row.PrivateWorkingSet, row.CpuTime));
+        }
+        if (candidates.Count == 0) return null;
+        return candidates
+            .OrderByDescending(c => c.Shipping)
+            .ThenByDescending(c => c.Foreground)
+            .ThenByDescending(c => c.WorkingSet)
+            .ThenByDescending(c => c.CpuTime)
+            .First().Name;
+    }
+
+    internal string? ObserveRunningGame(GameEntry game, int foregroundPid, IReadOnlyCollection<int> gameTreePids, IReadOnlyList<ProcessRow> processes)
+    {
+        var liveExe = ResolveLiveExeName(foregroundPid, gameTreePids, processes);
+        if (liveExe is null) return null;
+        var policy = PolicyNameFor(game.Id);
+        if (!IsSafePolicyName(policy)) return liveExe;
+
+        var saved = Load();
+        var observed = new Dictionary<string, string>(saved.ObservedExes ?? new(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var changed = !observed.TryGetValue(game.Id, out var prevSeen) || !string.Equals(prevSeen, liveExe, StringComparison.OrdinalIgnoreCase);
+        observed[game.Id] = liveExe;
+
+        var active = system.ReadPolicies();
+        var hasSavedPolicy = saved.Policies.ContainsKey(policy);
+        var hasActivePolicy = active.TryGetValue(policy, out var activeInfo);
+        var needsRebind = (hasSavedPolicy || hasActivePolicy)
+            && (!hasActivePolicy || activeInfo.Dscp != DscpExpeditedForwarding || !string.Equals(activeInfo.AppName, liveExe, StringComparison.OrdinalIgnoreCase));
+
+        var nextPolicies = new Dictionary<string, string>(saved.Policies, StringComparer.OrdinalIgnoreCase);
+        if (needsRebind && system.TryAttachLivePolicy(policy, liveExe))
+        {
+            nextPolicies[policy] = liveExe;
+            changed = true;
+            AppLog.Info($"QoS DSCP 46 live-rebound for {game.Title} to {liveExe}.");
+        }
+        if ((nextPolicies.Count > 0 || active.Count > 0)
+            && (!active.TryGetValue(VoicePolicyName, out var voiceInfo) || voiceInfo.Dscp != DscpExpeditedForwarding))
+        {
+            system.TryAttachLivePolicy(VoicePolicyName, VoiceExeName);
+        }
+
+        if (changed) Save(new Saved(saved.PriorDoNotUseNla, nextPolicies, observed));
+        return liveExe;
     }
 
     internal static bool IsSafeExeName(string? name) =>
@@ -69,12 +259,13 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
 
     internal State Read(IEnumerable<GameEntry> library)
     {
+        var saved = Load();
         var active = system.ReadPolicies();
         var nla = string.Equals(system.ReadDoNotUseNla(), "1", StringComparison.Ordinal);
         var list = new List<Entry>();
         foreach (var game in library.Where(g => g.Installed).OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
         {
-            if (ExeNameFor(game) is not { } exe) continue;
+            if (ExeNameFor(game, saved.ObservedExes) is not { } exe) continue;
             var policy = PolicyNameFor(game.Id);
             var enabled = active.TryGetValue(policy, out var info)
                 && info.Dscp == DscpExpeditedForwarding
@@ -90,12 +281,12 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
             return "Exo is still updating QoS policies. Try again when it's done.";
         try
         {
+            var saved = Load();
             var policy = PolicyNameFor(game.Id);
-            var exe = ExeNameFor(game);
+            var exe = ExeNameFor(game, saved.ObservedExes);
             if (!IsSafePolicyName(policy) || (enable && exe is null))
                 return "Exo couldn't identify a valid game executable for QoS tagging.";
 
-            var saved = Load();
             var lines = new List<string>();
             if (enable)
             {
@@ -104,7 +295,7 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
                 {
                     [policy] = exe!,
                 };
-                if (!Save(new Saved(priorNla, nextPolicies)))
+                if (!Save(new Saved(priorNla, nextPolicies, saved.ObservedExes)))
                     return "Exo couldn't save the QoS record, so nothing changed.";
 
                 lines.AddRange(BuildEnableLines(policy, exe!));
@@ -128,10 +319,12 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
                 nextPolicies.Remove(policy);
                 var restoreNla = nextPolicies.Count == 0;
                 lines.AddRange(BuildDisableLines(policy, restoreNla, saved.PriorDoNotUseNla));
+                if (restoreNla && system.ReadPolicies().ContainsKey(VoicePolicyName))
+                    lines.AddRange(BuildDisableLines(VoicePolicyName, restoreNla: false, priorNla: null));
                 if (!await system.RunElevatedAsync(lines, ct).ConfigureAwait(false))
                     return "Windows' permission was declined, so nothing changed.";
 
-                if (!Save(new Saved(restoreNla ? null : saved.PriorDoNotUseNla, nextPolicies)))
+                if (!Save(new Saved(restoreNla ? null : saved.PriorDoNotUseNla, nextPolicies, saved.ObservedExes)))
                     return "QoS policy removed, but Exo couldn't update its record.";
                 AppLog.Info($"QoS DSCP 46 removed for {game.Title}.");
                 return null;
@@ -156,10 +349,11 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
             var priorNla = saved.Policies.Count == 0 ? system.ReadDoNotUseNla() : saved.PriorDoNotUseNla;
             var nextPolicies = new Dictionary<string, string>(saved.Policies, StringComparer.OrdinalIgnoreCase);
             foreach (var g in missing) nextPolicies[g.PolicyName] = g.ExeName;
-            if (!Save(new Saved(priorNla, nextPolicies)))
+            if (!Save(new Saved(priorNla, nextPolicies, saved.ObservedExes)))
                 return "Exo couldn't save the QoS record, so nothing changed.";
 
             var lines = missing.SelectMany(g => BuildEnableLines(g.PolicyName, g.ExeName)).ToList();
+            lines.AddRange(BuildEnableLines(VoicePolicyName, VoiceExeName));
             if (!await system.RunElevatedAsync(lines, ct).ConfigureAwait(false))
             {
                 Save(saved);
@@ -170,7 +364,7 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
             if (failed.Count > 0)
             {
                 foreach (var g in failed) nextPolicies.Remove(g.PolicyName);
-                Save(new Saved(nextPolicies.Count == 0 ? null : priorNla, nextPolicies));
+                Save(new Saved(nextPolicies.Count == 0 ? null : priorNla, nextPolicies, saved.ObservedExes));
             }
             AppLog.Info($"QoS DSCP 46 enabled for {missing.Count - failed.Count} of {missing.Count} games.");
             return failed.Count == 0 ? null : $"Windows didn't create the QoS policy for {failed.Count} game{(failed.Count == 1 ? "" : "s")}.";
@@ -231,10 +425,13 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
         try
         {
             if (File.Exists(statePath) && JsonSerializer.Deserialize<Saved>(File.ReadAllText(statePath), Json) is { } s)
-                return new(s.PriorDoNotUseNla, s.Policies ?? new(StringComparer.OrdinalIgnoreCase));
+                return new(
+                    s.PriorDoNotUseNla,
+                    s.Policies ?? new(StringComparer.OrdinalIgnoreCase),
+                    s.ObservedExes is not null ? new(s.ObservedExes, StringComparer.OrdinalIgnoreCase) : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
-        return new(null, new(StringComparer.OrdinalIgnoreCase));
+        return new(null, new(StringComparer.OrdinalIgnoreCase), null);
     }
 
     private bool Save(Saved saved)
@@ -298,5 +495,33 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
 
         public Task<bool> RunElevatedAsync(IReadOnlyList<string> lines, CancellationToken ct) =>
             ReplacedApps.RemoveAsAdminAsync(lines, ct);
+
+        public bool TryAttachLivePolicy(string policyName, string exeName)
+        {
+            if (HostMode.IsDisposable || !IsSafePolicyName(policyName) || !IsSafeExeName(exeName)) return false;
+            try
+            {
+                using var nla = Registry.LocalMachine.CreateSubKey(TcpipQosKey, writable: true);
+                nla?.SetValue(DoNotUseNlaValue, "1", RegistryValueKind.String);
+                using var key = Registry.LocalMachine.CreateSubKey($@"{PolicyRegRoot}\{policyName}", writable: true);
+                if (key is null) return false;
+                key.SetValue("Version", "1.0", RegistryValueKind.String);
+                key.SetValue("Application Name", exeName, RegistryValueKind.String);
+                key.SetValue("Protocol", "*", RegistryValueKind.String);
+                key.SetValue("Local Port", "*", RegistryValueKind.String);
+                key.SetValue("Local IP", "*", RegistryValueKind.String);
+                key.SetValue("Local IP Prefix Length", "*", RegistryValueKind.String);
+                key.SetValue("Remote Port", "*", RegistryValueKind.String);
+                key.SetValue("Remote IP", "*", RegistryValueKind.String);
+                key.SetValue("Remote IP Prefix Length", "*", RegistryValueKind.String);
+                key.SetValue("DSCP Value", DscpExpeditedForwarding.ToString(), RegistryValueKind.String);
+                key.SetValue("Throttle Rate", "-1", RegistryValueKind.String);
+                return true;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                return false;
+            }
+        }
     }
 }

@@ -505,10 +505,20 @@ public sealed class OsTweaksTests : IDisposable
         public Dictionary<string, (string AppName, int Dscp)> Policies { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? Nla { get; set; }
         public bool Accept { get; set; } = true;
+        public bool AllowLiveAttach { get; set; }
         public List<IReadOnlyList<string>> Runs { get; } = [];
+        public List<(string Policy, string Exe)> LiveAttached { get; } = [];
 
         public IReadOnlyDictionary<string, (string AppName, int Dscp)> ReadPolicies() => Policies;
         public string? ReadDoNotUseNla() => Nla;
+        public bool TryAttachLivePolicy(string policyName, string exeName)
+        {
+            if (!AllowLiveAttach) return false;
+            LiveAttached.Add((policyName, exeName));
+            Policies[policyName] = (exeName, GameQosPolicy.DscpExpeditedForwarding);
+            Nla = "1";
+            return true;
+        }
 
         public Task<bool> RunElevatedAsync(IReadOnlyList<string> lines, CancellationToken ct)
         {
@@ -558,6 +568,113 @@ public sealed class OsTweaksTests : IDisposable
 
         Assert.False(GameQosPolicy.IsSafeExeName("evil.exe & calc"));
         Assert.False(GameQosPolicy.IsSafeExeName("notexe.txt"));
+    }
+
+    [Fact]
+    public void GameQosPolicy_RejectsStubsAndLaunchers_AndPrefersRealShippingOrLargestGameBinary()
+    {
+        var codDir = Path.Combine(_dir, "cod");
+        Directory.CreateDirectory(codDir);
+        File.WriteAllBytes(Path.Combine(codDir, "bootstrapper.exe"), new byte[1024]);
+        File.WriteAllBytes(Path.Combine(codDir, "cod.exe"), new byte[65536]);
+        File.WriteAllBytes(Path.Combine(codDir, "codCrashHandler.exe"), new byte[2048]);
+        var codGame = new GameEntry { Id = "steam:1938090", Title = "Call of Duty", Store = StoreKind.Steam, Installed = true, Path = codDir };
+        Assert.Equal("cod.exe", GameQosPolicy.ExeNameFor(codGame));
+
+        var rlDir = Path.Combine(_dir, "sugar");
+        Directory.CreateDirectory(Path.Combine(rlDir, "Binaries", "Win64"));
+        File.WriteAllBytes(Path.Combine(rlDir, "Launcher.exe"), new byte[4096]);
+        File.WriteAllBytes(Path.Combine(rlDir, "Binaries", "Win64", "RocketLeague.exe"), new byte[131072]);
+        File.WriteAllBytes(Path.Combine(rlDir, "Binaries", "Win64", "CrashReportClient.exe"), new byte[8192]);
+        var rlGame = new GameEntry { Id = "epic:Sugar", Title = "Rocket League", Store = StoreKind.Epic, Installed = true, Path = rlDir };
+        Assert.Equal("RocketLeague.exe", GameQosPolicy.ExeNameFor(rlGame));
+
+        var ueDir = Path.Combine(_dir, "uegame");
+        Directory.CreateDirectory(Path.Combine(ueDir, "Marvel", "Binaries", "Win64"));
+        File.WriteAllBytes(Path.Combine(ueDir, "Marvel.exe"), new byte[8192]);
+        File.WriteAllBytes(Path.Combine(ueDir, "Marvel", "Binaries", "Win64", "Marvel-Win64-Shipping.exe"), new byte[4096]);
+        File.WriteAllBytes(Path.Combine(ueDir, "vc_redist.x64.exe"), new byte[262144]);
+        File.WriteAllBytes(Path.Combine(ueDir, "DXSETUP.exe"), new byte[262144]);
+        File.WriteAllBytes(Path.Combine(ueDir, "BEService.exe"), new byte[262144]);
+        File.WriteAllBytes(Path.Combine(ueDir, "eac_launcher.exe"), new byte[262144]);
+        File.WriteAllBytes(Path.Combine(ueDir, "unins000.exe"), new byte[262144]);
+        var ueGame = new GameEntry { Id = "steam:2767030", Title = "Marvel Rivals", Store = StoreKind.Steam, Installed = true, Path = ueDir };
+        Assert.Equal("Marvel-Win64-Shipping.exe", GameQosPolicy.ExeNameFor(ueGame));
+
+        Assert.False(GameQosPolicy.IsStubOrHelperExe("Reach.exe"));
+        Assert.False(GameQosPolicy.IsStubOrHelperExe("Beacon.exe"));
+        Assert.False(GameQosPolicy.IsStubOrHelperExe("cod.exe"));
+        Assert.False(GameQosPolicy.IsStubOrHelperExe("VALORANT-Win64-Shipping.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("bootstrapper.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("Launcher.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("RedLauncher.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("CrashReporter.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("UnityCrashHandler64.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("UE4PrereqSetup_x64.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("vc_redist.x64.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("DXSETUP.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("eac_launcher.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("BattlEye.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("BEService.exe"));
+        Assert.True(GameQosPolicy.IsStubOrHelperExe("Game_BE.exe"));
+
+        var stubPathGame = new GameEntry { Id = "epic:Sugar", Title = "Rocket League", Store = StoreKind.Epic, Installed = true, Path = Path.Combine(rlDir, "Launcher.exe") };
+        Assert.Equal("RocketLeague.exe", GameQosPolicy.ExeNameFor(stubPathGame));
+
+        var onlyStubDir = Path.Combine(_dir, "onlystubs");
+        Directory.CreateDirectory(onlyStubDir);
+        File.WriteAllBytes(Path.Combine(onlyStubDir, "bootstrapper.exe"), new byte[1024]);
+        File.WriteAllBytes(Path.Combine(onlyStubDir, "unins000.exe"), new byte[1024]);
+        var onlyStubGame = new GameEntry { Id = "steam:999", Title = "Stub Only", Store = StoreKind.Steam, Installed = true, Path = onlyStubDir };
+        Assert.Null(GameQosPolicy.ExeNameFor(onlyStubGame));
+    }
+
+    [Fact]
+    public void GameQosPolicy_ObserveRunningGame_LearnsLiveBinary_AndRebindsStalePolicyWithoutUac()
+    {
+        var fake = new FakeQosSystem { AllowLiveAttach = true };
+        var policyName = GameQosPolicy.PolicyNameFor("steam:1938090");
+        fake.Policies[policyName] = ("bootstrapper.exe", 46);
+        var statePath = Path.Combine(_dir, "qos-live.json");
+        var qos = new GameQosPolicy(fake, statePath);
+        var cod = new GameEntry { Id = "steam:1938090", Title = "Call of Duty", Store = StoreKind.Steam, Installed = true, Path = Path.Combine(_dir, "missing-dir") };
+
+        IReadOnlyList<ProcessRow> rows =
+        [
+            new(100, 4, "bootstrapper.exe", 4, 50, 1, 1000, 100, 20_000_000, 20_000_000, 0, 0, 8, 0),
+            new(200, 100, "cod.exe", 32, 400, 1, 2000, 50_000, 4_000_000_000, 4_000_000_000, 0, 0, 8, 0),
+            new(201, 200, "codCrashHandler.exe", 2, 20, 1, 2100, 10, 10_000_000, 10_000_000, 0, 0, 8, 0),
+        ];
+
+        var observed = qos.ObserveRunningGame(cod, foregroundPid: 200, gameTreePids: [100, 200, 201], processes: rows);
+        Assert.Equal("cod.exe", observed);
+        Assert.Empty(fake.Runs);
+        Assert.Contains((policyName, "cod.exe"), fake.LiveAttached);
+        Assert.Contains((GameQosPolicy.VoicePolicyName, GameQosPolicy.VoiceExeName), fake.LiveAttached);
+        var entry = Assert.Single(qos.Read([cod]).Games);
+        Assert.Equal("cod.exe", entry.ExeName);
+        Assert.True(entry.Enabled);
+
+        var nonElevated = new FakeQosSystem { AllowLiveAttach = false };
+        var qosNonElev = new GameQosPolicy(nonElevated, Path.Combine(_dir, "qos-nonelev.json"));
+        var val = new GameEntry { Id = "riot:valorant", Title = "VALORANT", Store = StoreKind.Riot, Installed = true, Path = Path.Combine(_dir, "missing-val") };
+        IReadOnlyList<ProcessRow> valRows =
+        [
+            new(300, 4, "RiotClientServices.exe", 8, 100, 1, 1000, 100, 100_000_000, 100_000_000, 0, 0, 8, 0),
+            new(301, 300, "VALORANT-Win64-Shipping.exe", 24, 300, 1, 2000, 40_000, 3_000_000_000, 3_000_000_000, 0, 0, 8, 0),
+        ];
+        Assert.Equal("VALORANT-Win64-Shipping.exe", qosNonElev.ObserveRunningGame(val, 301, [300, 301], valRows));
+        Assert.Empty(nonElevated.Runs);
+        Assert.Equal("VALORANT-Win64-Shipping.exe", Assert.Single(qosNonElev.Read([val]).Games).ExeName);
+    }
+
+    [Fact]
+    public void DownloadPolicy_CongestionGuard_HoldsForExternalAndExoGames_AndResumesWhenIdle()
+    {
+        Assert.True(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: true, exoGamePlaying: true, externalGameRunning: false));
+        Assert.True(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: true, exoGamePlaying: false, externalGameRunning: true));
+        Assert.False(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: true, exoGamePlaying: false, externalGameRunning: false));
+        Assert.False(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: false, exoGamePlaying: true, externalGameRunning: true));
     }
 
     private sealed class FakeOverlaySystem : OverlayAdvisor.ISystem
@@ -617,16 +734,21 @@ public sealed class OsTweaksTests : IDisposable
             {
                 ["*FlowControl"] = new("3", "3", new Dictionary<string, string> { ["0"] = "Disabled", ["3"] = "Rx & Tx Enabled" }),
             });
-        Assert.Contains(NetworkTune.Decide(eth, portable: false), r => r.Keyword == "*FlowControl" && r.To == "0");
+        Assert.Empty(NetworkTune.Decide(eth, portable: false));
         Assert.Empty(NetworkTune.Decide(eth, portable: true));
 
+        var damaged = new NetworkTune.Adapter("0001", "Ethernet", "Intel I226-V", @"PCI\VEN_8086&DEV_125C\1", false, 2_500_000_000,
+            new Dictionary<string, NetworkTune.Param>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["*LsoV2IPv4"] = new("0", "1", new Dictionary<string, string> { ["0"] = "Disabled", ["1"] = "Enabled" }),
+            });
         var best = new NetworkBest(
-            new NetworkTune(new FlowAdapters(eth), new NoOpWriter(), Path.Combine(_dir, "nt.json"), () => DateTimeOffset.UtcNow),
+            new NetworkTune(new FlowAdapters(damaged), new NoOpWriter(), Path.Combine(_dir, "nt.json"), () => DateTimeOffset.UtcNow),
             new EmptyNetSystem(),
             Path.Combine(_dir, "nb.json"),
             () => DateTimeOffset.UtcNow);
         var adapterRow = Assert.Single(best.Read().Items, i => i.Key == NetworkBest.AdapterKey);
-        Assert.Contains("flow control", adapterRow.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("large send offload", adapterRow.Detail, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("reconnect", adapterRow.Detail, StringComparison.OrdinalIgnoreCase);
         Assert.False(adapterRow.On);
 

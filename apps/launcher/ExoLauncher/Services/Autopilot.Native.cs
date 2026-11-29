@@ -320,6 +320,8 @@ internal static class Autopilot
             if (!LearnedCache.TryGetValue(followed.Id, out var learned))
                 LearnedCache[followed.Id] = learned = AutopilotReports.LearnedFor(AutopilotReports.Load(AutopilotReports.DefaultPath), followed.Id);
             Engine.Follow(new AutopilotGame(followed.Id, followed.Title, tree, mayTouch, learned));
+            try { GameQosPolicy.Shared.ObserveRunningGame(followed, front, tree, ProcessSnapshot.ReadCached()); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("QoS: live game observe skipped: " + ex.GetType().Name); }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Warn("Autopilot: follow failed: " + ex.GetType().Name); }
     }

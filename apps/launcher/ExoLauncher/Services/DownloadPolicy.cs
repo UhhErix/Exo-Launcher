@@ -34,6 +34,7 @@ internal sealed class DownloadPolicy : IDisposable
         launcher.GameSessionCompleted += OnGameEnded;
         launcher.DownloadQueueChanged += SyncAccountTimer;
         launcher.ProgressChanged += OnDownloadProgress;
+        LeanSignal.Changed += OnLeanChanged;
         lock (_gate)
         {
             _tick ??= new Timer(_ => Tick(), null, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1));
@@ -53,15 +54,28 @@ internal sealed class DownloadPolicy : IDisposable
     private void OnGameLaunched(GameEntry game)
     {
         // Only a game holds downloads: an application or tool started from the Library does not.
-        if (HoldsDownloads(game))
+        if (_services.Settings.Current.PauseDownloadsWhilePlaying && HoldsDownloads(game))
             _services.Launcher.Hold(Playing, $"Downloads are paused while you play {game.Title}.");
     }
 
     private void OnGameEnded(GameEntry game)
     {
         // Another game may still run; the next tick releases once none does.
-        if (!GamePlaying()) _services.Launcher.Release(Playing);
+        SyncGameHold();
     }
+
+    private void OnLeanChanged() => SyncGameHold();
+
+    private void SyncGameHold()
+    {
+        if (ShouldHoldForGame(_services.Settings.Current.PauseDownloadsWhilePlaying, GamePlaying(), GameRunningSignal.Running))
+            _services.Launcher.Hold(Playing, "Downloads are paused while a game is running.");
+        else
+            _services.Launcher.Release(Playing);
+    }
+
+    internal static bool ShouldHoldForGame(bool pauseDownloadsWhilePlaying, bool exoGamePlaying, bool externalGameRunning) =>
+        pauseDownloadsWhilePlaying && (exoGamePlaying || externalGameRunning);
 
     /// <summary>A game Exo started still runs or starts (an application or tool it started does not count).</summary>
     private bool GamePlaying() => _services.Launcher.AnyRunning(HoldsDownloads);
@@ -113,7 +127,7 @@ internal sealed class DownloadPolicy : IDisposable
         try
         {
             var settings = _services.Settings.Current;
-            if (!GamePlaying()) _services.Launcher.Release(Playing);
+            SyncGameHold();
             ApplyHours(settings);
             if (settings.AutoUpdateGames) SweepUpdates();
             UpdateChipset();
@@ -188,6 +202,7 @@ internal sealed class DownloadPolicy : IDisposable
         launcher.GameSessionCompleted -= OnGameEnded;
         launcher.DownloadQueueChanged -= SyncAccountTimer;
         launcher.ProgressChanged -= OnDownloadProgress;
+        LeanSignal.Changed -= OnLeanChanged;
         Timer? tick;
         Timer? accounts;
         lock (_gate)

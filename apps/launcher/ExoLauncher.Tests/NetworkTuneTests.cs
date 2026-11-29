@@ -283,6 +283,7 @@ public sealed class NetworkTuneTests : IDisposable
 
         var custom = Ethernet(new(StringComparer.OrdinalIgnoreCase)
         {
+            [RssBaseProcKey] = new("8", "0", new Dictionary<string, string>()),
             [NicPolicyKey] = new("4", null, new Dictionary<string, string>()),
             [NicMaskKey] = new("0000000000000004", null, new Dictionary<string, string>()),
         });
@@ -293,5 +294,122 @@ public sealed class NetworkTuneTests : IDisposable
         Assert.Contains($@"\Device Parameters\Interrupt Management\Affinity Policy"" /v ""AssignmentSetOverride"" /t REG_BINARY /d {plan.MaskHex}", lines[1]);
         Assert.Contains($@"delete ""HKLM\SYSTEM\CurrentControlSet\Enum\{adapter.DeviceId}\Device Parameters\Interrupt Management\Affinity Policy"" /v ""AssignmentSetOverride"" /f /reg:64", lines[2]);
         Assert.Null(NetworkTune.Commands("reg.exe", "pnputil.exe", adapter, [(NicMaskKey, "NOT_HEX")]));
+    }
+
+    [Fact]
+    public void Decide_LeavesFlowControlUntouched_AndUndoStillRestoresOldFlowControlLedger()
+    {
+        var adapter = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["*FlowControl"] = new("4", "4", new Dictionary<string, string>
+            {
+                ["0"] = "Disabled", ["1"] = "Tx Enabled", ["2"] = "Rx Enabled", ["3"] = "Rx & Tx Enabled", ["4"] = "Auto Negotiation",
+            }),
+        });
+        Assert.Empty(Decide(adapter, portable: false));
+        Assert.Empty(Decide(adapter, portable: true));
+
+        var (tune, _, writer) = Make(adapter with { Params = new Dictionary<string, Param>(adapter.Params, StringComparer.OrdinalIgnoreCase) { ["*FlowControl"] = adapter.Params["*FlowControl"] with { Value = "0" } } });
+        var oldLedger = """{"WrittenAt":"2026-10-01T00:00:00+00:00","Adapters":[{"Key":"0000","Name":"Ethernet","DeviceId":"PCI\\VEN_8086&DEV_125C&SUBSYS_88671043&REV_06\\6&102E3ADF&0&0048020A","Changes":[{"Keyword":"*FlowControl","To":"0","Was":"4"}]}]}""";
+        File.WriteAllText(BackupPath, oldLedger);
+
+        Assert.True(tune.Read().Applied);
+        Assert.Null(tune.Undo());
+        Assert.Equal(("0000", "*FlowControl", (string?)"4"), Assert.Single(writer.Written));
+        Assert.False(File.Exists(BackupPath));
+    }
+
+    [Fact]
+    public void Decide_SkipsIrqPinningOnNetAdapterCxWithoutRssParams_AndUndoStillRestoresOldIrqBackup()
+    {
+        var plan = new RssPlan(8, 10, 2, (1UL << 8) | (1UL << 10));
+        var e2fn = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            [NicPolicyKey] = new(null, null, new Dictionary<string, string>()),
+            [NicMaskKey] = new(null, null, new Dictionary<string, string>()),
+        });
+        Assert.Empty(Decide(e2fn, portable: false, plan));
+
+        var pinnedE2fn = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            [NicPolicyKey] = new("4", null, new Dictionary<string, string>()),
+            [NicMaskKey] = new(plan.MaskHex, null, new Dictionary<string, string>()),
+        });
+        var (tune, _, writer) = Make(pinnedE2fn);
+        var oldIrqLedger = $$"""{"WrittenAt":"2026-10-01T00:00:00+00:00","Adapters":[{"Key":"0000","Name":"Ethernet","DeviceId":"PCI\\VEN_8086&DEV_125C&SUBSYS_88671043&REV_06\\6&102E3ADF&0&0048020A","Changes":[{"Keyword":"ExoNicDevicePolicy","To":"4","Was":null},{"Keyword":"ExoNicAffinityMask","To":"{{plan.MaskHex}}","Was":null}]}]}""";
+        File.WriteAllText(BackupPath, oldIrqLedger);
+
+        Assert.True(tune.Read().Applied);
+        Assert.Null(tune.Undo());
+        Assert.Contains(("0000", NicPolicyKey, (string?)null), writer.Written);
+        Assert.Contains(("0000", NicMaskKey, (string?)null), writer.Written);
+    }
+
+    [Fact]
+    public void Decide_RepairsPriorOptimizerNicDamage_WithStrictE2fnEnumValidation_AndReversibleBackup()
+    {
+        var e2fnItrEnum = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["500"] = "Extreme",
+            ["250"] = "High",
+            ["125"] = "Medium",
+            ["64"] = "Low",
+            ["32"] = "Minimal",
+            ["0"] = "Off",
+        };
+        var damaged = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["*LsoV2IPv4"] = P("0", "1", "0", "1"),
+            ["*LsoV2IPv6"] = P("0", "1", "0", "1"),
+            ["*InterruptModeration"] = P("0", "1", "0", "1"),
+            ["ITR"] = new("0", "64", e2fnItrEnum),
+            ["*SpeedDuplex"] = Speeds with { Value = "2500" },
+        });
+
+        var rules = Decide(damaged, portable: false);
+        Assert.Contains(rules, r => r.Keyword == "*LsoV2IPv4" && r.To == "1");
+        Assert.Contains(rules, r => r.Keyword == "*LsoV2IPv6" && r.To == "1");
+        Assert.Contains(rules, r => r.Keyword == "*InterruptModeration" && r.To == "1");
+        Assert.Contains(rules, r => r.Keyword == "ITR" && r.To == "64");
+        Assert.Contains(rules, r => r.Keyword == "*SpeedDuplex" && r.To == "0");
+
+        var (tune, _, writer) = Make(damaged);
+        Assert.Null(tune.Apply());
+        Assert.True(tune.Read().Applied);
+        Assert.Null(tune.Undo());
+        Assert.Contains(("0000", "*LsoV2IPv4", (string?)"0"), writer.Written);
+        Assert.Contains(("0000", "*LsoV2IPv6", (string?)"0"), writer.Written);
+        Assert.Contains(("0000", "*InterruptModeration", (string?)"0"), writer.Written);
+        Assert.Contains(("0000", "ITR", (string?)"0"), writer.Written);
+        Assert.Contains(("0000", "*SpeedDuplex", (string?)"2500"), writer.Written);
+    }
+
+    [Fact]
+    public void Decide_ItrRepair_NeverInventsUnsupportedEnum_AndSkipsForcedSpeedOn1GAdapter()
+    {
+        var itrOnlyOff = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITR"] = new("0", "0", new Dictionary<string, string> { ["0"] = "Off" }),
+        });
+        Assert.Empty(Decide(itrOnlyOff, portable: false));
+
+        var itrNoDefaultMinimalOnly = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITR"] = new("0", null, new Dictionary<string, string> { ["0"] = "Off", ["32"] = "Minimal" }),
+        });
+        var minimalRule = Assert.Single(Decide(itrNoDefaultMinimalOnly, portable: false));
+        Assert.Equal(("ITR", "32"), (minimalRule.Keyword, minimalRule.To));
+
+        var itrAlreadyLow = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITR"] = new("64", "64", new Dictionary<string, string> { ["0"] = "Off", ["32"] = "Minimal", ["64"] = "Low", ["125"] = "Medium" }),
+        });
+        Assert.Empty(Decide(itrAlreadyLow, portable: false));
+
+        var oneGigForced = Ethernet(new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["*SpeedDuplex"] = new("6", "0", new Dictionary<string, string> { ["0"] = "Auto Negotiation", ["4"] = "100 Mbps Full Duplex", ["6"] = "1.0 Gbps Full Duplex" }),
+        }, link: 1_000_000_000);
+        Assert.Empty(Decide(oneGigForced, portable: false));
     }
 }
