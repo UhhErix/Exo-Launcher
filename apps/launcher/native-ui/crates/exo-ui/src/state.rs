@@ -3323,6 +3323,13 @@ impl AppState {
         redraw
     }
 
+    pub fn apply_host_event_with_tx(&mut self, ev: HostEvent, tx: Option<&mut rune::Tx>) -> bool {
+        if let HostEvent::ShadersEvent(se) = ev {
+            return self.handle_shaders_event_with_tx(&se.name, &se.data, tx);
+        }
+        self.apply_host_event(ev)
+    }
+
     pub fn apply_host_event(&mut self, ev: HostEvent) -> bool {
         let is_controller = matches!(ev, HostEvent::ControllerState(_));
         let prev_ctrl = if is_controller {

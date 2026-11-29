@@ -5,7 +5,7 @@
     the bitstream boxes and OBS's hook block. Real capture is checked on the PC (CONTRACT.md › Checking it).
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net11.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

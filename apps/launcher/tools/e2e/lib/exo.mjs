@@ -9,7 +9,7 @@ import { openShell, openPage, sleep } from '../cdp.mjs'
 
 const TEST_SCRIPT = fileURLToPath(new URL('../../test-instance.ps1', import.meta.url))
 const WIN_SCRIPT = fileURLToPath(new URL('./win.ps1', import.meta.url))
-const TEST_EXE = fileURLToPath(new URL('../../../ExoLauncher/bin/x64/Debug/net10.0-windows10.0.26100.0/win-x64/ExoLauncher.exe', import.meta.url))
+const TEST_EXE = fileURLToPath(new URL('../../../ExoLauncher/bin/x64/Debug/net11.0-windows10.0.26100.0/win-x64/ExoLauncher.exe', import.meta.url))
 const REPO_VERSION_FILE = fileURLToPath(new URL('../../../VERSION', import.meta.url))
 
 export function resolvePaths(env = process.env, { testExe = TEST_EXE } = {}) {

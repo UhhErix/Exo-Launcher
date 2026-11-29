@@ -6,7 +6,7 @@ You may build and run Exo on your own devices to check it against the official r
 
 - Windows 11 x64.
 - Visual Studio 2022 or newer, or its Build Tools, with the **.NET desktop development** workload and the Windows 11 SDK (10.0.26100). Add **Desktop development with C++** only if you build the add-ons.
-- The .NET SDK named in `global.json` (10.0.x; stable releases only).
+- The .NET SDK named in `global.json` (11.0.x; stable releases only).
 - Node.js 24.19 or newer (CI uses 26) with npm.
 - Git.
 

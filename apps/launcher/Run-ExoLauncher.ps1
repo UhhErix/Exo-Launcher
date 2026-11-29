@@ -19,18 +19,13 @@ $Root = $PSScriptRoot
 $Project = Join-Path $Root 'ExoLauncher\ExoLauncher.csproj'
 
 function Get-ExoLauncherExe {
-    $tfms = @(
-        'net10.0-windows10.0.26100.0',
-        'net10.0-windows10.0.26100.0',
-        'net10.0-windows10.0.26100.0',
-        'net10.0-windows10.0.19041.0'
-    )
-    $candidates = foreach ($tfm in $tfms) {
+    $tfm = 'net11.0-windows10.0.26100.0'
+    $candidates = @(
         Join-Path $Root "ExoLauncher\bin\x64\$Configuration\$tfm\win-x64\ExoLauncher.exe"
         Join-Path $Root "ExoLauncher\bin\x64\$Configuration\$tfm\ExoLauncher.exe"
         Join-Path $Root "ExoLauncher\bin\$Configuration\$tfm\win-x64\ExoLauncher.exe"
         Join-Path $Root "ExoLauncher\bin\$Configuration\$tfm\ExoLauncher.exe"
-    }
+    )
     foreach ($c in $candidates) {
         if (Test-Path -LiteralPath $c) { return $c }
     }

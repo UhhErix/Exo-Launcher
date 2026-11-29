@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidatePattern('^11\.0\.\d+(?:-[0-9A-Za-z.-]+)?$')][string]$CandidateSdkVersion,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.0\.\d+(?:-[0-9A-Za-z.-]+)?$')][string]$CandidateSdkVersion,
     [Parameter(Mandatory)][string]$PackageDirectory,
     [string]$EvidenceDirectory = (Join-Path $PSScriptRoot '..\artifacts\runtime-candidate'),
     [switch]$BuildAndPublish,
@@ -8,8 +8,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$evidenceRoot = [IO.Path]::GetFullPath($EvidenceDirectory)
-$packageRoot = [IO.Path]::GetFullPath($PackageDirectory)
+$evidenceRoot = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EvidenceDirectory))
+$packageRoot = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackageDirectory))
+$runtimeMajor = $CandidateSdkVersion.Split('.')[0]
 if ($CandidateSdkVersion.Contains('-') -and -not $AllowPreviewBaseline) {
     throw 'A release candidate gate requires a stable SDK. Use -AllowPreviewBaseline only to record the intentional current preview baseline.'
 }
@@ -18,7 +19,7 @@ if ($LASTEXITCODE -ne 0 -or -not ($sdkLines | Where-Object { ($_ -split ' ')[0] 
     throw "SDK $CandidateSdkVersion is not installed. Install that exact reviewed SDK before running this gate."
 }
 $osBuild = [Environment]::OSVersion.Version.Build
-$minimumBuild = 17763
+$minimumBuild = 22000
 if ($RequireMinimumWindowsBuild -and $osBuild -ne $minimumBuild) {
     throw "This is Windows build $osBuild. The required minimum-build check must run on build $minimumBuild itself."
 }
@@ -34,6 +35,12 @@ try {
     $selected = (& dotnet --version).Trim()
     if ($LASTEXITCODE -ne 0 -or $selected -ne $CandidateSdkVersion) { throw 'The exact candidate SDK was not selected.' }
     if ($BuildAndPublish) {
+        $path = $env:PATH
+        $env:PATH = (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer') + ';' + $path
+        try {
+            & dotnet publish (Join-Path $repoRoot 'ExoLauncher.SteamIpc\ExoLauncher.SteamIpc.csproj') -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:PublishAot=true --output (Join-Path $repoRoot 'ExoLauncher.SteamIpc\bin\x64\Release\native-publish') *> (Join-Path $evidenceRoot 'steam-ipc.log')
+        } finally { $env:PATH = $path }
+        if ($LASTEXITCODE -ne 0) { throw 'Candidate Steam helper publish failed; see steam-ipc.log.' }
         & dotnet build (Join-Path $repoRoot 'ExoLauncher.sln') -c Release -p:Platform=x64 -m:1 -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false *> (Join-Path $evidenceRoot 'build.log')
         if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed; see build.log.' }
         & dotnet publish (Join-Path $repoRoot 'ExoLauncher\ExoLauncher.csproj') -c Release -p:Platform=x64 -m:1 -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false -o $packageRoot *> (Join-Path $evidenceRoot 'publish.log')
@@ -42,7 +49,7 @@ try {
     $runtimeConfig = Get-Content -LiteralPath (Join-Path $packageRoot 'ExoLauncher.runtimeconfig.json') -Raw | ConvertFrom-Json
     $frameworks = @($runtimeConfig.runtimeOptions.includedFrameworks) + @($runtimeConfig.runtimeOptions.frameworks) + @($runtimeConfig.runtimeOptions.framework)
     $runtime = $frameworks | Where-Object name -eq 'Microsoft.NETCore.App' | Select-Object -First 1
-    if (-not $runtime -or $runtime.version -notmatch '^11\.0\.') { throw 'The package does not declare a .NET 11 runtime.' }
+    if (-not $runtime -or $runtime.version -notmatch "^$runtimeMajor\.0\.") { throw "The package does not declare a .NET $runtimeMajor runtime." }
     if ($runtime.version.Contains('-') -and -not $AllowPreviewBaseline) { throw 'The package still contains a preview runtime.' }
     $exe = Join-Path $packageRoot 'ExoLauncher.exe'
     $cpu = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object Name, Architecture)

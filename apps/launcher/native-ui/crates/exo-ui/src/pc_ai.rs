@@ -5,6 +5,14 @@ use crate::pc_state::{
     count_pending_auto_tune, trim_stop,
 };
 use crate::pc_storage::{exo_ai_storage_view, format_gb_short};
+use crate::shaders_board::{
+    SHADER_PROGRESS_BAR_H, ShaderHeaderAction, ShaderRebuildNotice, ShaderSummaryView,
+    friendly_shader_status, shader_pill, shader_title,
+};
+#[cfg(test)]
+use crate::shaders_board::{
+    format_shader_estimate, resolve_shader_estimate, shader_poster_subtitle, shader_range_text,
+};
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
     ACTIVITY_PERIOD, BG, BadgeTone, Btn, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG,
@@ -149,7 +157,6 @@ fn format_windows_label(about: Option<&exo_rpc::SystemAbout>) -> String {
     }
 }
 
-const SHADER_ROUGH: f64 = 1.5;
 const EXO_AI_STACK_BELOW_W: f32 = 1440.0;
 
 fn exo_ai_stacks(window_w: f32) -> bool {
@@ -1390,182 +1397,6 @@ impl AppState {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct ShaderSpan {
-    low: f64,
-    high: f64,
-    learned: bool,
-}
-
-fn shader_js_round(value: f64) -> i64 {
-    (value + 0.5).floor() as i64
-}
-
-fn shader_span(est: &exo_rpc::ShaderEstimate, share: f64) -> ShaderSpan {
-    let sure = est.learned && est.low_seconds.is_none();
-    let low = est.low_seconds.unwrap_or(if sure {
-        est.seconds
-    } else {
-        est.seconds / SHADER_ROUGH
-    }) * share;
-    let high = if est.low_seconds.is_some() || sure {
-        est.seconds
-    } else {
-        est.seconds * SHADER_ROUGH
-    } * share;
-    ShaderSpan {
-        low,
-        high,
-        learned: sure,
-    }
-}
-
-fn shader_minute_text(minutes: i64) -> String {
-    let h = minutes / 60;
-    let m = minutes % 60;
-    if h > 0 {
-        if m > 0 {
-            format!("{h} h {m} min")
-        } else {
-            format!("{h} h")
-        }
-    } else {
-        format!("{m} min")
-    }
-}
-
-fn shader_round_span(seconds: f64) -> String {
-    if seconds < 60.0 {
-        return "under a minute".into();
-    }
-    let minutes = seconds / 60.0;
-    let step: i64 = if minutes < 10.0 {
-        1
-    } else if minutes < 60.0 {
-        5
-    } else if minutes < 600.0 {
-        10
-    } else {
-        60
-    };
-    let rounded = (shader_js_round(minutes / step as f64) * step).max(step);
-    shader_minute_text(rounded)
-}
-
-fn shader_range_text(low: f64, high: f64) -> String {
-    if high < 60.0 {
-        return "under a minute".into();
-    }
-    let minutes = high / 60.0;
-    let step: i64 = if minutes < 10.0 {
-        1
-    } else if minutes < 60.0 {
-        5
-    } else if minutes < 600.0 {
-        30
-    } else {
-        60
-    };
-    let top = (shader_js_round(minutes / step as f64) * step).max(step);
-    let bottom = shader_js_round(low / 60.0 / step as f64) * step;
-    if bottom <= 0 {
-        return format!("up to {}", shader_minute_text(top));
-    }
-    if bottom >= top {
-        return format!("about {}", shader_minute_text(top));
-    }
-    if top < 60 {
-        return format!("{bottom}–{}", shader_minute_text(top));
-    }
-    if bottom % 60 == 0 && top % 60 == 0 {
-        format!("{}–{} h", bottom / 60, top / 60)
-    } else {
-        format!("{}–{}", shader_minute_text(bottom), shader_minute_text(top))
-    }
-}
-
-fn format_shader_estimate(est: &exo_rpc::ShaderEstimate) -> String {
-    let span = shader_span(est, 1.0);
-    if !span.learned {
-        shader_range_text(span.low, span.high)
-    } else if span.high < 60.0 {
-        "under a minute".into()
-    } else {
-        format!("about {}", shader_round_span(span.high))
-    }
-}
-
-fn resolve_shader_estimate(
-    sg: &exo_rpc::ShaderSnapGame,
-    shader_estimates: &std::collections::HashMap<String, f64>,
-) -> Option<exo_rpc::ShaderEstimate> {
-    sg.estimate.clone().or_else(|| {
-        shader_estimates
-            .get(&sg.id)
-            .copied()
-            .map(|seconds| exo_rpc::ShaderEstimate {
-                seconds,
-                low_seconds: None,
-                learned: false,
-            })
-    })
-}
-
-fn shader_whole_percent(percent: f64) -> Option<u32> {
-    if !percent.is_finite() {
-        return None;
-    }
-    let share = (percent / 100.0).clamp(0.0, 1.0);
-    let cap = if share < 1.0 { 99 } else { 100 };
-    Some(((share * 100.0 + 1e-9).floor() as u32).min(cap))
-}
-
-fn friendly_shader_status(raw: &str) -> String {
-    match raw.trim() {
-        "Ready to compile" => "Ready to prepare".into(),
-        "Linking pipelines" => "Preparing shaders".into(),
-        "Compiling its first launch" => "Preparing shaders for its first launch".into(),
-        "Every game is compiled" => "All games are ready".into(),
-        other => other.to_string(),
-    }
-}
-
-fn shader_poster_subtitle(
-    sg: &exo_rpc::ShaderSnapGame,
-    place: Option<usize>,
-    estimate: Option<&exo_rpc::ShaderEstimate>,
-) -> String {
-    if sg.compiling {
-        if let Some(pct) = sg.percent.and_then(shader_whole_percent) {
-            return format!("Compiling · {pct}%");
-        }
-        return sg
-            .status_text
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(friendly_shader_status)
-            .unwrap_or_else(|| "Preparing shaders".into());
-    }
-    let time = if place.is_some() || sg.in_add_all_ready {
-        estimate.map(format_shader_estimate)
-    } else {
-        None
-    };
-    if let Some(pos) = place {
-        let head = if pos == 1 {
-            "Next".to_string()
-        } else {
-            format!("#{pos}")
-        };
-        return match time {
-            Some(t) => format!("{head} · {t}"),
-            None => head,
-        };
-    }
-    time.or_else(|| sg.status_text.as_deref().map(friendly_shader_status))
-        .unwrap_or_default()
-}
-
 fn shader_prepare_subtitle(sg: &exo_rpc::ShaderPrepareGame) -> String {
     match sg.state.as_str() {
         "running" => "Preparing shaders for its first launch".into(),
@@ -1579,34 +1410,6 @@ fn shader_prepare_subtitle(sg: &exo_rpc::ShaderPrepareGame) -> String {
     }
 }
 
-fn shader_eta_text(span: ShaderSpan, floor: bool, running: bool) -> Option<String> {
-    if span.high <= 0.0 {
-        return None;
-    }
-    let left = if running { " left" } else { "" };
-    if floor {
-        return (span.low >= 60.0).then(|| format!("over {}{left}", shader_round_span(span.low)));
-    }
-    if !span.learned {
-        return Some(format!("{}{left}", shader_range_text(span.low, span.high)));
-    }
-    if span.high < 60.0 {
-        return Some(format!("under a minute{left}"));
-    }
-    Some(format!("about {}{left}", shader_round_span(span.high)))
-}
-
-fn shader_summary_line(left: usize, working: bool, eta: Option<String>) -> String {
-    let games = if left == 1 { "game" } else { "games" };
-    match (left, working, eta) {
-        (0, _, _) => String::new(),
-        (n, true, Some(t)) => format!("Compiling {n} {games}, {t}"),
-        (n, true, None) => format!("Compiling {n} {games}"),
-        (n, false, Some(t)) => format!("{n} {games} to compile, {t} in all"),
-        (n, false, None) => format!("{n} {games} to compile"),
-    }
-}
-
 struct ShaderTile<'a> {
     id: String,
     title: String,
@@ -1614,31 +1417,11 @@ struct ShaderTile<'a> {
     game: Option<&'a exo_rpc::Game>,
     queued: bool,
     prepare: bool,
+    live_active: bool,
+    stalled: bool,
+    interactive: bool,
     progress: Option<Option<f32>>,
     pill: String,
-}
-
-fn shader_title(raw: &str) -> String {
-    strip_trademarks(raw)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn shader_pill(compiling: bool, percent: Option<f64>, queued: bool, good: bool) -> String {
-    if compiling {
-        return match percent.and_then(shader_whole_percent) {
-            Some(pct) => format!("Compiling {pct}%"),
-            None => "Compiling".into(),
-        };
-    }
-    if queued {
-        return "Queued".into();
-    }
-    if good {
-        return "Up to date".into();
-    }
-    "Compile".into()
 }
 
 fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> El {
@@ -1657,17 +1440,27 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             )
         }
     };
-    let ring = el()
-        .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
-        .radius(RADIUS_CARD + 4.0)
-        .continuous_corners()
-        .border(2.0, art_ring())
-        .group_opacity(0.0, 1.0)
-        .motion_intent(MotionIntent::CUT)
-        .inert();
-    let busy = tile.progress.is_some();
+    let busy = tile.live_active || tile.progress.is_some();
     let mut poster = el().w_full().aspect_ratio(2.0 / 3.0).child(art);
-    if let Some(Some(done)) = tile.progress {
+    if tile.live_active {
+        poster = poster.child(
+            el().key(format!("shader-fill-{}", tile.id))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_CARD)
+                .continuous_corners()
+                .clip_rounded(RADIUS_CARD)
+                .inert()
+                .on_layout_tx(|s: &mut AppState, rect, tx| {
+                    s.pc.shaders_board.set_poster_size(rect[2], rect[3]);
+                    tx.live_only();
+                })
+                .child(
+                    el().size(0.0, 0.0)
+                        .fill(scrim_fill())
+                        .live_rect(&s.pc.shaders_board.live.poster_scrim_rect),
+                ),
+        );
+    } else if let Some(Some(done)) = tile.progress {
         let done = done.clamp(0.0, 1.0);
         poster = poster.child(
             col()
@@ -1686,29 +1479,65 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
                 .child(el().w_full().grow(done).motion(SPRING_MOVE)),
         );
     }
-    let mut pill = row()
-        .key(format!("shader-pill-{}", tile.id))
-        .pin(Some(8.0), None, None, Some(8.0))
-        .h(24.0)
-        .px(10.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
-        .border(1.0, glass_rim())
-        .inert()
-        .child(
+    if tile.live_active || !tile.pill.is_empty() {
+        let pill_text = if tile.live_active {
+            text("")
+                .key(format!("shader-pill-text-{}", tile.id))
+                .live_text(&s.pc.shaders_board.live.active_pill)
+                .font(type_small())
+                .color(FG)
+        } else {
             text(tile.pill.clone())
                 .key(format!("shader-pill-text-{}-{}", tile.id, tile.pill))
                 .transition(swap())
                 .font(type_small())
-                .color(FG),
-        );
-    if !busy && !tile.queued {
-        pill = pill
-            .group_opacity(0.0, 1.0)
-            .motion_intent(MotionIntent::CUT);
+                .color(FG)
+        };
+        let mut pill = row()
+            .key(format!("shader-pill-{}", tile.id))
+            .pin(Some(8.0), None, None, Some(8.0))
+            .h(24.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_PILL)
+            .fill(glass_still_control_fill())
+            .border(1.0, glass_rim())
+            .inert()
+            .child(pill_text);
+        if !busy && !tile.queued && !tile.stalled && tile.interactive {
+            pill = pill
+                .group_opacity(0.0, 1.0)
+                .motion_intent(MotionIntent::CUT);
+        }
+        poster = poster.child(pill);
     }
-    let poster = poster.child(pill).child(ring);
+    if tile.interactive {
+        let ring = el()
+            .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
+            .radius(RADIUS_CARD + 4.0)
+            .continuous_corners()
+            .border(2.0, art_ring())
+            .group_opacity(0.0, 1.0)
+            .motion_intent(MotionIntent::CUT)
+            .inert();
+        poster = poster.child(ring);
+    }
+    let sub_node = if tile.live_active {
+        text("")
+            .key(format!("shader-sub-{}", tile.id))
+            .live_text(&s.pc.shaders_board.live.active_sub)
+            .font(type_small())
+            .color(fg_muted())
+            .w_full()
+            .truncate_fade()
+    } else {
+        text(tile.sub.clone())
+            .key(format!("shader-sub-{}-{}", tile.id, tile.sub))
+            .transition(swap())
+            .font(type_small())
+            .color(if tile.stalled { warn() } else { fg_muted() })
+            .truncate()
+    };
     let info = col()
         .w_full()
         .gap(1.0)
@@ -1718,57 +1547,84 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
                 .color(FG)
                 .truncate(),
         )
-        .child(
-            text(tile.sub.clone())
-                .key(format!("shader-sub-{}-{}", tile.id, tile.sub))
-                .transition(swap())
-                .font(type_small())
-                .color(fg_muted())
-                .truncate(),
-        );
-    let gid = tile.id.clone();
-    let queued = tile.queued;
-    let prep = tile.prepare;
+        .child(sub_node);
     let mut node = col()
         .key(format!("shader-game-{}", tile.id))
-        .role("button")
-        .label(format!("{}, {}", tile.title, tile.pill))
-        .description(tile.sub.clone())
-        .busy(busy)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(2.0, 2.0, FG)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
         .grow(1.0)
         .min_w(0.0)
-        .gap(8.0)
-        .on_press(move |s: &mut AppState| {
-            if prep {
-                if queued {
-                    s.cancel_shader_prepare(&gid);
+        .gap(8.0);
+    if tile.interactive {
+        let gid = tile.id.clone();
+        let queued = tile.queued;
+        let prep = tile.prepare;
+        let stalled = tile.stalled;
+        let a11y_label = if tile.live_active {
+            format!("{}, Compiling", tile.title)
+        } else {
+            format!("{}, {}", tile.title, tile.pill)
+        };
+        let a11y_desc = if tile.live_active {
+            "Compiling shaders".to_string()
+        } else {
+            tile.sub.clone()
+        };
+        node = node
+            .role("button")
+            .label(a11y_label)
+            .description(a11y_desc)
+            .busy(busy)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .focus_ring(2.0, 2.0, FG)
+            .hit()
+            .press_on_down()
+            .press_scale(PRESS_SCALE)
+            .hover_group()
+            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .motion(SPRING_QUICK)
+            .on_press(move |s: &mut AppState| {
+                if stalled {
+                    s.retry_stalled_shaders();
+                } else if prep {
+                    if queued {
+                        s.cancel_shader_prepare(&gid);
+                    } else {
+                        s.compile_shaders_all();
+                    }
+                } else if queued {
+                    s.run_shaders_steps(
+                        &format!("game:{gid}"),
+                        vec![("queue.remove", json!({ "id": gid }))],
+                    );
                 } else {
-                    s.compile_shaders_all();
+                    s.run_shaders_steps(
+                        &format!("game:{gid}"),
+                        vec![("game.compile", json!({ "id": gid }))],
+                    );
                 }
-            } else if queued {
-                s.run_shaders_steps(
-                    &format!("game:{gid}"),
-                    vec![("queue.remove", json!({ "id": gid }))],
-                );
-            } else {
-                s.run_shaders_steps(
-                    &format!("game:{gid}"),
-                    vec![("game.compile", json!({ "id": gid }))],
-                );
-            }
-        })
-        .child(poster)
-        .child(info);
-    if let Some(progress) = tile.progress {
+            });
+    }
+    node = node.child(poster).child(info);
+    if tile.live_active {
+        node = node.child(
+            el().key(format!("shader-progress-{}", tile.id))
+                .w_full()
+                .h(SHADER_PROGRESS_BAR_H)
+                .radius(1.5)
+                .fill(track_fill())
+                .clip_rounded(1.5)
+                .on_layout_tx(|s: &mut AppState, rect, tx| {
+                    s.pc.shaders_board.set_bar_width(rect[2]);
+                    tx.live_only();
+                })
+                .child(
+                    el().size(0.0, SHADER_PROGRESS_BAR_H)
+                        .radius(1.5)
+                        .fill(FG)
+                        .live_rect(&s.pc.shaders_board.live.bar_rect),
+                ),
+        );
+    } else if let Some(progress) = tile.progress {
         node = node.child(activity_bar(
             format!("shader-progress-{}", tile.id),
             progress,
@@ -3002,155 +2858,49 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .child(enters(auto_tune_card, 0.0))
         .child(enters(health_card, 1.5));
 
-    let shaders_working = s.pc.shaders_queue_running
-        || s.pc.shaders_queue_current_id.is_some()
-        || s.pc.shader_snap_games.iter().any(|g| g.compiling);
-    let ready_ids: Vec<String> =
-        s.pc.shader_snap_games
-            .iter()
-            .filter(|g| g.in_add_all_ready && !g.queued && !g.compiling)
-            .map(|g| g.id.clone())
-            .collect();
-
     let cols = shader_columns(s.chrome.top_bar_width);
     let cap = cols * SHADER_ROWS;
     let show_all = s.pc.shaders_show_all;
     let visible_limit = if show_all { usize::MAX } else { cap };
 
-    let shaders_absent = s.pc.shaders.as_ref().is_some_and(|sh| !sh.present);
-    let (shader_list, total_shader_count, base_shader_summary) = if shaders_absent {
-        (Vec::new(), 0usize, String::new())
-    } else if !s.pc.shader_snap_games.is_empty() {
-        let current = s.pc.shader_snap_games.iter().find(|g| g.compiling);
-        let current_id = current.map(|g| g.id.as_str());
-        let waiting: Vec<&exo_rpc::ShaderSnapGame> =
-            s.pc.shader_snap_games
-                .iter()
-                .filter(|g| g.queued && Some(g.id.as_str()) != current_id)
-                .collect();
-        let mut ready: Vec<&exo_rpc::ShaderSnapGame> =
-            s.pc.shader_snap_games
-                .iter()
-                .filter(|g| g.in_add_all_ready && !g.queued && Some(g.id.as_str()) != current_id)
-                .collect();
-        ready.sort_by(|a, b| {
-            let ta = resolve_shader_estimate(a, &s.pc.shader_estimates)
-                .map(|e| e.seconds)
-                .unwrap_or(f64::INFINITY);
-            let tb = resolve_shader_estimate(b, &s.pc.shader_estimates)
-                .map(|e| e.seconds)
-                .unwrap_or(f64::INFINITY);
-            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let mut rest: Vec<&exo_rpc::ShaderSnapGame> = s
-            .pc
-            .shader_snap_games
-            .iter()
-            .filter(|g| {
-                Some(g.id.as_str()) != current_id
-                    && !g.queued
-                    && !g.in_add_all_ready
-                    && (g.error.is_some() || matches!(g.tone.as_deref(), Some("warn" | "primary")))
-            })
-            .collect();
-        rest.sort_by_key(|g| match g.tone.as_deref() {
-            Some("warn" | "primary") => 1000_u32,
-            Some("good") => 2000,
-            _ => 3000,
-        });
+    let rebuild_notice = s.pc.shaders_rebuild.as_ref().map(|rb| ShaderRebuildNotice {
+        state: rb.state.clone(),
+        ready: rb.ready.max(0) as usize,
+        total: rb.total.max(0) as usize,
+    });
+    let board = s.pc.shaders_board.view_model(
+        &s.pc.shader_estimates,
+        rebuild_notice.as_ref(),
+        visible_limit,
+    );
 
-        let working = current.is_some();
-        let mut total = ShaderSpan {
-            low: 0.0,
-            high: 0.0,
-            learned: true,
-        };
-        let mut unknown = 0usize;
-        if let Some(cur) = current {
-            if let Some(est) = resolve_shader_estimate(cur, &s.pc.shader_estimates) {
-                let share = 1.0 - (cur.percent.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0);
-                let span = shader_span(&est, share);
-                total.low += span.low;
-                total.high += span.high;
-                total.learned &= span.learned;
-            } else {
-                unknown += 1;
-            }
-        }
-        let counted: Vec<&exo_rpc::ShaderSnapGame> = if working {
-            waiting.clone()
-        } else {
-            waiting.iter().chain(ready.iter()).copied().collect()
-        };
-        for sg in &counted {
-            if let Some(est) = resolve_shader_estimate(sg, &s.pc.shader_estimates) {
-                let span = shader_span(&est, 1.0);
-                total.low += span.low;
-                total.high += span.high;
-                total.learned &= span.learned;
-            } else {
-                unknown += 1;
-            }
-        }
-        let left_count = if working {
-            waiting.len() + usize::from(current.is_some())
-        } else {
-            waiting.len() + ready.len()
-        };
-        let eta = if working || left_count > 0 {
-            shader_eta_text(total, unknown > 0, working)
-        } else {
-            None
-        };
-        let summary = shader_summary_line(left_count, working, eta);
-
-        let mut ordered: Vec<(&exo_rpc::ShaderSnapGame, Option<usize>)> = Vec::new();
-        if let Some(cur) = current {
-            ordered.push((cur, None));
-        }
-        for (i, sg) in waiting.iter().enumerate() {
-            ordered.push((sg, Some(i + 1)));
-        }
-        for sg in &ready {
-            ordered.push((sg, None));
-        }
-        for sg in &rest {
-            ordered.push((sg, None));
-        }
-
-        let total_count = ordered.len();
-        let list = ordered
+    let (shader_list, total_shader_count, summary_view) = if !board.present {
+        (Vec::new(), 0usize, ShaderSummaryView::None)
+    } else if board.has_games || !board.can_compile {
+        let list = board
+            .tiles
             .into_iter()
-            .take(visible_limit)
-            .map(|(sg, place)| {
-                let est = resolve_shader_estimate(sg, &s.pc.shader_estimates);
-                let sub = shader_poster_subtitle(sg, place, est.as_ref());
+            .map(|t| {
                 let g = s
                     .games
                     .iter()
-                    .find(|g| g.id == sg.id || g.title.eq_ignore_ascii_case(&sg.name));
-                let percent = sg.percent.or_else(|| {
-                    (s.pc.shaders_queue_current_id.as_deref() == Some(sg.id.as_str()))
-                        .then_some(s.pc.shaders_queue_current_pct)
-                        .flatten()
-                });
-                let progress = sg
-                    .compiling
-                    .then(|| percent.map(|p| (p / 100.0).clamp(0.0, 1.0) as f32));
-                let up_to_date = !sg.in_add_all_ready && sg.tone.as_deref() == Some("good");
+                    .find(|g| g.id == t.id || g.title.eq_ignore_ascii_case(&t.raw_name));
                 ShaderTile {
-                    id: sg.id.clone(),
-                    title: shader_title(&sg.name),
-                    sub,
+                    id: t.id,
+                    title: t.title,
+                    sub: t.subtitle,
                     game: g,
-                    queued: sg.queued,
+                    queued: t.queued,
                     prepare: false,
-                    progress,
-                    pill: shader_pill(sg.compiling, percent, sg.queued, up_to_date),
+                    live_active: t.live_active,
+                    stalled: t.stalled,
+                    interactive: t.interactive,
+                    progress: None,
+                    pill: t.pill,
                 }
             })
             .collect();
-        (list, total_count, summary)
+        (list, board.total_tile_count, board.summary)
     } else if !s.pc.shader_games.is_empty() {
         let total_count = s.pc.shader_games.len();
         let list: Vec<_> =
@@ -3170,6 +2920,9 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                         game: g,
                         queued: running,
                         prepare: true,
+                        live_active: false,
+                        stalled: false,
+                        interactive: true,
                         progress: running.then_some(None),
                         pill: shader_pill(running, None, false, false),
                     }
@@ -3179,7 +2932,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             "{total_count} {}",
             if total_count == 1 { "game" } else { "games" }
         );
-        (list, total_count, summary)
+        (list, total_count, ShaderSummaryView::Static(summary))
     } else if s.status == HostStatus::Standalone {
         let total_count = s.games.iter().filter(|g| g.installed).count();
         let list: Vec<_> = s
@@ -3194,6 +2947,9 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 game: Some(g),
                 queued: false,
                 prepare: true,
+                live_active: false,
+                stalled: false,
+                interactive: true,
                 progress: None,
                 pill: shader_pill(false, None, false, false),
             })
@@ -3202,22 +2958,10 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             "{total_count} {}",
             if total_count == 1 { "game" } else { "games" }
         );
-        (list, total_count, summary)
+        (list, total_count, ShaderSummaryView::Static(summary))
     } else {
-        (Vec::new(), 0usize, String::new())
+        (Vec::new(), 0usize, board.summary)
     };
-
-    let rebuild_summary = s.pc.shaders_rebuild.as_ref().and_then(|rb| {
-        (!matches!(rb.state.as_str(), "idle" | "done" | "")).then(|| {
-            format!(
-                "Getting ready for the new driver · {} of {} {}",
-                rb.ready,
-                rb.total,
-                if rb.total == 1 { "game" } else { "games" }
-            )
-        })
-    });
-    let shader_summary = rebuild_summary.unwrap_or(base_shader_summary);
 
     let mut shader_rows = col().w_full().gap(18.0);
     for (row_idx, chunk) in shader_list.chunks(cols).enumerate() {
@@ -3258,21 +3002,21 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     }
 
     let mut shader_actions = row().gap(8.0).center_y();
-    if !shaders_absent {
+    if board.present {
         shader_actions = shader_actions.child(
-            menu_btn(
+            menu_btn_builder(
                 "shaders-refresh".into(),
-                if s.pc.shaders_scanning || s.pc.shaders_busy.as_deref() == Some("scan") {
+                if board.scanning {
                     "Scanning…"
                 } else {
                     "Refresh"
                 },
                 false,
                 false,
-                false,
+                board.scan_disabled,
             )
             .on_press(|s: &mut AppState| {
-                if s.pc.shaders.as_ref().is_some_and(|sh| sh.present) {
+                if s.pc.shaders_board.core.present {
                     s.run_shaders_steps("scan", vec![("scan", json!({}))]);
                 } else {
                     s.load_pc_exo_ai();
@@ -3280,53 +3024,101 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             }),
         );
 
-        if shaders_working {
-            let paused = s.pc.shaders_queue_paused;
-            shader_actions = shader_actions
-                .child(
-                    menu_btn(
-                        "shaders-pause".into(),
-                        if paused { "Resume" } else { "Pause" },
-                        false,
-                        false,
-                        false,
+        match board.header_action {
+            ShaderHeaderAction::None => {}
+            ShaderHeaderAction::Retry { show_stop } => {
+                shader_actions = shader_actions.child(
+                    menu_btn_builder("shaders-retry".into(), "Try again", true, false, false)
+                        .on_press(|s: &mut AppState| s.retry_stalled_shaders()),
+                );
+                if show_stop {
+                    shader_actions = shader_actions.child(
+                        menu_btn_builder("shaders-stop".into(), "Stop", false, false, false)
+                            .on_press(|s: &mut AppState| {
+                                s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
+                            }),
+                    );
+                }
+            }
+            ShaderHeaderAction::PauseStop { paused } => {
+                shader_actions = shader_actions
+                    .child(
+                        menu_btn_builder(
+                            "shaders-pause".into(),
+                            if paused { "Resume" } else { "Pause" },
+                            false,
+                            false,
+                            false,
+                        )
+                        .on_press(move |s: &mut AppState| {
+                            let m = if paused {
+                                "queue.resume"
+                            } else {
+                                "queue.pause"
+                            };
+                            s.run_shaders_steps("pause", vec![(m, json!({}))]);
+                        }),
                     )
-                    .on_press(move |s: &mut AppState| {
-                        let m = if paused {
-                            "queue.resume"
-                        } else {
-                            "queue.pause"
-                        };
-                        s.run_shaders_steps("pause", vec![(m, json!({}))]);
-                    }),
-                )
-                .child(
-                    menu_btn("shaders-stop".into(), "Stop", false, false, false).on_press(
+                    .child(
+                        menu_btn_builder("shaders-stop".into(), "Stop", false, false, false)
+                            .on_press(|s: &mut AppState| {
+                                s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
+                            }),
+                    );
+            }
+            ShaderHeaderAction::StopOnly => {
+                shader_actions = shader_actions.child(
+                    menu_btn_builder("shaders-stop".into(), "Stop", false, false, false).on_press(
                         |s: &mut AppState| {
                             s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
                         },
                     ),
                 );
-        } else {
-            let ids_c = ready_ids.clone();
-            shader_actions = shader_actions.child(
-                menu_btn("shaders-compile".into(), "Compile", false, false, false).on_press(
-                    move |s: &mut AppState| {
-                        if !ids_c.is_empty() || s.pc.shaders_queue_can_start {
-                            let mut steps = Vec::new();
-                            if !ids_c.is_empty() {
-                                steps.push(("queue.add", json!({ "ids": ids_c })));
+            }
+            ShaderHeaderAction::Compile {
+                disabled,
+                ready_ids,
+                can_start_queue,
+            } => {
+                shader_actions = shader_actions.child(
+                    menu_btn_builder("shaders-compile".into(), "Compile", false, false, disabled)
+                        .on_press(move |s: &mut AppState| {
+                            if !ready_ids.is_empty() || can_start_queue {
+                                let mut steps = Vec::new();
+                                if !ready_ids.is_empty() {
+                                    steps.push(("queue.add", json!({ "ids": ready_ids })));
+                                }
+                                steps.push(("queue.start", json!({})));
+                                s.run_shaders_steps("compile", steps);
+                            } else {
+                                s.compile_shaders_all();
                             }
-                            steps.push(("queue.start", json!({})));
-                            s.run_shaders_steps("compile", steps);
-                        } else {
-                            s.compile_shaders_all();
-                        }
-                    },
-                ),
-            );
+                        }),
+                );
+            }
         }
     }
+
+    let summary_node = match summary_view {
+        ShaderSummaryView::LiveWorking => Some(
+            text("")
+                .key("exo-ai-shaders-summary")
+                .live_text(&s.pc.shaders_board.live.summary)
+                .font(type_small())
+                .color(fg_muted())
+                .w_full()
+                .truncate_fade(),
+        ),
+        ShaderSummaryView::Static(shader_summary) => Some(
+            text(shader_summary.clone())
+                .key(format!("exo-ai-shaders-summary-{shader_summary}"))
+                .transition(swap())
+                .font(type_small())
+                .color(fg_muted())
+                .truncate(),
+        ),
+        ShaderSummaryView::None => None,
+    };
 
     let mut shaders_card = exo_card("exo-ai-shaders-card")
         .child(card_head(
@@ -3334,38 +3126,48 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .gap(2.0)
                 .min_w(0.0)
                 .child(card_title("exo-ai-shaders-title", "Shaders"))
-                .children((!shader_summary.is_empty()).then(|| {
-                    text(shader_summary.clone())
-                        .key(format!("exo-ai-shaders-summary-{shader_summary}"))
-                        .transition(swap())
-                        .font(type_small())
-                        .color(fg_muted())
-                        .truncate()
-                })),
+                .children(summary_node),
             shader_actions,
         ))
         .child(el().w_full().mt(10.0).h(1.0).fill(float_line()));
 
-    if let Some(ref off_msg) = s.pc.shaders_cache_off {
+    if let Some(reduced_line) = board.reduced_line {
+        shaders_card = shaders_card.child(
+            el().w_full().py(8.0).child(
+                text(reduced_line)
+                    .key("exo-ai-shaders-reduced")
+                    .font(type_small())
+                    .color(fg_muted())
+                    .wrap(),
+            ),
+        );
+    }
+    if let Some(stalled_line) = board.stalled_line {
+        shaders_card = shaders_card.child(
+            el().w_full().py(8.0).child(
+                text(stalled_line)
+                    .key("exo-ai-shaders-stalled")
+                    .font(type_small())
+                    .color(warn())
+                    .wrap(),
+            ),
+        );
+    }
+    if let Some((off_msg, cache_disabled)) = board.cache_off {
         shaders_card = shaders_card.child(
             row()
                 .w_full()
                 .py(8.0)
                 .justify_between()
                 .center_y()
+                .child(text(off_msg).font(type_small()).color(warn()).wrap())
                 .child(
-                    text(off_msg.clone())
-                        .font(type_small())
-                        .color(warn())
-                        .wrap(),
-                )
-                .child(
-                    menu_btn(
+                    menu_btn_builder(
                         "shaders-cache-unlimited".into(),
                         "Set unlimited",
                         true,
                         false,
-                        false,
+                        cache_disabled,
                     )
                     .on_press(|s: &mut AppState| {
                         s.run_shaders_steps(
@@ -3376,15 +3178,15 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 ),
         );
     }
-    if let Some(ref old_note) = s.pc.shaders_old_driver_note {
+    if let Some((old_note, free_disabled)) = board.old_driver_note {
         shaders_card = shaders_card.child(
             row().w_full().py(6.0).justify_end().child(
-                menu_btn(
+                menu_btn_builder(
                     "shaders-free-old".into(),
                     format!("Free old cache ({old_note})"),
                     false,
                     false,
-                    false,
+                    free_disabled,
                 )
                 .on_press(|s: &mut AppState| {
                     s.run_shaders_steps("free-old", vec![("cache.freeOldDriver", json!({}))]);
@@ -3392,35 +3194,37 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             ),
         );
     }
-    if let Some(ref err) = s.pc.shaders_error {
+    if let Some(err) = board.error_line {
         shaders_card = shaders_card.child(
-            el().w_full()
-                .py(4.0)
-                .child(text(err.clone()).font(type_small()).color(bad()).wrap()),
-        );
-    }
-    if s.pc.shaders.as_ref().is_some_and(|sh| !sh.present) && shader_list.is_empty() {
-        shaders_card = shaders_card.child(
-            el().w_full().py(16.0).child(
-                text("Exo Shaders is missing from this install. Reinstall Exo to repair it.")
-                    .key("exo-ai-shaders-missing")
-                    .font(type_body())
-                    .color(fg_muted())
+            el().w_full().py(4.0).child(
+                text(err)
+                    .key("exo-ai-shaders-error")
+                    .font(type_small())
+                    .color(bad())
                     .wrap(),
             ),
         );
-    } else if shader_list.is_empty() && !s.pc.shaders_scanning {
-        shaders_card = shaders_card.child(
-            el().w_full().py(16.0).child(
-                text(if !s.pc.shader_snap_games.is_empty() {
-                    "All games are ready"
-                } else {
-                    "No games found"
-                })
-                .font(type_body())
-                .color(fg_muted()),
-            ),
-        );
+    }
+    if !board.present && shader_list.is_empty() {
+        if let Some(msg) = board.empty_message {
+            shaders_card = shaders_card.child(
+                el().w_full().py(16.0).child(
+                    text(msg)
+                        .key("exo-ai-shaders-missing")
+                        .font(type_body())
+                        .color(fg_muted())
+                        .wrap(),
+                ),
+            );
+        }
+    } else if shader_list.is_empty() && !board.scanning {
+        if let Some(msg) = board.empty_message {
+            shaders_card = shaders_card.child(
+                el().w_full()
+                    .py(16.0)
+                    .child(text(msg).font(type_body()).color(fg_muted())),
+            );
+        }
     } else {
         shaders_card = shaders_card.child(el().w_full().pt(12.0).child(shader_rows));
     }
@@ -3483,7 +3287,7 @@ mod tests {
         assert!(!super::exo_ai_stacks(0.0));
         assert!(!super::exo_ai_stacks(1920.0));
         let mut state = AppState::default();
-        state.pc.shaders = Some(exo_rpc::ShadersAddonStatus {
+        state.set_shaders_addon(&crate::shaders_board::ShaderAddonNotice {
             present: false,
             ..Default::default()
         });
@@ -3608,7 +3412,9 @@ mod tests {
             let tops: Vec<f32> = rt
                 .state
                 .pc
-                .shader_snap_games
+                .shaders_board
+                .core
+                .games
                 .iter()
                 .filter_map(|g| rt.presented(&format!("shader-game-{}", g.id)))
                 .map(|(r, _)| r[1])
@@ -3683,29 +3489,38 @@ mod tests {
 
     fn proof_state() -> AppState {
         let mut s = AppState::default();
-        let est = |seconds: f64| exo_rpc::ShaderEstimate {
+        let est = |seconds: f64| crate::shaders_board::ShaderEstimateInfo {
             seconds,
             low_seconds: None,
             learned: false,
         };
-        let snap = |id: &str, name: &str, seconds: f64| exo_rpc::ShaderSnapGame {
-            id: id.into(),
-            name: name.into(),
-            status_text: Some("Ready to compile".into()),
-            in_add_all_ready: true,
-            estimate: Some(est(seconds)),
-            ..Default::default()
-        };
-        s.pc.shader_snap_games = vec![
-            snap("demo:cyberpunk", "Cyberpunk 2077", 140.0),
-            snap("demo:elden", "Elden Ring", 260.0),
-            snap("demo:bg3", "Baldur's Gate 3", 610.0),
-            snap("demo:hd2", "Helldivers 2", 900.0),
-            snap("demo:cs2", "Counter-Strike 2", 70.0),
-            snap("demo:hades2", "Hades II", 45.0),
-            snap("demo:apex", "Apex Legends", 420.0),
-            snap("demo:aw2", "Alan Wake 2", 1500.0),
-        ];
+        let snap_game =
+            |id: &str, name: &str, seconds: f64| crate::shaders_board::ShaderSnapshotGame {
+                id: id.into(),
+                name: name.into(),
+                status_text: Some("Ready to compile".into()),
+                in_add_all_ready: true,
+                estimate: Some(est(seconds)),
+                ..Default::default()
+            };
+        s.apply_shaders_snapshot(
+            &crate::shaders_board::ShaderSnapshot {
+                rev: 0,
+                status: Some("idle".into()),
+                games: Some(vec![
+                    snap_game("demo:cyberpunk", "Cyberpunk 2077", 140.0),
+                    snap_game("demo:elden", "Elden Ring", 260.0),
+                    snap_game("demo:bg3", "Baldur's Gate 3", 610.0),
+                    snap_game("demo:hd2", "Helldivers 2", 900.0),
+                    snap_game("demo:cs2", "Counter-Strike 2", 70.0),
+                    snap_game("demo:hades2", "Hades II", 45.0),
+                    snap_game("demo:apex", "Apex Legends", 420.0),
+                    snap_game("demo:aw2", "Alan Wake 2", 1500.0),
+                ]),
+                ..Default::default()
+            },
+            None,
+        );
         s.switch_room(Room::ExoAi);
         s
     }
@@ -3802,13 +3617,39 @@ mod tests {
                 }
             }
             live.pc.auto_tune_open = Some(crate::pc_state::AutoTuneStageId::System);
-            live.pc.shaders_queue_running = true;
-            if let Some(g) = live.pc.shader_snap_games.get_mut(2) {
-                g.compiling = true;
-                g.percent = Some(42.0);
-            }
-            if let Some(g) = live.pc.shader_snap_games.get_mut(4) {
+            if let Some(g) = live.pc.shaders_board.core.games.get_mut(4) {
                 g.queued = true;
+            }
+            if let Some((id, name)) = live
+                .pc
+                .shaders_board
+                .core
+                .games
+                .get(2)
+                .map(|g| (g.id.clone(), g.name.clone()))
+            {
+                let prog =
+                    |rev: u64, done: u64, pct: f64| crate::shaders_board::ShaderProgressUpdate {
+                        rev,
+                        queue: crate::shaders_board::ShaderQueueSnapshot {
+                            running: true,
+                            compiling: true,
+                            current: Some(crate::shaders_board::ShaderQueueCurrent {
+                                id: id.clone(),
+                                name: Some(name.clone()),
+                                stage: Some("warming".into()),
+                                stage_text: Some("Compiling".into()),
+                                done: Some(done),
+                                total: Some(1000),
+                                percent: Some(pct),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+                live.apply_shaders_progress(&prog(1, 0, 0.0), None);
+                live.apply_shaders_progress(&prog(2, 420, 42.0), None);
             }
             if let Some(part) = live.pc.auto_tune.as_mut().and_then(|t| t.parts.first_mut()) {
                 part.state = "testing".into();
@@ -4059,7 +3900,7 @@ mod tests {
         );
         let mut s = proof_state();
         add_shader_games(&mut s, 14);
-        let total = s.pc.shader_snap_games.len();
+        let total = s.pc.shaders_board.core.games.len();
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
@@ -4067,7 +3908,9 @@ mod tests {
         let count = |rt: &Runtime<AppState>| {
             rt.state
                 .pc
-                .shader_snap_games
+                .shaders_board
+                .core
+                .games
                 .iter()
                 .filter(|g| rt.find(&format!("shader-game-{}", g.id)).is_some())
                 .count()
@@ -4090,17 +3933,693 @@ mod tests {
         assert_eq!(super::shader_pill(false, None, true, false), "Queued");
         assert_eq!(super::shader_pill(false, None, false, true), "Up to date");
         assert_eq!(super::shader_pill(false, None, false, false), "Compile");
-        let mut s = proof_state();
-        s.pc.shaders_queue_running = true;
-        s.pc.shader_snap_games[2].compiling = true;
-        s.pc.shader_snap_games[2].percent = Some(42.0);
-        let id = s.pc.shader_snap_games[2].id.clone();
+
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[2].id.clone();
+        let name = s.pc.shaders_board.core.games[2].name.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 1,
+                        "app": { "status": "compiling", "scanning": false },
+                        "queue": {
+                            "running": true,
+                            "compiling": true,
+                            "paused": false,
+                            "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 0, "total": 1000, "percent": 0.0 },
+                            "waiting": [],
+                            "finished": []
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.presented(&format!("shader-fill-{id}")).is_none());
+
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "progress".into(),
+                    data: serde_json::json!({
+                        "rev": 2,
+                        "queue": {
+                            "running": true,
+                            "compiling": true,
+                            "paused": false,
+                            "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 420, "total": 1000, "percent": 42.0 },
+                            "waiting": [],
+                            "finished": []
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.presented(&format!("shader-fill-{id}")).is_some());
+        assert!(rt.presented(&format!("shader-pill-text-{id}")).is_some());
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_pill.get().as_ref(),
+            "Compiling 42%"
+        );
+    }
+
+    #[test]
+    fn exo_ai_shaders_advancing_progress_shows_compiling_and_zero_commits_per_tick() {
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[0].id.clone();
+        let name = s.pc.shaders_board.core.games[0].name.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        rt.check_live_only(false);
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        let send_ev = |rt: &mut Runtime<AppState>, ev_name: &str, data: serde_json::Value| {
+            rt.update_if(|st, tx| {
+                st.apply_host_event_with_tx(
+                    exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                        name: ev_name.into(),
+                        data,
+                    }),
+                    Some(tx),
+                )
+            });
+        };
+
+        send_ev(
+            &mut rt,
+            "state",
+            serde_json::json!({
+                "rev": 1,
+                "app": { "status": "compiling", "scanning": false },
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 0, "total": 1000, "percent": 0.0 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::WaitingForProgress
+        );
+        assert!(rt.presented(&format!("shader-progress-{id}")).is_none());
+        assert!(rt.find("shaders-pause").is_none());
+
+        send_ev(
+            &mut rt,
+            "progress",
+            serde_json::json!({
+                "rev": 2,
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 100, "total": 1000, "percent": 10.0 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Working
+        );
+        assert!(rt.presented(&format!("shader-progress-{id}")).is_some());
+        assert!(rt.presented(&format!("shader-fill-{id}")).is_some());
+        assert!(rt.presented("shaders-pause").is_some());
+        assert!(rt.presented("shaders-stop").is_some());
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_pill.get().as_ref(),
+            "Compiling 10%"
+        );
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_sub.get().as_ref(),
+            "10% · 100 of 1,000 shaders"
+        );
+        assert!(
+            rt.state
+                .pc
+                .shaders_board
+                .live
+                .summary
+                .get()
+                .contains("100 of 1,000 shaders")
+        );
+        assert!(
+            !rt.state
+                .pc
+                .shaders_board
+                .live
+                .summary
+                .get()
+                .to_ascii_lowercase()
+                .contains("pipeline")
+        );
+
+        let commits_before = rune::commit_generation();
+        let rt_commits_before = rt.stats.commits;
+        let bar_before = rt.state.pc.shaders_board.live.bar_rect.get()[2];
+        for step in 1..=10_u64 {
+            let done = 100 + step * 80;
+            let pct = done as f64 / 10.0;
+            send_ev(
+                &mut rt,
+                "progress",
+                serde_json::json!({
+                    "rev": 2 + step,
+                    "queue": {
+                        "running": true,
+                        "compiling": true,
+                        "paused": false,
+                        "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": done, "total": 1000, "percent": pct },
+                        "waiting": [],
+                        "finished": []
+                    }
+                }),
+            );
+            rt.frame(0.25);
+        }
+        assert_eq!(rune::commit_generation() - commits_before, 0);
+        assert_eq!(rt.stats.commits - rt_commits_before, 0);
+        assert!(rt.live_only_warnings().is_empty());
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_pill.get().as_ref(),
+            "Compiling 90%"
+        );
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_sub.get().as_ref(),
+            "90% · 900 of 1,000 shaders"
+        );
+        assert!(rt.state.pc.shaders_board.live.bar_rect.get()[2] > bar_before);
+    }
+
+    #[test]
+    fn exo_ai_shaders_frozen_counters_stall_after_bound_and_heartbeat_prevents_false_stall() {
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[0].id.clone();
+        let name = s.pc.shaders_board.core.games[0].name.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        let send_ev = |rt: &mut Runtime<AppState>, ev_name: &str, data: serde_json::Value| {
+            rt.update_if(|st, tx| {
+                st.apply_host_event_with_tx(
+                    exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                        name: ev_name.into(),
+                        data,
+                    }),
+                    Some(tx),
+                )
+            });
+        };
+
+        send_ev(
+            &mut rt,
+            "state",
+            serde_json::json!({
+                "rev": 1,
+                "app": { "status": "compiling", "scanning": false },
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 10, "total": 500, "percent": 2.0 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        send_ev(
+            &mut rt,
+            "progress",
+            serde_json::json!({
+                "rev": 2,
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 20, "total": 500, "percent": 4.0, "currentItem": "ShaderA", "heartbeat": 1 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Working
+        );
+
+        rt.frame(15.0);
+        send_ev(
+            &mut rt,
+            "progress",
+            serde_json::json!({
+                "rev": 3,
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 20, "total": 500, "percent": 4.0, "currentItem": "ShaderA", "heartbeat": 2 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        rt.frame(15.0);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Working
+        );
+        assert!(rt.presented("exo-ai-shaders-stalled").is_none());
+
+        send_ev(
+            &mut rt,
+            "progress",
+            serde_json::json!({
+                "rev": 4,
+                "queue": {
+                    "running": true,
+                    "compiling": true,
+                    "paused": false,
+                    "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 20, "total": 500, "percent": 4.0, "currentItem": "ShaderA", "heartbeat": 2 },
+                    "waiting": [],
+                    "finished": []
+                }
+            }),
+        );
+        rt.frame(6.0);
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Stalled
+        );
+        assert!(rt.presented("exo-ai-shaders-stalled").is_some());
+        assert!(rt.presented("shaders-retry").is_some());
+        assert!(rt.presented(&format!("shader-progress-{id}")).is_none());
+
+        let stub_state = proof_state();
+        let stub_id = stub_state.pc.shaders_board.core.games[0].id.clone();
+        let mut stub_rt = Runtime::new(
+            stub_state,
+            shell::view,
+            (1920.0, 1500.0),
+            Env::new(true, 1.0),
+        );
+        stub_rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        let mut st_t = 0.0;
+        settle(&mut stub_rt, &mut st_t);
+        stub_rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 2,
+                        "app": { "status": "compiling", "scanning": false },
+                        "queue": { "running": true, "paused": false, "items": [{ "id": stub_id }] }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut stub_rt, &mut st_t);
+        assert_eq!(
+            stub_rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::WaitingForProgress
+        );
+        assert!(
+            stub_rt
+                .presented(&format!("shader-progress-{stub_id}"))
+                .is_none()
+        );
+        stub_rt.frame(crate::shaders_board::SHADER_STALL_TIMEOUT_SECS + 1.0);
+        settle(&mut stub_rt, &mut st_t);
+        assert_eq!(
+            stub_rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Stalled
+        );
+        assert!(stub_rt.presented("exo-ai-shaders-stalled").is_some());
+        assert!(stub_rt.presented("shaders-retry").is_some());
+    }
+
+    #[test]
+    fn exo_ai_shaders_not_supported_and_incapable_engine_show_reduced_state() {
+        let s = proof_state();
+        let first_id = s.pc.shaders_board.core.games[0].id.clone();
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
         let mut t = 0.0;
         settle(&mut rt, &mut t);
-        assert!(rt.presented(&format!("shader-fill-{id}")).is_some());
+        assert!(rt.find("shaders-compile").is_some());
+
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "addon".into(),
+                    data: serde_json::json!({
+                        "state": "running",
+                        "canCompile": false,
+                        "capabilityReason": "Precompiling is unavailable in this build."
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 1,
+                        "app": {
+                            "status": "idle",
+                            "gpu": { "driverLine": "Driver 576.28" },
+                            "cache": { "usedText": "2.4 GB", "limitText": "managed by driver" }
+                        },
+                        "games": [
+                            { "id": first_id, "name": "Cyberpunk 2077", "cacheText": "1.2 GB", "statusText": "Ready to compile" }
+                        ],
+                        "queue": { "running": false, "paused": false }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.presented("exo-ai-shaders-reduced").is_some());
+        assert!(rt.find("shaders-compile").is_none());
+        assert!(rt.find("shaders-pause").is_none());
+        assert!(rt.find("shaders-stop").is_none());
+        assert!(rt.presented("shaders-refresh").is_some());
+        assert!(rt.presented(&format!("shader-game-{first_id}")).is_some());
+        assert!(rt.presented(&format!("shader-pill-{first_id}")).is_none());
+
+        let mut s2 = proof_state();
+        s2.pc.shaders_board.core.old_driver_note = Some("2.1 GB old driver cache".into());
+        let mut rt2 = Runtime::new(s2, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t2 = 0.0;
+        settle(&mut rt2, &mut t2);
+        rt2.update(|st, _| {
+            st.apply_shaders_step_reply(
+                "free-old",
+                "cache.freeOldDriver",
+                &serde_json::json!({}),
+                &serde_json::json!({ "ok": false, "notSupported": true, "message": "Not supported on this driver." }),
+            );
+        });
+        settle(&mut rt2, &mut t2);
+        assert!(rt2.presented("exo-ai-shaders-error").is_some());
         assert!(
-            rt.presented(&format!("shader-pill-text-{id}-Compiling 42%"))
+            rt2.state
+                .pc
+                .shaders_board
+                .core
+                .disabled_actions
+                .contains("free-old")
+        );
+
+        rt2.update(|st, _| {
+            st.apply_shaders_step_reply(
+                "compile",
+                "queue.start",
+                &serde_json::json!({}),
+                &serde_json::json!({ "ok": false, "notSupported": true, "message": "Not supported" }),
+            );
+        });
+        settle(&mut rt2, &mut t2);
+        assert!(!rt2.state.pc.shaders_board.core.can_compile);
+        assert!(rt2.presented("exo-ai-shaders-reduced").is_some());
+        assert!(rt2.find("shaders-compile").is_none());
+    }
+
+    #[test]
+    fn exo_ai_shaders_zero_pipelines_shows_nothing_to_compile() {
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[0].id.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        rt.update_if(|st, tx| {
+            st.pc
+                .shaders_board
+                .note_compile_requested(&[id.clone()]);
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 5,
+                        "app": { "status": "idle", "scanning": false },
+                        "games": [
+                            { "id": id, "name": "Cyberpunk 2077", "status": "warmed", "statusText": "Warmed", "pipelines": 0, "inAddAllReady": false, "tone": "accent" }
+                        ],
+                        "queue": {
+                            "running": false,
+                            "compiling": false,
+                            "paused": false,
+                            "waiting": [],
+                            "finished": [
+                                { "id": id, "name": "Cyberpunk 2077", "stage": "done", "done": 0, "total": 0 }
+                            ]
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.game_outcomes.get(&id),
+            Some(&crate::shaders_board::ShaderGameOutcome::NothingFound)
+        );
+        assert!(
+            rt.presented(&format!(
+                "shader-sub-{id}-{}",
+                crate::shaders_board::SHADER_NOTHING_TO_COMPILE
+            ))
+            .is_some()
+        );
+        assert!(
+            rt.presented(&format!("shader-pill-text-{id}-Compiled"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn exo_ai_shaders_real_completion_shows_done_with_counts() {
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[0].id.clone();
+        let name = s.pc.shaders_board.core.games[0].name.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        rt.update_if(|st, tx| {
+            st.pc
+                .shaders_board
+                .note_compile_requested(&[id.clone()]);
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 1,
+                        "app": { "status": "compiling", "scanning": false },
+                        "games": [
+                            { "id": id, "name": name, "compiling": true, "queued": true, "inAddAllReady": false }
+                        ],
+                        "queue": {
+                            "running": true,
+                            "compiling": true,
+                            "paused": false,
+                            "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 0, "total": 1200, "percent": 0.0 },
+                            "waiting": [],
+                            "finished": []
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "progress".into(),
+                    data: serde_json::json!({
+                        "rev": 2,
+                        "queue": {
+                            "running": true,
+                            "compiling": true,
+                            "paused": false,
+                            "current": { "id": id, "name": name, "stage": "warming", "stageText": "Compiling", "done": 600, "total": 1200, "percent": 50.0 },
+                            "waiting": [],
+                            "finished": []
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Working
+        );
+
+        rt.update_if(|st, tx| {
+            st.apply_host_event_with_tx(
+                exo_rpc::HostEvent::ShadersEvent(exo_rpc::ShadersEventPayload {
+                    name: "state".into(),
+                    data: serde_json::json!({
+                        "rev": 3,
+                        "app": { "status": "idle", "scanning": false },
+                        "games": [
+                            { "id": id, "name": name, "status": "warmed", "statusText": "Warmed", "pipelines": 1200, "inAddAllReady": false, "tone": "accent" }
+                        ],
+                        "queue": {
+                            "running": false,
+                            "compiling": false,
+                            "paused": false,
+                            "waiting": [],
+                            "finished": [
+                                { "id": id, "name": name, "stage": "done", "done": 1200, "total": 1200 }
+                            ]
+                        }
+                    }),
+                }),
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            crate::shaders_board::ShaderWorkPhase::Idle
+        );
+        assert!(rt.presented(&format!("shader-progress-{id}")).is_none());
+        assert!(
+            rt.presented(&format!("shader-sub-{id}-Compiled · 1,200 shaders"))
+                .is_some()
+        );
+        assert!(
+            rt.presented("exo-ai-shaders-summary-Done · 1,200 shaders compiled")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn exo_ai_shaders_direct_in_process_snapshot_drives_board_without_rpc() {
+        use crate::shaders_board::{
+            ShaderFinishedItem, ShaderProgressUpdate, ShaderQueueCurrent, ShaderQueueSnapshot,
+            ShaderSnapshot, ShaderSnapshotGame, ShaderWorkPhase,
+        };
+        let s = proof_state();
+        let id = s.pc.shaders_board.core.games[0].id.clone();
+        let name = s.pc.shaders_board.core.games[0].name.clone();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.tick_shaders(now, tx));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        let make_progress = |rev: u64, done: u64, pct: f64| ShaderProgressUpdate {
+            rev,
+            queue: ShaderQueueSnapshot {
+                running: true,
+                compiling: true,
+                current: Some(ShaderQueueCurrent {
+                    id: id.clone(),
+                    name: Some(name.clone()),
+                    stage: Some("warming".into()),
+                    stage_text: Some("Compiling".into()),
+                    done: Some(done),
+                    total: Some(400),
+                    percent: Some(pct),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        rt.update_if(|st, tx| {
+            st.pc.shaders_board.note_compile_requested(&[id.clone()]);
+            st.apply_shaders_progress(&make_progress(1, 0, 0.0), Some(tx))
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            ShaderWorkPhase::WaitingForProgress
+        );
+
+        rt.update_if(|st, tx| st.apply_shaders_progress(&make_progress(2, 100, 25.0), Some(tx)));
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            ShaderWorkPhase::Working
+        );
+        assert!(rt.presented(&format!("shader-progress-{id}")).is_some());
+
+        let commits_before = rune::commit_generation();
+        rt.update_if(|st, tx| st.apply_shaders_progress(&make_progress(3, 200, 50.0), Some(tx)));
+        rt.frame(0.25);
+        assert_eq!(rune::commit_generation() - commits_before, 0);
+        assert_eq!(
+            rt.state.pc.shaders_board.live.active_pill.get().as_ref(),
+            "Compiling 50%"
+        );
+
+        rt.update_if(|st, tx| {
+            st.apply_shaders_snapshot(
+                &ShaderSnapshot {
+                    rev: 4,
+                    status: Some("idle".into()),
+                    queue: ShaderQueueSnapshot {
+                        finished: vec![ShaderFinishedItem {
+                            id: id.clone(),
+                            stage: "done".into(),
+                            done: Some(400),
+                            total: Some(400),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    },
+                    games: Some(vec![ShaderSnapshotGame {
+                        id: id.clone(),
+                        name: name.clone(),
+                        status: Some("warmed".into()),
+                        status_text: Some("Warmed".into()),
+                        pipelines: Some(400),
+                        tone: Some("accent".into()),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                },
+                Some(tx),
+            )
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.shaders_board.core.work_phase,
+            ShaderWorkPhase::Idle
+        );
+        assert!(
+            rt.presented(&format!("shader-sub-{id}-Compiled · 400 shaders"))
                 .is_some()
         );
     }
@@ -4158,18 +4677,21 @@ mod tests {
             "DOOM: The Dark Ages®",
         ];
         for i in 0..n {
-            s.pc.shader_snap_games.push(exo_rpc::ShaderSnapGame {
-                id: format!("demo:extra-{i}"),
-                name: names[i % names.len()].into(),
-                status_text: Some("Ready to compile".into()),
-                in_add_all_ready: true,
-                estimate: Some(exo_rpc::ShaderEstimate {
-                    seconds: 300.0 + 60.0 * i as f64,
-                    low_seconds: None,
-                    learned: false,
-                }),
-                ..Default::default()
-            });
+            s.pc.shaders_board
+                .core
+                .games
+                .push(crate::shaders_board::ShaderSnapshotGame {
+                    id: format!("demo:extra-{i}"),
+                    name: names[i % names.len()].into(),
+                    status_text: Some("Ready to compile".into()),
+                    in_add_all_ready: true,
+                    estimate: Some(crate::shaders_board::ShaderEstimateInfo {
+                        seconds: 300.0 + 60.0 * i as f64,
+                        low_seconds: None,
+                        learned: false,
+                    }),
+                    ..Default::default()
+                });
         }
     }
 
@@ -4262,7 +4784,8 @@ mod tests {
 
     #[test]
     fn exo_ai_shader_subtitle_and_estimate_parity() {
-        let est = |seconds: f64, low_seconds: Option<f64>, learned: bool| exo_rpc::ShaderEstimate {
+        use crate::shaders_board::{ShaderEstimateInfo, ShaderSnapshotGame};
+        let est = |seconds: f64, low_seconds: Option<f64>, learned: bool| ShaderEstimateInfo {
             seconds,
             low_seconds,
             learned,
@@ -4308,7 +4831,7 @@ mod tests {
         assert_eq!(super::shader_range_text(5400.0, 10800.0), "1 h 30 min–3 h");
         assert_eq!(super::shader_range_text(850.0, 900.0), "about 15 min");
 
-        let needs_rebuild = exo_rpc::ShaderSnapGame {
+        let needs_rebuild = ShaderSnapshotGame {
             id: "g1".into(),
             name: "CONTROL Resonant".into(),
             status_text: Some("Needs rebuilding".into()),
@@ -4322,7 +4845,7 @@ mod tests {
             "1–3 min"
         );
 
-        let needs_rebuild_no_est = exo_rpc::ShaderSnapGame {
+        let needs_rebuild_no_est = ShaderSnapshotGame {
             estimate: None,
             ..needs_rebuild.clone()
         };
@@ -4333,7 +4856,7 @@ mod tests {
 
         let mut est_map = std::collections::HashMap::new();
         est_map.insert("roblox".to_string(), 600.0);
-        let ready_from_map = exo_rpc::ShaderSnapGame {
+        let ready_from_map = ShaderSnapshotGame {
             id: "roblox".into(),
             name: "Roblox".into(),
             status_text: Some("Ready to compile".into()),
@@ -4346,7 +4869,7 @@ mod tests {
             "5–15 min"
         );
 
-        let warmed = exo_rpc::ShaderSnapGame {
+        let warmed = ShaderSnapshotGame {
             id: "warmed".into(),
             name: "Hades".into(),
             status_text: Some("Warmed".into()),
@@ -4360,7 +4883,7 @@ mod tests {
             "Warmed"
         );
 
-        let needs_recording = exo_rpc::ShaderSnapGame {
+        let needs_recording = ShaderSnapshotGame {
             id: "rec".into(),
             name: "New Game".into(),
             status_text: Some("Needs a 5-min recording".into()),
@@ -4378,7 +4901,7 @@ mod tests {
             "Needs a 5-min recording"
         );
 
-        let queued = exo_rpc::ShaderSnapGame {
+        let queued = ShaderSnapshotGame {
             id: "q1".into(),
             name: "Thymesia".into(),
             status_text: Some("Needs rebuilding".into()),
@@ -4400,19 +4923,18 @@ mod tests {
             "Next"
         );
 
-        let compiling_pct = exo_rpc::ShaderSnapGame {
+        let compiling_pct = ShaderSnapshotGame {
             id: "c1".into(),
             name: "Wuthering Waves".into(),
             compiling: true,
-            percent: Some(42.9),
             ..Default::default()
         };
         assert_eq!(
             super::shader_poster_subtitle(&compiling_pct, None, None),
-            "Compiling · 42%"
+            ""
         );
 
-        let compiling_stage = exo_rpc::ShaderSnapGame {
+        let compiling_stage = ShaderSnapshotGame {
             id: "c2".into(),
             name: "Wuthering Waves".into(),
             compiling: true,
@@ -4422,6 +4944,10 @@ mod tests {
         assert_eq!(
             super::shader_poster_subtitle(&compiling_stage, None, None),
             "Preparing shaders"
+        );
+        assert_eq!(
+            crate::shaders_board::plain_shader_words("1,200 pipelines (PSO)"),
+            "1,200 shaders (shader)"
         );
 
         let prep = |state: &str, message: Option<&str>| exo_rpc::ShaderPrepareGame {

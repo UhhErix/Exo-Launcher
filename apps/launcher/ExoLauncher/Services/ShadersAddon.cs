@@ -3,9 +3,14 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ExoLauncher.Helpers;
 
 namespace ExoLauncher.Services;
+
+internal sealed record ShadersEngineCapability(bool CanCompile, string? Reason, string? Service, string? Engine);
+
+internal sealed record ShadersReplyOutcome(bool Ok, bool NotSupported, string? Message, JsonNode? Result);
 
 /// <summary>
 /// The shader add-on for System > Shaders (Exo Shaders, GPL-3.0-or-later; its source is this repository's
@@ -67,6 +72,11 @@ internal sealed class ShadersAddon : IDisposable
     /// <summary>The page's methods that compile: refused while a graphics driver installs (the swap would crash the compile).</summary>
     private static readonly IReadOnlySet<string> CompileMethods = new HashSet<string>(StringComparer.Ordinal) { "game.compile", "queue.start", "queue.resume" };
 
+    internal const string CompileUnavailableMessage = "Precompiling is unavailable in this build.";
+
+    internal static bool IsCompileMethod(string? method) =>
+        method is "game.compile" or "queue.add" or "queue.start" or "queue.resume";
+
     private static ShadersAddon? _live;
 
     private readonly object _gate = new();
@@ -74,6 +84,8 @@ internal sealed class ShadersAddon : IDisposable
     private Process? _engine;
     // The engine that sent its "exiting" event: it refuses new work, then exits. A press waits for it and starts the next.
     private Process? _leaving;
+    private JsonNode? _readyData;
+    private ShadersEngineCapability? _capability;
     private long _nextId;
     private bool _disposed;
 
@@ -100,7 +112,7 @@ internal sealed class ShadersAddon : IDisposable
     /// </summary>
     internal async Task<bool> CompilingAsync(CancellationToken ct)
     {
-        if (!Running)
+        if (!Running || !CanCompile)
         {
             ShaderCacheLock.ReportEngineCompiling(false, DateTime.UtcNow);
             return false;
@@ -128,6 +140,193 @@ internal sealed class ShadersAddon : IDisposable
     /// <summary>notRunning, starting, running, blocked (SCSKiller's app is open), failed.</summary>
     internal string State { get; private set; } = "notRunning";
     internal string? Message { get; private set; }
+
+    internal bool CanCompile
+    {
+        get { lock (_gate) return _capability?.CanCompile ?? true; }
+    }
+
+    internal string? CapabilityReason
+    {
+        get { lock (_gate) return _capability?.Reason; }
+    }
+
+    internal bool CanCompileFor(JsonNode? atRestSnapshot)
+    {
+        lock (_gate)
+        {
+            if (_capability is { } cap) return cap.CanCompile;
+        }
+        return atRestSnapshot is null || EvaluateCapability(null, atRestSnapshot).CanCompile;
+    }
+
+    internal void UpdateCapabilityFromSnapshot(JsonNode? snapshot)
+    {
+        if (snapshot is null) return;
+        ShadersEngineCapability next;
+        bool changed;
+        lock (_gate)
+        {
+            var prev = _capability;
+            next = EvaluateCapability(_readyData, snapshot);
+            if (prev is { CanCompile: false } && next.CanCompile && _readyData is null) return;
+            _capability = next;
+            changed = prev is null || prev.CanCompile != next.CanCompile || prev.Reason != next.Reason;
+        }
+        if (!changed) return;
+        if (!next.CanCompile)
+            AppLog.Warn($"Shaders add-on cannot compile ({next.Service ?? "unknown"} / {next.Engine ?? "unknown"}): {next.Reason ?? CompileUnavailableMessage}");
+        Event?.Invoke("addon", new JsonObject
+        {
+            ["state"] = State,
+            ["message"] = Message,
+            ["canCompile"] = next.CanCompile,
+            ["capabilityReason"] = next.Reason,
+        });
+    }
+
+    internal void MarkCompileUnsupported(string reason)
+    {
+        var clean = SanitizeMessage(reason, CompileUnavailableMessage);
+        ShadersEngineCapability next;
+        lock (_gate)
+        {
+            next = new ShadersEngineCapability(false, clean, _capability?.Service, _capability?.Engine);
+            _capability = next;
+        }
+        AppLog.Warn("Shaders add-on marked compile unsupported: " + clean);
+        Event?.Invoke("addon", new JsonObject
+        {
+            ["state"] = State,
+            ["message"] = Message,
+            ["canCompile"] = false,
+            ["capabilityReason"] = clean,
+        });
+    }
+
+    internal static ShadersEngineCapability EvaluateCapability(JsonNode? ready, JsonNode? snapshot)
+    {
+        var service = ReadString(ready, "service");
+        var engine = ReadString(ready, "engine") ?? ReadString(snapshot?["app"], "engineVersion");
+        var safe = ReadBool(ready, "safe") == true;
+        var explicitReason = ReadString(ready, "compileUnavailableReason")
+            ?? ReadString(ready?["capabilities"], "reason")
+            ?? ReadString(snapshot?["capabilities"], "reason")
+            ?? ReadString(snapshot?["app"], "compileUnavailableReason");
+        var cleanReason = explicitReason is null ? null : SanitizeMessage(explicitReason, CompileUnavailableMessage);
+
+        if (safe)
+            return new ShadersEngineCapability(false, "Precompiling is unavailable in safe mode.", service, engine);
+
+        var explicitCanCompile = ReadBool(ready, "canCompile")
+            ?? ReadBool(ready?["capabilities"], "compile")
+            ?? ReadBool(snapshot, "canCompile")
+            ?? ReadBool(snapshot?["capabilities"], "compile")
+            ?? ReadBool(snapshot?["app"], "canCompile");
+
+        if (explicitCanCompile == false)
+            return new ShadersEngineCapability(false, cleanReason ?? CompileUnavailableMessage, service, engine);
+
+        var methods = (ready?["supportedMethods"]
+            ?? ready?["capabilities"]?["methods"]
+            ?? snapshot?["capabilities"]?["methods"]
+            ?? snapshot?["supportedMethods"]) as JsonArray;
+        if (methods is not null)
+        {
+            var hasCompile = methods.Any(m => m is JsonValue v && v.TryGetValue<string>(out var s) && s is "game.compile" or "queue.start");
+            if (!hasCompile)
+                return new ShadersEngineCapability(false, cleanReason ?? CompileUnavailableMessage, service, engine);
+        }
+
+        if (explicitCanCompile == true)
+            return new ShadersEngineCapability(true, null, service, engine);
+
+        if (string.Equals(service, "exo-shaders-native", StringComparison.OrdinalIgnoreCase))
+            return new ShadersEngineCapability(false, CompileUnavailableMessage, service, engine);
+
+        if (ReadString(snapshot?["app"], "speedNote") is { } speedNote &&
+            speedNote.Contains("Native MIT Rust", StringComparison.OrdinalIgnoreCase))
+            return new ShadersEngineCapability(false, CompileUnavailableMessage, service, engine);
+
+        if (snapshot?["queue"] is JsonObject queueObj &&
+            queueObj.ContainsKey("items") &&
+            !queueObj.ContainsKey("waiting") &&
+            !queueObj.ContainsKey("canStart") &&
+            string.IsNullOrWhiteSpace(ReadString(snapshot["app"], "engineVersion")))
+            return new ShadersEngineCapability(false, CompileUnavailableMessage, service, engine);
+
+        if (ready is JsonObject readyObj)
+        {
+            var protocolOk = readyObj["protocol"] is JsonValue pv && pv.TryGetValue<int>(out var proto) && proto >= 1;
+            if (protocolOk && !string.IsNullOrWhiteSpace(service) && !string.IsNullOrWhiteSpace(engine))
+                return new ShadersEngineCapability(true, null, service, engine);
+            return new ShadersEngineCapability(false, CompileUnavailableMessage, service, engine);
+        }
+
+        if (snapshot is JsonObject snapObj)
+        {
+            var appVersion = ReadString(snapObj["app"], "version");
+            var engineVersion = ReadString(snapObj["app"], "engineVersion");
+            if (!string.IsNullOrWhiteSpace(engineVersion) && !string.IsNullOrWhiteSpace(appVersion))
+                return new ShadersEngineCapability(true, null, service, engineVersion);
+            if (snapObj["app"] is JsonObject)
+                return new ShadersEngineCapability(false, CompileUnavailableMessage, service, engine);
+        }
+
+        return new ShadersEngineCapability(true, null, service, engine);
+    }
+
+    internal static ShadersReplyOutcome MapEngineReply(string method, JsonNode? result, string? error)
+    {
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            var unsupported = LooksUnsupported(error);
+            var fallback = unsupported && IsCompileMethod(method) ? CompileUnavailableMessage : "Exo Shaders could not do that.";
+            return new ShadersReplyOutcome(false, unsupported, SanitizeMessage(error, fallback), null);
+        }
+
+        if (result is JsonObject obj)
+        {
+            if (ReadBool(obj, "supported") == false || ReadBool(obj, "notSupported") == true)
+            {
+                var raw = ReadString(obj, "message") ?? ReadString(obj, "error");
+                var fallback = IsCompileMethod(method) ? CompileUnavailableMessage : "This action is not supported by the shader engine.";
+                return new ShadersReplyOutcome(false, true, SanitizeMessage(raw, fallback), result);
+            }
+
+            if (ReadBool(obj, "ok") == false)
+            {
+                var raw = ReadString(obj, "message") ?? ReadString(obj, "error");
+                var unsupported = raw is not null && LooksUnsupported(raw);
+                var fallback = unsupported && IsCompileMethod(method) ? CompileUnavailableMessage : "Exo Shaders could not do that.";
+                return new ShadersReplyOutcome(false, unsupported, SanitizeMessage(raw, fallback), result);
+            }
+        }
+
+        return new ShadersReplyOutcome(true, false, null, result);
+    }
+
+    private static bool LooksUnsupported(string text) =>
+        text.Contains("not supported", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("unsupported", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("unknown method", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not available in safe mode", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("not implemented", StringComparison.OrdinalIgnoreCase) ||
+        text.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
+
+    private static string SanitizeMessage(string? text, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return fallback;
+        var trimmed = text.Trim();
+        if (Regex.IsMatch(trimmed, @"[A-Za-z]:\\|\\\\")) return fallback;
+        return Trim(trimmed, 400);
+    }
+
+    private static string? ReadString(JsonNode? node, string key) =>
+        node?[key] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
+
+    private static bool? ReadBool(JsonNode? node, string key) =>
+        node?[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
 
     /// <summary>The engine runs now and has not announced it is exiting.</summary>
     internal bool Running { get { lock (_gate) return _engine is { HasExited: false } && !ReferenceEquals(_leaving, _engine); } }
@@ -182,6 +381,7 @@ internal sealed class ShadersAddon : IDisposable
                 engine.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) AppLog.Debug("Shaders engine: " + Trim(e.Data, 300)); };
                 engine.BeginErrorReadLine();
                 _engine = engine;
+                _readyData = null;
                 AppLog.Info("Shaders add-on engine started for " + reason + ": pid " + engine.Id + ".");
                 SetState("running", null);
             }
@@ -273,8 +473,31 @@ internal sealed class ShadersAddon : IDisposable
                 }
                 else if (message["event"]?.GetValue<string>() is { } name)
                 {
+                    var data = Detach(message, "data");
                     if (name == "exiting") lock (_gate) _leaving = engine;
-                    Event?.Invoke(name, Detach(message, "data"));
+                    if (name == "ready")
+                    {
+                        ShadersEngineCapability cap;
+                        lock (_gate)
+                        {
+                            _readyData = data?.DeepClone();
+                            cap = EvaluateCapability(_readyData, null);
+                            _capability = cap;
+                        }
+                        if (!cap.CanCompile)
+                            AppLog.Warn($"Shaders add-on cannot compile ({cap.Service ?? "unknown"} / {cap.Engine ?? "unknown"}): {cap.Reason ?? CompileUnavailableMessage}");
+                        Event?.Invoke(name, data);
+                        Event?.Invoke("addon", new JsonObject
+                        {
+                            ["state"] = State,
+                            ["message"] = Message,
+                            ["canCompile"] = cap.CanCompile,
+                            ["capabilityReason"] = cap.Reason,
+                        });
+                        continue;
+                    }
+                    if (name == "state") UpdateCapabilityFromSnapshot(data);
+                    Event?.Invoke(name, data);
                 }
             }
         }
@@ -311,7 +534,13 @@ internal sealed class ShadersAddon : IDisposable
     {
         State = state;
         Message = message;
-        Event?.Invoke("addon", new JsonObject { ["state"] = state, ["message"] = message });
+        Event?.Invoke("addon", new JsonObject
+        {
+            ["state"] = state,
+            ["message"] = message,
+            ["canCompile"] = CanCompile,
+            ["capabilityReason"] = CapabilityReason,
+        });
     }
 
     private static string Trim(string text, int max) => text.Length <= max ? text : text[..max];

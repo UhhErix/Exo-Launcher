@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <RootNamespace>ExoLauncher</RootNamespace>
@@ -85,10 +85,8 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
-    <!-- File-level updates: each file of files.pack is a zstd frame (Services/AppFiles.cs). MIT. -->
-    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
-    <PackageDownload Include="Microsoft.ML.OnnxRuntime" Version="[1.31.1]" />
+    <PackageDownload Include="Microsoft.ML.OnnxRuntime" Version="[1.32.0]" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 
@@ -171,10 +169,10 @@
   </Target>
 
   <PropertyGroup>
-    <_OnnxRuntime>$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.31.1\runtimes\win-x64\native\onnxruntime.dll</_OnnxRuntime>
+    <_OnnxRuntime>$(NuGetPackageRoot)microsoft.ml.onnxruntime\1.32.0\runtimes\win-x64\native\onnxruntime.dll</_OnnxRuntime>
   </PropertyGroup>
   <Target Name="BuildOnnxRuntime" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Error Condition="!Exists('$(_OnnxRuntime)')" Text="ONNX Runtime 1.31.1 is missing from the NuGet cache. Run: dotnet restore" />
+    <Error Condition="!Exists('$(_OnnxRuntime)')" Text="ONNX Runtime 1.32.0 is missing from the NuGet cache. Run: dotnet restore" />
     <Copy SourceFiles="$(_OnnxRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="PublishOnnxRuntime" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">

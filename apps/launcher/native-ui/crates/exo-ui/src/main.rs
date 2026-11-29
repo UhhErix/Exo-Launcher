@@ -68,6 +68,7 @@ mod settings_state;
 mod settings_stores;
 mod setup;
 mod setup_runtimes;
+mod shaders_board;
 mod shell;
 mod snip_editor;
 mod state;
@@ -458,6 +459,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let music = s.music_tick_with_tx(now, Some(tx));
     let pg = s.tick_power_guard_with_tx(now, Some(tx));
     let hw = s.tick_hw_sensors_with_tx(now, Some(tx));
+    let shaders = s.tick_shaders(now, tx);
     let typing = s.tick_discord_typing(now, tx);
     let web = s.poll_web_host();
     let bench = s.tick_web_lifecycle_bench(now, tx);
@@ -475,6 +477,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || music
         || pg
         || hw
+        || shaders
         || typing
         || web
         || bench
@@ -1236,9 +1239,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 Duration::from_secs(5),
             ) {
                 let present = v.get("present").and_then(|x| x.as_bool()).unwrap_or(false);
-                if let Some(snap_val) = v.get("snapshot") {
-                    state.pc.shader_snap_games = pc_actions::parse_shader_snap_games(snap_val);
-                }
+                let can_compile = v.get("canCompile").and_then(|x| x.as_bool());
                 state.pc.shaders = Some(exo_rpc::ShadersAddonStatus {
                     ok: v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true),
                     present,
@@ -1247,10 +1248,19 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                         .get("message")
                         .and_then(|x| x.as_str())
                         .map(str::to_string),
+                    can_compile,
                     snapshot: None,
                 });
+                state.set_shaders_addon(&shaders_board::ShaderAddonNotice {
+                    present,
+                    can_compile,
+                    capability_reason: None,
+                });
+                if let Some(snap_val) = v.get("snapshot") {
+                    state.apply_shaders_snapshot_value(snap_val);
+                }
                 if present
-                    && state.pc.shader_snap_games.is_empty()
+                    && state.pc.shaders_board.core.games.is_empty()
                     && let Ok(sv) = client.call_blocking::<_, serde_json::Value>(
                         exo_rpc::METHOD_SHADERS_CALL,
                         &serde_json::json!({ "method": "snapshot", "params": {} }),
@@ -1258,7 +1268,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     )
                     && let Some(res_val) = sv.get("result")
                 {
-                    state.pc.shader_snap_games = pc_actions::parse_shader_snap_games(res_val);
+                    state.apply_shaders_snapshot_value(res_val);
                 }
             }
             if let Ok(rb) = client.call_blocking::<_, exo_rpc::ShaderRebuild>(
@@ -4109,7 +4119,7 @@ fn main() {
             .spawn(move || {
                 let event_handle = connect_handle.clone();
                 match exo_rpc::RpcClient::connect(&pipe, Duration::from_secs(6), move |ev| {
-                    event_handle.update_if(move |s, _| s.apply_host_event(ev));
+                    event_handle.update_if(move |s, tx| s.apply_host_event_with_tx(ev, Some(tx)));
                 }) {
                     Ok(client) => {
                         let hb_client = std::sync::Arc::downgrade(&client);

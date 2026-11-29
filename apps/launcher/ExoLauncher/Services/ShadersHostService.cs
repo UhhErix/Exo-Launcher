@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using ExoLauncher.Helpers;
 
 namespace ExoLauncher.Services;
@@ -34,6 +33,12 @@ internal sealed class ShadersHostService : IDisposable
                 var visible = addon.UiVisible;
                 _ = addon.CallAsync("ui.visible", new JsonObject { ["visible"] = visible }, CancellationToken.None)
                     .ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                _ = addon.CallAsync("snapshot", null, CancellationToken.None)
+                    .ContinueWith(t =>
+                    {
+                        if (t.IsCompletedSuccessfully) addon.UpdateCapabilityFromSnapshot(t.Result);
+                        else _ = t.Exception;
+                    }, TaskScheduler.Default);
                 addon.SyncLibrary(_services.Library.PeekCachedLibrary, force: true);
             };
             _services.Library.LibraryUpdated += () => addon.SyncLibrary(_services.Library.PeekCachedLibrary);
@@ -86,8 +91,17 @@ internal sealed class ShadersHostService : IDisposable
 
     internal object Status()
     {
-        if (Addon is not { } addon) return new { ok = true, present = false };
-        return new { ok = true, present = true, state = addon.State, message = addon.Message, snapshot = ShadersAddon.AtRest() };
+        if (Addon is not { } addon) return new { ok = true, present = false, canCompile = false };
+        var atRest = ShadersAddon.AtRest();
+        return new
+        {
+            ok = true,
+            present = true,
+            state = addon.State,
+            message = addon.Message,
+            canCompile = addon.CanCompileFor(atRest),
+            snapshot = atRest,
+        };
     }
 
     internal async Task<string?> RecorderSetAsync(string gameId, bool on, CancellationToken ct)
@@ -126,6 +140,12 @@ internal sealed class ShadersHostService : IDisposable
     {
         if (Addon is not { } addon) return new { ok = false, message = "Exo Shaders is not installed." };
         if (string.IsNullOrWhiteSpace(method) || !ShadersAddon.PageMethods.Contains(method)) return new { ok = false, message = "Unknown request." };
+        if (ShadersAddon.IsCompileMethod(method) && !addon.CanCompile)
+        {
+            var reason = addon.CapabilityReason ?? ShadersAddon.CompileUnavailableMessage;
+            AppLog.Warn("Exo Shaders call " + method + " refused: " + reason);
+            return new { ok = false, notSupported = true, message = reason };
+        }
         if (await Task.Run(() => ShadersAddon.RecorderRefusal(method, parameters, _services.Library.Find, game => AntiCheatCheck.Of(game, ct)), ct).ConfigureAwait(false) is { } refused)
             return new { ok = false, message = refused };
         if (method == "ui.visible")
@@ -140,6 +160,16 @@ internal sealed class ShadersHostService : IDisposable
                 () => addon.Running,
                 () => addon.CallAsync(method, parameters, ct, startFor),
                 () => method == "snapshot" ? ShadersAddon.AtRest() : null).ConfigureAwait(false);
+            if (!usedAtRest && method == "snapshot" && result is not null)
+                addon.UpdateCapabilityFromSnapshot(result);
+            var outcome = ShadersAddon.MapEngineReply(method, result, null);
+            if (!outcome.Ok)
+            {
+                AppLog.Warn("Exo Shaders call " + method + ": " + outcome.Message);
+                if (outcome.NotSupported && ShadersAddon.IsCompileMethod(method))
+                    addon.MarkCompileUnsupported(outcome.Message ?? ShadersAddon.CompileUnavailableMessage);
+                return new { ok = false, notSupported = outcome.NotSupported, message = outcome.Message };
+            }
             return usedAtRest && method != "snapshot"
                 ? new { ok = true }
                 : new { ok = true, result };
@@ -147,8 +177,11 @@ internal sealed class ShadersHostService : IDisposable
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
+            var outcome = ShadersAddon.MapEngineReply(method, null, ex.Message);
             AppLog.Warn("Exo Shaders call " + method + ": " + ex.Message);
-            return new { ok = false, message = Regex.IsMatch(ex.Message, @"[A-Za-z]:\\|\\\\") ? "Exo Shaders could not do that." : ex.Message };
+            if (outcome.NotSupported && ShadersAddon.IsCompileMethod(method))
+                addon.MarkCompileUnsupported(outcome.Message ?? ShadersAddon.CompileUnavailableMessage);
+            return new { ok = false, notSupported = outcome.NotSupported, message = outcome.Message };
         }
     }
 
