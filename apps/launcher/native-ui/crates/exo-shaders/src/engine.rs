@@ -36,6 +36,7 @@ use crate::types::{
     VerificationProof,
 };
 use crate::ue_archive::extract_game_shader_jobs;
+use crate::verify::{snapshot_default_driver_cache, verify_driver_cache_fresh_process};
 use crate::worker::{WorkerLaunchSpec, WorkerMode, resolve_worker_command, run_isolated_batch};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -50,6 +51,9 @@ struct PerGameRuntime {
     failed_pipelines: usize,
     skipped_pipelines: usize,
     compiled_driver: Option<String>,
+    cold_timings_us: HashMap<u32, u64>,
+    last_cache_delta_bytes: i64,
+    last_cache_delta_files: i64,
     last_verification: Option<VerificationProof>,
     error: Option<String>,
 }
@@ -552,20 +556,139 @@ impl Engine {
 
     pub fn verify_game(&self, game_id: &str) -> Result<VerificationProof, EngineError> {
         self.require_not_safe("game.verify")?;
-        let exists = self
-            .inner
-            .lock()
-            .map(|s| s.profiles.iter().any(|p| p.id == game_id))
-            .unwrap_or(false);
-        if !exists {
-            return Err(EngineError::GameNotFound {
-                id: game_id.to_string(),
+        let (
+            profile,
+            data_dir,
+            worker_exe_opt,
+            worker_args_cfg,
+            cold_timings,
+            delta_bytes,
+            delta_files,
+        ) = {
+            let s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            let profile = s
+                .profiles
+                .iter()
+                .find(|p| p.id == game_id)
+                .cloned()
+                .ok_or_else(|| EngineError::GameNotFound {
+                    id: game_id.to_string(),
+                })?;
+            let rt = s.runtime.get(game_id);
+            let cold = rt
+                .filter(|r| !r.cold_timings_us.is_empty())
+                .map(|r| r.cold_timings_us.clone());
+            let db = rt.map(|r| r.last_cache_delta_bytes).unwrap_or(0);
+            let df = rt.map(|r| r.last_cache_delta_files).unwrap_or(0);
+            (
+                profile,
+                s.config.data_dir.clone(),
+                s.config.worker_exe.clone(),
+                s.config.worker_args.clone(),
+                cold,
+                db,
+                df,
+            )
+        };
+
+        let Some((worker_exe, default_args)) = resolve_worker_command(worker_exe_opt.as_deref())
+        else {
+            return Err(EngineError::NotSupported {
+                capability: "verifyDriverCache".into(),
+                reason: "Shader compiler worker executable was not found.".into(),
+            });
+        };
+        let worker_args = if worker_args_cfg.is_empty() {
+            default_args
+        } else {
+            worker_args_cfg
+        };
+
+        let rec_path = recorded_pso_path(&data_dir, game_id);
+        let extracted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            extract_game_shader_jobs(&profile, Some(&rec_path))
+        }))
+        .map_err(|_| EngineError::Io("parser trapped unexpected fault".into()))?;
+
+        if extracted.jobs.is_empty() {
+            return Err(EngineError::NoShadersAvailable {
+                game_id: game_id.to_string(),
+                reason: format!(
+                    "No extractable D3D12 pipelines found to verify for {}.",
+                    profile.name
+                ),
             });
         }
-        Err(EngineError::NotSupported {
-            capability: "verifyDriverCache".into(),
-            reason: "Fresh-process driver cache verification is not wired yet.".into(),
-        })
+
+        {
+            let mut s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            s.verifying_game_id = Some(game_id.to_string());
+            s.rev += 1;
+            let snap = build_snapshot(&s);
+            emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+        }
+
+        self.pause_ctrl.reset();
+        let slot = blake3::hash(game_id.as_bytes()).to_hex()[..16].to_string();
+        let res = verify_driver_cache_fresh_process(
+            game_id,
+            worker_exe,
+            worker_args,
+            data_dir.join("stage").join(slot),
+            profile.exe.clone(),
+            &extracted.jobs,
+            cold_timings.as_ref(),
+            delta_bytes,
+            delta_files,
+            &self.pause_ctrl,
+        );
+
+        let mut s = self
+            .inner
+            .lock()
+            .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        s.verifying_game_id = None;
+        match res {
+            Ok(proof) => {
+                let rt = s.runtime.entry(game_id.to_string()).or_default();
+                rt.last_verification = Some(proof.clone());
+                s.rev += 1;
+                let snap = build_snapshot(&s);
+                emit_event(
+                    &mut s,
+                    EngineEvent::Verified {
+                        game_id: game_id.to_string(),
+                        proof: proof.clone(),
+                    },
+                );
+                emit_event(
+                    &mut s,
+                    EngineEvent::Notice {
+                        kind: if proof.verified_landed {
+                            NoticeKind::VerifyDone
+                        } else {
+                            NoticeKind::VerifyFailed
+                        },
+                        title: format!("{} verification", profile.name),
+                        text: proof.summary.clone(),
+                    },
+                );
+                emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                Ok(proof)
+            }
+            Err(e) => {
+                s.rev += 1;
+                let snap = build_snapshot(&s);
+                emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                Err(EngineError::WorkerFailed(e))
+            }
+        }
     }
 
     pub fn set_nvidia_cache_limit(
@@ -1235,10 +1358,11 @@ impl Engine {
         });
 
         let lib_out = pipeline_library_path(&data_dir, game_id);
+        let stage_slot = blake3::hash(game_id.as_bytes()).to_hex()[..16].to_string();
         let spec = WorkerLaunchSpec {
             worker_exe,
             worker_args,
-            stage_root: data_dir.join("stage"),
+            stage_root: data_dir.join("stage").join(stage_slot),
             stage_exe_name: profile.exe.clone(),
             mode: WorkerMode::CompileAndSaveLibrary,
             threads: limits.max_threads.max(1),
@@ -1247,6 +1371,7 @@ impl Engine {
             max_restarts: 8,
         };
 
+        let cache_before = snapshot_default_driver_cache();
         let labels: Vec<String> = extracted.jobs.iter().map(|j| j.label.clone()).collect();
         let report_res = run_isolated_batch(
             &spec,
@@ -1300,6 +1425,10 @@ impl Engine {
 
         stop_watcher.store(true, Ordering::Release);
         let _ = watcher.join();
+
+        let cache_after = snapshot_default_driver_cache();
+        let cache_delta_bytes = cache_after.total_bytes as i64 - cache_before.total_bytes as i64;
+        let cache_delta_files = cache_after.total_files as i64 - cache_before.total_files as i64;
 
         let report = match report_res {
             Ok(r) => r,
@@ -1383,6 +1512,14 @@ impl Engine {
             rt.compiled_pipelines = report.compiled;
             rt.failed_pipelines = report.failed;
             rt.skipped_pipelines = report.crash_culprits.len();
+            rt.cold_timings_us.clear();
+            for t in &report.timings {
+                if t.ok {
+                    rt.cold_timings_us.insert(t.index, t.elapsed_us);
+                }
+            }
+            rt.last_cache_delta_bytes = cache_delta_bytes;
+            rt.last_cache_delta_files = cache_delta_files;
             if stage == CompileStage::Done && report.compiled > 0 {
                 rt.compiled_driver = Some(drv);
                 rt.error = None;
@@ -1474,7 +1611,7 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
             before_first_play_ue: true,
             before_first_play_dx_standalone: true,
             before_first_play_fossilize: fossilize_available,
-            verify_driver_cache: false,
+            verify_driver_cache: worker_available,
             d3d12_recorder: recorder_available,
             before_after_benchmark: false,
             community_sharing: false,
@@ -1949,7 +2086,7 @@ mod tests {
         ));
         assert!(matches!(
             engine.verify_game("steam:1343240"),
-            Err(EngineError::NotSupported { .. })
+            Err(EngineError::NotSupported { .. } | EngineError::NoShadersAvailable { .. })
         ));
         assert!(matches!(
             engine.compile_game("steam:1343240"),

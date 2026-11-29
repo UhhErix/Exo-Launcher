@@ -15,6 +15,7 @@ pub mod pso_store;
 pub mod scheduler;
 pub mod types;
 pub mod ue_archive;
+pub mod verify;
 pub mod worker;
 
 pub use engine::Engine;

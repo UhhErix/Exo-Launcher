@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D12::{ID3D12PipelineState, ID3D12RootSignature};
 use windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_REMOVED;
@@ -252,14 +252,11 @@ impl StagedBinaryGuard {
             });
         };
         let sanitized = sanitize_exe_filename(raw_name);
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let stage_dir = stage_root.join(format!("run-{}-{stamp}", std::process::id()));
+        let stage_dir = stage_root.to_path_buf();
         fs::create_dir_all(&stage_dir)
             .map_err(|e| format!("create stage dir {} failed: {e}", stage_dir.display()))?;
         let target = stage_dir.join(&sanitized);
+        let _ = fs::remove_file(&target);
         if fs::hard_link(source_exe, &target).is_err() {
             fs::copy(source_exe, &target)
                 .map_err(|e| format!("stage worker binary to {} failed: {e}", target.display()))?;
@@ -275,7 +272,9 @@ impl Drop for StagedBinaryGuard {
     fn drop(&mut self) {
         if let Some(ref dir) = self.stage_dir {
             for _ in 0..5 {
-                if fs::remove_dir_all(dir).is_ok() {
+                let _ = fs::remove_file(&self.exe_path);
+                if !self.exe_path.exists() {
+                    let _ = fs::remove_dir(dir);
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
