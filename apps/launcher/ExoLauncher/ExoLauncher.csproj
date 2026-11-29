@@ -85,8 +85,6 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
-    <!-- File-level updates: each file of files.pack is a zstd frame (Services/AppFiles.cs). MIT. -->
-    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageDownload Include="Microsoft.ML.OnnxRuntime" Version="[1.32.0]" />
     <Manifest Include="$(ApplicationManifest)" />

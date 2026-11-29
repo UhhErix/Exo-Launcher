@@ -11,6 +11,5 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\ExoLauncher\Services\AppFiles.cs" Link="AppFiles.cs" />
-    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 </Project>
