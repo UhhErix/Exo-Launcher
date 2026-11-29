@@ -13,13 +13,13 @@ public sealed partial class HostV1ContractTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var manifest = Path.Combine(dir.FullName, "ui", "contracts", "host-v1.json");
+            var manifest = Path.Combine(dir.FullName, "contracts", "host-v1.json");
             var bridge = Path.Combine(dir.FullName, "ExoLauncher", "Services", "WebHostBridge.cs");
             if (File.Exists(manifest) && File.Exists(bridge))
                 return dir.FullName;
             dir = dir.Parent;
         }
-        throw new DirectoryNotFoundException("Could not locate apps/launcher root containing ui/contracts/host-v1.json and ExoLauncher/Services/WebHostBridge.cs.");
+        throw new DirectoryNotFoundException("Could not locate apps/launcher root containing contracts/host-v1.json and ExoLauncher/Services/WebHostBridge.cs.");
     }
 
     private static string? ExtractBalanced(string text, int openIndex)
@@ -151,7 +151,7 @@ public sealed partial class HostV1ContractTests
     public void EveryMethodInHostV1ManifestHasARealDispatcherArm()
     {
         var root = FindLauncherRoot();
-        var manifestJson = File.ReadAllText(Path.Combine(root, "ui", "contracts", "host-v1.json"));
+        var manifestJson = File.ReadAllText(Path.Combine(root, "contracts", "host-v1.json"));
         var bridgeSource = File.ReadAllText(Path.Combine(root, "ExoLauncher", "Services", "WebHostBridge.cs")).Replace("\r\n", "\n");
 
         using var doc = JsonDocument.Parse(manifestJson);

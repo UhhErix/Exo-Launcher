@@ -9,8 +9,6 @@ namespace ExoLauncher;
 
 public static class Program
 {
-    private static int _restoreRequested;
-
     [DllImport("Microsoft.ui.xaml.dll")]
     private static extern void XamlCheckProcessRequirements();
 
@@ -174,42 +172,24 @@ public static class Program
             if (Services.NoteTextFiles.NoteArgument(args) is { } note) Services.WebHostBridge.QueueNoteFromWindows(note);
             // An exolauncher:// link Exo started with: that place, once the page asks.
             if (Services.ExoLinks.Find(args) is { } place) Services.WebHostBridge.QueueOpen(place);
-            if (Services.RuneHostSession.TryParse(args, onWarning: AppLog.Warn) is { } runeOptions)
+            if (Services.RuneHostSession.TryParse(args, onWarning: AppLog.Warn) is not { } runeOptions)
             {
-                mainInstance.Activated += (_, activated) => UiGuard.Run(() =>
-                {
-                    if (activated.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs link
-                        && Services.ExoLinks.Find(Services.NoteTextFiles.Split(link.Arguments)) is { } openedLink)
-                        Services.RuneHostSession.OpenLink(openedLink);
-                    Services.RuneHostSession.RequestActivate();
-                });
-                Environment.ExitCode = Services.RuneHostSession.Run(runeOptions);
+                AppLog.Error("Startup: invalid native host launch options.");
+                Environment.ExitCode = 2;
                 return;
             }
             mainInstance.Activated += (_, activated) => UiGuard.Run(() =>
             {
-                // Exo already open: the file opens in Notes now.
                 if (activated.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch
                     && Services.NoteTextFiles.NoteArgument(Services.NoteTextFiles.Split(launch.Arguments)) is { } opened)
-                    _ = Task.Run(() => App.MainAppWindow?.OpenNoteFromWindows(opened));
-                // Exo already open: an exolauncher:// link opens its place now.
+                    Services.WebHostBridge.QueueNoteFromWindows(opened);
                 if (activated.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs link
-                    && Services.ExoLinks.Find(Services.NoteTextFiles.Split(link.Arguments)) is { } place)
-                    App.MainAppWindow?.OpenLink(place);
-                Interlocked.Exchange(ref _restoreRequested, 1);
-                TryDeliverRestore();
+                    && Services.ExoLinks.Find(Services.NoteTextFiles.Split(link.Arguments)) is { } openedLink)
+                    Services.RuneHostSession.OpenLink(openedLink);
+                Services.RuneHostSession.RequestActivate();
             });
-
-            StartupTiming.MarkWinUiStart();
-            XamlCheckProcessRequirements();
-            Application.Start(p =>
-            {
-                var context = new DispatcherQueueSynchronizationContext(
-                    DispatcherQueue.GetForCurrentThread());
-                SynchronizationContext.SetSynchronizationContext(context);
-                new App();
-            });
-            AppLog.Info("Shutdown: WinUI application loop completed.");
+            Environment.ExitCode = Services.RuneHostSession.Run(runeOptions);
+            return;
         }
         catch (Exception ex)
         {
@@ -221,23 +201,5 @@ public static class Program
             catch { /* best-effort */ }
             throw;
         }
-    }
-
-    internal static void NotifyWindowReady()
-    {
-        StartupTiming.LogWindowReady();
-        TryDeliverRestore();
-    }
-
-    private static void TryDeliverRestore()
-    {
-        var window = App.MainAppWindow;
-        if (window is null || Volatile.Read(ref _restoreRequested) == 0) return;
-        _ = window.DispatcherQueue.Enqueue(static () =>
-        {
-            var current = App.MainAppWindow;
-            if (current is not null && Interlocked.Exchange(ref _restoreRequested, 0) == 1)
-                current.RestoreAndActivate("Exo was opened again");
-        });
     }
 }

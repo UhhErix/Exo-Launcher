@@ -356,7 +356,7 @@ public sealed partial class WebHostBridge
                 if (soundboardVolume is { } sv) s.DiscordSoundboardVolume = (int)Math.Clamp(sv, 0, 100);
                 if (soundboardMuted is { } sm) s.DiscordSoundboardMuted = sm;
             });
-            if (input is not null) { DiscordSession.Current?.ReopenAudio(capture: true); ExoLauncher.Services.DiscordClient.Voice.MicTest.Reopen(); App.MainAppWindow?.CaptureMicChanged(); App.Services.HeadlessCapture.MicChanged(); }
+            if (input is not null) { DiscordSession.Current?.ReopenAudio(capture: true); ExoLauncher.Services.DiscordClient.Voice.MicTest.Reopen(); App.Services.HeadlessCapture.MicChanged(); }
             if (output is not null) { DiscordSession.Current?.ReopenAudio(capture: false); ExoLauncher.Services.DiscordClient.Voice.MicTest.OutputChanged(); }
         }
         var settings = App.Services.Settings.Current;
@@ -599,7 +599,7 @@ public sealed partial class WebHostBridge
             session.WatchOwnStream(ReadBool(p, hasParams, "on") == true);
             return new { ok = true, message = (string?)null };
         }
-        var addon = App.MainAppWindow?.StreamCapture ?? App.Services.HeadlessCapture.StreamCapture;
+        var addon = App.Services.HeadlessCapture.StreamCapture;
         if (addon is null)
             return new { ok = false, message = (string?)"Exo Capture isn't installed, so Exo can't share your screen." };
         var games = await Task.Run(RunningGames, ct).ConfigureAwait(true);

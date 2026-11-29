@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-const WHATS_NEW_JSON: &str = include_str!("../../../../ui/src/lib/whatsNew.json");
+const WHATS_NEW_JSON: &str = include_str!("../../../../contracts/whats-new.json");
 
 fn read_gzip_changelog(path: &std::path::Path) -> Option<String> {
     use std::io::Read;

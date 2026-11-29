@@ -151,7 +151,7 @@ function github({ latest, tags = {}, trees = {} }) {
 /** The tag's committed tree: VERSION, whatsNew.json and CHANGELOG.md. */
 const tree = (version, { notes = notesFor(version, 3), changelog = `# Changelog\n\n## ${version} — November 20, 2026\n- A change.\n` } = {}) => ({
   VERSION: version,
-  'ui/src/lib/whatsNew.json': JSON.stringify([notes, notesFor('0.0.1')]),
+  'contracts/whats-new.json': JSON.stringify([notes, notesFor('0.0.1')]),
   'CHANGELOG.md': changelog,
 })
 
@@ -264,7 +264,7 @@ test('a release GitHub\'s own record contradicts, or a tag without its notes, VE
     'the .sha256 names another hash': () => ({ latest: release('v3.27.0', { shaFile: `${'f'.repeat(64)}  ExoLauncher-3.27.0-Setup.exe` }), trees: { 'v3.27.0': tree('3.27.0') } }),
     'the .sha256 names another file': () => ({ latest: release('v3.27.0', { shaFile: `${sha(enc('installer v3.27.0'))}  Other.exe` }), trees: { 'v3.27.0': tree('3.27.0') } }),
     'VERSION is another version': () => ({ latest: release('v3.27.0'), trees: { 'v3.27.0': { ...tree('3.27.0'), VERSION: '3.26.9' } } }),
-    'no What\'s New entry': () => ({ latest: release('v3.27.0'), trees: { 'v3.27.0': { ...tree('3.27.0'), 'ui/src/lib/whatsNew.json': '[]' } } }),
+    'no What\'s New entry': () => ({ latest: release('v3.27.0'), trees: { 'v3.27.0': { ...tree('3.27.0'), 'contracts/whats-new.json': '[]' } } }),
     'no changelog entry': () => ({ latest: release('v3.27.0'), trees: { 'v3.27.0': tree('3.27.0', { changelog: '## 3.26.0 — x\n' }) } }),
     'GitHub recorded no SHA-256 for the installer': () => ({ latest: release('v3.27.0', { digests: ['ExoLauncher-3.27.0-Setup.exe.sha256'] }), trees: { 'v3.27.0': tree('3.27.0') } }),
     'no installer attached': () => ({ latest: { ...release('v3.27.0'), json: { ...release('v3.27.0').json, assets: [] } }, trees: { 'v3.27.0': tree('3.27.0') } }),

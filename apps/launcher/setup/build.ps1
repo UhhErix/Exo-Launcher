@@ -13,17 +13,11 @@ $build = Join-Path $here 'build'
 $outDir = Join-Path $here 'out'
 New-Item -ItemType Directory -Force -Path $build, $outDir | Out-Null
 
-# The screens, then one pack the exe serves from memory: [u32 count] then [u16 name][name][u32 size][bytes] per file.
-Push-Location (Join-Path $repo 'ui')
-npx vite build --config vite.setup.config.ts --logLevel warn
-if ($LASTEXITCODE) { throw "Setup screens build failed ($LASTEXITCODE)." }
-Pop-Location
 $ui = Join-Path $build 'ui'
-Move-Item -Force (Join-Path $ui 'setup.html') (Join-Path $ui 'index.html')
-Copy-Item (Join-Path $repo 'ui\public\logo.svg') (Join-Path $ui 'logo.svg') -Force
-# Geist, as Exo draws it (ui/src/fonts.css loads /fonts): the upright cut is all the screens use.
-New-Item -ItemType Directory -Force (Join-Path $ui 'fonts') | Out-Null
-Copy-Item (Join-Path $repo 'ui\public\fonts\Geist-Variable.woff2'), (Join-Path $repo 'ui\public\fonts\LICENSE-Geist.txt') (Join-Path $ui 'fonts') -Force
+if (Test-Path $ui) { Remove-Item -Recurse -Force $ui }
+New-Item -ItemType Directory -Force -Path $ui, (Join-Path $ui 'fonts') | Out-Null
+Copy-Item (Join-Path $here 'ui\*') $ui -Recurse -Force
+Copy-Item (Join-Path $repo 'ExoLauncher\Assets\Overlay\Geist-Variable.woff2'), (Join-Path $repo 'ExoLauncher\Assets\Overlay\LICENSE-Geist.txt') (Join-Path $ui 'fonts') -Force
 $files = Get-ChildItem -Recurse -File $ui
 $pack = [IO.MemoryStream]::new()
 $writer = [IO.BinaryWriter]::new($pack)

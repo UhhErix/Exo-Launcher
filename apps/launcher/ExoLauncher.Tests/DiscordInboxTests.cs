@@ -136,20 +136,28 @@ public sealed class DiscordInboxTests
     public void ThePickerWritesEmojiAsDiscordsListDoes()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ui", "src", "components", "discord", "emoji.json"))) dir = dir.Parent;
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "native-ui", "crates", "exo-ui", "src", "discord_pickers.rs"))) dir = dir.Parent;
         Assert.NotNull(dir);
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "ui", "src", "components", "discord", "emoji.json")));
-        var emoji = doc.RootElement.EnumerateArray().SelectMany(c => c.GetProperty("emoji").EnumerateArray())
-            .Select(line => line.GetString()!.Split('|')).ToDictionary(parts => parts[1].Split(' ')[0], parts => parts[0]);
+        var source = File.ReadAllText(Path.Combine(dir.FullName, "native-ui", "crates", "exo-ui", "src", "discord_pickers.rs"));
+        var emoji = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in source.Split('\n'))
+        {
+            if (!line.Contains('=') || !line.Contains(';')) continue;
+            foreach (var pair in line.Trim().Split(';'))
+            {
+                var eq = pair.IndexOf('=');
+                if (eq > 0 && eq < pair.Length - 1)
+                    emoji.TryAdd(pair[(eq + 1)..].Trim(), pair[..eq].Trim());
+            }
+        }
         Assert.Equal("©", emoji["copyright"]);
         Assert.Equal("®", emoji["registered"]);
-        Assert.Equal("™", emoji["tm"]);
+        Assert.Equal("™", emoji["trade_mark"]);
         Assert.Equal("⚧", emoji["transgender_symbol"]);
-        Assert.Equal("\U0001F441‍\U0001F5E8", emoji["eye_in_speech_bubble"]);
-        Assert.Equal("❤️", emoji["heart"]);
-        Assert.Equal("☺️", emoji["relaxed"]);
-        Assert.Equal("1️⃣", emoji["one"]);
-        // Favorites and frecency key a Unicode emoji by Discord's first name.
+        Assert.Equal("\U0001F441\u200D\U0001F5E8", emoji["eye_in_speech_bubble"]);
+        Assert.Equal("❤", emoji["heart"]);
+        Assert.Equal("☺", emoji["relaxed"]);
+        Assert.Equal("1\u20E3", emoji["one"]);
         Assert.Equal("\U0001FA85", emoji["piñata"]);
     }
 

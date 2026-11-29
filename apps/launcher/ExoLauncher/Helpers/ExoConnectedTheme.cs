@@ -277,9 +277,7 @@ internal static class ExoConnectedTheme
     {
         try
         {
-            var display = on ?? (App.MainAppWindow is { } exo
-                ? DisplayArea.GetFromWindowId(exo.AppWindow.Id, DisplayAreaFallback.Primary)
-                : DisplayArea.Primary);
+            var display = on ?? DisplayArea.Primary;
             var area = display.WorkArea;
             var monitor = Microsoft.UI.Win32Interop.GetMonitorFromDisplayId(display.DisplayId);
             var scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;

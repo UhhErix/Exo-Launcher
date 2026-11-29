@@ -137,16 +137,16 @@ test('enforces strict ratchet semantics and rejects increases on update', () => 
 })
 
 test('fails loudly instead of falling back when TypeScript is missing', () => {
-  assert.throws(() => requireTypeScript(null), /run npm ci --prefix ui first/)
+  assert.throws(() => requireTypeScript(null), /run npm ci --prefix mouse first/)
 
   const script = path.resolve(import.meta.dirname, 'check-comments.mjs')
   const env = { ...process.env, EXO_COMMENTS_TS_PATH: './__missing_typescript_module__.js' }
 
   const updateRun = spawnSync(process.execPath, [script, '--update'], { env, encoding: 'utf8' })
   assert.equal(updateRun.status, 1)
-  assert.match(updateRun.stderr, /run npm ci --prefix ui first/)
+  assert.match(updateRun.stderr, /run npm ci --prefix mouse first/)
 
   const checkRun = spawnSync(process.execPath, [script], { env, encoding: 'utf8' })
   assert.equal(checkRun.status, 1)
-  assert.match(checkRun.stderr, /run npm ci --prefix ui first/)
+  assert.match(checkRun.stderr, /run npm ci --prefix mouse first/)
 })

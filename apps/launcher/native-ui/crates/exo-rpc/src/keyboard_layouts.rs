@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::sync::OnceLock;
 
-const LAYOUTS_JSON: &str = include_str!("../../../../ui/contracts/keyboard-layouts.json");
+const LAYOUTS_JSON: &str = include_str!("../../../../contracts/keyboard-layouts.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormFactor {

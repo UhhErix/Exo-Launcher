@@ -96,11 +96,6 @@
     <EmbeddedResource Include="Services\StartupCatalog.json" LogicalName="StartupCatalog.json" />
     <!-- The file-level update's swap (AppUpdateService.Delta): the installer's own scripts, run after Exo closes. -->
     <EmbeddedResource Include="..\tools\installer\Apply-ExoDelta.ps1;..\tools\installer\Complete-ExoUpdate.ps1;..\tools\installer\Verify-Payload.ps1;..\tools\installer\Close-ExoLauncher.ps1;..\tools\installer\Clean-ExoInstall.ps1" LogicalName="installer/%(Filename)%(Extension)" Link="Installer\%(Filename)%(Extension)" />
-    <!-- Geist beside the app: the banner's WOFF2 the UI ships, and for GDI and DirectWrite the TTF native-ui embeds; one copy of each in the repo. -->
-    <Content Include="..\ui\public\fonts\Geist-Variable.woff2" Link="Assets\Overlay\Geist-Variable.woff2">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
-    </Content>
     <Content Include="..\native-ui\crates\exo-kit\assets\fonts\Geist-Variable.ttf;..\native-ui\crates\exo-kit\assets\fonts\LICENSE-Geist.txt" Link="Assets\Fonts\%(Filename)%(Extension)">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
@@ -121,19 +116,13 @@
 
 
 
-  <Target Name="BuildWebUi" Condition="Exists('$(MSBuildThisFileDirectory)..\ui\package.json')">
-    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\ui\node_modules')" Text="ui/node_modules is missing. Run: cd ui &amp;&amp; npm ci. Refusing to package stale generated web assets." />
-    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\mouse\node_modules')" Text="mouse/node_modules is missing. Run: cd mouse &amp;&amp; npm ci. Exo Mouse builds with the web UI." />
-    <Exec Command="node scripts/build-cache.mjs" WorkingDirectory="$(MSBuildThisFileDirectory)..\ui" IgnoreExitCode="false" />
+  <Target Name="BuildWwwroot" Condition="Exists('$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs')">
+    <Error Condition="Exists('$(MSBuildThisFileDirectory)..\mouse\package.json') and !Exists('$(MSBuildThisFileDirectory)..\mouse\node_modules')" Text="mouse/node_modules is missing. Run: npm ci --prefix mouse" />
+    <Exec Command="node &quot;$(MSBuildThisFileDirectory)..\tools\build-wwwroot.mjs&quot;" WorkingDirectory="$(MSBuildThisFileDirectory).." IgnoreExitCode="false" />
   </Target>
 
-  <!--
-    Vite emits content-hashed filenames and clears the output directory, so a
-    wwwroot glob evaluated at project load names the *previous* build's assets
-    and the copy step fails with MSB3030. Collect it after the UI build instead.
-  -->
-  <Target Name="CollectWebUi" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildWebUi">
-    <Error Condition="!Exists('$(MSBuildThisFileDirectory)wwwroot\index.html')" Text="ExoLauncher/wwwroot/index.html missing. Run: cd ui &amp;&amp; npm ci &amp;&amp; npm run build" />
+  <Target Name="CollectWwwroot" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildWwwroot">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)wwwroot\changelog.gz')" Text="ExoLauncher/wwwroot/changelog.gz missing. Run: node tools/build-wwwroot.mjs" />
     <ItemGroup>
       <Content Include="wwwroot\**\*">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -182,11 +171,9 @@
     <ItemGroup>
       <_UnusedLocaleMui Include="$(PublishDir)*\*.mui" Exclude="$(PublishDir)en-US\*.mui;$(PublishDir)en-us\*.mui" />
       <_UnusedPublishFiles Include="$(PublishDir)Microsoft.DiaSymReader.Native.amd64.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)createdump.exe;$(PublishDir)DWriteCore.dll;$(PublishDir)WinUIEdit.dll;$(PublishDir)Microsoft.UI.Xaml.winmd;$(PublishDir)Microsoft.UI.winmd;$(PublishDir)Microsoft.UI.Designer.dll;$(PublishDir)Microsoft.WindowsAppRuntime.Bootstrap.dll" />
-      <_UnusedLegacyWebUi Include="$(PublishDir)wwwroot\**\*" Exclude="$(PublishDir)wwwroot\mouse\**\*;$(PublishDir)wwwroot\pay\**\*;$(PublishDir)wwwroot\changelog.gz" Condition="Exists('$(PublishDir)exo-ui.exe')" />
     </ItemGroup>
-    <Delete Files="@(_UnusedLocaleMui);@(_UnusedPublishFiles);@(_UnusedLegacyWebUi)" />
+    <Delete Files="@(_UnusedLocaleMui);@(_UnusedPublishFiles)" />
     <RemoveDir Directories="@(_UnusedLocaleMui->'%(RootDir)%(Directory)')" />
-    <RemoveDir Directories="$(PublishDir)wwwroot\assets;$(PublishDir)wwwroot\fonts;$(PublishDir)wwwroot\.vite;$(PublishDir)wwwroot\icons" Condition="Exists('$(PublishDir)exo-ui.exe')" />
   </Target>
 
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\capture\out\ExoCapture.exe')">

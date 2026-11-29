@@ -49,7 +49,7 @@ $Base = 'https://updates.getexo.app'
 $Front = 'https://getexo.app'
 $Dash = [char]0x2014
 $Info = @{
-    launcher = @{ Name = 'ExoLauncher'; WhatsNew = 'ui\src\lib\whatsNew.json'; Docs = $true }
+    launcher = @{ Name = 'ExoLauncher'; WhatsNew = 'contracts\whats-new.json'; Docs = $true }
     cinema   = @{ Name = 'ExoCinema'; WhatsNew = 'src\ExoCinema\wwwroot\whats-new.json'; Docs = $false }
 }[$App]
 $Name = $Info.Name

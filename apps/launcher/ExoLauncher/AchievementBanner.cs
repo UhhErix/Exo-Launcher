@@ -27,7 +27,7 @@ internal static class AchievementBanner
     private static readonly Queue<Unlock> Waiting = new();
     private static Microsoft.UI.Dispatching.DispatcherQueue? _queue;
 
-    private static Microsoft.UI.Dispatching.DispatcherQueue? Queue => _queue ?? App.MainAppWindow?.DispatcherQueue;
+    private static Microsoft.UI.Dispatching.DispatcherQueue? Queue => _queue;
 
     internal static void PlayTierSound(string tier, int volume)
     {

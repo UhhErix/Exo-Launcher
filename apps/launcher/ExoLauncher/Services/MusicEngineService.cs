@@ -788,7 +788,7 @@ internal sealed partial class MusicEngineService
             _musicWebIdle = stillIdle && !core.IsSuspended;
             SetWebViewMemoryTarget(core, core.IsSuspended || _musicWebIdle ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal);
             if (!stillIdle) return;
-            if (App.MainAppWindow is null) TrimMusicProcesses(core, low: true, trim: true);
+            TrimMusicProcesses(core, low: true, trim: true);
             await Task.Delay(MusicReleaseDelay, cancellation.Token);
             var releaseSessionPlaying = MediaSessions.Current is { Status: "playing" } playing && playing.Provider == _musicWebService;
             if (!MusicEngineDiet.CanRelease(

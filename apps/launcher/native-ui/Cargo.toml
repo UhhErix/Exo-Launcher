@@ -1,13 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/exo-auth",
-    "crates/exo-policy",
-    "crates/exo-host",
     "crates/exo-wire",
     "crates/exo-rpc",
     "crates/exo-kit",
-    "crates/exo-controller",
     "crates/exo-hid-devices",
     "crates/exo-power-guard",
     "crates/exo-sensors",
@@ -16,10 +12,6 @@ members = [
     "crates/exo-stores",
     "crates/exo-ui",
     "crates/exo-shaders",
-    "crates/exo-thermal",
-    "crates/exo-display",
-    "crates/exo-light",
-    "crates/exo-net-latency",
     "crates/exo-flow",
     "crates/exo-autopilot",
     "crates/exo-upscale",

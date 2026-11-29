@@ -38,7 +38,6 @@ internal static class HostWindow
     {
         get
         {
-            if (App.MainAppWindow is { } window) return WinRT.Interop.WindowNative.GetWindowHandle(window);
             var hwnd = (nint)Interlocked.Read(ref _nativeHwnd);
             return hwnd != 0 ? hwnd : RuneHostSession.ActiveUiMainWindowHandle();
         }
@@ -48,7 +47,6 @@ internal static class HostWindow
     {
         get
         {
-            if (App.MainAppWindow is { } window) return window.WindowIsActive;
             var active = Volatile.Read(ref _nativeActive);
             if (active >= 0) return active == 1;
             var hwnd = OwnerHwnd;
@@ -58,7 +56,6 @@ internal static class HostWindow
 
     internal static Task<bool> ConfirmNativeAsync(string title, string body, string action, bool danger = false)
     {
-        if (App.MainAppWindow is { } window) return window.ConfirmNativeAsync(title, body, action, danger);
         var owner = OwnerHwnd;
         var flags = (danger ? 0x30u : 0x20u) | 0x01u | 0x100u | 0x10000u;
         return Task.Run(() => MessageBoxW(owner, body, title, flags) == 1);

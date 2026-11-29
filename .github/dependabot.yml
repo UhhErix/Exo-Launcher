@@ -14,8 +14,6 @@ updates:
       - "/apps/launcher/cloud/*"
       - "/apps/launcher/mouse"
       - "/apps/launcher/relay"
-      - "/apps/launcher/ui"
-      - "/apps/launcher/tools/exo-agent-kit"
     schedule:
       interval: daily
     open-pull-requests-limit: 10

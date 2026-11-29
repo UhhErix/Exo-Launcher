@@ -942,16 +942,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exo-auth"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows",
- "windows-future",
-]
-
-[[package]]
 name = "exo-autopilot"
 version = "0.1.0"
 dependencies = [
@@ -974,15 +964,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exo-controller"
-version = "0.1.0"
-dependencies = [
- "exo-rpc",
- "serde",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "exo-delta"
 version = "0.1.0"
 dependencies = [
@@ -992,15 +973,6 @@ dependencies = [
  "serde",
  "zstd",
  "zstd-safe",
-]
-
-[[package]]
-name = "exo-display"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows",
 ]
 
 [[package]]
@@ -1047,19 +1019,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exo-host"
-version = "0.1.0"
-dependencies = [
- "exo-display",
- "exo-gpu",
- "exo-policy",
- "exo-sensors",
- "exo-wire",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "exo-installer"
 version = "0.1.0"
 dependencies = [
@@ -1077,33 +1036,6 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-ui",
-]
-
-[[package]]
-name = "exo-light"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows",
-]
-
-[[package]]
-name = "exo-net-latency"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows",
-]
-
-[[package]]
-name = "exo-policy"
-version = "0.1.0"
-dependencies = [
- "exo-rpc",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1153,15 +1085,6 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "exo-thermal"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows",
 ]
 
 [[package]]

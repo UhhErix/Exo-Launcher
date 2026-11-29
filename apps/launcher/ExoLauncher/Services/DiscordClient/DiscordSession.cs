@@ -848,7 +848,7 @@ internal sealed partial class DiscordSession
 
     private Task SendHeartbeatAsync()
     {
-        var focused = App.MainAppWindow is not null || HostWindow.HasNativeState ? HostWindow.IsActive : true;
+        var focused = HostWindow.HasNativeState ? HostWindow.IsActive : true;
         bool rtc;
         lock (_voiceGate) rtc = _voiceState == "connected";
         return SendAsync(40, BuildQosHeartbeat(_seq, focused, rtc));

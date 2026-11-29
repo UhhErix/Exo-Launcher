@@ -100,7 +100,7 @@ public sealed class WhatsNewAssetTests
     [Fact]
     public void BundledWhatsNewReleasesAllPassReleaseParser()
     {
-        var path = Repo.PathOf("ui", "src", "lib", "whatsNew.json");
+        var path = Repo.PathOf("contracts", "whats-new.json");
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
         var entries = doc.RootElement.EnumerateArray().ToList();
         Assert.NotEmpty(entries);
@@ -109,7 +109,7 @@ public sealed class WhatsNewAssetTests
             var version = entry.GetProperty("version").GetString();
             Assert.False(string.IsNullOrWhiteSpace(version));
             var parsed = AppUpdateService.ParseWhatsNew(entry.GetRawText(), "v" + version);
-            Assert.True(parsed is not null, $"ui/src/lib/whatsNew.json entry {version} failed AppUpdateService.ParseWhatsNew validation.");
+            Assert.True(parsed is not null, $"contracts/whats-new.json entry {version} failed AppUpdateService.ParseWhatsNew validation.");
         }
     }
 

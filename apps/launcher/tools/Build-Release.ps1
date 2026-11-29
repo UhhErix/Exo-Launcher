@@ -19,28 +19,28 @@ $version = (Get-Content VERSION -Raw).Trim()
 $label = if ($version -match '^4\.(\d+)\.(\d+)') { if ([int]$Matches[2]) { "0.$([int]$Matches[1] + 1).$([int]$Matches[2]) beta" } else { "0.$([int]$Matches[1] + 1) beta" } } else { $version }
 # This release's What's New, uploaded beside the installer as whats-new.json: the build before it shows these items
 # while it offers the update (AppUpdateService.ParseWhatsNew checks the file).
-$whatsNew = @(Get-Content ui\src\lib\whatsNew.json -Raw | ConvertFrom-Json | ForEach-Object { $_ }) | Where-Object { $_.version -eq $version } | Select-Object -First 1
-if (-not $whatsNew) { throw "ui\src\lib\whatsNew.json has no entry for $version." }
+$whatsNew = @(Get-Content contracts\whats-new.json -Raw | ConvertFrom-Json | ForEach-Object { $_ }) | Where-Object { $_.version -eq $version } | Select-Object -First 1
+if (-not $whatsNew) { throw "contracts\whats-new.json has no entry for $version." }
 $whatsNewItems = @($whatsNew.items)
 if ($whatsNewItems.Count -lt 1 -or $whatsNewItems.Count -gt 30) {
-    throw "ui\src\lib\whatsNew.json entry for $version must have 1 to 30 items (got $($whatsNewItems.Count))."
+    throw "contracts\whats-new.json entry for $version must have 1 to 30 items (got $($whatsNewItems.Count))."
 }
 for ($i = 0; $i -lt $whatsNewItems.Count; $i++) {
     $entry = $whatsNewItems[$i]
     if ($entry.icon -isnot [string] -or $entry.icon -notmatch '^[A-Za-z]{1,32}$') {
-        throw "ui\src\lib\whatsNew.json ($version) item $i has invalid icon '$($entry.icon)'."
+        throw "contracts\whats-new.json ($version) item $i has invalid icon '$($entry.icon)'."
     }
     foreach ($field in @(@{ Name = 'title'; Max = 80 }, @{ Name = 'detail'; Max = 240 })) {
         $value = $entry.($field.Name)
         if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value) -or $value.Length -gt $field.Max -or
             ($value.ToCharArray() | Where-Object { [char]::IsControl($_) })) {
-            throw "ui\src\lib\whatsNew.json ($version) item $i $($field.Name) failed length/control validation (max $($field.Max))."
+            throw "contracts\whats-new.json ($version) item $i $($field.Name) failed length/control validation (max $($field.Max))."
         }
     }
 }
 $whatsNewJson = $whatsNew | ConvertTo-Json -Depth 4
 if ($whatsNewJson.Length -gt 65536 -or [Text.Encoding]::UTF8.GetByteCount($whatsNewJson) -gt 65536) {
-    throw "ui\src\lib\whatsNew.json ($version) exceeds the 65536-byte limit."
+    throw "contracts\whats-new.json ($version) exceeds the 65536-byte limit."
 }
 
 $oauthProviders = @(
@@ -111,10 +111,10 @@ if ([string]::IsNullOrWhiteSpace($deltaPubKey)) {
 # run before anything is built or published.
 dotnet test --project ExoLauncher.Tests\ExoLauncher.Tests.csproj -c Release -p:Platform=x64 --filter "FullyQualifiedName~TelemetryTests|FullyQualifiedName~CrashSendTests|FullyQualifiedName~AppsConfirmReasonTests|FullyQualifiedName~NetworkDestinationsTests"
 if ($LASTEXITCODE) { throw "Telemetry and crash-report tests failed ($LASTEXITCODE); nothing was published." }
-Push-Location ui
-npm run -s test
-if ($LASTEXITCODE) { throw "UI tests failed ($LASTEXITCODE); nothing was published." }
-Pop-Location
+node tools\check-contracts.mjs
+if ($LASTEXITCODE) { throw "Host contract check failed ($LASTEXITCODE); nothing was published." }
+node --test tools\check-contracts.test.mjs
+if ($LASTEXITCODE) { throw "Host contract tests failed ($LASTEXITCODE); nothing was published." }
 Push-Location native-ui
 cargo test --workspace --locked
 if ($LASTEXITCODE) { throw "Native UI tests failed ($LASTEXITCODE); nothing was published." }
@@ -125,10 +125,8 @@ Get-ChildItem -Recurse -Directory ExoLauncher\bin, ExoLauncher\obj -ErrorAction 
     Where-Object { $_.FullName -match 'Release\\.*win-x64\\(publish|R2R)$' } |
     ForEach-Object { Remove-Item -Recurse -Force $_.FullName }
 
-Push-Location ui
-npm run -s build
-if ($LASTEXITCODE) { throw "UI build failed ($LASTEXITCODE)." }
-Pop-Location
+node tools\build-wwwroot.mjs
+if ($LASTEXITCODE) { throw "Web assets build failed ($LASTEXITCODE)." }
 
 # Discord voice (dave.dll, opus.dll, exo_apm.dll and exo-deepfilter.dll from voice\build.ps1) is built once into voice\out; the app project copies them.
 if (@('dave.dll', 'opus.dll', 'exo_apm.dll', 'exo-deepfilter.dll') | Where-Object { -not (Test-Path (Join-Path $repo "voice\out\$_")) }) {

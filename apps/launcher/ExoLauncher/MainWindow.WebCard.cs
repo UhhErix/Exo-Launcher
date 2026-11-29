@@ -4,28 +4,19 @@ using ExoLauncher.Shell.Scene;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace ExoLauncher;
 
-/// <summary>
-/// Exo's card over another site's page, in that view's own window, where Edge would draw its own (WebPageGuard): the
-/// card <see cref="Question"/> draws (large glass in its Solid fill, its hairline, 24px corners, a 20px title centered,
-/// equal 32px capsules on one row), laid over the view alone, never over the window's band or another view. One card per
-/// view at a time; the page under it can't be used while it shows.
-/// </summary>
-public sealed partial class MainWindow
+public static partial class MainWindow
 {
-    // A view's card: its layer over the view, and what ends a question it holds unanswered.
+    private const double SheetRadius = 24;
     private sealed record PageCard(Grid Layer, Action Dismiss);
     private static readonly ConditionalWeakTable<WebView2, PageCard> PageCards = new();
+    private static ControlTemplate? _capsuleTemplate;
 
-    /// <summary>
-    /// A page that didn't load, in place of Edge's: the page color over the view and the card on it, the plain
-    /// cause as its title and Try again, the primary, which runs <paramref name="retry"/> once. A failed try puts up a new
-    /// card; a page that loads takes it away (<see cref="ClearPageCard"/>).
-    /// </summary>
     internal static void ShowPageError(WebView2 view, string cause, Action retry)
     {
         var look = ConfirmLook.Void;
@@ -40,11 +31,6 @@ public sealed partial class MainWindow
         OpenPageCard(view, ExoConnectedTheme.PageColor(), look, cause, static () => { }, again);
     }
 
-    /// <summary>
-    /// A page asking to open another app, in place of Edge's question: the card over Exo's scrim on the page, the question
-    /// as its title, Cancel first and focused (Enter alone never opens it, Escape is Cancel) and <paramref name="action"/>
-    /// the primary. True only for that press; false for Cancel, the view going away, or a card already on the view.
-    /// </summary>
     internal static Task<bool> AskOverPage(WebView2 view, string question, string action)
     {
         if (PageCards.TryGetValue(view, out _)) return Task.FromResult(false);
@@ -76,7 +62,6 @@ public sealed partial class MainWindow
         return answer.Task;
     }
 
-    /// <summary>Takes the view's card away; a question it held is answered Cancel.</summary>
     internal static void ClearPageCard(WebView2 view)
     {
         if (!PageCards.TryGetValue(view, out var card)) return;
@@ -85,7 +70,6 @@ public sealed partial class MainWindow
         card.Dismiss();
     }
 
-    // The layer over the view (its own cell, margin and size in its panel, just above it), and the card on it.
     private static Grid? OpenPageCard(WebView2 view, Color background, ConfirmLook look, string title, Action dismiss,
         params Button[] buttons)
     {
@@ -124,8 +108,50 @@ public sealed partial class MainWindow
         });
         parent.Children.Insert(parent.Children.IndexOf(view) + 1, layer);
         PageCards.AddOrUpdate(view, new PageCard(layer, dismiss));
-        // The keyboard goes to the card's first capsule (a question's Cancel), as Question's does.
         buttons[0].Loaded += (_, _) => buttons[0].Focus(FocusState.Programmatic);
         return layer;
+    }
+
+    private static Button Capsule(string label, ConfirmLook look, Color fill, Color ink, Color hover, Color edge)
+    {
+        var button = new Button
+        {
+            Content = label, FontFamily = new FontFamily(Tokens.Font), FontSize = 13, FontWeight = FontWeights.Medium,
+            Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 0, 14, 0), HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = new SolidColorBrush(fill), Foreground = new SolidColorBrush(ink),
+            BorderBrush = new SolidColorBrush(edge), BorderThickness = new Thickness(1), UseSystemFocusVisuals = true,
+            FocusVisualPrimaryBrush = new SolidColorBrush(look.Ink), FocusVisualSecondaryBrush = new SolidColorBrush(look.Glass),
+            FocusVisualPrimaryThickness = new Thickness(2), FocusVisualSecondaryThickness = new Thickness(0),
+            Template = _capsuleTemplate ??= (ControlTemplate)XamlReader.Load("""
+                <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
+                  <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" BackgroundSizing="InnerBorderEdge" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Content="{TemplateBinding Content}" FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </ControlTemplate>
+                """),
+        };
+        var rest = button.Background;
+        var lifted = new SolidColorBrush(hover.A == 255 ? hover : Blend(fill, hover));
+        button.PointerEntered += (_, _) => button.Background = lifted;
+        button.PointerExited += (_, _) => button.Background = rest;
+        return button;
+    }
+
+    private static Color Blend(Color under, Color over)
+    {
+        var a = over.A / 255.0;
+        byte Mix(byte u, byte o) => (byte)Math.Round(under.A == 0 ? o : u * (1 - a) + o * a);
+        return Color.FromArgb(Math.Max(under.A, over.A), Mix(under.R, over.R), Mix(under.G, over.G), Mix(under.B, over.B));
+    }
+
+    private sealed record ConfirmLook(Color Glass, Color Rim, Color Ink, Color Secondary, Color Fill, Color Hover, Color Bad,
+        Color Primary, Color PrimaryInk, Color PrimaryHover, Color Scrim, Color Selection)
+    {
+        internal static readonly ConfirmLook Void = new(Rgb(0, 0, 0), Argb(36, 255, 255, 255), Rgb(0xff, 0xff, 0xff), Rgb(0xdc, 0xdc, 0xdc),
+            Argb(0, 0, 0, 0), Argb(26, 255, 255, 255), Rgb(0xff, 0x79, 0x79),
+            Rgb(0xff, 0xff, 0xff), Rgb(0, 0, 0), Rgb(0xe8, 0xe8, 0xe8), Argb(153, 0, 0, 0), Argb(77, 255, 255, 255));
+
+        private static Color Rgb(byte r, byte g, byte b) => Color.FromArgb(255, r, g, b);
+        private static Color Argb(byte a, byte r, byte g, byte b) => Color.FromArgb(a, r, g, b);
     }
 }

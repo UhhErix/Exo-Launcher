@@ -75,7 +75,6 @@ public sealed class SteamPendingSettingsTests
         Assert.Contains("\"pending\":true", pending, StringComparison.Ordinal);
         var plain = ExoBridgeProtocol.SerializeEvent("game.properties.set", new { ok = true, pending = (bool?)null });
         Assert.DoesNotContain("pending", plain, StringComparison.Ordinal);
-        Assert.Contains("pending?: boolean", File.ReadAllText(Repo.PathOf("ui", "src", "lib", "host.ts")), StringComparison.Ordinal);
     }
 
     [Fact]
