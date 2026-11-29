@@ -48,6 +48,7 @@ internal sealed class DownloadPolicy : IDisposable
     /// <summary>The settings changed: holds follow them at once.</summary>
     internal void Apply()
     {
+        SyncGameHold();
         ApplyHours(_services.Settings.Current);
     }
 

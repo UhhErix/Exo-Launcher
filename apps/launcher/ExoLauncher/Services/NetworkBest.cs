@@ -611,7 +611,7 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
 
     internal DnsBenchmark? RefreshDnsBenchmarkIfNeeded(bool gameRunning, bool force = false)
     {
-        if (gameRunning) return null;
+        if (gameRunning || Volatile.Read(ref _busy) != 0 || system.StillRunning()) return null;
         var inUse = InUse();
         if (inUse.Count == 0) return null;
         var sig = NetworkSignature(inUse);
@@ -624,8 +624,17 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         var stats = system.ProbeDnsServerStats(CloudflareDns.CandidateProbeTargets(v6));
         var selection = CloudflareDns.PickFastestPair(stats, v6);
         var bench = BuildBenchmark(inUse, stats, selection, v6);
-        var next = (saved ?? new Saved(utcNow, [], [], [], null)) with { Benchmark = bench };
-        Save(next);
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return bench;
+        try
+        {
+            if (system.StillRunning()) return bench;
+            var fresh = Load() ?? new Saved(utcNow, [], [], [], null);
+            Save(fresh with { Benchmark = bench });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
         return bench;
     }
 

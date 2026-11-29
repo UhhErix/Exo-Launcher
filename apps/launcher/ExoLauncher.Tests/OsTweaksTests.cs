@@ -508,6 +508,7 @@ public sealed class OsTweaksTests : IDisposable
         public bool AllowLiveAttach { get; set; }
         public List<IReadOnlyList<string>> Runs { get; } = [];
         public List<(string Policy, string Exe)> LiveAttached { get; } = [];
+        public Func<IReadOnlyList<string>, Task>? BeforeRunAsync { get; set; }
 
         public IReadOnlyDictionary<string, (string AppName, int Dscp)> ReadPolicies() => Policies;
         public string? ReadDoNotUseNla() => Nla;
@@ -520,10 +521,11 @@ public sealed class OsTweaksTests : IDisposable
             return true;
         }
 
-        public Task<bool> RunElevatedAsync(IReadOnlyList<string> lines, CancellationToken ct)
+        public async Task<bool> RunElevatedAsync(IReadOnlyList<string> lines, CancellationToken ct)
         {
             Runs.Add(lines);
-            if (!Accept) return Task.FromResult(false);
+            if (BeforeRunAsync is not null) await BeforeRunAsync(lines).ConfigureAwait(false);
+            if (!Accept) return false;
             foreach (var line in lines)
             {
                 if (line.Contains(GameQosPolicy.DoNotUseNlaValue, StringComparison.Ordinal))
@@ -540,7 +542,7 @@ public sealed class OsTweaksTests : IDisposable
                 var delPol = Regex.Match(line, @"reg\.exe delete ""HKLM\\.+\\QoS\\(Exo_DSCP_[^""\\]+)""");
                 if (delPol.Success) Policies.Remove(delPol.Groups[1].Value);
             }
-            return Task.FromResult(true);
+            return true;
         }
     }
 
@@ -675,6 +677,45 @@ public sealed class OsTweaksTests : IDisposable
         Assert.True(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: true, exoGamePlaying: false, externalGameRunning: true));
         Assert.False(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: true, exoGamePlaying: false, externalGameRunning: false));
         Assert.False(DownloadPolicy.ShouldHoldForGame(pauseDownloadsWhilePlaying: false, exoGamePlaying: true, externalGameRunning: true));
+    }
+
+    [Fact]
+    public async Task GameQosPolicy_ObserveRunningGame_DoesNotClobberStateWhileSetAsyncHoldsGate()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeQosSystem
+        {
+            AllowLiveAttach = true,
+            BeforeRunAsync = async _ =>
+            {
+                entered.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+            },
+        };
+        var statePath = Path.Combine(_dir, "qos-race.json");
+        var qos = new GameQosPolicy(fake, statePath);
+        var cs2 = new GameEntry { Id = "steam:730", Title = "Counter-Strike 2", Store = StoreKind.Steam, Installed = true, Path = @"C:\Games\CS2\cs2.exe" };
+        var cod = new GameEntry { Id = "steam:1938090", Title = "Call of Duty", Store = StoreKind.Steam, Installed = true, Path = Path.Combine(_dir, "missing-cod") };
+        IReadOnlyList<ProcessRow> codRows =
+        [
+            new(200, 100, "cod.exe", 32, 400, 1, 2000, 50_000, 4_000_000_000, 4_000_000_000, 0, 0, 8, 0),
+        ];
+
+        var setTask = qos.SetAsync(cs2, enable: true, CancellationToken.None);
+        await entered.Task;
+
+        var observed = qos.ObserveRunningGame(cod, foregroundPid: 200, gameTreePids: [200], processes: codRows);
+        Assert.Equal("cod.exe", observed);
+        Assert.Empty(fake.LiveAttached);
+        Assert.Empty(qos.Read([cod]).Games);
+
+        release.TrySetResult();
+        Assert.Null(await setTask);
+        Assert.True(qos.Read([cs2]).Games.Single().Enabled);
+
+        Assert.Equal("cod.exe", qos.ObserveRunningGame(cod, foregroundPid: 200, gameTreePids: [200], processes: codRows));
+        Assert.Equal("cod.exe", Assert.Single(qos.Read([cod]).Games).ExeName);
     }
 
     private sealed class FakeOverlaySystem : OverlayAdvisor.ISystem

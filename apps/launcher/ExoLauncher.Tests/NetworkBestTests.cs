@@ -47,9 +47,11 @@ public sealed class NetworkBestTests : IDisposable
         public Tcp? Tcp() => TcpNow;
         public IReadOnlyList<StrayDnsParam> StrayDnsParams() => [.. Stray];
         public int? DisableParallelAandAAAAValue() => DisableParallel;
+        public Action? OnProbe { get; set; }
         public IReadOnlyDictionary<string, double?> ProbeDnsServers(IReadOnlyList<string> servers)
         {
             ProbeCalls++;
+            OnProbe?.Invoke();
             return ProbeLatencies;
         }
         public (int? Code, string? Problem) Elevated(string script)
@@ -720,5 +722,48 @@ public sealed class NetworkBestTests : IDisposable
         var off = system.Scripts[^1];
         Assert.Contains("-Name 'DisableParallelAandAAAA ' -PropertyType DWord -Value 1 -Force", off);
         Assert.Contains("-Name 'DisableParallelAandAAAA' -PropertyType DWord -Value 1 -Force", off);
+    }
+
+    [Fact]
+    public void RefreshDnsBenchmark_PreservesUndoLedgerWrittenDuringProbe_AndSkipsWhileBusy()
+    {
+        var clock = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var system = new FakeSystem();
+        var own = Ethernet() with { Dns = new CloudflareDns.Servers(["8.8.8.8"], null, ["8.8.8.8"], [], [], []) };
+        system.List.Add(own);
+        system.ProbeLatencies["1.1.1.1"] = 35.56;
+        system.ProbeLatencies["9.9.9.9"] = 14.96;
+        system.ProbeLatencies["2606:4700:4700::1111"] = 13.47;
+        var tune = new NetworkTune(new NoAdapters(), new NoWriter(), TunePath, () => clock);
+        var best = new NetworkBest(tune, system, SavedPath, () => clock);
+
+        var appliedDuringProbe = false;
+        system.OnProbe = () =>
+        {
+            if (appliedDuringProbe) return;
+            appliedDuringProbe = true;
+            system.OnRun = _ => system.TakeDns(doh: true, selection: new CloudflareDns.Selection(CloudflareDns.Quad9, CloudflareDns.Cloudflare));
+            Assert.Null(best.Apply());
+        };
+
+        var bench = best.RefreshDnsBenchmarkIfNeeded(gameRunning: false);
+        Assert.NotNull(bench);
+        Assert.True(appliedDuringProbe);
+
+        var item = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(item.On);
+        Assert.True(item.CanUndo);
+
+        var reentrantCalls = 0;
+        system.OnProbe = null;
+        system.OnRun = _ =>
+        {
+            reentrantCalls++;
+            Assert.Null(best.RefreshDnsBenchmarkIfNeeded(gameRunning: false, force: true));
+            system.List[0] = own;
+        };
+        Assert.Null(best.TurnOff(DnsKey));
+        Assert.Equal(1, reentrantCalls);
+        Assert.Contains("source=static address=8.8.8.8 validate=no", system.Scripts[^1]);
     }
 }

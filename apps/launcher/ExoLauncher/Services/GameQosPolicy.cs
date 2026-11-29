@@ -219,33 +219,40 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
         if (liveExe is null) return null;
         var policy = PolicyNameFor(game.Id);
         if (!IsSafePolicyName(policy)) return liveExe;
-
-        var saved = Load();
-        var observed = new Dictionary<string, string>(saved.ObservedExes ?? new(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
-        var changed = !observed.TryGetValue(game.Id, out var prevSeen) || !string.Equals(prevSeen, liveExe, StringComparison.OrdinalIgnoreCase);
-        observed[game.Id] = liveExe;
-
-        var active = system.ReadPolicies();
-        var hasSavedPolicy = saved.Policies.ContainsKey(policy);
-        var hasActivePolicy = active.TryGetValue(policy, out var activeInfo);
-        var needsRebind = (hasSavedPolicy || hasActivePolicy)
-            && (!hasActivePolicy || activeInfo.Dscp != DscpExpeditedForwarding || !string.Equals(activeInfo.AppName, liveExe, StringComparison.OrdinalIgnoreCase));
-
-        var nextPolicies = new Dictionary<string, string>(saved.Policies, StringComparer.OrdinalIgnoreCase);
-        if (needsRebind && system.TryAttachLivePolicy(policy, liveExe))
+        if (!_gate.Wait(0)) return liveExe;
+        try
         {
-            nextPolicies[policy] = liveExe;
-            changed = true;
-            AppLog.Info($"QoS DSCP 46 live-rebound for {game.Title} to {liveExe}.");
-        }
-        if ((nextPolicies.Count > 0 || active.Count > 0)
-            && (!active.TryGetValue(VoicePolicyName, out var voiceInfo) || voiceInfo.Dscp != DscpExpeditedForwarding))
-        {
-            system.TryAttachLivePolicy(VoicePolicyName, VoiceExeName);
-        }
+            var saved = Load();
+            var observed = new Dictionary<string, string>(saved.ObservedExes ?? new(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+            var changed = !observed.TryGetValue(game.Id, out var prevSeen) || !string.Equals(prevSeen, liveExe, StringComparison.OrdinalIgnoreCase);
+            observed[game.Id] = liveExe;
 
-        if (changed) Save(new Saved(saved.PriorDoNotUseNla, nextPolicies, observed));
-        return liveExe;
+            var active = system.ReadPolicies();
+            var hasSavedPolicy = saved.Policies.ContainsKey(policy);
+            var hasActivePolicy = active.TryGetValue(policy, out var activeInfo);
+            var needsRebind = (hasSavedPolicy || hasActivePolicy)
+                && (!hasActivePolicy || activeInfo.Dscp != DscpExpeditedForwarding || !string.Equals(activeInfo.AppName, liveExe, StringComparison.OrdinalIgnoreCase));
+
+            var nextPolicies = new Dictionary<string, string>(saved.Policies, StringComparer.OrdinalIgnoreCase);
+            if (needsRebind && system.TryAttachLivePolicy(policy, liveExe))
+            {
+                nextPolicies[policy] = liveExe;
+                changed = true;
+                AppLog.Info($"QoS DSCP 46 live-rebound for {game.Title} to {liveExe}.");
+            }
+            if ((nextPolicies.Count > 0 || active.Count > 0)
+                && (!active.TryGetValue(VoicePolicyName, out var voiceInfo) || voiceInfo.Dscp != DscpExpeditedForwarding))
+            {
+                system.TryAttachLivePolicy(VoicePolicyName, VoiceExeName);
+            }
+
+            if (changed) Save(new Saved(saved.PriorDoNotUseNla, nextPolicies, observed));
+            return liveExe;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     internal static bool IsSafeExeName(string? name) =>
