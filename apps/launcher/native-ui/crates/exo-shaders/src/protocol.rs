@@ -186,6 +186,18 @@ impl ServiceState {
                     "proof": proof,
                 }))
             }
+            "game.verifyStop" => {
+                self.engine.stop_verify().map_err(|e| e.to_string())?;
+                Ok(json!({ "ok": true }))
+            }
+            "game.asdUndo" => {
+                let id = params
+                    .and_then(|p| p.get("id"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing game id".to_string())?;
+                self.engine.undo_asd(id).map_err(|e| e.to_string())?;
+                Ok(json!({ "ok": true }))
+            }
             "recorder.auto" => {
                 let on = params
                     .and_then(|p| p.get("on"))
@@ -258,6 +270,17 @@ impl ServiceState {
                     .set_windows_cleanup_guard(on)
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "ok": true }))
+            }
+            "cache.inventory" => {
+                let inv = self.engine.refresh_inventory().map_err(|e| e.to_string())?;
+                Ok(json!({
+                    "ok": true,
+                    "gpu": inv.gpu,
+                    "totalBytes": inv.total_bytes,
+                    "totalFiles": inv.total_files,
+                    "scanUs": inv.scan_us,
+                    "folders": inv.dirs,
+                }))
             }
             "cache.freeOldDriver" => {
                 let report = self
@@ -474,10 +497,13 @@ pub const SUPPORTED_METHODS: &[&str] = &[
     "queue.stop",
     "game.compile",
     "game.verify",
+    "game.verifyStop",
+    "game.asdUndo",
     "recorder.auto",
     "recorder.set",
     "driver.setCacheLimit",
     "driver.setCleanupGuard",
+    "cache.inventory",
     "cache.freeOldDriver",
     "asd.refresh",
     "exo.library",

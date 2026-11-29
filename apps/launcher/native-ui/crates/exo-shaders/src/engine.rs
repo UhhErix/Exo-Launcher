@@ -805,6 +805,38 @@ impl Engine {
         Ok(status)
     }
 
+    pub fn stop_verify(&self) -> Result<(), EngineError> {
+        self.pause_ctrl.cancel();
+        let mut s = self
+            .inner
+            .lock()
+            .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        if s.verifying_game_id.take().is_some() {
+            s.rev += 1;
+            let snap = build_snapshot(&s);
+            emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+        }
+        Ok(())
+    }
+
+    pub fn undo_asd(&self, game_id: &str) -> Result<(), EngineError> {
+        self.require_not_safe("game.asdUndo")?;
+        let exists = self
+            .inner
+            .lock()
+            .map(|s| s.profiles.iter().any(|p| p.id == game_id))
+            .unwrap_or(false);
+        if !exists {
+            return Err(EngineError::GameNotFound {
+                id: game_id.to_string(),
+            });
+        }
+        Err(EngineError::NotSupported {
+            capability: "asdCloudDownload".into(),
+            reason: "No Exo-installed ASD cache to undo for this game.".into(),
+        })
+    }
+
     pub fn set_recorder_auto(&self, on: bool) -> Result<(), EngineError> {
         self.require_not_safe("recorder.auto")?;
         let mut s = self
