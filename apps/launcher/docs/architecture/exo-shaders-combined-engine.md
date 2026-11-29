@@ -1,15 +1,20 @@
-# Exo Shaders combined engine architecture
+# Exo Shaders hybrid and native engine architecture
 
-## 1. Licence and clean-room wall
+## 1. Hybrid strategy, licence, and clean-room wall
 
-Exo Shaders' next-generation engine is **MIT-licensed**, built clean-room from scratch in Rust as a standalone process (`exo-shaders-service.exe`) speaking Exo's existing NDJSON stdio contract ([CONTRACT.md](../../shaders/engine/CONTRACT.md)).
+Exo Shaders migrates from the shipped GPL-3.0-or-later fork to Exo's own clean-room **MIT** native Rust engine **gradually, one capability at a time**:
+
+- **Dual-engine shipping:** Exo Launcher ships **both** engines as separate out-of-process executables speaking the same NDJSON stdio contract ([CONTRACT.md](../../shaders/engine/CONTRACT.md)):
+  1. `ExoShaders.Service.exe` — the existing GPL-3.0-or-later fork (`apps\launcher\shaders\`, with its published source archive).
+  2. `exo-shaders-service.exe` — Exo's own MIT-licensed native Rust engine (`native-ui\crates\exo-shaders*`), written clean-room from scratch.
+- **Host-side capability router:** a thin MIT router in Exo Launcher (`ExoLauncher\Services\ShadersHostService.cs` / `ShadersAddon.cs`) sends every capability and game job to the fork by default. A capability flips to the native MIT engine **only** after it passes its per-capability black-box gate (`tools/shaders-gate/run.mjs --capability <id>`) and the owner approves the flip. Once every capability has passed and flipped, Exo retires the fork and ships native-only.
+- **Process and licence isolation:** neither engine is linked into `ExoLauncher\`, `ui\`, or `exo-ui`, and the MIT Rust crates never link to or import anything from the GPL fork.
 
 To preserve a clean legal boundary between GPL-3.0-or-later code and Exo's MIT codebase:
 
-1. **This authoring thread's boundary:** this thread inspected upstream SCSKiller's GPL-3.0-or-later source and therefore wrote **only** the clean-room functional specification ([exo-shaders-spec.md](exo-shaders-spec.md)), this requirements and architecture document, and the black-box acceptance gate ([tools/shaders-gate/](../../tools/shaders-gate/README.md)). Zero engine source code was written or modified by this thread. The temporary upstream clone was deleted once specification writing began.
+1. **This authoring thread's boundary:** this thread inspected upstream SCSKiller's GPL-3.0-or-later source and therefore wrote **only** the clean-room functional specification ([exo-shaders-spec.md](exo-shaders-spec.md)), this architecture and migration document, and the black-box acceptance gate ([tools/shaders-gate/](../../tools/shaders-gate/README.md)). Zero engine source code was written or modified by this thread. The temporary upstream clone was deleted once specification writing began.
 2. **Implementer isolation rule:** the implementer thread building the MIT Rust engine is strictly forbidden from reading upstream SCSKiller's source code, any file under `apps\launcher\shaders\` other than `apps\launcher\shaders\engine\CONTRACT.md` (which Exo authored for host-service IPC), Epic Games' proprietary Unreal Engine source code, or any working notes from this thread.
-3. **Permissive third-party references:** the implementer may read and port from MIT and Apache-2.0 libraries listed in [exo-shaders-spec.md](exo-shaders-spec.md) Section 12 (for example CUE4Parse under Apache-2.0 excluding game keys, ValveSoftware/Fossilize under MIT, ValveResourceFormat under MIT, DirectXShaderCompiler under Apache-2.0 with LLVM exception / NCSA, AMD AGS SDK under MIT, NVIDIA NVAPI headers) with proper notices in `THIRD_PARTY_NOTICES`.
-4. **Interim shipping arrangement:** until the clean-room MIT Rust engine passes every milestone and the black-box acceptance gate, Exo Launcher continues to ship the existing separate out-of-process GPL-3.0-or-later fork (`apps\launcher\shaders\`) over stdio with its published source archive. No GPL code is ever linked into `ExoLauncher\`, `ui\`, `exo-ui`, or any MIT Rust crate.
+3. **Permissive third-party references:** the implementer may read and port from MIT and Apache-2.0 libraries listed in [exo-shaders-spec.md](exo-shaders-spec.md) Section 8 (for example CUE4Parse under Apache-2.0 excluding game keys, ValveSoftware/Fossilize under MIT, ValveResourceFormat under MIT, DirectXShaderCompiler under Apache-2.0 with LLVM exception / NCSA, AMD AGS SDK under MIT, NVIDIA NVAPI headers) with proper notices in `THIRD_PARTY_NOTICES`.
 
 ## 2. Measured baseline and current state
 
@@ -58,21 +63,46 @@ Inspecting `origin/feat/native-polish-2` (+6,814 lines across `exo-shaders` and 
 - **Gap 2 — wrong driver-cache key:** `compile_recorded_corpus` runs inside `exo-shaders-service.exe` instead of an isolated worker staged under the game's executable filename, so Windows GPU drivers key the cache to `exo-shaders-service.exe` rather than the game. The compiled `.exoplib` only helps when the recorder DLL remains loaded inside the game process, which is forbidden on every anti-cheat game and unnecessary on clean games when the driver cache is warmed properly.
 - **Gap 3 — blocking IPC and partial board schema:** `queue.start` executes synchronously inside the request loop without emitting `progress` events or full `CONTRACT.md` `queue` / `game` fields.
 
-## 3. Target clean-room architecture
+## 3. Target hybrid and clean-room native architecture
 
-The combined engine combines **before-first-play read-only shader extraction and out-of-process driver-cache warming** (works on every supported engine, including non-Riot anti-cheat games, with zero files placed in the game folder) with **strictly gated opt-in recording** (clean, consented, Exo-launched sessions only, for engines or states that static reading cannot cover).
+During migration, Exo Launcher's MIT host runs a **capability router** (`ShadersHostService.cs` / `ShadersAddon.cs`) in front of two separate child processes. Each process owns its own `--data-dir` (or runs mutually exclusively on the shared game-cache root without concurrent writes to the same driver cache). Every job and RPC call is routed by capability:
+
+- **Default route (`fork`):** `ExoShaders.Service.exe` (GPL-3.0-or-later fork) handles any capability that has not yet passed its gate and owner sign-off.
+- **Migrated route (`native`):** `exo-shaders-service.exe` (clean-room MIT Rust) handles each capability that has passed `tools/shaders-gate/run.mjs --capability <id>` and been flipped by the owner.
+- **No concurrent GPU warms:** the host router enforces a single active GPU compile/verify lock across both engines so the fork and the native service never warm or delete driver caches at the same time.
 
 ```mermaid
 flowchart LR
-  UI["exo-ui Shader Board (MIT)"] -->|Named Pipe RPC| Host["ExoLauncher Host (MIT)\nAntiCheatCheck + ShadersAddon"]
-  Host -->|NDJSON stdio CONTRACT v1| Svc["exo-shaders-service.exe (MIT)\nControl, Discovery, Scheduler, Policy"]
+  UI["exo-ui Shader Board (MIT)"] -->|Named Pipe RPC| Host["ExoLauncher Host (MIT)\nAntiCheatCheck + Capability Router"]
+  Host -->|"NDJSON stdio (default / unmigrated)"| Fork["ExoShaders.Service.exe\n(GPL-3.0-or-later fork)"]
+  Host -->|"NDJSON stdio (gated capabilities)"| Svc["exo-shaders-service.exe (MIT)\nControl, Discovery, Scheduler, Policy"]
   Svc -->|Read-only I/O| InstallFiles["Installed Game Files\n(.pak, .utoc/.ucas, .ushaderbytecode,\n.upipelinecache, Unity, .foz, .vpk)"]
   Svc -->|Spawns under Game.exe name| Warm["exo-shaders-warm.exe (MIT)\nStaged in %LOCALAPPDATA%\\ExoShaders\\stage"]
   Warm -->|D3D12 / D3D11 / Vulkan| Driver["GPU Driver Disk Cache\n(NVIDIA DXCache / AMD DxcCache / Intel / D3DSCache)"]
   Svc -.->|Clean + Consented + Exo Session ONLY| Rec["exo-shaders-recorder.dll (MIT)\nTracked SHA-256, removed on exit"]
 ```
 
-### 3.1 Process and crate boundaries (all MIT)
+### 3.1 Host-side capability routing table
+
+The router's single source of truth for current ownership matches [tools/shaders-gate/capabilities.json](../../tools/shaders-gate/capabilities.json). All 13 capabilities start on `fork` and flip in migration order only after passing their gate:
+
+| Order | Capability ID | Handled today | Scope routed to native once flipped | Gate command |
+| --- | --- | --- | --- | --- |
+| 1 | `driver-cache` | `fork` | GPU/driver identity, `cache.inventory`, `cache.freeOldDriver`, `driver.setCacheLimit`, `driver.setCleanupGuard`, driver-update detection | `--capability driver-cache` |
+| 2 | `scheduling` | `fork` | `<= 50 ms` pause/resume/stop on input, game launch, thermal (`> 78 °C` / `>= 80 °C`), battery, and thread/memory budgets | `--capability scheduling` |
+| 3 | `verification` | `fork` | Out-of-process cache delta and fresh-process cold-vs-warm `game.verify` / `game.verifyStop` proof | `--capability verification` |
+| 4a | `unreal-find` | `fork` | Read-only Unreal 4/5 `.pak`, `.utoc`/`.ucas`, `.ushaderbytecode`, `.upipelinecache` discovery and API detection | `--capability unreal-find` |
+| 4b | `unreal-compile` | `fork` | Unreal 4/5 extraction, local `game.setAesKey`, staged `exo-shaders-warm.exe` compilation, TDR isolation | `--capability unreal-compile` |
+| 5a | `vulkan-find` | `fork` | Steam Fossilize `.foz` archive discovery and header validation | `--capability vulkan-find` |
+| 5b | `vulkan-compile` | `fork` | Fossilize / Vulkan pipeline replay and `VK_EXT_pipeline_creation_cache_control` verification | `--capability vulkan-compile` |
+| 6a | `unity-find` | `fork` | Unity player/data discovery, serialized/`UnityFS` shader discovery, `Player.log` API detection | `--capability unity-find` |
+| 6b | `unity-compile` | `fork` | Unity D3D11 staged warming and honest D3D12 handling | `--capability unity-compile` |
+| 7a | `source2-find` | `fork` | Source 2 `.vpk` / `.vcs` discovery (read-only on VAC titles) | `--capability source2-find` |
+| 7b | `source2-compile` | `fork` | Source 2 shader warming (read-only; zero recording on VAC titles) | `--capability source2-compile` |
+| 8 | `asd` | `fork` | Windows 11 24H2+ Advanced Shader Delivery `.sodb` / `.psdb` refresh, `game.asdUndo`, `--asd-remove-all` | `--capability asd` |
+| 9 | `recording` | `fork` | Optional clean-game MIT recorder (strictly gated; last capability to flip before fork retirement) | `--capability recording` |
+
+### 3.2 Native Rust crate boundaries (all MIT)
 
 No shader engine crate is linked into `exo-ui` or `ExoLauncher`.
 
@@ -87,7 +117,7 @@ No shader engine crate is linked into `exo-ui` or `ExoLauncher`.
 
 ## 4. Before-first-play discovery, warming, and verification requirements
 
-Full format layouts and public references are defined in [exo-shaders-spec.md](exo-shaders-spec.md) Sections 5–7.
+Full format layouts, migration-ordered requirements, and public references are defined in [exo-shaders-spec.md](exo-shaders-spec.md) Sections 1–5.
 
 ### 4.1 Engine-family coverage order
 
@@ -126,11 +156,15 @@ Safety gate (all required simultaneously; enforced by both `ExoLauncher\Services
 - **Driver-update re-warm:** detect driver changes via persisted DXGI adapter + driver stamp, mark warmed games `stale`, emit `driverStale` notice, and compile only when Exo's `ShaderRebuildWatch` (`docs/architecture/shader-rebuild.md`) or the user starts the queue.
 - **Cache size management:** read-only cache inventory (`cache.inventory`), safe old-driver pruning (`cache.freeOldDriver`, refusing symlink targets and in-use files), NVIDIA cache limit via NVAPI DRS (`driver.setCacheLimit`, warning immediately when cache is disabled), and reversible Windows Disk Cleanup guard (`driver.setCleanupGuard`).
 
-## 5. Player-visible improvements and replacement acceptance gate
+## 5. Per-capability acceptance gate and gradual migration rules
 
-Nothing in `tools\Build-ShadersEngine.ps1` or `tools\Build-Release.ps1` switches Exo Launcher off the shipped fork until the replacement engine passes every item in this written gate and the owner has reviewed the printed pass/fail table and real-game results.
+Nothing in Exo Launcher's host router flips a capability from `fork` to `native` until that capability passes its executable per-capability gate and the owner reviews the printed Fork vs Candidate numbers. Nothing in `tools\Build-ShadersEngine.ps1` or `tools\Build-Release.ps1` retires the shipped fork until **every** capability in Section 3.1 passes its gate, flips to `native`, and clears the owner's real-game checks (Section 5.2).
 
-The executable gate lives at [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) and compares the built fork service and the candidate binary side by side over the public NDJSON contract. Coordinate its fixture set with `docs/architecture/shader-engines-compared.md` on branch `fix/ship-working-shader-engine` once that branch is pushed (not yet pushed at the time of writing).
+The executable gate lives at [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) and compares the built fork service and the candidate binary side by side over the public NDJSON contract:
+
+- **Single-capability gate:** `node apps\launcher\tools\shaders-gate\run.mjs --fork <fork.exe> --candidate <native.exe> --capability <id>` prints PASS/FAIL for that single capability with the fork's numbers beside the native engine's numbers.
+- **Migration summary mode:** `node apps\launcher\tools\shaders-gate\run.mjs --fork <fork.exe> --candidate <native.exe> --summary` prints the full migration table (`Capability | Handled today | Fork | Candidate | Gate status`) across all 13 capabilities defined in [tools/shaders-gate/capabilities.json](../../tools/shaders-gate/capabilities.json).
+- Coordinate the fixture set with `docs/architecture/shader-engines-compared.md` on branch `fix/ship-working-shader-engine` once that branch is pushed (not yet pushed at the time of writing).
 
 ### 5.1 Executable gate checklist (a–d)
 
@@ -201,15 +235,17 @@ No automated test or agent session ever launches a game or loads a recorder into
 3. **Read-only local game fixture verification (developer PC, never committed):** pass `--local-game` paths pointing to games already installed on a developer PC to inspect archive parsing, shader extraction counts, and pipeline planning read-only without ever launching the game or committing any game bytes.
 4. **Black-box differential acceptance gate ([tools/shaders-gate/](../../tools/shaders-gate/README.md)):** runs the built fork service and the candidate MIT Rust service side-by-side over the public NDJSON contract on identical fixture sets, enforcing zero parity misses per engine family, startup time, idle memory, install size, find/compile time, safety (zero writes in refused folders), and board honesty.
 
-## 8. Milestones, research risks, and fork handoff
+## 8. Migration milestones, research risks, and fork retirement
 
-| Milestone | Size | Scope | What stays the fork's job until this lands |
+Each milestone flips only the capabilities that pass their gate; everything else remains routed to the fork until its own gate passes.
+
+| Milestone | Size | Capabilities flipped on gate pass | What stays routed to the fork until this lands |
 | --- | --- | --- | --- |
-| **M1: Honest service shell** | medium | Full `CONTRACT.md` snapshot/queue/progress schema, concurrent stdin/stdout loop, real `exo.library` + store discovery + engine-family detection, real `cache.inventory` / `cache.freeOldDriver` / `driver.setCacheLimit` / `driver.setCleanupGuard`, `< 50 ms` scheduler (input, game launch, thermal, battery), defence-in-depth anti-cheat refusal tests, zero stub `ok: true` handlers. Passes gate safety, honesty, startup, memory, and size checks. | All shader extraction, planning, compilation, verification, and recording remain in the shipped GPL fork. |
-| **M2: Unreal Engine before-first-play path** | large | `exo-shaders-readers` (DXBC/DXIL container parser + Unreal `.pak`, `.utoc`/`.ucas`, `FShaderCodeArchive`/`FIoStoreShaderCodeArchive` `.ushaderbytecode`, `.stable.upipelinecache`, local `game.setAesKey`), root-signature synthesis for stock UE4/UE5 verified by `exo-shaders-probe`, `exo-shaders-warm.exe` staged worker with Agility SDK matching and TDR isolation, and `game.verify` cold-vs-warm proof. Differential parity verified on Unreal fixtures and read-only local UE installs. | Unity, Vulkan/Fossilize, Source 2, ASD, other proprietary engines, and opt-in recording stay in the fork. |
-| **M3: Vulkan/Fossilize and Unity** | medium | Steam `.foz` discovery and Fossilize replay with `VK_EXT_pipeline_creation_cache_control` verification; Unity serialized / `UnityFS` shader extraction, `Player.log` API detection, and D3D11 staged warming. | Source 2, ASD, proprietary engines, AMD/Intel state-dependent recording stay in the fork. |
-| **M4: Source 2, Microsoft ASD, and driver-update re-warm** | medium | Source 2 `.vpk`/`.vcs` reader (read-only on VAC titles); Windows 11 24H2+ ASD `.sodb`/`.psdb` refresh and `--asd-remove-all`; full end-to-end integration with Exo's `ShaderRebuildWatch`. | Opt-in recording and non-public proprietary engines stay in the fork. |
-| **M5: Optional clean-game MIT recorder and cutover** | large | Strictly gated MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through + Vulkan `vk_loader_settings.json` layer) for clean, consented, Exo-launched sessions only, with SHA-256 tracked cleanup and crash recovery; full black-box gate pass across all target engine families; switch `Build-ShadersEngine.ps1` from fork to MIT Rust engine. | Fork is retired only after M5 passes the full black-box gate and owner signs off on coverage. |
+| **M1: Foundation, driver cache, and scheduling** | medium | `driver-cache`, `scheduling` | Full `CONTRACT.md` snapshot/queue/progress schema, concurrent stdin/stdout loop, real `cache.inventory` / `cache.freeOldDriver` / `driver.setCacheLimit` / `driver.setCleanupGuard`, `< 50 ms` thermal/input/game/battery scheduler, zero stub `ok: true` handlers. Verification, all engine discovery/compilation, ASD, and recording remain routed to the fork. |
+| **M2: Out-of-process verification and Unreal Engine** | large | `verification`, `unreal-find`, `unreal-compile` | Out-of-process cache-delta + fresh-process `game.verify`, DXBC/DXIL container parser, Unreal `.pak`/`.utoc`/`.ucas`/`.ushaderbytecode`/`.upipelinecache`, local `game.setAesKey`, `exo-shaders-warm.exe` staged worker with Agility SDK matching and TDR isolation. Vulkan, Unity, Source 2, ASD, and recording stay routed to the fork. |
+| **M3: Vulkan/Fossilize and Unity** | medium | `vulkan-find`, `vulkan-compile`, `unity-find`, `unity-compile` | Steam `.foz` discovery and Fossilize replay with `VK_EXT_pipeline_creation_cache_control`; Unity serialized/`UnityFS` shader extraction, `Player.log` API detection, and D3D11 staged warming. Source 2, ASD, and recording stay routed to the fork. |
+| **M4: Source 2 and Microsoft ASD** | medium | `source2-find`, `source2-compile`, `asd` | Source 2 `.vpk`/`.vcs` reader (strictly read-only on VAC titles); Windows 11 24H2+ ASD `.sodb`/`.psdb` refresh, `game.asdUndo`, and `--asd-remove-all`. Opt-in recording stays routed to the fork. |
+| **M5: Clean-game MIT recorder and native-only retirement** | large | `recording` -> retire fork | Strictly gated MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through + Vulkan `vk_loader_settings.json` layer) for clean, consented, Exo-launched sessions only, with SHA-256 tracked cleanup and crash recovery. Once `--summary` shows all 13 capabilities PASS and flipped to `native` and the owner completes Section 5.2 real-game checks, remove the fork from `Build-ShadersEngine.ps1` and `Build-Release.ps1`. |
 
 ### Research risks (require empirical investigation, not just implementation)
 
