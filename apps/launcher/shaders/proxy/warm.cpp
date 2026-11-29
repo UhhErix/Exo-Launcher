@@ -339,11 +339,6 @@ static bool journal_from(const std::wstring& file, DWORD pid, uint64_t& from) {
     return with_journal(file, [&](const uint8_t* b, uint64_t n) { return journal_first_unfinished(b, n, pid, from); });
 }
 
-// The finished items in the child's journal, sampled by the start watchdog while the child replays.
-static bool journal_finished(const std::wstring& file, DWORD pid, uint64_t& count) {
-    return with_journal(file, [&](const uint8_t* b, uint64_t n) { return journal_finished_count(b, n, pid, count); });
-}
-
 // Its own mapped files, so another app's cache is never read: reading a .parc counts as a use in the driver's eviction.
 static std::set<std::wstring> mapped_parcs() {
     std::set<std::wstring> parcs;
@@ -727,11 +722,7 @@ static IDXGIAdapter1* find_adapter(const Opts& o, DXGI_ADAPTER_DESC1* out, bool*
     for (UINT i = 0; f->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; ++i) {
         a->GetDesc1(&d);
         uint64_t luid = (uint64_t)(uint32_t)d.AdapterLuid.HighPart << 32 | d.AdapterLuid.LowPart;
-#ifdef SCSK_TEST_HOOKS
-        const bool cpu = !(o.luid && luid == o.luid) && software(a, d);  // the tests name WARP by its LUID
-#else
         const bool cpu = software(a, d);
-#endif
         *sw = *sw || cpu;
 #ifdef SCSK_TEST_HOOKS
         const bool named = o.luid && luid == o.luid;  // the tests' WARP, by its LUID
@@ -1833,8 +1824,8 @@ static int parent(int argc, wchar_t** argv, bool vulkan) {
         // the start limit: no progress for this long ends the child, which is started again from its journal; SCSKILLER_WARM_START_S
         // is set by the caller from the last db step (Warmer.cs: 3x it, 3 to 15 min), 180 s by default
         const double start_ms = 1000.0 * (GetEnvironmentVariableW(L"SCSKILLER_WARM_START_S", lim, 16) ? _wtoi(lim) : 180);
-        uint64_t turns = 0, finished = 0;  // finished: the child's journal's finished items, sampled every 5 s
-        bool killed = false, stuck = false, orphaned = false, relaunch = false, hard_started = false;
+        uint64_t turns = 0;
+        bool killed = false, stuck = false, orphaned = false, relaunch = false;
         HardStep hard_trip = HardStep::ok;
         hard_watch_child(hard);
         FILETIME alive = {};
@@ -1851,10 +1842,9 @@ static int parent(int argc, wchar_t** argv, bool vulkan) {
                 WaitForSingleObject(pi.hProcess, 5000);
                 break;
             }
-            // the hard limits: they count the clock and the finished items, not CPU, so a child that spins is still ended
-            if (is_started && turns % 50 == 0) journal_finished(stage + kItemsFile, pi.dwProcessId, finished);
-            if (const HardStep hs = hard_watch_tick(hard, is_started, finished, 100); hs != HardStep::ok) {
-                TerminateProcess(pi.hProcess, 1), hard_trip = hs, hard_started = is_started;
+            // the hard limit counts the clock, not CPU, so a child that spins before its start is still ended
+            if (const HardStep hs = hard_watch_tick(hard, is_started, 100); hs != HardStep::ok) {
+                TerminateProcess(pi.hProcess, 1), hard_trip = hs;
                 WaitForSingleObject(pi.hProcess, 5000);
                 break;
             }
@@ -1883,14 +1873,12 @@ static int parent(int argc, wchar_t** argv, bool vulkan) {
         }
         relays.join();
         if (hard_trip == HardStep::fail)
-            return fail(std::wstring(hard_started ? L"no item finished for 20 min after the warm process started replaying"
-                                                  : L"the warm process didn't start replaying within 30 min of its launch") +
-                        L" (and again after its one resume from the journal), so it was ended");
+            return fail(L"the warm process didn't start replaying within 30 min of its launch (and again after its one resume from the journal), so it was ended");
         if (relaunch || hard_trip == HardStep::resume) {  // the next child goes on from the first item its journal left unfinished
             if (journal_from(stage + kItemsFile, pi.dwProcessId, resume)) resumed = true;  // unreadable: the last resume point stands
             if (hard_trip == HardStep::resume)
                 err_printf(L"%ls: ended, and a new one %ls (its one resume)\n",
-                           hard_started ? L"no item finished for 20 min after the warm process started replaying" : L"the warm process didn't start replaying within 30 min of its launch",
+                           L"the warm process didn't start replaying within 30 min of its launch",
                            resumed ? (L"goes on from item " + std::to_wstring(resume) + L" in its journal").c_str() : L"starts again from its first item");
             else if (resumed) err_printf(L"the warm process made no progress for %.0f s before it started replaying: ended, and a new one goes on from item %llu (%d of %d)\n",
                                          start_ms / 1000, (unsigned long long)resume, watch.stalls, kStartStalls);
