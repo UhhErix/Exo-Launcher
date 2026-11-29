@@ -1,20 +1,22 @@
 # Exo Shaders clean-room functional specification
 
-## 0. Purpose, clean-room boundary, and migration order
+## 0. Purpose, clean-room boundary, and implementation order
 
-This document specifies the required inputs, outputs, file formats, safety invariants, performance targets, and observable behaviour of Exo Launcher's native MIT-licensed shader service (`exo-shaders-service.exe`).
+This document specifies the required inputs, outputs, file formats, safety invariants, performance targets, and observable behaviour of Exo Launcher's native MIT-licensed shader engine (`exo-shaders`).
 
-Exo uses a **hybrid gradual migration**: Exo Launcher ships both the existing out-of-process GPL-3.0-or-later fork (`apps\launcher\shaders\`) and the clean-room MIT native Rust service (`native-ui\crates\exo-shaders*`) as separate processes. A host-side router sends each capability and game job to the fork by default and switches a capability to the native MIT service only after that capability passes its executable gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md) and owner review.
+Exo is **native-only and in-launcher**: there is no hybrid two-engine setup and no host-side router. The native MIT Rust engine runs as a library linked directly into `exo-ui` inside the launcher, spawning only a short-lived MIT worker process of Exo's own code (`exo-shaders-warm.exe`) for GPU pipeline compilation and cold-vs-warm verification (so the driver keys its cache to the target game's executable filename and a GPU driver fault/TDR can never crash the launcher UI). For automated tests and the black-box acceptance gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md) only, the native library also exposes a thin NDJSON stdio adapter binary (`exo-shaders-gate-adapter.exe` / `exo-shaders-service.exe`) so the gate can compare it head-to-head against the built SCSKiller fork as a black-box reference. The native engine is switched on in Exo Launcher only after the owner reviews the complete per-capability gate summary table and real-game checks.
 
 ### 0.1 Clean-room rules
 
-- **Allowed sources for the implementer:** this specification, [exo-shaders-combined-engine.md](exo-shaders-combined-engine.md), Exo Launcher's protocol contract in [CONTRACT.md](../../shaders/engine/CONTRACT.md), Exo Launcher's MIT host and UI code (`ExoLauncher\`, `native-ui\`), the black-box gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md), and the public documentation and permissive (MIT / Apache-2.0) repositories listed in Section 8.
+Because the native engine links directly into `exo-ui` under the MIT licence, clean-room separation is strict and non-negotiable:
+
+- **Allowed sources for the implementer:** this specification, [exo-shaders-combined-engine.md](exo-shaders-combined-engine.md), Exo Launcher's protocol contract in [CONTRACT.md](../../shaders/engine/CONTRACT.md) (used for the state model and the thin test/gate NDJSON adapter), Exo Launcher's MIT host and UI code (`ExoLauncher\`, `native-ui\`), the black-box gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md), and the public documentation and permissive (MIT / Apache-2.0) repositories listed in Section 8.
 - **Forbidden sources for the implementer:** any copy of SCSKiller's source code, any file under `apps\launcher\shaders\` other than `apps\launcher\shaders\engine\CONTRACT.md`, Epic Games' proprietary Unreal Engine source code (which carries its own EULA), and any notes or reverse-engineering artifacts derived from GPL code.
 - **Permissive porting rule:** where an Apache-2.0 or MIT library (such as CUE4Parse, ValveSoftware/Fossilize, ValveResourceFormat, or AMD AGS SDK) is read or ported, include its licence and copyright notices in `THIRD_PARTY_NOTICES` and exclude any game-specific decryption keys.
 
-### 0.2 Migration order (capability IDs match `tools/shaders-gate`)
+### 0.2 Implementation order (capability IDs match `tools/shaders-gate`)
 
-Sections 1 through 5 are ordered so the implementer can ship and gate one capability at a time:
+Sections 1 through 5 are ordered so the implementer builds and verifies one capability at a time against the black-box progress tracker:
 
 | Order | Capability ID | Scope | Gate command |
 | --- | --- | --- | --- |
@@ -30,15 +32,15 @@ Sections 1 through 5 are ordered so the implementer can ship and gate one capabi
 | 7a | `source2-find` | Source 2 `.vpk` / `.vcs` discovery (read-only on VAC titles) | `--capability source2-find` |
 | 7b | `source2-compile` | Source 2 shader warming (no in-process recorder on VAC titles) | `--capability source2-compile` |
 | 8 | `asd` | Windows 11 24H2+ Advanced Shader Delivery `.sodb` / `.psdb` inspection, refresh, and `--asd-remove-all` | `--capability asd` |
-| 9 | `recording` | Optional clean-game MIT D3D12/D3D11/Vulkan recorder (strictly gated; last capability to migrate) | `--capability recording` |
+| 9 | `recording` | Optional clean-game MIT D3D12/D3D11/Vulkan recorder (strictly gated; implemented last) | `--capability recording` |
 
-### 0.3 Shared foundation: process, IPC, board honesty, and anti-cheat safety
+### 0.3 Shared foundation: in-launcher runtime, thin test/gate adapter, board honesty, and anti-cheat safety
 
 Every capability must satisfy these shared invariants from day one:
 
-- **Process and transport:** standalone child process (`exo-shaders-service.exe`) speaking UTF-8 newline-delimited JSON (`\n` terminated, no BOM, protocol version 1 of [CONTRACT.md](../../shaders/engine/CONTRACT.md)) over stdin/stdout. Logs go only to `<dataDir>\app.log` (1 MB rotation, 1 archive) and optionally stderr (`--log-stderr`). CLI flags: `--data-dir <dir>`, `--safe`, `--log-stderr`, `--offline-cleanup <gameId>`, `--asd-remove-all`. Single-instance named mutex `Local\ExoShaders.Service.<16-hex-digest-of-canonical-lowercased-data-dir>`. Exit codes: `0` clean, `1` fatal, `2` bad args, `3` instance conflict.
-- **Concurrent dispatch:** slow methods (`scan`, `cache.inventory`, `game.compile`, `game.verify`, `game.setAesKey`) must run on worker threads and never block fast control or read methods (`snapshot`, `queue.pause`, `queue.stop`, `ui.visible`, `shutdown`).
-- **Lifecycle:** emit `ready` first, then initial `state`; pause `state`/`progress` events while `ui.visible {visible: false}` and emit fresh `state` when `visible: true`; exit cleanly on `exitWhenIdle {seconds}` (`5..3600`, `0` disables), `shutdown`, stdin EOF, or Ctrl+C/Break after waiting for any active compile to flush the driver cache (up to `waitSeconds`, default `120`), writing `<dataDir>\exo-snapshot.json` (`rev: 0`, `app.status: "idle"`, `queue.running: false`, `queue.compiling: false`) and emitting `exiting`.
+- **In-launcher execution:** `exo-shaders-core` and `exo-shaders-readers` run directly inside `exo-ui` as MIT Rust libraries backed by a single data directory (`%LOCALAPPDATA%\ExoShaders` by default, overridable via `--data-dir` in tests) protected by a single-instance named mutex `Local\ExoShaders.Service.<16-hex-digest-of-canonical-lowercased-data-dir>`. All slow work (`scan`, `cache.inventory`, archive extraction, `game.compile`, `game.verify`, `game.setAesKey`) executes on background worker threads and never blocks UI rendering, UI commands, or `queue.pause`/`queue.stop`. GPU pipeline compilation and cold-vs-warm verification always run inside the short-lived staged worker executable (`exo-shaders-warm.exe`). Logs go to `<dataDir>\app.log` (1 MB rotation, 1 archive).
+- **Thin NDJSON adapter (tests and gate only):** wrap the exact same in-process Rust engine handle in a minimal CLI adapter binary (`exo-shaders-gate-adapter.exe` / `exo-shaders-service.exe`) speaking UTF-8 newline-delimited JSON (`\n` terminated, no BOM, protocol version 1 of [CONTRACT.md](../../shaders/engine/CONTRACT.md)) over stdin/stdout so unit tests and [tools/shaders-gate/](../../tools/shaders-gate/README.md) can test the real library black-box against the reference fork. Adapter CLI flags: `--data-dir <dir>`, `--safe`, `--log-stderr`, `--offline-cleanup <gameId>`, `--asd-remove-all`. Exit codes: `0` clean, `1` fatal, `2` bad args, `3` instance conflict.
+- **Adapter lifecycle and snapshots:** emit `ready` first, then initial `state`; pause `state`/`progress` emission while `ui.visible {visible: false}` and emit fresh `state` when `visible: true`; exit cleanly on `exitWhenIdle {seconds}` (`5..3600`, `0` disables), `shutdown`, stdin EOF, or Ctrl+C/Break after waiting for any active compile worker to flush the driver cache (up to `waitSeconds`, default `120`), writing `<dataDir>\exo-snapshot.json` (`rev: 0`, `app.status: "idle"`, `queue.running: false`, `queue.compiling: false`) and emitting `exiting`. In-launcher shutdown follows the same graceful worker-flush rule.
 - **Network policy:** zero network requests by default; zero requests to SCSKiller servers or Patreon; `sharing.*` always refused (`"sharing is off in Exo Shaders: it stays on this PC"`); any future optional third-party codec download listed in [PRIVACY.md](../../PRIVACY.md) must be hash-pinned by SHA-256 and disabled in `--safe`.
 - **Board honesty invariants:**
   1. Never emit `app.status == "compiling"`, `queue.compiling == true`, or `game.compiling == true` unless a live worker is actively reading, planning, materializing, or compiling pipelines for `queue.current.id`.
@@ -53,7 +55,7 @@ Every capability must satisfy these shared invariants from day one:
 
 ## 1. Capability `driver-cache`: per-vendor shader cache layout and safe cleanup
 
-This is the first capability to migrate because it is self-contained, directly useful to every user on every GPU, and carries zero game-folder risk.
+This is the first capability to build and gate because it is self-contained, directly useful to every user on every GPU, and carries zero game-folder risk.
 
 ### 1.1 Primary GPU and driver identity detection
 
@@ -112,17 +114,17 @@ Enumerate these directories using **directory metadata only** (`FindFirstFileW` 
 
 ## 2. Capability `scheduling`: cooperative pause, thermal guard, and resource budgets
 
-This capability migrates second so that every subsequent compilation or verification job inherits sub-50 ms desktop responsiveness and thermal protection.
+This capability is built second so that every subsequent compilation or verification job inherits sub-50 ms desktop responsiveness and thermal protection.
 
 ### 2.1 Pause and abort triggers (`<= 50 ms` latency budget)
 
-Every archive extraction loop, shader decompression loop, and GPU pipeline submission loop must poll a shared atomic control state (`Run | Pause | Stop`) before each work item and chunk. A dedicated monitor thread evaluates triggers at `<= 10 ms` intervals (and reacts immediately to stdin `queue.pause` / `queue.stop` messages):
+Every archive extraction loop, shader decompression loop, and GPU pipeline submission loop must poll a shared atomic control state (`Run | Pause | Stop`) before each work item and chunk. A dedicated monitor thread evaluates triggers at `<= 10 ms` intervals (and reacts immediately to `queue.pause` / `queue.stop` calls from `exo-ui` or the test adapter):
 
 | Priority | Trigger | Condition | Action | Resume rule |
 | --- | --- | --- | --- | --- |
 | 1 (highest) | GPU thermal abort | Primary GPU temperature `>= 80 °C` | `AbortThermal` within `50 ms` (gracefully stop worker, flush cache, surface notice) | Requires cooldown below `70 °C` and user/idle restart |
 | 2 | GPU thermal pause | Primary GPU temperature `> 78 °C` | `PauseThermal` within `50 ms` | Auto-resume once GPU drops `<= 72 °C` for `10 s` |
-| 3 | User pause / stop | `queue.pause` or `queue.stop` on stdin | Pause / stop within `50 ms` | User `queue.resume` (user choice overrides game-pause until games close) |
+| 3 | User pause / stop | `queue.pause` or `queue.stop` from `exo-ui` / test adapter | Pause / stop within `50 ms` | User `queue.resume` (user choice overrides game-pause until games close) |
 | 4 | Library game running | Any process matching an installed library game starts | `PauseGameRunning` within `50 ms` | Auto-resume once all library games exit |
 | 5 | Battery power | `GetSystemPowerStatus().ACLineStatus == 0` | `PauseBattery` within `50 ms` | Auto-resume once plugged back in (`ACLineStatus == 1`) |
 | 6 | User input (idle-only jobs) | `GetLastInputInfo` idle time `< minIdleSecs` (default `60 s` for idle compiles; `10 min` or `1 min` locked/display-off for background unattended runs), fullscreen app (`SHQueryUserNotificationState`), audio output/mic active, or non-service CPU `> 15%` | `PauseUserActive` within `50 ms` | Auto-resume once PC returns to idle |
@@ -143,13 +145,13 @@ Every archive extraction loop, shader decompression loop, and GPU pipeline submi
 
 ## 3. Capability `verification`: proving compiled pipelines landed in the driver cache
 
-This capability migrates third so that before any engine-family compiler replaces the fork, the engine has an objective, out-of-process proof that its compiled pipelines actually persist and hit in the GPU driver's disk cache.
+This capability is built third so that before any engine-family compiler is evaluated against the reference fork, the native engine has an objective, out-of-process proof that its compiled pipelines actually persist and hit in the GPU driver's disk cache.
 
 ### 3.1 Why `CreatePipelineState == S_OK` is not proof
 
 A D3D12 or Vulkan `Create*PipelineState` call returning success proves only that the driver accepted the descriptor in memory. It does **not** prove:
 - That the driver wrote the compiled ISA to its persistent disk cache (for example, NVIDIA Shader Cache Size set to `0`, or a hard-killed worker that never flushed).
-- That the cache bucket matches the target game's executable filename or package identity (compiling inside `exo-shaders-service.exe` produces `0%` hits for the game).
+- That the cache bucket matches the target game's executable filename or package identity (compiling directly inside `exo-ui` or the test adapter process produces `0%` hits for the game).
 - That a subsequent process launch reads the cached binary without recompiling.
 
 ### 3.2 Out-of-process verification procedure
@@ -219,9 +221,9 @@ Every Windows DirectX 11 and DirectX 12 shader passed to the driver is wrapped i
 - **Content identity:** compute a deterministic digest (SHA-1 for cross-tool parity with D3D/UE hashes, plus optional BLAKE3 internally) over the exact `[0..ContainerSizeInBytes]` slice passed to Direct3D.
 - **Public references:** LLVM DirectX Container Specification (`llvm/docs/DirectX/DXContainer.rst`, Apache-2.0 with LLVM exception); Microsoft `DirectXShaderCompiler` (`include/dxc/DxilContainer/DxilContainer.h`, `docs/DXIL.rst`, Apache-2.0 with LLVM exception / NCSA).
 
-#### 4.0.3 Isolated staged warm worker (`exo-shaders-warm.exe`)
+#### 4.0.3 Short-lived staged warm worker (`exo-shaders-warm.exe`)
 
-Windows GPU drivers partition their persistent disk shader caches by application identity (primarily the executable filename on NVIDIA, AMD, and Intel, plus MSIX/AppX package identity for Xbox/Microsoft Store titles). Compiling inside `exo-shaders-service.exe` populates the wrong cache bucket and produces `0%` hits for the game.
+Windows GPU drivers partition their persistent disk shader caches by application identity (primarily the executable filename on NVIDIA, AMD, and Intel, plus MSIX/AppX package identity for Xbox/Microsoft Store titles). Compiling directly inside the launcher process (`exo-ui`) or the test adapter populates the wrong cache bucket, produces `0%` hits for the game, and risks taking down the launcher UI on a GPU driver fault or TDR.
 
 Every `*-compile` job that invokes D3D12, D3D11, or Vulkan must therefore:
 
@@ -235,7 +237,7 @@ Every `*-compile` job that invokes D3D12, D3D11, or Vulkan must therefore:
 
 ### 4.1 Unreal Engine 4 and 5 (`unreal-find`, `unreal-compile`)
 
-Unreal Engine 4 and 5 cover the largest share of stutter-prone before-first-play Windows PC titles and migrate first among engine families.
+Unreal Engine 4 and 5 cover the largest share of stutter-prone before-first-play Windows PC titles and come first among engine families.
 
 #### 4.1.1 Capability `unreal-find`
 
@@ -345,9 +347,9 @@ Unreal Engine 4 and 5 cover the largest share of stutter-prone before-first-play
   4. `game.asdUndo` removes only Exo-created ASD registrations for the specified game (validating game ID first). `--asd-remove-all` removes every Exo-created registration cleanly and exits `0`. Both refuse mutations in `--safe`.
 - **Public references:** Microsoft DirectX Developer Blog & Agility SDK 1.619+ Advanced Shader Delivery documentation (`devblogs.microsoft.com/directx/`, `learn.microsoft.com/en-us/windows/win32/direct3d12/`).
 
-## 5. Capability `recording`: optional clean-game recording (last to migrate)
+## 5. Capability `recording`: optional clean-game recording (built last)
 
-Recording is the **last** capability to migrate from the GPL fork to the native MIT engine because it carries the highest safety stakes and is only needed for games whose pipeline state cannot be derived statically from files before first play.
+Recording is the **last** capability to implement and gate because it carries the highest safety stakes and is only needed for games whose pipeline state cannot be derived statically from files before first play.
 
 ### 5.1 When recording applies
 
