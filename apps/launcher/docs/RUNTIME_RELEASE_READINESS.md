@@ -24,7 +24,10 @@ stable release, never as a preview or release candidate.
   start instead: Exo starts, more slowly.
 - Which Windows SDK projection (`Microsoft.Windows.SDK.NET.Ref`) and CsWinRT generator the new SDK brings.
   The .NET 11 SDK brought 10.0.26100.87 with CsWinRT 2.3.1, whose new CsWinRT1032 warning is turned off in
-  `ExoLauncher.csproj` with its reason.
+  `Directory.Build.props` with its reason.
+- Dependabot's `dotnet-sdk` updates move `global.json` to a new major on their own (#280 and #281 took it to
+  11.0.100 while every project still targeted .NET 10). A newer SDK builds the older target, so that is harmless;
+  the target framework still moves only through this checklist.
 
 ## 2. Move the projects, keep the pin
 
@@ -51,7 +54,7 @@ OS build, CPU and GPU). It runs no tests and does not start the app. Preview SDK
 - `global.json` here and in `shaders/`: the new SDK, `rollForward: latestFeature`, `allowPrerelease: false`; the
   launcher's keeps `test.runner: Microsoft.Testing.Platform`.
 - `dotnet build ExoLauncher\ExoLauncher.csproj -c Release -p:Platform=x64` with no new warnings (fix the code;
-  a new analyzer rule that cannot apply here goes off in the project file with the reason beside it).
+  a new analyzer rule that cannot apply here goes off in `Directory.Build.props` with the reason beside it).
 - `dotnet test --project ExoLauncher.Tests -c Debug -p:Platform=x64`, `ExoLauncher.Host.Tests`,
   `capture\ExoCapture.Tests`, Exo Shaders' protocol tests
   (`dotnet test --project shaders\engine\tests\ExoShaders.Service.Tests -c Release` after building the service)
@@ -61,7 +64,8 @@ OS build, CPU and GPU). It runs no tests and does not start the app. Preview SDK
   `ManagedNativeHeader` in the CLI header, which is what E2E `shell.precompiled` reads). Compare the publish
   folder's size with the last one.
 - `dotnet list package --outdated` for every project: the runtime's own packages (`Microsoft.Data.Sqlite`,
-  `Microsoft.Bcl.Memory`, the test SDK) follow the new train.
+  `Microsoft.Bcl.Memory`) follow the new train. `Microsoft.ML.OnnxRuntime` is a `PackageDownload`, which the list
+  does not show: check nuget.org for it.
 
 ## 4. On the target machines
 
@@ -69,7 +73,8 @@ OS build, CPU and GPU). It runs no tests and does not start the app. Preview SDK
   `shell.log-clean` and the rest) and `tools\measure-memory.ps1`.
 - Windows 11 build 22000 itself: run the gate there with `-RequireMinimumWindowsBuild`. A newer PC is not
   evidence for the minimum build.
-- A CPU without AVX2 (set `DOTNET_EnableAVX2=0` on this PC to imitate one) for the start-up cost.
+- A CPU without AVX2 (set `DOTNET_EnableAVX2=0` on this PC to imitate one) for the start-up cost. On .NET 11 a
+  small tool's start went from 26.8 to 55.7 ms that way, where .NET 10's did not move.
 
 ## 5. Docs
 
