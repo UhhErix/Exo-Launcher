@@ -89,8 +89,7 @@ internal static class GameCompressionStore
             saved.Games[id] = next;
             try
             {
-                File.WriteAllText(FilePath + ".tmp", Serialize(saved));
-                File.Move(FilePath + ".tmp", FilePath, overwrite: true);
+                AtomicFile.WriteAllText(FilePath, Serialize(saved));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Compress: compress.json unsaved: " + ex.Message); }
             return next;

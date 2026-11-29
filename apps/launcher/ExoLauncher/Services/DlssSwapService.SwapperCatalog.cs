@@ -248,9 +248,7 @@ public sealed partial class DlssSwapService
             lock (CatalogGate)
             {
                 var kept = SwapperWatched().Where(found => !(found.FileName == pin.FileName && found.Release == pin.Release)).Append(pin).ToList();
-                var temp = SwapperWatchedPath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(kept));
-                File.Move(temp, SwapperWatchedPath, overwrite: true);
+                AtomicFile.WriteAllText(SwapperWatchedPath, JsonSerializer.Serialize(kept));
                 _swapper = kept;
                 _allReleases = null;
             }
@@ -293,9 +291,7 @@ public sealed partial class DlssSwapService
             // Only the last day's refusals are kept.
             var now = DateTime.UtcNow;
             var kept = refused.Where(pair => now - pair.Value < SwapperRefusalMemory).ToDictionary(pair => pair.Key, pair => pair.Value);
-            var temp = SwapperRefusedPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(kept));
-            File.Move(temp, SwapperRefusedPath, overwrite: true);
+            AtomicFile.WriteAllText(SwapperRefusedPath, JsonSerializer.Serialize(kept));
         }
         catch (Exception ex)
         {

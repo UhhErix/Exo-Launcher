@@ -641,9 +641,7 @@ internal static partial class GameSettings
     private static void SaveMinecraftJvmBackups(MinecraftJvmBackupDoc doc)
     {
         Directory.CreateDirectory(Folder);
-        var tmp = MinecraftJvmBackupPath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(doc));
-        File.Move(tmp, MinecraftJvmBackupPath, overwrite: true);
+        AtomicFile.WriteAllText(MinecraftJvmBackupPath, JsonSerializer.Serialize(doc));
     }
 
     internal static IReadOnlyList<MinecraftModRecord> InstalledMinecraftMods(string instanceId)
@@ -874,9 +872,7 @@ internal static partial class GameSettings
     private static void SaveMinecraftModsLedger(MinecraftModsLedgerDoc doc)
     {
         Directory.CreateDirectory(Folder);
-        var tmp = MinecraftModsLedgerPath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(doc));
-        File.Move(tmp, MinecraftModsLedgerPath, overwrite: true);
+        AtomicFile.WriteAllText(MinecraftModsLedgerPath, JsonSerializer.Serialize(doc));
     }
 
     internal static IReadOnlyList<string> MinecraftAdvice(Pc pc, IReadOnlyList<MinecraftInstance> instances)

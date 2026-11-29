@@ -1358,9 +1358,7 @@ public static partial class CoverArtService
                     .Where(entry => File.Exists(entry.Key[..Math.Max(0, entry.Key.LastIndexOf('|'))]))
                     .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase);
                 Directory.CreateDirectory(CacheRoot);
-                var temporary = BannerFillVerdictPath + ".tmp";
-                await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(live)).ConfigureAwait(false);
-                File.Move(temporary, BannerFillVerdictPath, true);
+                await AtomicFile.WriteAllTextAsync(BannerFillVerdictPath, JsonSerializer.Serialize(live)).ConfigureAwait(false);
             }
             catch (Exception ex) { AppLog.Debug("Cover verdicts could not be saved: " + ex.GetType().Name); }
         });

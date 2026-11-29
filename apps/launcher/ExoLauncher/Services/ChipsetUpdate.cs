@@ -275,9 +275,7 @@ internal sealed class ChipsetUpdate(string vendor, ChipsetUpdate.IHost host, str
         {
             if (status is null) { DeletionGate.DeleteFile(StatePath); return; }
             Directory.CreateDirectory(folder);
-            var temp = StatePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(status));
-            File.Move(temp, StatePath, overwrite: true);
+            AtomicFile.WriteAllText(StatePath, JsonSerializer.Serialize(status));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"{Maker} chipset: the update state wasn't saved: " + ex.Message); }
     }

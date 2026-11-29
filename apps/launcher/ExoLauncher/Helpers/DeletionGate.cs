@@ -239,6 +239,35 @@ internal static class DeletionGate
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
         return false;
     }
+
+    internal static async Task<bool> TryDeleteDirectoryWithBackoffAsync(
+        string folder,
+        int maxAttempts,
+        TimeSpan initialDelay,
+        bool onlyWhenNoFiles = false,
+        bool waitBeforeFirstAttempt = false,
+        CancellationToken cancellationToken = default)
+    {
+        var delay = initialDelay;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        {
+            if (attempt > 0 || waitBeforeFirstAttempt)
+            {
+                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                if (attempt > 0) delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 4000));
+            }
+            try
+            {
+                if (!Directory.Exists(folder)) return true;
+                if (onlyWhenNoFiles && Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Any(File.Exists))
+                    continue;
+                DeleteDirectory(folder, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return !Directory.Exists(folder);
+    }
 }
 
 /// <summary>

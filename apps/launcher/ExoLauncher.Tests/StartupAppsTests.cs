@@ -118,4 +118,38 @@ public sealed class StartupAppsTests : IDisposable
     [InlineData(new byte[] { 1, 0, 0, 0 }, false)]
     public void Reads_the_marker_as_Windows_does(byte[]? marker, bool enabled) =>
         Assert.Equal(enabled, StartupApps.IsEnabled(marker));
+
+    [Fact]
+    public void Startup_folder_shortcuts_are_read_handed_off_and_restored()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "exo-startup-folder-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        using var folderApproved = Registry.CurrentUser.CreateSubKey(_root + @"\FolderApproved");
+        try
+        {
+            var discordLnk = Path.Combine(folder, "Discord.lnk");
+            var otherLnk = Path.Combine(folder, "Notes.lnk");
+            File.WriteAllText(discordLnk, "");
+            File.WriteAllText(otherLnk, "");
+            Func<string, string?> reader = path => Path.GetFileName(path) == "Discord.lnk"
+                ? "\"C:\\Users\\a\\AppData\\Local\\Discord\\Update.exe\" --processStart Discord.exe"
+                : "\"C:\\Tools\\Notes.exe\"";
+
+            var initial = StartupApps.Read(null, null, folder, folderApproved, reader);
+            Assert.True(Assert.Single(initial).Enabled);
+            Assert.Equal("discord", initial[0].Id);
+
+            var off = StartupApps.HandOff(null, null, null, new HashSet<string>(), DateTime.UtcNow, folder, folderApproved, reader);
+            Assert.Equal(["discord"], off);
+            Assert.Null(folderApproved.GetValue("Notes.lnk"));
+            Assert.False(Assert.Single(StartupApps.Read(null, null, folder, folderApproved, reader)).Enabled);
+
+            Assert.True(StartupApps.Set(null, null, "discord", enabled: true, DateTime.UtcNow, folder, folderApproved, reader));
+            Assert.True(Assert.Single(StartupApps.Read(null, null, folder, folderApproved, reader)).Enabled);
+        }
+        finally
+        {
+            try { DeletionGate.DeleteDirectory(folder, recursive: true); } catch { }
+        }
+    }
 }

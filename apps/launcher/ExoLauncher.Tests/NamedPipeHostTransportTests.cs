@@ -759,5 +759,36 @@ public sealed class NamedPipeHostTransportTests
 
         Assert.Equal(2, events.Count);
     }
+
+    [Fact]
+    public async Task FlushOutboundAsyncDeliversQueuedReliableFramesBeforeImmediateDetach()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pipeName = $"exo-test-flush-{Guid.NewGuid():N}";
+        using var transport = new NamedPipeHostTransport(pipeName);
+        var inboundReady = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.MessageReceived += msg => inboundReady.TrySetResult(msg);
+        transport.Start();
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(5000, ct);
+        using var writer = new StreamWriter(client, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+        using var reader = new StreamReader(client, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+
+        await writer.WriteLineAsync("""{"id":"upd-1","method":"app.installUpdate"}""".AsMemory(), ct);
+        await inboundReady.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        transport.PostJson("""{"event":"app.updateProgress","data":{"status":"Restarting..."}}""");
+        transport.PostJson("""{"id":"upd-1","ok":true,"result":{"shouldExit":true}}""");
+
+        await transport.FlushOutboundAsync(TimeSpan.FromSeconds(2), ct);
+        transport.Detach();
+
+        var first = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var second = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        Assert.Equal("""{"event":"app.updateProgress","data":{"status":"Restarting..."}}""", first);
+        Assert.Equal("""{"id":"upd-1","ok":true,"result":{"shouldExit":true}}""", second);
+    }
 }
 

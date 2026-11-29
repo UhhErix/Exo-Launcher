@@ -34,21 +34,8 @@ internal static class AccountSyncPending
         }
     }
 
-    /// <summary>Writes the whole list to a temp file beside the path, then moves it over: a reader sees the old file or the new one.</summary>
-    internal static void Save(string path, IReadOnlyList<PendingItem> items)
-    {
-        var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            File.WriteAllText(temp, JsonSerializer.Serialize(items));
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            try { if (File.Exists(temp)) DeletionGate.DeleteFile(temp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
+    internal static void Save(string path, IReadOnlyList<PendingItem> items) =>
+        AtomicFile.WriteJson(path, items);
 
     /// <summary>Adds the item (a repeat of its id replaces it), then drops the oldest object items while the list is over the cap.</summary>
     internal static void Add(List<PendingItem> items, PendingItem item, long cap)

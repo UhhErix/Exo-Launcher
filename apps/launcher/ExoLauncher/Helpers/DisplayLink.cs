@@ -106,9 +106,7 @@ internal static class DisplayLink
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var temp = path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(ceilings));
-                File.Move(temp, path, overwrite: true);
+                AtomicFile.WriteAllText(path, JsonSerializer.Serialize(ceilings));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("Display: link limits not saved: " + ex.GetType().Name); }
         }

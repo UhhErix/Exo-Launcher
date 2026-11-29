@@ -242,9 +242,7 @@ internal sealed partial class GameQosPolicy(GameQosPolicy.ISystem system, string
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
-            var tmp = statePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(saved, Json));
-            File.Move(tmp, statePath, overwrite: true);
+            AtomicFile.WriteAllText(statePath, JsonSerializer.Serialize(saved, Json));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -78,29 +78,20 @@ internal static class WebExtensionProfile
     {
         var page = OptionsPage(entry);
         var script = Script(entry);
-        if (page is null || script is null) return true; // Nothing to seed.
-        CoreWebView2Controller? controller = null;
+        if (page is null || script is null) return true;
+        HiddenWebView? view = null;
         var stage = "create controller";
         try
         {
             var options = source.Environment.CreateCoreWebView2ControllerOptions();
             options.ProfileName = source.Profile.ProfileName;
             options.IsInPrivateModeEnabled = source.Profile.IsInPrivateModeEnabled;
-            controller = await source.Environment.CreateCoreWebView2ControllerAsync(
-                CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)owner), options);
-            controller.IsVisible = false;
+            view = await HiddenWebView.CreateAsync(source.Environment, owner, entry.Title + " profile", options);
             stage = "load options page";
-            var core = controller.CoreWebView2;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.IsWebMessageEnabled = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            // No one sees this page: a link from it to another app is refused and logged, never asked.
-            WebPageGuard.Attach(core, entry.Title + " profile");
+            var core = view.Core;
             var uri = "chrome-extension://" + extensionId + "/" + page;
             var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             core.NavigationStarting += (_, e) => UiGuard.Run(() => { if (e.Uri != uri) e.Cancel = true; });
-            core.NewWindowRequested += (_, e) => UiGuard.Run(() => e.Handled = true);
             core.NavigationCompleted += (_, e) => UiGuard.Run(() => ready.TrySetResult(e.IsSuccess && core.Source == uri));
             core.Navigate(uri);
             if (!await ready.Task.WaitAsync(TimeSpan.FromSeconds(8))) throw new InvalidOperationException("Options page navigation failed");
@@ -125,6 +116,6 @@ internal static class WebExtensionProfile
             AppLog.Warn(entry.Title + " profile " + stage + ": " + error.Message);
             return false;
         }
-        finally { try { controller?.Close(); } catch { } }
+        finally { view?.Dispose(); }
     }
 }

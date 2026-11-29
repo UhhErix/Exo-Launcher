@@ -50,6 +50,8 @@ public sealed class NamedPipeHostTransport : IHostTransport
     });
     private readonly SemaphoreSlim _outboundSignal = new(0);
     private readonly Lock _pipeGate = new();
+    private readonly Lock _flushGate = new();
+    private readonly List<(long Target, TaskCompletionSource Waiter)> _flushWaiters = [];
     private NamedPipeServerStream? _activePipe;
     private NamedPipeServerStream? _activeMediaPipe;
     private Task? _acceptTask;
@@ -61,6 +63,8 @@ public sealed class NamedPipeHostTransport : IHostTransport
     private int _useSchemaIds;
     private int _useBinaryHotCodecs;
     private long _sessionGeneration;
+    private long _reliableEnqueued;
+    private long _reliableFlushed;
     private bool _detached;
 
     public string PipeName { get; }
@@ -113,6 +117,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
         if (Volatile.Read(ref _detached) || utf8Json.Length == 0) return;
         if (_reliable.Writer.TryWrite(new ExoWireOutboundFrame(utf8Json, utf8Json.Length, pooled: false, isBinaryWire: false)))
         {
+            Interlocked.Increment(ref _reliableEnqueued);
             SignalOutbound();
             return;
         }
@@ -129,11 +134,95 @@ public sealed class NamedPipeHostTransport : IHostTransport
         var written = reliable ? _reliable.Writer.TryWrite(frame) : _stream.Writer.TryWrite(frame);
         if (written)
         {
+            if (reliable) Interlocked.Increment(ref _reliableEnqueued);
             SignalOutbound();
             return;
         }
         frame.Release();
         if (reliable) DisconnectStalledClient();
+    }
+
+    public async Task FlushOutboundAsync(TimeSpan timeout, CancellationToken ct = default)
+    {
+        var target = Volatile.Read(ref _reliableEnqueued);
+        if (target <= Volatile.Read(ref _reliableFlushed) || Volatile.Read(ref _detached))
+            return;
+
+        bool hasClient;
+        lock (_pipeGate) hasClient = _activePipe is { IsConnected: true };
+        if (!hasClient) return;
+
+        TaskCompletionSource waiter;
+        lock (_flushGate)
+        {
+            if (target <= Volatile.Read(ref _reliableFlushed) || Volatile.Read(ref _detached))
+                return;
+            waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushWaiters.Add((target, waiter));
+        }
+
+        SignalOutbound();
+        try
+        {
+            await waiter.Task.WaitAsync(timeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        finally
+        {
+            lock (_flushGate)
+            {
+                for (var i = _flushWaiters.Count - 1; i >= 0; i--)
+                {
+                    if (ReferenceEquals(_flushWaiters[i].Waiter, waiter))
+                    {
+                        _flushWaiters.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void AdvanceReliableFlushed(long count)
+    {
+        if (count <= 0) return;
+        List<TaskCompletionSource>? ready = null;
+        lock (_flushGate)
+        {
+            var flushed = Interlocked.Add(ref _reliableFlushed, count);
+            for (var i = _flushWaiters.Count - 1; i >= 0; i--)
+            {
+                if (_flushWaiters[i].Target <= flushed)
+                {
+                    ready ??= [];
+                    ready.Add(_flushWaiters[i].Waiter);
+                    _flushWaiters.RemoveAt(i);
+                }
+            }
+        }
+        if (ready is not null)
+        {
+            foreach (var waiter in ready) waiter.TrySetResult();
+        }
+    }
+
+    private void ReleaseAllFlushWaiters()
+    {
+        List<TaskCompletionSource>? waiters = null;
+        lock (_flushGate)
+        {
+            if (_flushWaiters.Count > 0)
+            {
+                waiters = new List<TaskCompletionSource>(_flushWaiters.Count);
+                foreach (var entry in _flushWaiters) waiters.Add(entry.Waiter);
+                _flushWaiters.Clear();
+            }
+        }
+        if (waiters is not null)
+        {
+            foreach (var waiter in waiters) waiter.TrySetResult();
+        }
     }
 
     private void DisconnectStalledClient()
@@ -263,7 +352,14 @@ public sealed class NamedPipeHostTransport : IHostTransport
                 {
                     try { await pipe.DisposeAsync().ConfigureAwait(false); } catch { }
                 }
-                while (_reliable.Reader.TryRead(out var dropped)) dropped.Release();
+                var droppedReliable = 0L;
+                while (_reliable.Reader.TryRead(out var dropped))
+                {
+                    dropped.Release();
+                    droppedReliable++;
+                }
+                if (droppedReliable > 0) AdvanceReliableFlushed(droppedReliable);
+                ReleaseAllFlushWaiters();
                 while (_stream.Reader.TryRead(out var droppedStream)) droppedStream.Release();
                 Volatile.Write(ref _outboundSignaled, 0);
                 while (_outboundSignal.Wait(0)) { }
@@ -519,6 +615,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
     private async Task WriterLoopAsync(NamedPipeServerStream pipe, TaskCompletionSource<int> modeReady, CancellationToken ct)
     {
         var batch = ArrayPool<byte>.Shared.Rent(WriteBatchBytes);
+        var pending = 0L;
         try
         {
             while (!ct.IsCancellationRequested && pipe.IsConnected)
@@ -541,13 +638,20 @@ public sealed class NamedPipeHostTransport : IHostTransport
                 var binaryMode = Volatile.Read(ref _wireMode) == WireModeExoWireV1;
                 var sent = false;
                 var offset = 0;
+                var batchCount = 0L;
 
                 while (_reliable.Reader.TryRead(out var message))
                 {
+                    pending++;
                     try
                     {
                         if (!pipe.IsConnected || ct.IsCancellationRequested) return;
-                        if (message.IsBinaryWire != binaryMode) continue;
+                        if (message.IsBinaryWire != binaryMode)
+                        {
+                            AdvanceReliableFlushed(1);
+                            pending--;
+                            continue;
+                        }
                         var trailing = message.IsBinaryWire ? 0 : 1;
                         var byteCount = message.Length + trailing;
                         if (byteCount > batch.Length)
@@ -556,11 +660,19 @@ public sealed class NamedPipeHostTransport : IHostTransport
                             {
                                 await pipe.WriteAsync(batch.AsMemory(0, offset), ct).ConfigureAwait(false);
                                 offset = 0;
+                                if (batchCount > 0)
+                                {
+                                    AdvanceReliableFlushed(batchCount);
+                                    pending -= batchCount;
+                                    batchCount = 0;
+                                }
                             }
                             if (message.IsBinaryWire)
                                 await pipe.WriteAsync(message.Buffer.AsMemory(0, message.Length), ct).ConfigureAwait(false);
                             else
                                 await WriteLargeLineAsync(pipe, message.Buffer, message.Length, ct).ConfigureAwait(false);
+                            AdvanceReliableFlushed(1);
+                            pending--;
                         }
                         else
                         {
@@ -568,11 +680,18 @@ public sealed class NamedPipeHostTransport : IHostTransport
                             {
                                 await pipe.WriteAsync(batch.AsMemory(0, offset), ct).ConfigureAwait(false);
                                 offset = 0;
+                                if (batchCount > 0)
+                                {
+                                    AdvanceReliableFlushed(batchCount);
+                                    pending -= batchCount;
+                                    batchCount = 0;
+                                }
                             }
                             message.Buffer.AsSpan(0, message.Length).CopyTo(batch.AsSpan(offset));
                             offset += message.Length;
                             if (!message.IsBinaryWire)
                                 batch[offset++] = (byte)'\n';
+                            batchCount++;
                         }
                         sent = true;
                     }
@@ -585,6 +704,12 @@ public sealed class NamedPipeHostTransport : IHostTransport
                 if (offset > 0)
                 {
                     await pipe.WriteAsync(batch.AsMemory(0, offset), ct).ConfigureAwait(false);
+                    if (batchCount > 0)
+                    {
+                        AdvanceReliableFlushed(batchCount);
+                        pending -= batchCount;
+                        batchCount = 0;
+                    }
                 }
 
                 if (_stream.Reader.TryRead(out var frameMessage))
@@ -625,6 +750,8 @@ public sealed class NamedPipeHostTransport : IHostTransport
         }
         finally
         {
+            if (pending > 0) AdvanceReliableFlushed(pending);
+            ReleaseAllFlushWaiters();
             ArrayPool<byte>.Shared.Return(batch);
         }
     }
@@ -739,6 +866,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
     {
         if (Interlocked.Exchange(ref _detached, true)) return;
         Volatile.Write(ref _mediaConnected, 0);
+        ReleaseAllFlushWaiters();
         _reliable.Writer.TryComplete();
         _stream.Writer.TryComplete();
         _mediaFrames.Writer.TryComplete();

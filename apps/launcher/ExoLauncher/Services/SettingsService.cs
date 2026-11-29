@@ -164,9 +164,7 @@ public sealed class SettingsService
     {
         // Product defaults — not user-toggleable (UI removed).
         EnforceProductDefaults(loaded);
-        loaded.AllowResize = false;
         loaded.CheckForUpdates = true;
-        loaded.CopyPortableIntoLibrary = false;
         loaded.Recent ??= new List<string>();
         loaded.LaunchOverrides = CopyLaunchOverrides(loaded.LaunchOverrides);
         loaded.CustomCoverImages = NormalizeCustomCoverImages(loaded.CustomCoverImages);
@@ -1040,8 +1038,6 @@ public sealed class SettingsService
         settings.AutoInstallRedistributables = true;
         settings.CloseStoreClientsAfterLaunch = true;
         settings.FramelessMode = true;
-        settings.CopyPortableIntoLibrary = false;
-        settings.AllowResize = false;
         settings.CheckForUpdates = true;
         settings.StoreClientsQuiet = true;
         settings.ReduceMotion = !WindowsAnimates();
@@ -1090,8 +1086,6 @@ public sealed class SettingsService
         AppVersion = source.AppVersion,
         WhatsNewSeen = source.WhatsNewSeen,
         DefaultInstallRoot = source.DefaultInstallRoot,
-        CopyPortableIntoLibrary = source.CopyPortableIntoLibrary,
-        AllowResize = source.AllowResize,
         CheckForUpdates = source.CheckForUpdates,
         SortMode = source.SortMode,
         PreferredGameSources = NormalizePreferredGameSources(source.PreferredGameSources),
@@ -1116,8 +1110,6 @@ public sealed class SettingsService
         AccountAsked = source.AccountAsked,
         LaunchOverrides = CopyLaunchOverrides(source.LaunchOverrides),
         CustomCoverImages = NormalizeCustomCoverImages(source.CustomCoverImages),
-        LibraryShowInstalled = source.LibraryShowInstalled,
-        LibraryShowOwned = source.LibraryShowOwned,
         ShowLibraryTools = source.ShowLibraryTools,
         AchievementBanners = source.AchievementBanners,
         AchievementVolume = source.AchievementVolume,

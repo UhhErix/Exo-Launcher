@@ -126,8 +126,7 @@ internal sealed partial class Afmf3Preview(Afmf3Preview.IStore store, string pat
     {
         try
         {
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(saved));
-            File.Move(path + ".tmp", path, overwrite: true);
+            AtomicFile.WriteAllText(path, JsonSerializer.Serialize(saved));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }

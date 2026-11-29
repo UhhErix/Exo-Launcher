@@ -139,15 +139,7 @@ internal sealed class AutopilotJournal(string path)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + ".tmp";
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, new Doc { Entries = entries }, Json);
-                stream.Flush(true);
-            }
-            if (File.Exists(path)) File.Replace(temp, path, null);
-            else File.Move(temp, path);
+            AtomicFile.WriteJson(path, new Doc { Entries = entries }, Json, flushToDisk: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

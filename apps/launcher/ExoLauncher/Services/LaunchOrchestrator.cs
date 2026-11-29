@@ -737,24 +737,12 @@ public sealed partial class LaunchOrchestrator
         }
     }
 
-    // A canceled install's half-downloaded folder, removed off the job thread. The store tool may still be letting
-    // go of its files for a moment after the cancel, so it tries a few times.
     private static void DiscardPartial(string folder, string gameTitle) => _ = Task.Run(async () =>
     {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                if (Directory.Exists(folder)) DeletionGate.DeleteDirectory(folder, recursive: true);
-                AppLog.Info($"Canceled install of {gameTitle}: removed its unfinished download.");
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
-            }
-        }
-        AppLog.Warn($"Canceled install of {gameTitle}: its unfinished download could not be removed.");
+        if (await DeletionGate.TryDeleteDirectoryWithBackoffAsync(folder, maxAttempts: 5, initialDelay: TimeSpan.FromMilliseconds(500)).ConfigureAwait(false))
+            AppLog.Info($"Canceled install of {gameTitle}: removed its unfinished download.");
+        else
+            AppLog.Warn($"Canceled install of {gameTitle}: its unfinished download could not be removed.");
     });
 
     internal static string[] BootstrapProcessNames(StoreKind store) => store switch

@@ -738,9 +738,7 @@ internal static partial class EpicPlaytime
                 while (scopes.Count >= MaxPersistedScopes) scopes.Remove(scopes.Keys.First());
                 scopes[scope] = positive;
                 var json = JsonSerializer.Serialize(new PersistedPlaytimeStore(scopes));
-                var tmp = PersistPath + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, PersistPath, overwrite: true);
+                AtomicFile.WriteAllText(PersistPath, json);
             }
         }
         catch (Exception ex)
@@ -773,9 +771,7 @@ internal static partial class EpicPlaytime
             {
                 var scopes = ReadPersistedScopes();
                 if (!scopes.Remove(scope)) return;
-                var tmp = PersistPath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(new PersistedPlaytimeStore(scopes)));
-                File.Move(tmp, PersistPath, overwrite: true);
+                AtomicFile.WriteAllText(PersistPath, JsonSerializer.Serialize(new PersistedPlaytimeStore(scopes)));
             }
         }
         catch (Exception ex)

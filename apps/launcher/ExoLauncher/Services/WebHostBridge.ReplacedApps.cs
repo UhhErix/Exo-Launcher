@@ -113,9 +113,7 @@ public sealed partial class WebHostBridge
                 try
                 {
                     Directory.CreateDirectory(PathHelper.AppDataDir);
-                    var temp = FilePath + ".tmp";
-                    File.WriteAllText(temp, JsonSerializer.Serialize(all));
-                    File.Move(temp, FilePath, overwrite: true);
+                    AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(all));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

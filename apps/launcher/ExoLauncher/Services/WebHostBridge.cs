@@ -1167,6 +1167,8 @@ public sealed partial class WebHostBridge
 
             if (!_detached && scope?.Token.IsCancellationRequested != true)
                 PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (result is ExoUpdateResponse { ShouldExit: true })
+                ScheduleUpdateExit();
         }
         catch (OperationCanceledException)
         {

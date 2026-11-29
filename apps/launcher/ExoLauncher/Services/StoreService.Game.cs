@@ -128,22 +128,30 @@ internal sealed partial class StoreService
         try
         {
             var total = Stopwatch.StartNew();
-            // Not disposed here: when the details fail first, the item call still holds it (its timer ends it).
-            var itemLimit = new CancellationTokenSource(ItemWait);
+            using var itemLimit = new CancellationTokenSource(ItemWait);
             var itemTask = Timed(() => ItemsAsync(new[] { appId }, itemLimit.Token));
             var tagsTask = TagNamesAsync(itemLimit.Token);
-            var (doc, detailsMs) = await Timed(() => AppDetailsAsync(appId)).ConfigureAwait(false);
-            using (doc)
+            try
             {
-                if (!doc.RootElement.TryGetProperty(appId, out var wrap) || !wrap.TryGetProperty("data", out var d) || d.ValueKind != JsonValueKind.Object) return null;
-                var (items, itemMs) = await itemTask.ConfigureAwait(false);
-                var tagNames = await tagsTask.ConfigureAwait(false);
-                var item = items.GetValueOrDefault(appId);
-                var detail = ReadDetail(appId, d, item, tagNames);
-                var complete = item is not null && (item.Tags.Count == 0 || tagNames.Count > 0);
-                if (complete) lock (_gate) Remember(_details, appId, detail);
-                AppLog.Info($"PERF store game detailsMs={detailsMs} itemMs={itemMs} totalMs={total.ElapsedMilliseconds}{(complete ? "" : " partial")}");
-                return detail;
+                var (doc, detailsMs) = await Timed(() => AppDetailsAsync(appId)).ConfigureAwait(false);
+                using (doc)
+                {
+                    if (!doc.RootElement.TryGetProperty(appId, out var wrap) || !wrap.TryGetProperty("data", out var d) || d.ValueKind != JsonValueKind.Object) return null;
+                    var (items, itemMs) = await itemTask.ConfigureAwait(false);
+                    var tagNames = await tagsTask.ConfigureAwait(false);
+                    var item = items.GetValueOrDefault(appId);
+                    var detail = ReadDetail(appId, d, item, tagNames);
+                    var complete = item is not null && (item.Tags.Count == 0 || tagNames.Count > 0);
+                    if (complete) lock (_gate) Remember(_details, appId, detail);
+                    AppLog.Info($"PERF store game detailsMs={detailsMs} itemMs={itemMs} totalMs={total.ElapsedMilliseconds}{(complete ? "" : " partial")}");
+                    return detail;
+                }
+            }
+            finally
+            {
+                itemLimit.Cancel();
+                try { await Task.WhenAll(itemTask, tagsTask).ConfigureAwait(false); }
+                catch { }
             }
         }
         finally

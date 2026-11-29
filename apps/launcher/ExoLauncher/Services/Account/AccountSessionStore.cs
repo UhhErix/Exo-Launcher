@@ -51,9 +51,7 @@ internal static class AccountSessionStore
     {
         var blob = ExoDpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new Stored(session.Token, session.AccountId, session.Email, session.DeviceToken, session.CodePending)));
         var path = PathIn(dataDir);
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, blob);
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteAllBytes(path, blob);
         TryDelete(Path.Combine(dataDir, EndedFileName));
     }
 

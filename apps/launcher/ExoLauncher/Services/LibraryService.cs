@@ -49,6 +49,17 @@ public sealed class LibraryService
     private IReadOnlyList<GameEntry> _cache = Array.Empty<GameEntry>();
     private readonly Lazy<Task> _diskSnapshotTask;
     private bool _hasLibrarySnapshot;
+    private readonly TaskCompletionSource _firstSnapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal async Task WaitForFirstSnapshotAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (Volatile.Read(ref _hasLibrarySnapshot)) return;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var wait = Task.Delay(timeout, limit.Token);
+        var completed = await Task.WhenAny(_firstSnapshot.Task, wait).ConfigureAwait(false);
+        if (completed == _firstSnapshot.Task) limit.Cancel();
+        else ct.ThrowIfCancellationRequested();
+    }
     private readonly Dictionary<string, IReadOnlyList<GameEntry>> _lastGoodByAdapter =
         new(StringComparer.OrdinalIgnoreCase);
     // Opaque account scopes are process-local cache keys. They never cross the
@@ -200,6 +211,7 @@ public sealed class LibraryService
                 ReportNames.Add(disk.Select(game => game.Title));
                 SeedLastGoodFrom(disk);
                 Volatile.Write(ref _hasLibrarySnapshot, true);
+                _firstSnapshot.TrySetResult();
                 RaiseLibraryUpdated();
                 // Disk rows can predate cover files that finished warming after
                 // the last save. Resolving every row's local art costs over a
@@ -690,6 +702,7 @@ public sealed class LibraryService
             warmLibrary);
         if (precomputed is null) _cacheAt = DateTimeOffset.UtcNow;
         Volatile.Write(ref _hasLibrarySnapshot, true);
+        _firstSnapshot.TrySetResult();
         scanStopwatch.Stop();
         var adapterTimings = string.Join(' ', results.Select(result => scanned.Contains(result.Id)
             ? $"{result.Id}:{result.ElapsedMilliseconds}ms/{result.Items.Count}/{(result.Succeeded ? "ok" : "failed")}"

@@ -554,9 +554,7 @@ internal sealed partial class MouseCore(IDevices devices, MouseCore.IWriter writ
     {
         try
         {
-            var temp = backupPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(saved));
-            File.Move(temp, backupPath, overwrite: true);
+            AtomicFile.WriteAllText(backupPath, JsonSerializer.Serialize(saved));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

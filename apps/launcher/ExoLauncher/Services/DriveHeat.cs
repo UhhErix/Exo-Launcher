@@ -144,9 +144,7 @@ internal static class DriveHeat
     {
         try
         {
-            var temp = StorePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(store));
-            File.Move(temp, StorePath, overwrite: true);
+            AtomicFile.WriteAllText(StorePath, JsonSerializer.Serialize(store));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Drive heat: not saved: " + ex.Message); }
     }

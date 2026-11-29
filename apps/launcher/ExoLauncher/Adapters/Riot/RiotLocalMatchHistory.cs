@@ -635,9 +635,7 @@ internal static class RiotLocalMatchHistory
                 }
                 root[account] = obj;
             }
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, root.ToJsonString(), new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, root.ToJsonString(), new UTF8Encoding(false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

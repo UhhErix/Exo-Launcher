@@ -369,11 +369,7 @@ internal static class AutopilotReports
             var kept = reports.Prepend(report).Where(r => r.EndedUtc >= oldest).OrderByDescending(r => r.EndedUtc).Take(MaxReports).ToList();
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(key)!);
-                var temp = key + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(new Doc { Reports = kept }, Json));
-                if (File.Exists(key)) File.Replace(temp, key, null);
-                else File.Move(temp, key);
+                AtomicFile.WriteJson(key, new Doc { Reports = kept }, Json);
                 var fresh = new FileInfo(key);
                 if (fresh.Exists) Cache[key] = new CachedReports(fresh.LastWriteTimeUtc, fresh.Length, kept);
                 else Cache.Remove(key);

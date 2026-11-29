@@ -74,9 +74,7 @@ internal static class MouseBridgeRetirement
             var profiles = saved["profiles"] as JsonArray ?? [];
             app["profiles"] = profiles.DeepClone();
             app["defaultProfile"] = saved["defaultProfile"]?.DeepClone();
-            var temporary = config + ".exo.tmp";
-            File.WriteAllText(temporary, app.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, config, overwrite: true);
+            AtomicFile.WriteAllText(config, app.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             DeletionGate.DeleteFile(store);
             AppLog.Info($"OpenMouse Bridge app: Exo's {profiles.Count} profile(s) written back to its config.");
             return true;

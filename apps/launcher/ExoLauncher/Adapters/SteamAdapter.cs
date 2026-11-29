@@ -773,22 +773,13 @@ public sealed class SteamAdapter : IStoreAdapter, IInstalledSteamManifestSource,
         if (folder is not null && status == SteamIpcStatus.Ok) _ = RemoveEmptyFolderAsync(folder);
     }
 
-    // Only ever an empty folder (Steam has deleted the files): anything still inside stays.
-    private static async Task RemoveEmptyFolderAsync(string folder)
-    {
-        for (var attempt = 0; attempt < 10; attempt++)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-            try
-            {
-                if (!Directory.Exists(folder)) return;
-                if (Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Any(File.Exists)) continue;
-                DeletionGate.DeleteDirectory(folder, recursive: true);
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
+    private static Task RemoveEmptyFolderAsync(string folder) =>
+        DeletionGate.TryDeleteDirectoryWithBackoffAsync(
+            folder,
+            maxAttempts: 10,
+            initialDelay: TimeSpan.FromSeconds(1),
+            onlyWhenNoFiles: true,
+            waitBeforeFirstAttempt: true);
 
     /// <summary>
     /// Re-send the exact selected app's install/update request as a fallback

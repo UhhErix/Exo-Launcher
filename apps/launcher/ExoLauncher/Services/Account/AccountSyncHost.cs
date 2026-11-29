@@ -36,9 +36,7 @@ internal static class AccountSyncStore
     {
         Directory.CreateDirectory(dataDir);
         var path = Path.Combine(dataDir, FileName);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(state));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(state));
     }
 }
 
@@ -800,8 +798,6 @@ internal static class AccountSyncApply
         var path = Path.Combine(CoverArtService.CacheRoot, file);
         if (File.Exists(path)) return;
         Directory.CreateDirectory(CoverArtService.CacheRoot);
-        var temp = path + ".sync.tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteAllBytes(path, bytes);
     }
 }

@@ -163,9 +163,7 @@ internal static class Setups
     {
         try
         {
-            var temp = HeldPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(held));
-            File.Move(temp, HeldPath, overwrite: true);
+            AtomicFile.WriteAllText(HeldPath, JsonSerializer.Serialize(held));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("Setups: not saved: " + ex.Message); }
     }

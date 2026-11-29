@@ -525,9 +525,7 @@ internal sealed class RealStartupHost : IStartupHost
     public void WriteFile(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".exo.tmp";
-        File.WriteAllText(temp, text);
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteAllText(path, text);
     }
 
     public byte[]? ReadBytes(string path)

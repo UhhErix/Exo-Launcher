@@ -325,27 +325,24 @@ internal sealed class StoreGifts
     /// <summary>A hidden page on the gifts profile, owned by Exo's window.</summary>
     private sealed class Page : IDisposable
     {
-        private CoreWebView2Controller? _controller;
+        private HiddenWebView? _view;
         private CoreWebView2Environment? _environment;
         private uint _browserPid;
-        private Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2NewWindowRequestedEventArgs>? _onNewWindow;
         private Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebResourceRequestedEventArgs>? _onWebResource;
 
         private Page(
-            CoreWebView2Controller controller,
+            HiddenWebView view,
             CoreWebView2Environment environment,
             uint browserPid,
-            Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2NewWindowRequestedEventArgs> onNewWindow,
             Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebResourceRequestedEventArgs> onWebResource)
         {
-            _controller = controller;
+            _view = view;
             _environment = environment;
             _browserPid = browserPid;
-            _onNewWindow = onNewWindow;
             _onWebResource = onWebResource;
         }
 
-        private CoreWebView2 Core => (_controller ?? throw new ObjectDisposedException(nameof(Page))).CoreWebView2;
+        private CoreWebView2 Core => (_view ?? throw new ObjectDisposedException(nameof(Page))).Core;
 
         internal string? Source => Core.Source;
 
@@ -353,9 +350,8 @@ internal sealed class StoreGifts
         {
             await WebViewEnvironmentLifetime.WaitForFolderExitAsync(ProfileFolder).ConfigureAwait(true);
             Directory.CreateDirectory(ProfileFolder);
-            // The sign-in window opens this profile too: the same options let both share one browser.
             CoreWebView2Environment? environment = null;
-            CoreWebView2Controller? controller = null;
+            HiddenWebView? view = null;
             uint browserPid = 0;
             try
             {
@@ -363,33 +359,20 @@ internal sealed class StoreGifts
                     WebViewRuntimeLocator.ResolveBrowserExecutableFolder(),
                     ProfileFolder,
                     new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = false });
-                controller = await environment.CreateCoreWebView2ControllerAsync(
-                    CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)owner));
-                controller.IsVisible = false;
-                var core = controller.CoreWebView2;
-                WebViewEnvironmentLifetime.ApplyLowMemoryTarget(core);
+                view = await HiddenWebView.CreateAsync(environment, owner, "Gifts");
+                var core = view.Core;
                 browserPid = core.BrowserProcessId;
-                core.Settings.AreHostObjectsAllowed = false;
-                core.Settings.IsWebMessageEnabled = false;
-                core.Settings.AreDevToolsEnabled = false;
-                core.Settings.AreDefaultScriptDialogsEnabled = false;
-                core.Settings.IsStatusBarEnabled = false;
-                Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2NewWindowRequestedEventArgs> onNewWindow =
-                    (_, e) => UiGuard.Run(() => e.Handled = true);
-                core.NewWindowRequested += onNewWindow;
-                // No one sees this page: a link from it to another app is refused and logged, never asked.
-                WebPageGuard.Attach(core, "Gifts");
                 foreach (var kind in new[] { CoreWebView2WebResourceContext.Image, CoreWebView2WebResourceContext.Media, CoreWebView2WebResourceContext.Font })
                     core.AddWebResourceRequestedFilter("*", kind);
                 var envForHandler = environment;
                 Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebResourceRequestedEventArgs> onWebResource =
                     (_, e) => UiGuard.Run(() => e.Response = envForHandler.CreateWebResourceResponse(null, 204, "No Content", ""));
                 core.WebResourceRequested += onWebResource;
-                return new Page(controller, environment, browserPid, onNewWindow, onWebResource);
+                return new Page(view, environment, browserPid, onWebResource);
             }
             catch
             {
-                try { WebViewEnvironmentLifetime.CloseAndRelease(controller); } catch { }
+                view?.Dispose();
                 _ = WebViewEnvironmentLifetime.Release(environment, browserPid, ProfileFolder);
                 throw;
             }
@@ -461,26 +444,22 @@ internal sealed class StoreGifts
 
         public void Dispose()
         {
-            var controller = _controller;
+            var view = _view;
             var environment = _environment;
             var browserPid = _browserPid;
-            var onNewWindow = _onNewWindow;
             var onWebResource = _onWebResource;
-            _controller = null;
+            _view = null;
             _environment = null;
             _browserPid = 0;
-            _onNewWindow = null;
             _onWebResource = null;
-            if (controller is not null)
+            if (view is not null)
             {
                 try
                 {
-                    var core = controller.CoreWebView2;
-                    if (onNewWindow is not null) core.NewWindowRequested -= onNewWindow;
-                    if (onWebResource is not null) core.WebResourceRequested -= onWebResource;
+                    if (onWebResource is not null) view.Core.WebResourceRequested -= onWebResource;
                 }
                 catch { }
-                WebViewEnvironmentLifetime.CloseAndRelease(controller);
+                view.Dispose();
             }
             _ = WebViewEnvironmentLifetime.Release(environment, browserPid, ProfileFolder);
         }

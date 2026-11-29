@@ -66,8 +66,7 @@ internal sealed class RemovalHistory(string file, Func<string, IEnumerable<strin
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(all.Take(Kept).ToList()));
-                File.Move(file + ".tmp", file, overwrite: true);
+                AtomicFile.WriteAllText(file, JsonSerializer.Serialize(all.Take(Kept).ToList()));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Removals: not saved: " + ex.GetType().Name); }
         }

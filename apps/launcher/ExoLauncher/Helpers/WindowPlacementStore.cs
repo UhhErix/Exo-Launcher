@@ -36,13 +36,7 @@ internal static class WindowPlacementStore
     internal static void Save(WindowPlacement placement)
     {
         if (!IsValid(placement) || _restoredFileKeptFor == PathHelper.AppDataDir) return;
-        var temporary = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(placement));
-            File.Move(temporary, Path, overwrite: true);
-        }
-        catch { /* Window placement must not prevent startup or shutdown. */ }
-        finally { try { DeletionGate.DeleteFile(temporary); } catch { } }
+        try { AtomicFile.WriteJson(Path, placement); }
+        catch { }
     }
 }

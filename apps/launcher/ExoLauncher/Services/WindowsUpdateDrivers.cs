@@ -92,9 +92,7 @@ internal sealed partial class WindowsUpdateDrivers(string folder, Func<DriverIte
         try
         {
             Directory.CreateDirectory(folder);
-            var temp = SavedPath + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, SavedPath, overwrite: true);
+            AtomicFile.WriteAllText(SavedPath, json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("Drivers: Windows Update's answer wasn't kept: " + ex.GetType().Name); }
     }

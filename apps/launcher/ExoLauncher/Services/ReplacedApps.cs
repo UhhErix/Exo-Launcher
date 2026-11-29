@@ -301,8 +301,7 @@ internal sealed partial class ReplacedApps
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_record)!);
-                File.WriteAllText(_record + ".tmp", System.Text.Json.JsonSerializer.Serialize(record));
-                File.Move(_record + ".tmp", _record, overwrite: true);
+                AtomicFile.WriteAllText(_record, System.Text.Json.JsonSerializer.Serialize(record));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

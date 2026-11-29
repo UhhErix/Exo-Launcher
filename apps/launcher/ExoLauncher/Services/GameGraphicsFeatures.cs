@@ -1115,9 +1115,7 @@ internal static partial class GameGraphicsFeatures
     {
         Directory.CreateDirectory(stateRoot);
         var path = StateFilePath(stateRoot);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(state, JsonOptions), new UTF8Encoding(false));
-        File.Move(tmp, path, overwrite: true);
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(state, JsonOptions), new UTF8Encoding(false));
     }
 
     internal static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));

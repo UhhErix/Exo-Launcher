@@ -130,9 +130,7 @@ internal static class SteamStoreAppTypes
             string payload;
             lock (Gate) payload = JsonSerializer.Serialize(types);
             Directory.CreateDirectory(PathHelper.AppDataDir);
-            var temp = CachePath + ".tmp";
-            File.WriteAllText(temp, payload);
-            File.Move(temp, CachePath, overwrite: true);
+            AtomicFile.WriteAllText(CachePath, payload);
         }
         catch { /* a lost cache only means asking again */ }
     }

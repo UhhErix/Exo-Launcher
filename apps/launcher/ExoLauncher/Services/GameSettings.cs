@@ -510,9 +510,7 @@ internal static partial class GameSettings
             try
             {
                 Directory.CreateDirectory(Folder);
-                var temporary = WindowModesPath + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(modes));
-                File.Move(temporary, WindowModesPath, overwrite: true);
+                AtomicFile.WriteAllText(WindowModesPath, JsonSerializer.Serialize(modes));
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

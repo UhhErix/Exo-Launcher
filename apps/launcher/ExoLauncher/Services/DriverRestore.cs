@@ -55,8 +55,7 @@ internal static class DriverRestore
     {
         try
         {
-            // After the first screen and the start's own work; nothing here is needed before then.
-            await Task.Delay(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+            await StartupGate.WaitAfterUiReadyAsync(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
             if (DriverInstallSignal.Installing) return;
             // A driver installed outside Exo (Windows Update, the vendor's app, by hand) reset Exo's profiles: they go back.
             DriverKeepWatch.Look("on start", ct);
@@ -87,7 +86,7 @@ internal static class DriverRestore
                     scaling = NvidiaScaling.Read(id);
                     over = NvidiaScaling.ReadOverride(id);
                 }
-                else if (AmdAdlx.Present && AmdAdlx.ReadDisplay(screen.Name) is { } amd) color = amd.Current;
+                else if (AmdAdlx.Present && AmdAdlx.ReadDisplay(screen.Name, WindowsHdr.ReadEdid(screen)) is { } amd) color = amd.Current;
                 else if (IntelIgcl.Present && IntelIgcl.ReadDisplay(screen.Target) is { } intel) color = intel.Current;
                 list.Add(new Screen(screen.DevicePath, refresh, color, auto, scaling, over));
             }
@@ -275,8 +274,7 @@ internal static class DriverRestore
             return;
         }
         steps.Done($"{saved.Refresh} Hz on {name}");
-        // The driver answers for the new mode once the screen has settled on it.
-        Thread.Sleep(1000);
+        DisplayOutput.WaitForRefreshSettle(() => DisplayOutput.CurrentRefresh(screen.GdiName), saved.Refresh, Thread.Sleep, 3000);
     }
 
     private static void ColorFormat(Screen saved, WindowsHdr.Screen screen, string name, Steps steps)
@@ -289,10 +287,10 @@ internal static class DriverRestore
             if (saved.Auto ? auto : color == wanted && !auto) return;
             problem = saved.Auto || supported.Contains(wanted) ? NvidiaDisplay.Write(id, wanted, saved.Auto) : "not offered";
         }
-        else if (AmdAdlx.Present && AmdAdlx.ReadDisplay(screen.Name) is { } amd)
+        else if (AmdAdlx.Present && WindowsHdr.ReadEdid(screen) is var edid && AmdAdlx.ReadDisplay(screen.Name, edid) is { } amd)
         {
             if (amd.Current == wanted) return;
-            problem = amd.Supported.Contains(wanted) ? AmdAdlx.WriteDisplay(screen.Name, wanted) : "not offered";
+            problem = amd.Supported.Contains(wanted) ? AmdAdlx.WriteDisplay(screen.Name, wanted, edid) : "not offered";
         }
         else if (IntelIgcl.Present && IntelIgcl.ReadDisplay(screen.Target) is { } intel)
         {

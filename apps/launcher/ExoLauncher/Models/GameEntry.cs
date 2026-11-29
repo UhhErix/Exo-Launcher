@@ -374,10 +374,6 @@ public sealed class AppSettings
     public string? WhatsNewSeen { get; set; }
     /// <summary>Optional override; null = auto <c>%LOCALAPPDATA%\ExoLauncher\Games</c>.</summary>
     public string? DefaultInstallRoot { get; set; }
-    /// <summary>Legacy field; Local portable path removed — always false.</summary>
-    public bool CopyPortableIntoLibrary { get; set; } = false;
-    /// <summary>Unused. The window is always resizable.</summary>
-    public bool AllowResize { get; set; } = false;
     /// <summary>Always true — in-app update checks on start.</summary>
     public bool CheckForUpdates { get; set; } = true;
     /// <summary>Library sort: name | installed | recent | played | size | store.</summary>
@@ -399,10 +395,6 @@ public sealed class AppSettings
     /// Device-local by design; account sync never reads this dictionary.
     /// </summary>
     public Dictionary<string, string> CustomCoverImages { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Legacy field retained for settings-file compatibility. Not read or exposed.</summary>
-    public bool LibraryShowInstalled { get; set; } = true;
-    /// <summary>Legacy field retained for settings-file compatibility. Not read or exposed.</summary>
-    public bool LibraryShowOwned { get; set; } = true;
     /// <summary>Show demos, soundtracks, and tools on the library shelf.</summary>
     public bool ShowLibraryTools { get; set; }
     /// <summary>Exo's achievement banners over the game when one unlocks (<see cref="ExoLauncher.AchievementBanner"/>).</summary>

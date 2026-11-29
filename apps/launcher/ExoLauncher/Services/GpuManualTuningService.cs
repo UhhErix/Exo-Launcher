@@ -840,9 +840,7 @@ internal sealed class GpuManualTuningService : IDisposable
         {
             var dir = Path.GetDirectoryName(_dataPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var tmp = _dataPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_data, Json));
-            File.Move(tmp, _dataPath, overwrite: true);
+            AtomicFile.WriteAllText(_dataPath, JsonSerializer.Serialize(_data, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -94,8 +94,8 @@ public sealed class DisposableHostGuardTests
         ("ExoLauncher/Services/InstalledAppsEntry.cs", "internal static void Refresh(string version)"),
         ("ExoLauncher/Services/WindowsGameMode.cs", "internal GameModeLook LookReport(bool windowsUpdated = false)"),
         ("ExoLauncher/Services/WindowsGameMode.cs", "internal string? Deliver(GameModeEvent ev)"),
-        ("ExoLauncher/Helpers/StartupApps.cs", "internal static bool Set(RegistryKey? run, RegistryKey approved, string id, bool enabled, DateTime utcNow)"),
-        ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> HandOff(RegistryKey? run, RegistryKey approved, RegistryKey? packages,"),
+        ("ExoLauncher/Helpers/StartupApps.cs", "internal static bool Set("),
+        ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> HandOff(RegistryKey? run,"),
         ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> GiveBack(IReadOnlySet<string> handed)"),
         ("ExoLauncher/Helpers/StartupApps.cs", "internal static IReadOnlyList<string> HandOff(IReadOnlySet<string> handed)"),
         // The id-only writers hand off to these; the guard is in the body that does the work.

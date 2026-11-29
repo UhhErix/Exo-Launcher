@@ -115,9 +115,7 @@ public sealed partial class WebHostBridge
         {
             var path = MouseFilePath(name);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, path, overwrite: true);
+            Helpers.AtomicFile.WriteAllText(path, json);
             return new { ok = true };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -48,9 +48,7 @@ internal static class AutoEqCatalog
             {
                 if (!HostMode.IsDisposable)
                 {
-                    var tmp = IndexFile + ".tmp";
-                    await File.WriteAllTextAsync(tmp, fetched, ct).ConfigureAwait(false);
-                    File.Move(tmp, IndexFile, overwrite: true);
+                    await AtomicFile.WriteAllTextAsync(IndexFile, fetched, ct).ConfigureAwait(false);
                 }
                 _cache = (File.Exists(IndexFile) ? File.GetLastWriteTimeUtc(IndexFile) : DateTime.UtcNow, fresh);
                 return fresh;

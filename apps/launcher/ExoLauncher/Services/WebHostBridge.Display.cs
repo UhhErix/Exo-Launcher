@@ -397,7 +397,7 @@ public sealed partial class WebHostBridge
             scaling = NvidiaScaling.Read(id);
             over = NvidiaScaling.ReadOverride(id);
         }
-        else if (AmdAdlx.Present && AmdAdlx.ReadDisplay(screen.Name) is { } amd)
+        else if (AmdAdlx.Present && AmdAdlx.ReadDisplay(screen.Name, WindowsHdr.ReadEdid(screen)) is { } amd)
         {
             vendor = "amd";
             (color, supported) = amd;
@@ -465,7 +465,7 @@ public sealed partial class WebHostBridge
     private static string? WriteColor(DisplayScreen screen, OutputColor color, bool auto = false) => screen.Vendor switch
     {
         "nvidia" when screen.NvId is { } id => NvidiaDisplay.Write(id, color, auto),
-        "amd" => AmdAdlx.WriteDisplay(screen.Name, color),
+        "amd" => AmdAdlx.WriteDisplay(screen.Name, color, WindowsHdr.ReadEdid(screen.Raw)),
         "intel" => IntelIgcl.WriteDisplay(screen.Target, color),
         _ => "Exo can't set the color on this screen's GPU.",
     };
@@ -478,7 +478,7 @@ public sealed partial class WebHostBridge
     private object? ColorState(DisplayScreen screen)
     {
         if (screen.Vendor == "amd")
-            return AmdAdlx.ReadColor(screen.Name) is { } amd ? new { nvidia = (bool?)null, controls = amd } : null;
+            return AmdAdlx.ReadColor(screen.Name, WindowsHdr.ReadEdid(screen.Raw)) is { } amd ? new { nvidia = (bool?)null, controls = amd } : null;
         if (screen.Vendor != "nvidia" || NvidiaDisplay.ReadVibrance(screen.Gdi) is not { } dvc) return null;
         var hue = NvidiaDisplay.ReadHue(screen.Gdi);
         var saved = NvidiaColor.Parse(_services.Settings.Current.NvidiaColor.GetValueOrDefault(screen.Raw.DevicePath));
@@ -512,9 +512,10 @@ public sealed partial class WebHostBridge
 
         if (NvidiaDisplay.DisplayId(raw.GdiName) is null)
         {
-            if (!AmdAdlx.Present || AmdAdlx.ReadColor(raw.Name) is not { } amd) return "Exo can't set color on this screen's GPU.";
-            if (reset) return AmdAdlx.WriteColor(raw.Name, amd.Select(c => (Key: c.Key, Value: c.Normal)).ToList());
-            return key is null || value is null ? null : AmdAdlx.WriteColor(raw.Name, [(key, value.Value)]);
+            var edid = WindowsHdr.ReadEdid(raw);
+            if (!AmdAdlx.Present || AmdAdlx.ReadColor(raw.Name, edid) is not { } amd) return "Exo can't set color on this screen's GPU.";
+            if (reset) return AmdAdlx.WriteColor(raw.Name, amd.Select(c => (Key: c.Key, Value: c.Normal)).ToList(), edid);
+            return key is null || value is null ? null : AmdAdlx.WriteColor(raw.Name, [(key, value.Value)], edid);
         }
 
         if (NvidiaDisplay.ReadVibrance(raw.GdiName) is not { } dvc) return "The NVIDIA driver has no color settings for this screen.";

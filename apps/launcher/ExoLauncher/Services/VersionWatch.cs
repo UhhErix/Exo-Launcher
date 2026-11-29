@@ -64,9 +64,7 @@ internal static class VersionWatch
             told[found.Id] = found.Version;
             try
             {
-                var temp = ToldPath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(told));
-                File.Move(temp, ToldPath, overwrite: true);
+                AtomicFile.WriteAllText(ToldPath, JsonSerializer.Serialize(told));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Versions: what was told wasn't saved: " + ex.Message); }
             return true;

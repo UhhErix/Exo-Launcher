@@ -20,8 +20,8 @@ public sealed class SettingsRoundTripTests : IDisposable
     private static readonly HashSet<string> NotFree =
     [
         nameof(AppSettings.AntiCheatSafeMode), nameof(AppSettings.MinimizeWhilePlaying), nameof(AppSettings.AutoInstallRedistributables),
-        nameof(AppSettings.CloseStoreClientsAfterLaunch), nameof(AppSettings.FramelessMode), nameof(AppSettings.CopyPortableIntoLibrary),
-        nameof(AppSettings.AllowResize), nameof(AppSettings.CheckForUpdates), nameof(AppSettings.DiscordKeybinds),
+        nameof(AppSettings.CloseStoreClientsAfterLaunch), nameof(AppSettings.FramelessMode),
+        nameof(AppSettings.CheckForUpdates), nameof(AppSettings.DiscordKeybinds),
         nameof(AppSettings.DiscordDisabledSounds), nameof(AppSettings.LaunchOverrides), nameof(AppSettings.CustomCoverImages),
         nameof(AppSettings.PreferredGameSources),
     ];

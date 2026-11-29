@@ -196,7 +196,7 @@ internal static class UiCallbackScanner
         ("MainWindow.WebCard.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
         ("MainWindow.WebCard.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
         ("Services/StoreGifts.cs", "NavigationCompleted", "method group, so the -= in finally still matches; Completed's body is wrapped where it is declared"),
-        ("Services/StoreGifts.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
+        ("Helpers/HiddenWebView.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
         ("Services/StoreGifts.cs", "WebResourceRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
         ("Services/WebHostBridge.Gifts.cs", "Tick", "method group, so the -= in StopGiftsTimer still matches; OnGiftsTimerTick's body is wrapped where it is declared"),
     ];
