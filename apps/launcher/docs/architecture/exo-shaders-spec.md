@@ -169,53 +169,197 @@ A D3D12 or Vulkan `Create*PipelineState` call returning success proves only that
    - Remember that a staged worker reading back its own staged warm proves **driver persistence under that staged process identity**, not necessarily that the real game uses identical root signatures or vendor flags.
    - If clean-game session diagnostics (or explicit driver constraints) show that a game's first launch after a warm still compiled warmed pipelines cold (`firstLaunchKnownMedianMs >= 20 ms`), set `reaches: false` and `needsFirstLaunch: true` for that `(driverVersion, gameBuild, engineVersion)` tuple so Exo stops wasting time recompiling a game that cannot hit the cache until one of those versions changes.
 
-## 4. Capability group: engine-family before-first-play discovery and compilation
+## 4. Capability group: engine-family discovery and compilation
 
-*(Detailed engine-family sections `4.1`–`4.6`, `5` Recording, and `6`–`8` Appendices follow immediately in the next commit.)*
+Every engine family splits into two independently gated capabilities: **`<family>-find`** (read-only game/archive/shader discovery and API detection) and **`<family>-compile`** (shader extraction, pipeline planning, staged GPU compilation, and honest progress reporting). All archive and shader readers open files strictly read-only (`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`), validate every count and offset against file length before allocating memory, and obey the cooperative pause and memory limits from Section 2.
 
-### 4.1 DirectX shader containers (DXBC and DXIL)
+### 4.0 Shared discovery, shader container, and staged-warming rules
 
-- Header (`32` bytes + `N` `u32` part offsets): FourCC `"DXBC"` (`0x43425844`), 16-byte digest, version `1.0`, `u32 containerSize`, `u32 partCount`.
-- Key parts: `DXIL` (SM 6.x program header + bitcode), `SHEX`/`SHDR` (SM 4/5 tokenized bytecode), `ISGN`/`ISG1`, `OSGN`/`OSG1`/`OSG5`/`PSG1`, `PSV0` (SM 6.x validation & resource bindings), `RDAT` (SM 6.x DXIL library functions & bindings).
-- Public references: LLVM `DXContainer.rst`, Microsoft `DirectXShaderCompiler` (`DxilContainer.h`, `DXIL.rst`).
+#### 4.0.1 Library sources and executable selection
 
-### 4.2 Unreal Engine 4 and 5 (`unreal-find`, `unreal-compile`)
+- **Primary source:** `exo.library` pushed by Exo Launcher (`{games: [{id, title, store, installDir, exe?, noRecorder?, antiCheatClass?}]}`). Persist the latest list to `<dataDir>\exo-library.json` so it is available immediately on startup before the host re-syncs.
+- **Standalone / safety-net store discovery (read-only):** when `scan` runs, the service may also discover games from standard local store metadata without modifying store files:
+  - Steam: `HKCU\Software\Valve\Steam\SteamPath`, `steamapps\libraryfolders.vdf`, `steamapps\appmanifest_*.acf`.
+  - Epic Games: `ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`, Epic v2 `installations.jsonl`, and Legendary `installed.json`.
+  - GOG: `HKLM`/`HKCU` `SOFTWARE\GOG.com\Games\*` and `gogdl` `installed-games.json`.
+  - Xbox / Microsoft Store: `.GamingRoot` library roots (`XboxGames`).
+- **Deduplication and safety merge:** one entry per canonical install directory. Host `exo.library` safety flags (`noRecorder`, `antiCheatClass`) always merge conservatively (stricter flag wins) onto any entry sharing the same install directory.
+- **Invalid folders:** reject drive roots (`C:\`), system directories, and store library parents (`Program Files`, `steamapps\common`) in `exo.library`'s `refused: [{id, title, problem}]` output.
+- **Executable selection:** when `exo.library` omits `exe`, pick the primary 64-bit PE game executable inside `installDir` by ignoring uninstallers, crash handlers, redistributables, and anti-cheat launchers (`unins*`, `CrashReport*`, `UE4Prereq*`, `VC_redist*`, `start_protected_game.exe`, `BEService*`, `*_EAC.exe`, `*_BE.exe`), preferring `<Project>\Binaries\Win64\*-Win64-Shipping.exe` for Unreal installs, and otherwise preferring the executable matching the install folder name or the largest non-helper PE64 binary.
+- **Engine-family classification:**
 
-- Archives: `.pak` (footer magic `0x5A6F12E1`) and IoStore `.utoc`/`.ucas` (magic `"-==--==--==--==-"`), patch precedence `*_P`. Public references: Unreal Engine Packaging/IoStore docs; CUE4Parse (Apache-2.0, excluding game keys).
-- Shared shader libraries: `ShaderArchive-<Library>-<Platform>.ushaderbytecode` (pak-era and IoStore group chunks). Public references: Unreal Engine Shared Material Shader Code docs; CUE4Parse `FShaderCodeArchive` / `FIoStoreShaderCodeArchive`.
-- Pipeline caches: `<Project>/Content/PipelineCaches/<Platform>/*.stable.upipelinecache` and `%LOCALAPPDATA%/<Project>/Saved/*.upipelinecache` (verified on disk: LE magic `0x5049504543414348` `"HCACEPIP"`, version up to `31`, TOC `0x544F435354415232` `"2RATSCOT"`, trailer `0x454F462D4D41524B` `"KRAM-FOE"`).
-- Staged warming: copy/hard-link `exo-shaders-warm.exe` under `<Game>-Win64-Shipping.exe` inside `<dataDir>\stage\<run-id>\` with matching Agility SDK `D3D12\D3D12Core.dll` when present; isolate `DXGI_ERROR_DEVICE_REMOVED` culprits; flush cleanly.
+| Engine family | On-disk identification signals | Public reference |
+| --- | --- | --- |
+| Unreal 5 (`unreal`) | `<Project>\Content\Paks\*.utoc` + `*.ucas`, or `.pak` version `>= 11`, or `*-Win64-Shipping.exe` with UE5 version info | Unreal Engine Packaging / IoStore docs; CUE4Parse (Apache-2.0) |
+| Unreal 4 (`unreal`) | `<Project>\Content\Paks\*.pak` (versions `<= 10`) or `Engine\Binaries\Win64\` UE4 layout | Unreal Engine Packaging docs; CUE4Parse (Apache-2.0) |
+| Vulkan / Fossilize (`vulkan`) | `.foz` archives with magic `0x81 "FOSSILIZE"` in Steam `steamapps\shadercache\<appId>\fozpipelinesv6\` or game directory | ValveSoftware/Fossilize (MIT) |
+| Unity (`unity`) | `UnityPlayer.dll` beside `<Game>_Data\globalgamemanagers` or `<Game>_Data\data.unity3d` | Unity Manual: Standalone player file structure |
+| Source 2 (`source2`) | `*.vpk` archives (`0x55AA1234`) alongside `shaders_pc\` or `.vcs` shader packages | ValveResourceFormat / ValvePak (MIT) |
+| DirectX generic (`generic`) | Loose `.cso`, `.dxil`, `.sodb`, `.psdb`, or D3D12/D3D11 imports without a recognized higher-level engine | Microsoft D3D12 / DXC docs |
+| Unknown (`unknown`) | None of the above detected | — |
 
-### 4.3 Vulkan / Steam Fossilize (`vulkan-find`, `vulkan-compile`)
+#### 4.0.2 DirectX shader containers (DXBC and DXIL)
 
-- Discovery: `.foz` archives (`0x81 "FOSSILIZE"`, version byte at offset 15) under `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\` or game directory.
-- Replay: `fossilize-replay` (MIT, `ValveSoftware/Fossilize`) or native Vulkan replayer with `VK_EXT_pipeline_creation_cache_control`.
+Every Windows DirectX 11 and DirectX 12 shader passed to the driver is wrapped in a DirectX Container (`DXBC` magic):
 
-### 4.4 Unity (`unity-find`, `unity-compile`)
+- **Header layout (32 bytes + offset table):**
+  - `0x00..0x04`: FourCC `"DXBC"` (`0x43425844` little-endian).
+  - `0x04..0x14`: 16-byte container digest.
+  - `0x14..0x18`: container version (`u16 major = 1`, `u16 minor = 0`).
+  - `0x18..0x1C`: `u32` total container size in bytes (must be `>= 32` and `<=` enclosing buffer).
+  - `0x1C..0x20`: `u32` part count `N` (validate `32 + 4 * N <= containerSize`).
+  - `0x20..`: `N` little-endian `u32` offsets from the start of the container to each part.
+- **Part header (8 bytes):** FourCC (`4 bytes`) + `u32` payload size, followed by payload bytes.
+- **Parts used for pipeline planning:**
+  - `DXIL`: SM 6.x program header (word 0 encodes `(shaderKind << 16) | (major << 4) | minor`: `0=PS, 1=VS, 2=GS, 3=HS, 4=DS, 5=CS, 6=Lib, 13=MS, 14=AS`) followed by LLVM 3.7 bitcode.
+  - `SHEX` / `SHDR`: SM 4.x / 5.x tokenized bytecode (word 0 encodes shader kind and version; declaration opcodes list CBV/SRV/UAV/sampler register bindings).
+  - `ISGN` / `ISG1` and `OSGN` / `OSG1` / `OSG5` / `PSG1`: input, output, and mesh primitive signature elements (semantic name, semantic index, register, component mask, system-value type).
+  - `PSV0`: Pipeline State Validation metadata for SM 6.x (runtime info, resource binding ranges by class/space/lower/upper, input interpolation modes, mesh/amplification payload sizes).
+  - `RDAT`: Runtime Data for SM 6.x DXIL libraries (exported ray-tracing shader kinds, unmangled names, payload/attribute sizes, and resource bindings).
+- **Content identity:** compute a deterministic digest (SHA-1 for cross-tool parity with D3D/UE hashes, plus optional BLAKE3 internally) over the exact `[0..ContainerSizeInBytes]` slice passed to Direct3D.
+- **Public references:** LLVM DirectX Container Specification (`llvm/docs/DirectX/DXContainer.rst`, Apache-2.0 with LLVM exception); Microsoft `DirectXShaderCompiler` (`include/dxc/DxilContainer/DxilContainer.h`, `docs/DXIL.rst`, Apache-2.0 with LLVM exception / NCSA).
 
-- Discovery: `UnityPlayer.dll` + `<Name>_Data\globalgamemanagers` / `data.unity3d`; serialized assets and `UnityFS` bundles (`Shader` class 48, `ComputeShader` class 72); API from `BuildSettings`, `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log`, and `-force-d3d11`/`-force-d3d12`/`-force-vulkan`.
+#### 4.0.3 Isolated staged warm worker (`exo-shaders-warm.exe`)
 
-### 4.5 Source 2 (`source2-find`, `source2-compile`)
+Windows GPU drivers partition their persistent disk shader caches by application identity (primarily the executable filename on NVIDIA, AMD, and Intel, plus MSIX/AppX package identity for Xbox/Microsoft Store titles). Compiling inside `exo-shaders-service.exe` populates the wrong cache bucket and produces `0%` hits for the game.
 
-- Discovery and extraction: `.vpk` (`0x55AA1234`) and `.vcs` via MIT `ValveResourceFormat`. Strict read-only on VAC titles (never record).
+Every `*-compile` job that invokes D3D12, D3D11, or Vulkan must therefore:
 
-### 4.6 Microsoft Advanced Shader Delivery (`asd`)
+1. Create a fresh temporary staging directory under `<dataDir>\stage\<run-id>\` (never inside the game's install folder) and remove it on clean completion.
+2. Copy or hard-link the small dedicated warm worker binary (`exo-shaders-warm.exe`) under the target game's exact executable filename (for example `<Game>-Win64-Shipping.exe`).
+3. If the game ships a DirectX 12 Agility SDK (`D3D12\D3D12Core.dll` beside the game executable), stage a read-only copy beside the staged worker and match `D3D12SDKVersion` and `D3D12SDKPath` so Shader Model 6.x features and pipeline stream subobjects match the game.
+4. For packaged (Xbox / AppX) titles, launch the staged worker under the target package identity (AUMID) when supported, or explicitly report if package-identity warming is unavailable rather than warming under the wrong identity.
+5. Never run a warm worker while its target game is running (drivers isolate concurrent processes with the same executable name into separate cache files).
+6. **Driver crash / TDR isolation:** if `Create*PipelineState` returns `DXGI_ERROR_DEVICE_REMOVED` or the staged worker exits abnormally, record the in-flight item range, restart a fresh staged worker from the last committed index, binary-search or isolate culprits one by one, persist confirmed crash culprits keyed by `(gameId, driverVersion, pipelineHash)` so retries skip them, and continue compiling the remaining pipelines.
+7. **Graceful flush:** never call `TerminateProcess` during normal pause or stop. Signal the cooperative stop event so worker threads stop submitting new PSOs, release the graphics device cleanly, and allow background driver threads to flush serialized cache files to disk before process exit.
 
-- Windows 11 24H2+ / Agility SDK 1.619+ `.sodb` / `.psdb`, `D3D12StateObjectCompiler`, `ID3D12StateObjectDatabase1`, `ID3D12ShaderCacheSession1`, `--asd-remove-all`, `game.asdUndo`.
+### 4.1 Unreal Engine 4 and 5 (`unreal-find`, `unreal-compile`)
+
+Unreal Engine 4 and 5 cover the largest share of stutter-prone before-first-play Windows PC titles and migrate first among engine families.
+
+#### 4.1.1 Capability `unreal-find`
+
+- **Inputs:** game `installDir` (and optional `exe`, store launch options, user `%LOCALAPPDATA%\<Project>\Saved\` folder when readable).
+- **Required behaviour (strictly read-only, including on non-Riot anti-cheat games):**
+  1. Locate and index `.pak` archives under `<Project>\Content\Paks\`:
+     - Footer sits at the end of the file (footer size varies by pak format version `1..11`), identified by little-endian `u32` magic `0x5A6F12E1`, followed by version, `u64 indexOffset`, `u64 indexSize`, 20-byte index SHA-1, encryption flag, and compression method names.
+     - Index entries map virtual paths to offsets, compressed/uncompressed sizes, compression blocks (None, Zlib, Gzip, Oodle, Zstd, LZ4), and per-entry encryption flags.
+  2. Locate and index IoStore `.utoc` + `.ucas` containers under `<Project>\Content\Paks\`:
+     - `.utoc` starts with 16-byte magic `"-==--==--==--==-"`, `u32` version, header size, entry count, compressed block count, compression method table, container flags (compressed/encrypted/indexed), chunk IDs (`FIoChunkId`), offset-and-length tables, compression block table, and optional directory index; chunk payloads live in companion `.ucas` (and `_sN.ucas` partition) files.
+  3. Apply Unreal mount precedence: patch archives (`*_P.pak` / `*_P.utoc`) override base archives for identical virtual paths.
+  4. Discover shared shader bytecode libraries (`ShaderArchive-<Library>-<Platform>.ushaderbytecode` inside `.pak` or `.utoc`/`.ucas` or IoStore `ShaderCodeLibrary` chunks under `<Project>/Content/`).
+  5. Discover bundled and local pipeline caches:
+     - Bundled: `<Project>/Content/PipelineCaches/<Platform>/*.stable.upipelinecache`.
+     - Local (read-only): `%LOCALAPPDATA%\<Project>\Saved\*.upipelinecache` (verified on disk: LE `u64` header magic `0x5049504543414348` ASCII `"HCACEPIP"`, format version `u32` up to `31`, game version `u32`, platform byte, GUID, `u64` TOC offset pointing to TOC magic `0x544F435354415232` ASCII `"2RATSCOT"`, ending with trailer `0x454F462D4D41524B` ASCII `"KRAM-FOE"`).
+  6. Detect graphics API (`PCD3D_SM6` / D3D12, `PCD3D_SM5` / D3D11 or D3D12, or Vulkan) from shipped shader library platforms, public Unreal INI files (`DefaultEngine.ini`, `WindowsEngine.ini`, `%LOCALAPPDATA%\<Project>\Saved\Config\Windows\GameUserSettings.ini`), and Steam launch flags (`-dx11`, `-dx12`, `-vulkan`).
+  7. Never ship or embed game AES keys. When encrypted archives block shader indexing, emit `needsAesKey: true` cleanly instead of failing silently or claiming `unsupported`.
+- **Outputs:** `games[]` entry with `engineFamily: "unreal"`, detected `api`, `status: "ready"` (when compilable shader archives or pipeline caches are present) or honest `needsAesKey` / `needsRecording` / `unsupported`, `pipelines` estimate/count when known, `actions.compile: true` for ready titles (including non-Riot anti-cheat titles such as EAC/BattlEye), and `recorder.canSet: false` whenever anti-cheat is present.
+- **Public references:** Unreal Engine public Packaging, IoStore, Shared Material Shader Code, and Bundled PSO Cache documentation (`dev.epicgames.com/documentation/en-us/unreal-engine/`); `FabianFG/CUE4Parse` (Apache-2.0 — Pak, IoStore, `FShaderCodeArchive`, `FIoStoreShaderCodeArchive` readers may be ported with Apache-2.0 attribution, excluding game keys).
+
+#### 4.1.2 Capability `unreal-compile`
+
+- **Inputs:** game ID via `game.compile` or `queue.add` + `queue.start`; optional user-supplied 256-bit hex AES key via `game.setAesKey`.
+- **Required behaviour:**
+  1. **Local AES key handling (`game.setAesKey`):** validate 64 hex chars (optional `0x` prefix), test decryption locally against the encrypted archive header before persisting to `<dataDir>\keys.json`, and reject invalid keys with an explicit error (refused in `--safe`).
+  2. **Shader library parsing:**
+     - **Pak-era `.ushaderbytecode` (version 2):** parse shader map hash table, shader hash table, shader map entries `(shaderIndicesOffset, numShaders)`, shader code entries `(offset, compressedSize, uncompressedSize, frequency)`, preload entries, and flat shader index array, followed by compressed shader payloads.
+     - **IoStore `.ushaderbytecode` (UE5):** parse shader map hashes, shader hashes, shader-group chunk IO hashes, map entries, shader entries `(uncompressedOffsetInGroup)`, group entries `(shaderIndicesOffset, numShaders, compressedSize, uncompressedSize)`, and shader indices; decompress each referenced `.ucas` group chunk on demand within the Section 2 memory budget.
+     - **Inline fallback:** older UE4 builds cooked with `bShareMaterialShaderCode=False` embed compressed shaders inside Material / Niagara / GlobalShaderCache packages; mark unsupported cleanly until inline package extraction is implemented rather than faking progress.
+  3. **Payload extraction and validation:** locate and validate the `DXBC` slice inside each decompressed shader entry (accounting for Unreal's small prefix header and optional metadata trailer), inspect `DXIL`/`SHEX`/`ISGN`/`OSGN`/`PSV0`/`RDAT`, and resolve pipeline pairings from `.stable.upipelinecache` / `.upipelinecache` where present or from validated shader-map pairings.
+  4. **Staged compilation:** execute pipeline creation via `exo-shaders-warm.exe` staged under `<Game>-Win64-Shipping.exe` (Section 4.0.3), emitting coalesced `<= 4 Hz` `progress`/`state` events (`pipelinesFound`, `pipelinesCompiled`, `pipelinesFailed`, `pipelinesSkipped`, `bytesProcessed`, `currentFile`, `percent`, `perSecond`, `timeLeftSeconds`) and respecting `<= 50 ms` pause/stop/thermal triggers (Section 2).
+  5. **Completion:** flush the driver cache cleanly, run pre/post cache directory metadata delta (Section 3.2), persist warm metadata under `<dataDir>\games\<id>\`, and transition `status` to `"warmed"` only when `pipelinesCompiled > 0`. If zero pipelines could be extracted or compiled, leave `compiling: false` and report an explicit error/status.
+- **Limits and timings:** bound decompressed group buffers inside the Section 2.2 memory budget; zero misses vs fork on Unreal fixtures; compile duration must meet or beat the fork on the same fixture corpus.
+
+### 4.2 Vulkan and Steam Fossilize (`vulkan-find`, `vulkan-compile`)
+
+#### 4.2.1 Capability `vulkan-find`
+
+- **Inputs:** game `installDir`, Steam `appId` (from `exo.library` or `appmanifest_*.acf`), and Steam library root(s).
+- **Required behaviour:**
+  1. Scan `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\*.foz` and game-local cache directories read-only.
+  2. Validate each `.foz` header: 10-byte magic `0x81 "FOSSILIZE"` (`[0x81, 0x46, 0x4F, 0x53, 0x53, 0x49, 0x4C, 0x49, 0x5A, 0x45]`), reserved bytes, and supported Fossilize format version byte at offset `15` (typically version `6`). Reject truncated or corrupt headers cleanly.
+  3. Count valid archive entries/pipelines when readable without decompressing full archives on `scan`.
+- **Outputs:** `games[]` entry with `engineFamily: "vulkan"` (or Vulkan shader source attached to a multi-API game), `api: "Vulkan"`, `status: "ready"` when valid `.foz` archives exist, and `actions.compile: true`.
+- **Public references:** `ValveSoftware/Fossilize` (MIT, `fossilize_db.cpp` / archive specification).
+
+#### 4.2.2 Capability `vulkan-compile`
+
+- **Inputs:** game ID with validated `.foz` archive(s).
+- **Required behaviour:**
+  1. Replay `.foz` pipelines on a real Vulkan device staged with the target game's executable filename and driver cache environment (`exo-shaders-warm.exe` or bundled MIT `fossilize-replay` built from `ValveSoftware/Fossilize` with MIT notice in `THIRD_PARTY_NOTICES`).
+  2. Support `VK_EXT_pipeline_creation_cache_control` (`VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`) when available so verification (Section 3) can measure true driver cache hits without recompiling.
+  3. Respect cooperative pause/stop (`<= 50 ms`), isolate driver/device-lost crashes by skipping faulted pipeline hashes, emit honest `progress` counters (`pipelinesFound`, `pipelinesCompiled`, `pipelinesFailed`, `pipelinesSkipped`, `currentFile`), and flush `VkPipelineCache` / driver cache cleanly before exit.
+- **Public references:** `ValveSoftware/Fossilize` (MIT); Khronos Vulkan Specification (`VkPipelineCache`, `VK_EXT_pipeline_creation_cache_control`, Apache-2.0).
+
+### 4.3 Unity (`unity-find`, `unity-compile`)
+
+#### 4.3.1 Capability `unity-find`
+
+- **Inputs:** game `installDir` and optional `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log`.
+- **Required behaviour:**
+  1. Detect Unity installs by presence of `UnityPlayer.dll` alongside `<Name>_Data\globalgamemanagers` or `<Name>_Data\data.unity3d`.
+  2. Read `<Name>_Data\app.info` (line 1 = company name, line 2 = product name) to locate `Player.log` read-only.
+  3. Determine active graphics API from `BuildSettings` in `globalgamemanagers`, the renderer line in `Player.log` when present, and Steam/host launch arguments (`-force-d3d11`, `-force-d3d12`, `-force-vulkan`).
+  4. Discover serialized asset files (`globalgamemanagers.assets`, `resources.assets`, `sharedassets*`, `level*`, `Resources\unity_builtin_extra`) and `UnityFS` AssetBundles (header magic `"UnityFS"`, LZ4/LZMA compressed block streams) containing `Shader` (class ID `48`) and `ComputeShader` (class ID `72`) objects.
+- **Outputs:** `games[]` entry with `engineFamily: "unity"`, detected `api`, `status: "ready"` when compilable D3D11/DXBC shaders are found, or `status: "needsRecording"` when a clean D3D12 Unity title requires runtime root-signature capture (and `unsupported` when an anti-cheat D3D12 Unity title cannot be warmed statically or recorded).
+- **Public references:** Unity Manual (`Player.log`, Standalone player layout, CLI arguments, AssetBundles, Graphics APIs); `K0lb3/UnityPy` (MIT).
+
+#### 4.3.2 Capability `unity-compile`
+
+- **Inputs:** Unity game ID via `game.compile` or queue.
+- **Required behaviour:**
+  1. **Unity D3D11:** extract embedded DXBC subprogram blobs from `Shader` (class 48) and `ComputeShader` (class 72) assets (decompressed from `UnityFS` LZ4/LZMA streams where needed), validate each `DXBC` header (Section 4.0.2), and warm per-stage through staged `exo-shaders-warm.exe` using D3D11 `CreateVertexShader` / `CreatePixelShader` / `CreateComputeShader` / `CreateGeometryShader` / `CreateHullShader` / `CreateDomainShader` plus minimal valid draw/dispatch flushes so the driver writes persistent ISA to disk.
+  2. **Unity D3D12:** Unity builds D3D12 root signatures dynamically at runtime. Unless validated root-signature descriptors exist (for example from a prior clean consented recording), do **not** emit fake compiling progress or report `warmed` — return an explicit refusal or `needsRecording` state.
+  3. **Progress and safety:** report real `pipelinesFound` / `pipelinesCompiled` / `bytesProcessed` / `currentFile`, isolate driver errors, respect cooperative pause (`<= 50 ms`), and never modify any file under `<Name>_Data\`.
+- **Public references:** Microsoft Direct3D 11 shader creation docs; Unity Manual; `K0lb3/UnityPy` (MIT).
+
+### 4.4 Source 2 (`source2-find`, `source2-compile`)
+
+#### 4.4.1 Capability `source2-find`
+
+- **Inputs:** game `installDir` (and Steam `shadercache` when Vulkan/Fossilize caches exist).
+- **Required behaviour:**
+  1. Detect Source 2 layouts via `*.vpk` directory archives (`u32` magic `0x55AA1234`, version `1` or `2`) paired with `shaders_pc\` directories or compiled `.vcs` shader packages inside VPKs.
+  2. Parse VPK directory trees read-only to locate `.vcs` shader packages and determine target graphics API (D3D11, D3D12, or Vulkan).
+  3. Enforce anti-cheat safety immediately: Valve multiplayer Source 2 titles (Counter-Strike 2, Dota 2, Deadlock) carry VAC, so `recorder.canSet` must be `false` while read-only file discovery remains enabled.
+- **Outputs:** `games[]` entry with `engineFamily: "source2"`, detected `api`, `status: "ready"` when valid `.vcs` or Fossilize `.foz` archives are found, and `recorder.canSet: false` on VAC titles.
+- **Public references:** `ValveResourceFormat/ValveResourceFormat` (MIT, VPK and `.vcs` compiled shader format).
+
+#### 4.4.2 Capability `source2-compile`
+
+- **Inputs:** Source 2 game ID via `game.compile` or queue.
+- **Required behaviour:**
+  1. Extract compiled shader stages (DXBC/DXIL for D3D11/D3D12 or SPIR-V for Vulkan) from `.vcs` files according to the MIT `ValveResourceFormat` specification, strictly read-only.
+  2. Warm extracted pipelines out-of-process via staged `exo-shaders-warm.exe` (or replay Steam Fossilize `.foz` archives under `vulkan-compile` for Vulkan Source 2 sessions).
+  3. Never launch an in-process recorder or modify any file inside a VAC game directory. Emit honest progress and cache-delta verification (Section 3.2).
+- **Public references:** `ValveResourceFormat/ValveResourceFormat` (MIT); `ValveSoftware/Fossilize` (MIT).
+
+### 4.5 Microsoft Advanced Shader Delivery (`asd`)
+
+- **Scope:** Windows 11 24H2+ / DirectX 12 Agility SDK 1.619+ State Object Database (`.sodb`) and Precompiled Shader Database (`.psdb`) inspection, refresh, compilation, and removal.
+- **Inputs:** `asd.refresh`, `game.asdUndo`, CLI `--asd-remove-all`, and game install directories containing `.sodb` / `.psdb` assets.
+- **Required behaviour:**
+  1. Detect OS and Agility SDK ASD support cleanly at runtime; on older Windows versions or GPUs/drivers without ASD support, report `supported: false` and return clear refusal messages (never fake `{ok: true}` on `asd.refresh` or `game.asdUndo`).
+  2. When supported, inspect registered `.sodb` / `.psdb` databases for installed games via Microsoft's documented `D3D12StateObjectCompiler`, `ID3D12StateObjectDatabase1`, and `ID3D12ShaderCacheSession1` APIs.
+  3. Track every ASD database registration created by Exo in `<dataDir>\asd-registrations.json`.
+  4. `game.asdUndo` removes only Exo-created ASD registrations for the specified game (validating game ID first). `--asd-remove-all` removes every Exo-created registration cleanly and exits `0`. Both refuse mutations in `--safe`.
+- **Public references:** Microsoft DirectX Developer Blog & Agility SDK 1.619+ Advanced Shader Delivery documentation (`devblogs.microsoft.com/directx/`, `learn.microsoft.com/en-us/windows/win32/direct3d12/`).
 
 ## 5. Capability `recording`: optional clean-game recording (last to migrate)
+
+*(Full Phase 5 recording requirements and Sections 6–8 appendices follow immediately in the next commit.)*
 
 - Strictly gated by Section 0.3 (zero anti-cheat + player consent + Exo-launched session + defence-in-depth engine check).
 - Optional MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through) and Vulkan `vk_loader_settings.json` layer, SHA-256 tracked cleanup on exit.
 
 ## 6. Independently verified per-game observations
 
-Only facts from public non-GPL docs or direct read-only on-disk inspection are included; all further per-game rules must be discovered empirically with non-GPL citations.
+*(Full verified table follows in the next commit.)*
 
 ## 7. What I am not telling you and why
 
-Withheld GPL-only details (vendor cache-keying sensitivity matrices, exact UE version/fork root-signature layouts, non-public proprietary engine formats, curated per-game tables, SCSKiller stamp/overlay/internal layouts) must be derived independently via `exo-shaders-probe`, public docs, and clean-room observation.
+*(Full clean-room omission list follows in the next commit.)*
 
 ## 8. Public and permissive references
 
-See the full reference table in the next commit.
+*(Full reference table follows in the next commit.)*
