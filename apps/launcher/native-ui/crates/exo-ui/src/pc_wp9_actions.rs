@@ -4,6 +4,11 @@ use crate::pc_state::{
     DriverInstallOverlayState, RemovedAppEntry, compute_initial_auto_tune_stages, format_bytes,
     has_interrupts_work, leftover_cleared_line, trim_stop,
 };
+use crate::shaders_board::{
+    ShaderAddonNotice, ShaderCacheSnapshot, ShaderEstimateInfo, ShaderFinishedItem,
+    ShaderProgressUpdate, ShaderQueueCurrent, ShaderQueueSnapshot, ShaderSnapshot,
+    ShaderSnapshotGame,
+};
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
     ActionResult, Afmf3State, AppCleanReply, AppConfirmReply, AppFind, AppUndoReply, AppsListReply,
@@ -1709,6 +1714,71 @@ impl AppState {
         }
     }
 
+    pub fn apply_shaders_snapshot(
+        &mut self,
+        snap: &ShaderSnapshot,
+        tx: Option<&mut rune::Tx>,
+    ) -> bool {
+        self.pc.shaders_queue_running = snap.queue.running;
+        self.pc.shaders_queue_paused = snap.queue.paused;
+        self.pc.shaders_queue_can_start = snap.queue.can_start;
+        self.pc.shaders_queue_current_id = snap.queue.current.as_ref().map(|c| c.id.clone());
+        self.pc.shaders_queue_current_pct = snap.queue.current.as_ref().and_then(|c| c.percent);
+        self.pc.shaders_queue_waiting = snap.queue.waiting_ids.clone();
+        self.pc.shaders_cache_off = snap.cache.off_message.clone();
+        self.pc.shaders_old_driver_note = snap.cache.old_driver_note.clone();
+
+        let now = self.pc.shaders_board.core.clock_now;
+        let res = self.pc.shaders_board.apply_snapshot(snap, now);
+        self.pc.shaders_scanning = self.pc.shaders_board.core.is_scanning();
+        if let Some(t) = tx {
+            if !res.structural {
+                t.live_only();
+            }
+            if let Some(wake) = res.wake_at {
+                t.wake_at(wake);
+            }
+        }
+        res.structural
+    }
+
+    pub fn apply_shaders_progress(
+        &mut self,
+        update: &ShaderProgressUpdate,
+        tx: Option<&mut rune::Tx>,
+    ) -> bool {
+        let now = self.pc.shaders_board.core.clock_now;
+        let res = self.pc.shaders_board.apply_progress(update, now);
+        let waiting_changed = if update.queue.waiting_ids != self.pc.shaders_queue_waiting {
+            self.pc.shaders_queue_waiting = update.queue.waiting_ids.clone();
+            true
+        } else {
+            false
+        };
+        let structural = res.structural || waiting_changed;
+        if structural {
+            self.pc.shaders_queue_running = update.queue.running;
+            self.pc.shaders_queue_paused = update.queue.paused;
+            self.pc.shaders_queue_can_start = update.queue.can_start;
+            self.pc.shaders_queue_current_id = update.queue.current.as_ref().map(|c| c.id.clone());
+            self.pc.shaders_queue_current_pct =
+                update.queue.current.as_ref().and_then(|c| c.percent);
+        }
+        if let Some(t) = tx {
+            if !structural {
+                t.live_only();
+            }
+            if let Some(wake) = res.wake_at {
+                t.wake_at(wake);
+            }
+        }
+        structural && self.room == Room::ExoAi
+    }
+
+    pub fn set_shaders_addon(&mut self, addon: &ShaderAddonNotice) -> bool {
+        self.pc.shaders_board.set_addon(addon)
+    }
+
     pub fn apply_shaders_snapshot_value(&mut self, snap: &Value) {
         self.apply_shaders_snapshot_value_with_tx(snap, None);
     }
@@ -1718,64 +1788,13 @@ impl AppState {
         snap: &Value,
         tx: Option<&mut rune::Tx>,
     ) -> bool {
-        let games = parse_shader_snap_games(snap);
-        if !games.is_empty() || snap.get("games").is_some() {
-            self.pc.shader_snap_games = games;
+        let rpc_games = parse_shader_snap_games(snap);
+        if !rpc_games.is_empty() || snap.get("games").is_some() {
+            self.pc.shader_snap_games = rpc_games;
         }
-        if let Some(q) = snap.get("queue") {
-            self.apply_shaders_queue_value(q);
-        }
-        if let Some(app) = snap.get("app")
-            && let Some(cache) = app.get("cache")
-        {
-            self.pc.shaders_cache_off = cache
-                .get("off")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            self.pc.shaders_old_driver_note = cache
-                .get("oldDriverNote")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-        }
-        let now = self.pc.shaders_board.clock_now;
-        let res = self
-            .pc
-            .shaders_board
-            .apply_snapshot_event(snap, &self.pc.shader_snap_games, now);
-        self.pc.shaders_scanning = self.pc.shaders_board.is_scanning();
-        if let Some(t) = tx
-            && let Some(wake) = res.wake_at
-        {
-            t.wake_at(wake);
-        }
+        let parsed = rpc_snapshot_to_board(snap);
+        self.apply_shaders_snapshot(&parsed, tx);
         true
-    }
-
-    pub fn apply_shaders_queue_value(&mut self, q: &Value) {
-        self.pc.shaders_queue_running = q.get("running").and_then(|v| v.as_bool()).unwrap_or(false);
-        self.pc.shaders_queue_paused = q.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
-        self.pc.shaders_queue_can_start =
-            q.get("canStart").and_then(|v| v.as_bool()).unwrap_or(false);
-        self.pc.shaders_queue_current_id = q
-            .get("current")
-            .and_then(|c| c.get("id"))
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        self.pc.shaders_queue_current_pct = q
-            .get("current")
-            .and_then(|c| c.get("percent"))
-            .and_then(|v| v.as_f64());
-        self.pc.shaders_queue_waiting = q
-            .get("waiting")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| item.get("id").and_then(|v| v.as_str()).map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
     }
 
     pub fn apply_shaders_step_reply(
@@ -1808,11 +1827,7 @@ impl AppState {
             let zero = res.get("pipelines").and_then(Value::as_u64) == Some(0)
                 || res.get("compiled").and_then(Value::as_u64) == Some(0);
             if zero {
-                self.pc.shaders_board.requested_compile_ids.remove(id);
-                self.pc.shaders_board.game_outcomes.insert(
-                    id.to_string(),
-                    crate::shaders_board::ShaderGameOutcome::NothingFound,
-                );
+                self.pc.shaders_board.record_zero_pipelines(id);
             }
         }
         None
@@ -1820,10 +1835,11 @@ impl AppState {
 
     pub fn retry_stalled_shaders(&mut self) {
         self.pc.shaders_error = None;
-        if self.pc.shaders_board.last_stalled_was_scan {
+        self.pc.shaders_board.clear_error();
+        if self.pc.shaders_board.core.last_stalled_was_scan {
             self.pc.shaders_board.note_scan_requested();
             self.run_shaders_steps("scan", vec![("scan", json!({}))]);
-        } else if let Some(gid) = self.pc.shaders_board.last_stalled_game_id.clone() {
+        } else if let Some(gid) = self.pc.shaders_board.core.last_stalled_game_id.clone() {
             self.pc
                 .shaders_board
                 .note_compile_requested(std::slice::from_ref(&gid));
@@ -1849,7 +1865,7 @@ impl AppState {
             tx.wake_at(wake);
         }
         if res.structural {
-            self.pc.shaders_scanning = self.pc.shaders_board.is_scanning();
+            self.pc.shaders_scanning = self.pc.shaders_board.core.is_scanning();
         }
         res.structural && self.room == Room::ExoAi
     }
@@ -3138,63 +3154,17 @@ impl AppState {
                 self.room == Room::ExoAi
             }
             "progress" => {
-                let now = self.pc.shaders_board.clock_now;
-                let res = self.pc.shaders_board.apply_progress_event(data, now);
-                let waiting_changed = data
-                    .get("queue")
-                    .and_then(|q| q.get("waiting"))
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        let next: Vec<String> = arr
-                            .iter()
-                            .filter_map(|item| {
-                                item.get("id").and_then(Value::as_str).map(str::to_string)
-                            })
-                            .collect();
-                        if next != self.pc.shaders_queue_waiting {
-                            self.pc.shaders_queue_waiting = next;
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(false);
-                let structural = res.structural || waiting_changed;
-                if structural && let Some(q) = data.get("queue") {
-                    self.apply_shaders_queue_value(q);
-                }
-                if let Some(t) = tx {
-                    if !structural {
-                        t.live_only();
-                    }
-                    if let Some(wake) = res.wake_at {
-                        t.wake_at(wake);
-                    }
-                }
-                structural && self.room == Room::ExoAi
+                let update = rpc_progress_to_board(data);
+                self.apply_shaders_progress(&update, tx)
             }
             "ready" => {
                 self.pc.shaders_board.rebase_rev();
-                let safe = data.get("safe").and_then(Value::as_bool) == Some(true);
-                let is_stub = data
-                    .get("service")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("exo-shaders-native"));
-                let explicit_false = data.get("canCompile").and_then(Value::as_bool) == Some(false)
-                    || data
-                        .get("capabilities")
-                        .and_then(|c| c.get("compile"))
-                        .and_then(Value::as_bool)
-                        == Some(false);
-                if safe || is_stub || explicit_false {
-                    let reason = if safe {
-                        Some("Precompiling is unavailable in safe mode.".into())
-                    } else {
-                        None
-                    };
-                    self.pc.shaders_board.set_capability(false, reason);
+                if let Some(addon) =
+                    rpc_ready_to_addon_notice(data, self.pc.shaders_board.core.present)
+                {
+                    self.set_shaders_addon(&addon);
                     if let Some(ref mut sh) = self.pc.shaders {
-                        sh.can_compile = Some(false);
+                        sh.can_compile = addon.can_compile;
                     }
                 }
                 self.run_shaders_steps("refresh", Vec::new());
@@ -3207,7 +3177,15 @@ impl AppState {
                         .get("capabilityReason")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    cap_changed = self.pc.shaders_board.set_capability(cc, reason);
+                    let present = data
+                        .get("present")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(self.pc.shaders_board.core.present);
+                    cap_changed = self.set_shaders_addon(&ShaderAddonNotice {
+                        present,
+                        can_compile: Some(cc),
+                        capability_reason: reason,
+                    });
                     if let Some(ref mut sh) = self.pc.shaders {
                         sh.can_compile = Some(cc);
                     }
@@ -3275,5 +3253,195 @@ impl AppState {
     pub fn set_fps_counter_position(&mut self, pos: &str) {
         self.settings.fps_counter_position = Some(pos.to_string());
         self.save_settings_patch(json!({ "fpsCounterPosition": pos }));
+    }
+}
+
+fn rpc_str(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn rpc_u64(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(|val| {
+        val.as_u64()
+            .or_else(|| val.as_i64().filter(|&n| n >= 0).map(|n| n as u64))
+    })
+}
+
+fn hash_rpc_str_u64(s: &str) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    for b in s.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(1099511628211);
+    }
+    h
+}
+
+fn rpc_heartbeat(v: &Value) -> Option<u64> {
+    for key in ["heartbeat", "heartbeatSeq", "lastActivityMs", "heartbeatAt"] {
+        if let Some(val) = v.get(key) {
+            if let Some(n) = val.as_u64() {
+                return Some(n);
+            }
+            if let Some(s) = val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                return Some(hash_rpc_str_u64(s));
+            }
+        }
+    }
+    None
+}
+
+fn rpc_queue_to_board(queue: Option<&Value>) -> ShaderQueueSnapshot {
+    let Some(q) = queue else {
+        return ShaderQueueSnapshot::default();
+    };
+    let current = q
+        .get("current")
+        .filter(|c| c.is_object())
+        .map(|c| ShaderQueueCurrent {
+            id: rpc_str(c, "id").unwrap_or_default(),
+            name: rpc_str(c, "name"),
+            stage: rpc_str(c, "stage"),
+            stage_text: rpc_str(c, "stageText"),
+            done: rpc_u64(c, "done"),
+            total: rpc_u64(c, "total"),
+            failed: rpc_u64(c, "failed"),
+            skipped: rpc_u64(c, "skipped"),
+            bytes: rpc_u64(c, "bytes").or_else(|| rpc_u64(c, "bytesDone")),
+            percent: c.get("percent").and_then(Value::as_f64),
+            progress_text: rpc_str(c, "progressText"),
+            detail: rpc_str(c, "detail"),
+            note: rpc_str(c, "note"),
+            time_left: rpc_str(c, "time"),
+            current_item: rpc_str(c, "currentItem").or_else(|| rpc_str(c, "currentShader")),
+            heartbeat: rpc_heartbeat(c),
+        });
+    let waiting_ids = q
+        .get("waiting")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|item| rpc_str(item, "id")).collect())
+        .unwrap_or_default();
+    let finished = q
+        .get("finished")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let id = rpc_str(item, "id")?;
+                    Some(ShaderFinishedItem {
+                        id,
+                        stage: rpc_str(item, "stage").unwrap_or_default(),
+                        done: rpc_u64(item, "done"),
+                        total: rpc_u64(item, "total"),
+                        error: rpc_str(item, "error"),
+                        note: rpc_str(item, "note"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ShaderQueueSnapshot {
+        running: q.get("running").and_then(Value::as_bool).unwrap_or(false),
+        compiling: q.get("compiling").and_then(Value::as_bool).unwrap_or(false),
+        paused: q.get("paused").and_then(Value::as_bool).unwrap_or(false),
+        can_start: q.get("canStart").and_then(Value::as_bool).unwrap_or(false),
+        current,
+        waiting_ids,
+        finished,
+        heartbeat: rpc_heartbeat(q),
+    }
+}
+
+pub(crate) fn rpc_snapshot_to_board(snap: &Value) -> ShaderSnapshot {
+    let app = snap.get("app");
+    let cache_val = app.and_then(|a| a.get("cache"));
+    let cache = ShaderCacheSnapshot {
+        used_text: cache_val.and_then(|c| rpc_str(c, "usedText")),
+        limit_text: cache_val.and_then(|c| rpc_str(c, "limitText")),
+        off_message: cache_val.and_then(|c| rpc_str(c, "off")),
+        old_driver_note: cache_val.and_then(|c| rpc_str(c, "oldDriverNote")),
+    };
+    let games = snap.get("games").map(|_| {
+        parse_shader_snap_games(snap)
+            .into_iter()
+            .map(|g| ShaderSnapshotGame {
+                id: g.id,
+                name: g.name,
+                status: g.status,
+                status_text: g.status_text,
+                status_reason: g.status_reason,
+                tone: g.tone,
+                compiling: g.compiling,
+                queued: g.queued,
+                in_add_all_ready: g.in_add_all_ready,
+                pipelines: g.pipelines,
+                shaders: g.shaders,
+                cache_text: g.cache_text,
+                error: g.error,
+                estimate: g.estimate.map(|e| ShaderEstimateInfo {
+                    seconds: e.seconds,
+                    low_seconds: e.low_seconds,
+                    learned: e.learned,
+                }),
+            })
+            .collect()
+    });
+    ShaderSnapshot {
+        rev: rpc_u64(snap, "rev").unwrap_or(0),
+        status: app.and_then(|a| rpc_str(a, "status")),
+        scanning: app
+            .and_then(|a| a.get("scanning"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        scan_progress: app.and_then(|a| rpc_str(a, "scanProgress")),
+        after_update_line: app.and_then(|a| rpc_str(a, "afterUpdateLine")),
+        driver_line: app
+            .and_then(|a| a.get("gpu"))
+            .and_then(|g| rpc_str(g, "driverLine")),
+        heartbeat: app.and_then(rpc_heartbeat),
+        cache,
+        queue: rpc_queue_to_board(snap.get("queue")),
+        games,
+    }
+}
+
+pub(crate) fn rpc_progress_to_board(data: &Value) -> ShaderProgressUpdate {
+    let game = data.get("game");
+    ShaderProgressUpdate {
+        rev: rpc_u64(data, "rev").unwrap_or(0),
+        queue: rpc_queue_to_board(data.get("queue")),
+        game_id: game.and_then(|g| rpc_str(g, "id")),
+        game_percent: game.and_then(|g| g.get("percent").and_then(Value::as_f64)),
+        game_status_reason: game.and_then(|g| rpc_str(g, "statusReason")),
+    }
+}
+
+fn rpc_ready_to_addon_notice(data: &Value, current_present: bool) -> Option<ShaderAddonNotice> {
+    let safe = data.get("safe").and_then(Value::as_bool) == Some(true);
+    let is_stub = data
+        .get("service")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("exo-shaders-native"));
+    let explicit_false = data.get("canCompile").and_then(Value::as_bool) == Some(false)
+        || data
+            .get("capabilities")
+            .and_then(|c| c.get("compile"))
+            .and_then(Value::as_bool)
+            == Some(false);
+    if safe || is_stub || explicit_false {
+        Some(ShaderAddonNotice {
+            present: current_present,
+            can_compile: Some(false),
+            capability_reason: if safe {
+                Some("Precompiling is unavailable in safe mode.".into())
+            } else {
+                None
+            },
+        })
+    } else {
+        None
     }
 }

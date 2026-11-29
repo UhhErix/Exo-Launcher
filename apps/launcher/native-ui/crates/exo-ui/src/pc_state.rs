@@ -1,3 +1,7 @@
+use crate::shaders_board::{
+    SHADER_PROGRESS_BAR_H, ShaderAddonNotice, ShaderBoardCore, ShaderBoardView, ShaderLiveDisplay,
+    ShaderProgressUpdate, ShaderRebuildNotice, ShaderSnapshot, ShaderUpdateResult,
+};
 use exo_rpc::{
     Afmf3State, AppFind, AppsListReply, AudioEndpoint, AudioReadReply, AudioVoiceInfo,
     AutoTuneState, AutopilotLive, AutopilotMemoryIntegrity, AutopilotReport, AutopilotState,
@@ -13,8 +17,183 @@ use exo_rpc::{
     StartupListReply, SystemAbout, SystemTuningState, TunePart, TuningItem, UpdateCheckReply,
     UpdateProgress, WebClientOptions, WindowsApp,
 };
-use rune::TextEdit;
+use rune::{Live, LiveText, TextEdit};
 use std::collections::{HashMap, HashSet};
+
+pub struct ShaderLiveBindings {
+    pub summary: LiveText,
+    pub active_pill: LiveText,
+    pub active_sub: LiveText,
+    pub bar_rect: Live<[f32; 4]>,
+    pub poster_scrim_rect: Live<[f32; 4]>,
+    pub bar_width: f32,
+    pub poster_size: [f32; 2],
+    pub current_fraction: Option<f32>,
+}
+
+impl Default for ShaderLiveBindings {
+    fn default() -> Self {
+        Self {
+            summary: LiveText::new(""),
+            active_pill: LiveText::new(""),
+            active_sub: LiveText::new(""),
+            bar_rect: Live::new([0.0, 0.0, 0.0, SHADER_PROGRESS_BAR_H]),
+            poster_scrim_rect: Live::new([0.0, 0.0, 0.0, 0.0]),
+            bar_width: 0.0,
+            poster_size: [0.0, 0.0],
+            current_fraction: None,
+        }
+    }
+}
+
+impl ShaderLiveBindings {
+    fn set_text_if_changed(slot: &LiveText, next: &str) {
+        if slot.get().as_ref() != next {
+            slot.set(next);
+        }
+    }
+
+    pub fn apply_display(&mut self, display: &ShaderLiveDisplay) {
+        Self::set_text_if_changed(&self.summary, &display.summary);
+        Self::set_text_if_changed(&self.active_pill, &display.active_pill);
+        Self::set_text_if_changed(&self.active_sub, &display.active_sub);
+        self.set_fraction(display.fraction);
+    }
+
+    pub fn set_bar_width(&mut self, width: f32) {
+        if width > 0.5 && (self.bar_width - width).abs() > 0.5 {
+            self.bar_width = width;
+            self.sync_geometry();
+        }
+    }
+
+    pub fn set_poster_size(&mut self, width: f32, height: f32) {
+        if width > 0.5
+            && height > 0.5
+            && ((self.poster_size[0] - width).abs() > 0.5
+                || (self.poster_size[1] - height).abs() > 0.5)
+        {
+            self.poster_size = [width, height];
+            self.sync_geometry();
+        }
+    }
+
+    pub fn set_fraction(&mut self, fraction: Option<f32>) {
+        self.current_fraction = fraction.map(|f| f.clamp(0.0, 1.0));
+        self.sync_geometry();
+    }
+
+    pub fn sync_geometry(&self) {
+        let frac = self.current_fraction.unwrap_or(0.0).clamp(0.0, 1.0);
+        let fill_w = (self.bar_width * frac).max(0.0);
+        let next_bar = [0.0, 0.0, fill_w, SHADER_PROGRESS_BAR_H];
+        if self.bar_rect.get() != next_bar {
+            self.bar_rect.set(next_bar);
+        }
+        let scrim_h = if self.current_fraction.is_some() {
+            (self.poster_size[1] * (1.0 - frac)).max(0.0)
+        } else {
+            0.0
+        };
+        let next_scrim = [0.0, 0.0, self.poster_size[0], scrim_h];
+        if self.poster_scrim_rect.get() != next_scrim {
+            self.poster_scrim_rect.set(next_scrim);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ShaderBoardState {
+    pub core: ShaderBoardCore,
+    pub live: ShaderLiveBindings,
+}
+
+impl ShaderBoardState {
+    fn sync_live(&mut self) {
+        let display = self.core.live_display();
+        self.live.apply_display(&display);
+    }
+
+    pub fn set_bar_width(&mut self, width: f32) {
+        self.live.set_bar_width(width);
+    }
+
+    pub fn set_poster_size(&mut self, width: f32, height: f32) {
+        self.live.set_poster_size(width, height);
+    }
+
+    pub fn set_addon(&mut self, addon: &ShaderAddonNotice) -> bool {
+        let changed = self.core.set_addon(addon);
+        self.sync_live();
+        changed
+    }
+
+    pub fn record_action_error(
+        &mut self,
+        action_key: &str,
+        not_supported: bool,
+        message: &str,
+    ) -> String {
+        let msg = self
+            .core
+            .record_action_error(action_key, not_supported, message);
+        self.sync_live();
+        msg
+    }
+
+    pub fn record_zero_pipelines(&mut self, id: &str) -> bool {
+        self.core.record_zero_pipelines(id)
+    }
+
+    pub fn clear_error(&mut self) {
+        self.core.clear_error();
+    }
+
+    pub fn note_compile_requested(&mut self, ids: &[String]) {
+        self.core.note_compile_requested(ids);
+        self.sync_live();
+    }
+
+    pub fn note_scan_requested(&mut self) {
+        self.core.note_scan_requested();
+        self.sync_live();
+    }
+
+    pub fn rebase_rev(&mut self) {
+        self.core.rebase_rev();
+    }
+
+    pub fn apply_snapshot(&mut self, snap: &ShaderSnapshot, now: f64) -> ShaderUpdateResult {
+        let res = self.core.apply_snapshot(snap, now);
+        self.sync_live();
+        res
+    }
+
+    pub fn apply_progress(
+        &mut self,
+        update: &ShaderProgressUpdate,
+        now: f64,
+    ) -> ShaderUpdateResult {
+        let res = self.core.apply_progress(update, now);
+        self.sync_live();
+        res
+    }
+
+    pub fn tick(&mut self, now: f64) -> ShaderUpdateResult {
+        let res = self.core.tick(now);
+        self.sync_live();
+        res
+    }
+
+    pub fn view_model(
+        &self,
+        estimates: &HashMap<String, f64>,
+        rebuild: Option<&ShaderRebuildNotice>,
+        visible_limit: usize,
+    ) -> ShaderBoardView {
+        self.core.view_model(estimates, rebuild, visible_limit)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
@@ -527,7 +706,7 @@ pub struct SettingsAndPcState {
     pub hdr_ui: crate::pc_hdr::HdrCalibrationUiState,
     pub power_guard_ui: Box<crate::power_guard::PowerGuardUiState>,
     pub hw_sensors_ui: Box<crate::hw_sensors::HwSensorsUiState>,
-    pub shaders_board: crate::shaders_board::ShaderBoardState,
+    pub shaders_board: ShaderBoardState,
 }
 
 impl SettingsAndPcState {
@@ -1317,7 +1496,7 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
-            shaders_board: crate::shaders_board::ShaderBoardState::default(),
+            shaders_board: ShaderBoardState::default(),
         }
     }
 
@@ -1505,7 +1684,7 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
-            shaders_board: crate::shaders_board::ShaderBoardState::default(),
+            shaders_board: ShaderBoardState::default(),
         }
     }
 }

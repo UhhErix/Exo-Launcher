@@ -56,9 +56,11 @@ impl AppState {
                     };
                     h4.update(move |s, _| {
                         s.pc.shaders = Some(status);
-                        if let Some(cc) = can_compile {
-                            s.pc.shaders_board.set_capability(cc, None);
-                        }
+                        s.set_shaders_addon(&crate::shaders_board::ShaderAddonNotice {
+                            present,
+                            can_compile,
+                            capability_reason: None,
+                        });
                         if let Some(snap_val) = v.get("snapshot") {
                             s.apply_shaders_snapshot_value(snap_val);
                         }
@@ -247,9 +249,11 @@ impl AppState {
                             s.pc.shader_snap_games = snap_games;
                         }
                         s.pc.shaders = Some(status);
-                        if let Some(cc) = can_compile {
-                            s.pc.shaders_board.set_capability(cc, None);
-                        }
+                        s.set_shaders_addon(&crate::shaders_board::ShaderAddonNotice {
+                            present,
+                            can_compile,
+                            capability_reason: None,
+                        });
                         if let Some(snap_val) = v.get("snapshot") {
                             s.apply_shaders_snapshot_value(snap_val);
                         }

@@ -1239,9 +1239,6 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                 Duration::from_secs(5),
             ) {
                 let present = v.get("present").and_then(|x| x.as_bool()).unwrap_or(false);
-                if let Some(snap_val) = v.get("snapshot") {
-                    state.pc.shader_snap_games = pc_actions::parse_shader_snap_games(snap_val);
-                }
                 let can_compile = v.get("canCompile").and_then(|x| x.as_bool());
                 state.pc.shaders = Some(exo_rpc::ShadersAddonStatus {
                     ok: v.get("ok").and_then(|x| x.as_bool()).unwrap_or(true),
@@ -1254,11 +1251,16 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     can_compile,
                     snapshot: None,
                 });
-                if let Some(cc) = can_compile {
-                    state.pc.shaders_board.set_capability(cc, None);
+                state.set_shaders_addon(&shaders_board::ShaderAddonNotice {
+                    present,
+                    can_compile,
+                    capability_reason: None,
+                });
+                if let Some(snap_val) = v.get("snapshot") {
+                    state.apply_shaders_snapshot_value(snap_val);
                 }
                 if present
-                    && state.pc.shader_snap_games.is_empty()
+                    && state.pc.shaders_board.core.games.is_empty()
                     && let Ok(sv) = client.call_blocking::<_, serde_json::Value>(
                         exo_rpc::METHOD_SHADERS_CALL,
                         &serde_json::json!({ "method": "snapshot", "params": {} }),
@@ -1266,7 +1268,7 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
                     )
                     && let Some(res_val) = sv.get("result")
                 {
-                    state.pc.shader_snap_games = pc_actions::parse_shader_snap_games(res_val);
+                    state.apply_shaders_snapshot_value(res_val);
                 }
             }
             if let Ok(rb) = client.call_blocking::<_, exo_rpc::ShaderRebuild>(
