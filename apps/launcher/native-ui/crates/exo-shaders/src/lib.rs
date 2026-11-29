@@ -20,8 +20,10 @@ pub mod worker;
 
 pub use engine::Engine;
 pub use types::{
-    Capabilities, CompilePlan, CompileProgress, CompileStage, EngineConfig, EngineError,
-    EngineEvent, EngineFamilyCapability, EngineStatus, GameRecord, GameStatus, HostGameInput,
-    LibrarySyncReport, NoticeKind, OperationCapabilities, PauseReason, PolicySummary,
-    QueueItemSnapshot, QueueSnapshot, Snapshot, VerificationMethod, VerificationProof,
+    AsdCapabilities, BusyState, Capabilities, CompilePlan, CompileProgress, CompileStage,
+    DriverCacheCapabilities, EngineConfig, EngineError, EngineEvent, EngineFamilyCapability,
+    EngineStatus, FamilyJobCapability, GameRecord, GameStatus, HostGameInput, LibrarySyncReport,
+    NoticeKind, OperationCapabilities, PauseReason, PolicySummary, QueueItemSnapshot,
+    QueueSnapshot, RecorderCapabilities, SchedulingCapabilities, Snapshot,
+    VerificationCapabilities, VerificationMethod, VerificationProof,
 };

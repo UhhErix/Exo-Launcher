@@ -4,7 +4,7 @@ use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -18,10 +18,10 @@ struct CliArgs {
 }
 
 fn parse_args() -> Result<CliArgs, String> {
-    let mut data_dir = env::var("SCSKILLER_DATA_DIR")
-        .or_else(|_| env::var("LOCALAPPDATA").map(|p| format!("{p}\\ExoShaders")))
+    let mut data_dir = env::var("EXO_SHADERS_NATIVE_DATA_DIR")
+        .or_else(|_| env::var("LOCALAPPDATA").map(|p| format!("{p}\\ExoShadersNative")))
         .map(PathBuf::from)
-        .unwrap_or_else(|_| env::temp_dir().join("ExoShaders"));
+        .unwrap_or_else(|_| env::temp_dir().join("ExoShadersNative"));
     let mut safe = false;
     let mut log_stderr = false;
     let mut oneshot_exit = false;
@@ -57,7 +57,7 @@ fn parse_args() -> Result<CliArgs, String> {
 fn acquire_single_instance_mutex(data_dir: &Path) -> Result<HANDLE, String> {
     let canonical = data_dir.to_string_lossy().to_ascii_lowercase();
     let hash = blake3::hash(canonical.as_bytes()).to_hex();
-    let name = format!("Local\\ExoShaders.Service.{}", &hash[..16]);
+    let name = format!("Local\\ExoShaders.Native.{}", &hash[..16]);
     let mut wide: Vec<u16> = name.encode_utf16().collect();
     wide.push(0);
     unsafe {
@@ -70,11 +70,32 @@ fn acquire_single_instance_mutex(data_dir: &Path) -> Result<HANDLE, String> {
     }
 }
 
-fn emit_line(out: &mut impl Write, val: &Value) {
-    if let Ok(s) = serde_json::to_string(val) {
-        let _ = writeln!(out, "{s}");
-        let _ = out.flush();
+fn emit_line(out: &Arc<Mutex<io::Stdout>>, val: &Value) {
+    if let Ok(s) = serde_json::to_string(val)
+        && let Ok(mut guard) = out.lock()
+    {
+        let _ = writeln!(guard, "{s}");
+        let _ = guard.flush();
     }
+}
+
+fn is_concurrent_method(method: &str) -> bool {
+    matches!(
+        method,
+        "scan"
+            | "cache.inventory"
+            | "cache.freeOldDriver"
+            | "game.compile"
+            | "queue.start"
+            | "game.verify"
+    )
+}
+
+fn should_emit_state_after(method: &str) -> bool {
+    !matches!(
+        method,
+        "snapshot" | "capabilities" | "busy" | "ui.visible" | "exitWhenIdle"
+    )
 }
 
 fn main() -> ExitCode {
@@ -103,12 +124,11 @@ fn main() -> ExitCode {
         eprintln!("[exo] starting native MIT Rust exo-shaders NDJSON adapter");
     }
 
-    let mut state = ServiceState::new(args.data_dir.clone(), args.safe);
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
+    let state = ServiceState::new(args.data_dir.clone(), args.safe);
+    let out = Arc::new(Mutex::new(io::stdout()));
 
     emit_line(
-        &mut out,
+        &out,
         &json!({
             "event": "ready",
             "data": {
@@ -122,7 +142,7 @@ fn main() -> ExitCode {
         }),
     );
     emit_line(
-        &mut out,
+        &out,
         &json!({
             "event": "state",
             "data": state.snapshot_json(false),
@@ -156,7 +176,7 @@ fn main() -> ExitCode {
                     Ok(v) => v,
                     Err(e) => {
                         emit_line(
-                            &mut out,
+                            &out,
                             &json!({ "id": null, "error": format!("invalid JSON: {e}") }),
                         );
                         continue;
@@ -166,24 +186,46 @@ fn main() -> ExitCode {
                 let method = match req.get("method").and_then(Value::as_str) {
                     Some(m) => m,
                     None => {
-                        emit_line(&mut out, &json!({ "id": id, "error": "missing method" }));
+                        emit_line(&out, &json!({ "id": id, "error": "missing method" }));
                         continue;
                     }
                 };
                 let params = req.get("params");
+                if is_concurrent_method(method) {
+                    let st = state.clone();
+                    let out_bg = Arc::clone(&out);
+                    let method_owned = method.to_string();
+                    let params_owned = params.cloned();
+                    std::thread::spawn(move || {
+                        match st.handle_method(&method_owned, params_owned.as_ref()) {
+                            Ok(result) => {
+                                emit_line(&out_bg, &json!({ "id": id, "result": result }));
+                                if st.is_ui_visible() && should_emit_state_after(&method_owned) {
+                                    emit_line(
+                                        &out_bg,
+                                        &json!({
+                                            "event": "state",
+                                            "data": st.snapshot_json(false),
+                                        }),
+                                    );
+                                }
+                            }
+                            Err(err) => {
+                                emit_line(&out_bg, &json!({ "id": id, "error": err }));
+                            }
+                        }
+                    });
+                    continue;
+                }
                 match state.handle_method(method, params) {
                     Ok(result) => {
-                        emit_line(&mut out, &json!({ "id": id, "result": result }));
+                        emit_line(&out, &json!({ "id": id, "result": result }));
                         if method == "shutdown" {
                             break "shutdown";
                         }
-                        if state.ui_visible
-                            && method != "snapshot"
-                            && method != "ui.visible"
-                            && method != "exitWhenIdle"
-                        {
+                        if state.is_ui_visible() && should_emit_state_after(method) {
                             emit_line(
-                                &mut out,
+                                &out,
                                 &json!({
                                     "event": "state",
                                     "data": state.snapshot_json(false),
@@ -192,7 +234,7 @@ fn main() -> ExitCode {
                         }
                     }
                     Err(err) => {
-                        emit_line(&mut out, &json!({ "id": id, "error": err }));
+                        emit_line(&out, &json!({ "id": id, "error": err }));
                     }
                 }
             }
@@ -206,9 +248,10 @@ fn main() -> ExitCode {
         }
     };
 
+    state.engine.shutdown();
     state.write_at_rest_snapshot();
     emit_line(
-        &mut out,
+        &out,
         &json!({
             "event": "exiting",
             "data": { "reason": exit_reason }

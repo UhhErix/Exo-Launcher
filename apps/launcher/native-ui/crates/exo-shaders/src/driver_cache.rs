@@ -390,7 +390,7 @@ fn scan_single_root(id: &str, vendor: &str, root: &Path) -> CacheDirReport {
 }
 
 pub fn check_driver_change(data_dir: &Path, gpu: &GpuAdapterInfo) -> DriverChange {
-    let stamp_path = data_dir.join("exo-shaders-driver.json");
+    let stamp_path = data_dir.join("exo-shaders-native-driver.json");
     let current = DriverStamp {
         adapter_name: gpu.name.clone(),
         driver_version: gpu.driver_version.clone(),

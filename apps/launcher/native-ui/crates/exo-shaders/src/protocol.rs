@@ -5,12 +5,15 @@ use crate::policy::RecorderConsent;
 use crate::types::{EngineConfig, HostGameInput, Snapshot};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+#[derive(Clone)]
 pub struct ServiceState {
     pub engine: Engine,
-    pub ui_visible: bool,
-    pub exit_when_idle_secs: Option<u64>,
+    ui_visible: Arc<AtomicBool>,
+    exit_when_idle_secs: Arc<AtomicU64>,
 }
 
 impl ServiceState {
@@ -19,24 +22,29 @@ impl ServiceState {
         cfg.defer_initial_cache_scan = true;
         Self {
             engine: Engine::new(cfg),
-            ui_visible: true,
-            exit_when_idle_secs: None,
+            ui_visible: Arc::new(AtomicBool::new(true)),
+            exit_when_idle_secs: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn with_engine(engine: Engine) -> Self {
         Self {
             engine,
-            ui_visible: true,
-            exit_when_idle_secs: None,
+            ui_visible: Arc::new(AtomicBool::new(true)),
+            exit_when_idle_secs: Arc::new(AtomicU64::new(0)),
         }
     }
 
+    pub fn is_ui_visible(&self) -> bool {
+        self.ui_visible.load(Ordering::Acquire)
+    }
+
     pub fn idle_expired(&self) -> bool {
-        let Some(secs) = self.exit_when_idle_secs else {
+        let secs = self.exit_when_idle_secs.load(Ordering::Acquire);
+        if secs == 0 {
             return false;
-        };
-        !self.engine.is_busy()
+        }
+        !self.engine.has_pending_work()
             && self.engine.last_activity_elapsed() >= Duration::from_secs(secs.max(5))
     }
 
@@ -49,16 +57,43 @@ impl ServiceState {
         self.engine.write_at_rest_snapshot(&snap);
     }
 
-    pub fn handle_method(&mut self, method: &str, params: Option<&Value>) -> Result<Value, String> {
+    pub fn handle_method(&self, method: &str, params: Option<&Value>) -> Result<Value, String> {
         self.engine.touch();
         match method {
             "snapshot" => Ok(self.snapshot_json(false)),
+            "capabilities" => Ok(json!(self.engine.capabilities())),
+            "busy" => Ok(json!(self.engine.busy_state())),
+            "yield" => {
+                let active = params
+                    .and_then(|p| p.get("active"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let stop = params
+                    .and_then(|p| p.get("stop"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let reason = params
+                    .and_then(|p| p.get("reason"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let busy = if active {
+                    self.engine
+                        .yield_to_peer(stop, reason)
+                        .map_err(|e| e.to_string())?
+                } else {
+                    self.engine.clear_yield().map_err(|e| e.to_string())?
+                };
+                Ok(json!({
+                    "ok": true,
+                    "busy": busy,
+                }))
+            }
             "ui.visible" => {
                 if let Some(v) = params
                     .and_then(|p| p.get("visible"))
                     .and_then(Value::as_bool)
                 {
-                    self.ui_visible = v;
+                    self.ui_visible.store(v, Ordering::Release);
                 }
                 Ok(json!({ "ok": true }))
             }
@@ -67,11 +102,8 @@ impl ServiceState {
                     .and_then(|p| p.get("seconds"))
                     .and_then(Value::as_u64)
                     .unwrap_or(15);
-                self.exit_when_idle_secs = if secs == 0 {
-                    None
-                } else {
-                    Some(secs.clamp(5, 3600))
-                };
+                let clamped = if secs == 0 { 0 } else { secs.clamp(5, 3600) };
+                self.exit_when_idle_secs.store(clamped, Ordering::Release);
                 Ok(json!({ "ok": true }))
             }
             "exo.library" => {
@@ -407,13 +439,40 @@ pub fn snapshot_to_json(snap: &Snapshot, at_rest: bool) -> Value {
         .map(|(index, label)| json!({ "index": index, "label": label }))
         .collect();
 
+    let busy_json = if at_rest {
+        json!({
+            "busy": false,
+            "compiling": false,
+            "scanning": false,
+            "verifying": false,
+            "yielded": false,
+            "yieldReason": Value::Null,
+            "activeGameId": Value::Null,
+        })
+    } else {
+        json!(snap.busy)
+    };
+
+    let status_line = if at_rest {
+        "Idle"
+    } else if snap.busy.yielded && status_str != "compiling" {
+        "Yielded"
+    } else if status_str == "idle" {
+        "Idle"
+    } else {
+        status_str
+    };
+
     json!({
         "rev": if at_rest { 0 } else { snap.rev },
         "capabilities": snap.capabilities,
+        "busy": busy_json,
         "app": {
             "status": status_str,
-            "statusLine": if status_str == "idle" { "Idle" } else { status_str },
+            "statusLine": status_line,
             "scanning": !at_rest && snap.scanning,
+            "busy": !at_rest && snap.busy.busy,
+            "yielded": !at_rest && snap.busy.yielded,
             "verifying": if at_rest { Value::Null } else { json!(snap.verifying_game_id) },
             "summary": format!(
                 "{} games found · {} ready · {} driver cache",
@@ -486,6 +545,9 @@ pub fn snapshot_to_json(snap: &Snapshot, at_rest: bool) -> Value {
 
 pub const SUPPORTED_METHODS: &[&str] = &[
     "snapshot",
+    "capabilities",
+    "busy",
+    "yield",
     "ui.visible",
     "scan",
     "queue.add",
@@ -518,11 +580,12 @@ mod tests {
     #[test]
     fn safe_mode_allows_reads_and_blocks_mutations() {
         let dir = std::env::temp_dir().join(format!("exo-proto-{}", std::process::id()));
-        let mut st = ServiceState::new(dir, true);
+        let st = ServiceState::new(dir, true);
         let snap = st.handle_method("snapshot", None).expect("snapshot ok");
         assert!(snap.get("games").is_some());
         assert!(snap.get("queue").is_some());
         assert!(snap.get("capabilities").is_some());
+        assert!(snap.get("busy").is_some());
         let err = st
             .handle_method("game.compile", Some(&json!({"id": "steam:1"})))
             .unwrap_err();
@@ -532,7 +595,7 @@ mod tests {
     #[test]
     fn unknown_method_and_unsupported_methods_are_honest() {
         let dir = std::env::temp_dir().join(format!("exo-proto2-{}", std::process::id()));
-        let mut st = ServiceState::new(dir, false);
+        let st = ServiceState::new(dir, false);
         assert_eq!(
             st.handle_method("nope", None).unwrap_err(),
             "unknown method 'nope'"
@@ -541,5 +604,50 @@ mod tests {
             .handle_method("driver.setCleanupGuard", Some(&json!({"on": true})))
             .unwrap_err();
         assert!(err.starts_with("not supported yet"));
+    }
+
+    #[test]
+    fn capabilities_busy_and_yield_protocol_methods_work() {
+        let dir = std::env::temp_dir().join(format!("exo-proto-hyb-{}", std::process::id()));
+        let st = ServiceState::new(dir.clone(), false);
+
+        let caps = st
+            .handle_method("capabilities", None)
+            .expect("capabilities ok");
+        assert_eq!(caps["families"]["unreal"]["find"], json!(true));
+        assert_eq!(caps["families"]["unity"]["find"], json!(true));
+        assert_eq!(caps["families"]["unity"]["compile"], json!(false));
+        assert_eq!(caps["families"]["unity"]["verify"], json!(false));
+        assert_eq!(caps["families"]["source2"]["compile"], json!(false));
+        assert_eq!(caps["families"]["cod"]["record"], json!(false));
+        assert_eq!(caps["driverCache"]["inventory"], json!(true));
+        assert_eq!(caps["driverCache"]["cleanOld"], json!(true));
+        assert_eq!(caps["driverCache"]["cleanupGuard"], json!(false));
+        assert_eq!(caps["scheduling"]["busy"], json!(true));
+        assert_eq!(caps["scheduling"]["yieldControl"], json!(true));
+        assert_eq!(caps["recorder"]["optInCleanOnly"], json!(true));
+
+        let busy0 = st.handle_method("busy", None).expect("busy ok");
+        assert_eq!(busy0["busy"], json!(false));
+        assert_eq!(busy0["yielded"], json!(false));
+
+        let y1 = st
+            .handle_method(
+                "yield",
+                Some(&json!({"active": true, "stop": false, "reason": "peer compiling"})),
+            )
+            .expect("yield ok");
+        assert_eq!(y1["ok"], json!(true));
+        assert_eq!(y1["busy"]["yielded"], json!(true));
+        assert_eq!(y1["busy"]["busy"], json!(false));
+        assert_eq!(y1["busy"]["yieldReason"], json!("peer compiling"));
+
+        let y2 = st
+            .handle_method("yield", Some(&json!({"active": false})))
+            .expect("clear yield ok");
+        assert_eq!(y2["ok"], json!(true));
+        assert_eq!(y2["busy"]["yielded"], json!(false));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

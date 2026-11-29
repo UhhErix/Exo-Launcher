@@ -448,6 +448,15 @@ pub fn merge_host_and_local_games(
         }
         let key = normalize_dir_key(&dir);
         if let Some(existing) = by_dir.get_mut(&key) {
+            existing.id = item.id.clone();
+            if !item.name.trim().is_empty() {
+                existing.name = item.name.clone();
+            }
+            if let Some(ref store) = item.store
+                && !store.trim().is_empty()
+            {
+                existing.store = store.clone();
+            }
             if item.anti_cheat_class.is_some() {
                 existing.host_anti_cheat_class =
                     match (existing.host_anti_cheat_class, item.anti_cheat_class) {
@@ -461,9 +470,13 @@ pub fn merge_host_and_local_games(
                 && let Some(ref e) = item.exe
             {
                 let ep = PathBuf::from(e);
-                if ep.is_file() {
-                    existing.exe = Some(ep);
+                let resolved = if ep.is_absolute() { ep } else { dir.join(ep) };
+                if resolved.is_file() {
+                    existing.exe = Some(resolved);
                 }
+            }
+            if existing.steam_shadercache_dir.is_none() {
+                existing.steam_shadercache_dir = infer_steam_shadercache_dir(&item.id, &dir);
             }
         } else {
             let exe = item
@@ -609,6 +622,44 @@ mod tests {
         assert!(validate_game_folder(Path::new(r"C:\Windows")).is_err());
         assert!(validate_game_folder(Path::new(r"relative\path")).is_err());
         assert!(validate_game_folder(Path::new(r"C:\Games\..\Windows")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn host_library_ids_override_local_store_ids_for_same_folder() {
+        let root = temp_root("host-id");
+        let game_dir = root.join("SharedGame");
+        fs::create_dir_all(&game_dir).unwrap();
+        let sc_dir = root.join("shadercache");
+        fs::create_dir_all(&sc_dir).unwrap();
+
+        let local = vec![DiscoveredGame {
+            id: "steam:1343240".into(),
+            name: "Local Name".into(),
+            store: "Steam".into(),
+            install_dir: game_dir.clone(),
+            exe: None,
+            steam_shadercache_dir: Some(sc_dir.clone()),
+            host_anti_cheat_class: None,
+            host_no_recorder: false,
+        }];
+        let host = vec![HostGameInput {
+            id: "exo:host-game-42".into(),
+            name: "Host Display Name".into(),
+            install_dir: Some(game_dir.display().to_string()),
+            exe: None,
+            store: Some("Steam".into()),
+            anti_cheat_class: Some(AntiCheatClass::OfflineAntiCheat),
+            no_recorder: true,
+        }];
+
+        let (merged, refused) = merge_host_and_local_games(local, &host);
+        assert!(refused.is_empty());
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].id, "exo:host-game-42");
+        assert_eq!(merged[0].name, "Host Display Name");
+        assert_eq!(merged[0].steam_shadercache_dir, Some(sc_dir));
+        assert!(merged[0].host_no_recorder);
         let _ = fs::remove_dir_all(&root);
     }
 }

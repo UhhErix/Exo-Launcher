@@ -29,16 +29,17 @@ use crate::scheduler::{
     sample_live_telemetry,
 };
 use crate::types::{
-    Capabilities, CompilePlan, CompileProgress, CompileSourceItem, CompileSourceKind, CompileStage,
-    EngineConfig, EngineError, EngineEvent, EngineFamilyCapability, EngineStatus, GameRecord,
-    GameStatus, HostGameInput, LibrarySyncReport, NoticeKind, OperationCapabilities, PauseReason,
-    PolicySummary, QueueItemSnapshot, QueueSnapshot, RefusedLibraryEntry, Snapshot,
-    VerificationProof,
+    AsdCapabilities, BusyState, Capabilities, CompilePlan, CompileProgress, CompileSourceItem,
+    CompileSourceKind, CompileStage, DriverCacheCapabilities, EngineConfig, EngineError,
+    EngineEvent, EngineFamilyCapability, EngineStatus, FamilyJobCapability, GameRecord, GameStatus,
+    HostGameInput, LibrarySyncReport, NoticeKind, OperationCapabilities, PauseReason,
+    PolicySummary, QueueItemSnapshot, QueueSnapshot, RecorderCapabilities, RefusedLibraryEntry,
+    SchedulingCapabilities, Snapshot, VerificationCapabilities, VerificationProof,
 };
 use crate::ue_archive::extract_game_shader_jobs;
 use crate::verify::{snapshot_default_driver_cache, verify_driver_cache_fresh_process};
 use crate::worker::{WorkerLaunchSpec, WorkerMode, resolve_worker_command, run_isolated_batch};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,10 +66,13 @@ struct EngineState {
     compiling: bool,
     paused: bool,
     pause_reason: Option<PauseReason>,
+    yielded: bool,
+    yield_reason: Option<String>,
     verifying_game_id: Option<String>,
     recorder_auto: bool,
     gpu: GpuAdapterInfo,
     inventory: DriverCacheInventory,
+    old_driver_bytes: u64,
     driver_change: DriverChange,
     nvidia_cache_limit: NvidiaCacheLimitStatus,
     asd_status: AsdStatus,
@@ -124,6 +128,24 @@ impl Engine {
             read_nvidia_cache_limit()
         };
         let asd_status = probe_asd_status(&[]);
+        let old_driver_bytes = if config.defer_initial_cache_scan {
+            0
+        } else {
+            let per_drv_roots = config
+                .per_driver_roots_override
+                .clone()
+                .unwrap_or_else(default_per_driver_roots);
+            find_stale_old_driver_caches(
+                &config.data_dir,
+                &per_drv_roots,
+                gpu.vendor_id,
+                gpu.device_id,
+                &gpu.driver_version,
+            )
+            .iter()
+            .map(|e| e.bytes)
+            .sum()
+        };
 
         let state = EngineState {
             config,
@@ -132,10 +154,13 @@ impl Engine {
             compiling: false,
             paused: false,
             pause_reason: None,
+            yielded: false,
+            yield_reason: None,
             verifying_game_id: None,
             recorder_auto: false,
             gpu,
             inventory,
+            old_driver_bytes,
             driver_change,
             nvidia_cache_limit,
             asd_status,
@@ -184,6 +209,25 @@ impl Engine {
     }
 
     pub fn is_busy(&self) -> bool {
+        self.busy_state().busy
+    }
+
+    pub fn busy_state(&self) -> BusyState {
+        self.inner
+            .lock()
+            .map(|s| build_busy_state(&s))
+            .unwrap_or(BusyState {
+                busy: false,
+                compiling: false,
+                scanning: false,
+                verifying: false,
+                yielded: false,
+                yield_reason: None,
+                active_game_id: None,
+            })
+    }
+
+    pub fn has_pending_work(&self) -> bool {
         self.inner
             .lock()
             .map(|s| {
@@ -193,6 +237,69 @@ impl Engine {
                     || !s.queue_waiting.is_empty()
             })
             .unwrap_or(false)
+    }
+
+    pub fn is_yielded(&self) -> bool {
+        self.inner.lock().map(|s| s.yielded).unwrap_or(false)
+    }
+
+    pub fn yield_to_peer(
+        &self,
+        stop: bool,
+        reason: Option<String>,
+    ) -> Result<BusyState, EngineError> {
+        let mut s = self
+            .inner
+            .lock()
+            .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        s.yielded = true;
+        s.yield_reason = reason.or_else(|| Some("Yielded to peer shader engine".into()));
+        if stop {
+            self.pause_ctrl.cancel();
+            s.compiling = false;
+            s.paused = false;
+            s.pause_reason = Some(PauseReason::PeerYield);
+            s.verifying_game_id = None;
+            s.queue_waiting.clear();
+            if let Some(mut cur) = s.queue_current.take() {
+                cur.stage = CompileStage::Stopped;
+                cur.stage_text = "Yielded".into();
+                s.queue_finished.push(cur);
+            }
+            s.active_progress = None;
+        } else if s.compiling || s.verifying_game_id.is_some() {
+            self.pause_ctrl.pause(PauseReason::PeerYield);
+            s.paused = true;
+            s.pause_reason = Some(PauseReason::PeerYield);
+        }
+        s.rev += 1;
+        s.last_activity = Instant::now();
+        let busy = build_busy_state(&s);
+        let snap = build_snapshot(&s);
+        emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+        Ok(busy)
+    }
+
+    pub fn clear_yield(&self) -> Result<BusyState, EngineError> {
+        let mut s = self
+            .inner
+            .lock()
+            .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        s.yielded = false;
+        s.yield_reason = None;
+        if s.pause_reason == Some(PauseReason::PeerYield) {
+            if s.compiling && s.paused {
+                self.pause_ctrl.resume();
+            }
+            s.paused = false;
+            s.pause_reason = None;
+        }
+        s.rev += 1;
+        s.last_activity = Instant::now();
+        let busy = build_busy_state(&s);
+        let snap = build_snapshot(&s);
+        emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+        Ok(busy)
     }
 
     pub fn subscribe(&self) -> mpsc::Receiver<EngineEvent> {
@@ -214,8 +321,31 @@ impl Engine {
     }
 
     pub fn refresh_inventory(&self) -> Result<DriverCacheInventory, EngineError> {
+        let (data_dir, per_drv_roots) = {
+            let s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            (
+                s.config.data_dir.clone(),
+                s.config
+                    .per_driver_roots_override
+                    .clone()
+                    .unwrap_or_else(default_per_driver_roots),
+            )
+        };
         let roots = default_driver_cache_roots();
         let inv = scan_driver_caches(&roots);
+        let old_driver_bytes: u64 = find_stale_old_driver_caches(
+            &data_dir,
+            &per_drv_roots,
+            inv.gpu.vendor_id,
+            inv.gpu.device_id,
+            &inv.gpu.driver_version,
+        )
+        .iter()
+        .map(|e| e.bytes)
+        .sum();
         let nv_limit = if inv.gpu.vendor == "nvidia" {
             read_nvidia_cache_limit()
         } else {
@@ -228,6 +358,7 @@ impl Engine {
                 .map_err(|_| EngineError::Io("lock poisoned".into()))?;
             s.gpu = inv.gpu.clone();
             s.inventory = inv.clone();
+            s.old_driver_bytes = old_driver_bytes;
             s.nvidia_cache_limit = nv_limit;
             if !s.config.safe_mode {
                 s.driver_change = check_driver_change(&s.config.data_dir, &s.gpu);
@@ -315,17 +446,36 @@ impl Engine {
             emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
         }
 
-        let host_copy = self
-            .inner
-            .lock()
-            .map(|s| s.host_games.clone())
-            .unwrap_or_default();
+        let (host_copy, data_dir, per_drv_roots) = {
+            let s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            (
+                s.host_games.clone(),
+                s.config.data_dir.clone(),
+                s.config
+                    .per_driver_roots_override
+                    .clone()
+                    .unwrap_or_else(default_per_driver_roots),
+            )
+        };
         let local = discover_local_store_games();
         let (merged, _) = merge_host_and_local_games(local, &host_copy);
         let profiles = scan_discovered_games(&merged);
         let asd = probe_asd_status(&profiles);
         let roots = default_driver_cache_roots();
         let inv = scan_driver_caches(&roots);
+        let old_driver_bytes: u64 = find_stale_old_driver_caches(
+            &data_dir,
+            &per_drv_roots,
+            inv.gpu.vendor_id,
+            inv.gpu.device_id,
+            &inv.gpu.driver_version,
+        )
+        .iter()
+        .map(|e| e.bytes)
+        .sum();
         let nv_limit = if inv.gpu.vendor == "nvidia" {
             read_nvidia_cache_limit()
         } else {
@@ -340,6 +490,7 @@ impl Engine {
             s.scanning = false;
             s.gpu = inv.gpu.clone();
             s.inventory = inv;
+            s.old_driver_bytes = old_driver_bytes;
             s.nvidia_cache_limit = nv_limit;
             s.profiles = profiles;
             s.asd_status = asd;
@@ -453,6 +604,11 @@ impl Engine {
             .inner
             .lock()
             .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        if s.yielded {
+            return Err(EngineError::InvalidArgument(
+                "Native shader engine is currently yielded to another shader engine.".into(),
+            ));
+        }
         if !s.compiling {
             return Err(EngineError::InvalidArgument(
                 "No paused shader compile to resume.".into(),
@@ -492,6 +648,11 @@ impl Engine {
 
     pub fn compile_game(&self, game_id: &str) -> Result<CompileProgress, EngineError> {
         self.require_not_safe("game.compile")?;
+        if self.is_yielded() {
+            return Err(EngineError::InvalidArgument(
+                "Native shader engine is currently yielded to another shader engine.".into(),
+            ));
+        }
         let plan = self.plan(game_id)?;
         if !plan.can_compile {
             return Err(EngineError::NotSupported {
@@ -500,12 +661,11 @@ impl Engine {
             });
         }
 
-        if let Some(foz_source) = plan
+        if plan
             .sources
             .iter()
-            .find(|src| src.kind == CompileSourceKind::SteamFossilize)
+            .any(|src| src.kind == CompileSourceKind::SteamFossilize)
         {
-            let _ = foz_source;
             if let Some(app_id) = game_id.strip_prefix("steam:")
                 && let Some(steam_root) = detect_default_steam_root()
             {
@@ -516,6 +676,19 @@ impl Engine {
                     return self.execute_fossilize_plan(game_id, &plan.game_name, &foz_plan);
                 }
             }
+            if plan
+                .sources
+                .iter()
+                .all(|src| src.kind == CompileSourceKind::SteamFossilize)
+            {
+                return Err(EngineError::NoShadersAvailable {
+                    game_id: game_id.to_string(),
+                    reason: format!(
+                        "No replayable Steam Fossilize cache found for {} (requires a Steam AppID with valid .foz archives).",
+                        plan.game_name
+                    ),
+                });
+            }
         }
 
         self.execute_isolated_d3d12_compile(game_id)
@@ -523,6 +696,11 @@ impl Engine {
 
     pub fn queue_start(&self) -> Result<Vec<CompileProgress>, EngineError> {
         self.require_not_safe("queue.start")?;
+        if self.is_yielded() {
+            return Err(EngineError::InvalidArgument(
+                "Native shader engine is currently yielded to another shader engine.".into(),
+            ));
+        }
         let queued: Vec<String> = {
             let mut s = self
                 .inner
@@ -556,6 +734,11 @@ impl Engine {
 
     pub fn verify_game(&self, game_id: &str) -> Result<VerificationProof, EngineError> {
         self.require_not_safe("game.verify")?;
+        if self.is_yielded() {
+            return Err(EngineError::InvalidArgument(
+                "Native shader engine is currently yielded to another shader engine.".into(),
+            ));
+        }
         let (
             profile,
             data_dir,
@@ -594,6 +777,31 @@ impl Engine {
             )
         };
 
+        let rec_path = recorded_pso_path(&data_dir, game_id);
+        let has_recorded = rec_path.is_file()
+            && read_pso_records(&rec_path)
+                .map(|v| !v.is_empty())
+                .unwrap_or(false);
+        let engine_unsupported_for_verify = matches!(
+            profile.engine,
+            EngineFamily::Unity
+                | EngineFamily::Source2
+                | EngineFamily::Frostbite
+                | EngineFamily::IdTech
+                | EngineFamily::Godot
+                | EngineFamily::CallOfDuty
+                | EngineFamily::SteamFossilize
+        );
+        if engine_unsupported_for_verify && !has_recorded {
+            return Err(EngineError::NotSupported {
+                capability: format!("verifyDriverCache({})", profile.engine.display_name()),
+                reason: format!(
+                    "Driver cache verification for {} is not supported yet by the native engine.",
+                    profile.engine.display_name()
+                ),
+            });
+        }
+
         let Some((worker_exe, default_args)) = resolve_worker_command(worker_exe_opt.as_deref())
         else {
             return Err(EngineError::NotSupported {
@@ -607,7 +815,6 @@ impl Engine {
             worker_args_cfg
         };
 
-        let rec_path = recorded_pso_path(&data_dir, game_id);
         let extracted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             extract_game_shader_jobs(&profile, Some(&rec_path))
         }))
@@ -776,10 +983,21 @@ impl Engine {
             &driver_version,
         )
         .map_err(EngineError::Io)?;
+        let remaining_old_bytes: u64 = find_stale_old_driver_caches(
+            &data_dir,
+            &per_driver_roots,
+            vendor_id,
+            device_id,
+            &driver_version,
+        )
+        .iter()
+        .map(|e| e.bytes)
+        .sum();
         let mut s = self
             .inner
             .lock()
             .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+        s.old_driver_bytes = remaining_old_bytes;
         s.rev += 1;
         let snap = build_snapshot(&s);
         emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
@@ -972,7 +1190,7 @@ impl Engine {
         if s.config.safe_mode {
             return;
         }
-        let path = s.config.data_dir.join("exo-snapshot.json");
+        let path = s.config.data_dir.join("exo-native-snapshot.json");
         if let Ok(bytes) = serde_json::to_vec_pretty(snapshot_json) {
             let _ = fs::create_dir_all(&s.config.data_dir);
             let _ = fs::write(path, bytes);
@@ -1374,7 +1592,12 @@ impl Engine {
                         }
                     }
                     SchedulerAction::Run => {
-                        if auto_paused && ctrl_w.pause_reason() != Some(PauseReason::UserPaused) {
+                        if auto_paused
+                            && !matches!(
+                                ctrl_w.pause_reason(),
+                                Some(PauseReason::UserPaused | PauseReason::PeerYield)
+                            )
+                        {
                             auto_paused = false;
                             ctrl_w.resume();
                             if let Ok(mut s) = inner_w.lock() {
@@ -1677,7 +1900,7 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
                 parse_shader_archives: true,
                 before_first_play_compile: operations.before_first_play_fossilize,
                 recorded_compile: false,
-                verify_cache: operations.before_first_play_fossilize,
+                verify_cache: false,
                 notes: if operations.before_first_play_fossilize {
                     "Validates .foz archives and replays via Steam fossilize-replay under scheduler guard."
                         .into()
@@ -1709,9 +1932,115 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
         })
         .collect();
 
+    let ue_compile = operations.before_first_play_ue && operations.isolated_d3d12_worker;
+    let dx_compile = operations.before_first_play_dx_standalone && operations.isolated_d3d12_worker;
+    let mut families = BTreeMap::new();
+    families.insert(
+        "unreal".to_string(),
+        FamilyJobCapability {
+            find: true,
+            compile: ue_compile,
+            verify: operations.verify_driver_cache,
+            record: operations.d3d12_recorder,
+        },
+    );
+    families.insert(
+        "dx".to_string(),
+        FamilyJobCapability {
+            find: true,
+            compile: dx_compile,
+            verify: operations.verify_driver_cache,
+            record: operations.d3d12_recorder,
+        },
+    );
+    families.insert(
+        "vulkan".to_string(),
+        FamilyJobCapability {
+            find: true,
+            compile: operations.before_first_play_fossilize,
+            verify: false,
+            record: false,
+        },
+    );
+    for key in ["unity", "source2", "frostbite", "idtech", "godot"] {
+        families.insert(
+            key.to_string(),
+            FamilyJobCapability {
+                find: true,
+                compile: false,
+                verify: false,
+                record: operations.d3d12_recorder,
+            },
+        );
+    }
+    families.insert(
+        "cod".to_string(),
+        FamilyJobCapability {
+            find: true,
+            compile: false,
+            verify: false,
+            record: false,
+        },
+    );
+
+    let driver_cache = DriverCacheCapabilities {
+        inventory: operations.driver_cache_inventory,
+        clean_old: operations.driver_cache_clean_old,
+        nvidia_limit: operations.nvidia_cache_limit,
+        cleanup_guard: operations.windows_cleanup_guard,
+    };
+    let scheduling = SchedulingCapabilities {
+        pause: true,
+        resume: true,
+        stop: true,
+        busy: true,
+        yield_control: true,
+    };
+    let verification = VerificationCapabilities {
+        fresh_process: operations.verify_driver_cache,
+        pipeline_library: operations.verify_driver_cache,
+        stop: true,
+    };
+    let asd = AsdCapabilities {
+        probe: operations.asd_probe,
+        cloud_download: operations.asd_cloud_download,
+        undo: false,
+    };
+    let recorder = RecorderCapabilities {
+        available: operations.d3d12_recorder,
+        opt_in_clean_only: true,
+        session_cleanup: true,
+        auto: false,
+    };
+
     Capabilities {
+        families,
+        driver_cache,
+        scheduling,
+        verification,
+        asd,
+        recorder,
         operations,
         engines,
+    }
+}
+
+fn build_busy_state(state: &EngineState) -> BusyState {
+    let compiling = state.compiling && !state.paused;
+    let active_game_id = if compiling {
+        state.queue_current.as_ref().map(|c| c.id.clone())
+    } else {
+        state.verifying_game_id.clone()
+    };
+    let busy = compiling || state.scanning || state.verifying_game_id.is_some();
+    BusyState {
+        busy,
+        compiling,
+        scanning: state.scanning,
+        verifying: state.verifying_game_id.is_some(),
+        yielded: state.yielded,
+        yield_reason: state.yield_reason.clone(),
+        active_game_id,
     }
 }
 
@@ -1833,19 +2162,7 @@ fn build_snapshot(state: &EngineState) -> Snapshot {
         EngineStatus::Idle
     };
 
-    let per_drv_roots = state
-        .config
-        .per_driver_roots_override
-        .clone()
-        .unwrap_or_else(default_per_driver_roots);
-    let stale_old = find_stale_old_driver_caches(
-        &state.config.data_dir,
-        &per_drv_roots,
-        state.gpu.vendor_id,
-        state.gpu.device_id,
-        &state.gpu.driver_version,
-    );
-    let old_driver_bytes: u64 = stale_old.iter().map(|e| e.bytes).sum();
+    let old_driver_bytes = state.old_driver_bytes;
 
     let mut ready_count = 0usize;
     let mut games = Vec::with_capacity(state.profiles.len());
@@ -2004,7 +2321,7 @@ fn build_snapshot(state: &EngineState) -> Snapshot {
         compiling: state.compiling && !state.paused,
         paused: state.paused,
         pause_reason: state.pause_reason,
-        can_start: !state.compiling && (!waiting.is_empty() || ready_count > 0),
+        can_start: !state.compiling && !state.yielded && (!waiting.is_empty() || ready_count > 0),
         can_clear: !waiting.is_empty() || !state.queue_finished.is_empty(),
         current: state.queue_current.clone(),
         waiting,
@@ -2035,6 +2352,7 @@ fn build_snapshot(state: &EngineState) -> Snapshot {
         compiling: state.compiling && !state.paused,
         paused: state.paused,
         pause_reason: state.pause_reason,
+        busy: build_busy_state(state),
         verifying_game_id: state.verifying_game_id.clone(),
         gpu: state.gpu.clone(),
         driver_change: state.driver_change.clone(),
@@ -2185,6 +2503,123 @@ mod tests {
         }
         assert!(!is_recorder_deployed(&eac_dir));
         assert!(!is_recorder_deployed(&riot_dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hybrid_capabilities_and_unsupported_verify_are_exact() {
+        let dir = temp_dir("hybrid-caps");
+        let unity_dir = dir.join("UnityGame");
+        let unity_data = unity_dir.join("Demo_Data");
+        fs::create_dir_all(&unity_data).unwrap();
+        fs::write(unity_dir.join("UnityPlayer.dll"), b"MZ\x00\x00").unwrap();
+        fs::write(unity_data.join("globalgamemanagers"), b"UNITY").unwrap();
+
+        let mut cfg = EngineConfig::new(dir.join("data"), false);
+        cfg.defer_initial_cache_scan = true;
+        cfg.per_driver_roots_override = Some(Vec::new());
+        let engine = Engine::new(cfg);
+
+        let caps = engine.capabilities();
+        assert!(caps.families["unreal"].find);
+        assert!(caps.families["unity"].find);
+        assert!(!caps.families["unity"].compile);
+        assert!(!caps.families["unity"].verify);
+        assert!(!caps.families["source2"].compile);
+        assert!(!caps.families["source2"].verify);
+        assert!(!caps.families["cod"].record);
+        assert!(caps.driver_cache.inventory);
+        assert!(caps.driver_cache.clean_old);
+        assert!(!caps.driver_cache.cleanup_guard);
+        assert!(caps.scheduling.busy);
+        assert!(caps.scheduling.yield_control);
+        assert!(!caps.asd.cloud_download);
+        assert!(!caps.recorder.auto);
+
+        engine
+            .sync_library(
+                vec![HostGameInput {
+                    id: "host:unity-1".into(),
+                    name: "Unity Title".into(),
+                    install_dir: Some(unity_dir.display().to_string()),
+                    exe: None,
+                    store: Some("Steam".into()),
+                    anti_cheat_class: Some(AntiCheatClass::OfflineAntiCheat),
+                    no_recorder: false,
+                }],
+                false,
+            )
+            .unwrap();
+
+        let snap = engine.snapshot();
+        assert_eq!(snap.games.len(), 1);
+        assert_eq!(snap.games[0].id, "host:unity-1");
+        assert_eq!(snap.games[0].engine, EngineFamily::Unity);
+
+        assert!(matches!(
+            engine.compile_game("host:unity-1"),
+            Err(EngineError::NotSupported { .. })
+        ));
+        assert!(matches!(
+            engine.verify_game("host:unity-1"),
+            Err(EngineError::NotSupported { .. })
+        ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn yield_prevents_concurrent_compile_and_completes_quickly() {
+        let dir = temp_dir("yield-ctrl");
+        let game_dir = dir.join("SampleGame");
+        fs::create_dir_all(&game_dir).unwrap();
+        let mut cfg = EngineConfig::new(dir.join("data"), false);
+        cfg.defer_initial_cache_scan = true;
+        cfg.per_driver_roots_override = Some(Vec::new());
+        let engine = Engine::new(cfg);
+        engine
+            .sync_library(
+                vec![HostGameInput {
+                    id: "host:sample-1".into(),
+                    name: "Sample".into(),
+                    install_dir: Some(game_dir.display().to_string()),
+                    exe: None,
+                    store: Some("Steam".into()),
+                    anti_cheat_class: None,
+                    no_recorder: false,
+                }],
+                false,
+            )
+            .unwrap();
+
+        assert!(!engine.busy_state().busy);
+        assert!(!engine.busy_state().yielded);
+
+        let t0 = Instant::now();
+        let yielded = engine
+            .yield_to_peer(true, Some("fork compiling".into()))
+            .unwrap();
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert!(elapsed_ms < 50.0, "yield took {elapsed_ms:.2} ms");
+        assert!(yielded.yielded);
+        assert!(!yielded.busy);
+        assert_eq!(yielded.yield_reason.as_deref(), Some("fork compiling"));
+
+        assert!(matches!(
+            engine.compile_game("host:sample-1"),
+            Err(EngineError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            engine.verify_game("host:sample-1"),
+            Err(EngineError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            engine.queue_start(),
+            Err(EngineError::InvalidArgument(_))
+        ));
+
+        let resumed = engine.clear_yield().unwrap();
+        assert!(!resumed.yielded);
+        assert!(!resumed.busy);
         let _ = fs::remove_dir_all(&dir);
     }
 }

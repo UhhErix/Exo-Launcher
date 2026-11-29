@@ -74,9 +74,10 @@ pub struct NativeShadersUiState {
 }
 
 pub fn default_native_shaders_data_dir() -> PathBuf {
-    std::env::var("LOCALAPPDATA")
-        .map(|base| PathBuf::from(base).join("ExoLauncher").join("shaders"))
-        .unwrap_or_else(|_| std::env::temp_dir().join("ExoShaders"))
+    std::env::var("EXO_SHADERS_NATIVE_DATA_DIR")
+        .or_else(|_| std::env::var("LOCALAPPDATA").map(|base| format!("{base}\\ExoShadersNative")))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("ExoShadersNative"))
 }
 
 pub fn format_engine_error_one_line(err: &EngineError) -> String {

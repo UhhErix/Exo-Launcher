@@ -230,3 +230,140 @@ float4 main(PsIn i) : SV_Target0 { return float4(i.uv, 0.5, 1.0); }
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn hybrid_service_coexistence_capabilities_yield_and_isolated_files() {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let root = temp_dir("hybrid-svc");
+    let data_dir = root.join("native-data");
+    let unity_dir = root.join("UnitySample");
+    let unity_data = unity_dir.join("UnitySample_Data");
+    fs::create_dir_all(&unity_data).unwrap();
+    fs::write(unity_dir.join("UnityPlayer.dll"), b"MZ\x00\x00").unwrap();
+    fs::write(unity_data.join("globalgamemanagers"), b"UNITY").unwrap();
+
+    let svc_exe = PathBuf::from(env!("CARGO_BIN_EXE_exo-shaders-service"));
+    let mut child = Command::new(&svc_exe)
+        .args(["--data-dir", &data_dir.display().to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn exo-shaders-service");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+
+    let mut read_json = || -> Value {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).expect("read stdout line");
+        assert!(n > 0, "unexpected EOF from service");
+        serde_json::from_str(&line).expect("valid JSON line")
+    };
+
+    let ready = read_json();
+    assert_eq!(ready["event"], json!("ready"));
+    assert_eq!(ready["data"]["service"], json!("exo-shaders-native"));
+    let first_state = read_json();
+    assert_eq!(first_state["event"], json!("state"));
+
+    let dup = Command::new(&svc_exe)
+        .args(["--data-dir", &data_dir.display().to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("spawn duplicate instance");
+    assert_eq!(dup.status.code(), Some(3));
+
+    let mut rpc = |id: u64, method: &str, params: Option<Value>| -> Value {
+        let req = match params {
+            Some(p) => json!({ "id": id, "method": method, "params": p }),
+            None => json!({ "id": id, "method": method }),
+        };
+        writeln!(stdin, "{req}").unwrap();
+        stdin.flush().unwrap();
+        loop {
+            let msg = read_json();
+            if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                return msg;
+            }
+        }
+    };
+
+    let caps_resp = rpc(1, "capabilities", None);
+    let caps = &caps_resp["result"];
+    assert_eq!(caps["families"]["unreal"]["find"], json!(true));
+    assert_eq!(caps["families"]["unreal"]["compile"], json!(true));
+    assert_eq!(caps["families"]["unreal"]["verify"], json!(true));
+    assert_eq!(caps["families"]["unity"]["find"], json!(true));
+    assert_eq!(caps["families"]["unity"]["compile"], json!(false));
+    assert_eq!(caps["families"]["unity"]["verify"], json!(false));
+    assert_eq!(caps["driverCache"]["inventory"], json!(true));
+    assert_eq!(caps["driverCache"]["cleanOld"], json!(true));
+    assert_eq!(caps["scheduling"]["busy"], json!(true));
+    assert_eq!(caps["scheduling"]["yieldControl"], json!(true));
+
+    let lib_resp = rpc(
+        2,
+        "exo.library",
+        Some(json!({
+            "games": [{
+                "id": "host:unity-99",
+                "name": "Unity Sample",
+                "installDir": unity_dir.display().to_string(),
+                "store": "Steam"
+            }]
+        })),
+    );
+    assert_eq!(lib_resp["result"]["ok"], json!(true));
+
+    let snap_resp = rpc(3, "snapshot", None);
+    assert_eq!(
+        snap_resp["result"]["games"][0]["id"],
+        json!("host:unity-99")
+    );
+
+    let comp_err = rpc(4, "game.compile", Some(json!({ "id": "host:unity-99" })));
+    assert!(
+        comp_err["error"]
+            .as_str()
+            .is_some_and(|e| e.to_ascii_lowercase().contains("not supported")),
+        "expected not supported error, got {comp_err}"
+    );
+    let ver_err = rpc(5, "game.verify", Some(json!({ "id": "host:unity-99" })));
+    assert!(
+        ver_err["error"]
+            .as_str()
+            .is_some_and(|e| e.to_ascii_lowercase().contains("not supported")),
+        "expected not supported error, got {ver_err}"
+    );
+
+    let yield_resp = rpc(
+        6,
+        "yield",
+        Some(json!({ "active": true, "stop": true, "reason": "peer compiling" })),
+    );
+    assert_eq!(yield_resp["result"]["ok"], json!(true));
+    assert_eq!(yield_resp["result"]["busy"]["yielded"], json!(true));
+    assert_eq!(yield_resp["result"]["busy"]["busy"], json!(false));
+
+    let busy_resp = rpc(7, "busy", None);
+    assert_eq!(busy_resp["result"]["yielded"], json!(true));
+    assert_eq!(busy_resp["result"]["busy"], json!(false));
+
+    let unyield_resp = rpc(8, "yield", Some(json!({ "active": false })));
+    assert_eq!(unyield_resp["result"]["busy"]["yielded"], json!(false));
+
+    let shut_resp = rpc(9, "shutdown", None);
+    assert_eq!(shut_resp["result"]["ok"], json!(true));
+    let status = child.wait().expect("wait for service exit");
+    assert!(status.success());
+
+    assert!(data_dir.join("exo-native-snapshot.json").is_file());
+    assert!(!data_dir.join("exo-snapshot.json").exists());
+    let _ = fs::remove_dir_all(&root);
+}

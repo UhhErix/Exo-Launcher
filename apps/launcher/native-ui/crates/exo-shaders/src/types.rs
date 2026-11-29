@@ -6,6 +6,7 @@ use crate::nvidia_drs::NvidiaCacheLimitStatus;
 use crate::policy::{AntiCheatClass, AntiCheatDetection};
 use crate::scheduler::SchedulerLimits;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -101,6 +102,7 @@ pub enum PauseReason {
     GameRunning,
     GpuThermal,
     OnBattery,
+    PeerYield,
 }
 
 impl PauseReason {
@@ -111,8 +113,21 @@ impl PauseReason {
             Self::GameRunning => "Paused while a game is running",
             Self::GpuThermal => "Paused for GPU temperature",
             Self::OnBattery => "Paused on battery power",
+            Self::PeerYield => "Yielded to another shader engine",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusyState {
+    pub busy: bool,
+    pub compiling: bool,
+    pub scanning: bool,
+    pub verifying: bool,
+    pub yielded: bool,
+    pub yield_reason: Option<String>,
+    pub active_game_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,7 +211,66 @@ pub struct EngineFamilyCapability {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FamilyJobCapability {
+    pub find: bool,
+    pub compile: bool,
+    pub verify: bool,
+    pub record: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverCacheCapabilities {
+    pub inventory: bool,
+    pub clean_old: bool,
+    pub nvidia_limit: bool,
+    pub cleanup_guard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulingCapabilities {
+    pub pause: bool,
+    pub resume: bool,
+    pub stop: bool,
+    pub busy: bool,
+    pub yield_control: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerificationCapabilities {
+    pub fresh_process: bool,
+    pub pipeline_library: bool,
+    pub stop: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsdCapabilities {
+    pub probe: bool,
+    pub cloud_download: bool,
+    pub undo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecorderCapabilities {
+    pub available: bool,
+    pub opt_in_clean_only: bool,
+    pub session_cleanup: bool,
+    pub auto: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    pub families: BTreeMap<String, FamilyJobCapability>,
+    pub driver_cache: DriverCacheCapabilities,
+    pub scheduling: SchedulingCapabilities,
+    pub verification: VerificationCapabilities,
+    pub asd: AsdCapabilities,
+    pub recorder: RecorderCapabilities,
     pub operations: OperationCapabilities,
     pub engines: Vec<EngineFamilyCapability>,
 }
@@ -422,6 +496,7 @@ pub struct Snapshot {
     pub compiling: bool,
     pub paused: bool,
     pub pause_reason: Option<PauseReason>,
+    pub busy: BusyState,
     pub verifying_game_id: Option<String>,
     pub gpu: GpuAdapterInfo,
     pub driver_change: DriverChange,
