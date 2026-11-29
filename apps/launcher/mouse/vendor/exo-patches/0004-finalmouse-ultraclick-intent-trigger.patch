@@ -92,10 +92,10 @@ index d140be8..07bacd8 100644
 +  assert.deepEqual(writes[0]!.bytes.slice(0, 9), [8, 0x9f, 6, 1, 1, 1, 0, 3, 2]);
 +});
 diff --git a/src/drivers/mouse-types.ts b/src/drivers/mouse-types.ts
-index b5e8e2b..b63c7b5 100644
+index b8bed1a..d2d63c8 100644
 --- a/src/drivers/mouse-types.ts
 +++ b/src/drivers/mouse-types.ts
-@@ -367,6 +367,9 @@ export interface MouseStatus {
+@@ -388,6 +388,9 @@ export interface MouseStatus {
    /** Starlight X release point per switch: 0 normal, 1 early, 2 late. */
    finalmouseClickReleaseL?: number | null;
    finalmouseClickReleaseR?: number | null;

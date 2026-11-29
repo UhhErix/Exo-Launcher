@@ -1,0 +1,52 @@
+diff --git a/src/drivers/finalmouse/hid.ts b/src/drivers/finalmouse/hid.ts
+index 3047f9e..25640b4 100644
+--- a/src/drivers/finalmouse/hid.ts
++++ b/src/drivers/finalmouse/hid.ts
+@@ -368,15 +368,16 @@ export class FinalmouseHidClient {
+    */
+   async setTmrActuation(actuationMmL: number, actuationMmR: number, rtUmL?: number, rtUmR?: number): Promise<void> {
+     this.requireSlx("TMR actuation");
+-    const thrL = finalmouseActuationMmToSteps(actuationMmL);
+-    const thrR = finalmouseActuationMmToSteps(actuationMmR);
++    const hasHyst = rtUmL !== undefined && rtUmR !== undefined;
++    const thrL = hasHyst && actuationMmL <= 0 ? 0 : finalmouseActuationMmToSteps(actuationMmL);
++    const thrR = hasHyst && actuationMmR <= 0 ? 0 : finalmouseActuationMmToSteps(actuationMmR);
+     await this.write(
+       this.txReport,
+       FINALMOUSE_COMMAND.tmrActuation,
+       encodeFinalmouseTmrActuation(thrR, thrL, rtUmR, rtUmL),
+     );
+-    this.telemetry.tmrThrL = thrL;
+-    this.telemetry.tmrThrR = thrR;
++    if (thrL > 0) this.telemetry.tmrThrL = thrL;
++    if (thrR > 0) this.telemetry.tmrThrR = thrR;
+     if (rtUmL !== undefined && rtUmR !== undefined) {
+       this.telemetry.tmrHystL = rtUmL;
+       this.telemetry.tmrHystR = rtUmR;
+diff --git a/src/finalmouse/index.ts b/src/finalmouse/index.ts
+index b94fe67..962c44c 100644
+--- a/src/finalmouse/index.ts
++++ b/src/finalmouse/index.ts
+@@ -268,13 +268,19 @@ export function encodeFinalmouseTmrActuation(
+   hystR?: number,
+   hystL?: number,
+ ): Uint8Array {
++  const hasHyst = hystR !== undefined || hystL !== undefined;
++  const minThr = hasHyst ? 0 : 1;
+   for (const thr of [thrR, thrL]) {
+-    if (!Number.isInteger(thr) || thr < 1 || thr > 40) {
+-      throw new Error("Finalmouse actuation steps must be 1-40 (0.01-0.40 mm).");
++    if (!Number.isInteger(thr) || thr < minThr || thr > 40) {
++      throw new Error(
++        hasHyst
++          ? "Finalmouse actuation steps must be 0-40 when setting rapid trigger."
++          : "Finalmouse actuation steps must be 1-40 (0.01-0.40 mm).",
++      );
+     }
+   }
+   const bytes = [...u16Bytes(thrR), ...u16Bytes(thrL)];
+-  if (hystR !== undefined || hystL !== undefined) {
++  if (hasHyst) {
+     if (hystR === undefined || hystL === undefined) {
+       throw new Error("Finalmouse rapid-trigger sensitivity must be set for both switches together.");
+     }
