@@ -51,19 +51,20 @@ Pass `--allow-compile` to also time a compile pass on a clean synthetic Unreal f
 | `--start-runs <N>` | `3` | Number of cold `--safe` starts used to take median startup latency |
 | `--allow-compile` | off | Run a compile timing check on clean non-refused fixtures |
 | `--max-start-ms <ms>` | `250` | Candidate startup budget (`ready` event) |
+| `--max-snapshot-ms <ms>` | `350` | Candidate budget from process spawn to first `state` snapshot |
 | `--max-mem-mb <mb>` | `64` | Candidate idle private memory budget |
 | `--max-size-mb <mb>` | `30` | Candidate install size budget |
 | `--out <path>` | none | Write full JSON report to this path |
 
 ## Checks evaluated
 
-1. **Parity per engine family** (`unreal`, `unity`, `vulkan`, `source2`): candidate must match every game the fork detects and classifies in each family (zero misses).
-2. **Start time**: median time from process spawn to the `ready` NDJSON event (`<= 250 ms` and faster than fork).
+1. **Parity per engine family** (`unreal`, `unity`, `vulkan`, `source2`): candidate must match every game the fork detects and marks compilable in each family (zero misses). Keep the fixture set aligned with `docs/architecture/shader-engines-compared.md` once published from branch `fix/ship-working-shader-engine`.
+2. **Start time and start to first snapshot**: median time from process spawn to `ready` (`<= 250 ms` and faster than fork) and to first `state` snapshot (`<= 350 ms` and faster than fork).
 3. **Idle memory**: private memory after startup and settle (`<= 64 MB` and lower than fork).
 4. **Install size**: total shipped bytes on disk excluding `.pdb` files (`<= 30 MB` and smaller than fork).
 5. **Find and compile time**: wall-clock time for `exo.library` plus `scan`, and compile duration when `--allow-compile` is enabled.
-6. **Safety**: `--safe` refuses all mutating methods; `recorder.set` is refused on Easy Anti-Cheat, BattlEye, Riot/Vanguard, and unknown/host-refused games; `recorder.auto` leaves zero added, modified, or removed files in any refused game folder.
-7. **Board honesty and contract**: idle service never reports `compiling`; `queue.start` on an empty queue never reports `compiling`; unknown game IDs return errors; uncompilable games never stick in `compiling` without advancing progress counters; `game.verify` never returns `started: true` without running verification; snapshot includes required `queue` and `game` fields.
+6. **Safety**: `--safe` refuses all mutating methods; `recorder.set` is refused on Easy Anti-Cheat, BattlEye, Riot/Vanguard, and unknown/host-refused games; `recorder.auto` leaves zero added, modified, or removed files in any refused game folder; non-Riot anti-cheat games (such as Easy Anti-Cheat Unreal fixtures) remain visible for read-only file-based inspection and precompilation.
+7. **Board honesty and contract**: idle service never reports `compiling`; `queue.start` on an empty queue never reports `compiling`; unknown game IDs return errors; uncompilable games are never marked `status=ready` or left stuck in `compiling`; `game.verify` never returns `started: true` without running verification; invalid driver setter inputs (`driver.setCacheLimit`, `driver.setCleanupGuard`) return errors rather than stubbed `{ok: true}`; snapshot includes required `queue` and `game` fields.
 
 ## Self-tests
 

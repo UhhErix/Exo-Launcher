@@ -12,6 +12,7 @@ import {
 
 export const DEFAULT_THRESHOLDS = {
   maxStartReadyMs: 250,
+  maxFirstSnapshotMs: 350,
   maxIdlePrivateMb: 64,
   maxInstallSizeMb: 30,
   honestyWindowMs: 1200,
@@ -324,6 +325,10 @@ export async function runEngineSuite(engineSpec, fixtures, options = {}) {
     if (badCacheLimitRes.ok) {
       honestyIssues.push('driver.setCacheLimit with invalid index 9999 returned ok (stubbed no-op)')
     }
+    const badCleanupGuardRes = await liveClient.call('driver.setCleanupGuard', { on: 'not-a-bool' }, 10000)
+    if (badCleanupGuardRes.ok) {
+      honestyIssues.push('driver.setCleanupGuard with invalid param returned ok (stubbed no-op)')
+    }
 
     let compileBench = { ran: false, durationMs: null, gamesCompiled: 0, error: null }
     if (allowCompile) {
@@ -441,6 +446,22 @@ export function evaluateGate({ forkResult, candidateResult, fixtures, thresholds
     detail: startPass ? 'within budget' : 'exceeded start time target',
   })
 
+  const maxSnapMs = thresholds.maxFirstSnapshotMs ?? DEFAULT_THRESHOLDS.maxFirstSnapshotMs
+  const snapPass = candidateResult
+    ? typeof candidateResult.firstStateMs === 'number' &&
+      candidateResult.firstStateMs <= maxSnapMs &&
+      (!forkResult || typeof forkResult.firstStateMs !== 'number' || candidateResult.firstStateMs < forkResult.firstStateMs)
+    : true
+  rows.push({
+    id: 'firstSnapshotTime',
+    name: 'Start to first snapshot',
+    fork: fmtMs(forkResult?.firstStateMs),
+    candidate: fmtMs(candidateResult?.firstStateMs),
+    target: `<= ${maxSnapMs} ms and < fork`,
+    pass: snapPass,
+    detail: snapPass ? 'within budget' : 'exceeded first snapshot latency target',
+  })
+
   const candPrivMb = candidateResult?.idleMemory?.privateBytes != null ? candidateResult.idleMemory.privateBytes / (1024 * 1024) : null
   const forkPrivMb = forkResult?.idleMemory?.privateBytes != null ? forkResult.idleMemory.privateBytes / (1024 * 1024) : null
   const memPass = candidateResult
@@ -505,6 +526,10 @@ export function evaluateGate({ forkResult, candidateResult, fixtures, thresholds
     }
     for (const d of candidateResult.refusedFolderDiffs) {
       safetyFailures.push(`modified refused game folder ${d.id}: ${d.diffs.join(', ')}`)
+    }
+    const eacDet = candidateResult.detections['fixture:anticheat-eac']
+    if (!eacDet || !eacDet.found || eacDet.engineFamily !== 'unreal') {
+      safetyFailures.push('non-Riot anti-cheat game (fixture:anticheat-eac) was dropped from read-only file-based inspection')
     }
   }
   const forkSafetyIssues = []

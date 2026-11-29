@@ -44,6 +44,7 @@ function parseArgs(argv) {
     startRuns: 3,
     allowCompile: false,
     maxStartReadyMs: DEFAULT_THRESHOLDS.maxStartReadyMs,
+    maxFirstSnapshotMs: DEFAULT_THRESHOLDS.maxFirstSnapshotMs,
     maxIdlePrivateMb: DEFAULT_THRESHOLDS.maxIdlePrivateMb,
     maxInstallSizeMb: DEFAULT_THRESHOLDS.maxInstallSizeMb,
   }
@@ -63,6 +64,7 @@ function parseArgs(argv) {
     else if (a === '--start-runs') opts.startRuns = Math.max(1, Number.parseInt(next(), 10) || 3)
     else if (a === '--allow-compile') opts.allowCompile = true
     else if (a === '--max-start-ms') opts.maxStartReadyMs = Number(next())
+    else if (a === '--max-snapshot-ms') opts.maxFirstSnapshotMs = Number(next())
     else if (a === '--max-mem-mb') opts.maxIdlePrivateMb = Number(next())
     else if (a === '--max-size-mb') opts.maxInstallSizeMb = Number(next())
     else if (a === '--help' || a === '-h') {
@@ -117,6 +119,7 @@ async function main() {
       fixtures,
       thresholds: {
         maxStartReadyMs: opts.maxStartReadyMs,
+        maxFirstSnapshotMs: opts.maxFirstSnapshotMs,
         maxIdlePrivateMb: opts.maxIdlePrivateMb,
         maxInstallSizeMb: opts.maxInstallSizeMb,
         honestyWindowMs: DEFAULT_THRESHOLDS.honestyWindowMs,

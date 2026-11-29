@@ -126,19 +126,38 @@ Safety gate (all required simultaneously; enforced by both `ExoLauncher\Services
 - **Driver-update re-warm:** detect driver changes via persisted DXGI adapter + driver stamp, mark warmed games `stale`, emit `driverStale` notice, and compile only when Exo's `ShaderRebuildWatch` (`docs/architecture/shader-rebuild.md`) or the user starts the queue.
 - **Cache size management:** read-only cache inventory (`cache.inventory`), safe old-driver pruning (`cache.freeOldDriver`, refusing symlink targets and in-use files), NVIDIA cache limit via NVAPI DRS (`driver.setCacheLimit`, warning immediately when cache is disabled), and reversible Windows Disk Cleanup guard (`driver.setCleanupGuard`).
 
-## 5. Player-visible improvements and measurable acceptance criteria
+## 5. Player-visible improvements and replacement acceptance gate
 
-Every target below is enforced automatically by [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) comparing the candidate binary against the published fork binary on the same machine:
+Nothing in `tools\Build-ShadersEngine.ps1` or `tools\Build-Release.ps1` switches Exo Launcher off the shipped fork until the replacement engine passes every item in this written gate and the owner has reviewed the printed pass/fail table and real-game results.
 
-| Player-visible improvement | Fork baseline (measured) | Clean-room MIT target | How measured |
+The executable gate lives at [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) and compares the built fork service and the candidate binary side by side over the public NDJSON contract. Coordinate its fixture set with `docs/architecture/shader-engines-compared.md` on branch `fix/ship-working-shader-engine` once that branch is pushed (not yet pushed at the time of writing).
+
+### 5.1 Executable gate checklist (a–d)
+
+| Gate item | Fork baseline (measured) | Replacement target | How verified |
 | --- | --- | --- | --- |
-| Faster startup on Compile / Refresh | `482–831 ms` median (`1,270 ms` first cold) | `<= 250 ms` median (stretch `< 100 ms`) and faster than fork | Black-box gate: spawn to `ready` across 3 cold starts |
-| Lower background memory | `32.4–124.3 MB` private | `<= 64 MB` private (stretch `< 20 MB`) and lower than fork | Black-box gate: private bytes after startup + settle |
-| Much smaller Exo install footprint | `129.15 MB` (`256 files`) | `<= 30 MB` total (stretch `< 15 MB`, `<= 5 files`) and smaller than fork | Black-box gate: recursive install dir bytes (excl. `.pdb`) |
-| Zero coverage regressions per engine family | Reference output per fixture | `0 misses` per shipped engine family vs fork | Black-box gate: differential parity across synthetic + local read-only fixtures |
-| Faster pause on input, game launch, and heat | 500 ms idle poll; no GPU temp guard | `<= 50 ms` pause on input, game launch, battery, or GPU `> 78 °C` (abort `>= 80 °C`) | Unit + scheduler latency tests (`< 50 ms`) |
-| Honest shader board (no stuck "Compiling") | Passes basic honesty; coarse progress | `0` false `compiling` states; live `pipelinesFound`/`Compiled`/`Failed`/`Skipped`, `bytesProcessed`, `currentFile`; explicit errors on unimplemented methods | Black-box gate: honesty & contract suite |
-| Zero anti-cheat risk surface | Upstream risk/offline modes exist in binary (fenced by policy) | Risk/offline bypasses absent from code; `0` violations and `0` file writes in refused dirs | Black-box gate: safety suite with SHA-256 directory tree diff |
+| **(a) Differential parity per engine family** | Reference detections and ready counts per fixture | `0 misses` per supported engine family (every game and shader/pipeline set the fork finds, ours finds too) | `tools/shaders-gate/run.mjs` on synthetic + `--local-game` read-only fixtures |
+| **(b) Start time to `ready`** | `482–831 ms` median (`1,270 ms` first cold) | `<= 250 ms` median (stretch `< 100 ms`) and `< fork` | `tools/shaders-gate/run.mjs` (3 cold `--safe` starts) |
+| **(b) Start to first `state` snapshot** | `906 ms` median | `<= 350 ms` median (stretch `< 150 ms`) and `< fork` | `tools/shaders-gate/run.mjs` (spawn to first `state` event) |
+| **(b) Idle memory (private)** | `32.4–124.3 MB` private (`77.8 MB`+ WS) | `<= 64 MB` private (stretch `< 20 MB`) and `< fork` | `tools/shaders-gate/run.mjs` (private bytes after settle) |
+| **(b) Install size** | `129.15 MB` (`256 files`) | `<= 30 MB` total (stretch `< 15 MB`, `<= 5 files`) and `< fork` | `tools/shaders-gate/run.mjs` (deployment dir excl. `.pdb`) |
+| **(b) Find and compile time** | `26.9–51.2 s` full PC scan | Scan completes cleanly; fixture compile duration `<= fork` on same fixture set | `tools/shaders-gate/run.mjs --allow-compile` |
+| **(b) Scheduling pause latency** | 500 ms idle poll; no GPU temp guard | `<= 50 ms` pause on input, game launch, battery, or GPU `> 78 °C` (`>= 80 °C` abort) | Unit and scheduler latency tests |
+| **(c) Anti-cheat safety** | `PASS` (risk/offline modes fenced by policy) | `0` violations; refused classes (`EAC`, `BattlEye`, `Riot/Vanguard`, `VAC/unknown`, `noRecorder`) never reach recording or touch a game process; `0` file writes in refused folders; non-Riot anti-cheat games still receive read-only file-based inspection and precompiling | `tools/shaders-gate/run.mjs` safety suite (SHA-256 directory tree diff + `fixture:anticheat-eac` file-based inspection assertion) |
+| **(d) Board honesty and contract** | `PASS` | `0` false `compiling` states; `0` stub `{ok: true}` responses; live `pipelinesFound`/`Compiled`/`Failed`/`Skipped`, `bytesProcessed`, `currentFile`; explicit errors for unknown IDs, uncompilable games, and invalid driver calls | `tools/shaders-gate/run.mjs` honesty suite |
+
+### 5.2 Real games for owner verification (e)
+
+No agent may launch a game or test recording against a real game. Before cutting over the release build, the owner runs these manual checks on this PC:
+
+| Category | Named game to try | What to look for |
+| --- | --- | --- |
+| Unreal Engine 5 (clean, before first play) | *Hell Is Us* or *Lords of the Fallen* | Clear its driver shader cache first; compile in Exo before opening the game; verify live progress counters (`pipelinesCompiled`, `currentFile`) advance smoothly, pause responds immediately when moving the mouse/launching another game, and first playthrough shows eliminated or sharply reduced traversal/shader hitches. |
+| Unreal Engine 4 (clean, before first play) | *Hogwarts Legacy* or *Little Nightmares II* | Compile in Exo before launch; confirm driver cache grows and second compile skips already-warmed pipelines; confirm startup shader wait/stutter drops compared with a cold cache. |
+| Non-Riot anti-cheat game (file-based only, zero touch) | *Deadlock* (VAC / Source 2) or an Easy Anti-Cheat Unreal title | Confirm Exo lists it for read-only inspection / file-based precompile where supported, refuses recording on the UI and protocol, and writes zero files into the game install folder (check folder modified timestamps before and after). |
+| Riot / Vanguard exclusion | *VALORANT* or *League of Legends* | Confirm the game never appears as a shader recording target and zero files or processes touch the Riot install or Vanguard. |
+| Unity or Vulkan/Fossilize game | Any installed Unity D3D11/D3D12 title or Steam Vulkan title with `.foz` cache | Confirm accurate engine/API detection, honest status (`Ready` vs `Needs a recording` vs `Not supported yet`), and no stuck `Compiling` badge. |
+| Driver-update re-warm | After an NVIDIA/AMD driver update | Confirm previously compiled games flip to `Needs rebuilding`, do not compile while gaming or active, and rebuild cleanly once the PC is idle. |
 
 ## 6. Board honesty contract and method-by-method status
 

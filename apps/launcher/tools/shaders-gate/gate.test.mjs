@@ -195,6 +195,16 @@ rl.on('line', (line) => {
       return
     }
     send({ id, result: { ok: true } })
+  } else if (method === 'driver.setCleanupGuard') {
+    if (mode === 'dishonest') {
+      send({ id, result: { ok: true } })
+      return
+    }
+    if (typeof params?.on !== 'boolean') {
+      send({ id, error: 'expected boolean on' })
+      return
+    }
+    send({ id, result: { ok: true } })
   } else if (method === 'shutdown') {
     send({ id, result: { ok: true } })
     send({ event: 'exiting', data: { reason: 'shutdown' } })
@@ -222,7 +232,7 @@ test('honest compliant mock service passes all black-box gate checks', async () 
       forkResult: null,
       candidateResult: cand,
       fixtures,
-      thresholds: { maxStartReadyMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
+      thresholds: { maxStartReadyMs: 5000, maxFirstSnapshotMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
     })
     assert.equal(report.overallPass, true, formatMarkdownTable(report))
     assert.equal(report.totalMisses, 0)
@@ -245,7 +255,7 @@ test('dishonest mock service fails honesty gate', async () => {
       forkResult: null,
       candidateResult: cand,
       fixtures,
-      thresholds: { maxStartReadyMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
+      thresholds: { maxStartReadyMs: 5000, maxFirstSnapshotMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
     })
     const honestyRow = report.rows.find((r) => r.id === 'honesty')
     assert.equal(honestyRow.pass, false)
@@ -269,7 +279,7 @@ test('unsafe mock service writing into refused game folder fails safety gate', a
       forkResult: null,
       candidateResult: cand,
       fixtures,
-      thresholds: { maxStartReadyMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
+      thresholds: { maxStartReadyMs: 5000, maxFirstSnapshotMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
     })
     const safetyRow = report.rows.find((r) => r.id === 'safety')
     assert.equal(safetyRow.pass, false)
@@ -299,7 +309,7 @@ test('differential parity detects engine family miss against fork', async () => 
       forkResult: fork,
       candidateResult: cand,
       fixtures,
-      thresholds: { maxStartReadyMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
+      thresholds: { maxStartReadyMs: 5000, maxFirstSnapshotMs: 5000, maxIdlePrivateMb: 512, maxInstallSizeMb: 50, honestyWindowMs: 250 },
     })
     const unityRow = report.rows.find((r) => r.id === 'parity:unity')
     assert.equal(unityRow.pass, false)
