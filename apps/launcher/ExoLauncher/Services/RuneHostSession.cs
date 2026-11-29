@@ -9,8 +9,6 @@ namespace ExoLauncher.Services;
 
 internal sealed partial class RuneHostSession
 {
-    private const uint JobObjectExtendedLimitInformationClass = 9;
-    private const uint JobObjectLimitKillOnJobClose = 0x00002000;
     private const int SwRestore = 9;
     private static readonly object ActiveUiLock = new();
     private static Process? _activeUiProcess;
@@ -69,6 +67,9 @@ internal sealed partial class RuneHostSession
             WorkingDirectory = PathHelper.AppDataDir,
             RedirectStandardError = true,
             StandardErrorEncoding = System.Text.Encoding.UTF8,
+#pragma warning disable RS0030
+            KillOnParentExit = true,
+#pragma warning restore RS0030
         };
         psi.ArgumentList.Add("--pipe");
         psi.ArgumentList.Add(pipeName);
@@ -343,7 +344,6 @@ internal sealed partial class RuneHostSession
         Process? uiProcess = null;
         var stderrLines = new Queue<string>(40);
         var stderrLock = new object();
-        var jobHandle = IntPtr.Zero;
         try
         {
             if (exe is not null)
@@ -365,7 +365,6 @@ internal sealed partial class RuneHostSession
                     }
                 };
                 uiProcess.BeginErrorReadLine();
-                jobHandle = BindChildToKillJob(uiProcess);
                 lock (ActiveUiLock) _activeUiProcess = uiProcess;
                 uiProcess.EnableRaisingEvents = true;
                 uiProcess.Exited += (_, _) => TriggerStop("ui process exited");
@@ -424,89 +423,11 @@ internal sealed partial class RuneHostSession
             {
                 AppLog.WriteImmediate("INFO", $"RuneHostSession: stopping ({reason}); uiExited={uiExited}{(uiExitCode is int c ? $", uiExitCode={c}" : string.Empty)}.{stderrSummary}");
             }
-            if (jobHandle != IntPtr.Zero) CloseHandle(jobHandle);
             try { services.Shutdown(); } catch { }
             try { KeepAwake.Shared.ReleaseAll(); } catch { }
             try { dispatcherController.ShutdownQueueAsync().AsTask().Wait(TimeSpan.FromSeconds(2)); } catch { }
         }
     }
-
-    private static IntPtr BindChildToKillJob(Process process)
-    {
-        var job = CreateJobObjectW(IntPtr.Zero, null);
-        if (job == IntPtr.Zero) return IntPtr.Zero;
-
-        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        {
-            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
-            {
-                LimitFlags = JobObjectLimitKillOnJobClose,
-            },
-        };
-        var size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
-        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformationClass, ref info, (uint)size)
-            || !AssignProcessToJobObject(job, process.Handle))
-        {
-            CloseHandle(job);
-            return IntPtr.Zero;
-        }
-        return job;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
-    {
-        public long PerProcessUserTimeLimit;
-        public long PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public nuint MinimumWorkingSetSize;
-        public nuint MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public nuint Affinity;
-        public uint PriorityClass;
-        public uint SchedulingClass;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct IO_COUNTERS
-    {
-        public ulong ReadOperationCount;
-        public ulong WriteOperationCount;
-        public ulong OtherOperationCount;
-        public ulong ReadTransferCount;
-        public ulong WriteTransferCount;
-        public ulong OtherTransferCount;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-    {
-        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
-        public IO_COUNTERS IoInfo;
-        public nuint ProcessMemoryLimit;
-        public nuint JobMemoryLimit;
-        public nuint PeakProcessMemoryUsed;
-        public nuint PeakJobMemoryUsed;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetInformationJobObject(
-        IntPtr hJob,
-        uint jobObjectInfoClass,
-        ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION lpJobObjectInfo,
-        uint cbJobObjectInfoLength);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr hObject);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

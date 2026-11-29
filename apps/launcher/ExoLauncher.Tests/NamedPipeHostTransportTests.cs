@@ -452,6 +452,9 @@ public sealed class NamedPipeHostTransportTests
         Assert.NotEqual(Path.GetDirectoryName(fakeExe), psi.WorkingDirectory);
         Assert.Equal(["--pipe", "exo-dev-123"], psi.ArgumentList);
         Assert.True(psi.RedirectStandardError);
+#pragma warning disable RS0030
+        Assert.True(psi.KillOnParentExit);
+#pragma warning restore RS0030
 
         Assert.Equal("ExoLauncher.Main", PackagedSmoke.ResolveInstanceKey([], isDisposable: false, @"C:\Users\Test\AppData\Local\ExoLauncher"));
         Assert.Equal("ExoLauncher.Dev.data", PackagedSmoke.ResolveInstanceKey([], isDisposable: true, @"C:\Users\Test\Exo-Rune-Local\data"));
