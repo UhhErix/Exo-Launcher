@@ -39,6 +39,7 @@ mod key_modal;
 mod library;
 mod library_state;
 mod media_state;
+mod memory_reclaim;
 mod menus;
 mod music;
 mod music_pages;
@@ -57,6 +58,8 @@ mod pc_menus;
 mod pc_state;
 mod pc_storage;
 mod pc_wp9_actions;
+#[cfg(test)]
+mod perf_bench;
 mod power_guard;
 mod report;
 mod select_bar;
@@ -451,6 +454,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let deck_hover = s.tick_deck_hover_handoff(now, tx);
     let intro = s.tick_boot_intro(now, tx);
     let art = s.tick_art(now, tx);
+    s.tick_memory_sweep(now);
     s.tick_audio_eq_polling_with_tx(now, Some(tx));
     s.tick_controller_watch_with_tx(now, Some(tx));
     let store = s.store_tick_with_tx(now, Some(tx));
