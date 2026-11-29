@@ -1,7 +1,9 @@
 diff --git a/src/finalmouse/index.ts b/src/finalmouse/index.ts
+index 326ebf9..d1ccc51 100644
 --- a/src/finalmouse/index.ts
 +++ b/src/finalmouse/index.ts
-@@ -499,5 +499,8 @@ function u32le(payload: Uint8Array): number | null {
+@@ -498,7 +498,10 @@ function u32le(payload: Uint8Array): number | null {
+ }
  
  function decodeAscii(payload: Uint8Array, length: number): string {
 -  if (length <= 0) return "";
@@ -12,3 +14,4 @@ diff --git a/src/finalmouse/index.ts b/src/finalmouse/index.ts
 +  while (end > 0 && (payload[end - 1] === 0 || payload[end - 1] === 0x20)) end--;
 +  return new TextDecoder("ascii").decode(payload.subarray(0, end));
  }
+ 

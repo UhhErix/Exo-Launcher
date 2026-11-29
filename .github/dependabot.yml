@@ -20,8 +20,8 @@ updates:
       interval: daily
     open-pull-requests-limit: 10
     ignore:
-      # Pinned: mouse/scripts/patch-protocol.mjs patches this exact version and stops the build on any other,
-      # and THIRD_PARTY_NOTICES names it. A new version is a deliberate change, not a Dependabot bump.
+      # Vendored as source (file:vendor/openmouse-protocol) with Exo's patches applied; THIRD_PARTY_NOTICES names
+      # the version. A new release comes in by hand, as mouse/vendor/UPSTREAM.md describes, not as a Dependabot bump.
       - dependency-name: "@openmouse/protocol"
       # Pinned repo-wide: every deploy and release script runs npx wrangler@<version>, and covers' @cloudflare/vitest-plugin
       # is held at the release that bundles that same Wrangler. Move them together, by hand, in every script.

@@ -411,7 +411,7 @@ function Sensitivity(section: Section) {
   const max = Math.max(editor?.maxDpi ?? 26_000, status.dpi)
   const step = editor?.stepDpi ?? 50
   const stages = status.dpiStages ?? []
-  const canDpi = can(client, 'setDpi')
+  const canDpi = can(client, 'setDpi') && !status.ui?.hideSingleDpi
   if (!canDpi && stages.length === 0) return null
   return (
     <Panel title="Sensitivity">
