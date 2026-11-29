@@ -142,7 +142,7 @@ static partial class ProcessTree
     [DllImport("kernel32.dll")] static extern nint OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(nint h);
     [DllImport("ntdll.dll")] static extern unsafe int NtQuerySystemInformation(int infoClass, void* info, int length, out int returned);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int QueryDosDeviceW(string device, [Out] char[] target, int max);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int QueryDosDeviceW(string device, char[] target, int max);
     [DllImport("kernel32.dll")] static extern bool GetProcessTimes(nint h, out long created, out long exited, out long kernel, out long user);
     [DllImport("ntdll.dll")] static extern int NtSuspendProcess(nint h);
     [DllImport("ntdll.dll")] static extern int NtResumeProcess(nint h);

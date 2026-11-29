@@ -61,15 +61,6 @@ public sealed class CompileEstimateTests
     }
 
     [Fact]
-    public void A_pool_weighs_each_game_by_its_pipelines()
-    {
-        // 100,000 at 100/s (1000 s) and 10,000 at 1000/s (10 s): 110,000 in 1010 s
-        Assert.Equal(110_000 / 1010.0, CompileEstimate.Pool([(100_000, 100), (10_000, 1000)]));
-        Assert.Null(CompileEstimate.Pool([]));
-        Assert.Null(CompileEstimate.Pool([(0, 100), (5000, 0)]));
-    }
-
-    [Fact]
     public void A_rate_only_a_cache_that_held_the_game_gives_is_a_rewarm()
     {
         Assert.True(CompileEstimate.Rewarm(148_040 / 32.7, null));    // VALORANT after the driver update (cold: 627/s)

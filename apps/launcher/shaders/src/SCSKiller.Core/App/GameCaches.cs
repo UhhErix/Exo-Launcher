@@ -121,42 +121,17 @@ public static partial class D3DSCache
     // read in windows that overlap by SQLite's biggest page: a killed merge leaves a WAL of many GB, past an array's size
     static void ReadWal(string file, HashSet<string> paths)
     {
-        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
-        ScanRows(s, paths);
-    }
-
-    /// <summary>The longest exe path a row holds, in UTF-8 bytes: 32,767 UTF-16 units, at most 3 bytes each.</summary>
-    const int MaxPathBytes = 3 * 32767;
-
-    /// <summary>The app_id rows' exe paths in <paramref name="s"/>'s bytes, read <paramref name="chunk"/> bytes at a time: a game's
-    /// WAL or db can be gigabytes (one of 2.6 GB made every fold fail with an overflow when read in one array). A row is matched at
-    /// its ":\" with up to 64 bytes of header before it and up to <paramref name="after"/> bytes of path after it, so a row across
-    /// two reads is matched once both are in.</summary>
-    internal static void ScanRows(Stream s, HashSet<string> paths, int chunk = 4 << 20, int after = MaxPathBytes)
-    {
-        const int Before = 64 + 1;   // RowPath's header and the drive letter
-        var full = Before + chunk + after;
-        var buffer = new byte[Math.Min(full, s.CanSeek ? s.Length + 1 : full)];   // a small file in one read, in its own size
-        int length = 0, from = 1;   // from: the first ':' not looked at yet, with its drive letter before it
-        while (true)
+        const int Window = 16 << 20, Overlap = 1 << 16;
+        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var buf = new byte[Math.Min(s.Length, Window + Overlap)];
+        var kept = 0;
+        for (int n; (n = s.ReadAtLeast(buf.AsSpan(kept), buf.Length - kept, throwOnEndOfStream: false)) > 0;)
         {
-            var eof = false;
-            while (length < buffer.Length && !eof)
-                if (s.Read(buffer, length, buffer.Length - length) is var n && n > 0) length += n;
-                else eof = true;
-            if (!eof && buffer.Length < full)   // it grew while read
-            {
-                Array.Resize(ref buffer, full);
-                continue;
-            }
-            var b = buffer.AsSpan(0, length);
-            var limit = eof ? length : length - after;   // a ':' from here on may have its path's end still to come
-            for (int at = from, i; at < limit && (i = b[at..].IndexOf(@":\"u8)) >= 0 && at + i < limit; at += i + 2)
+            var b = buf.AsSpan(0, kept + n);
+            for (int at = 1, i; at < b.Length && (i = b[at..].IndexOf(@":\"u8)) >= 0; at += i + 2)
                 if (char.IsAsciiLetter((char)b[at + i - 1]) && RowPath(b, at + i - 1) is { } path) paths.Add(path);
-            if (eof) return;
-            var keep = limit - Before;
-            buffer.AsSpan(keep, length - keep).CopyTo(buffer);
-            (length, from) = (length - keep, Before);
+            kept = Math.Min(Overlap, b.Length);
+            b[^kept..].CopyTo(buf);
         }
     }
 

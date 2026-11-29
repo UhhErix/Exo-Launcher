@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Json;
 using SCSKiller.Core.Carved;
 using SCSKiller.Core.FromSoft;
 using SCSKiller.Core.Games;
@@ -2880,9 +2879,14 @@ public sealed partial class ScsKiller : IScsKiller
     /// several times the rate.</summary>
     public static bool ColdWarm(GameRecord rec, string? driverId) => rec.WarmedAt == null || driverId == null || rec.WarmedDriverId != driverId;
 
-    /// <summary>The games' cold rates measured on this driver as one: their plans' items over the time each takes at its rate. Null: none measured.</summary>
-    public static double? MeasuredRate(IEnumerable<GameState> games) =>
-        CompileEstimate.Pool(games.Where(g => g is { PsoPerSecond: > 0, Plan: not null }).Select(g => ((double)PlanItems(g.Plan)!.Value, g.PsoPerSecond!.Value)));
+    /// <summary>The games' measured cold rates as one: their plans' items over the time each takes at its rate. Null: none measured.</summary>
+    public static double? MeasuredRate(IEnumerable<GameState> games)
+    {
+        var m = games.Where(g => g is { PsoPerSecond: > 0, Plan: not null })
+            .Select(g => (Items: (double)PlanItems(g.Plan)!.Value, Rate: g.PsoPerSecond!.Value))
+            .Where(g => g.Items > 0).ToList();
+        return m.Count > 0 ? m.Sum(g => g.Items) / m.Sum(g => g.Items / g.Rate) : null;
+    }
 
     /// <summary>Keeps the last cold warm's rate on a driver as this vendor's rate there (the warms keep their own per game).</summary>
     void SeedWarmRate(double psoPerSecond, string? driverId, bool noflush)
@@ -10041,7 +10045,7 @@ public sealed partial class ScsKiller : IScsKiller
                 return false;
             stamp = $"exe_size={size}\r\nexe_time={time}\r\n" + (arm == null ? "" : $"arm={arm}\r\n") + (pid == null ? "" : BoundTo(int.Parse(pid), long.Parse(started!))) + (risk == null ? "" : RiskLine)
                 + (vendor == null ? "" : "vendor=amd\r\n") + (overlay == null ? "" : $"overlay=1\r\nab_play_s={play}\r\nab_tag={tag}\r\n")
-                + TraversalLines(values.Where(v => v.Key.StartsWith(TraversalPrefix, StringComparison.Ordinal)).ToDictionary(v => v.Key[TraversalPrefix.Length..], v => v.Value))
+                + TraversalLines(values.Where(v => v.Key.StartsWith("traversal_", StringComparison.Ordinal)).ToDictionary(v => v.Key["traversal_".Length..], v => v.Value))
                 + (shaders == null ? "" : ShadersLine) + (outLine == null ? "" : OutLine) + $"sig={sig}\r\n";
         }
         return text == IniOf(cap, next, frames != null, rooted, stamp);
@@ -11715,8 +11719,8 @@ public sealed partial class ScsKiller : IScsKiller
         }
         long lastDone = -1, crashed = 0, unbuilt = 0, known = 0, crashedBefore = 0;   // unbuilt: of the result's Failed (Unbuilt11); crashedBefore: of crashed
         long amdLeftOut = 0;   // pipelines the AMD statics plan left out: shown and stored with unbuilt, never in the result's Failed
-        long keptEarlier = 0, refusedBefore = 0;   // what earlier compiles on this driver created (left out), what the last one refused
         int? failedBy = null;   // TopFailKind of the warm's logs
+        long keptEarlier = 0, refusedBefore = 0;   // what earlier compiles on this driver created (left out), what the last one refused
         long notInPlan = 0;   // what earlier compiles on this driver created that this plan doesn't hold
         Stopwatch? warmClock = null;
         var rtSkipped = false;   // the warm's plan left ray tracing out
@@ -15492,9 +15496,8 @@ public sealed partial class ScsKiller : IScsKiller
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    const string TraversalPrefix = "traversal_";
     // after TraversalKeys, which this file declares first
-    static readonly HashSet<string> SignedLineKeys = new(["vendor", "overlay", "ab_play_s", "ab_tag", .. TraversalKeys.Select(k => TraversalPrefix + k), "shaders", "out"], StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> SignedLineKeys = new(["vendor", "overlay", "ab_play_s", "ab_tag", .. TraversalKeys.Select(k => "traversal_" + k), "shaders", "out"], StringComparer.OrdinalIgnoreCase);
 
     static readonly HashSet<string> StampKeys = new(["exe_size", "exe_time", "arm", "pid", "pid_time", "risk", .. SignedLineKeys, "sig"], StringComparer.OrdinalIgnoreCase);
 

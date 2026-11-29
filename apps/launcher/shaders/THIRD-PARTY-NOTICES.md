@@ -8,7 +8,7 @@ SCSKiller's own licence: GPL-3.0-or-later (LICENSE), with an additional permissi
 
 | Component | Version | Licence | Copyright | Project | Text |
 |---|---|---|---|---|---|
-| .NET runtime (self-contained) | 10.0.14 | MIT | Copyright (c) .NET Foundation and Contributors | https://github.com/dotnet/runtime | [L1](#l1) |
+| .NET runtime (self-contained) | 10.0.12 | MIT | Copyright (c) .NET Foundation and Contributors | https://github.com/dotnet/runtime | [L1](#l1) |
 | Microsoft.Bcl.Memory | 10.0.12 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
 | System.IO.Hashing | 10.0.10 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
 | System.Numerics.Tensors | 10.0.10 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
