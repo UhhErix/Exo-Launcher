@@ -209,10 +209,62 @@ internal static class DeletionGate
 
     private static bool IsExoBackup(string full, string data)
     {
+        if (!IsExoBackupPath(full, data)) return false;
+        var resolvedFull = Path.TrimEndingDirectorySeparator(Resolved(full));
+        var resolvedData = Path.TrimEndingDirectorySeparator(Resolved(data));
+        return IsExoBackupPath(resolvedFull, resolvedData);
+    }
+
+    private static bool IsExoBackupPath(string full, string data)
+    {
+        var trimmedData = Path.TrimEndingDirectorySeparator(data);
         var parent = Path.GetDirectoryName(full);
         var name = Path.GetFileName(full);
-        return parent is not null && parent.Equals(Path.TrimEndingDirectorySeparator(data), StringComparison.OrdinalIgnoreCase)
-               && (name.StartsWith("app.previous", StringComparison.OrdinalIgnoreCase) || name.StartsWith("app.incoming", StringComparison.OrdinalIgnoreCase));
+        if (parent is not null && parent.Equals(trimmedData, StringComparison.OrdinalIgnoreCase)
+            && (name.StartsWith("app.previous", StringComparison.OrdinalIgnoreCase) || name.StartsWith("app.incoming", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        var logsDir = Path.Combine(trimmedData, "logs");
+        if (parent is not null && parent.Equals(logsDir, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(full))
+        {
+            if (name.Equals("app.log", StringComparison.OrdinalIgnoreCase)) return false;
+            return name.EndsWith(".log.1", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".old", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase);
+        }
+        return IsExoDisposableWebViewCache(full, trimmedData);
+    }
+
+    private static bool IsExoDisposableWebViewCache(string full, string trimmedData)
+    {
+        var relative = Path.GetRelativePath(trimmedData, full);
+        if (Path.IsPathFullyQualified(relative) || relative.StartsWith("..", StringComparison.Ordinal))
+            return false;
+        var parts = relative.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 4) return false;
+        if (!parts[0].Equals("webview", StringComparison.OrdinalIgnoreCase)
+            && !parts[0].Equals("epic-webview", StringComparison.OrdinalIgnoreCase)
+            && !parts[0].Equals("gog-webview", StringComparison.OrdinalIgnoreCase)
+            && !parts[0].Equals("gifts-webview", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!parts[1].Equals("EBWebView", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var profile = parts[2];
+        if (!profile.Equals("Default", StringComparison.OrdinalIgnoreCase)
+            && !profile.StartsWith("WV2Profile_", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var leaf = parts[3];
+        if (leaf.Equals("GPUCache", StringComparison.OrdinalIgnoreCase)
+            || leaf.Equals("DawnCache", StringComparison.OrdinalIgnoreCase)
+            || leaf.Equals("DawnGraphiteCache", StringComparison.OrdinalIgnoreCase)
+            || leaf.Equals("DawnWebGPUCache", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (parts.Length >= 5 && leaf.Equals("Cache", StringComparison.OrdinalIgnoreCase)
+            && parts[4].Equals("Cache_Data", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (parts.Length >= 5 && leaf.Equals("Code Cache", StringComparison.OrdinalIgnoreCase)
+            && (parts[4].Equals("js", StringComparison.OrdinalIgnoreCase) || parts[4].Equals("wasm", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return false;
     }
 
     /// <summary>True when the path holds any of the segment sequences, anywhere in it.</summary>

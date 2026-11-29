@@ -159,6 +159,8 @@ internal static class PcIdle
 
     private static bool Presenting() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
 
+    internal static bool IsOnBattery() => OnBattery();
+
     private static bool OnBattery() => GetSystemPowerStatus(out var p) && p.AcLineStatus == 0;
 
     private static long? CpuOf(int pid)

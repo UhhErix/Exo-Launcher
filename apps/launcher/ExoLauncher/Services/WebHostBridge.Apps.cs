@@ -366,7 +366,8 @@ public sealed partial class WebHostBridge
             // confirmed run, its quiet switches where its installer has them (Windows' prompt still asks for rights).
             var (command, kind) = program.Store || edge ? ("", QuietUninstall.Kind.Unknown)
                 : await Task.Run(() => UninstallCommand(program, passed, QuietUninstall.Marker), ct).ConfigureAwait(true);
-            var trail = await Task.Run(() => Orphans.TrailFor(program), ct).ConfigureAwait(true);
+            var snapshot = await Task.Run(() => Orphans.CaptureSnapshot(program), ct).ConfigureAwait(true);
+            var trail = snapshot.ToTrail();
             AppsMemory.ForThisPc.Forget([program.Id]);
             AppLog.Info($"Apps: uninstalling {program.Name} ({(program.Store ? "Store" : program.ProductCode is null ? "own uninstaller" : "MSI")}{(passed ? $", quiet: {QuietUninstall.Name(kind)}" : "")}).");
             return await AutoClear.AfterUninstallAsync<object>(
@@ -427,7 +428,7 @@ public sealed partial class WebHostBridge
     private static async Task<object> JunkCleanAsync(JsonElement p, bool hasParams)
     {
         var ids = hasParams && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("ids", out var list) && list.ValueKind == JsonValueKind.Array
-            ? list.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).Take(10).ToHashSet() : [];
+            ? list.EnumerateArray().Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).Take(32).ToHashSet() : [];
         var found = (await Task.Run(JunkFiles.Scan).ConfigureAwait(true)).Where(item => ids.Contains(item.Id)).ToList();
         if (found.Count == 0) return new { ok = true, bytes = 0L, files = 0, message = (string?)null };
         var what = string.Join(", ", found.Select(item => item.Name.ToLowerInvariant()));

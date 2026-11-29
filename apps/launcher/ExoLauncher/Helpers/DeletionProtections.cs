@@ -26,6 +26,19 @@ internal static class DeletionProtections
         ["Cookies"],
         ["Login Data"],
         ["Local State"],
+        ["Local Storage"],
+        ["Session Storage"],
+        ["Local Extension Settings"],
+        ["Sync Extension Settings"],
+        ["Extension State"],
+        ["IndexedDB"],
+        ["Sessions"],
+        ["Bookmarks"],
+        ["History"],
+        ["Web Data"],
+        ["Preferences"],
+        ["Secure Preferences"],
+        ["Network", "Cookies"],
     ];
 
     /// <summary>Sign-in data, credentials, SSH keys and game saves, by the names they carry (case-insensitive, consecutive).</summary>

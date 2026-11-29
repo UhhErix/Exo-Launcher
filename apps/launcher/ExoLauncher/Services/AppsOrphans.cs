@@ -53,13 +53,15 @@ internal sealed class AppsOrphans(AppServices services)
     // An install folder named for what it holds, not for the app (Edge's is ...\Edge\Application): never a name to look for.
     private static readonly HashSet<string> FolderWords = new(StringComparer.OrdinalIgnoreCase) { "Application", "App", "Apps", "bin", "Program", "Current", "Client", "Launcher", "x64", "x86" };
 
-    private static List<string> NamesOf(string? home, string name)
+    internal static List<string> CandidateNamesFor(string? home, string name)
     {
         var names = new List<string>();
         if (home is not null && Path.GetFileName(home.TrimEnd('\\')) is { } folder && !FolderWords.Contains(folder)) names.Add(folder);
         if (WebHostBridge.BareName(name) is { Length: > 0 } bare) names.Add(bare);
         return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    private static List<string> NamesOf(string? home, string name) => CandidateNamesFor(home, name);
 
     /// <summary>A program's exes once, when it's first remembered: what its crash reports are named for.</summary>
     internal static List<string> ExesOf(InstalledProgram program)
@@ -75,6 +77,13 @@ internal sealed class AppsOrphans(AppServices services)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
+    internal PreUninstallSnapshot CaptureSnapshot(InstalledProgram program, LeftoverScan? scan = null)
+    {
+        var all = InstalledPrograms.List();
+        var extraKeep = new List<string>([PathHelper.AppDataDir, .. Adapters.RecompInstallations.DataFolders(), .. EdgeRemoval.IsEdge(program) ? EdgeRemoval.Shared() : []]);
+        return PreUninstallSnapshot.Capture(program, all, Games(), scan ?? new LeftoverScan(LeftoverScan.ThisPc()), extraKeep);
+    }
+
     /// <summary>
     /// Who a program is, read before it goes: its folder (the deep clean's sure lead), its names (its folder's, and its
     /// own without version or bitness: leads by name only), the executables in its folder (crash reports), its publisher,
@@ -88,14 +97,17 @@ internal sealed class AppsOrphans(AppServices services)
         {
             try
             {
-                exes.AddRange(Directory.EnumerateFiles(home, "*.exe", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true })
+                exes.AddRange(Directory.EnumerateFiles(home, "*.exe", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
                     .Select(Path.GetFileName).OfType<string>()
                     .Where(exe => !exe.StartsWith("unins", StringComparison.OrdinalIgnoreCase) && !exe.Equals("Uninstall.exe", StringComparison.OrdinalIgnoreCase))
-                    .Take(40));
+                    .Take(60));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-        var others = InstalledPrograms.List().Where(other => other.Id != program.Id && !other.Store && other.Location is not null).Select(other => other.Location!);
+        var all = InstalledPrograms.List();
+        var otherPrograms = all.Where(other => other.Id != program.Id).ToList();
+        var others = otherPrograms.Where(other => !other.Store && other.Location is not null).Select(other => other.Location!);
+        var siblingNames = PreUninstallSnapshot.CollectSiblingNames(otherPrograms);
         return new Trail(program.Name)
         {
             Homes = home is null ? [] : [home],
@@ -108,6 +120,7 @@ internal sealed class AppsOrphans(AppServices services)
             ProductCode = program.ProductCode,
             HomeHeld = program.Care == InstalledPrograms.Cares.Store ? StoreHome : null,
             Keep = [.. others, .. Games(), PathHelper.AppDataDir, .. Adapters.RecompInstallations.DataFolders(), .. EdgeRemoval.IsEdge(program) ? EdgeRemoval.Shared() : []],
+            SiblingNames = siblingNames.Order(StringComparer.OrdinalIgnoreCase).ToList(),
         };
     }
 

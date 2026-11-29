@@ -939,7 +939,7 @@
     "ExoLauncher/Services/InterruptMode.Native.cs": 48,
     "ExoLauncher/Services/InterruptMode.cs": 84,
     "ExoLauncher/Services/JunkAutoClean.cs": 42,
-    "ExoLauncher/Services/JunkFiles.cs": 29,
+    "ExoLauncher/Services/JunkFiles.cs": 24,
     "ExoLauncher/Services/Keep.cs": 93,
     "ExoLauncher/Services/KeepContext.cs": 25,
     "ExoLauncher/Services/KeepEvidence.cs": 45,

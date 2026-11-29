@@ -28,6 +28,7 @@ internal sealed record InstalledProgram(
 internal static class InstalledPrograms
 {
     internal const string UninstallPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    private const string Wow64UninstallPath = @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 
     /// <summary>
     /// Why a program is handled with care: Exo itself and anti-cheat are never removed here (anti-cheat goes with its game);
@@ -57,24 +58,112 @@ internal static class InstalledPrograms
     internal static List<InstalledProgram> List()
     {
         var found = new List<InstalledProgram>();
-        foreach (var (hive, view, tag) in new[] { (RegistryHive.LocalMachine, RegistryView.Registry64, "HKLM"), (RegistryHive.LocalMachine, RegistryView.Registry32, "HKLM32"), (RegistryHive.CurrentUser, RegistryView.Registry64, "HKCU") })
-            found.AddRange(Desktop(hive, view, tag));
+        foreach (var (hive, view, subPath, tag) in new[]
+        {
+            (RegistryHive.LocalMachine, RegistryView.Registry64, UninstallPath, "HKLM"),
+            (RegistryHive.LocalMachine, RegistryView.Registry32, UninstallPath, "HKLM32"),
+            (RegistryHive.CurrentUser, RegistryView.Registry64, UninstallPath, "HKCU"),
+            (RegistryHive.CurrentUser, RegistryView.Registry64, Wow64UninstallPath, "HKCU32"),
+        })
+            found.AddRange(Desktop(hive, view, subPath, tag));
         found.AddRange(StoreApps());
         // One program in two views (a 32-bit installer that wrote both, or HKLM and HKCU): the first listed stays.
-        return found.GroupBy(program => (program.Name.ToUpperInvariant(), program.Version, program.Store))
-            .Select(group => group.First())
-            .OrderBy(program => program.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return Deduplicate(found);
+    }
+
+    internal static List<InstalledProgram> Deduplicate(IEnumerable<InstalledProgram> programs)
+    {
+        var byName = programs
+            .GroupBy(program => (program.Name.Trim().ToUpperInvariant(), program.Version?.Trim()?.ToUpperInvariant() ?? "", program.Store))
+            .Select(group => MergeGroup(group.ToList()))
+            .ToList();
+
+        var merged = new List<InstalledProgram>(byName.Count);
+        var byLocationAndBare = new Dictionary<(string Location, string Bare), int>();
+        var byProductCode = new Dictionary<Guid, int>();
+        foreach (var program in byName)
+        {
+            var matchedIndex = -1;
+            Guid parsedProduct = Guid.Empty;
+            var hasProductCode = !program.Store && program.ProductCode is { Length: > 0 } code && Guid.TryParse(code, out parsedProduct);
+            if (hasProductCode && byProductCode.TryGetValue(parsedProduct, out var prodIndex))
+                matchedIndex = prodIndex;
+
+            (string Location, string Bare)? locKey = null;
+            if (!program.Store && program.Location is { Length: > 0 } loc)
+            {
+                locKey = (loc.TrimEnd('\\').ToUpperInvariant(), WebHostBridge.BareName(program.Name).ToUpperInvariant());
+                if (matchedIndex < 0 && byLocationAndBare.TryGetValue(locKey.Value, out var existingIndex))
+                    matchedIndex = existingIndex;
+            }
+
+            if (matchedIndex >= 0)
+            {
+                var updated = MergePair(merged[matchedIndex], program);
+                merged[matchedIndex] = updated;
+                if (hasProductCode) byProductCode.TryAdd(parsedProduct, matchedIndex);
+                if (locKey is not null) byLocationAndBare.TryAdd(locKey.Value, matchedIndex);
+                continue;
+            }
+
+            var index = merged.Count;
+            merged.Add(program);
+            if (hasProductCode) byProductCode[parsedProduct] = index;
+            if (locKey is not null) byLocationAndBare[locKey.Value] = index;
+        }
+
+        return merged.OrderBy(program => program.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    private static InstalledProgram MergeGroup(List<InstalledProgram> group)
+    {
+        var best = group[0];
+        for (var i = 1; i < group.Count; i++)
+            best = MergePair(best, group[i]);
+        return best;
+    }
+
+    private static InstalledProgram MergePair(InstalledProgram primary, InstalledProgram secondary)
+    {
+        var keep = Score(secondary) > Score(primary) ? secondary : primary;
+        var other = ReferenceEquals(keep, primary) ? secondary : primary;
+        return keep with
+        {
+            Publisher = keep.Publisher ?? other.Publisher,
+            Version = keep.Version ?? other.Version,
+            InstalledOn = keep.InstalledOn ?? other.InstalledOn,
+            Bytes = keep.Bytes is > 0 && other.Bytes is > 0 ? Math.Max(keep.Bytes.Value, other.Bytes.Value) : keep.Bytes ?? other.Bytes,
+            Location = keep.Location ?? other.Location,
+            Icon = keep.Icon ?? other.Icon,
+            Uninstall = keep.Uninstall ?? other.Uninstall,
+            ProductCode = keep.ProductCode ?? other.ProductCode,
+            Quiet = keep.Quiet ?? other.Quiet,
+            Bundle = keep.Bundle || other.Bundle,
+        };
+    }
+
+    private static int Score(InstalledProgram program)
+    {
+        var score = 0;
+        if (program.Uninstall is { Length: > 0 }) score += 8;
+        if (program.Quiet is { Length: > 0 }) score += 4;
+        if (program.Location is { Length: > 0 }) score += 4;
+        if (program.Bytes is > 0) score += 2;
+        if (program.Publisher is { Length: > 0 }) score += 1;
+        if (program.Version is { Length: > 0 }) score += 2;
+        if (program.ProductCode is { Length: > 0 }) score += 2;
+        return score;
     }
 
     internal static InstalledProgram? Find(string id) => List().FirstOrDefault(program => program.Id == id);
 
-    private static IEnumerable<InstalledProgram> Desktop(RegistryHive hive, RegistryView view, string tag)
+    private static IEnumerable<InstalledProgram> Desktop(RegistryHive hive, RegistryView view, string uninstallPath, string tag)
     {
         var list = new List<InstalledProgram>();
         try
         {
             using var root = RegistryKey.OpenBaseKey(hive, view);
-            using var uninstall = root.OpenSubKey(UninstallPath);
+            using var uninstall = root.OpenSubKey(uninstallPath);
             if (uninstall is null) return list;
             foreach (var name in uninstall.GetSubKeyNames())
             {
@@ -105,18 +194,30 @@ internal static class InstalledPrograms
         // A command keeps its quotes ("C:\Program Files (x86)\Steam\steam.exe" steam://uninstall/730): trimmed of them, its
         // uninstaller couldn't be found and an installed game read as one whose uninstaller is gone.
         var command = entry.GetValue("UninstallString") is string raw && raw.Trim() is { Length: > 0 } whole ? whole : msi ? $"MsiExec.exe /X{keyName}" : null;
-        var location = Folder(Text(entry, "InstallLocation")) ?? FolderOf(Text(entry, "DisplayIcon")) ?? FolderOf(command);
-        var bytes = entry.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : location is not null && Measured.TryGetValue(location, out var size) ? size : (long?)null;
+        var quiet = Text(entry, "QuietUninstallString");
+        var productCode = msi ? keyName : QuietUninstall.ExtractMsiProductCode(command) ?? QuietUninstall.ExtractMsiProductCode(quiet);
+        var location = Folder(Text(entry, "InstallLocation")) ?? FolderOf(Text(entry, "DisplayIcon")) ?? FolderOf(command) ?? FolderOf(quiet);
+        var bytes = ParseEstimatedSize(entry.GetValue("EstimatedSize")) ?? (location is not null && Measured.TryGetValue(location, out var size) ? size : (long?)null);
         var publisher = Text(entry, "Publisher");
         var care = CareFor(name, publisher, null);
         var noRemove = entry.GetValue("NoRemove") is int no && no == 1;
+        var hiveLabel = tag.StartsWith("HKCU", StringComparison.Ordinal) ? "HKCU" : "HKLM";
+        var subPath = tag is "HKLM32" or "HKCU32" ? @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" : UninstallPath;
         return new InstalledProgram(
             $"{tag}:{keyName}", name, publisher, Text(entry, "DisplayVersion"), Date(Text(entry, "InstallDate")), bytes, location,
             IconPath(Text(entry, "DisplayIcon")), Store: false, Machine: tag.StartsWith("HKLM", StringComparison.Ordinal),
-            command, msi ? keyName : null, null, Removable(name, command, noRemove, care), care,
-            ReplacedFor(name, null), $@"{(tag == "HKCU" ? "HKCU" : "HKLM")}\{(tag == "HKLM32" ? @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" : UninstallPath)}\{keyName}",
-            Text(entry, "QuietUninstallString"), entry.GetValue("BundleCachePath") is string || entry.GetValue("BundleProviderKey") is string);
+            command, productCode, null, Removable(name, command, noRemove, care), care,
+            ReplacedFor(name, null), $@"{hiveLabel}\{subPath}\{keyName}",
+            quiet, entry.GetValue("BundleCachePath") is string || entry.GetValue("BundleProviderKey") is string);
     }
+
+    internal static long? ParseEstimatedSize(object? raw) => raw switch
+    {
+        int i when i != 0 && i != -1 => unchecked((uint)i) * 1024L,
+        long l when l > 0 => Math.Min(l, long.MaxValue / 1024L) * 1024L,
+        string s when ulong.TryParse(s.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var u) && u > 0 && u < uint.MaxValue => (long)Math.Min(u, (ulong)long.MaxValue / 1024UL) * 1024L,
+        _ => null,
+    };
 
     // Edge says NoRemove but goes from here with WebView2 kept (EdgeRemoval); WebView2 is what Exo runs on, so it stays.
     private static bool Removable(string name, string? command, bool noRemove, string? care) =>
@@ -171,23 +272,46 @@ internal static class InstalledPrograms
                 new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = stop.Token },
                 program =>
                 {
-                    long total = 0;
-                    var flat = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-                    var folders = new Stack<DirectoryInfo>([new DirectoryInfo(program.Location!)]);
-                    while (folders.TryPop(out var folder))
-                    {
-                        if (stop.IsCancellationRequested) return;
-                        foreach (var file in folder.EnumerateFiles("*", flat)) total += file.Length;
-                        // A store's game library inside its folder (Steam's steamapps) is the games, not the app.
-                        foreach (var sub in folder.EnumerateDirectories("*", flat))
-                            if (!GameLibraries.Contains(sub.Name, StringComparer.OrdinalIgnoreCase)) folders.Push(sub);
-                    }
+                    var total = MeasureFolderSize(program.Location!, stop.Token);
+                    if (stop.IsCancellationRequested) return;
                     Measured[program.Location!] = total;
                     any = true;
                 });
         }
         catch (OperationCanceledException) { }
         return any;
+    }
+
+    internal static long MeasureFolderSize(string rootPath, CancellationToken ct = default)
+    {
+        long total = 0;
+        var flat = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        var folders = new Stack<DirectoryInfo>();
+        try
+        {
+            if (!Directory.Exists(rootPath) || (File.GetAttributes(rootPath) & FileAttributes.ReparsePoint) != 0)
+                return 0;
+            folders.Push(new DirectoryInfo(rootPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+
+        while (folders.TryPop(out var folder))
+        {
+            if (ct.IsCancellationRequested) return total;
+            try
+            {
+                foreach (var file in folder.EnumerateFiles("*", flat))
+                {
+                    if ((file.Attributes & FileAttributes.ReparsePoint) == 0)
+                        total += file.Length;
+                }
+                // A store's game library inside its folder (Steam's steamapps) is the games, not the app.
+                foreach (var sub in folder.EnumerateDirectories("*", flat))
+                    if (!GameLibraries.Contains(sub.Name, StringComparer.OrdinalIgnoreCase)) folders.Push(sub);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return total;
     }
 
     /// <summary>Why Exo is careful with a program, by its name, publisher and package (null: it isn't).</summary>
