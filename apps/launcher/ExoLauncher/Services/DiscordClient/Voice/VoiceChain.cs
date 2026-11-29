@@ -44,6 +44,10 @@ internal sealed class VoiceChain : IDisposable
     /// <summary>The level the leveler brings a voice to (dBFS, its frames' mean), and a kept tuning's gain toward.</summary>
     internal const float SpeakingDb = -22f;
     private readonly SpeechLeveler _leveler = new(SpeakingDb);
+    private readonly SoftKneeLimiter _limiter = new();
+    private SileroVad? _vad;
+    private Task<SileroVad?>? _vadLoading;
+    private int _vadRetryIn;
     private readonly MicSense _sense = new();
     private readonly LiveTune _live = new();
     private int? _liveLimit;
@@ -134,6 +138,8 @@ internal sealed class VoiceChain : IDisposable
     {
         _focus?.Mute();
         _gate.Mute();
+        _vad?.Reset();
+        _limiter.Reset();
         _sending = false;
         _leadCount = 0;
         _leadReady = false;
@@ -318,7 +324,10 @@ internal sealed class VoiceChain : IDisposable
             // The gate judges what suppression left (Discord's gate reads Krisp's verdict the same way), against the sound it came from.
             var behind = Math.Min(DelaySamples / Opus.FrameSamples, 30);
             var knock = (_knocks >> behind & 1) != 0;
-            open = _gate.Voiced(frame, processing.AutoSensitivity, processing.Threshold, heard, speech, knock);
+            float? vadProb = null;
+            if (processing.AutoSensitivity && !focus && !Recording && suppression != "loading" && Vad() is { Failed: false } vad)
+                vadProb = vad.Process(frame);
+            open = _gate.Voiced(frame, processing.AutoSensitivity, processing.Threshold, heard, speech, knock, vadProb);
             // While suppression is still loading the raw room would pass the gate: hold everything until it is on
             // (the first seconds of a call went out uncleaned before, fan and all).
             if (suppression == "loading") open = false;
@@ -359,6 +368,11 @@ internal sealed class VoiceChain : IDisposable
             if (agc2 is null && !systemGain) _leveler.Process(frame, open && !held);
         }
         if (!focus && agc2 is not null) agc2.Process(frame);
+        if (!focus && (exo || agc2 is not null))
+        {
+            _limiter.Process(frame);
+            DelaySamples += _limiter.LookaheadSamples;
+        }
         if (focus)
         {
             _focus ??= new VoiceFocus();
@@ -450,6 +464,8 @@ internal sealed class VoiceChain : IDisposable
             mine.Learns = false;
             _myVoice = mine;
         }
+        if (processing.AutoSensitivity && !Recording && _vad is null && VoiceModels.VadReady())
+            _vad = SileroVad.Create();
         if (!processing.NoiseSuppression || processing.Suppressor == "standard") return true;
         _suppressor ??= NoiseSuppressor.Create();
         if (_suppressor is not null) _suppressor.NeverLight = Offline;
@@ -461,13 +477,15 @@ internal sealed class VoiceChain : IDisposable
     // (shouting, excited) is as loud or louder, and was what the voiceprint misjudged and held back, again and again, while
     // they played. Their level is learned from what goes out as theirs, from the level a tuned mic brings speech to.
     internal const float CloseDb = 8f;
-    private float _yourDb = SpeechLeveler.TargetDb;
+    private float _yourDb = float.NaN;
 
     /// <summary>A frame at <paramref name="db"/> is as loud as the user's own voice at <paramref name="yourDb"/>: never held back.</summary>
-    internal static bool AsLoudAs(float db, float yourDb) => db >= yourDb - CloseDb;
+    internal static bool AsLoudAs(float db, float yourDb) => float.IsNaN(yourDb) || db >= yourDb - CloseDb;
 
     /// <summary>The user's level after a frame of theirs: about the last 1.5 s of talking (75 frames), kept to a voice's range so a shout or a whisper never runs off with it.</summary>
-    internal static float YourLevel(float yourDb, float db) => db > -70f ? Math.Clamp(yourDb + (db - yourDb) / 75, -40f, -10f) : yourDb;
+    internal static float YourLevel(float yourDb, float db) => db > -70f
+        ? (float.IsNaN(yourDb) ? Math.Clamp(db, -40f, -10f) : Math.Clamp(yourDb + (db - yourDb) / 75, -40f, -10f))
+        : yourDb;
 
     // The voiceprint and model are read off the audio thread; until they are, nothing is held back.
     /// <summary>Only My Voice's safety stop came in this chain: it held back the user's own speech and stopped holding back.</summary>
@@ -510,12 +528,27 @@ internal sealed class VoiceChain : IDisposable
 
     private NeuralNoiseSuppressor? NeuralSuppressor(VoiceProcessing processing)
     {
-        if (Offline || !ExoVoiceMl.EnsureLoaded()) return null;
+        if (Offline) return null;
         if (!string.Equals(_lastVoiceTierPref, processing.VoiceTier, StringComparison.Ordinal))
         {
             _lastVoiceTierPref = processing.VoiceTier;
             _hqOverBudget = false;
         }
+        var tier = VoiceTierPolicy.NormalizeTier(processing.VoiceTier);
+        var wantNeural = processing.Suppressor != "exo-dfn3"
+            && ((processing.OnlyMyVoice && processing.VoiceIsolation && VoiceModels.VoxLockReady())
+                || tier is "hq" or "cpu");
+        if (!wantNeural)
+        {
+            if (_neural is not null)
+            {
+                _neural.Dispose();
+                _neural = null;
+                _neuralTier = VoiceModelTier.FallbackDfn3;
+            }
+            return null;
+        }
+        if (!ExoVoiceMl.EnsureLoaded()) return null;
         var gameInForeground = GameRunningNow();
         var want = VoiceTierPolicy.SelectTier(
             processing.Suppressor,
@@ -614,6 +647,35 @@ internal sealed class VoiceChain : IDisposable
     }
 
 
+    internal void SetVadForTests(SileroVad? vad)
+    {
+        _vad?.Dispose();
+        _vad = vad;
+    }
+
+    private SileroVad? Vad()
+    {
+        if (_vad is { Failed: false }) return _vad;
+        if (_vad is not null)
+        {
+            _vad.Dispose();
+            _vad = null;
+            _vadRetryIn = 250;
+            return null;
+        }
+        if (Offline) return null;
+        if (_vadLoading is { IsCompleted: true } done)
+        {
+            _vadLoading = null;
+            _vad = done.IsCompletedSuccessfully ? done.Result : null;
+            if (_vad is null) _vadRetryIn = 100;
+            return _vad;
+        }
+        if (_vadLoading is null && --_vadRetryIn <= 0)
+            _vadLoading = Task.Run(SileroVad.Create);
+        return null;
+    }
+
     private WebRtcAgc2? Agc2()
     {
         if (_agc2 is not null || _agc2Failed) return _agc2;
@@ -632,6 +694,10 @@ internal sealed class VoiceChain : IDisposable
         _suppressor = null;
         _neural?.Dispose();
         _neural = null;
+        _vad?.Dispose();
+        _vad = null;
+        _vadLoading?.ContinueWith(t => t.Result?.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        _vadLoading = null;
         _neuralLoading?.ContinueWith(t => t.Result?.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _neuralLoading = null;
         // One still loading is let go of when it is in.

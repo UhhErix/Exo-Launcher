@@ -54,6 +54,8 @@ internal sealed class MicSense
 
     /// <summary>A frame this far over the room's floor while the gate held it shut is talking too quiet to open it.</summary>
     internal const float AboveFloorDb = 15f;
+    internal const float AutoLiftBelowDb = -32f;
+    internal const float AutoLiftTargetDb = -26f;
     /// <summary>The most Exo adds on its own to a quiet microphone (no Voice Tune kept for it).</summary>
     internal const float AutoGainCapDb = 18f;
 
@@ -130,7 +132,7 @@ internal sealed class MicSense
         var heard = _heard + _held;
         if (heard < Learned) return 0f;
         var level = (_speechDb * _heard + _heldDb * _held) / heard;
-        return level < QuietVoiceDb ? Math.Clamp(QuietVoiceDb + 6f - level, 0f, AutoGainCapDb) : 0f;
+        return level < AutoLiftBelowDb ? Math.Clamp(AutoLiftTargetDb - level, 0f, AutoGainCapDb) : 0f;
     }
 
     /// <summary>What the sound says now; <paramref name="addedDb"/> is what the chain adds to it.</summary>

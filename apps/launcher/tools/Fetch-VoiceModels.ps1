@@ -20,7 +20,7 @@ $pins = @([regex]::Matches((Get-Content $pinFile -Raw), $pattern) | ForEach-Obje
         Sha256 = $_.Groups[6].Value
     }
 })
-if ($pins.Count -ne 3) { throw "Expected 3 voice model pins in $pinFile, found $($pins.Count)." }
+if ($pins.Count -ne 4) { throw "Expected 4 voice model pins in $pinFile, found $($pins.Count)." }
 
 function Test-Pin($pin, [string]$path) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
@@ -34,18 +34,35 @@ if (-not $Destination) {
     if (-not $Destination) { throw "No ExoLauncher\bin\x64\$Configuration\<tfm>\win-x64 folder; build Exo first or pass -Destination." }
 }
 
+$upstreamFallbacks = @{
+    'silero_vad_16k_op15.onnx' = 'https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad_16k_op15.onnx'
+}
+
 $cache = Join-Path $repo 'artifacts\voice-models'
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
 foreach ($pin in $pins) {
     $cached = Join-Path $cache $pin.Name
     if (Test-Pin $pin $cached) { continue }
     $partial = "$cached.download"
-    $url = "https://github.com/$($pin.Owner)/$($pin.Repo)/releases/download/$($pin.Tag)/$($pin.Name)"
+    $urls = @("https://github.com/$($pin.Owner)/$($pin.Repo)/releases/download/$($pin.Tag)/$($pin.Name)")
+    if ($upstreamFallbacks.ContainsKey($pin.Name)) { $urls += $upstreamFallbacks[$pin.Name] }
     Write-Host "Downloading $($pin.Name) ($([math]::Round($pin.Size / 1MB, 1)) MB)"
-    Invoke-WebRequest -Uri $url -OutFile $partial -UseBasicParsing
+    $downloadedFrom = $null
+    $lastError = $null
+    foreach ($url in $urls) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $partial -UseBasicParsing
+            $downloadedFrom = $url
+            break
+        } catch {
+            $lastError = $_
+            Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $downloadedFrom) { throw $lastError }
     if (-not (Test-Pin $pin $partial)) {
         Remove-Item -LiteralPath $partial -Force
-        throw "$($pin.Name) from $url doesn't match its pinned size and SHA-256."
+        throw "$($pin.Name) from $downloadedFrom doesn't match its pinned size and SHA-256."
     }
     Move-Item -LiteralPath $partial $cached -Force
 }

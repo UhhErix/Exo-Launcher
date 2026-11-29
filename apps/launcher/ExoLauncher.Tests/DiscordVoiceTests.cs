@@ -492,7 +492,7 @@ public sealed class VoiceChainTests
             Assert.Equal(("exo", "exo", true), (processing.Profile, processing.Suppressor, processing.NoiseSuppression));
             Assert.True(processing.EchoCancellation);
             Assert.True(processing.AutoSensitivity);
-            Assert.Equal("auto", processing.VoiceTier);
+            Assert.Equal("cpu", processing.VoiceTier);
             Assert.False(processing.MicAutoGain);
             Assert.True(processing.PushToTalk);
             Assert.Equal(120, processing.PttDelay);

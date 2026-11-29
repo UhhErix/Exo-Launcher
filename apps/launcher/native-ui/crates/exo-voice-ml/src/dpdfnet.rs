@@ -136,6 +136,9 @@ pub struct DpdfNetStream {
     state: Vec<f32>,
     noisy_ring: Vec<Vec<f32>>,
     noisy_ring_idx: usize,
+    in_power_ring: [f64; ATTN_DELAY_HOPS + 1],
+    in_power_idx: usize,
+    last_hop_speech_db: f32,
     in_spec_name: CString,
     in_state_name: CString,
     out_spec_name: CString,
@@ -228,6 +231,9 @@ impl DpdfNetStream {
             state,
             noisy_ring,
             noisy_ring_idx: 0,
+            in_power_ring: [0.0; ATTN_DELAY_HOPS + 1],
+            in_power_idx: 0,
+            last_hop_speech_db: -15.0,
             in_spec_name: CString::new("spec").unwrap(),
             in_state_name: CString::new("state_in").unwrap(),
             out_spec_name: CString::new("spec_e").unwrap(),
@@ -324,6 +330,18 @@ impl DpdfNetStream {
         out_hop.copy_from_slice(&self.ola[..self.hop]);
         self.ola.copy_within(self.hop..self.n_fft, 0);
         self.ola[keep..self.n_fft].fill(0.0);
+
+        let cur_in_pow =
+            in_hop.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / self.hop as f64;
+        let out_pow = out_hop
+            .iter()
+            .map(|&s| (s as f64) * (s as f64))
+            .sum::<f64>()
+            / self.hop as f64;
+        let delayed_in_pow = self.in_power_ring[self.in_power_idx];
+        self.in_power_ring[self.in_power_idx] = cur_in_pow;
+        self.in_power_idx = (self.in_power_idx + 1) % self.in_power_ring.len();
+        self.last_hop_speech_db = estimate_speech_db(delayed_in_pow, out_pow);
         Ok(())
     }
 
@@ -336,13 +354,11 @@ impl DpdfNetStream {
             self.mono48.resize(frames, 0.0);
             self.out48.resize(frames, 0.0);
         }
-        let mut in_power = 0.0f64;
         for i in 0..frames {
-            let m = 0.5 * (stereo[i * 2] + stereo[i * 2 + 1]);
-            self.mono48[i] = m;
-            in_power += (m as f64) * (m as f64);
+            self.mono48[i] = 0.5 * (stereo[i * 2] + stereo[i * 2 + 1]);
         }
 
+        let mut speech_db = -15.0f32;
         if self.sample_rate == 16000 && frames.is_multiple_of(3 * self.hop) {
             let n16 = frames / 3;
             if self.mono16_in.len() != n16 {
@@ -360,6 +376,7 @@ impl DpdfNetStream {
                     res = Err(e);
                     break;
                 }
+                speech_db = speech_db.max(self.last_hop_speech_db);
                 self.mono16_out[off..off + self.hop].copy_from_slice(&hop_out);
                 off += self.hop;
             }
@@ -378,6 +395,7 @@ impl DpdfNetStream {
                     res = Err(e);
                     break;
                 }
+                speech_db = speech_db.max(self.last_hop_speech_db);
                 self.out48[off..off + self.hop].copy_from_slice(&hop_out);
                 off += self.hop;
             }
@@ -388,14 +406,11 @@ impl DpdfNetStream {
             return Err("unsupported frame size for dpdfnet sample rate".to_string());
         }
 
-        let mut out_power = 0.0f64;
         for i in 0..frames {
             let s = self.out48[i].clamp(-1.0, 1.0);
-            out_power += (s as f64) * (s as f64);
             stereo[i * 2] = s;
             stereo[i * 2 + 1] = s;
         }
-        let speech_db = estimate_speech_db(in_power / frames as f64, out_power / frames as f64);
         self.last_speech_db = speech_db;
         Ok(speech_db)
     }

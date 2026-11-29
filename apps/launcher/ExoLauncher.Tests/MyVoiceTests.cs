@@ -32,6 +32,8 @@ public sealed class MyVoiceTests
         // The level follows the user's talking, a frame at a time, and a shout or silence can't run off with it.
         Assert.Equal(-24f + 10f / 75, VoiceChain.YourLevel(-24f, -14f), 3);
         Assert.Equal(-24f, VoiceChain.YourLevel(-24f, -100f));
+        Assert.True(VoiceChain.AsLoudAs(-40f, float.NaN));
+        Assert.Equal(-39f, VoiceChain.YourLevel(float.NaN, -39f), 3);
         var level = -24f;
         for (var i = 0; i < 2000; i++) level = VoiceChain.YourLevel(level, 0f);
         Assert.Equal(-10f, level);

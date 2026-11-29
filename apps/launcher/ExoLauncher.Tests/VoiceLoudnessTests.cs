@@ -508,7 +508,7 @@ public sealed class VoiceLoudnessSettingsTests
         Assert.Contains("DiscordVoiceTargetLufs", AccountSyncMap.DeviceSettings);
         Assert.Contains("DiscordMicAutoGain", AccountSyncMap.DeviceSettings);
 
-        using (var doc = JsonDocument.Parse("""{"evenVoices":false,"voiceTargetLufs":-24,"micAutoGain":true,"noiseSuppression":false,"echoCancellation":false,"autoSensitivity":false,"pushToTalk":true,"pttDelay":150}"""))
+        using (var doc = JsonDocument.Parse("""{"evenVoices":false,"voiceTargetLufs":-24,"micAutoGain":true,"noiseSuppression":false,"echoCancellation":false,"autoSensitivity":false,"pushToTalk":true,"pttDelay":150,"onlyMyVoice":true}"""))
             WebHostBridge.ApplyClientSettings(settings, doc.RootElement, true, "custom", null);
         Assert.True(settings.DiscordEvenVoices);
         Assert.Equal(-20, settings.DiscordVoiceTargetLufs);
@@ -518,6 +518,11 @@ public sealed class VoiceLoudnessSettingsTests
         Assert.True(settings.DiscordAutoSensitivity);
         Assert.True(settings.DiscordPushToTalk);
         Assert.Equal(150, settings.DiscordPttDelay);
+        Assert.True(settings.DiscordOnlyMyVoice);
+
+        using (var doc = JsonDocument.Parse("""{"onlyMyVoice":false}"""))
+            WebHostBridge.ApplyClientSettings(settings, doc.RootElement, true, "exo", null);
+        Assert.False(settings.DiscordOnlyMyVoice);
 
         var legacyJson = """{"DiscordEvenVoices":false,"DiscordVoiceTargetLufs":-24,"DiscordMicAutoGain":true,"DiscordNoiseSuppression":false,"DiscordInputProfile":"custom"}""";
         var restored = JsonSerializer.Deserialize<AppSettings>(legacyJson)!;

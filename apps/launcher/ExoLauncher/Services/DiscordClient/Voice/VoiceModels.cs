@@ -24,8 +24,12 @@ internal static class VoiceModels
         "UhhErix", "Exo-Launcher", "voice-models-v2", "nemo_en_titanet_small.onnx",
         40_257_283, "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e");
 
+    internal static readonly GitHubReleaseAsset SileroVadAsset = new(
+        "UhhErix", "Exo-Launcher", "voice-models-v2", "silero_vad_16k_op15.onnx",
+        1_250_932, "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b");
+
     internal static IReadOnlyList<GitHubReleaseAsset> Bundled { get; } =
-        [DpdfNetBaselineAsset, DpdfNet48kHrAsset, TitaNetAsset];
+        [DpdfNetBaselineAsset, DpdfNet48kHrAsset, TitaNetAsset, SileroVadAsset];
 
     internal static readonly string[] RetiredModelDownloads =
     [
@@ -62,10 +66,12 @@ internal static class VoiceModels
 
     internal static string BaselineModelPath { get; set; } = ModelPath(DpdfNetBaselineAsset);
     internal static string HighQualityModelPath { get; set; } = ModelPath(DpdfNet48kHrAsset);
+    internal static string VadModelPath { get; set; } = ModelPath(SileroVadAsset);
     internal static string EnrollmentAudioPath { get; set; } = Path.Combine(VoiceDir, "my-voice-enroll.bin");
 
     private static (long Size, DateTime Written, bool Whole)? _baselineChecked;
     private static (long Size, DateTime Written, bool Whole)? _hqChecked;
+    private static (long Size, DateTime Written, bool Whole)? _vadChecked;
 
     private static bool CheckPinned(GitHubReleaseAsset asset, string path, ref (long Size, DateTime Written, bool Whole)? cache)
     {
@@ -79,6 +85,7 @@ internal static class VoiceModels
 
     internal static bool BaselineReady() => CheckPinned(DpdfNetBaselineAsset, BaselineModelPath, ref _baselineChecked);
     internal static bool HighQualityReady() => CheckPinned(DpdfNet48kHrAsset, HighQualityModelPath, ref _hqChecked);
+    internal static bool VadReady() => CheckPinned(SileroVadAsset, VadModelPath, ref _vadChecked);
     internal static bool VoxLockReady() => false;
 
     internal static void SaveEnrollmentAudio(ReadOnlySpan<float> voice16k)
@@ -128,7 +135,7 @@ internal static class VoiceModels
 
 internal static class VoiceTierPolicy
 {
-    internal const double MaxCpuRtf = 0.20;
+    internal const double MaxCpuRtf = 0.55;
     internal const double MinGameGpuHeadroomMs = 0.30;
     internal const int HighEndCpuCoreThreshold = 12;
 
@@ -149,11 +156,7 @@ internal static class VoiceTierPolicy
         int cpuLogicalCores)
     {
         if (!hqReady) return false;
-        var norm = NormalizeTier(tier);
-        if (norm == "cpu") return false;
-        if (gameInForeground && gpuHeadroomMs < MinGameGpuHeadroomMs) return false;
-        if (norm == "hq") return true;
-        return !gameInForeground && (gpuHeadroomMs >= MinGameGpuHeadroomMs || cpuLogicalCores >= HighEndCpuCoreThreshold);
+        return NormalizeTier(tier) == "hq";
     }
 
     internal static VoiceModelTier SelectTier(
@@ -171,7 +174,8 @@ internal static class VoiceTierPolicy
         if (onlyMyVoiceWithIsolation && voxLockReady) return VoiceModelTier.VoxLockTse;
         if (ShouldUseHighQuality(voiceTier, hqReady, gameInForeground, gpuHeadroomMs, cpuLogicalCores))
             return VoiceModelTier.DpdfNet48kHr;
-        if (baselineReady) return VoiceModelTier.DpdfNetBaseline;
+        if (NormalizeTier(voiceTier) == "cpu" && baselineReady)
+            return VoiceModelTier.DpdfNetBaseline;
         return VoiceModelTier.FallbackDfn3;
     }
 }
