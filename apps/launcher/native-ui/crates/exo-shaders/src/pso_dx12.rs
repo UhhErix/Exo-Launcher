@@ -103,10 +103,10 @@ impl Dx12WarmContext {
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)
                 .map_err(|e| format!("D3D12CreateDevice failed: {e}"))?;
             let device = device.ok_or_else(|| "D3D12CreateDevice returned null".to_string())?;
-            let empty_rs_blob = Self::empty_root_signature_blob()?;
+            let empty_rs_blob = Self::benchmark_root_signature_blob()?;
             let empty_root_sig: ID3D12RootSignature = device
                 .CreateRootSignature(0, &empty_rs_blob)
-                .map_err(|e| format!("CreateRootSignature(empty) failed: {e}"))?;
+                .map_err(|e| format!("CreateRootSignature(default) failed: {e}"))?;
             Ok(Self {
                 device,
                 vendor_id: best_vendor,
@@ -253,6 +253,10 @@ impl Dx12WarmContext {
             )?;
             Ok(size)
         }
+    }
+
+    pub fn compile_hlsl_source(source: &str, entry: &str, target: &str) -> Result<Vec<u8>, String> {
+        compile_hlsl_source(source, entry, target)
     }
 
     pub fn compile_hlsl_corpus(
@@ -759,7 +763,8 @@ fn compile_single_cs(index: usize, seed: u64) -> Result<Vec<u8>, String> {
     let shift = (index % 7) + 1;
     let extra = (seed.wrapping_add(index as u64) % 19) + 1;
     let src = format!(
-        "groupshared float gs[64];\n\
+        "RWStructuredBuffer<float> outBuf : register(u0);\n\
+         groupshared float gs[64];\n\
          [numthreads(64, 1, 1)]\n\
          void main(uint3 tid : SV_DispatchThreadID, uint gi : SV_GroupIndex) {{\n\
              float acc = (float)(tid.x + {index} + {extra}) * {mul:.6}f;\n\
@@ -769,7 +774,7 @@ fn compile_single_cs(index: usize, seed: u64) -> Result<Vec<u8>, String> {
              }}\n\
              gs[gi] = acc;\n\
              GroupMemoryBarrierWithGroupSync();\n\
-             gs[(gi + {shift}) & 63] = gs[gi] * 0.5f + acc;\n\
+             outBuf[tid.x] = gs[(gi + {shift}) & 63] * 0.5f + acc;\n\
          }}\n"
     );
     compile_hlsl_source(&src, "main", "cs_5_0")

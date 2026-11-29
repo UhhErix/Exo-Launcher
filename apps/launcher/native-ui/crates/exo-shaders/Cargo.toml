@@ -24,8 +24,10 @@ path = "src/bench_main.rs"
 [dependencies]
 blake3 = "1"
 exo-rpc = { path = "../exo-rpc" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+zstd = "0.14"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

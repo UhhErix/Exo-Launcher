@@ -25,7 +25,8 @@ use crate::pso_store::{
     recorded_pso_path, remove_recorder,
 };
 use crate::scheduler::{
-    PauseController, SchedulerLimits, detect_running_game, sample_live_telemetry,
+    PauseController, SchedulerAction, SchedulerLimits, detect_running_game, evaluate_scheduler,
+    sample_live_telemetry,
 };
 use crate::types::{
     Capabilities, CompilePlan, CompileProgress, CompileSourceItem, CompileSourceKind, CompileStage,
@@ -34,9 +35,12 @@ use crate::types::{
     PolicySummary, QueueItemSnapshot, QueueSnapshot, RefusedLibraryEntry, Snapshot,
     VerificationProof,
 };
+use crate::ue_archive::extract_game_shader_jobs;
+use crate::worker::{WorkerLaunchSpec, WorkerMode, resolve_worker_command, run_isolated_batch};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -510,12 +514,7 @@ impl Engine {
             }
         }
 
-        Err(EngineError::NotSupported {
-            capability: "isolatedD3d12Worker".into(),
-            reason:
-                "D3D12 shader archive extraction and isolated worker compilation are not wired yet."
-                    .into(),
-        })
+        self.execute_isolated_d3d12_compile(game_id)
     }
 
     pub fn queue_start(&self) -> Result<Vec<CompileProgress>, EngineError> {
@@ -1043,6 +1042,382 @@ impl Engine {
 
         Ok(final_prog)
     }
+
+    fn execute_isolated_d3d12_compile(
+        &self,
+        game_id: &str,
+    ) -> Result<CompileProgress, EngineError> {
+        let (profile, data_dir, worker_exe_opt, worker_args_cfg, limits, game_dirs) = {
+            let s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            let profile = s
+                .profiles
+                .iter()
+                .find(|p| p.id == game_id)
+                .cloned()
+                .ok_or_else(|| EngineError::GameNotFound {
+                    id: game_id.to_string(),
+                })?;
+            let dirs: Vec<PathBuf> = s
+                .profiles
+                .iter()
+                .map(|p| PathBuf::from(&p.install_dir))
+                .collect();
+            (
+                profile,
+                s.config.data_dir.clone(),
+                s.config.worker_exe.clone(),
+                s.config.worker_args.clone(),
+                SchedulerLimits {
+                    min_idle_secs: 0,
+                    ..s.config.scheduler_limits
+                },
+                dirs,
+            )
+        };
+
+        let target_dir = PathBuf::from(&profile.install_dir);
+        if let Some(running) = detect_running_game(std::slice::from_ref(&target_dir)) {
+            return Err(EngineError::GameRunning { game_id: running });
+        }
+
+        let Some((worker_exe, default_args)) = resolve_worker_command(worker_exe_opt.as_deref())
+        else {
+            return Err(EngineError::NotSupported {
+                capability: "isolatedD3d12Worker".into(),
+                reason: "Shader compiler worker executable was not found.".into(),
+            });
+        };
+        let worker_args = if worker_args_cfg.is_empty() {
+            default_args
+        } else {
+            worker_args_cfg
+        };
+
+        let rec_path = recorded_pso_path(&data_dir, game_id);
+        let extracted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            extract_game_shader_jobs(&profile, Some(&rec_path))
+        }))
+        .map_err(|_| EngineError::Io("parser trapped unexpected fault".into()))?;
+
+        if extracted.jobs.is_empty() {
+            let reason = if extracted.notes.is_empty() {
+                format!(
+                    "No extractable DXBC/DXIL shaders found in {} ({}).",
+                    profile.name,
+                    profile.engine.display_name()
+                )
+            } else {
+                extracted.notes.join("; ")
+            };
+            return Err(EngineError::NoShadersAvailable {
+                game_id: game_id.to_string(),
+                reason,
+            });
+        }
+
+        self.pause_ctrl.reset();
+        let total_jobs = extracted.jobs.len();
+        let total_bytes = extracted.bytes_scanned;
+        let game_name = profile.name.clone();
+        let started = Instant::now();
+
+        {
+            let mut s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            s.compiling = true;
+            s.paused = false;
+            s.pause_reason = None;
+            let prog = CompileProgress {
+                game_id: game_id.to_string(),
+                game_name: game_name.clone(),
+                stage: CompileStage::Warming,
+                stage_text: format!("Compiling 0 / {total_jobs} pipelines"),
+                found: total_jobs,
+                compiled: 0,
+                failed: 0,
+                skipped: 0,
+                bytes_processed: total_bytes,
+                total_bytes,
+                current_item: extracted
+                    .jobs
+                    .first()
+                    .map(|j| j.label.clone())
+                    .unwrap_or_default(),
+                percent: Some(0.0),
+                pipelines_per_sec: 0.0,
+                elapsed_ms: 0,
+                eta_seconds: None,
+                verification: None,
+            };
+            s.active_progress = Some(prog.clone());
+            s.queue_current = Some(QueueItemSnapshot {
+                id: game_id.to_string(),
+                name: game_name.clone(),
+                number: 1,
+                stage: CompileStage::Warming,
+                stage_text: prog.stage_text.clone(),
+                found: total_jobs,
+                compiled: 0,
+                failed: 0,
+                skipped: 0,
+                bytes_processed: total_bytes,
+                current_item: prog.current_item.clone(),
+                percent: Some(0.0),
+                pipelines_per_sec: None,
+                eta_seconds: None,
+                error: None,
+            });
+            s.rev += 1;
+            let snap = build_snapshot(&s);
+            emit_event(&mut s, EngineEvent::Progress(prog));
+            emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+        }
+
+        let stop_watcher = Arc::new(AtomicBool::new(false));
+        let stop_w = Arc::clone(&stop_watcher);
+        let ctrl_w = self.pause_ctrl.clone();
+        let inner_w = Arc::clone(&self.inner);
+        let watcher = std::thread::spawn(move || {
+            let mut auto_paused = false;
+            while !stop_w.load(Ordering::Acquire) {
+                let action = evaluate_scheduler(sample_live_telemetry(&game_dirs), limits);
+                match action {
+                    SchedulerAction::AbortThermal => {
+                        ctrl_w.cancel();
+                        if let Ok(mut s) = inner_w.lock() {
+                            s.paused = false;
+                            s.pause_reason = Some(PauseReason::GpuThermal);
+                            s.rev += 1;
+                            let snap = build_snapshot(&s);
+                            emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                        }
+                        break;
+                    }
+                    SchedulerAction::PauseGameRunning
+                    | SchedulerAction::PauseThermal
+                    | SchedulerAction::PauseBattery
+                    | SchedulerAction::PauseUserActive => {
+                        if let Some(reason) = action.to_pause_reason()
+                            && !ctrl_w.is_paused()
+                        {
+                            auto_paused = true;
+                            ctrl_w.pause(reason);
+                            if let Ok(mut s) = inner_w.lock() {
+                                s.paused = true;
+                                s.pause_reason = Some(reason);
+                                s.rev += 1;
+                                let snap = build_snapshot(&s);
+                                emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                            }
+                        }
+                    }
+                    SchedulerAction::Run => {
+                        if auto_paused && ctrl_w.pause_reason() != Some(PauseReason::UserPaused) {
+                            auto_paused = false;
+                            ctrl_w.resume();
+                            if let Ok(mut s) = inner_w.lock() {
+                                s.paused = false;
+                                s.pause_reason = None;
+                                s.rev += 1;
+                                let snap = build_snapshot(&s);
+                                emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                            }
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        });
+
+        let lib_out = pipeline_library_path(&data_dir, game_id);
+        let spec = WorkerLaunchSpec {
+            worker_exe,
+            worker_args,
+            stage_root: data_dir.join("stage"),
+            stage_exe_name: profile.exe.clone(),
+            mode: WorkerMode::CompileAndSaveLibrary,
+            threads: limits.max_threads.max(1),
+            out_library_path: Some(lib_out),
+            per_item_timeout: Duration::from_secs(20),
+            max_restarts: 8,
+        };
+
+        let labels: Vec<String> = extracted.jobs.iter().map(|j| j.label.clone()).collect();
+        let report_res = run_isolated_batch(
+            &spec,
+            &extracted.jobs,
+            &self.pause_ctrl,
+            |item, compiled, failed| {
+                let done = compiled + failed;
+                let elapsed_s = started.elapsed().as_secs_f64().max(0.001);
+                let pps = done as f64 / elapsed_s;
+                let pct = ((done as f64 / total_jobs.max(1) as f64) * 100.0).clamp(0.0, 100.0);
+                let remaining = total_jobs.saturating_sub(done);
+                let eta = if pps > 0.05 && remaining > 0 {
+                    Some(remaining as f64 / pps)
+                } else {
+                    None
+                };
+                let current_item = labels.get(item.index as usize).cloned().unwrap_or_default();
+                let prog = CompileProgress {
+                    game_id: game_id.to_string(),
+                    game_name: game_name.clone(),
+                    stage: CompileStage::Warming,
+                    stage_text: format!("Compiling {done} / {total_jobs} pipelines"),
+                    found: total_jobs,
+                    compiled,
+                    failed,
+                    skipped: 0,
+                    bytes_processed: total_bytes,
+                    total_bytes,
+                    current_item: current_item.clone(),
+                    percent: Some(pct),
+                    pipelines_per_sec: pps,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    eta_seconds: eta,
+                    verification: None,
+                };
+                if let Ok(mut s) = self.inner.lock() {
+                    s.active_progress = Some(prog.clone());
+                    if let Some(ref mut cur) = s.queue_current {
+                        cur.compiled = compiled;
+                        cur.failed = failed;
+                        cur.percent = Some(pct);
+                        cur.pipelines_per_sec = Some(pps);
+                        cur.eta_seconds = eta;
+                        cur.current_item = current_item;
+                        cur.stage_text = prog.stage_text.clone();
+                    }
+                    emit_event(&mut s, EngineEvent::Progress(prog));
+                }
+            },
+        );
+
+        stop_watcher.store(true, Ordering::Release);
+        let _ = watcher.join();
+
+        let report = match report_res {
+            Ok(r) => r,
+            Err(e) => {
+                if let Ok(mut s) = self.inner.lock() {
+                    s.compiling = false;
+                    s.paused = false;
+                    s.pause_reason = None;
+                    s.active_progress = None;
+                    if let Some(mut cur) = s.queue_current.take() {
+                        cur.stage = CompileStage::Failed;
+                        cur.stage_text = "Failed".into();
+                        cur.error = Some(e.clone());
+                        s.queue_finished.push(cur);
+                    }
+                    let rt = s.runtime.entry(game_id.to_string()).or_default();
+                    rt.error = Some(e.clone());
+                    s.rev += 1;
+                    let snap = build_snapshot(&s);
+                    emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+                }
+                return Err(EngineError::WorkerFailed(e));
+            }
+        };
+
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let stage = if report.cancelled {
+            CompileStage::Stopped
+        } else if report.compiled > 0 {
+            CompileStage::Done
+        } else {
+            CompileStage::Failed
+        };
+        let stage_text = match stage {
+            CompileStage::Done => format!(
+                "Compiled {} pipeline(s) ({} failed)",
+                report.compiled, report.failed
+            ),
+            CompileStage::Stopped => "Stopped".into(),
+            _ => "All pipelines failed to compile".into(),
+        };
+        let pps = if elapsed_ms > 0 {
+            (report.compiled + report.failed) as f64 / (elapsed_ms as f64 / 1000.0)
+        } else {
+            0.0
+        };
+        let final_prog = CompileProgress {
+            game_id: game_id.to_string(),
+            game_name: game_name.clone(),
+            stage,
+            stage_text: stage_text.clone(),
+            found: total_jobs,
+            compiled: report.compiled,
+            failed: report.failed,
+            skipped: report.crash_culprits.len(),
+            bytes_processed: total_bytes,
+            total_bytes,
+            current_item: String::new(),
+            percent: Some(if stage == CompileStage::Done {
+                100.0
+            } else {
+                ((report.compiled + report.failed) as f64 / total_jobs.max(1) as f64) * 100.0
+            }),
+            pipelines_per_sec: pps,
+            elapsed_ms,
+            eta_seconds: Some(0.0),
+            verification: None,
+        };
+
+        {
+            let mut s = self
+                .inner
+                .lock()
+                .map_err(|_| EngineError::Io("lock poisoned".into()))?;
+            s.compiling = false;
+            s.paused = false;
+            s.pause_reason = None;
+            s.active_progress = None;
+            let drv = s.gpu.driver_version.clone();
+            let rt = s.runtime.entry(game_id.to_string()).or_default();
+            rt.compiled_pipelines = report.compiled;
+            rt.failed_pipelines = report.failed;
+            rt.skipped_pipelines = report.crash_culprits.len();
+            if stage == CompileStage::Done && report.compiled > 0 {
+                rt.compiled_driver = Some(drv);
+                rt.error = None;
+            } else if stage == CompileStage::Failed {
+                rt.error = Some(stage_text.clone());
+            }
+            if let Some(mut cur) = s.queue_current.take() {
+                cur.stage = stage;
+                cur.stage_text = stage_text.clone();
+                cur.compiled = report.compiled;
+                cur.failed = report.failed;
+                cur.skipped = report.crash_culprits.len();
+                cur.percent = final_prog.percent;
+                cur.pipelines_per_sec = Some(pps);
+                cur.eta_seconds = Some(0.0);
+                s.queue_finished.push(cur);
+            }
+            s.rev += 1;
+            let snap = build_snapshot(&s);
+            emit_event(&mut s, EngineEvent::Progress(final_prog.clone()));
+            emit_event(&mut s, EngineEvent::SnapshotChanged(Box::new(snap)));
+            if stage == CompileStage::Done {
+                emit_event(
+                    &mut s,
+                    EngineEvent::Notice {
+                        kind: NoticeKind::Info,
+                        title: format!("{game_name} shaders ready"),
+                        text: stage_text,
+                    },
+                );
+            }
+        }
+
+        Ok(final_prog)
+    }
 }
 
 fn scan_discovered_games(games: &[DiscoveredGame]) -> Vec<GameShaderProfile> {
@@ -1096,8 +1471,8 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
             asd_probe: true,
             asd_cloud_download: false,
             isolated_d3d12_worker: worker_available,
-            before_first_play_ue: false,
-            before_first_play_dx_standalone: false,
+            before_first_play_ue: true,
+            before_first_play_dx_standalone: true,
             before_first_play_fossilize: fossilize_available,
             verify_driver_cache: false,
             d3d12_recorder: recorder_available,

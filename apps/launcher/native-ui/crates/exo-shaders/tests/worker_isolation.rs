@@ -25,7 +25,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn make_jobs(count: usize, seed: u64) -> Vec<WorkerPsoJob> {
-    let rs = Dx12WarmContext::empty_root_signature_blob().unwrap();
+    let rs = Dx12WarmContext::benchmark_root_signature_blob().unwrap();
     let (blobs, _) = Dx12WarmContext::compile_hlsl_corpus_with_seed(count, 4, seed).unwrap();
     blobs
         .into_iter()

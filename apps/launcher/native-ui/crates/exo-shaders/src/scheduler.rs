@@ -541,7 +541,7 @@ mod tests {
             Arc::clone(&cancel),
             Arc::clone(&stop),
             SchedulerLimits::default(),
-            Duration::from_millis(5),
+            Duration::from_millis(1),
             move || TelemetrySample {
                 idle_secs: if trig_clone.load(Ordering::Acquire) {
                     0

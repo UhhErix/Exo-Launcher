@@ -2,6 +2,7 @@ pub mod asd;
 pub mod cache_guard;
 pub mod discovery;
 pub mod driver_cache;
+pub mod dxcontainer;
 pub mod engine;
 pub mod fossilize;
 pub mod game_cache;
