@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Exo Shaders follows SCSKiller 1.4.9.** With the Steam client beta installed, Steam games are no longer mistaken for anti-cheat games; Red Dead Redemption 2 and FATAL FRAME II compile for their real game file; on NVIDIA, a game's own driver shader cache is counted and cleared with it, except files another program of the same name also uses; and a long DirectX 11 compile is no longer stopped after 20 minutes. These are in the GPL Exo Shaders engine; Exo Launcher 4.0.0's installer carries the built-in engine instead, so they reach you once a release ships this one. _Checked in code only._
 - **Greyed-out buttons stay off.** A button that is busy or unavailable no longer does anything when pressed, across every room. Graphics tuning now refuses Apply, Test, Undervolt and Reset until you accept its warning, and Tune CPU asks before it starts its long test. _Checked in code only._
 - **Text no longer runs under buttons.** Long descriptions beside a button or switch wrap in their own column on Devices, Settings, Storage, Apps and the game page. _Verified: on screen._
 - **One look for every page.** Buttons, chips, switches, cards, rows, search boxes and dialogs are now the same shared pieces in every room, pages share one frame and title row, and Apps lost its outer box. _Verified: on screen._

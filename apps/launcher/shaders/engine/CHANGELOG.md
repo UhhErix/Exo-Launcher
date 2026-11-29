@@ -6,6 +6,30 @@ repository's root `CHANGELOG.md`.
 
 ## [Unreleased]
 
+**SCSKiller 1.4.9 (engine 1.4.9-exo.1)**
+
+- Merged SCSKiller v1.4.9 (`05205ef1`). Upstream's only conflict was its own changelog. All assemblies and the
+  `proxy/` native files in `engine/prebuilt/` rebuilt as `1.4.9-exo.1` (`prebuilt/SOURCE.md`). From upstream: Core and
+  the recorder read the Steam client beta's 256 app info shards, so Steam games aren't taken for VAC games there;
+  served game lists replace only the entries they name; Red Dead Redemption 2 and FATAL FRAME II get their right exe;
+  on NVIDIA the cache inventory attributes each game's own DXCache files by its exe name and Clear cache deletes them,
+  except where a generic or shared exe name uses them; a damaged Steam manifest's note no longer says to move it.
+- Battle.net and Ubisoft Connect: one registry entry that can't be read is skipped and logged again
+  (`GameFiles.Skip`), as upstream does, instead of ending the read of that registry view.
+- The warm's hard limit after the start is gone: a warm that had started replaying was ended after 20 minutes without
+  a finished item in its journal, which holds only D3D12 items, so a D3D11 warm longer than 20 minutes (Counter-Strike 2
+  on AMD may be one) would be ended, resumed and then failed. Read from the code, not seen on a PC. The 30-minute limit before the start stays; after it, upstream's own stall
+  rule (`WarmOutput`'s `StalledAfter`) watches the warm.
+- Back to upstream's code where it now does the same (`docs/architecture/scskiller-1.4.9-update.md` in Exo Launcher
+  lists each): `D3DSCache.ReadWal` (16 MB windows; Exo's `ScanRows` went), `ScsKiller.MeasuredRate` (Exo's
+  `CompileEstimate.Pool` went), the recorder log's over-20 ms counters (`game.diagnostics` reads them from the CSV),
+  the warm's test-only WARP rule and a repeated `CMakeLists.txt` block, `.gitignore` (upstream's, plus Exo's own lines),
+  the root `THIRD-PARTY-NOTICES.md`, and comment-only or cosmetic changes in `NvidiaBackend`, `ScsKiller`, `UnrealKeys`,
+  `UnrealReader`, `Planner`, `GameFiles.Windows`, `XboxSource` and `ProcessTree.Windows`.
+- `engine/THIRD-PARTY-NOTICES.md` names the versions the service ships: Microsoft.Bcl.Memory 11.0.0, ValvePak 7.2.0.221,
+  Velopack 1.2.161.
+- `StablePipelineCache.Describe` sits after `Read`, so `Read` keeps its own summary.
+
 **SCSKiller 1.4.8 (engine 1.4.8-exo.1)**
 
 - Merged SCSKiller v1.4.7 and v1.4.8 (`c5badf84`) into `apps/launcher/shaders`, updating all assemblies and the rebuilt

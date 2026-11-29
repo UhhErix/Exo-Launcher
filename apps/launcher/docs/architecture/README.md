@@ -135,6 +135,7 @@ status and dates matter.
 - [Session recorder](session-recorder.md): local frame-time measurement.
 - [Autopilot](autopilot.md): realtime telemetry, stutter reports, and what Autopilot changes while a game runs.
 - [Shader rebuild](shader-rebuild.md): driver-change rebuild watcher and code map.
+- [SCSKiller 1.4.9 update](scskiller-1.4.9-update.md): what 1.4.9 brought Exo Shaders, which Exo changes went back to upstream, follow-ups, and the shipped Rust engine.
 - [Store quiet](store-quiet.md): notification suppression and restoration policy.
 - [Store windows](store-windows.md): client identity and safe window hiding.
 - [Update manual checks](update-manual-checks.md): installed-app update verification checklist.
