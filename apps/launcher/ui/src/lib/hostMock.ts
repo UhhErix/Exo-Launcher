@@ -1737,7 +1737,7 @@ const MOCK_HANDLERS: Record<string, MockHandler> = {
   },
   'web.preferences.get': () => ({ microphone: 'ask', camera: 'ask', clipboard: 'ask', notifications: 'ask' }),
   // The state the engine left when it last exited (rev 0), shown until the board is on screen and the engine runs.
-  'shaders.addon': () => ({ ok: true, present: mockShaders, snapshot: mockShaders ? { ...mockShadersSnapshot(), rev: 0 } : undefined }),
+  'shaders.addon': () => ({ ok: true, present: mockShaders, canCompile: mockShaders, snapshot: mockShaders ? { ...mockShadersSnapshot(), rev: 0 } : undefined }),
   'capture.status': () => ({ ok: true, state: mockCaptureState, settings: { ...mockCaptureSettings } }),
   // A new object each time, as the host's reply is: the same one changed in place never redraws the rows.
   'capture.settings': (params) => {

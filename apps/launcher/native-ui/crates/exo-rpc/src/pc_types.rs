@@ -985,7 +985,13 @@ pub struct ShaderSnapGame {
     #[serde(default)]
     pub install_dir: Option<String>,
     #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
     pub status_text: Option<String>,
+    #[serde(default)]
+    pub status_title: Option<String>,
+    #[serde(default)]
+    pub status_reason: Option<String>,
     #[serde(default)]
     pub tone: Option<String>,
     #[serde(default)]
@@ -994,6 +1000,12 @@ pub struct ShaderSnapGame {
     pub compiling: bool,
     #[serde(default)]
     pub percent: Option<f64>,
+    #[serde(default)]
+    pub pipelines: Option<u64>,
+    #[serde(default)]
+    pub shaders: Option<u64>,
+    #[serde(default)]
+    pub cache_text: Option<String>,
     #[serde(default)]
     pub estimate: Option<ShaderEstimate>,
     #[serde(default)]
@@ -1022,6 +1034,8 @@ pub struct ShadersAddonStatus {
     pub state: Option<String>,
     #[serde(default)]
     pub message: Option<String>,
+    #[serde(default)]
+    pub can_compile: Option<bool>,
     #[serde(default)]
     pub snapshot: Option<ShadersSnapshot>,
 }

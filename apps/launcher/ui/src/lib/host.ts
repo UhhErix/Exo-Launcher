@@ -3018,10 +3018,10 @@ export const host = {
   notesTextFiles: (action: 'state' | 'offer' | 'settings' | 'withdraw') =>
     rawCall<{ ok: boolean; offered: boolean; isDefault: boolean; message?: string | null }>('notes.textFiles', { action }, 10 * 60_000),
   /** The shader add-on: whether it is installed, its engine's state, and the last state the engine left when it exited (never starts it). */
-  shadersAddon: () => rawCall<{ ok: boolean; present: boolean; state?: string; message?: string | null; snapshot?: unknown }>('shaders.addon'),
+  shadersAddon: () => rawCall<{ ok: boolean; present: boolean; state?: string; message?: string | null; canCompile?: boolean; snapshot?: unknown }>('shaders.addon'),
   /** One request from the add-on's page to its engine. */
   shadersCall: (method: string, params?: unknown) =>
-    rawCall<{ ok: boolean; result?: unknown; message?: string }>('shaders.call', { method, params: params ?? {} }, 10 * 60_000),
+    rawCall<{ ok: boolean; result?: unknown; message?: string; notSupported?: boolean }>('shaders.call', { method, params: params ?? {} }, 10 * 60_000),
   /** Seconds each game takes to compile on this PC (measured, else estimated), by the engine's game id. */
   /** Where the rebuild of shaders after a graphics driver change stands. Reads only. */
   shadersRebuild: () => rawCall<{ ok: boolean } & ShaderRebuild>('shaders.rebuild'),
