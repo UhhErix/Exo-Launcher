@@ -12,7 +12,7 @@ use exo_kit::{
     PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
     SEARCH_FIELD_H, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH,
     SelectTrigger, amoled_card, apply_glass, empty_state, exo_play_button, fg_muted,
-    focus_ring_color, glass_icon_circle, glass_panel_fill, glass_plate_fill, glass_rim,
+    focus_ring_color, glass_icon_circle_opt, glass_panel_fill, glass_plate_fill, glass_rim,
     glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, hover_fill, icon_check,
     icon_chevron_left, icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid,
     icon_more_horiz, icon_play, icon_plus, icon_search, popover_transition_for, pressed_fill,
@@ -399,7 +399,6 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         .size(DECK_CARD_W, DECK_CARD_H)
         .radius(RADIUS_CARD)
         .continuous_corners()
-        .shadow(4.0, 12.0, BG.alpha(0.38))
         .offset(
             0.0,
             if active {
@@ -525,26 +524,29 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             ),
         );
     }
-    let panel = col()
-        .key("library-filter-pop")
-        .role("dialog")
-        .label("Filter games")
-        .w(420.0)
-        .radius(RADIUS_CARD)
-        .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(ExoGlass::Popover))
-        .transition(popover_transition_for(Side::Bottom, Align::End))
-        .focus_group()
-        .focus_return("all-games-filter")
-        .anchored_fit("all-games-filter", Side::Bottom, Align::End, 4.0)
-        .pt(4.0)
-        .px(12.0)
-        .pb(14.0)
-        .gap(2.0)
-        .children(sections);
+    let panel = exo_kit::apply_glass_over(
+        col()
+            .key("library-filter-pop")
+            .role("dialog")
+            .label("Filter games")
+            .w(420.0)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD)
+            .hit()
+            .cursor(Cursor::Default)
+            .transition(popover_transition_for(Side::Bottom, Align::End))
+            .focus_group()
+            .focus_return("all-games-filter")
+            .anchored_fit("all-games-filter", Side::Bottom, Align::End, 4.0)
+            .pt(4.0)
+            .px(12.0)
+            .pb(14.0)
+            .gap(2.0)
+            .children(sections),
+        ExoGlass::Popover,
+        exo_kit::GlassBackdrop::Black,
+    );
     vec![
         el().key("library-filter-root")
             .absolute(0.0, 0.0)
@@ -621,7 +623,6 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
         .size(card_w, card_h)
         .radius(RADIUS_CARD)
         .continuous_corners()
-        .shadow(4.0, 10.0, BG.alpha(0.36))
         .offset(0.0, if ctx_targeted { -3.0 } else { 0.0 })
         .live_offset(lift.smooth(SPRING_MOVE))
         .offset_motion(SPRING_MOVE)
@@ -725,7 +726,7 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
                     .wrap(),
             )
             .child(btn);
-        if over_art {
+        if over_art && crate::shell::top_bar_over_media(s) {
             apply_glass(base, ExoGlass::Control)
         } else {
             amoled_card(RADIUS_PANEL).w_full().child(base)
@@ -736,7 +737,7 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             "library-load-error-banner",
             "Showing saved games. Exo could not refresh them.",
             Btn::secondary("library-retry-saved", "Try again")
-                .glass(over_art)
+                .glass(over_art && crate::shell::top_bar_over_media(s))
                 .on_press(|s: &mut AppState| s.retry_library_load()),
         ));
     }
@@ -745,7 +746,7 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             "library-refresh-error-banner",
             "Exo could not refresh the library.",
             Btn::secondary("library-retry-refresh", "Try again")
-                .glass(over_art)
+                .glass(over_art && crate::shell::top_bar_over_media(s))
                 .on_press(|s: &mut AppState| s.refresh_library_all()),
         ));
     }
@@ -1006,11 +1007,13 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             });
         }
 
-        let more_btn = glass_icon_circle(
+        let hero_glass = crate::shell::top_bar_over_media(s);
+        let more_btn = glass_icon_circle_opt(
             "home-game-details",
             "Game details",
             40.0,
             icon_more_horiz(16.0, FG),
+            hero_glass,
         )
         .on_press_tx(move |s: &mut AppState, tx| {
             s.input_mode = InputMode::Pointer;
@@ -1055,8 +1058,9 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         col().gap(10.0)
     };
 
+    let hero_glass = crate::shell::top_bar_over_media(s);
     let inline_search = if s.library_search_open || !s.library_search.text.is_empty() {
-        apply_glass(
+        exo_kit::apply_glass_over(
             row()
                 .key("home-inline-search")
                 .role("textbox")
@@ -1111,13 +1115,15 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                     }),
                 ),
             ExoGlass::Control,
+            exo_kit::GlassBackdrop::from_media(hero_glass),
         )
     } else {
-        glass_icon_circle(
+        glass_icon_circle_opt(
             "home-search-btn",
             "Search your games",
             34.0,
             icon_search(15.0, FG),
+            hero_glass,
         )
         .on_press_tx(|s: &mut AppState, tx| {
             s.library_search_open = true;
@@ -1131,11 +1137,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         .children(gifts_pill(s))
         .child(inline_search)
         .child(
-            glass_icon_circle(
+            glass_icon_circle_opt(
                 "home-all-games-btn",
                 "All games grid",
                 34.0,
                 icon_grid(15.0, FG),
+                hero_glass,
             )
             .on_press(|s: &mut AppState| {
                 s.library_all_games = true;
@@ -1145,11 +1152,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             }),
         )
         .child(
-            glass_icon_circle(
+            glass_icon_circle_opt(
                 "home-more-btn",
                 "More library options",
                 34.0,
                 icon_more_horiz(15.0, FG),
+                hero_glass,
             )
             .on_press(|s: &mut AppState| {
                 let next = !s.library_more_open;
@@ -1159,11 +1167,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             }),
         )
         .child(
-            glass_icon_circle(
+            glass_icon_circle_opt(
                 "home-add-btn",
                 "Add game or folder",
                 34.0,
                 icon_plus(15.0, FG),
+                hero_glass,
             )
             .on_press(|s: &mut AppState| s.toggle_library_add()),
         );
@@ -1257,11 +1266,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         if can_prev {
             deck_rail = deck_rail.child(
                 el().pin(Some(10.0), Some(160.0), None, None).child(
-                    glass_icon_circle(
+                    glass_icon_circle_opt(
                         "deck-prev",
                         "Previous games",
                         34.0,
                         icon_chevron_left(16.0, FG),
+                        hero_glass,
                     )
                     .on_press_tx(move |s: &mut AppState, tx| {
                         s.input_mode = InputMode::Pointer;
@@ -1274,11 +1284,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         if can_next {
             deck_rail = deck_rail.child(
                 el().pin(None, Some(160.0), Some(10.0), None).child(
-                    glass_icon_circle(
+                    glass_icon_circle_opt(
                         "deck-next",
                         "Next games",
                         34.0,
                         icon_chevron_right(16.0, FG),
+                        hero_glass,
                     )
                     .on_press_tx(move |s: &mut AppState, tx| {
                         s.input_mode = InputMode::Pointer;
@@ -2014,7 +2025,7 @@ mod tests {
                         && inst.rect[2] >= 1919.0
                         && inst.rect[1] + inst.rect[3] >= 1079.0
                         && inst.fill[3] >= min_alpha
-                        && inst.fill[3] <= 0.75
+                        && inst.fill[3] <= 0.85
                         && inst.fill[0] < 0.1
                         && inst.fill[1] < 0.1
                         && inst.fill[2] < 0.1

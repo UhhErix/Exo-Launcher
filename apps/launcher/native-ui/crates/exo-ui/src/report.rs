@@ -3,9 +3,9 @@ use crate::settings_state::{
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
-    PRIMARY_FG, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad, fg_muted,
-    focus_ring_color, glass_panel, glass_rim_bottom, glass_rim_top, glass_still_control_fill,
+    BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
+    PAGE_GUTTER, PRIMARY_FG, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
+    card_border, control_border, fg_muted, focus_ring_color, glass_panel, glass_still_control_fill,
     hairline, icon_check, icon_close, modal_card_transition, scaled, scrim_fill, switch_pill,
     type_body, type_control, type_mono, type_small, type_title,
 };
@@ -88,7 +88,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
         .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .border(1.0, control_border())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(msg_input);
 
@@ -218,7 +218,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
         .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .border(1.0, control_border())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(contact_input);
 
@@ -279,7 +279,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .radius(RADIUS_SMALL)
                 .continuous_corners()
                 .fill(BG)
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                .border(1.0, card_border())
                 .transition(preview_transition)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
@@ -352,7 +352,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .modal(true, |s: &mut AppState| s.wp4_close_report())
         .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
-        .child(content)
+        .child(content.amoled_scroll_bar())
         .child(el().w_full().h(1.0).fill(hairline()))
         .child(footer);
 

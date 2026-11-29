@@ -5034,28 +5034,50 @@ mod tests {
             rt
         };
 
-        check_case("library-normal", &|_| {}, None);
-        check_case(
+        let glass_count = |rt: &Runtime<AppState>| {
+            rt.instances
+                .iter()
+                .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+                .count()
+        };
+
+        let rt_lib = check_case("library-normal", &|_| {}, None);
+        assert!(
+            glass_count(&rt_lib) > 0,
+            "Library home over hero art must activate adaptive liquid glass"
+        );
+        let rt_music = check_case(
             "music-normal",
             &|s| {
                 s.switch_room(Room::Music);
             },
             None,
         );
-        check_case(
+        assert_eq!(
+            glass_count(&rt_music),
+            0,
+            "Music over pure AMOLED black must shut off liquid glass"
+        );
+        let rt_music_cap = check_case(
             "music-capture-menu",
             &|s| {
                 s.switch_room(Room::Music);
                 s.capture_menu_open = true;
             },
-            Some("capture-popover-menu"),
+            None,
+        );
+        assert!(rt_music_cap.presented("capture-popover-menu").is_some());
+        assert_eq!(
+            glass_count(&rt_music_cap),
+            0,
+            "Capture popover over black Music canvas must shut off liquid glass"
         );
         let rt_palette = check_case(
             "library-mini-palette",
             &|s| {
                 s.palette_open = true;
             },
-            Some("command-palette"),
+            None,
         );
         let (pal_rect, _) = rt_palette
             .presented("command-palette")
@@ -5065,21 +5087,30 @@ mod tests {
             "palette height {} exceeded 821px cap",
             pal_rect[3]
         );
-        check_case(
+        assert_eq!(
+            glass_count(&rt_palette),
+            0,
+            "Command palette over black scrim must shut off liquid glass"
+        );
+        let rt_key = check_case(
             "settings-key-modal",
             &|s| {
                 s.switch_room(Room::Settings);
                 s.key_modal_open = true;
             },
-            Some("activate-key-modal"),
+            None,
         );
-        check_case(
+        assert!(rt_key.presented("activate-key-modal").is_some());
+        assert_eq!(glass_count(&rt_key), 0);
+        let rt_tour = check_case(
             "library-tour",
             &|s| {
                 s.start_tour();
             },
-            Some("exo-tour-card"),
+            None,
         );
+        assert!(rt_tour.presented("exo-tour-card").is_some());
+        assert_eq!(glass_count(&rt_tour), 0);
         check_case(
             "library-more-menu",
             &|s| {
@@ -5087,12 +5118,6 @@ mod tests {
             },
             Some("library-more-menu"),
         );
-        let glass_count = |rt: &Runtime<AppState>| {
-            rt.instances
-                .iter()
-                .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
-                .count()
-        };
         let rt_library = check_case(
             "library-void-top",
             &|s| {
@@ -5100,19 +5125,20 @@ mod tests {
             },
             None,
         );
+        assert!(glass_count(&rt_library) > 0);
         let rt_settings = check_case(
             "settings-void-top",
             &|s| {
                 s.switch_room(Room::Settings);
                 s.media.playback = None;
             },
-            Some("settings-modal"),
+            None,
         );
-        let glass_draws = glass_count(&rt_settings);
-        let behind = glass_count(&rt_library);
-        assert!(
-            glass_draws <= behind + 1,
-            "Settings sheet: {glass_draws} Liquid Glass draws over {behind} for the room behind"
+        assert!(rt_settings.presented("settings-modal").is_some());
+        assert_eq!(
+            glass_count(&rt_settings),
+            0,
+            "Settings over pure AMOLED black must emit 0 Liquid Glass draws"
         );
     }
 
@@ -5500,7 +5526,11 @@ mod tests {
             s.open_palette(tx);
         });
         rt.frame(1.0 / 60.0);
-        assert_blur_outside_layers(&rt, "command-palette", "palette-frame-1");
+        assert!(rt.presented("command-palette").is_some());
+        assert!(
+            rt.liquid_glass_frame().shapes.is_empty(),
+            "opening command-palette over black scrim must shut off all liquid glass passes"
+        );
         rt.update(|s, _| s.close_palette());
         for _ in 0..30 {
             rt.frame(1.0 / 60.0);
@@ -5511,7 +5541,11 @@ mod tests {
             s.open_key_modal(tx);
         });
         rt.frame(1.0 / 60.0);
-        assert_blur_outside_layers(&rt, "activate-key-modal", "key-modal-frame-1");
+        assert!(rt.presented("activate-key-modal").is_some());
+        assert!(
+            rt.liquid_glass_frame().shapes.is_empty(),
+            "opening activate-key-modal over black scrim must shut off all liquid glass passes"
+        );
     }
 
     #[test]
@@ -5756,7 +5790,10 @@ mod tests {
             rt.frame(1.0 / 60.0);
         }
         assert!(rt.presented("dd-text-size-menu").is_some());
-        assert_blur_outside_layers(&rt, "dd-text-size-menu", "dropdown-frame-1");
+        assert!(
+            rt.liquid_glass_frame().shapes.is_empty(),
+            "Settings dropdown over black sheet must emit 0 liquid glass shapes"
+        );
         let (ox, oy) = rt
             .find("dd-text-size-opt-large")
             .expect("dd-text-size-opt-large");
@@ -6847,6 +6884,9 @@ mod motion_audit {
         );
         rt.pointer_up(sx, sy);
         rt.frame(7.0 / 60.0);
+        rt.update(|s, _| s.close_palette());
+        rt.frame(7.5 / 60.0);
+        rt.settle_all();
 
         rt.update(|s, _| s.settings.reduce_motion = true);
         rt.set_system_reduced_motion(true);
@@ -6869,6 +6909,8 @@ mod motion_audit {
             "touch glow must be disabled under reduced motion"
         );
         rt.pointer_up(sx, sy);
+        rt.frame(14.5 / 60.0);
+        rt.update(|s, _| s.close_palette());
 
         rt.update(|s, _| s.settings.reduce_motion = false);
         rt.set_system_reduced_motion(false);
@@ -6903,7 +6945,6 @@ mod motion_audit {
         rt.set_glass_tier_override(None);
         rt.update(|s, _| {
             s.capture_menu_open = true;
-            s.palette_open = true;
             s.push_notice("Glass active", state::NoticeTone::Good);
         });
         rt.frame(18.0 / 60.0);
@@ -6914,10 +6955,290 @@ mod motion_audit {
             .count();
         assert!(
             max_draws <= exo_kit::EXO_MAX_BACKDROP_BLURS,
-            "stacked bar+menu+modal+notice draws ({max_draws}) exceeded cap {}",
+            "stacked bar+menu+notice draws ({max_draws}) exceeded cap {}",
             exo_kit::EXO_MAX_BACKDROP_BLURS
         );
-        assert!(rt.liquid_glass_frame().shapes.len() >= 6);
+        assert!(rt.liquid_glass_frame().shapes.len() >= 5);
+
+        rt.update(|s, _| {
+            s.palette_open = true;
+        });
+        rt.frame(19.0 / 60.0);
+        assert!(
+            rt.liquid_glass_frame().shapes.is_empty(),
+            "opening modal scrim over Library must shut off liquid glass passes"
+        );
+    }
+
+    #[inline(never)]
+    fn assert_amoled_case(
+        label: &str,
+        size: (f32, f32),
+        expect_glass: bool,
+        setup: impl FnOnce(&mut AppState),
+        extra: impl FnOnce(&Runtime<AppState>),
+    ) {
+        use rune::render::KIND_LIQUID_GLASS;
+        let mut s = Box::new(AppState::with_demo_games());
+        s.media.playback = None;
+        setup(&mut s);
+        let mut rt = Box::new(Runtime::new(*s, shell::view, size, Env::new(true, 1.0)));
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
+        let draws = rt
+            .instances
+            .iter()
+            .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+            .count();
+        assert_eq!(
+            rt.clear_color(),
+            [0.0, 0.0, 0.0, 1.0],
+            "{label}: canvas clear color must be pure #000000"
+        );
+        if expect_glass {
+            assert!(
+                draws > 0 && !rt.liquid_glass_frame().shapes.is_empty(),
+                "{label}: over-media view must activate adaptive liquid glass"
+            );
+        } else {
+            assert_eq!(
+                draws, 0,
+                "{label}: over-black view must emit 0 KIND_LIQUID_GLASS draws"
+            );
+            assert!(
+                rt.liquid_glass_frame().shapes.is_empty(),
+                "{label}: over-black view must emit 0 liquid glass shapes"
+            );
+        }
+        extra(&rt);
+    }
+
+    #[test]
+    fn true_amoled_adaptive_glass_and_zero_scroll_invariants() {
+        let over_black: [(&str, fn(&mut AppState)); 13] = [
+            ("discord-home", |s| {
+                s.discord = crate::discord_state::DiscordState::demo();
+                s.switch_room(Room::Discord);
+            }),
+            ("discord-voice-audio-only", |s| {
+                s.discord = crate::discord_state::DiscordState::demo();
+                s.discord.voice_ui.watching_stream = None;
+                s.switch_room(Room::Discord);
+                s.discord.place = crate::discord_state::DiscordPlace::Servers;
+                s.discord.active_guild_id = Some("g-exo".into());
+                s.discord.active_channel_id = Some("vc-lounge".into());
+            }),
+            ("settings-general", |s| {
+                s.switch_room(Room::Devices);
+                s.open_settings();
+            }),
+            ("devices-overview", |s| {
+                s.switch_room(Room::Devices);
+            }),
+            ("devices-audio", |s| {
+                s.switch_room(Room::Devices);
+                s.pc.selected_device_id = Some("audio:out".into());
+                s.open_audio_device_page();
+            }),
+            ("exo-ai", |s| {
+                s.switch_room(Room::ExoAi);
+            }),
+            ("library-all-games", |s| {
+                s.library_all_games = true;
+            }),
+            ("library-empty", |s| {
+                s.games.clear();
+            }),
+            ("store-unloaded-hero", |s| {
+                s.switch_room(Room::Store);
+            }),
+            ("game-page-with-modal-scrim", |s| {
+                let first = s.games[0].id.clone();
+                s.open_game_page(&first);
+                s.open_settings();
+            }),
+            ("command-palette", |s| {
+                s.palette_open = true;
+            }),
+            ("downloads-sheet", |s| {
+                s.downloads.open = true;
+            }),
+            ("captures-sheet", |s| {
+                s.media.captures_open = true;
+            }),
+        ];
+        for (label, setup) in over_black {
+            assert_amoled_case(label, (1440.0, 900.0), false, setup, |_| {});
+        }
+
+        assert_amoled_case(
+            "library-home-over-art",
+            (1440.0, 900.0),
+            true,
+            |s| s.library_all_games = false,
+            |_| {},
+        );
+        assert_amoled_case(
+            "game-page-over-art",
+            (1440.0, 900.0),
+            true,
+            |s| {
+                let first = s.games[0].id.clone();
+                s.open_game_page(&first);
+            },
+            |_| {},
+        );
+        assert_amoled_case(
+            "discord-voice-with-video",
+            (1440.0, 900.0),
+            true,
+            |s| {
+                s.discord = crate::discord_state::DiscordState::demo();
+                s.switch_room(Room::Discord);
+                s.discord.place = crate::discord_state::DiscordPlace::Servers;
+                s.discord.active_guild_id = Some("g-exo".into());
+                s.discord.active_channel_id = Some("vc-lounge".into());
+                s.discord.voice_ui.camera_on = true;
+            },
+            |_| {},
+        );
+        assert_amoled_case(
+            "discord-voice-stream-tiles-clear-voice-bar",
+            (1440.0, 900.0),
+            true,
+            |s| {
+                s.discord = crate::discord_state::DiscordState::demo();
+                if let Some((_, setup)) = PARITY_SCENES.iter().find(|(n, _)| *n == "discord-voice")
+                {
+                    setup(s);
+                }
+            },
+            |rt| {
+                let (bar_r, _) = rt.presented("dc-voice-bar").expect("dc-voice-bar");
+                for uid in ["200001", "200002", "200004"] {
+                    let key = format!("dc-stage-tile-{uid}");
+                    let (tile_r, _) = rt
+                        .presented(&key)
+                        .unwrap_or_else(|| panic!("missing participant tile {key}"));
+                    assert!(
+                        tile_r[1] + tile_r[3] <= bar_r[1] - 4.0,
+                        "tile {key} ({tile_r:?}) overlaps voice bar ({bar_r:?})"
+                    );
+                }
+            },
+        );
+        assert_amoled_case(
+            "music-immersion-over-art",
+            (1440.0, 900.0),
+            true,
+            |s| {
+                s.switch_room(Room::Music);
+                s.media.music_immersion = true;
+            },
+            |_| {},
+        );
+
+        for size in [(1280.0, 800.0), (1440.0, 900.0), (1920.0, 1080.0)] {
+            for sec in [
+                pc_state::SettingsSection::General,
+                pc_state::SettingsSection::Library,
+                pc_state::SettingsSection::InGame,
+                pc_state::SettingsSection::About,
+            ] {
+                assert_amoled_case(
+                    "settings-zero-scroll",
+                    size,
+                    false,
+                    |s| {
+                        s.switch_room(Room::Devices);
+                        s.pc.settings_section = sec;
+                        s.open_settings();
+                    },
+                    |rt| {
+                        let (scroll_r, _) =
+                            rt.presented("settings-scroll").expect("settings-scroll");
+                        let (col_r, _) = rt.presented("settings-column").expect("settings-column");
+                        assert!(
+                            col_r[3] + 24.0 <= scroll_r[3] + 1.0,
+                            "Settings::{sec:?} should fit in {size:?} without vertical scroll: col_h={} scroll_h={}",
+                            col_r[3],
+                            scroll_r[3]
+                        );
+                    },
+                );
+            }
+
+            assert_amoled_case(
+                "discord-voice-settings-zero-scroll",
+                size,
+                false,
+                |s| {
+                    if let Some((_, setup)) = PARITY_SCENES
+                        .iter()
+                        .find(|(n, _)| *n == "discord-voice-settings")
+                    {
+                        setup(s);
+                    }
+                },
+                |rt| {
+                    let (scroll_r, _) = rt.presented("dc-set-scroll").expect("dc-set-scroll");
+                    let (col_r, _) = rt.presented("dc-set-column").expect("dc-set-column");
+                    assert!(
+                        col_r[3] + 24.0 <= scroll_r[3] + 1.0,
+                        "Discord Voice Settings should fit in {size:?} without vertical scroll: col_h={} scroll_h={}",
+                        col_r[3],
+                        scroll_r[3]
+                    );
+                },
+            );
+
+            assert_amoled_case(
+                "devices-overview-zero-scroll",
+                size,
+                false,
+                |s| {
+                    s.switch_room(Room::Devices);
+                },
+                |rt| {
+                    if let Some((grid_r, _)) = rt.presented("dev-grid") {
+                        assert!(
+                            grid_r[1] + grid_r[3] <= size.1,
+                            "Devices overview grid should fit in {size:?} without vertical scroll: bottom={}",
+                            grid_r[1] + grid_r[3]
+                        );
+                    }
+                },
+            );
+
+            assert_amoled_case(
+                "devices-audio-zero-scroll",
+                size,
+                false,
+                |s| {
+                    s.switch_room(Room::Devices);
+                    s.pc.audio_ui = crate::devices_audio::AudioEqUiState::demo();
+                    s.pc.selected_device_id =
+                        s.pc.devices
+                            .as_ref()
+                            .and_then(|d| d.devices.iter().find(|x| x.kind == "audio"))
+                            .map(|d| d.id.clone());
+                },
+                |rt| {
+                    if let Some((aud_r, _)) = rt.presented("room-devices-audio") {
+                        assert!(
+                            aud_r[3] <= size.1,
+                            "Devices Audio page should fit in {size:?} without scrolling, got height {}",
+                            aud_r[3]
+                        );
+                    }
+                },
+            );
+        }
     }
 
     #[test]

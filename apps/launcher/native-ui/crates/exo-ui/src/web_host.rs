@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, ExoGlass, FG, RADIUS_CARD, apply_glass, fg_faint, fg_muted, float_line, glass_button_opt,
-    glass_icon_circle_opt, icon_close, icon_external, icon_refresh, modal_card_transition,
-    modal_scrim_transition, scrim_fill, type_body, type_section, type_small,
+    BG, ExoGlass, FG, GlassBackdrop, RADIUS_CARD, apply_glass_over, fg_faint, fg_muted, float_line,
+    glass_button_opt, glass_icon_circle_opt, icon_close, icon_external, icon_refresh,
+    modal_card_transition, modal_scrim_transition, scrim_fill, type_body, type_section, type_small,
 };
 #[cfg(not(windows))]
 use rune::NativeSurface;
@@ -705,7 +705,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             });
     }
 
-    let card = apply_glass(
+    let card = apply_glass_over(
         col()
             .key("web-host-card")
             .pin(Some(48.0), Some(68.0), Some(48.0), Some(32.0))
@@ -714,6 +714,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             .clip_rounded(RADIUS_CARD)
             .transition(modal_card_transition()),
         ExoGlass::Sheet,
+        GlassBackdrop::Black,
     )
     .child(header)
     .child(el().w_full().h(1.0).fill(float_line()))

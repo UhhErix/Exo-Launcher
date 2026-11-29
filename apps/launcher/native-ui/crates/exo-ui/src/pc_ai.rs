@@ -15,14 +15,14 @@ use crate::shaders_board::{
 };
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    ACTIVITY_PERIOD, BG, BadgeTone, Btn, FG, GAP, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK,
-    SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad, card_border, fg_faint, fg_muted,
-    float_line, glass_rim, glass_still_control_fill, good, hover_fill, icon_check,
-    icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link, icon_monitor,
-    icon_server, icon_zap, pressed_fill, primary_button, progress_bar, scaled, scrim_fill,
-    selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body, type_control,
-    type_page, type_section, type_small, type_title, warn,
+    ACTIVITY_PERIOD, BG, BadgeTone, Btn, ExoScrollBar, FG, GAP, PAGE_GUTTER, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_PRESS,
+    SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad, card_border,
+    fg_faint, fg_muted, float_line, glass_rim, glass_still_control_fill, good, hover_fill,
+    icon_check, icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link,
+    icon_monitor, icon_server, icon_zap, pressed_fill, primary_button, progress_bar, scaled,
+    scrim_fill, selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body,
+    type_control, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
@@ -3271,7 +3271,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     .gap(GAP)
                     .child(left_col)
                     .child(right_col)
-            }),
+            })
+            .amoled_page_scroll_bar(),
     )
 }
 
@@ -3348,13 +3349,9 @@ mod tests {
             .count();
         assert_eq!(blurs, 0);
         let glass_shapes = rt.liquid_glass_frame().shapes.len();
-        assert!(
-            glass_shapes <= exo_kit::EXO_MAX_BACKDROP_BLURS,
-            "Exo AI exceeded EXO_MAX_BACKDROP_BLURS: {glass_shapes}"
-        );
-        assert!(
-            glass_shapes >= 3,
-            "Exo AI should render Liquid Glass, got {glass_shapes}"
+        assert_eq!(
+            glass_shapes, 0,
+            "Exo AI over pure AMOLED black should shut off Liquid Glass, got {glass_shapes}"
         );
 
         let (live_rect, _) = rt

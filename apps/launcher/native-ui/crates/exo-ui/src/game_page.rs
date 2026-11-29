@@ -7,14 +7,15 @@ use crate::game_perf::performance_card;
 use crate::game_props::{artwork_tools, properties_card};
 use crate::state::{AppState, InputMode, title_hue};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK,
-    SPRING_SMOOTH, TRANSPARENT, apply_glass, bad, danger_armed_hover_fill, danger_armed_press_fill,
-    fg_faint, fg_muted, float_line, focus_ring_color, glass_control_fill, glass_icon_circle,
-    glass_rim_bottom, glass_rim_top, hover_fill, icon_chevron_left, icon_download, icon_external,
-    icon_folder, icon_pause, icon_play, icon_stop, icon_users, pressed_fill, primary_hover_fill,
-    primary_press_fill, progress_bar, store_logo, store_logo_mono, store_logo_or_fallback,
-    surface_card, type_control, type_first_run, type_section, type_small, type_title, warn,
+    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_FLIGHT,
+    SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, danger_armed_hover_fill,
+    danger_armed_press_fill, fg_faint, fg_muted, float_line, focus_ring_color, glass_control_fill,
+    glass_icon_circle_opt, glass_rim_bottom, glass_rim_top, hover_fill, icon_chevron_left,
+    icon_download, icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users,
+    pressed_fill, primary_hover_fill, primary_press_fill, progress_bar, store_logo,
+    store_logo_mono, store_logo_or_fallback, surface_card, type_control, type_first_run,
+    type_section, type_small, type_title, warn,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
 use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text};
@@ -38,7 +39,7 @@ fn store_display_name(store: &str) -> String {
     }
 }
 
-fn game_shared_badge(game: &Game) -> Option<El> {
+fn game_shared_badge(game: &Game, backdrop: GlassBackdrop) -> Option<El> {
     if !game.family_shared {
         return None;
     }
@@ -46,7 +47,7 @@ fn game_shared_badge(game: &Game) -> Option<El> {
         Some(who) => format!("Shared by {who}"),
         None => "Steam Family".into(),
     };
-    Some(apply_glass(
+    Some(apply_glass_over(
         row()
             .key("gp-shared-badge")
             .h(30.0)
@@ -57,10 +58,16 @@ fn game_shared_badge(game: &Game) -> Option<El> {
             .child(icon_users(12.0, FG))
             .child(text(label).font(type_small()).color(FG)),
         ExoGlass::Control,
+        backdrop,
     ))
 }
 
-fn game_store_pill(game: &Game, variants: &[GameVariant], locked: bool) -> Option<El> {
+fn game_store_pill(
+    game: &Game,
+    variants: &[GameVariant],
+    locked: bool,
+    backdrop: GlassBackdrop,
+) -> Option<El> {
     if variants.len() > 1 {
         let pills = variants.iter().map(|v| {
             let is_on = v.id == game.id;
@@ -125,7 +132,7 @@ fn game_store_pill(game: &Game, variants: &[GameVariant], locked: bool) -> Optio
             }
             btn
         });
-        return Some(apply_glass(
+        return Some(apply_glass_over(
             row()
                 .key("gp-sources-pill")
                 .role("tablist")
@@ -138,6 +145,7 @@ fn game_store_pill(game: &Game, variants: &[GameVariant], locked: bool) -> Optio
                 .radius(RADIUS_PILL)
                 .children(pills),
             ExoGlass::Control,
+            backdrop,
         ));
     }
 
@@ -145,7 +153,7 @@ fn game_store_pill(game: &Game, variants: &[GameVariant], locked: bool) -> Optio
         return None;
     }
 
-    Some(apply_glass(
+    Some(apply_glass_over(
         row()
             .h(34.0)
             .px(12.0)
@@ -155,6 +163,7 @@ fn game_store_pill(game: &Game, variants: &[GameVariant], locked: bool) -> Optio
             .child(store_logo_or_fallback(&game.store, 15.0))
             .child(text(game.store_display()).font(type_control()).color(FG)),
         ExoGlass::Control,
+        backdrop,
     ))
 }
 
@@ -378,15 +387,17 @@ fn primary_action_view(
 
     let mut action_row = row().gap(10.0).center_y().child(primary_btn);
 
+    let hero_glass = !crate::shell::modal_scrim_active(s);
     if let Some(prog) = progress
         && prog.can_cancel
     {
         let gid_pause = game.id.clone();
-        let pause_btn = glass_icon_circle(
+        let pause_btn = glass_icon_circle_opt(
             "gp-pause-transfer",
             "Pause download",
             44.0,
             icon_pause(16.0, FG),
+            hero_glass,
         )
         .on_press(move |st: &mut AppState| st.pause_install(&gid_pause));
         action_row = action_row.child(pause_btn);
@@ -394,8 +405,14 @@ fn primary_action_view(
 
     if game.installed && !game.is_add_portable {
         let id_folder = game.id.clone();
-        let folder_btn = glass_icon_circle("gp-folder", "Open folder", 44.0, icon_folder(16.0, FG))
-            .on_press(move |st: &mut AppState| st.open_game_folder(&id_folder));
+        let folder_btn = glass_icon_circle_opt(
+            "gp-folder",
+            "Open folder",
+            44.0,
+            icon_folder(16.0, FG),
+            hero_glass,
+        )
+        .on_press(move |st: &mut AppState| st.open_game_folder(&id_folder));
         action_row = action_row.child(folder_btn);
     }
 
@@ -509,9 +526,11 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             ],
         );
 
+    let hero_glass = !crate::shell::modal_scrim_active(s);
+    let hero_backdrop = GlassBackdrop::from_media(hero_glass);
     let back_btn = Btn::secondary("gp-back", "Library")
         .icon(icon_chevron_left(16.0, FG))
-        .glass(true)
+        .glass(hero_glass)
         .on_press_tx(|st: &mut AppState, tx| {
             st.input_mode = InputMode::Pointer;
             st.close_game_page_tx(tx);
@@ -521,11 +540,12 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .gap(8.0)
         .center_y()
         .flex_wrap()
-        .children(game_shared_badge(&game))
+        .children(game_shared_badge(&game, hero_backdrop))
         .children(game_store_pill(
             &game,
             &base_game.variants,
             host_locked || s.game_page.art_action.is_some(),
+            hero_backdrop,
         ));
 
     let top_row = row()
@@ -551,7 +571,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .continuous_corners()
         .clip_rounded(RADIUS_CARD)
         .fill(surface_card())
-        .shadow(8.0, 26.0, BG.alpha(0.78));
+        .border(1.0, exo_kit::card_border());
     if let Some(ref img) = cover {
         poster = poster.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
@@ -701,7 +721,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     let stats_area = if !stat_items.is_empty() || drive_slowed {
         let mut c = col().gap(10.0).items_end();
         if !stat_items.is_empty() {
-            c = c.child(
+            c = c.child(apply_glass_over(
                 row()
                     .key("gp-stats-pill")
                     .pt(13.0)
@@ -711,9 +731,10 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .radius(RADIUS_PANEL)
                     .continuous_corners()
                     .clip_rounded(RADIUS_PANEL)
-                    .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Control))
                     .children(stat_items),
-            );
+                ExoGlass::Control,
+                hero_backdrop,
+            ));
         }
         if drive_slowed {
             c = c.child(

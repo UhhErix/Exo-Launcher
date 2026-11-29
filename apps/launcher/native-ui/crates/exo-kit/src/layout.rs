@@ -1,16 +1,17 @@
 use crate::button::IconBtn;
 use crate::components::{amoled_card, modal_card_transition, modal_scrim_transition};
-use crate::glass::{ExoGlass, apply_glass};
+use crate::glass::{ExoGlass, GlassBackdrop, apply_glass, apply_glass_over};
 use crate::icons::{icon_close, icon_search};
+use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, BTN_H, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
     MODAL_DEFAULT_MAX_W, PAGE_BOTTOM, PAGE_GAP, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
     PAGE_SCROLL_FADE_TOP, PAGE_TITLE_GAP, PAGE_TOP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
     RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE,
     SEARCH_FIELD_H, SECTION_HEAD_MIN_H, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
-    card_border, fg_faint, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top,
-    glass_still_control_fill, hairline, hover_fill, pressed_fill, scaled, scrim_fill,
-    selected_fill, type_body, type_control, type_page, type_section, type_small, type_title,
+    control_border, fg_faint, fg_muted, focus_ring_color, glass_still_control_fill, hairline,
+    hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
+    type_page, type_section, type_small, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
@@ -165,7 +166,7 @@ pub fn text_field(input: El) -> El {
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .border(1.0, control_border())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(input.grow(1.0).color(FG))
 }
@@ -246,7 +247,7 @@ impl<'a> SearchField<'a> {
             apply_glass(bar, ExoGlass::Control)
         } else {
             bar.fill(glass_still_control_fill())
-                .border(1.0, card_border())
+                .border(1.0, control_border())
         };
         bar = bar.child(icon_search(14.0, icon_ink)).child(input);
         if let Some(btn) = clear_btn {
@@ -452,6 +453,7 @@ pub struct ListRow {
     error: Option<String>,
     highlight: bool,
     interactive: bool,
+    compact: bool,
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
@@ -467,10 +469,16 @@ impl ListRow {
             error: None,
             highlight: false,
             interactive: false,
+            compact: false,
             key: None,
             icon: None,
             control: None,
         }
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     pub fn detail(mut self, detail: Option<impl Into<String>>) -> Self {
@@ -558,10 +566,11 @@ impl ListRow {
     }
 
     fn surface(&self, interactive: bool) -> El {
+        let pad_y = if self.compact { 7.0 } else { ROW_PAD_Y };
         let mut surface = col()
             .w_full()
             .px(ROW_PAD_X - ROW_HIGHLIGHT_INSET)
-            .py(ROW_PAD_Y - ROW_HIGHLIGHT_INSET)
+            .py(pad_y - ROW_HIGHLIGHT_INSET)
             .radius(ROW_HIGHLIGHT_RADIUS)
             .continuous_corners();
         if let Some(ref k) = self.key {
@@ -609,9 +618,10 @@ impl ListRow {
                 wrap
             }
         });
+        let inner_min_h = if self.compact { 32.0 } else { ROW_INNER_MIN_H };
         let content = row()
             .w_full()
-            .min_h(ROW_INNER_MIN_H)
+            .min_h(inner_min_h)
             .gap(ROW_GAP)
             .justify_between()
             .center_y()
@@ -650,7 +660,7 @@ impl ListRow {
         let surface = self.surface(self.interactive).child(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(if self.compact { 6.0 } else { 10.0 })
                 .child(row().w_full().min_h(20.0).center_y().child(text_col))
                 .child(below),
         );
@@ -844,6 +854,7 @@ impl PageFrame {
                     .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
             )
             .child(content)
+            .amoled_page_scroll_bar()
         } else {
             root.child(content.grow(1.0).min_h(0.0))
         }
@@ -963,6 +974,7 @@ pub struct ModalHost<S: 'static> {
     max_w: f32,
     max_h: Option<f32>,
     surface: ExoGlass,
+    glass: bool,
     radius: Option<f32>,
     click_outside: bool,
     extra_live: Vec<String>,
@@ -989,6 +1001,7 @@ impl<S: 'static> ModalHost<S> {
             max_w: scaled(MODAL_DEFAULT_MAX_W),
             max_h: None,
             surface: ExoGlass::Panel,
+            glass: false,
             radius: None,
             click_outside: true,
             extra_live: Vec::new(),
@@ -1025,6 +1038,11 @@ impl<S: 'static> ModalHost<S> {
 
     pub fn surface(mut self, surface: ExoGlass) -> Self {
         self.surface = surface;
+        self
+    }
+
+    pub fn glass(mut self, glass: bool) -> Self {
+        self.glass = glass;
         self
     }
 
@@ -1144,7 +1162,8 @@ impl<S: 'static> ModalHost<S> {
                     .py(self.pad_y)
                     .gap(self.gap)
                     .children(self.children),
-            );
+            )
+            .amoled_scroll_bar();
 
         let mut live_keys: Vec<String> = Vec::with_capacity(1 + self.extra_live.len());
         live_keys.push("top-bar".into());
@@ -1177,7 +1196,7 @@ impl<S: 'static> ModalHost<S> {
             card = card.focus_return(rf);
         }
 
-        card = apply_glass(card, self.surface);
+        card = apply_glass_over(card, self.surface, GlassBackdrop::from_media(self.glass));
         if let Some(h) = header {
             card = card.child(h);
         }

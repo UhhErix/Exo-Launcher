@@ -10,11 +10,10 @@ use exo_kit::{
     FOCUS_RING_WIDTH, ListRow, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
     RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE,
     SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, amoled_card, card_border, chip_row, empty_state,
-    fg_faint, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top, good, hover_fill,
-    icon_chevron_left, icon_external, icon_gamepad, icon_headphones, icon_keyboard, icon_mic,
-    icon_mouse, icon_refresh, list_card, page_card, page_frame, pressed_fill, scaled,
-    selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body, type_label,
-    type_small, type_title,
+    fg_faint, fg_muted, focus_ring_color, good, hover_fill, icon_chevron_left, icon_external,
+    icon_gamepad, icon_headphones, icon_keyboard, icon_mic, icon_mouse, icon_refresh, list_card,
+    page_card, page_frame, pressed_fill, scaled, selected_fill, status_badge, subtle_fill,
+    surface_card, track_fill, type_body, type_label, type_small, type_title,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
@@ -53,8 +52,8 @@ fn device_fallback_icon(kind: &str, role: Option<&str>) -> El {
     el().size(104.0, 104.0)
         .radius(RADIUS_SHEET)
         .continuous_corners()
-        .fill(subtle_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .fill(BG)
+        .border(1.0, card_border())
         .center()
         .child(icon_el)
 }
@@ -264,10 +263,6 @@ fn device_card_status_line(dev: &PeripheralCard, s: &AppState) -> String {
     }
 }
 
-fn device_showcase_card(dev: &PeripheralCard, s: &AppState, scale: f32) -> El {
-    device_showcase_card_sized(dev, s, scale, 468.0, 312.0)
-}
-
 fn device_showcase_card_sized(
     dev: &PeripheralCard,
     s: &AppState,
@@ -334,7 +329,7 @@ fn device_showcase_card_sized(
         .gap(6.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .fill(subtle_fill())
+        .fill(BG)
         .border(1.0, card_border())
         .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(good()))
         .child(text(sub).font(type_small().features("'tnum' 1")).color(FG));
@@ -1461,24 +1456,32 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         }
     }
 
+    let cols = if ordered.len() >= 5 { 3 } else { 2 };
+    let row_h = if ordered.len() <= cols { 312.0 } else { 268.0 };
     let mut grid = col().key("dev-grid").w_full().gap(12.0);
-    for (row_idx, pair) in ordered.chunks(2).enumerate() {
+    for (row_idx, chunk) in ordered.chunks(cols).enumerate() {
         let mut r = row()
             .key(format!("dev-grid-row-{row_idx}"))
             .w_full()
-            .h(312.0)
+            .h(row_h)
             .gap(12.0);
-        for dev in pair {
+        for dev in chunk {
             r = r.child(
                 el().key(format!("dev-grid-slot-{}", dev.id))
                     .w(0.0)
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
-                    .child(device_showcase_card(dev, s, scale)),
+                    .child(device_showcase_card_sized(
+                        dev,
+                        s,
+                        scale,
+                        440.0,
+                        (row_h - 44.0).max(160.0),
+                    )),
             );
         }
-        for empty_idx in pair.len()..2 {
+        for empty_idx in chunk.len()..cols {
             r = r.child(
                 el().key(format!("dev-grid-spacer-{row_idx}-{empty_idx}"))
                     .w(0.0)

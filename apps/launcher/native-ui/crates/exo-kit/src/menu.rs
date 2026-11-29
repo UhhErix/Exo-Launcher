@@ -1,5 +1,5 @@
 use crate::components::popover_transition_from;
-use crate::glass::{ExoGlass, exo_glass};
+use crate::glass::{ExoGlass, GlassBackdrop, apply_glass_over};
 use crate::icons::{icon_check, icon_chevron_right};
 use crate::tokens::{
     DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP, MENU_ROW_MIN_H,
@@ -123,21 +123,24 @@ pub struct ContextMenuSpec<S: 'static> {
     pub on_submenu: MenuSubmenuCb<S>,
 }
 
-fn glass_menu_surface(key: String, width: f32, origin: Vec2) -> El {
+fn glass_menu_surface(key: String, width: f32, origin: Vec2, backdrop: GlassBackdrop) -> El {
     let radius = RADIUS_CARD + 2.0;
-    col()
-        .key(key)
-        .min_w(width)
-        .px(MENU_SURFACE_PAD)
-        .py(MENU_SURFACE_PAD)
-        .gap(MENU_SURFACE_GAP)
-        .radius(radius)
-        .continuous_corners()
-        .clip_rounded(radius)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_glass(ExoGlass::Menu))
-        .transition(popover_transition_from(origin))
+    apply_glass_over(
+        col()
+            .key(key)
+            .min_w(width)
+            .px(MENU_SURFACE_PAD)
+            .py(MENU_SURFACE_PAD)
+            .gap(MENU_SURFACE_GAP)
+            .radius(radius)
+            .continuous_corners()
+            .clip_rounded(radius)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Menu,
+        backdrop,
+    )
+    .transition(popover_transition_from(origin))
 }
 
 fn keycap_badge(hint: String) -> El {
@@ -391,14 +394,29 @@ fn build_menu_rows<S: 'static>(
 }
 
 pub fn context_menu_layers<S: 'static>(spec: ContextMenuSpec<S>) -> Vec<El> {
-    build_context_menu_layers(spec, &[], Cursor::Pointer)
+    build_context_menu_layers(spec, &[], Cursor::Pointer, GlassBackdrop::Black)
+}
+
+pub fn context_menu_layers_over<S: 'static>(
+    spec: ContextMenuSpec<S>,
+    backdrop: GlassBackdrop,
+) -> Vec<El> {
+    build_context_menu_layers(spec, &[], Cursor::Pointer, backdrop)
 }
 
 pub fn context_menu_layers_live<S: 'static>(
     spec: ContextMenuSpec<S>,
     live_keys: &[&str],
 ) -> Vec<El> {
-    build_context_menu_layers(spec, live_keys, Cursor::Pointer)
+    build_context_menu_layers(spec, live_keys, Cursor::Pointer, GlassBackdrop::Black)
+}
+
+pub fn context_menu_layers_live_over<S: 'static>(
+    spec: ContextMenuSpec<S>,
+    live_keys: &[&str],
+    backdrop: GlassBackdrop,
+) -> Vec<El> {
+    build_context_menu_layers(spec, live_keys, Cursor::Pointer, backdrop)
 }
 
 pub fn context_menu_layers_with_cursor<S: 'static>(
@@ -406,13 +424,23 @@ pub fn context_menu_layers_with_cursor<S: 'static>(
     live_keys: &[&str],
     item_cursor: Cursor,
 ) -> Vec<El> {
-    build_context_menu_layers(spec, live_keys, item_cursor)
+    build_context_menu_layers(spec, live_keys, item_cursor, GlassBackdrop::Black)
+}
+
+pub fn context_menu_layers_with_cursor_over<S: 'static>(
+    spec: ContextMenuSpec<S>,
+    live_keys: &[&str],
+    item_cursor: Cursor,
+    backdrop: GlassBackdrop,
+) -> Vec<El> {
+    build_context_menu_layers(spec, live_keys, item_cursor, backdrop)
 }
 
 fn build_context_menu_layers<S: 'static>(
     spec: ContextMenuSpec<S>,
     live_keys: &[&str],
     item_cursor: Cursor,
+    backdrop: GlassBackdrop,
 ) -> Vec<El> {
     let ContextMenuSpec {
         id,
@@ -462,7 +490,7 @@ fn build_context_menu_layers<S: 'static>(
         &on_submenu,
     );
 
-    let mut main_menu = glass_menu_surface(format!("{id}-menu"), width, origin)
+    let mut main_menu = glass_menu_surface(format!("{id}-menu"), width, origin, backdrop)
         .role("menu")
         .focus_group()
         .anchored_fit(anchor_key, side, align, gap)
@@ -491,6 +519,7 @@ fn build_context_menu_layers<S: 'static>(
             format!("{id}-submenu"),
             (width - 20.0).max(180.0),
             Vec2::new(0.0, 0.0),
+            backdrop,
         )
         .role("menu")
         .focus_group()

@@ -1,11 +1,11 @@
 use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H, SPRING_BASE, TITLEBAR_HEIGHT, bad,
-    chip_row, divider, exo_glass, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top,
-    glass_still_control_fill, good, icon_close, modal_card_transition, scaled, scrim_fill,
-    store_logo, type_mono, type_small, type_title,
+    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
+    PAGE_GUTTER, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H, SPRING_BASE,
+    TITLEBAR_HEIGHT, apply_glass_over, bad, chip_row, control_border, divider, fg_muted,
+    focus_ring_color, glass_still_control_fill, good, icon_close, modal_card_transition, scaled,
+    scrim_fill, store_logo, type_mono, type_small, type_title,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
 use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
@@ -274,7 +274,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .border(1.0, control_border())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(input);
 
@@ -376,23 +376,26 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     content = content.child(footer);
 
-    let card = col()
-        .key("activate-key-modal")
-        .w(key_modal_width(s))
-        .role("dialog")
-        .label("Activate key")
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_glass(ExoGlass::Panel))
-        .motion(SPRING_BASE)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| s.close_key_modal())
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(content);
+    let card = apply_glass_over(
+        col()
+            .key("activate-key-modal")
+            .w(key_modal_width(s))
+            .role("dialog")
+            .label("Activate key")
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Panel,
+        GlassBackdrop::Black,
+    )
+    .motion(SPRING_BASE)
+    .transition(modal_card_transition())
+    .modal(true, |s: &mut AppState| s.close_key_modal())
+    .modal_live(["top-bar"])
+    .modal_scrim(scrim_fill())
+    .child(content);
 
     let host = col()
         .key("key-modal-host")

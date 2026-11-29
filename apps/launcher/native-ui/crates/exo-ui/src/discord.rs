@@ -9,20 +9,20 @@ use crate::discord_threads::parse_hex_color;
 use crate::discord_voice;
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
-    BG, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn, MENU_ROW_MIN_H,
-    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, avatar_palette_fill, bad, fg_faint, fg_muted,
-    focus_ring_color, glass_button, glass_rim, glass_rim_bottom, glass_rim_top, good, hairline,
-    hex, hover_fill, icon_bookmark, icon_chat, icon_check, icon_chevron_down, icon_chevron_left,
-    icon_chevron_right, icon_close, icon_folder, icon_gamepad, icon_grid, icon_hash,
-    icon_headphones, icon_headphones_off, icon_home, icon_lock, icon_mic, icon_mic_off,
-    icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh,
-    icon_screen_share, icon_search, icon_settings, icon_sparkles, icon_trophy, icon_user_plus,
-    icon_users, icon_video, icon_volume, popover_transition_for, popover_transition_from,
-    pressed_fill, primary_button, primary_hover_fill, primary_press_fill, qr_code_view,
-    selected_fill, srgb, status_offline, subtle_fill, type_body, type_control, type_label,
-    type_page, type_section, type_small, type_title, warn,
+    BG, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, GlassBackdrop,
+    IconBtn, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, avatar_palette_fill, bad,
+    card_border, control_border, fg_faint, fg_muted, focus_ring_color, glass_button_opt, glass_rim,
+    glass_rim_bottom, glass_rim_top, good, hairline, hex, hover_fill, icon_bookmark, icon_chat,
+    icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_close, icon_folder,
+    icon_gamepad, icon_grid, icon_hash, icon_headphones, icon_headphones_off, icon_home, icon_lock,
+    icon_mic, icon_mic_off, icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus,
+    icon_refresh, icon_screen_share, icon_search, icon_settings, icon_sparkles, icon_trophy,
+    icon_user_plus, icon_users, icon_video, icon_volume, popover_transition_for,
+    popover_transition_from, pressed_fill, primary_button, primary_hover_fill, primary_press_fill,
+    qr_code_view, selected_fill, srgb, status_offline, subtle_fill, type_body, type_control,
+    type_label, type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate, DiscordRestricted};
 use exo_rpc::local_time::to_local_date;
@@ -700,8 +700,8 @@ fn signed_out_view(s: &AppState) -> El {
     .child(
         el().size(48.0, 48.0)
             .radius(RADIUS_CARD)
-            .fill(subtle_fill())
-            .border(1.0, glass_rim())
+            .fill(BG)
+            .border(1.0, card_border())
             .center()
             .child(icon_chat(22.0, FG)),
     )
@@ -735,7 +735,7 @@ fn signed_out_view(s: &AppState) -> El {
                     );
                 }
                 card = card.child(
-                    glass_button("dc-signin-cancel", "Cancel", None)
+                    glass_button_opt("dc-signin-cancel", "Cancel", None, false)
                         .on_press(|s: &mut AppState| s.cancel_discord_signin()),
                 );
             }
@@ -760,7 +760,7 @@ fn signed_out_view(s: &AppState) -> El {
                             ),
                     )
                     .child(
-                        glass_button("dc-signin-cancel", "Cancel", None)
+                        glass_button_opt("dc-signin-cancel", "Cancel", None, false)
                             .on_press(|s: &mut AppState| s.cancel_discord_signin()),
                     );
             }
@@ -785,7 +785,8 @@ fn signed_out_view(s: &AppState) -> El {
                     .py(10.0)
                     .gap(8.0)
                     .radius(RADIUS_PILL)
-                    .fill(subtle_fill())
+                    .fill(BG)
+                    .border(1.0, card_border())
                     .center_y()
                     .child(el().size(8.0, 8.0).radius(4.0).fill(warn()))
                     .child(
@@ -795,10 +796,11 @@ fn signed_out_view(s: &AppState) -> El {
                     ),
             )
             .child(
-                glass_button(
+                glass_button_opt(
                     "dc-reconnect",
                     "Refresh status",
                     Some(icon_refresh(14.0, FG)),
+                    false,
                 )
                 .on_press(|s: &mut AppState| s.load_discord_room()),
             );
@@ -818,8 +820,13 @@ fn signed_out_view(s: &AppState) -> El {
         );
         if state == "error" || state == "off" {
             actions = actions.child(
-                glass_button("dc-connect-btn", "Reconnect", Some(icon_refresh(14.0, FG)))
-                    .on_press(|s: &mut AppState| s.load_discord_room()),
+                glass_button_opt(
+                    "dc-connect-btn",
+                    "Reconnect",
+                    Some(icon_refresh(14.0, FG)),
+                    false,
+                )
+                .on_press(|s: &mut AppState| s.load_discord_room()),
             );
         }
         card = card.child(actions);
@@ -844,7 +851,8 @@ fn signed_out_view(s: &AppState) -> El {
                         .gap(10.0)
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill())
+                        .fill(BG)
+                        .border(1.0, card_border())
                         .hover(hover_fill())
                         .press(pressed_fill())
                         .hover_motion(SPRING_QUICK, SPRING_BASE)
@@ -1204,7 +1212,8 @@ fn band_folder_tile(
             .pl(2.0)
             .pr(4.0)
             .radius(RADIUS_CARD)
-            .fill(subtle_fill())
+            .fill(BG)
+            .border(1.0, hairline())
             .child(toggle_btn);
         for g in guilds {
             group = group.child(band_guild_button(s, g, sc, scale));
@@ -1243,7 +1252,7 @@ fn band_folder_tile(
         el().size(face_sz, face_sz)
             .radius(face_sz * 0.5)
             .clip_rounded(face_sz * 0.5)
-            .fill(subtle_fill())
+            .fill(BG)
             .center()
             .child(mini_grid),
     );
@@ -2246,7 +2255,7 @@ fn classic_folder_tile(
             .gap(4.0)
             .items_center()
             .radius(RADIUS_PANEL)
-            .fill(subtle_fill())
+            .fill(BG)
             .border(1.0, hairline())
             .child(toggle_btn);
         for g in guilds {
@@ -2294,7 +2303,7 @@ fn classic_folder_tile(
         .press_scale(PRESS_SCALE)
         .size(face_sz, face_sz)
         .radius(RADIUS_CARD)
-        .fill(subtle_fill())
+        .fill(BG)
         .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
@@ -2560,7 +2569,7 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .press_scale(PRESS_SCALE)
         .size(40.0, 40.0)
         .radius(20.0)
-        .fill(subtle_fill())
+        .fill(BG)
         .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
@@ -2648,8 +2657,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .center_y()
         .radius(RADIUS_PILL)
         .clip_rounded(RADIUS_PILL)
-        .fill(subtle_fill())
-        .border(1.0, hairline())
+        .fill(BG)
+        .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
         .press_scale(ROW_PRESS_SCALE)
@@ -3225,7 +3234,8 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(list),
+                .child(list)
+                .amoled_scroll_bar(),
         )
         .child(me_panel(s, sc, scale))
 }
@@ -4012,7 +4022,8 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(tree_body),
+                .child(tree_body)
+                .amoled_scroll_bar(),
         )
         .child(me_panel(s, sc, scale))
 }
@@ -4618,7 +4629,11 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .key(format!("dc-friends-pane-{}", tab.key()))
         .w_full()
         .pt(4.0)
-        .transition(Transition::opacity());
+        .transition(
+            Transition::offset(0.0, 8.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+        );
 
     if tab == DiscordFriendsTab::Blocked {
         let blocked_ids: Vec<String> = s
@@ -4817,7 +4832,8 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(pane),
+            .child(pane)
+            .amoled_scroll_bar(),
     )
 }
 
@@ -5416,7 +5432,8 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                             .scroll(ScrollSpec {
                                 stick_bottom: false,
                             })
-                            .child(body),
+                            .child(body)
+                            .amoled_scroll_bar(),
                     ),
             )
         }
@@ -6044,7 +6061,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .truncate(),
                 )
                 .child(
-                    glass_button("dc-streamer-off", "Disable", None)
+                    glass_button_opt("dc-streamer-off", "Disable", None, false)
                         .on_press(|s: &mut AppState| s.set_discord_streamer_mode(false)),
                 ),
         );
@@ -6422,7 +6439,8 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                         stick_bottom: false,
                     })
                     .scroll_edge_fade(16.0)
-                    .child(list),
+                    .child(list)
+                    .amoled_scroll_bar(),
             );
         } else {
             body = body.child(list);
@@ -6460,7 +6478,11 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
         }
     }
 
-    Some(apply_glass(body, ExoGlass::Popover))
+    Some(apply_glass_over(
+        body,
+        ExoGlass::Popover,
+        GlassBackdrop::Black,
+    ))
 }
 
 pub fn overlay_layers(s: &AppState) -> Vec<El> {
@@ -6471,7 +6493,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
         out.push(card);
     }
     if s.discord.add_friend_open && s.discord.place == DiscordPlace::Home && !s.discord.shop_open {
-        let bar = apply_glass(
+        let bar = apply_glass_over(
             row()
                 .key("dc-add-friend-bar")
                 .role("dialog")
@@ -6493,6 +6515,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 0.0))),
             ExoGlass::Menu,
+            GlassBackdrop::Black,
         )
         .child(
             row()
@@ -6501,8 +6524,8 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, hairline())
+                .fill(BG)
+                .border(1.0, control_border())
                 .child(
                     text_input(&s.discord.add_friend_input, type_body())
                         .key("dc-add-friend-input")

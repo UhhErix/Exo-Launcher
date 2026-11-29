@@ -2495,28 +2495,31 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         .child(skip_btn)
         .child(actions);
 
-    let mut card = col()
-        .key("exo-tour-card")
-        .w(scaled(408.0))
-        .role("dialog")
-        .label(spec.title)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Panel))
-        .padding(20.0)
-        .gap(14.0)
-        .motion(SPRING_MOVE)
-        .transition(modal_card_transition())
-        .modal(false, |s: &mut AppState| s.finish_tour())
-        .modal_scrim(scrim_color)
-        .child(header)
-        .child(body)
-        .children(meta)
-        .child(dots)
-        .child(footer);
+    let mut card = exo_kit::apply_glass_over(
+        col()
+            .key("exo-tour-card")
+            .w(scaled(408.0))
+            .role("dialog")
+            .label(spec.title)
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default)
+            .padding(20.0)
+            .gap(14.0)
+            .motion(SPRING_MOVE)
+            .transition(modal_card_transition())
+            .modal(false, |s: &mut AppState| s.finish_tour())
+            .modal_scrim(scrim_color)
+            .child(header)
+            .child(body)
+            .children(meta)
+            .child(dots)
+            .child(footer),
+        exo_kit::ExoGlass::Panel,
+        exo_kit::GlassBackdrop::Black,
+    );
 
     let positioned = if let Some((anchor_key, align)) = spec.anchor {
         card = card.anchored(anchor_key, Side::Bottom, align, 16.0);

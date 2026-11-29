@@ -12,19 +12,20 @@ use crate::music_sound::{
 };
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
-    GLASS_CONTAINER_SPACING, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL,
-    RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SEARCH_FIELD_H, SLIDER_HIT,
-    SLIDER_THUMB, SLIDER_THUMB_REST_SCALE, SLIDER_TRACK, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK,
-    SPRING_SMOOTH, SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, art_surface_fill, bad,
-    card_border, fg_faint, fg_muted, float_line, focus_ring_color, glass_capsule, glass_rim_top,
-    good, hover_fill, icon_back, icon_chevron_left, icon_close, icon_compass, icon_disc,
-    icon_folder, icon_four_point_sparkle, icon_home, icon_list_music, icon_maximize, icon_monitor,
-    icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play, icon_plus, icon_queue,
-    icon_radio, icon_repeat, icon_shuffle, icon_skip_back, icon_skip_forward, icon_video,
-    icon_volume, icon_volume_low, icon_volume_off, pressed_fill, scrim_fill, search_field,
-    section_head, select_trigger, selected_fill, slider_drag_fraction, slider_track, surface_card,
-    text_field, track_fill, type_body, type_control, type_label, type_page, type_small, type_title,
+    BG, Btn, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
+    GLASS_CONTAINER_SPACING, GlassBackdrop, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SEARCH_FIELD_H,
+    SLIDER_HIT, SLIDER_THUMB, SLIDER_THUMB_REST_SCALE, SLIDER_TRACK, SPRING_BASE, SPRING_FLIGHT,
+    SPRING_QUICK, SPRING_SMOOTH, SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over,
+    art_surface_fill, bad, card_border, fg_faint, fg_muted, float_line, focus_ring_color,
+    glass_capsule_over, glass_rim_top, good, hover_fill, icon_back, icon_chevron_left, icon_close,
+    icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_home, icon_list_music,
+    icon_maximize, icon_monitor, icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play,
+    icon_plus, icon_queue, icon_radio, icon_repeat, icon_shuffle, icon_skip_back,
+    icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off, pressed_fill,
+    scrim_fill, search_field, section_head, select_trigger, selected_fill, slider_drag_fraction,
+    slider_track, surface_card, text_field, track_fill, type_body, type_control, type_label,
+    type_page, type_small, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
@@ -751,7 +752,8 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
             stick_bottom: false,
         })
         .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-        .child(scroll_inner);
+        .child(scroll_inner)
+        .amoled_scroll_bar();
 
     col()
         .key("music-sidebar")
@@ -1283,7 +1285,8 @@ fn main_panel(s: &AppState, scale: f32) -> El {
                         .pb(TRANSPORT_BAR_CLEARANCE)
                         .child(head)
                         .child(main_panel_body(s, scale)),
-                ),
+                )
+                .amoled_scroll_bar(),
         )
 }
 
@@ -1684,7 +1687,7 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
         let id = dev_id.clone();
         center = center.child(
             Btn::secondary(format!("{prefix}-play-here"), "Play here")
-                .glass(true)
+                .glass(s.media.music_immersion && !crate::shell::modal_scrim_active(s))
                 .on_press(move |s: &mut AppState| s.music_transfer_device(&id)),
         );
     }
@@ -1927,7 +1930,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         .child(immerse_btn)
         .child(more_btn);
 
-    let pill = apply_glass(
+    let pill = apply_glass_over(
         row()
             .key("music-transport-bar")
             .w_full()
@@ -1943,6 +1946,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
             .child(center)
             .child(right),
         ExoGlass::Bar,
+        GlassBackdrop::Black,
     );
 
     row()
@@ -2081,7 +2085,7 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
     };
     let drawer_h = (avail_h - 24.0).clamp(240.0, 420.0);
 
-    apply_glass(
+    apply_glass_over(
         col()
             .key("music-immersion-drawer")
             .w(360.0)
@@ -2120,9 +2124,11 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                         stick_bottom: false,
                     })
                     .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                    .child(body),
+                    .child(body)
+                    .amoled_scroll_bar(),
             ),
         ExoGlass::ClearMedia,
+        GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
     )
     .transition(
         Transition::offset(0.0, 16.0)
@@ -2322,7 +2328,6 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .continuous_corners()
         .clip_rounded(art_radius)
         .border(1.0, FG.alpha(0.14))
-        .shadow(18.0, 44.0, Color::BLACK.alpha(0.52))
         .matched(format!("music-now-playing-art-{track_key}"))
         .motion(SPRING_FLIGHT)
         .transition(cover_transition)
@@ -2602,7 +2607,8 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .child(playback_controls(s, "music-immersion"))
         .child(right_tools);
 
-    let transport_dock = apply_glass(
+    let imm_backdrop = GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s));
+    let transport_dock = apply_glass_over(
         col()
             .key("music-immersion-dock")
             .hit()
@@ -2621,12 +2627,16 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .child(progress)
             .child(controls_row),
         ExoGlass::ClearMedia,
+        imm_backdrop,
     );
 
-    let dock_layer = row()
+    let mut dock_layer = row()
         .pin(Some(stage_px), None, Some(stage_px), Some(dock_bottom))
-        .justify_center()
-        .glass_container(GLASS_CONTAINER_SPACING)
+        .justify_center();
+    if imm_backdrop.is_media() {
+        dock_layer = dock_layer.glass_container(GLASS_CONTAINER_SPACING);
+    }
+    let dock_layer = dock_layer
         .live_opacity(s.media.music_live_imm_chrome_opacity.smooth(SPRING_SMOOTH))
         .child(transport_dock);
 
@@ -2790,7 +2800,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     if step == MiniStep::Tiny {
         return Some(
-            glass_capsule("music-mini-player")
+            glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
                 .w(MINI_TINY_MIN_W)
                 .px(4.0)
                 .gap(0.0)
@@ -2899,7 +2909,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(thumb);
 
         return Some(
-            glass_capsule("music-mini-player")
+            glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
                 .w(pill_w)
                 .px(3.0)
                 .gap(if show_mute { 1.0 } else { 2.0 })
@@ -3082,7 +3092,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     };
 
     Some(
-        glass_capsule("music-mini-player")
+        glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
             .w(pill_w)
             .pl(pad_l)
             .pr(pad_r)

@@ -2,11 +2,11 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
-    Btn, ExoGlass, FG, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, activity_bar, apply_glass, bad, exo_glass, fg_muted, icon_app_window,
-    icon_bell, icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download, icon_film,
-    icon_folder, icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive, icon_hash,
-    icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
+    Btn, ExoGlass, ExoScrollBar, FG, GlassBackdrop, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET,
+    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, activity_bar, apply_glass_over, bad, fg_muted,
+    icon_app_window, icon_bell, icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download,
+    icon_film, icon_folder, icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive,
+    icon_hash, icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
     icon_maximize, icon_megaphone, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes,
     icon_pause, icon_refresh, icon_scissors, icon_screen_share, icon_search, icon_send,
     icon_server, icon_settings, icon_shield, icon_sliders, icon_smile, icon_sparkles, icon_star,
@@ -1351,7 +1351,8 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                     stick_bottom: false,
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(24.0)))
-                .child(list_col),
+                .child(list_col)
+                .amoled_scroll_bar(),
         );
 
     if upcoming.is_some()
@@ -1367,24 +1368,27 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
 
     card_inner = card_inner.child(foot);
 
-    let card = col()
-        .key("whats-new-sheet")
-        .w(sheet_w)
-        .max_h(sheet_max_h)
-        .role("dialog")
-        .label("Changelog")
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .clip_rounded(RADIUS_SHEET)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_glass(ExoGlass::Sheet))
-        .motion(SPRING_BASE)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| s.close_whats_new())
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(card_inner);
+    let card = apply_glass_over(
+        col()
+            .key("whats-new-sheet")
+            .w(sheet_w)
+            .max_h(sheet_max_h)
+            .role("dialog")
+            .label("Changelog")
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Sheet,
+        GlassBackdrop::Black,
+    )
+    .motion(SPRING_BASE)
+    .transition(modal_card_transition())
+    .modal(true, |s: &mut AppState| s.close_whats_new())
+    .modal_live(["top-bar"])
+    .modal_scrim(scrim_fill())
+    .child(card_inner);
 
     let host = col()
         .key("whats-new-host")
@@ -1484,7 +1488,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         inner = inner.child(foot);
     }
 
-    let base_card = apply_glass(
+    let base_card = apply_glass_over(
         col()
             .key("update-sheet")
             .w(card_w)
@@ -1500,6 +1504,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
             .transition(modal_card_transition())
             .child(inner),
         ExoGlass::Sheet,
+        GlassBackdrop::Black,
     );
 
     let card = if dismissible {

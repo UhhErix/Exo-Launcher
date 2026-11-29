@@ -3,9 +3,9 @@ use crate::state::{AppState, Room};
 use exo_kit::{
     ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_MIN_H, PRESS_SCALE,
     PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
-    SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_muted, focus_ring_color, glass_enter, good,
-    hairline, hover_fill, icon_headphones, icon_headphones_off, icon_mic, icon_mic_off, icon_phone,
-    icon_phone_off, popover_transition_from, pressed_fill, scaled, selected_fill,
+    SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, fg_muted, focus_ring_color, glass_enter,
+    good, hairline, hover_fill, icon_headphones, icon_headphones_off, icon_mic, icon_mic_off,
+    icon_phone, icon_phone_off, popover_transition_from, pressed_fill, scaled, selected_fill,
     slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
     type_small, voice_speaking,
 };
@@ -376,7 +376,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         if available_w > 0.0 {
             ring = ring.max_w(available_w).clip_rounded(RADIUS_PILL);
         }
-        ring = apply_glass(ring, ExoGlass::Bar);
+        ring = apply_glass_over(ring, ExoGlass::Bar, crate::shell::top_bar_backdrop(s));
         return Some(ring);
     }
 
@@ -658,7 +658,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     if available_w > 0.0 {
         cap = cap.max_w(available_w).clip_rounded(RADIUS_PILL);
     }
-    cap = apply_glass(cap, ExoGlass::Bar);
+    cap = apply_glass_over(cap, ExoGlass::Bar, crate::shell::top_bar_backdrop(s));
     Some(cap)
 }
 
@@ -800,7 +800,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         (pt_key, Some(pt))
     };
 
-    let card = apply_glass(
+    let card = apply_glass_over(
         col()
             .key("island-person-menu")
             .w(scaled(204.0))
@@ -810,6 +810,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
             .hit()
             .cursor(Cursor::Default),
         ExoGlass::Menu,
+        crate::shell::top_bar_backdrop(s),
     )
     .role("menu")
     .label(menu.name.clone())

@@ -8,18 +8,18 @@ use crate::{
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
-    CAPTION_TRAILING_INSET, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
-    GLASS_CONTAINER_SPACING, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, SPRING_BASE,
-    SPRING_MOVE, SPRING_QUICK, TRANSPARENT, apply_glass, bad, exo_mark, exo_titlebar, fg_muted,
-    focus_ring_color, glass_capsule, glass_enter, good, hover_fill, icon_camera, icon_chat,
-    icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled,
-    icon_minimize, icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
-    icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
-    icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore,
-    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, recording,
-    recording_border, recording_fill, selected_fill, set_motion_reduced, set_text_scale,
-    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
-    type_small,
+    CAPTION_TRAILING_INSET, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
+    GLASS_CONTAINER_SPACING, GlassBackdrop, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL,
+    SPRING_BASE, SPRING_MOVE, SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, exo_mark,
+    exo_titlebar, fg_muted, focus_ring_color, glass_capsule_over, glass_enter, good, hover_fill,
+    icon_camera, icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled,
+    icon_library, icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
+    icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
+    icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
+    icon_win_maximize, icon_win_restore, popover_transition_for, pressed_fill, primary_hover_fill,
+    primary_press_fill, recording, recording_border, recording_fill, selected_fill,
+    set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
+    type_body, type_label, type_section, type_small,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el,
@@ -752,10 +752,42 @@ fn mini_player_transition() -> Transition {
 }
 
 fn room_transition(dir: f32) -> Transition {
-    // Calm room change: short slide in the travel direction plus fade; the old room just fades.
-    let enter = Transition::offset(10.0 * dir, 0.0).combined(Transition::opacity());
+    let enter = Transition::offset(12.0 * dir, 0.0).combined(Transition::opacity());
     let exit = Transition::opacity();
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
+}
+
+pub(crate) fn modal_scrim_active(s: &AppState) -> bool {
+    s.palette_open
+        || s.key_modal_open
+        || s.downloads.open
+        || s.whats_new.mode.is_some()
+        || s.whats_new.sheet_open
+        || s.wp4.report_open
+        || s.wp4_is_account_sheet_open()
+        || s.media.captures_open
+        || s.discord.settings_open
+        || s.settings_open
+        || s.setup.beat.is_some()
+        || s.web_host.is_open()
+}
+
+pub(crate) fn top_bar_over_media(s: &AppState) -> bool {
+    if modal_scrim_active(s) {
+        return false;
+    }
+    let full_bleed_home = s.room == Room::Library
+        && s.open_game_id.is_none()
+        && !s.library_all_games
+        && !s.games.is_empty();
+    let game_hero = s.room == Room::Library && s.open_game_id.is_some();
+    let music_immersion = s.room == Room::Music && s.media.music_immersion;
+    let store_lightbox = s.store_ext.lightbox_index.is_some();
+    full_bleed_home || game_hero || music_immersion || store_lightbox
+}
+
+pub(crate) fn top_bar_backdrop(s: &AppState) -> GlassBackdrop {
+    GlassBackdrop::from_media(top_bar_over_media(s))
 }
 
 pub fn room_icon(room: Room, active: bool) -> El {
@@ -877,7 +909,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             icon_volume(16.0, fg_muted())
         });
 
-    let card = apply_glass(
+    let card = apply_glass_over(
         col()
             .key("mini-volume-popover")
             .role("dialog")
@@ -889,6 +921,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             .hit()
             .cursor(Cursor::Default),
         ExoGlass::Popover,
+        top_bar_backdrop(s),
     )
     .anchored_fit("mini-mute", Side::Bottom, Align::End, 8.0)
     .focus_group()
@@ -1033,7 +1066,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(exo_mark(18.0, FG))
             .child(text("Search").font(type_body()).color(FG));
     }
-    let search = apply_glass(search_row, ExoGlass::Bar);
+    let top_backdrop = top_bar_backdrop(s);
+    let search = apply_glass_over(search_row, ExoGlass::Bar, top_backdrop);
 
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let discord_badge_count = s.chrome.discord_badge_count;
@@ -1042,7 +1076,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         13.0
     };
-    let nav = glass_capsule("nav-capsule")
+    let nav = glass_capsule_over("nav-capsule", top_backdrop)
         .role("tablist")
         .focus_group()
         .children(Room::NAV_TABS.into_iter().map(|room| {
@@ -1301,7 +1335,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let divider = el().size(1.0, 16.0).mx(3.0).fill(selected_fill());
 
-    let mut tools = apply_glass(
+    let mut tools = apply_glass_over(
         row()
             .key("titlebar-tools")
             .h(36.0)
@@ -1315,6 +1349,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(settings_btn)
             .child(divider),
         ExoGlass::Bar,
+        top_backdrop,
     );
 
     if insets.trailing > 0.0 {
@@ -1444,11 +1479,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let show_bar = !s.top_bar_hidden();
     let bar_tr = top_bar_transition(s.effective_reduce_motion());
-    let top_bar = el()
-        .key("top-bar")
-        .transition(bar_tr)
-        .window_drag()
-        .glass_container(GLASS_CONTAINER_SPACING)
+    let mut top_bar = el().key("top-bar").transition(bar_tr).window_drag();
+    if top_backdrop.is_media() {
+        top_bar = top_bar.glass_container(GLASS_CONTAINER_SPACING);
+    }
+    let top_bar = top_bar
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(exo_kit::TITLEBAR_HEIGHT)
         .on_hover_change(|s: &mut AppState, inside, tx| {
@@ -1566,6 +1601,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
                 )
                 .child(page)
+                .amoled_page_scroll_bar()
         }
     });
 

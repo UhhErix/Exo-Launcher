@@ -3371,7 +3371,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .pin(None, Some(0.0), Some(0.0), None)
             .w(right_w)
             .max_h(right_max_h)
-            .child(
+            .child(exo_kit::ExoScrollBar::amoled_scroll_bar(
                 right_col
                     .w_full()
                     .max_h(right_max_h)
@@ -3379,7 +3379,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         stick_bottom: false,
                     })
                     .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0))),
-            );
+            ));
         let media_col = col()
             .w_full()
             .pr(right_w + 20.0)

@@ -2,9 +2,9 @@ use crate::image_cache::CacheRoom;
 use crate::library_state::gift_key;
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRESS_SCALE,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, apply_glass, bad, card_border, fg_muted, focus_ring_color, hover_fill,
+    BG, BadgeTone, Btn, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, apply_glass_over, bad, card_border, fg_muted, focus_ring_color, hover_fill,
     icon_gift, popover_transition_for, pressed_fill, scrim_fill, status_dot, surface_card,
     type_section, type_small,
 };
@@ -18,7 +18,7 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
     }
     let count = shown.len();
     let label = format!("{count} {}", if count == 1 { "Gift" } else { "Gifts" });
-    Some(apply_glass(
+    Some(apply_glass_over(
         row()
             .key("home-gifts-pill")
             .role("button")
@@ -48,6 +48,7 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             .child(icon_gift(14.0, FG))
             .child(text(label).font(type_small()).color(FG)),
         ExoGlass::Control,
+        crate::shell::top_bar_backdrop(s),
     ))
 }
 
@@ -65,7 +66,7 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .map(|gift| gift_card_row(gift, s, scale))
         .collect();
 
-    let panel = apply_glass(
+    let panel = apply_glass_over(
         col()
             .key("gifts-popover-panel")
             .role("dialog")
@@ -77,6 +78,7 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .hit()
             .cursor(Cursor::Default),
         ExoGlass::Popover,
+        exo_kit::GlassBackdrop::Black,
     )
     .max_h(520.0)
     .transition(popover_transition_for(Side::Top, Align::End))
@@ -96,7 +98,8 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
             })
             .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)))
             .gap(8.0)
-            .children(rows),
+            .children(rows)
+            .amoled_scroll_bar(),
     );
 
     vec![
