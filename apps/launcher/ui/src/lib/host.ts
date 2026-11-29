@@ -2302,6 +2302,28 @@ export function initHostBridge() {
 
 export type MusicVolumeSource = 'app' | 'session'
 
+export interface DiscordVoiceChannelSummary {
+  id: string
+  name: string
+  kind: 'voice' | 'stage'
+  locked: boolean
+  userLimit: number | null
+  memberCount: number
+  members: {
+    id: string
+    name: string
+    avatar: string | null
+    mute: boolean
+    deaf: boolean
+    video: boolean
+    stream: boolean
+    serverMute: boolean
+    serverDeaf: boolean
+    suppress: boolean
+    requestToSpeak: boolean
+  }[]
+}
+
 export interface HostEventMap {
   /** The whole library after the host's cache changed (covers warmed, a scan, a game added): merge it into the grid. */
   'library.updated': { games: Game[]; count: number }
@@ -2398,7 +2420,7 @@ export interface HostEventMap {
   /** Exo's own Discord client: connection state, QR sign-in steps, list changes, unread marks, messages and typing. */
   'discord.state': { state: DiscordState; message?: string | null }
   'discord.signin': DiscordSignInStep
-  'discord.changed': { guildId: string | null; voice?: boolean; inVoice?: number; friends?: boolean }
+  'discord.changed': { guildId: string | null; voice?: boolean; inVoice?: number; voiceChannels?: DiscordVoiceChannelSummary[]; friends?: boolean }
   'discord.unread': DiscordUnread
   /** What a DM's row says of its last message changed. */
   'discord.dmLine': { channelId: string; line: string | null; at: number | null }

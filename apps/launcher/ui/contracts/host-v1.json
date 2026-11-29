@@ -393,7 +393,7 @@
     "discord.call": "{ channelId: string; ringing: boolean }",
     "discord.callSong": "DiscordCallSong",
     "discord.camera": "{ state: 'connecting' | 'live' | 'off' }",
-    "discord.changed": "{ guildId: string | null; voice?: boolean; inVoice?: number; friends?: boolean }",
+    "discord.changed": "{ guildId: string | null; voice?: boolean; inVoice?: number; voiceChannels?: DiscordVoiceChannelSummary[]; friends?: boolean }",
     "discord.colors": "{ guildId: string }",
     "discord.dmLine": "{ channelId: string; line: string | null; at: number | null }",
     "discord.golive": "{ state: 'connecting' | 'live' | 'off'; title?: string | null; message?: string | null }",
