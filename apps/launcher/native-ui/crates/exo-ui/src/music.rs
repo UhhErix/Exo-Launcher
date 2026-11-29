@@ -1102,11 +1102,29 @@ fn main_panel_body(s: &AppState, scale: f32) -> El {
                 }
             }
             if !has_content {
+                let empty_msg = s
+                    .media
+                    .music_home_error
+                    .as_deref()
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or("Nothing on Home yet.");
                 body = body.child(
-                    text("Nothing on Home yet")
-                        .font(type_body())
-                        .color(fg_muted())
-                        .py(24.0),
+                    row()
+                        .key("music-home-empty-state")
+                        .w_full()
+                        .py(24.0)
+                        .gap(12.0)
+                        .center_y()
+                        .child(
+                            text(empty_msg.to_string())
+                                .font(type_body())
+                                .color(fg_muted()),
+                        )
+                        .child(
+                            Btn::secondary("music-home-retry", "Try again")
+                                .compact()
+                                .on_press(|s: &mut AppState| s.refresh_music_home()),
+                        ),
                 );
             }
             body
@@ -2722,29 +2740,24 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         return None;
     }
 
-    let track = s.media.playback.as_ref().filter(|p| p.has_track());
-    if track.is_none() && s.media.music_room_state != MusicRoomState::Running {
-        return None;
-    }
+    let track = s.media.playback.as_ref().filter(|p| p.has_track())?;
 
-    let playing = track.is_some_and(|t| t.is_playing());
-    let duration_ms = track.and_then(|t| t.duration_ms).unwrap_or(0);
-    let pos_ms = track.and_then(|_| s.media.current_position_ms());
-    let live_progress = match (pos_ms, track.and_then(|t| t.duration_ms)) {
+    let playing = track.is_playing();
+    let duration_ms = track.duration_ms.unwrap_or(0);
+    let pos_ms = s.media.current_position_ms();
+    let live_progress = match (pos_ms, track.duration_ms) {
         (Some(pos), Some(dur)) if dur > 0 => (pos as f32 / dur as f32).clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let progress = if track.is_some() {
-        s.chrome.mini_seek_preview.unwrap_or(live_progress)
+    let progress = s.chrome.mini_seek_preview.unwrap_or(live_progress);
+    let can_prev = track.can_prev;
+    let can_next = track.can_next;
+    let can_toggle = if playing {
+        track.can_pause
     } else {
-        0.0
+        track.can_play
     };
-    let can_prev = track.is_some_and(|t| t.can_prev);
-    let can_next = track.is_some_and(|t| t.can_next);
-    let has_fallback = track.is_none() && s.music_fallback_play_target().is_some();
-    let can_toggle =
-        track.is_some_and(|t| if playing { t.can_pause } else { t.can_play }) || has_fallback;
-    let can_seek = track.is_some_and(|t| t.can_seek) && duration_ms > 0;
+    let can_seek = track.can_seek && duration_ms > 0;
 
     let toggle_key = match step {
         MiniStep::Full => "mini-toggle",
@@ -2786,7 +2799,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         );
     }
 
-    let thumb = if let Some(img) = track.and_then(|_| s.current_playback_art(scale)) {
+    let thumb = if let Some(img) = s.current_playback_art(scale) {
         el().size(MINI_ART_SIZE, MINI_ART_SIZE)
             .radius(RADIUS_SMALL)
             .clip_rounded(RADIUS_SMALL)
@@ -2799,10 +2812,10 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(icon_music(14.0, fg_muted()))
     };
 
-    let open_label = match track {
-        Some(t) if !t.artist.is_empty() => format!("Open Music: {} by {}", t.title, t.artist),
-        Some(t) => format!("Open Music: {}", t.title),
-        None => "Open Music".to_string(),
+    let open_label = if !track.artist.is_empty() {
+        format!("Open Music: {} by {}", track.title, track.artist)
+    } else {
+        format!("Open Music: {}", track.title)
     };
 
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
@@ -2986,7 +2999,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         ..type_small().lh(12.5)
     };
     let single_title_style = TextStyle {
-        weight: if track.is_some() { 500.0 } else { 400.0 },
+        weight: 500.0,
         ..type_small().lh(15.0)
     };
     let artist_style = type_label().lh(10.5);
@@ -3012,42 +3025,30 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.switch_room(Room::Music));
 
-    match track {
-        Some(t) if full && !t.artist.is_empty() => {
-            title_btn = title_btn
-                .child(
-                    text(t.title.clone())
-                        .font(title_style)
-                        .color(FG)
-                        .w_full()
-                        .truncate(),
-                )
-                .child(
-                    text(t.artist.clone())
-                        .font(artist_style)
-                        .color(fg_muted())
-                        .w_full()
-                        .truncate(),
-                );
-        }
-        Some(t) => {
-            title_btn = title_btn.child(
-                text(t.title.clone())
-                    .font(single_title_style)
+    if full && !track.artist.is_empty() {
+        title_btn = title_btn
+            .child(
+                text(track.title.clone())
+                    .font(title_style)
                     .color(FG)
                     .w_full()
                     .truncate(),
-            );
-        }
-        None => {
-            title_btn = title_btn.child(
-                text("Nothing playing")
-                    .font(single_title_style)
+            )
+            .child(
+                text(track.artist.clone())
+                    .font(artist_style)
                     .color(fg_muted())
                     .w_full()
                     .truncate(),
             );
-        }
+    } else {
+        title_btn = title_btn.child(
+            text(track.title.clone())
+                .font(single_title_style)
+                .color(FG)
+                .w_full()
+                .truncate(),
+        );
     }
 
     let art_trigger = el()
@@ -5752,30 +5753,10 @@ mod tests {
         rt_idle.frame(1.0 / 60.0);
         rt_idle.settle_all();
         rt_idle.frame(1.0);
-        assert!(rt_idle.presented("music-mini-player").is_some());
-        let elems = rt_idle.elements();
         assert!(
-            elems
-                .iter()
-                .any(|e| e.text.as_deref() == Some("Nothing playing")),
-            "idle pill should show Nothing playing"
+            rt_idle.presented("music-mini-player").is_none(),
+            "empty player must not render top bar mini player capsule"
         );
-        for (key, expected_role) in [
-            ("mini-prev", "button"),
-            ("mini-toggle", "button"),
-            ("mini-next", "button"),
-            ("mini-seek", "slider"),
-        ] {
-            let el = elems
-                .iter()
-                .find(|e| e.key.as_deref() == Some(key))
-                .unwrap_or_else(|| panic!("missing idle control {key}"));
-            assert_eq!(el.role, expected_role, "{key} role mismatch");
-            assert!(
-                !el.focusable,
-                "{key} must not be focusable when nothing is playing"
-            );
-        }
 
         let mut disconnected = sample_playing_state();
         disconnected.media.playback = None;
@@ -6974,11 +6955,11 @@ mod tests {
     }
 
     #[test]
-    fn top_bar_mini_player_play_button_is_focusable_when_playable_fallback_exists() {
+    fn top_bar_mini_player_appears_only_when_track_is_loaded() {
         let mut s = sample_playing_state();
+        s.room = Room::Music;
+        s.media.music_room_state = MusicRoomState::Running;
         s.media.playback = None;
-        s.media.music_recent.clear();
-        s.media.music_library.clear();
         s.media.music_home_sections = vec![PlayerSection {
             title: "Quick Picks".into(),
             items: vec![PlayerCard {
@@ -6989,28 +6970,169 @@ mod tests {
             }],
             ..Default::default()
         }];
+        s.switch_room(Room::Library);
+
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-
-        let toggle = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("mini-toggle"))
-            .expect("mini-toggle");
         assert!(
-            toggle.focusable,
-            "top bar mini player play button must be in Tab order when a playable card exists"
+            rt.presented("music-mini-player").is_none(),
+            "visiting Music and leaving with no loaded track must not show mini player capsule"
         );
-        let (x, y) = rt.find("mini-toggle").expect("mini-toggle pos");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(2.0 / 60.0);
-        assert_eq!(
-            rt.state.media.music_last_play_request.as_deref(),
-            Some("spotify:track:fallback-1")
+
+        rt.update(|st, _| {
+            st.apply_music_playback(Some(exo_rpc::MusicPlayback {
+                status: "paused".into(),
+                title: "Midnight City".into(),
+                artist: "M83".into(),
+                duration_ms: Some(243_000),
+                position_ms: Some(45_000),
+                can_play: true,
+                can_pause: true,
+                can_next: true,
+                can_prev: true,
+                can_seek: true,
+                ..Default::default()
+            }));
+            st.on_music_playback_changed();
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("music-mini-player").is_some(),
+            "loading a paused track must show the top bar mini player capsule"
         );
+        assert!(
+            rt.presented("mini-toggle").is_some(),
+            "paused mini player must expose play control"
+        );
+
+        rt.update(|st, _| {
+            st.chrome.mini_volume_open = true;
+            st.apply_music_playback(None);
+            st.on_music_playback_changed();
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("music-mini-player").is_none(),
+            "clearing the track must hide the top bar mini player capsule"
+        );
+        assert!(
+            !rt.state.chrome.mini_volume_open,
+            "clearing the track must close any open mini volume popover"
+        );
+
+        rt.update(|st, _| {
+            st.apply_music_playback(Some(exo_rpc::MusicPlayback {
+                status: "none".into(),
+                title: String::new(),
+                ..Default::default()
+            }));
+            st.on_music_playback_changed();
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("music-mini-player").is_none(),
+            "status=none playback must not show the top bar mini player capsule"
+        );
+    }
+
+    #[test]
+    fn music_home_skeleton_ends_in_plain_state_with_retry_when_live_data_never_arrives() {
+        let mut s = AppState::default();
+        s.status = crate::state::HostStatus::Connected;
+        s.room = Room::Music;
+        s.media.music_service = MusicService::Spotify;
+        s.media.music_room_state = MusicRoomState::Running;
+        s.media.music_home_sections.clear();
+        s.media.music_recent.clear();
+        s.load_music_room();
+
+        let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
+            st.music_tick_with_tx(now, Some(tx))
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("music-wait-bones").is_some(),
+            "Music Home must show loading skeleton while waiting for first live data"
+        );
+        assert!(rt.presented("music-home-retry").is_none());
+
+        rt.frame(crate::media_state::MUSIC_HOME_LOAD_TIMEOUT_S + 0.5);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented("music-wait-bones").is_none(),
+            "loading skeleton must not spin forever when live data never arrives"
+        );
+        assert!(
+            rt.presented("music-home-empty-state").is_some(),
+            "timed-out Home load must render plain one-line state"
+        );
+        assert!(
+            rt.presented("music-home-retry").is_some(),
+            "timed-out Home load must offer a retry button"
+        );
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("Couldn’t load Spotify Home."),
+            "timed-out Home load must explain the failure plainly: {a11y}"
+        );
+
+        let (rx, ry) = rt.find("music-home-retry").expect("music-home-retry pos");
+        rt.pointer_down(rx, ry);
+        rt.pointer_up(rx, ry);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.media.music_home_loading,
+            "clicking retry must restart loading"
+        );
+        assert!(rt.state.media.music_home_error.is_none());
+        assert!(rt.presented("music-wait-bones").is_some());
+
+        rt.update(|st, _| {
+            let _ = crate::media_state::apply_music_start_reply(
+                &mut st.media,
+                true,
+                Ok(exo_rpc::PlayerStartReply {
+                    ok: false,
+                    state: "signedOut".into(),
+                    message: None,
+                }),
+                0,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.media.music_home_loading);
+        assert!(rt.presented("music-signin-screen").is_some());
+
+        rt.update(|st, _| {
+            st.media.music_room_state = MusicRoomState::Loading;
+            st.media.music_home_loading = true;
+            let _ = crate::media_state::apply_music_start_reply(
+                &mut st.media,
+                true,
+                Err("offline".into()),
+                0,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.media.music_home_loading);
+        assert!(rt.presented("music-error-screen").is_some());
+        assert!(rt.presented("music-retry-btn").is_some());
     }
 
     #[test]

@@ -219,7 +219,7 @@ internal sealed partial class StoreService
     /// <summary>What a store page's About says: Steam's full text, else its short one when the full one holds only pictures or says less.</summary>
     private static string? About(JsonElement d)
     {
-        var brief = Blank(Decoded(Str(d, "short_description")));
+        var brief = Blank(NormalizeAboutHyphens(Decoded(Str(d, "short_description"))));
         var full = AboutText(Str(d, "about_the_game")) ?? AboutText(Str(d, "detailed_description"));
         return full is not null && full.Length >= (brief?.Length ?? 0) ? full : brief;
     }
@@ -245,7 +245,7 @@ internal sealed partial class StoreService
             text = AboutTag().Replace(text, "");
             text = Decoded(text) ?? "";
         }
-        var rawLines = text.Replace('\u00a0', ' ').Replace("\r", "").Split('\n')
+        var rawLines = NormalizeAboutHyphens(text)!.Replace('\u00a0', ' ').Replace("\r", "").Split('\n')
             .Select(line => Spaces().Replace(line, " ").Trim())
             .ToList();
         var merged = new List<string>(rawLines.Count);
@@ -303,6 +303,9 @@ internal sealed partial class StoreService
         }
         return Blank(sliced) is { } kept ? kept + "\u2026" : null;
     }
+
+    private static string? NormalizeAboutHyphens(string? text) =>
+        text?.Replace('\u2011', '-').Replace('\u2010', '-').Replace("\u00ad", "", StringComparison.Ordinal);
 
     private static bool IsShortAboutCaption(string line) =>
         line.Length is > 0 and <= 80 && !line.StartsWith("\u2022 ", StringComparison.Ordinal) && line.EndsWith(':');

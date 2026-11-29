@@ -273,6 +273,7 @@ fn decode_single_entity(entity: &str) -> Option<char> {
         "quot" => Some('"'),
         "apos" => Some('\''),
         "nbsp" => Some(' '),
+        "shy" => Some('\u{00AD}'),
         "ndash" => Some('–'),
         "mdash" => Some('—'),
         "hellip" => Some('…'),
@@ -698,6 +699,18 @@ fn strip_trailing_short_caption(para: &mut String) -> bool {
     false
 }
 
+fn normalize_about_hyphens(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\u{2011}' | '\u{2010}' => out.push('-'),
+            '\u{00AD}' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
     enum RawItem {
         Text(String),
@@ -705,6 +718,7 @@ pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
         DroppedMedia,
     }
 
+    let normalized = normalize_about_hyphens(raw);
     let mut items: Vec<RawItem> = Vec::new();
     let mut para_lines: Vec<String> = Vec::new();
     let mut pending_bullet = false;
@@ -716,7 +730,7 @@ pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
         }
     };
 
-    for raw_line in raw.replace('\r', "").split('\n') {
+    for raw_line in normalized.replace('\r', "").split('\n') {
         let line = raw_line.trim();
         if line.is_empty() {
             if !pending_bullet {
@@ -2100,9 +2114,7 @@ impl AppState {
             if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
                 let warm_scale = self.store_ext.last_scale.get().clamp(1.0, 3.0);
                 let hero_url = StoreArt::steam_url(&app_id, "hero");
-                let logo_url = StoreArt::steam_url(&app_id, "logo");
                 let _ = self.remote_image_sized(&hero_url, 1440.0, warm_scale);
-                let _ = self.remote_image_sized(&logo_url, 480.0, warm_scale);
                 self.store_ext.warm_inflight.insert(app_id.clone());
                 let req_id = app_id.clone();
                 rpc.call::<_, StoreGame>(
@@ -4702,5 +4714,73 @@ mod tests {
             !page_content_after_fade,
             "only top-bar elements may paint after shell-top-fade"
         );
+    }
+
+    #[test]
+    fn about_card_normalizes_non_breaking_and_soft_hyphens_for_geist_and_a11y() {
+        use crate::shell;
+        use rune::{Env, Runtime};
+
+        let _fonts = rune::text::with_fonts(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+        let raw_about = "Fan\u{2011}favorite squad returns in an all&#8209;new, close\u{2010}quarters, cover\u{2011}based battle re\u{00AD}imagined to dis&shy;cover.";
+
+        let mut game = StoreGame {
+            ok: true,
+            app_id: "3010850".into(),
+            name: "Gears of War: E-Day".into(),
+            description: Some(raw_about.into()),
+            screenshots: vec!["https://shared.akamai.steamstatic.com/s0.jpg".into()],
+            ..Default::default()
+        };
+        sanitize_store_game(&mut game);
+        let sanitized = game.description.as_deref().expect("description");
+        assert_eq!(
+            sanitized,
+            "Fan-favorite squad returns in an all-new, close-quarters, cover-based battle reimagined to discover."
+        );
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.open_store_game("3010850");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "3010850".into(),
+            name: "Gears of War: E-Day".into(),
+            description: Some(
+                "Fan\u{2011}favorite all\u{2011}new close\u{2010}quarters cover\u{2011}based re\u{00AD}imagined."
+                    .into(),
+            ),
+            screenshots: vec!["https://shared.akamai.steamstatic.com/s0.jpg".into()],
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        for expected in [
+            "Fan-favorite",
+            "all-new",
+            "close-quarters",
+            "cover-based",
+            "reimagined",
+        ] {
+            assert!(
+                a11y.contains(expected),
+                "a11y must contain normalized {expected:?}: {a11y}"
+            );
+        }
+        for bad in [
+            "\u{2011}",
+            "\u{2010}",
+            "\u{00AD}",
+            "Fanfavorite",
+            "allnew",
+            "closequarters",
+        ] {
+            assert!(!a11y.contains(bad), "a11y must not contain {bad:?}: {a11y}");
+        }
     }
 }

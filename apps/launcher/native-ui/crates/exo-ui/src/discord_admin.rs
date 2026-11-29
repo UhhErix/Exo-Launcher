@@ -463,7 +463,7 @@ const MAX_SHOP_ANIM_FRAMES: usize = 96;
 const MAX_SHOP_ANIM_CLIP_BYTES: usize = 4 << 20;
 const MAX_SHOP_DETAIL_CACHE: usize = 64;
 const SHOP_TRY_ON_SECS: f64 = 8.0;
-const SHOP_ANIM_MAX_FPS: f64 = 24.0;
+const SHOP_ANIM_MAX_FPS: f64 = 20.0;
 const SHOP_ANIM_FRAME_STEP_SECS: f64 = 1.0 / SHOP_ANIM_MAX_FPS;
 
 #[derive(Clone)]
@@ -529,6 +529,34 @@ impl ShopAnimClip {
             .partition_point(|f| f.end_secs <= within)
             .min(self.frames.len() - 1);
         Some(idx)
+    }
+
+    pub fn next_change_after(&self, elapsed_secs: f64, shown_frame: usize) -> Option<f64> {
+        if !self.is_animated() {
+            return None;
+        }
+        let t = elapsed_secs.max(0.0);
+        let play = (t / self.period_secs).floor();
+        if self.plays.is_some_and(|n| play >= f64::from(n)) {
+            return None;
+        }
+        let end = self
+            .frames
+            .get(shown_frame)
+            .map_or(self.period_secs, |f| f.end_secs);
+        if shown_frame + 1 >= self.frames.len()
+            && self.plays.is_some_and(|n| play + 1.0 >= f64::from(n))
+        {
+            return None;
+        }
+        let mut next = play * self.period_secs + end;
+        if next <= t + 1e-6 {
+            next = (play + 1.0) * self.period_secs;
+            if self.plays.is_some_and(|n| play + 1.0 >= f64::from(n)) {
+                return None;
+            }
+        }
+        Some(next)
     }
 }
 
@@ -639,6 +667,15 @@ fn decimate_shop_anim_frames(
             buf
         };
         let rgba = resized.into_raw();
+        if let Some(last) = kept.last_mut()
+            && last.rgba == rgba
+        {
+            last.end_secs = src_elapsed;
+            while next_keep <= frame_start + 1e-6 {
+                next_keep += SHOP_ANIM_FRAME_STEP_SECS;
+            }
+            continue;
+        }
         total_bytes = total_bytes.saturating_add(rgba.len());
         kept.push(ShopAnimFrame {
             rgba,
@@ -908,6 +945,7 @@ pub struct ShopAnimPlayback {
 pub struct ShopAnimPool {
     pub players: HashMap<String, ShopVideoPlayerEntry>,
     pub anims: HashMap<String, ShopAnimPlayback>,
+    pub anim_epoch: Option<f64>,
     pub anim_next_tick: Option<f64>,
     pub seq: u64,
 }
@@ -923,6 +961,14 @@ impl ShopAnimPool {
             .any(|a| a.clip.is_animated() && !a.finished)
     }
 
+    pub fn unbind_anim(&mut self, slot_key: &str) {
+        self.anims.remove(slot_key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+    }
+
     pub fn bind_anim(&mut self, slot_key: &str, clip: &ShopAnimClip) {
         if let Some(existing) = self.anims.get(slot_key)
             && existing.clip.pixels.signature().0 == clip.pixels.signature().0
@@ -936,7 +982,7 @@ impl ShopAnimPool {
             slot_key.to_string(),
             ShopAnimPlayback {
                 clip: clip.clone(),
-                started_at: None,
+                started_at: self.anim_epoch,
                 shown_frame: 0,
                 finished: !clip.is_animated(),
             },
@@ -945,14 +991,17 @@ impl ShopAnimPool {
 
     pub fn step_anims(&mut self, now: f64) -> Option<f64> {
         let mut any_running = false;
+        let mut min_next_due: Option<f64> = None;
         let step_due = self.anim_next_tick.is_none_or(|due| now >= due);
+        let epoch = *self.anim_epoch.get_or_insert(now);
         for entry in self.anims.values_mut() {
             if !entry.clip.is_animated() || entry.finished {
                 continue;
             }
-            let started = *entry.started_at.get_or_insert(now);
+            let started = *entry.started_at.get_or_insert(epoch);
+            let elapsed = (now - started).max(0.0);
             if step_due {
-                match entry.clip.frame_index_at(now - started) {
+                match entry.clip.frame_index_at(elapsed) {
                     Some(idx) => {
                         if idx != entry.shown_frame {
                             entry.shown_frame = idx;
@@ -964,7 +1013,15 @@ impl ShopAnimPool {
                                 );
                             }
                         }
-                        any_running = true;
+                        if let Some(next_elapsed) =
+                            entry.clip.next_change_after(elapsed, entry.shown_frame)
+                        {
+                            let due = (started + next_elapsed).max(now + SHOP_ANIM_FRAME_STEP_SECS);
+                            min_next_due = Some(min_next_due.map_or(due, |cur| cur.min(due)));
+                            any_running = true;
+                        } else {
+                            entry.finished = true;
+                        }
                     }
                     None => {
                         entry.finished = true;
@@ -975,20 +1032,31 @@ impl ShopAnimPool {
             }
         }
         if !any_running {
+            self.anim_epoch = None;
             self.anim_next_tick = None;
             return None;
         }
         if step_due {
-            let next = match self.anim_next_tick {
-                Some(prev) if prev + SHOP_ANIM_FRAME_STEP_SECS > now + 0.001 => {
-                    prev + SHOP_ANIM_FRAME_STEP_SECS
-                }
-                _ => now + SHOP_ANIM_FRAME_STEP_SECS,
-            };
+            let next = min_next_due.unwrap_or(now + SHOP_ANIM_FRAME_STEP_SECS);
             self.anim_next_tick = Some(next);
             Some(next)
         } else {
             self.anim_next_tick
+        }
+    }
+
+    pub fn sync_video_wakers(&mut self, waker: Option<Waker>) {
+        let driven_by_anims = self.has_active_anims();
+        for entry in self.players.values() {
+            let ready = matches!(
+                entry.player.state(),
+                PlayerState::Ready | PlayerState::Playing
+            );
+            if driven_by_anims && ready {
+                entry.player.set_waker(std::sync::Arc::new(|| {}));
+            } else if let Some(ref w) = waker {
+                entry.player.set_waker(w.clone());
+            }
         }
     }
 
@@ -1066,6 +1134,7 @@ impl ShopAnimPool {
         }
         self.anims.retain(|k, _| k.starts_with(prefix));
         if self.anims.is_empty() {
+            self.anim_epoch = None;
             self.anim_next_tick = None;
         }
         changed
@@ -1077,6 +1146,7 @@ impl ShopAnimPool {
             entry.player.pause();
         }
         self.anims.clear();
+        self.anim_epoch = None;
         self.anim_next_tick = None;
         had_players
     }
@@ -1959,9 +2029,12 @@ fn shop_load_item_pixels(
     display_w: f32,
     display_h: f32,
     animate: bool,
+    detailed: bool,
     scale: f32,
 ) -> (Option<rune::Pixels>, bool, bool) {
-    let sc = scale.clamp(1.0, 2.5);
+    let sc = if detailed { scale.clamp(1.0, 2.0) } else { 1.0 };
+    let cap_w = if detailed { 320.0 } else { 240.0 };
+    let cap_h = if detailed { 320.0 } else { 192.0 };
     let still_dim = display_w.max(display_h).max(32.0);
     let static_cands = shop_item_static_candidates(item, prod_sku);
     let static_refs: Vec<&str> = static_cands.iter().map(String::as_str).collect();
@@ -1971,8 +2044,8 @@ fn shop_load_item_pixels(
     if animate {
         let anim_cands = shop_item_animated_image_candidates(item, prod_sku);
         let anim_refs: Vec<&str> = anim_cands.iter().map(String::as_str).collect();
-        let max_w = (display_w * sc).ceil().clamp(32.0, 384.0) as u32;
-        let max_h = (display_h * sc).ceil().clamp(32.0, 384.0) as u32;
+        let max_w = (display_w * sc).ceil().clamp(32.0, cap_w) as u32;
+        let max_h = (display_h * sc).ceil().clamp(32.0, cap_h) as u32;
         let (clip_opt, failed) = shop_load_anim_chain(s, &anim_refs, max_w, max_h);
         anim_failed = failed;
         if let Some(clip) = clip_opt {
@@ -2007,6 +2080,7 @@ fn shop_avatar_with_decoration(
     let mut wrap = shop_owner_avatar_base(s, owner, av_size, status_ring_bg, scale);
     let dec_sz = (av_size * 1.2).round();
     let off = -((dec_sz - av_size) * 0.5);
+    let detailed = av_size >= 74.0;
     let (pix, _, failed) = shop_load_item_pixels(
         s,
         dec_item,
@@ -2015,6 +2089,7 @@ fn shop_avatar_with_decoration(
         dec_sz,
         dec_sz,
         animate,
+        detailed,
         scale,
     );
     if let Some(dec_pix) = pix {
@@ -2131,52 +2206,50 @@ fn shop_nameplate_row(
         );
     }
 
+    let detailed = row_h >= 60.0;
+    let display_w = if compact { 220.0 } else { 320.0 };
+    let (pix, anim_failed, failed) = shop_load_item_pixels(
+        s,
+        plate_item,
+        prod_sku,
+        player_slot_key,
+        display_w,
+        row_h,
+        animate,
+        detailed,
+        scale,
+    );
     let mut video_playing = false;
-    let mut video_player: Option<Player> = None;
     if animate
+        && anim_failed
         && let Some(video_url) = shop_nameplate_video_url(plate_item)
-        && let Some(player) = s.discord.admin.shop_anim_pool.borrow_mut().acquire_video(
+    {
+        let acquired = s.discord.admin.shop_anim_pool.borrow_mut().acquire_video(
             player_slot_key,
             &video_url,
             s.store_ext.waker.clone(),
-        )
-    {
-        if matches!(player.state(), PlayerState::Ready | PlayerState::Playing) {
-            video_playing = true;
-            card = card.child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .opacity(0.68)
-                    .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
-                    .inert()
-                    .video(&player, SurfaceFit::Fill),
-            );
-        } else {
-            video_player = Some(player);
+        );
+        if let Some(player) = acquired {
+            if matches!(player.state(), PlayerState::Ready | PlayerState::Playing) {
+                video_playing = true;
+                s.discord
+                    .admin
+                    .shop_anim_pool
+                    .borrow_mut()
+                    .unbind_anim(player_slot_key);
+                card = card.child(
+                    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                        .opacity(0.68)
+                        .clip_fade_linear(90.0, 0.0, 0.0, 0.0)
+                        .inert()
+                        .video(&player, SurfaceFit::Fill),
+                );
+            } else if !matches!(player.state(), PlayerState::Failed(_)) {
+                player.preload();
+            }
         }
     }
-
-    let display_w = if compact { 260.0 } else { 360.0 };
-    let (pix, anim_failed, failed) = if video_playing {
-        (None, false, false)
-    } else {
-        shop_load_item_pixels(
-            s,
-            plate_item,
-            prod_sku,
-            player_slot_key,
-            display_w,
-            row_h,
-            animate,
-            scale,
-        )
-    };
-    if anim_failed
-        && let Some(player) = video_player
-        && !matches!(player.state(), PlayerState::Failed(_))
-    {
-        player.preload();
-    }
-    if let Some(plate_pix) = pix {
+    if !video_playing && let Some(plate_pix) = pix {
         card = card.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .opacity(0.62)
@@ -2487,10 +2560,11 @@ fn shop_effect_profile_card(
         );
 
     let layers = shop_resolved_effect_layers(s, prod, effect_item);
-    let sc = scale.clamp(1.0, 2.5);
-    let eff_w = if detailed { 320.0 } else { 220.0 };
-    let eff_max_w = (eff_w * sc).ceil().clamp(64.0, 384.0) as u32;
-    let eff_max_h = (card_h * sc).ceil().clamp(64.0, 384.0) as u32;
+    let eff_sc = if detailed { scale.clamp(1.0, 2.0) } else { 1.0 };
+    let eff_cap = if detailed { 320.0 } else { 192.0 };
+    let eff_w = if detailed { 320.0 } else { 192.0 };
+    let eff_max_w = (eff_w * eff_sc).ceil().clamp(64.0, eff_cap) as u32;
+    let eff_max_h = (card_h * eff_sc).ceil().clamp(64.0, eff_cap) as u32;
     let mut painted_layer = false;
     if animate && !layers.is_empty() {
         let clock_ms = s.discord.admin.shop_effect_clock_ms;
@@ -2538,6 +2612,7 @@ fn shop_effect_profile_card(
             eff_w,
             card_h,
             animate,
+            detailed,
             scale,
         )
     };
@@ -4941,6 +5016,7 @@ impl AppState {
                 if let Some(next_anim_at) = pool.step_anims(now) {
                     tx.wake_at(next_anim_at);
                 }
+                pool.sync_video_wakers(self.store_ext.waker.clone());
             } else if pool.pause_all() {
                 changed = true;
             }
@@ -6203,8 +6279,11 @@ fn render_shop_product_card(
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
-        .on_hover_change(move |st: &mut AppState, on, _| {
+        .on_hover_change(move |st: &mut AppState, on, tx| {
             st.set_shop_hovered_card(&key_hover, on, &p_hover);
+            if on {
+                tx.wake_at(st.clock_now() + SHOP_ANIM_FRAME_STEP_SECS);
+            }
         })
         .on_press(move |st: &mut AppState| {
             st.open_shop_product(p_open.clone());
@@ -11481,21 +11560,66 @@ mod tests {
         s.discord.admin.shop_tab = ShopTab::Featured;
         s.discord.admin.shop_catalog = Some(DiscordShopCatalog { categories });
 
-        let mut rt = rune::Runtime::new(
+        let gpu = rune::render::Gpu::headless();
+        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let (pw, ph) = (
+            (1296.0_f32 * 1.5).round() as u32,
+            (808.0_f32 * 1.5).round() as u32,
+        );
+        let target = rune::render::Offscreen::with_format(&gpu.device, pw, ph, renderer.format());
+        let text_sys = rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+
+        let mut rt = rune::Runtime::with_text(
             s,
             crate::shell::view,
             (1296.0, 808.0),
             rune::Env::new(true, 1.5),
+            text_sys,
         );
-        rt.poll = Some(|st, now, tx| st.tick_art(now, tx));
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        rt.poll = Some(crate::poll_state);
         rt.set_system_reduced_motion(false);
+        let draw_gpu = |rt: &mut rune::Runtime<AppState>,
+                        renderer: &mut rune::render::Renderer|
+         -> (f64, f64, f64) {
+            let t0 = std::time::Instant::now();
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            let t1 = std::time::Instant::now();
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (pw, ph),
+            );
+            let t2 = std::time::Instant::now();
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            gpu.queue.submit([enc.finish()]);
+            let t3 = std::time::Instant::now();
+            (
+                (t1 - t0).as_secs_f64() * 1000.0,
+                (t2 - t1).as_secs_f64() * 1000.0,
+                (t3 - t2).as_secs_f64() * 1000.0,
+            )
+        };
         for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        for _ in 0..4 {
             rt.frame(1.0 / 60.0);
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
         for _ in 0..6 {
             rt.frame(1.0 / 60.0);
         }
+        let _ = draw_gpu(&mut rt, &mut renderer);
 
         for (label, card_key) in [
             ("Hold Me <3 Bundle", "dc-shop-card-bench-hold-me"),
@@ -11512,6 +11636,7 @@ mod tests {
             for _ in 0..20 {
                 rt.frame(1.0 / 60.0);
             }
+            let _ = draw_gpu(&mut rt, &mut renderer);
             let hover_wall_ms = hover_wall_0.elapsed().as_secs_f64() * 1000.0;
             let hover_cpu_ms = (bench_process_cpu_secs() - hover_cpu_0) * 1000.0;
 
@@ -11519,7 +11644,13 @@ mod tests {
             let sim_start = rt.clock;
             let sim_end = sim_start + 5.0;
             let mut frames = 0usize;
+            let mut drawn_frames = 0usize;
             let mut dirty_atlas_frames = 0usize;
+            let mut dirty_rows_total = 0u64;
+            let mut rt_ms = 0.0_f64;
+            let mut upload_ms = 0.0_f64;
+            let mut prep_ms = 0.0_f64;
+            let mut draw_ms = 0.0_f64;
             let wall_0 = std::time::Instant::now();
             let cpu_0 = bench_process_cpu_secs();
             while rt.clock < sim_end {
@@ -11529,22 +11660,40 @@ mod tests {
                     .unwrap_or(sim_end)
                     .min(sim_end);
                 let dt = (next - rt.clock).max(1.0 / 120.0);
-                let _ = rt.frame(dt);
-                if rt.images.pages.iter().any(|p| p.dirty.is_some()) {
-                    dirty_atlas_frames += 1;
-                    for p in &mut rt.images.pages {
-                        p.dirty = None;
+                let f0 = std::time::Instant::now();
+                let committed = rt.frame(dt);
+                rt_ms += f0.elapsed().as_secs_f64() * 1000.0;
+                let mut page_dirty = false;
+                for p in &rt.images.pages {
+                    if let Some((y0, y1)) = p.dirty {
+                        page_dirty = true;
+                        dirty_rows_total += u64::from(y1.saturating_sub(y0));
                     }
+                }
+                if page_dirty {
+                    dirty_atlas_frames += 1;
+                }
+                if committed || page_dirty {
+                    let (u, p, d) = draw_gpu(&mut rt, &mut renderer);
+                    upload_ms += u;
+                    prep_ms += p;
+                    draw_ms += d;
+                    drawn_frames += 1;
                 }
                 frames += 1;
                 if frames > 2000 {
                     break;
                 }
             }
+            let mut sync_enc = gpu.device.create_command_encoder(&Default::default());
+            target.copy(&mut sync_enc);
+            gpu.queue.submit([sync_enc.finish()]);
+            let _ = target.read(&gpu.device);
             let wall_ms = wall_0.elapsed().as_secs_f64() * 1000.0;
             let cpu_ms = (bench_process_cpu_secs() - cpu_0) * 1000.0;
             let commits_delta = rt.stats.commits.saturating_sub(commits_before);
             let fps = frames as f64 / 5.0;
+            let drawn_fps = drawn_frames as f64 / 5.0;
             let atlas_fps = dirty_atlas_frames as f64 / 5.0;
             let anim_decoded_bytes: usize = rt
                 .state
@@ -11560,8 +11709,9 @@ mod tests {
                 .sum();
             let decoded_kib =
                 (rt.state.images.borrow().total_bytes() + anim_decoded_bytes) as f64 / 1024.0;
+            let upload_mib = (dirty_rows_total as f64 * 1024.0 * 4.0) / (1024.0 * 1024.0);
             println!(
-                "BENCH_SHOP [{label}] hover_decode_wall={hover_wall_ms:.2}ms hover_decode_cpu={hover_cpu_ms:.2}ms decoded={decoded_kib:.0}KiB | 5s: frames={frames} ({fps:.1} fps) atlas_uploads={dirty_atlas_frames} ({atlas_fps:.1} fps) commits={commits_delta} wall={wall_ms:.2}ms cpu={cpu_ms:.2}ms"
+                "BENCH_SHOP [{label}] hover_decode_wall={hover_wall_ms:.2}ms hover_decode_cpu={hover_cpu_ms:.2}ms decoded={decoded_kib:.0}KiB | 5s: wakes={frames} ({fps:.1} fps) drawn={drawn_frames} ({drawn_fps:.1} fps) atlas_uploads={dirty_atlas_frames} ({atlas_fps:.1} fps, {upload_mib:.1}MiB) commits={commits_delta} wall={wall_ms:.2}ms cpu={cpu_ms:.2}ms (rt={rt_ms:.1}ms upload={upload_ms:.1}ms prep={prep_ms:.1}ms draw={draw_ms:.1}ms)"
             );
             rt.pointer_move(8.0, 8.0);
             for _ in 0..4 {
@@ -11704,6 +11854,10 @@ mod tests {
         for _ in 0..8 {
             rt.frame(1.0 / 60.0);
         }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
 
         let (cx, cy) = rt
             .find("dc-shop-card-zc-bundle-1")
@@ -11719,15 +11873,15 @@ mod tests {
             rt.state.discord.admin.shop_hovered_card.as_deref(),
             Some("dc-shop-card-zc-bundle-1")
         );
-        assert!(
+        assert_eq!(
             rt.state
                 .discord
                 .admin
                 .shop_anim_pool
                 .borrow()
-                .active_count()
-                >= 1,
-            "nameplate video slot must be acquired on hover"
+                .active_count(),
+            0,
+            "nameplate with animated image must stay on ShopAnimPool instead of spawning a video decoder"
         );
         assert!(
             rt.state
@@ -11771,16 +11925,16 @@ mod tests {
         let commits_during_5s = rt.stats.commits.saturating_sub(commits_after_first);
         assert_eq!(
             commits_during_5s, 0,
-            "5s of hovered bundle playback with nameplate video + profile effect must produce zero view commits after the first"
+            "5s of hovered bundle playback with nameplate + profile effect must produce zero view commits after the first"
         );
         assert!(
-            frames <= 155,
-            "5s playback must be capped at 24..30 fps (got {frames} frames = {:.1} fps)",
+            frames <= 105,
+            "5s playback must be capped at <=20 fps (got {frames} frames = {:.1} fps)",
             frames as f64 / 5.0
         );
         assert!(
-            atlas_uploads >= 60 && atlas_uploads <= 155,
-            "animated frames must advance at capped 24..30 fps (got {atlas_uploads} atlas uploads in 5s)"
+            atlas_uploads >= 50 && atlas_uploads <= 105,
+            "animated frames must advance cleanly at <=20 fps (got {atlas_uploads} atlas uploads in 5s)"
         );
 
         {
@@ -11789,14 +11943,14 @@ mod tests {
             for (k, slot) in clips.iter() {
                 if let ShopAnimSlot::Ready(clip) = slot {
                     assert!(
-                        clip.width <= 384 && clip.height <= 384,
-                        "clip {k} decoded larger than display size: {}x{}",
+                        clip.width <= 240 && clip.height <= 192,
+                        "grid hover clip {k} decoded larger than display size: {}x{}",
                         clip.width,
                         clip.height
                     );
                     assert!(
-                        clip.frames.len() <= 26,
-                        "60fps 1s source clip {k} must be decimated to <=24fps (got {} frames)",
+                        clip.frames.len() <= 21,
+                        "60fps 1s source clip {k} must be decimated to <=20fps (got {} frames)",
                         clip.frames.len()
                     );
                 }
@@ -11817,6 +11971,114 @@ mod tests {
                 .has_active_anims()
         );
         assert!(rt.wake_deadline().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shop_nameplate_falls_back_to_video_only_when_animated_image_fails_and_dedups_static_frames()
+    {
+        let dir =
+            std::env::temp_dir().join(format!("exo-dc-shop-plate-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let still_png = encode_test_apng(160, 160, 1, 1, 1, 15);
+        let plate_sku = "fb-plate-1";
+        let static_url =
+            format!("https://cdn.discordapp.com/media/v1/collectibles-shop/{plate_sku}/static");
+        let p = exo_rpc::remote_art::cache_path_for(&dir, &static_url);
+        std::fs::write(&p, &still_png).expect("write static png");
+
+        let prod = DiscordShopProduct {
+            sku_id: "fb-prod-1".into(),
+            name: "Video-Only Nameplate".into(),
+            kind: 2,
+            items: vec![DiscordShopItem {
+                kind: 2,
+                sku_id: plate_sku.into(),
+                asset: Some("nameplates/fb/".into()),
+                palette: Some("sky".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.switch_room(Room::Discord);
+        s.discord.shop_open = true;
+        s.discord.admin.shop_tab = ShopTab::Nameplate;
+        s.discord.admin.shop_catalog = Some(DiscordShopCatalog {
+            categories: vec![exo_rpc::DiscordShopCategory {
+                sku_id: "fb-cat".into(),
+                name: "Nameplates".into(),
+                products: vec![prod],
+                ..Default::default()
+            }],
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.5),
+        );
+        rt.poll = Some(|st, now, tx| st.tick_art(now, tx));
+        rt.set_system_reduced_motion(false);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        let (cx, cy) = rt
+            .find("dc-shop-card-fb-prod-1")
+            .expect("mounted nameplate card");
+        rt.pointer_move(cx, cy);
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(
+            rt.state
+                .discord
+                .admin
+                .shop_anim_pool
+                .borrow()
+                .active_count(),
+            1,
+            "video-only nameplate must fall back to video player when animated image is unavailable"
+        );
+
+        let mut dup_bytes = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut dup_bytes);
+            enc.set_repeat(image::codecs::gif::Repeat::Infinite)
+                .expect("repeat");
+            let frame_a = image::RgbaImage::from_pixel(32, 32, image::Rgba([10, 20, 30, 255]));
+            let frame_b = image::RgbaImage::from_pixel(32, 32, image::Rgba([200, 180, 40, 255]));
+            let delay = image::Delay::from_numer_denom_ms(50, 1);
+            for i in 0..6 {
+                let buf = if i < 4 {
+                    frame_a.clone()
+                } else {
+                    frame_b.clone()
+                };
+                enc.encode_frame(image::Frame::from_parts(buf, 0, 0, delay))
+                    .expect("encode gif frame");
+            }
+        }
+        let decoded = decode_shop_anim_frames(&dup_bytes, 64, 64).expect("decode dedup gif");
+        assert_eq!(
+            decoded.frames.len(),
+            2,
+            "consecutive identical frames must merge into 2 distinct frames"
+        );
+        assert!(
+            (decoded.frames[0].end_secs - 0.20).abs() < 0.02,
+            "merged static hold must preserve full duration (got {})",
+            decoded.frames[0].end_secs
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

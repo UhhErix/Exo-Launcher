@@ -3655,4 +3655,55 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn discord_remote_image_sized_falls_back_to_ready_64_while_128_pending_without_refcell_panic() {
+        let url = "https://cdn.discordapp.com/avatars/99/pending128.webp?size=256&quality=lossless";
+        let canonical = exo_rpc::remote_art::canonical_cache_key(url);
+        let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+        let ready64 = cache.rgba(64, 64, vec![200u8; 64 * 64 * 4]);
+        ready64.wait().expect("64px avatar ready");
+        assert!(ready64.is_ready());
+
+        let mut fillers = Vec::new();
+        for i in 0..16u8 {
+            let mut b = vec![i; 2048 * 2048 * 4];
+            b[0] = i;
+            fillers.push(cache.rgba(2048, 2048, b));
+        }
+        let pending128 = cache.rgba(2048, 2048, vec![99u8; 2048 * 2048 * 4]);
+
+        let mut app = AppState::for_host_pipe();
+        app.room = Room::Discord;
+        app.image_cache = Some(cache);
+        app.images.borrow_mut().insert(
+            format!("rem:{canonical}@64"),
+            Some(ready64.clone()),
+            crate::image_cache::CacheRoom::Discord,
+            64.0,
+            1.0,
+        );
+        app.images.borrow_mut().insert(
+            format!("rem:{canonical}@128"),
+            Some(pending128.clone()),
+            crate::image_cache::CacheRoom::Discord,
+            128.0,
+            1.0,
+        );
+
+        assert!(
+            !pending128.is_ready(),
+            "@128 must still be pending so fallback_smaller executes"
+        );
+        let resolved = app
+            .discord_remote_image_sized(url, 128.0, 1.0)
+            .expect("must return ready @64 fallback without RefCell panic");
+        assert_eq!(
+            resolved.id(),
+            ready64.id(),
+            "must fall back to ready @64 while @128 is still pending"
+        );
+        assert!(resolved.is_ready());
+        drop(fillers);
+    }
 }

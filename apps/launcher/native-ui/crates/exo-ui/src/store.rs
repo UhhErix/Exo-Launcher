@@ -922,8 +922,6 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
     let hero = &hero_items[active_idx];
     let hero_img = best_hero_image(s, hero, scale);
     let hero_wished = s.store_is_wished(&hero.app_id, hero.wished);
-    let logo_url = StoreArt::steam_url(&hero.app_id, "logo");
-    let logo_img = s.remote_image_sized(&logo_url, 640.0, scale);
     let hero_tile = hero.clone();
     let hero_flight = format!("store:hero:{}", hero.app_id);
 
@@ -997,24 +995,15 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         copy_col = copy_col.child(tags);
     }
 
-    if let Some(logo) = logo_img {
-        copy_col = copy_col.child(
-            el().key(format!("store-hero-logo-{}", hero.app_id))
-                .w_full()
-                .max_w(420.0)
-                .h(120.0)
-                .pixels_fit(logo.pixels(), SurfaceFit::Fit),
-        );
-    } else {
-        copy_col = copy_col.child(
-            text(hero.name.clone())
-                .font(type_first_run())
-                .color(FG)
-                .w_full()
-                .max_w(560.0)
-                .wrap(),
-        );
-    }
+    copy_col = copy_col.child(
+        text(hero.name.clone())
+            .key(format!("store-hero-title-{}", hero.app_id))
+            .font(type_first_run())
+            .color(FG)
+            .w_full()
+            .max_w(560.0)
+            .wrap(),
+    );
 
     if let Some(price_el) = render_price(
         hero.free,
@@ -2627,5 +2616,122 @@ mod tests {
                 0.0,
             );
         }
+    }
+
+    #[test]
+    fn store_hero_always_renders_text_title_and_never_requests_or_swaps_to_logo() {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use exo_rpc::{StoreHome, remote_art};
+        use rune::ImageCache;
+        use std::sync::{Arc, Mutex};
+
+        let cache = ImageCache::with_budget(Arc::new(|| {}), 32 << 20);
+        let logo_img_0 = cache.rgba(64, 32, vec![255u8; 64 * 32 * 4]);
+        let logo_img_1 = cache.rgba(64, 32, vec![220u8; 64 * 32 * 4]);
+        let _ = logo_img_0.wait();
+        let _ = logo_img_1.wait();
+
+        let requested: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let requested_cb = Arc::clone(&requested);
+        let tmp_dir =
+            std::env::temp_dir().join(format!("exo-store-hero-no-logo-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+
+        let picks = vec![
+            StoreTile {
+                app_id: "3010850".into(),
+                name: "Gears of War: E-Day".into(),
+                soon: true,
+                when: Some("2026".into()),
+                ..Default::default()
+            },
+            StoreTile {
+                app_id: "3010851".into(),
+                name: "STAR WARS: Galactic Racer".into(),
+                soon: true,
+                when: Some("2026".into()),
+                ..Default::default()
+            },
+            StoreTile {
+                app_id: "3010852".into(),
+                name: "FINAL FANTASY VII REVELATION".into(),
+                ..Default::default()
+            },
+            StoreTile {
+                app_id: "3010853".into(),
+                name: "Hollow Knight: Silksong".into(),
+                ..Default::default()
+            },
+        ];
+
+        let mut s = AppState::with_demo_games();
+        s.image_cache = Some(cache);
+        s.remote_cache_dir = Some(tmp_dir.clone());
+        s.switch_room(Room::Store);
+        s.test_remote_fetcher = Some(Arc::new(move |url, _dir| {
+            requested_cb.lock().expect("lock").push(url.to_string());
+            None
+        }));
+        s.store_home = Some(StoreHome {
+            ok: true,
+            hero: picks,
+            ..Default::default()
+        });
+
+        for (app_id, img) in [("3010850", logo_img_0), ("3010851", logo_img_1)] {
+            let logo_url = StoreArt::steam_url(app_id, "logo");
+            let dim = bucket_dim(640.0);
+            let key = format!(
+                "rem:{}@{dim:.0}",
+                remote_art::canonical_cache_key(&logo_url)
+            );
+            s.images
+                .borrow_mut()
+                .insert(key, Some(img), CacheRoom::Store, dim, 1.0);
+        }
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.presented("store-hero-title-3010850").is_some(),
+            "first hero pick must render its text title even when a logo is cached"
+        );
+        assert!(
+            rt.presented("store-hero-logo-3010850").is_none(),
+            "hero must never swap to a logo image"
+        );
+        assert!(rt.a11y_json().contains("Gears of War: E-Day"));
+
+        let (px, py) = rt.find("hero-dot-1").expect("hero-dot-1");
+        rt.pointer_move(px, py);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+
+        assert!(
+            rt.presented("store-hero-title-3010851").is_some(),
+            "second hero pick must also render its text title"
+        );
+        assert!(
+            rt.presented("store-hero-logo-3010851").is_none(),
+            "second hero pick must never render a logo image"
+        );
+        assert!(rt.a11y_json().contains("STAR WARS: Galactic Racer"));
+
+        let urls = requested.lock().expect("lock").clone();
+        assert!(
+            urls.iter().any(|u| u.contains("library_hero")),
+            "expected hero banner art requests to hit fetcher, got {urls:?}"
+        );
+        assert!(
+            !urls.iter().any(|u| u.contains("logo")),
+            "store hero must never request logo art, got {urls:?}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

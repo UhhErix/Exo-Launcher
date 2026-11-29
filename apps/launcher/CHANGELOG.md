@@ -27,10 +27,13 @@
 - **Smaller fixes.** Escape clears Library search, capture thumbnails load over any room, the mouse USB layout check works, the per-game Upscalers sheet lists each file once, Report a problem has its own row in Settings › About, hover highlights are inset and rounded, focus rings are easier to see, and Task Manager shows Exo Launcher for every Exo process. _Checked in code only._
 - **Store pages survive a trip away.** Coming back to a game page keeps its trailer paused where you left it with its controls, the title stays as text, and a page left open for a long time reloads instead of sitting on grey blocks. _Verified: on screen._
 - **Store reads cleaner.** About text keeps each bullet on its line and drops captions for media it cannot show, the Featured counter matches the picks you can see, and scrolled content no longer shows through the top bar. _Verified: on screen._
-- **The Shop is lighter and shows you.** Resting on a Shop card costs about a third of what it did, and your avatar and status line appear in every preview. _Verified: on screen._
+- **The Shop is lighter and shows you.** Resting on a Shop card now costs almost nothing (it ran a video decoder beside the animated art before), and your avatar and status line appear in every preview. _Verified: on screen._
 - **Discord reactions and embeds.** Letter and flag reactions draw as tiles, screen readers hear their names, and a small image embed sits in a frame its own size. _Checked in code only._
 - **Music Home holds still.** Shelves no longer swap a few seconds after the room opens, and immersive view no longer redraws the whole window for sung lyrics. _Checked in code only._
 - **Upscalers and frame generation say it once.** A frame generation mod is no longer shown against the upscaling file, the game page agrees with the sheet about mods, and a built-in frame generation choice is listed once. _Checked in code only._
+- **The top bar player shows only with a track.** The small player in the top bar no longer appears with nothing loaded after a visit to Music. _Verified: on screen._
+- **Music Home gives up politely.** If Home cannot load within 15 seconds it says so on one line with Try again, where it could wait forever before. _Checked in code only._
+- **Featured titles are always text.** Store Featured picks no longer swap some titles for a logo image, and hyphenated words in About text keep their hyphens. _Verified: on screen._
 - **More small fixes.** Report a problem puts Attach logs and Show what's sent on their own rows, the Exo AI chart fills its width and labels its real time span, and a Library tile can be chosen by a screen reader without starting the game. _Checked in code only._
 
 ## 4.0.0 — November 28, 2026

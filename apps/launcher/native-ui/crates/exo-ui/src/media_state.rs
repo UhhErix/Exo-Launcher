@@ -78,6 +78,7 @@ const MUSIC_SIGN_IN_POLL_MS: u64 = 2000;
 const MUSIC_SIGN_IN_MAX_ATTEMPTS: u32 = 300;
 #[cfg(windows)]
 const MUSIC_HOME_RETRY_MS: u64 = 1000;
+pub const MUSIC_HOME_LOAD_TIMEOUT_S: f64 = 15.0;
 const WARM_COOLDOWN_S: f64 = 5.0;
 const FRIENDS_POLL_S: f64 = 30.0;
 const JAM_ACTIVE_POLL_S: f64 = 5.0;
@@ -1106,6 +1107,8 @@ pub struct MediaStateInner {
     pub music_sign_in_message: Option<String>,
     pub music_sign_in_status: Option<String>,
     pub music_home_loading: bool,
+    pub music_home_loading_since_s: f64,
+    pub music_home_error: Option<String>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub music_snapshot_reading: Option<MusicService>,
     pub music_warmed_at_s: f64,
@@ -1320,6 +1323,8 @@ impl MediaState {
                 music_sign_in_message: None,
                 music_sign_in_status: None,
                 music_home_loading: false,
+                music_home_loading_since_s: 0.0,
+                music_home_error: None,
                 music_snapshot_reading: None,
                 music_warmed_at_s: -10.0,
                 music_restarts_s: Vec::new(),
@@ -2063,6 +2068,8 @@ impl AppState {
             self.media.music_sign_in_message = None;
             self.media.music_sign_in_status = None;
             self.media.music_home_loading = false;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+            self.media.music_home_error = None;
             self.media.music_start_gen = self.media.music_start_gen.wrapping_add(1);
             self.media.music_start_time_s = self.media.music_clock_s;
             self.stop_listen_along(None);
@@ -2341,8 +2348,11 @@ impl AppState {
         if self.media.music_home_sections.is_empty() {
             self.media.music_home_frozen = false;
             self.media.music_home_loading = true;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+            self.media.music_home_error = None;
         } else {
             self.media.music_home_frozen = true;
+            self.media.music_home_error = None;
         }
         if matches!(self.media.music_room_state, MusicRoomState::Error(_)) {
             self.media.music_room_state = MusicRoomState::Loading;
@@ -2412,6 +2422,9 @@ impl AppState {
     }
 
     pub fn on_music_playback_changed(&mut self) {
+        if !self.media.playback.as_ref().is_some_and(|p| p.has_track()) {
+            self.chrome.mini_volume_open = false;
+        }
         if self.media.playback.as_ref().is_some_and(|p| p.is_playing())
             && !self.media.music_home_sections.is_empty()
         {
@@ -2708,6 +2721,18 @@ impl AppState {
 
         self.sync_music_level_watch();
         if self.room == Room::Music && self.media.music_room_state == MusicRoomState::Running {
+            if self.media.music_home_loading
+                && self.media.music_home_sections.is_empty()
+                && self.media.music_recent.is_empty()
+            {
+                let deadline = self.media.music_home_loading_since_s + MUSIC_HOME_LOAD_TIMEOUT_S;
+                if now_s >= deadline {
+                    self.fail_music_home_load(None);
+                    redraw = true;
+                } else {
+                    schedule(deadline);
+                }
+            }
             let playing = self.media.playback.as_ref().is_some_and(|p| p.is_playing());
             let focused = self.chrome.window_focused;
             let reduced = self.effective_reduce_motion();
@@ -2957,11 +2982,23 @@ impl AppState {
             }
         }
         self.media.music_home_loading = false;
+        self.media.music_home_error = None;
+    }
+
+    pub fn fail_music_home_load(&mut self, message: Option<String>) {
+        self.media.music_home_loading = false;
+        if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
+            let msg = message.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| {
+                format!("Couldn’t load {} Home.", self.media.music_service.label())
+            });
+            self.media.music_home_error = Some(msg);
+        }
     }
 
     pub fn apply_music_recent(&mut self, items: Vec<PlayerCard>, explicit: bool) {
         if !items.is_empty() {
             self.media.music_home_loading = false;
+            self.media.music_home_error = None;
         }
         if explicit || self.media.music_recent.is_empty() || !self.media.music_home_frozen {
             self.media.music_recent = items;
@@ -2978,6 +3015,15 @@ impl AppState {
 
     pub fn refresh_music_home(&mut self) {
         self.media.music_home_frozen = false;
+        self.media.music_home_error = None;
+        if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
+            self.media.music_home_loading = true;
+            self.media.music_home_loading_since_s = self.media.music_clock_s;
+        }
+        if self.media.music_room_state != MusicRoomState::Running {
+            self.load_music_room();
+            return;
+        }
         self.load_music_views_attempt(self.media.music_start_gen, 0, true);
     }
 
@@ -2987,11 +3033,16 @@ impl AppState {
         }
         let service = self.media.music_service;
         let Some(view_method) = service.view_method() else {
+            self.media.music_home_loading = false;
             return;
         };
         let has_recent = service.has_recent();
         if self.media.music_home_sections.is_empty() && self.media.music_recent.is_empty() {
             self.media.music_home_loading = true;
+            if retry == 0 {
+                self.media.music_home_loading_since_s = self.media.music_clock_s;
+            }
+            self.media.music_home_error = None;
         }
         self.load_music_library();
         self.load_music_player_state();
@@ -2999,12 +3050,17 @@ impl AppState {
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
             let h_home = handle.clone();
             rpc.call::<_, PlayerViewReply>(view_method, &json!({ "view": "home" }), move |res| {
-                let sections = res
-                    .ok()
-                    .filter(|reply| reply.ok)
-                    .and_then(|reply| reply.data)
-                    .map(|data| data.sections)
-                    .filter(|sections| !sections.is_empty());
+                let (sections, failed, err_msg) = match res {
+                    Ok(reply) if reply.ok => {
+                        let sections = reply
+                            .data
+                            .map(|data| data.sections)
+                            .filter(|sections| !sections.is_empty());
+                        (sections, false, None)
+                    }
+                    Ok(reply) => (None, true, reply.message),
+                    Err(_) => (None, true, None),
+                };
                 h_home.update(move |s, _| {
                     if s.media.music_start_gen != generation || s.media.music_service != service {
                         return;
@@ -3041,7 +3097,12 @@ impl AppState {
                             });
                         return;
                     }
-                    s.media.music_home_loading = false;
+                    if failed {
+                        s.fail_music_home_load(err_msg);
+                    } else {
+                        s.media.music_home_loading = false;
+                        s.media.music_home_error = None;
+                    }
                 });
             });
             if has_recent {
@@ -6137,6 +6198,8 @@ pub fn apply_music_start_reply(
         Ok(reply) if reply.state == "signedOut" => {
             media.music_room_state = MusicRoomState::SignedOut;
             media.music_room_message = reply.message;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             if in_music_room && media.music_sign_in_pending && attempt < MUSIC_SIGN_IN_MAX_ATTEMPTS
             {
                 MusicStartAction::RetryAfter {
@@ -6150,6 +6213,8 @@ pub fn apply_music_start_reply(
         Ok(reply) if reply.state == "notPremium" => {
             media.music_room_state = MusicRoomState::NotPremium;
             media.music_room_message = reply.message;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             if in_music_room && media.music_sign_in_pending && attempt < MUSIC_SIGN_IN_MAX_ATTEMPTS
             {
                 MusicStartAction::RetryAfter {
@@ -6162,6 +6227,8 @@ pub fn apply_music_start_reply(
         }
         Ok(reply) => {
             media.music_sign_in_pending = false;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             let msg = reply
                 .message
                 .unwrap_or_else(|| "Exo couldn’t start the music player. Try again.".into());
@@ -6172,6 +6239,8 @@ pub fn apply_music_start_reply(
         Err(err) => {
             eprintln!("music start failed: {err}");
             media.music_sign_in_pending = false;
+            media.music_home_loading = false;
+            media.music_home_error = None;
             let msg = "Exo couldn’t start the music player. Try again.".to_string();
             media.music_room_message = Some(msg.clone());
             media.music_room_state = MusicRoomState::Error(msg);

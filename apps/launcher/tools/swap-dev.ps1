@@ -29,6 +29,13 @@ if (Test-Path -LiteralPath $installedAddons) {
         if ($LASTEXITCODE -gt 7) { throw "robocopy of add-on $($addon.Name) failed with exit code $LASTEXITCODE" }
     }
 }
+foreach ($setupFile in @('ExoSetup.exe', 'Uninstall.exe')) {
+    $installedSetupFile = Join-Path $app $setupFile
+    $stagedSetupFile = Join-Path $incoming $setupFile
+    if ((Test-Path -LiteralPath $installedSetupFile) -and -not (Test-Path -LiteralPath $stagedSetupFile)) {
+        Copy-Item -LiteralPath $installedSetupFile -Destination $stagedSetupFile
+    }
+}
 $uiTargets = @(Get-Process 'exo-ui' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $app 'exo-ui.exe') })
 foreach ($p in $uiTargets) { try { [void]$p.CloseMainWindow() } catch { } }
 $targets = @(Get-Process ExoLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $app 'ExoLauncher.exe') })

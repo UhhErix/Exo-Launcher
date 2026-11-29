@@ -176,4 +176,17 @@ public sealed class StoreGameFactsTests
         Assert.Contains("Screenshot preview:", text);
         Assert.Contains("![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4001890/extras/preview.png?t=1)", text);
     }
+
+    [Fact]
+    public void About_normalizes_non_breaking_hyphens_and_strips_soft_hyphens()
+    {
+        var html = "<p>Fan\u2011favorite all&#8209;new close\u2010quarters cover\u2011based combat re\u00adimagined to dis&shy;cover.</p>";
+
+        var text = StoreService.AboutText(html);
+
+        Assert.Equal("Fan-favorite all-new close-quarters cover-based combat reimagined to discover.", text);
+
+        var game = Detail("""{ "name": "Gears", "short_description": "All\u2011new cover\u2010based re\u00adimagined" }""");
+        Assert.Equal("All-new cover-based reimagined", game.Description);
+    }
 }
