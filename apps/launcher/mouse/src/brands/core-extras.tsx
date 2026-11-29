@@ -125,7 +125,7 @@ function Sensitivity(section: Section) {
   const counts = Array.from({ length: Math.max(1, editor.maxStages) }, (_, i) => i + 1)
   return (
     <Panel title="Sensitivity">
-      {!canValue && can(client, 'setDpi') ? (
+      {!canValue && can(client, 'setDpi') && !status.ui?.hideSingleDpi ? (
         <Row label="DPI">
           <NumberField label="DPI" min={editor.minDpi} max={editor.maxDpi} step={editor.stepDpi} value={status.dpi}
             onCommit={v => void apply('setDpi', v)} disabled={busy} />
@@ -540,7 +540,7 @@ function DpiIndicator({ status, client, apply, busy }: Section) {
         <Segmented label="Effect" options={LED_MODES.filter(o => hint.modes.includes(o.value))} value={mode}
           onChange={m => write(m, brightness, speed)} disabled={busy} />
       </Row>
-      {mode !== 0 && status.dpiLedBrightness != null && hint.brightness.length > 1 ? (
+      {mode !== 0 && (!hint.brightnessModes || hint.brightnessModes.some(m => m === mode)) && status.dpiLedBrightness != null && hint.brightness.length > 1 ? (
         <Row label="Brightness">
           <ListSlider label="Brightness" values={hint.brightness} value={status.dpiLedBrightness} format={String}
             onCommit={b => write(mode, b, speed)} disabled={busy} />
