@@ -1,4 +1,4 @@
-# Exo's update address (README.md). Deployed by `npx wrangler@4.165.0 deploy` from this folder.
+# Exo's update address (README.md). Deployed by `npx wrangler@4.169.0 deploy` from this folder.
 name = "exo-updates"
 main = "src/worker.js"
 compatibility_date = "2026-11-18"

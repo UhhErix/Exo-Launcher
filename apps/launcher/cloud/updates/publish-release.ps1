@@ -84,7 +84,7 @@ $Wrangler = if ($TestRun) { $env:EXO_TEST_WRANGLER } else { $null }
 # The address the apps ask. A test runs against a local stand-in (test/publish.test.mjs).
 $Base = if ($TestRun -and $env:EXO_TEST_UPDATES_BASE) { $env:EXO_TEST_UPDATES_BASE } else { 'https://updates.getexo.app' }
 $Bucket = 'exo-releases'
-$WranglerVersion = '4.165.0'
+$WranglerVersion = '4.169.0'
 $Name = @{ launcher = 'ExoLauncher'; cinema = 'ExoCinema' }[$App]
 $Setup = "$Name-Setup.exe"
 $Version = $Tag.Substring(1)
