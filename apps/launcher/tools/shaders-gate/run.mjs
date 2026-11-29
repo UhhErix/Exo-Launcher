@@ -2,7 +2,17 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DEFAULT_THRESHOLDS, evaluateGate, formatMarkdownTable, runEngineSuite } from './checks.mjs'
+import {
+  DEFAULT_THRESHOLDS,
+  evaluateCapabilities,
+  evaluateCapability,
+  evaluateGate,
+  formatCapabilityTable,
+  formatMarkdownTable,
+  formatMigrationSummaryTable,
+  loadCapabilities,
+  runEngineSuite,
+} from './checks.mjs'
 import { createSyntheticFixtures } from './fixtures.mjs'
 
 function parseLocalGame(raw) {
@@ -43,10 +53,15 @@ function parseArgs(argv) {
     out: null,
     startRuns: 3,
     allowCompile: false,
+    capability: null,
+    summary: false,
+    listCapabilities: false,
+    capabilitiesPath: null,
     maxStartReadyMs: DEFAULT_THRESHOLDS.maxStartReadyMs,
     maxFirstSnapshotMs: DEFAULT_THRESHOLDS.maxFirstSnapshotMs,
     maxIdlePrivateMb: DEFAULT_THRESHOLDS.maxIdlePrivateMb,
     maxInstallSizeMb: DEFAULT_THRESHOLDS.maxInstallSizeMb,
+    maxControlLatencyMs: DEFAULT_THRESHOLDS.maxControlLatencyMs,
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -63,20 +78,31 @@ function parseArgs(argv) {
     else if (a === '--out') opts.out = path.resolve(next())
     else if (a === '--start-runs') opts.startRuns = Math.max(1, Number.parseInt(next(), 10) || 3)
     else if (a === '--allow-compile') opts.allowCompile = true
+    else if (a === '--capability') opts.capability = next().trim()
+    else if (a === '--summary') opts.summary = true
+    else if (a === '--list-capabilities') opts.listCapabilities = true
+    else if (a === '--capabilities') opts.capabilitiesPath = path.resolve(next())
     else if (a === '--max-start-ms') opts.maxStartReadyMs = Number(next())
     else if (a === '--max-snapshot-ms') opts.maxFirstSnapshotMs = Number(next())
     else if (a === '--max-mem-mb') opts.maxIdlePrivateMb = Number(next())
     else if (a === '--max-size-mb') opts.maxInstallSizeMb = Number(next())
+    else if (a === '--max-control-ms') opts.maxControlLatencyMs = Number(next())
     else if (a === '--help' || a === '-h') {
       process.stdout.write(
-        'Usage: node run.mjs [--fork <exe>] [--candidate <exe>] [--fork-install-dir <dir>] [--candidate-install-dir <dir>] [--fixtures-dir <dir>] [--local-game id=...,dir=...,family=...] [--allow-compile] [--start-runs N] [--out <report.json>]\n',
+        'Usage: node run.mjs [--fork <exe>] [--candidate <exe>] [--capability <id|all|summary>] [--summary] [--list-capabilities] [--capabilities <json>] [--fork-install-dir <dir>] [--candidate-install-dir <dir>] [--fixtures-dir <dir>] [--local-game id=...,dir=...,family=...] [--allow-compile] [--start-runs N] [--out <report.json>]\n',
       )
       process.exit(0)
     } else {
       throw new Error(`unknown option: ${a}`)
     }
   }
-  if (!opts.fork && !opts.candidate) {
+  if (opts.capability === 'summary') {
+    opts.summary = true
+    opts.capability = null
+  } else if (opts.capability === 'all') {
+    opts.capability = null
+  }
+  if (!opts.listCapabilities && !opts.fork && !opts.candidate) {
     throw new Error('provide at least one of --fork <exe> or --candidate <exe>')
   }
   return opts
@@ -84,6 +110,25 @@ function parseArgs(argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
+  const capabilities = opts.capabilitiesPath ? loadCapabilities(opts.capabilitiesPath) : loadCapabilities()
+
+  if (opts.listCapabilities) {
+    const lines = [
+      '| Order | ID | Capability | Handled today |',
+      '| --- | --- | --- | --- |',
+    ]
+    capabilities.forEach((c, idx) => {
+      lines.push(`| ${idx + 1} | ${c.id} | ${c.label} | ${c.handledToday} |`)
+    })
+    process.stdout.write(lines.join('\n') + '\n')
+    process.exit(0)
+  }
+
+  if (opts.capability && !capabilities.some((c) => c.id === opts.capability)) {
+    const valid = capabilities.map((c) => c.id).join(', ')
+    throw new Error(`unknown capability '${opts.capability}'. Valid capabilities: ${valid}`)
+  }
+
   const ownedFixturesDir = !opts.fixturesDir
   const fixturesRoot = opts.fixturesDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'exo-shaders-fixtures-'))
 
@@ -113,25 +158,43 @@ async function main() {
       )
     }
 
-    const report = evaluateGate({
-      forkResult,
-      candidateResult,
-      fixtures,
-      thresholds: {
-        maxStartReadyMs: opts.maxStartReadyMs,
-        maxFirstSnapshotMs: opts.maxFirstSnapshotMs,
-        maxIdlePrivateMb: opts.maxIdlePrivateMb,
-        maxInstallSizeMb: opts.maxInstallSizeMb,
-        honestyWindowMs: DEFAULT_THRESHOLDS.honestyWindowMs,
-      },
-    })
+    const thresholds = {
+      maxStartReadyMs: opts.maxStartReadyMs,
+      maxFirstSnapshotMs: opts.maxFirstSnapshotMs,
+      maxIdlePrivateMb: opts.maxIdlePrivateMb,
+      maxInstallSizeMb: opts.maxInstallSizeMb,
+      maxControlLatencyMs: opts.maxControlLatencyMs,
+      honestyWindowMs: DEFAULT_THRESHOLDS.honestyWindowMs,
+    }
 
-    process.stdout.write(formatMarkdownTable(report) + '\n')
+    let outputText
+    let jsonPayload
+    let passed
+
+    if (opts.summary) {
+      const summary = evaluateCapabilities({ forkResult, candidateResult, fixtures, thresholds, capabilities })
+      outputText = formatMigrationSummaryTable(summary)
+      jsonPayload = summary
+      passed = summary.overallPass
+    } else if (opts.capability) {
+      const capReport = evaluateCapability(opts.capability, { forkResult, candidateResult, fixtures, thresholds, capabilities })
+      outputText = formatCapabilityTable(capReport)
+      jsonPayload = capReport
+      passed = capReport.pass
+    } else {
+      const report = evaluateGate({ forkResult, candidateResult, fixtures, thresholds })
+      const summary = evaluateCapabilities({ forkResult, candidateResult, fixtures, thresholds, capabilities })
+      outputText = formatMarkdownTable(report)
+      jsonPayload = { ...report, migrationSummary: summary }
+      passed = report.overallPass
+    }
+
+    process.stdout.write(outputText + '\n')
     if (opts.out) {
       fs.mkdirSync(path.dirname(opts.out), { recursive: true })
-      fs.writeFileSync(opts.out, JSON.stringify(report, null, 2) + '\n')
+      fs.writeFileSync(opts.out, JSON.stringify(jsonPayload, null, 2) + '\n')
     }
-    process.exit(report.overallPass ? 0 : 1)
+    process.exit(passed ? 0 : 1)
   } finally {
     if (ownedFixturesDir) {
       try {
