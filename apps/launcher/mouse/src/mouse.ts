@@ -185,7 +185,7 @@ export function useMouse() {
           openId.current = pick.id
           reopened.current = false
           const current = device === pick.device ? pick : { ...pick, device, others: [pick.device, ...pick.others.filter(d => d !== device)] }
-          setState({ phase: 'ready', candidates, current, brand: drivers.deviceBrand(next), status, error: null, busy: false, readAt: Date.now() })
+          setState({ phase: 'ready', candidates, current, brand: status.brand || drivers.deviceBrand(next), status, error: null, busy: false, readAt: Date.now() })
           return
         } catch (e) {
           failed ??= e
