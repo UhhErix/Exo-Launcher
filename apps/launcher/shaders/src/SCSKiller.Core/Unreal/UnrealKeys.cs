@@ -129,10 +129,9 @@ public sealed class UnrealKeys(string dataDir)
     public IReadOnlyList<UnrealKey> Stored(Game game) =>
         File.Exists(KeyFile(game)) ? [.. Lines(File.ReadAllText(KeyFile(game))).Select(l => l.Key).OfType<UnrealKey>().Distinct()] : [];
 
-    /// <summary>A key is kept for the game.</summary>
     public bool Has(Game game) => File.Exists(KeyFile(game));
 
-    /// <summary>Deletes the kept keys, their public-list mark and the remembered failed scan.</summary>
+    /// <summary>Forgets the stored keys and the failed-scan note: the next detection scans the exe again.</summary>
     public void Remove(Game game)
     {
         File.Delete(KeyFile(game));

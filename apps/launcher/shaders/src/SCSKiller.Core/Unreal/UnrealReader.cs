@@ -132,11 +132,8 @@ public sealed partial class UnrealReader(string? dataDir = null) : IEngineReader
         });
     }
 
-    /// <summary>A key for the game's encrypted files is kept (SCSKiller 1.4.0-beta.1: the page's "Change AES key" and
-    /// "Remove AES key").</summary>
     public bool HasKey(Game game) => keys.Has(game);
 
-    /// <summary>Forgets the kept key and the last scan: the next read scans the exe again (and, Exo Shaders, the public list).</summary>
     public void RemoveKey(Game game) => keys.Remove(game);
 
     /// <summary>Paks dir, engine version, fork, project folder; null = not a cooked Unreal game.</summary>
