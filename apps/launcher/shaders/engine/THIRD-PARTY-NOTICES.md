@@ -11,7 +11,7 @@ SCSKiller's own licence: GPL-3.0-or-later (LICENSE), with an additional permissi
 | Component | Version | Licence | Copyright | Project | Text |
 |---|---|---|---|---|---|
 | .NET runtime (self-contained) | 10.0.14 | MIT | Copyright (c) .NET Foundation and Contributors | https://github.com/dotnet/runtime | [L1](#l1) |
-| Microsoft.Bcl.Memory | 10.0.12 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
+| Microsoft.Bcl.Memory | 11.0.0 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
 | System.IO.Hashing | 10.0.10 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
 | System.Numerics.Tensors | 10.0.10 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime | [L1](#l1) |
 | Windows App SDK (Runtime 2.5.1, WinUI 2.3.9, Foundation 2.3.12, Base 2.0.4, Interactive Experiences 2.1.9) | 2.5.1 | LicenseRef-Microsoft-WindowsAppSDK | © Microsoft Corporation | https://github.com/microsoft/windowsappsdk | [L2](#l2) |
@@ -43,10 +43,10 @@ SCSKiller's own licence: GPL-3.0-or-later (LICENSE), with an additional permissi
 | VGAudio | 2.2.1 | MIT | Copyright © 2016 Alex Barney | https://github.com/Thealexbarney/VGAudio | [L23](#l23) |
 | Zlib-ng.NET | 1.2.0 | MIT | Copyright (c) 2025 NotOfficer | https://github.com/NotOfficer/Zlib-ng.NET | [L10](#l10) |
 | ZstdSharp.Port | 0.8.8 | MIT | Copyright (c) 2021 Oleg Stepanischev | https://github.com/oleg-st/ZstdSharp | [L24](#l24) |
-| ValvePak | 6.0.0.182 | MIT | Copyright (c) 2008 Rick (rick 'at' gibbed 'dot' us), Copyright (c) 2016 ValvePak Contributors | https://github.com/ValveResourceFormat/ValvePak | [L30](#l30) |
+| ValvePak | 7.2.0.221 | MIT | Copyright (c) 2008 Rick (rick 'at' gibbed 'dot' us), Copyright (c) 2016 ValvePak Contributors | https://github.com/ValveResourceFormat/ValvePak | [L30](#l30) |
 | zlib-ng (zlib-ng2.dll) | 2.3.2 | Zlib | (C) 1995-2024 Jean-loup Gailly and Mark Adler | https://github.com/zlib-ng/zlib-ng | [L25](#l25) |
 | Oodle Data (oodle-data-shared.dll) | 2.9.x (OodleUE build 2026-06-04-1357) | LicenseRef-Oodle-Proprietary | Epic Games Tools LLC (RAD Game Tools) | https://www.radgametools.com/oodle.htm | - |
-| Velopack | 1.2.158 | MIT | Copyright © 2021 Caelan Sayler, © 2024 Velopack Ltd. | https://github.com/velopack/velopack | [L26](#l26) |
+| Velopack | 1.2.161 | MIT | Copyright © 2021 Caelan Sayler, © 2024 Velopack Ltd. | https://github.com/velopack/velopack | [L26](#l26) |
 | NSec.Cryptography | 26.4.0 | MIT | Copyright (c) 2026 Klaus Hartke | https://nsec.rocks | [L27](#l27) |
 | libsodium (libsodium.dll) | 1.0.22 | ISC | Copyright (c) 2013-2026 Frank Denis | https://libsodium.org | [L28](#l28) |
 | Vulkan-Headers (proxy/third_party/vulkan) | 1.4 (source tree) | Apache-2.0 | Copyright 2015-2026 The Khronos Group Inc. | https://github.com/KhronosGroup/Vulkan-Headers | [L4](#l4) |

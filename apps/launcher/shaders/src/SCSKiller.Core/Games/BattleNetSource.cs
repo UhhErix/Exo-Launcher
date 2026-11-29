@@ -33,23 +33,25 @@ public sealed class BattleNetSource : IGameSource, ILeavesOut
                     using var root = hive.OpenSubKey(path);
                     if (root == null) continue;
                     foreach (var sub in root.GetSubKeyNames())
-                    {
-                        using var key = root.OpenSubKey(sub);
-                        if (key == null) continue;
-                        var uninst = key.GetValue("UninstallString") as string;
-                        var byAgent = uninst != null && uninst.Contains("Battle.net Uninstaller", StringComparison.OrdinalIgnoreCase);
-                        if (key.GetValue("Publisher") as string != "Blizzard Entertainment" && !byAgent) continue;
-                        if (key.GetValue("DisplayName") is not string name || name == "Battle.net") continue;
-                        if (key.GetValue("InstallLocation") is not string { Length: > 0 } install || leftOut(install) || !Directory.Exists(install)) continue;
-                        var code = uninst != null ? Regex.Match(uninst, @"--uid=(\S+)").Groups[1].Value.Trim('"') : "";
-                        if (code.Length == 0) code = Regex.Replace(name, @"\W+", "").ToLowerInvariant();
-                        var dir = GameFiles.DirKey(install);
-                        if (ids.Contains(code) || dirs.Contains(dir)) continue;
-                        if (GameFiles.FindExe(install) is not { } exe) continue;
-                        ids.Add(code);
-                        dirs.Add(dir);
-                        games.Add(new Game($"battlenet:{code}", name, Store.Other, install, exe));
-                    }
+                        try
+                        {
+                            using var key = root.OpenSubKey(sub);
+                            if (key == null) continue;
+                            var uninst = key.GetValue("UninstallString") as string;
+                            var byAgent = uninst != null && uninst.Contains("Battle.net Uninstaller", StringComparison.OrdinalIgnoreCase);
+                            if (key.GetValue("Publisher") as string != "Blizzard Entertainment" && !byAgent) continue;
+                            if (key.GetValue("DisplayName") is not string name || name == "Battle.net") continue;
+                            if (key.GetValue("InstallLocation") is not string { Length: > 0 } install || leftOut(install) || !Directory.Exists(install)) continue;
+                            var code = uninst != null ? Regex.Match(uninst, @"--uid=(\S+)").Groups[1].Value.Trim('"') : "";
+                            if (code.Length == 0) code = Regex.Replace(name, @"\W+", "").ToLowerInvariant();
+                            var dir = GameFiles.DirKey(install);
+                            if (ids.Contains(code) || dirs.Contains(dir)) continue;
+                            if (GameFiles.FindExe(install) is not { } exe) continue;
+                            ids.Add(code);
+                            dirs.Add(dir);
+                            games.Add(new Game($"battlenet:{code}", name, Store.Other, install, exe));
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException) { GameFiles.Skip("Battle.net", sub, e); }
                 }
                 catch (Exception e) when (e is SecurityException or IOException or UnauthorizedAccessException or ArgumentException) { }
             }

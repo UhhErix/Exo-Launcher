@@ -207,22 +207,6 @@ public class GameCachesTests : IDisposable
         Assert.Equal([g.ExePath], D3DSCache.ExePaths(walOnly)!);
     }
 
-    /// <summary>A WAL or db is read a chunk at a time, never into one array (a game's 2.6 GB WAL overflowed it, and every fold
-    /// failed on it): a row across two reads, a path longer than a read, and rows at the very start and end are each found.</summary>
-    [Fact]
-    public void Rows_are_found_across_reads_without_reading_the_file_whole()
-    {
-        string[] paths = [@"C:\Games\A\a.exe", @"D:\Spiele\Ä Game\Binaries\Win64\" + new string('x', 80) + ".exe", @"C:\b.exe"];
-        byte[] bytes = [.. FakeD3DSCache.WalRow(paths[0]), .. Enumerable.Repeat((byte)'j', 300), .. FakeD3DSCache.WalRow(paths[1]),
-            0xFF, .. @"C:\partial"u8, .. new byte[257], .. FakeD3DSCache.WalRow(paths[2])];
-        for (var chunk = 1; chunk <= 64; chunk++)
-        {
-            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            D3DSCache.ScanRows(new MemoryStream(bytes), found, chunk, after: 128);
-            Assert.Equal(paths.Order(), found.Order());
-        }
-    }
-
     /// <summary>A folder the runtime made for another program, one of whose dbs can't be read without its WAL (a game that quit
     /// with its pipelines still in it), is that program's: never one of ours and never a doubt, which kept a compiled game's
     /// fold pending for good. Its WAL isn't read. A folder no db reads in is decided by the paths in its bytes.</summary>

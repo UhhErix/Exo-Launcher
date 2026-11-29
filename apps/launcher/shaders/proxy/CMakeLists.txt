@@ -145,11 +145,6 @@ set_target_properties(scskiller_warm_segheap PROPERTIES OUTPUT_NAME scskiller_wa
   # both exes export the warm-host marker, so each writes a scskiller_warm.exp/.lib; keep them apart for parallel builds
   ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/Release/segheap ARCHIVE_OUTPUT_DIRECTORY_DEBUG ${CMAKE_CURRENT_BINARY_DIR}/Debug/segheap)
 target_include_directories(scskiller PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-# The tests name WARP by its LUID: a tagged release never compiles on a software renderer
-if(SCSK_VERSION MATCHES "^0[.]0[.]0-internal")
-  target_compile_definitions(scskiller_warm PRIVATE SCSK_TEST_HOOKS)
-  target_compile_definitions(scskiller_warm_segheap PRIVATE SCSK_TEST_HOOKS)
-endif()
 foreach(t scskiller_warm scskiller_warm_segheap)
   target_compile_definitions(${t} PRIVATE SCSK_RC_WARM)
   target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

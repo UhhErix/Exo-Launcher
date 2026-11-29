@@ -46,13 +46,6 @@ public static class CompileEstimate
         return new(stopped ?? (rec.PsoPerSecond is > 0 and var other ? other : engineHere ?? pcHere ?? seeded ?? fallback), false);
     }
 
-    /// <summary>Items over the time each takes at its rate: one rate for them all. Null: none.</summary>
-    public static double? Pool(IEnumerable<(double Items, double Rate)> measured)
-    {
-        var m = measured.Where(x => x is { Items: > 0, Rate: > 0 }).ToList();
-        return m.Count > 0 ? m.Sum(x => x.Items) / m.Sum(x => x.Items / x.Rate) : null;
-    }
-
     /// <summary>The compile's time: <paramref name="items"/> read, planned and prepared, then <paramref name="compiles"/> at
     /// <paramref name="rate"/>. <paramref name="atMost"/>: what it compiles when its cache no longer holds the rest (a stale
     /// game's every item), the time then, with <paramref name="compiles"/> alone as its low end.</summary>
