@@ -7,9 +7,9 @@ use crate::tokens::{
     PRIMARY_FG, PROGRESS_H, PROGRESS_RADIUS, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
     SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, SWITCH_COMPACT_H, SWITCH_COMPACT_HIT_H,
     SWITCH_COMPACT_KNOB, SWITCH_COMPACT_W, SWITCH_H, SWITCH_KNOB, SWITCH_W, TITLEBAR_HEIGHT,
-    TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, glass_rim, good, hover_fill,
-    pressed_fill, primary_hover_fill, primary_press_fill, selected_fill, subtle_fill, surface_card,
-    track_fill, type_section, type_small, warn,
+    TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, good, hover_fill, pressed_fill,
+    primary_hover_fill, primary_press_fill, selected_fill, subtle_fill, surface_card, track_fill,
+    type_section, type_small, warn,
 };
 use rune::{
     Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
@@ -300,10 +300,15 @@ pub fn stat_chip(label: &'static str, value: String) -> El {
         .py(10.0)
         .gap(2.0)
         .radius(RADIUS_CARD)
-        .fill(subtle_fill())
-        .border(1.0, glass_rim())
+        .continuous_corners()
+        .fill(surface_card())
+        .border(1.0, card_border())
         .child(text(label).font(type_small()).color(fg_muted()))
-        .child(text(value).font(type_section()).color(FG))
+        .child(
+            text(value)
+                .font(crate::tokens::type_tabular(type_section()))
+                .color(FG),
+        )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -595,17 +600,18 @@ pub enum BadgeTone {
 }
 
 pub fn status_badge(label: String, tone: BadgeTone) -> El {
-    let (bg, fg) = match tone {
-        BadgeTone::Good => (good().alpha(0.18), good()),
-        BadgeTone::Warn => (warn().alpha(0.18), warn()),
-        BadgeTone::Bad => (bad().alpha(0.18), bad()),
-        BadgeTone::Neutral => (subtle_fill(), fg_muted()),
+    let (bg, fg, rim) = match tone {
+        BadgeTone::Good => (good().alpha(0.14), good(), good().alpha(0.30)),
+        BadgeTone::Warn => (warn().alpha(0.14), warn(), warn().alpha(0.30)),
+        BadgeTone::Bad => (bad().alpha(0.14), bad(), bad().alpha(0.32)),
+        BadgeTone::Neutral => (subtle_fill(), fg_muted(), card_border()),
     };
     el().h(22.0)
         .px(9.0)
         .radius(RADIUS_PILL)
         .center()
         .fill(bg)
+        .border(1.0, rim)
         .child(text(label).font(type_small()).color(fg))
 }
 
@@ -641,6 +647,7 @@ pub fn segmented_bar(segments: &[(f32, Color)]) -> El {
         .w_full()
         .h(8.0)
         .radius(4.0)
+        .continuous_corners()
         .clip_rounded(4.0)
         .fill(track_fill())
         .gap(1.5)

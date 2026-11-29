@@ -17,8 +17,8 @@ use exo_kit::{
 };
 use exo_rpc::Game;
 use rune::{
-    Align, Cursor, El, FileDialogOptions, Key, Phase, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
-    Transition, col, edit_access, el, row, text, text_input,
+    Align, Cursor, El, FileDialogOptions, Key, Phase, ScrollFade, ScrollSpec, SpringPair,
+    SurfaceFit, TextEdit, Transition, col, edit_access, el, row, text, text_input,
 };
 use std::rc::Rc;
 
@@ -455,6 +455,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .gap(12.0)
         .py(4.0)
         .children(rows);
@@ -1004,6 +1005,7 @@ fn folder_sheet_body(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
             .gap(14.0)
             .px(4.0)
             .py(4.0)

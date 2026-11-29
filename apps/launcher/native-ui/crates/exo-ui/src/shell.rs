@@ -16,12 +16,14 @@ use exo_kit::{
     icon_minimize, icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
     icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
     icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore,
-    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, selected_fill,
-    set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
-    type_body, type_label, type_section, type_small,
+    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, recording,
+    recording_border, recording_fill, selected_fill, set_motion_reduced, set_text_scale,
+    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
+    type_small,
 };
 use rune::{
-    Align, Cursor, Cx, El, Phase, ScrollSpec, Side, SpringPair, Transition, col, el, row, text,
+    Align, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el,
+    row, text,
 };
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -966,45 +968,72 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         return root;
     }
 
-    let search = apply_glass(
-        row()
-            .key("search-capsule")
-            .role("button")
-            .label("Search")
-            .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_scale(PRESS_SCALE)
-            .w(200.0)
-            .h(36.0)
+    let nav_rect = cx.layout("nav-capsule");
+    let bar_w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1280.0
+    };
+    let left_available = nav_rect
+        .map(|nr| (nr[0] - GAP - 10.0).max(0.0))
+        .unwrap_or_else(|| ((bar_w - 640.0) * 0.5 - GAP - 10.0).max(0.0));
+    let island_active =
+        s.island.ringing_caller.is_some() || (s.island_in_call() && s.room != Room::Discord);
+    let (search_w, search_compact) = if !island_active || left_available >= 560.0 {
+        (200.0, false)
+    } else if left_available >= 360.0 {
+        (104.0, false)
+    } else {
+        (36.0, true)
+    };
+    let island_available_w = if island_active {
+        (left_available - search_w - 8.0).max(0.0)
+    } else {
+        0.0
+    };
+
+    let mut search_row = row()
+        .key("search-capsule")
+        .role("button")
+        .label("Search")
+        .focusable(true)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .hit()
+        .cursor(Cursor::Pointer)
+        .press_scale(PRESS_SCALE)
+        .w(search_w)
+        .h(36.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .motion(SPRING_QUICK)
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.capture_menu_open = false;
+            s.chrome.mini_volume_open = false;
+            s.close_context_menu();
+            s.close_dropdown();
+            if s.palette_open {
+                s.close_palette();
+            } else {
+                s.open_palette(tx);
+            }
+        })
+        .on_secondary_press(|s: &mut AppState, p, _| {
+            s.open_context_menu(ContextMenuTarget::SearchCapsule, p.x, p.y);
+        });
+    if search_compact {
+        search_row = search_row.justify_center().child(exo_mark(18.0, FG));
+    } else {
+        search_row = search_row
             .pl(10.0)
             .pr(12.0)
             .gap(10.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
-            .on_press_tx(|s: &mut AppState, tx| {
-                s.capture_menu_open = false;
-                s.chrome.mini_volume_open = false;
-                s.close_context_menu();
-                s.close_dropdown();
-                if s.palette_open {
-                    s.close_palette();
-                } else {
-                    s.open_palette(tx);
-                }
-            })
-            .on_secondary_press(|s: &mut AppState, p, _| {
-                s.open_context_menu(ContextMenuTarget::SearchCapsule, p.x, p.y);
-            })
             .child(exo_mark(18.0, FG))
-            .child(text("Search").font(type_body()).color(FG)),
-        ExoGlass::Bar,
-    );
+            .child(text("Search").font(type_body()).color(FG));
+    }
+    let search = apply_glass(search_row, ExoGlass::Bar);
 
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let discord_badge_count = s.chrome.discord_badge_count;
@@ -1104,9 +1133,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .as_ref()
         .and_then(|st| st.state.as_ref());
     let replay_on = live_cap.is_some_and(|l| l.buffering);
-    let recording = live_cap.is_some_and(|l| l.recording);
+    let is_recording = live_cap.is_some_and(|l| l.recording);
 
-    let capture_btn = if recording {
+    let capture_btn = if is_recording {
         row()
             .key("top-capture-rec")
             .role("button")
@@ -1117,22 +1146,23 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .h(28.0)
+            .h(CAPTION_BUTTON_HEIGHT)
             .px(11.0)
-            .mr(4.0)
+            .mr(2.0)
             .gap(7.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(bad().alpha(0.45))
-            .hover(hover_fill())
-            .press(pressed_fill())
+            .fill(recording_fill())
+            .border(1.0, recording_border())
+            .hover(recording().alpha(0.24))
+            .press(recording().alpha(0.32))
             .hover_motion(SPRING_QUICK, SPRING_BASE)
             .motion(SPRING_QUICK)
             .on_press(|s: &mut AppState| s.capture_act("record"))
             .on_secondary_press(|s: &mut AppState, p, _| {
                 s.open_context_menu(ContextMenuTarget::CaptureButton, p.x, p.y);
             })
-            .child(el().size(8.0, 8.0).radius(4.0).fill(bad()))
+            .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(recording()))
             .child(text("Recording").font(type_small()).color(FG))
     } else {
         el().key("top-capture-btn")
@@ -1145,8 +1175,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .size(32.0, 28.0)
-            .mr(2.0)
+            .size(CAPTION_BUTTON_WIDTH, CAPTION_BUTTON_HEIGHT)
             .center()
             .radius(RADIUS_PILL)
             .fill(if s.capture_menu_open || s.media.captures_open {
@@ -1169,7 +1198,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .child(icon_camera(
                 16.0,
-                if s.capture_menu_open { FG } else { fg_muted() },
+                if s.capture_menu_open || s.media.captures_open {
+                    FG
+                } else {
+                    fg_muted()
+                },
             ))
             .children(replay_on.then(|| {
                 el().pin(None, Some(5.0), Some(6.0), None)
@@ -1197,8 +1230,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .cursor(Cursor::Pointer)
             .press_on_down()
             .press_scale(PRESS_SCALE)
-            .h(28.0)
-            .px(9.0)
+            .h(CAPTION_BUTTON_HEIGHT)
+            .px(10.0)
             .gap(5.0)
             .center_y()
             .radius(RADIUS_PILL)
@@ -1222,7 +1255,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 s.open_downloads();
             })
             .child(exo_kit::icon_download(15.0, FG))
-            .children(pct.map(|p| text(format!("{p}%")).font(type_small()).color(FG)))
+            .children(pct.map(|p| {
+                text(format!("{p}%"))
+                    .font(type_small().features("'tnum' 1"))
+                    .color(FG)
+            }))
     });
 
     let settings_active = s.settings_open;
@@ -1374,9 +1411,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mini_left_gap = 12.0;
     let mini_right_gap = GAP;
     let right_pin = GAP;
-    let nav_rect = cx.layout("nav-capsule");
     let tools_rect = cx.layout("titlebar-tools");
-    let min_tools_w = if recording { 306.0 } else { 193.0 };
+    let min_tools_w = if is_recording { 306.0 } else { 193.0 };
     let tools_w = tools_rect
         .map(|r| r[2].max(min_tools_w))
         .unwrap_or(min_tools_w);
@@ -1388,7 +1424,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mini = music::mini_player(s, scale, mini_available_w)
         .map(|m| m.transition(mini_player_transition()));
 
-    let island_cap = island::capsule(s, scale);
+    let island_cap = island::capsule(s, scale, island_available_w);
 
     let top_fade = col()
         .key("shell-top-fade")
@@ -1406,7 +1442,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             [(0.0, BG.alpha(1.0)), (1.0, BG.alpha(0.0))],
         ));
 
-    let island_call = discord_voice::island_call_capsule(s);
     let show_bar = !s.top_bar_hidden();
     let bar_tr = top_bar_transition(s.effective_reduce_motion());
     let top_bar = el()
@@ -1453,7 +1488,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .gap(8.0)
                 .justify_center()
                 .center_y()
-                .children(island_call)
                 .child(nav),
         )
         .child(
@@ -1527,6 +1561,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(
+                    ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
+                        .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
+                )
                 .child(page)
         }
     });
@@ -3192,5 +3230,61 @@ mod tests {
         );
         rt.frame(2.0 / 60.0);
         assert!(rt.state.settings_open);
+    }
+
+    #[test]
+    fn top_bar_island_never_intersects_nav_or_search() {
+        let intersects = |a: [f32; 4], b: [f32; 4]| {
+            a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
+        };
+        for (vw, vh) in [(1280.0, 800.0), (1440.0, 900.0), (1920.0, 1080.0)] {
+            let mut s = AppState::with_demo_games();
+            s.settings.reduce_motion = true;
+            s.room = Room::Library;
+            s.discord.voice.state = "connected".into();
+            s.discord.voice.channel_id = Some("vc-1".into());
+            s.discord.voice.guild_id = Some("g-1".into());
+            s.island.call_started_at = Some(0.0);
+            s.island.place_channel = Some("General".into());
+            s.island.place_server = Some("Squad".into());
+            s.island.place_members = vec![
+                exo_rpc::DiscordVoiceMember {
+                    id: "u1".into(),
+                    name: "Alex".into(),
+                    avatar: None,
+                    ..Default::default()
+                },
+                exo_rpc::DiscordVoiceMember {
+                    id: "u2".into(),
+                    name: "Sam".into(),
+                    avatar: None,
+                    ..Default::default()
+                },
+            ];
+            let mut rt = Runtime::new(s, super::view, (vw, vh), Env::new(true, 1.0));
+            rt.set_system_reduced_motion(true);
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0);
+
+            let (search, _) = rt.presented("search-capsule").expect("search-capsule");
+            let (island, _) = rt.presented("exo-island").expect("exo-island");
+            let (nav, _) = rt.presented("nav-capsule").expect("nav-capsule");
+            let (tools, _) = rt.presented("titlebar-tools").expect("titlebar-tools");
+
+            assert!(
+                !intersects(search, island),
+                "search {search:?} intersected island {island:?} at {vw}"
+            );
+            assert!(
+                !intersects(island, nav),
+                "island {island:?} intersected nav {nav:?} at {vw}"
+            );
+            assert!(
+                !intersects(nav, tools),
+                "nav {nav:?} intersected tools {tools:?} at {vw}"
+            );
+        }
     }
 }

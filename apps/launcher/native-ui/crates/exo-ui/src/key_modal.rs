@@ -1,10 +1,11 @@
 use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER, RADIUS_PANEL,
-    RADIUS_PILL, SPRING_BASE, TITLEBAR_HEIGHT, bad, chip_row, exo_glass, fg_muted,
-    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good,
-    modal_card_transition, scaled, scrim_fill, store_logo, type_body, type_section, type_small,
+    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H, SPRING_BASE, TITLEBAR_HEIGHT, bad,
+    chip_row, divider, exo_glass, fg_muted, focus_ring_color, glass_rim_bottom, glass_rim_top,
+    glass_still_control_fill, good, icon_close, modal_card_transition, scaled, scrim_fill,
+    store_logo, type_mono, type_small, type_title,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
 use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
@@ -240,14 +241,14 @@ pub fn layers(s: &AppState) -> Vec<El> {
         }
     };
 
-    let input = text_input(&s.key_input, type_body())
+    let input = text_input(&s.key_input, type_mono())
         .key("activate-key-input")
         .label("Product key")
         .autofocus()
         .w_full()
         .single_line()
         .color(FG)
-        .placeholder("Product key", fg_muted())
+        .placeholder("XXXXX-XXXXX-XXXXX", fg_muted())
         .on_edit(edit_access(|s: &mut AppState| &mut s.key_input))
         .on_input_change(|s: &mut AppState, _| {
             s.key_modal.edited = true;
@@ -266,11 +267,12 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let input_box = row()
         .w_full()
-        .h(34.0)
+        .h(SEARCH_FIELD_H)
         .px(12.0)
         .center_y()
         .cursor(Cursor::Text)
-        .radius(RADIUS_PILL)
+        .radius(RADIUS_SMALL)
+        .continuous_corners()
         .fill(glass_still_control_fill())
         .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -288,11 +290,24 @@ pub fn layers(s: &AppState) -> Vec<El> {
             })
     }));
 
+    let header = row()
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(12.0)
+        .child(text("Activate key").font(type_title()).color(FG))
+        .child(
+            IconBtn::quiet("key-close", "Close", icon_close(15.0, fg_muted()))
+                .compact()
+                .on_press(|s: &mut AppState| s.close_key_modal()),
+        );
+
     let mut content = col()
         .w_full()
         .padding(20.0)
         .gap(14.0)
-        .child(text("Activate key").font(type_section()).color(FG))
+        .child(header)
+        .child(divider())
         .child(input_box)
         .child(chips);
 

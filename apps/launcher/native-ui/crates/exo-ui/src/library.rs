@@ -1464,7 +1464,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                 .fill(FG)
                 .child(
                     text(filter_count.to_string())
-                        .font(type_small())
+                        .font(type_small().features("'tnum' 1"))
                         .color(PRIMARY_FG),
                 ),
         );

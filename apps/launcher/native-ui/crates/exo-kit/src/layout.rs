@@ -26,6 +26,15 @@ pub fn divider() -> El {
     el().w_full().h(1.0).fill(hairline())
 }
 
+pub fn page_scroll_fade() -> ScrollFade {
+    ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
+        .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM))
+}
+
+pub fn compact_scroll_fade() -> ScrollFade {
+    ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0))
+}
+
 pub fn section_head(title: impl Into<String>, action: Option<El>) -> El {
     row()
         .w_full()
@@ -154,6 +163,7 @@ pub fn text_field(input: El) -> El {
         .center_y()
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
+        .continuous_corners()
         .fill(glass_still_control_fill())
         .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())

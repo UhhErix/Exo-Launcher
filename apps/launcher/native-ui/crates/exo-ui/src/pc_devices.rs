@@ -337,13 +337,13 @@ fn device_showcase_card_sized(
         .fill(subtle_fill())
         .border(1.0, card_border())
         .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(good()))
-        .child(text(sub).font(type_small()).color(FG));
+        .child(text(sub).font(type_small().features("'tnum' 1")).color(FG));
 
     let top_bar = row()
         .w_full()
         .justify_between()
         .center_y()
-        .child(text(kind_label).font(type_label()).color(fg_faint()))
+        .child(text(kind_label).font(type_label()).color(fg_muted()))
         .child(status_pill);
 
     let dev_id = dev.id.clone();

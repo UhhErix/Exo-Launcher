@@ -2,17 +2,17 @@ use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, fg_muted, focus_ring_color,
-    glass_enter, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
-    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
-    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, pressed_fill,
-    scaled, scrim_fill, type_body, type_control, type_small,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER, RADIUS_SHEET, RADIUS_SMALL,
+    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, fg_muted,
+    focus_ring_color, glass_enter, hairline, hover_fill, icon_chat, icon_close, icon_download,
+    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
+    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
+    pressed_fill, scaled, scrim_fill, type_body, type_control, type_small,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
-    Cursor, El, Key, KeyEvent, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx, Vec2, col,
-    edit_access, el, row, text, text_input,
+    Cursor, El, Key, KeyEvent, ScrollFade, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
+    Vec2, col, edit_access, el, row, text, text_input,
 };
 use serde_json::json;
 
@@ -652,16 +652,36 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             }
         });
 
+    let clear_btn = (!s.palette_query.text.trim().is_empty()).then(|| {
+        IconBtn::quiet(
+            "palette-input-clear",
+            "Clear search",
+            icon_close(12.0, fg_muted()),
+        )
+        .compact()
+        .on_press_tx(|s: &mut AppState, tx| {
+            s.palette_query.text.clear();
+            s.palette_query.sync_invariants();
+            s.palette_index = 0;
+            tx.focus("palette-input", false);
+        })
+    });
     let header_h = scaled(48.0);
     let header = row()
         .w_full()
         .h(header_h)
-        .px(scaled(16.0))
+        .pl(scaled(16.0))
+        .pr(if clear_btn.is_some() {
+            scaled(10.0)
+        } else {
+            scaled(16.0)
+        })
         .gap(scaled(12.0))
         .center_y()
         .cursor(Cursor::Text)
         .child(icon_search(16.0, fg_muted()))
-        .child(input);
+        .child(input)
+        .children(clear_btn);
 
     let max_palette_h = 580.0;
     let body = if items.is_empty() {
@@ -704,7 +724,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .clip_fade_linear(0.0, 0.0, 0.0, 28.0)
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(28.0)))
             .child(
                 col()
                     .key("command-palette-rows")
@@ -723,11 +743,16 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     )
     .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
 
+    let pal_w = if s.chrome.top_bar_width > 0.0 {
+        scaled(576.0).min((s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0))
+    } else {
+        scaled(576.0)
+    };
     let card = col()
         .key("command-palette")
         .role("dialog")
         .label("Search")
-        .w(scaled(576.0))
+        .w(pal_w)
         .max_h(max_palette_h)
         .radius(RADIUS_SHEET)
         .continuous_corners()

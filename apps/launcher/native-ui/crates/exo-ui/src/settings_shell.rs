@@ -124,6 +124,7 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)))
         .children(hits.into_iter().map(|hit| {
             let f = hit.on_press;
             col()
@@ -497,10 +498,11 @@ pub(crate) fn stepper(
             on_dec,
         ))
         .child(
-            row()
-                .w(STEP_VALUE_W)
-                .justify_center()
-                .child(text(value_text).font(type_control()).color(FG)),
+            row().w(STEP_VALUE_W).justify_center().child(
+                text(value_text)
+                    .font(type_control().features("'tnum' 1"))
+                    .color(FG),
+            ),
         )
         .child(step_button(
             format!("{prefix}-inc"),
@@ -865,10 +867,15 @@ pub(crate) mod tests {
                 .map(|i| i.fill)
                 .collect::<Vec<_>>()
         };
-        let white = |c: &[f32; 4]| c.iter().all(|v| *v > 0.95);
-        assert!(fill("dc-set-layout-0").iter().any(white), "selected is ink");
+        let ink = |c: &[f32; 4]| {
+            (c[0] - exo_kit::FG.r).abs() < 0.02
+                && (c[1] - exo_kit::FG.g).abs() < 0.02
+                && (c[2] - exo_kit::FG.b).abs() < 0.02
+                && c[3] > 0.95
+        };
+        assert!(fill("dc-set-layout-0").iter().any(ink), "selected is ink");
         assert!(
-            !fill("dc-set-layout-1").iter().any(white),
+            !fill("dc-set-layout-1").iter().any(ink),
             "unselected is a control"
         );
     }

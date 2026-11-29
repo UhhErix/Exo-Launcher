@@ -6,7 +6,7 @@ use exo_kit::{
     IconBtn, ListRow, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
     RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
     TITLEBAR_HEIGHT, TRANSPARENT, art_surface_fill, bad, card_border, chip_row, exo_glass,
-    fg_faint, fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill, glass_rim,
+    fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill, glass_rim,
     glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera, icon_check,
     icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film, icon_gallery,
     icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors,
@@ -26,8 +26,9 @@ use exo_rpc::{
     format_duration_ms,
 };
 use rune::{
-    Align, Cursor, El, Key, KeyEvent, LightboxItem, Phase, ScrollSpec, Side, SpringPair,
-    SurfaceFit, TextEdit, Transition, Tx, col, edit_access, el, lightbox, row, text, text_input,
+    Align, Cursor, El, Key, KeyEvent, LightboxItem, Phase, ScrollFade, ScrollSpec, Side,
+    SpringPair, SurfaceFit, TextEdit, Transition, Tx, col, edit_access, el, lightbox, row, text,
+    text_input,
 };
 use serde_json::json;
 use std::collections::HashSet;
@@ -1278,14 +1279,19 @@ fn popover_row(
     r = r.child(icon).child(
         text(label)
             .font(type_control())
-            .color(if disabled { fg_faint() } else { FG })
+            .color(FG)
             .grow(1.0)
-            .min_w(0.0),
+            .min_w(0.0)
+            .truncate(),
     );
     if let Some(h) = hint
         && !h.is_empty()
     {
-        r = r.child(text(h).font(type_small()).color(fg_muted()));
+        r = r.child(
+            text(h)
+                .font(type_small().features("'tnum' 1"))
+                .color(fg_muted()),
+        );
     }
     r
 }
@@ -1320,7 +1326,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
 
     let mut menu = col()
         .key("capture-popover-menu")
-        .w(240.0)
+        .min_w(scaled(264.0))
         .radius(RADIUS_CARD)
         .continuous_corners()
         .clip_rounded(RADIUS_CARD)
@@ -1334,7 +1340,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         .modal(true, |s: &mut AppState| s.capture_menu_open = false)
         .modal_live(["top-bar"])
         .focus_return(anchor_key)
-        .anchored_fit(anchor_key, Side::Bottom, Align::End, 8.0)
+        .anchored_fit(anchor_key, Side::Bottom, Align::End, 7.0)
         .padding(8.0)
         .gap(2.0);
 
@@ -1342,7 +1348,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         let replay_row = popover_row(
             "cap-menu-replay",
             "Save replay",
-            icon_replay(16.0, if buffering { FG } else { fg_faint() }),
+            icon_replay(16.0, FG),
             replay_hint,
             !buffering,
             gamepad_focus,
@@ -1621,7 +1627,8 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
         .gap(2.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
-        });
+        })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)));
 
     if targets.is_none() || dlg.loading {
         list = list.child(
@@ -2112,7 +2119,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                             format_duration_ms(kept_ms),
                             format_duration_ms(dur_ms)
                         ))
-                        .font(type_body())
+                        .font(type_body().features("'tnum' 1"))
                         .color(FG),
                     ),
             )
@@ -2207,6 +2214,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(tabs)
         .child(panel);
 
@@ -2507,6 +2515,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
             .child(text("Info").font(type_section()).color(FG))
             .children(facts.into_iter().map(|(k, v)| {
                 col()
@@ -3535,6 +3544,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(ScrollFade::strength(16.0).with_end(ScrollFade::strength(28.0)))
                 .child(chips_bar);
 
             if let Some(ref note) = ui.sheet_note {

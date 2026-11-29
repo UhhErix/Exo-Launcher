@@ -17,8 +17,8 @@ use exo_rpc::{
     METHOD_EQ, METHOD_EQ_HEADPHONES, PeripheralCard, PeripheralPort,
 };
 use rune::{
-    Cursor, El, Key, Phase, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el, row, text,
-    text_input,
+    Cursor, El, Key, Phase, ScrollFade, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el,
+    row, text, text_input,
 };
 use serde_json::{Map, Value, json};
 
@@ -1912,6 +1912,7 @@ fn endpoint_panel(
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(ScrollFade::strength(10.0).with_end(ScrollFade::strength(16.0)))
                 .gap(2.0);
             for opt in &offered.formats {
                 let selected = opt.key == current_key;

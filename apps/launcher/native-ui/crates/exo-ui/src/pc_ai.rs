@@ -26,8 +26,8 @@ use exo_kit::{
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
-    Cursor, El, LoopSpec, MotionIntent, ScrollSpec, SpringPair, SurfaceFit, TextStyle, Transition,
-    col, el, oklch, row, text,
+    Cursor, El, LoopSpec, MotionIntent, ScrollFade, ScrollSpec, SpringPair, SurfaceFit, TextStyle,
+    Transition, col, el, oklch, row, text,
 };
 use serde_json::json;
 
@@ -3250,6 +3250,10 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(
+                ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
+                    .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
+            )
             .child(header)
             .child(live_strip)
             .child(if exo_ai_stacks(s.chrome.top_bar_width) {

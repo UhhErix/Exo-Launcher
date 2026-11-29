@@ -360,8 +360,14 @@ fn build_menu_rows<S: 'static>(
                     item_row = item_row.child(slot);
                 }
 
-                item_row =
-                    item_row.child(text(label).font(type_control()).color(text_color).grow(1.0));
+                item_row = item_row.child(
+                    text(label)
+                        .font(type_control())
+                        .color(text_color)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                );
 
                 if let Some(h) = hint {
                     item_row = item_row.child(keycap_badge(h));

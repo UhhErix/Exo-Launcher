@@ -1,14 +1,15 @@
 use crate::components::popover_transition_from;
 use crate::glass::{ExoGlass, apply_glass};
 use crate::icons::{icon_check, icon_chevron_down};
+use crate::layout::compact_scroll_fade;
 use crate::tokens::{
     BTN_GAP, BTN_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
     MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, RADIUS_CARD,
     RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, fg_muted,
     focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hover_fill,
-    pressed_fill, selected_fill, type_control,
+    pressed_fill, scaled, selected_fill, subtle_fill, type_control,
 };
-use rune::{Align, Cursor, El, Key, Side, Tx, Vec2, col, el, row, text};
+use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
 
 pub struct SelectOption {
@@ -185,7 +186,13 @@ pub fn select_trigger<S: 'static>(
     }
 
     trigger
-        .child(text(display_label).font(type_control()).color(FG))
+        .child(
+            text(display_label)
+                .font(type_control())
+                .color(FG)
+                .min_w(0.0)
+                .truncate(),
+        )
         .child(icon_chevron_down(12.0, fg_muted()))
 }
 
@@ -248,7 +255,11 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 } else {
                     Cursor::Pointer
                 })
-                .fill(TRANSPARENT)
+                .fill(if is_selected {
+                    subtle_fill()
+                } else {
+                    TRANSPARENT
+                })
                 .motion(SPRING_QUICK);
 
             if !opt.disabled {
@@ -290,7 +301,14 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                 item = item.child(slot);
             }
 
-            item = item.child(text(opt.label).font(type_control()).color(FG).grow(1.0));
+            item = item.child(
+                text(opt.label)
+                    .font(type_control())
+                    .color(FG)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            );
 
             if is_selected {
                 item = item.child(icon_check(14.0, FG));
@@ -320,6 +338,11 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
             .modal_tx(true, move |s: &mut S, tx| dismiss_modal(s, tx))
             .modal_live(["top-bar", trigger_key.as_str()])
             .focus_return(trigger_key)
+            .max_h(scaled(380.0))
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(compact_scroll_fade())
             .children(rows),
         ExoGlass::Menu,
     );

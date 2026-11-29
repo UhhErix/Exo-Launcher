@@ -412,11 +412,16 @@ fn chips_and_filter_pill_share_metrics_and_ink_selection() {
     }
     assert_eq!(rect(&rt, "c-fn-on")[2], rect(&rt, "fp-on")[2]);
 
-    let is_white = |c: &[f32; 4]| c.iter().all(|v| *v > 0.95);
-    assert!(fills_at(&rt, rect(&rt, "c-0")).iter().any(is_white));
-    assert!(!fills_at(&rt, rect(&rt, "c-1")).iter().any(is_white));
-    assert!(fills_at(&rt, rect(&rt, "fp-on")).iter().any(is_white));
-    assert!(!fills_at(&rt, rect(&rt, "fp-off")).iter().any(is_white));
+    let is_fg = |c: &[f32; 4]| {
+        (c[0] - FG.r).abs() < 0.02
+            && (c[1] - FG.g).abs() < 0.02
+            && (c[2] - FG.b).abs() < 0.02
+            && c[3] > 0.95
+    };
+    assert!(fills_at(&rt, rect(&rt, "c-0")).iter().any(is_fg));
+    assert!(!fills_at(&rt, rect(&rt, "c-1")).iter().any(is_fg));
+    assert!(fills_at(&rt, rect(&rt, "fp-on")).iter().any(is_fg));
+    assert!(!fills_at(&rt, rect(&rt, "fp-off")).iter().any(is_fg));
 
     let (x1, y1) = rt.find("c-1").expect("c-1");
     rt.pointer_down(x1, y1);
@@ -654,7 +659,7 @@ fn tokens_springs_have_zero_bounce_and_type_first_run_has_no_letter_spacing() {
     }
     assert_eq!(
         type_first_run(),
-        TextStyle::new(scaled(32.0), 700.0),
+        TextStyle::new(scaled(32.0), 680.0).features(crate::tokens::OT_UI),
         "type_first_run should carry no letter spacing"
     );
 }
