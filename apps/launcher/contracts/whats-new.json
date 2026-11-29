@@ -1,5 +1,50 @@
 [
   {
+    "version": "4.1.0",
+    "items": [
+      {
+        "icon": "Live",
+        "title": "Exo is now 0.2 beta",
+        "detail": "Build 4.1.0 brings true AMOLED black, major speedups, stronger network and cleanup tools, and .NET 11. Report issues in Settings › About › Report a problem."
+      },
+      {
+        "icon": "Appearance",
+        "title": "True #000000 AMOLED UI & adaptive glass",
+        "detail": "Pure black resting surfaces with 1px borders, zero-pass glass over black, critically-damped springs, compact no-scroll bento layouts, and a thin floating scrollbar."
+      },
+      {
+        "icon": "Performance",
+        "title": "10x–109x faster core & instant startup",
+        "detail": "Rewrites cover art, image cache, All Games grid, Markdown, and audio FFT while delay-loading 17 Win32 DLLs and retiring legacy UI code for faster cold launch."
+      },
+      {
+        "icon": "CleanUp",
+        "title": "Auto-cleaner & snapshot uninstaller",
+        "detail": "Adds a safe FluentCleaner-grade cache catalog with symlink guards and captures pre-uninstall snapshots to find true app leftovers cleanly."
+      },
+      {
+        "icon": "Server",
+        "title": "DoH DNS racing, NIC repair & game QoS",
+        "detail": "Races IPv4 and IPv6 DNS-over-HTTPS resolvers, repairs NIC and TCP settings, gates IRQ tuning on RSS support, and adds game-aware DSCP 46 QoS with congestion guard."
+      },
+      {
+        "icon": "Mic",
+        "title": "Clearer 48 kHz Discord voice & Silero VAD",
+        "detail": "Keeps 48 kHz DeepFilterNet3 running in games, pairs it with Silero VAD v6.3 to silence keyboard noise between words, and stops shouts from hard-clipping."
+      },
+      {
+        "icon": "FrameGen",
+        "title": "SCSKiller 1.4.9 shaders & broader mouse support",
+        "detail": "Updates Exo Shaders to SCSKiller 1.4.9 with honest compile status and adds OpenMouse 0.62.0 support for more Pulsar, VXE, Scyrox, Attack Shark, and MMO mice."
+      },
+      {
+        "icon": "AntiCheat",
+        "title": ".NET 11 runtime & formally proved safety",
+        "detail": "Upgrades to .NET 11 with built-in zstd updates and ONNX Runtime 1.32.0, backed by 15 Z3 formal proofs and atomic file writes across host, voice, and updater."
+      }
+    ]
+  },
+  {
     "version": "4.0.0",
     "items": [
       {
