@@ -144,8 +144,9 @@ test('a release file comes from the mirror, whole or from a byte range, and is i
   assert.equal(rest.status, 206)
   assert.equal(rest.headers.get('content-range'), 'bytes 4-9/10')
   assert.equal(await rest.text(), '456789')
-  assert.equal((await ask('/v1/cinema/download/v1.0.9/ExoCinema-Setup.exe', env)).status, 404)
   assert.deepEqual(fetched, [])
+  assert.equal((await ask('/v1/cinema/download/v1.0.9/ExoCinema-Setup.exe', env)).status, 404)
+  assert.ok(fetched.every((url) => new URL(url).hostname === 'api.github.com'), fetched.join(', '))
 })
 test('cache metadata stored on the mirror object never stretches a download past its hour', async () => {
   const env = { MIRROR: standInMirror({ 'cinema/v1.4.6/ExoCinema-Setup.exe': '0123456789' }) }

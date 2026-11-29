@@ -139,6 +139,13 @@ export function crashBody(group, sample, diagnosis) {
   ].filter((part) => part !== null).join('\n')
 }
 
+export function diagnosisPrompt(app) {
+  const target = app === 'cinema'
+    ? 'Exo Cinema, a Windows 11 WinUI 3 + libmpv + Jellyfin + WebView2 media client'
+    : 'Exo, a Windows 11 app (a .NET host with a WebView2 React page)'
+  return `You triage crash reports for ${target}. From the error type and the end of the log, say in at most three short plain lines: what most likely broke, which part of the app, and how bad it is for the user. Only what the log supports; say "not clear from the log" otherwise. No preamble.`
+}
+
 async function diagnosisOf(env, report) {
   if (!env.AI) return null
   let timer
@@ -147,7 +154,7 @@ async function diagnosisOf(env, report) {
       env.AI.run(DIAGNOSIS_MODEL, {
         max_tokens: 180,
         messages: [
-          { role: 'system', content: 'You triage crash reports for Exo, a Windows 11 app (a .NET host with a WebView2 React page). From the error type and the end of the log, say in at most three short plain lines: what most likely broke, which part of the app, and how bad it is for the user. Only what the log supports; say "not clear from the log" otherwise. No preamble.' },
+          { role: 'system', content: diagnosisPrompt(report.app) },
           { role: 'user', content: `${report.app} ${report.version}, Windows ${report.osBuild}\n${report.errorType}\n\n${trimExcerpt(report.excerpt, 3000)}` },
         ],
       }),

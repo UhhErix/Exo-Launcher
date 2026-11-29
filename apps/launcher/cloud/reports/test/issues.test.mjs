@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs'
 import worker from '../src/worker.js'
 import { limiters } from './limiters.mjs'
 import { TEST_RUN, VERSION_SKEW, fingerprintOf, isTestRun, isVersionSkew, legacyFingerprintOf, normalizeFrame, signatureOf } from '../src/fingerprint.js'
-import { DAILY, compareVersions, dueNow, kindOf, safeTitle, withStats } from '../src/issues.js'
+import { DAILY, compareVersions, diagnosisPrompt, dueNow, kindOf, safeTitle, withStats } from '../src/issues.js'
 import { parseUserReport } from '../src/user-report.js'
 
 const MIGRATIONS = ['0002_telemetry.sql', '0003_crash_index.sql', '0004_crash_days.sql', '0005_alert_days.sql', '0006_github_issues.sql']
@@ -593,4 +593,56 @@ test('Delete my data removes a stored message too', async () => {
 test('titles from untrusted words are one line with no mentions or references', () => {
   assert.equal(safeTitle('a\n@b  #3 c'), 'a b 3 c')
   assert.equal(safeTitle('x'.repeat(200)).length, 100)
+})
+
+test('diagnosisPrompt describes Exo Cinema accurately and keeps Launcher prompt for launcher', async () => {
+  const cinemaPrompt = diagnosisPrompt('cinema')
+  assert.match(cinemaPrompt, /Exo Cinema/)
+  assert.match(cinemaPrompt, /WinUI 3/)
+  assert.match(cinemaPrompt, /libmpv/)
+  assert.match(cinemaPrompt, /Jellyfin/)
+  assert.match(cinemaPrompt, /WebView2/)
+  assert.doesNotMatch(cinemaPrompt, /React/)
+  const launcherPrompt = diagnosisPrompt('launcher')
+  assert.match(launcherPrompt, /WebView2 React page/)
+  assert.doesNotMatch(launcherPrompt, /libmpv|Jellyfin/)
+
+  const aiCalls = []
+  const { env, github } = makeEnv()
+  env.AI = {
+    async run(model, input) {
+      aiCalls.push({ model, input })
+      return { response: 'libmpv could not open stream.\nPlayer pipeline.\nPlayback blocked.' }
+    },
+  }
+  const cinemaCrash = {
+    app: 'cinema',
+    version: '1.5.2',
+    osBuild: '10.0.26300.0',
+    errorType: 'PlaybackFailed',
+    excerpt: 'mpv: the file ended with an error (loading failed; reason 4)\nPlaybackFailed: mpv ended the file with an error: loading failed',
+  }
+  assert.equal((await send(env, cinemaCrash)).status, 202)
+  assert.equal((await send(env, crash)).status, 202)
+  assert.equal(aiCalls.length, 2)
+  assert.equal(aiCalls[0].input.messages[0].content, cinemaPrompt)
+  assert.equal(aiCalls[1].input.messages[0].content, launcherPrompt)
+  assert.match(github.issues.get(1).body, /libmpv could not open stream\./)
+  assert.ok(github.issues.get(1).labels.includes('app:cinema'))
+})
+
+test('Cinema test suite markers are treated as test-run and never open crash issues', async () => {
+  const cinemaSuiteMarkers = [
+    { app: 'cinema', version: '1.5.2', osBuild: '10.0.26300.0', errorType: 'PlaybackFailed', excerpt: 'ExoCinema.Tests.PlayStreamTests failed' },
+    { app: 'cinema', version: '1.5.2', osBuild: '10.0.26300.0', errorType: 'Hang.Ui', excerpt: "00:00:00.001 test: the suite's own log\nHang.Ui: froze" },
+    { app: 'cinema', version: '1.5.2', osBuild: '10.0.26300.0', errorType: 'SmokeTestException', excerpt: 'xaml: SmokeTestException: boom' },
+  ]
+  const realCinema = { app: 'cinema', version: '1.5.2', osBuild: '10.0.26300.0', errorType: 'PlaybackFailed', excerpt: 'PlaybackFailed: mpv ended the file with an error' }
+  for (const synthetic of cinemaSuiteMarkers) assert.equal(isTestRun(synthetic), true)
+  assert.equal(isTestRun(realCinema), false)
+  const { env, db, github } = makeEnv()
+  for (const synthetic of cinemaSuiteMarkers) assert.equal((await send(env, synthetic)).status, 202)
+  await worker.scheduled({}, env)
+  assert.equal(groups(db).length, 0)
+  assert.equal(github.issues.size, 0)
 })

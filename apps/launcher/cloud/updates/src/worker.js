@@ -8,12 +8,12 @@
 //   <app>/files/<sha256>.gz      one app file, gzipped, named by the SHA-256 of its bytes (/v1/<app>/file/<sha256>), never replaced
 //   launcher/<tag>/files.json, files.pack   Exo Launcher's file-level update: the file list and the pack its byte ranges come from
 //   cache/<github path>          Exo's copy of the GitHub paths the Launcher pins (/v1/cache/<github path>), read-only, by exact key
-// Exo Launcher's releases come from GitHub (github.js): the Worker reads UhhErix/Exo-Launcher's newest stable release, writes
-// its manifest and small files into the mirror, and copies the installer and files.pack into R2 the first time they are
-// asked for (or on the next cron tick), so the apps still only ever talk to this address. Exo Cinema's releases reach the
-// mirror through publish-release.ps1. The release card is announce.js; the cache is filled by cache-mirror.mjs.
+// Exo Launcher's and Exo Cinema's releases come from GitHub (github.js): the Worker reads each app's newest stable release,
+// writes its manifest and small files into the mirror, and copies large files into R2 the first time they are asked for (or
+// on the next cron tick), so the apps still only ever talk to this address. Manual publish-release.ps1 uploads (including
+// Cinema's payload-manifest.json and /file/<sha256>) stay compatible. The card is announce.js; cache is cache-mirror.mjs.
 import { announce } from './announce.js'
-import { LARGE, NAMES, PENDING_CARD, assetsOf, fill, materialize, promote, reconcileChangelog, releaseForTag, stream } from './github.js'
+import { GITHUB_APPS, LARGE, NAMES, PENDING_CARD, assetsOf, fill, materialize, namesOf, promote, readJson, reconcileChangelog, releaseForTag, stream } from './github.js'
 import { r2Store, runWatch } from './watch.js'
 import { counted } from './signal.js'
 const APPS = {
@@ -88,12 +88,12 @@ export default counted('updates', ROUTES, {
   },
   /**
    * Every cron tick: the cache watch (watch.js), which finds each vendor's newest SDK and DLSS Swapper's newer archives and
-   * stores them once; and Exo Launcher's newest GitHub release, promoted when it is new and its large files copied into R2.
+   * stores them once; and each app's newest GitHub release, promoted when it is new and its large files copied into R2.
    */
   async scheduled(controller, env, ctx) {
     if (!env.MIRROR) return
     ctx.waitUntil(runWatch({ store: r2Store(env.MIRROR), fetch: (...args) => fetch(...args), log: (line) => console.log(line) }))
-    ctx.waitUntil(syncLauncher(env, ctx).catch(() => {}))
+    for (const app of GITHUB_APPS) ctx.waitUntil(syncApp(app, env, ctx).catch(() => {}))
   },
 })
 
@@ -103,58 +103,59 @@ function health(env) {
 }
 
 /**
- * The launcher's manifest for /latest: GitHub's newest stable release when it is newer than the mirror's and checks out
- * (github.js promote), else the mirror's launcher/latest.json. GitHub down, slow or refusing: the mirror's answer, as before.
+ * An app's manifest for /latest: GitHub's newest stable release when it is newer than the mirror's and checks out
+ * (github.js promote), else the mirror's <app>/latest.json. GitHub down, slow or refusing: the mirror's answer, as before.
  */
-async function launcherManifest(env, ctx, { maxAge, hintTag } = {}) {
-  const current = await readManifest('launcher', env)
+async function appManifest(app, env, ctx, { maxAge, hintTag } = {}) {
+  const current = await readManifest(app, env)
   if (!env.MIRROR) return current
   try {
-    const result = await promote(env, ctx, { current, ...(maxAge ? { maxAge } : {}), ...(hintTag ? { hintTag } : {}) })
-    if (result.promoted) ctx?.waitUntil?.(afterPromote(result.release, result.manifest, env).catch(() => {}))
-    else if (result.release) ctx?.waitUntil?.(fillLarge(result.release, result.manifest, env).catch(() => {}))
-    return validManifest('launcher', result.manifest) ? result.manifest : current
+    const result = await promote(env, ctx, { app, current, ...(maxAge ? { maxAge } : {}), ...(hintTag ? { hintTag } : {}) })
+    if (result.promoted) ctx?.waitUntil?.(afterPromote(app, result.release, result.manifest, env).catch(() => {}))
+    else if (result.release) ctx?.waitUntil?.(fillLarge(app, result.release, result.manifest, env).catch(() => {}))
+    return validManifest(app, result.manifest) ? result.manifest : current
   } catch {
     return current
   }
 }
 
 /** A release first seen: its card (announce.js, once per tag), then its large files copied into R2. */
-async function afterPromote(release, manifest, env) {
-  await announcePending(env, manifest.tag)
-  await fillLarge(release, manifest, env)
+async function afterPromote(app, release, manifest, env) {
+  await announcePending(app, env, manifest.tag)
+  await fillLarge(app, release, manifest, env)
 }
 
 /**
- * The card of a release this Worker promoted (promote leaves _github/announce/<tag>), until Discord has it: a card Discord
- * refused is asked for again on the next cron tick. A launcher build put into the mirror by hand has no marker, so its
+ * The card of a release this Worker promoted (promote leaves a pending marker), until Discord has it: a card Discord
+ * refused is asked for again on the next cron tick. A build put into the mirror by hand has no marker, so its
  * card is publish-release.ps1's business (-NoAnnounce included).
  */
-async function announcePending(env, tag) {
-  const key = PENDING_CARD(tag)
+async function announcePending(app, env, tag) {
+  const key = PENDING_CARD(tag, app)
   if (!(await env.MIRROR.head(key).catch(() => null))) return
-  const { status, posted } = await announce({ app: 'launcher', tag, env, mirror: env.MIRROR }).catch(() => ({ status: 'failed' }))
+  const { status, posted } = await announce({ app, tag, env, mirror: env.MIRROR }).catch(() => ({ status: 'failed' }))
   if (status !== 'failed' && status !== 'not-live' && !(status === 'already' && !posted)) {
     await env.MIRROR.delete(key).catch(() => {})
   }
 }
 
-async function fillLarge(release, manifest, env) {
-  const assets = assetsOf(release)
+async function fillLarge(app, release, manifest, env) {
+  const assets = assetsOf(release, app)
+  const names = namesOf(app)
   for (const part of LARGE) {
-    if (assets[part] && manifest.files?.[part]) await fill(env, `launcher/${manifest.tag}/${NAMES[part]}`, assets[part], manifest.files[part])
+    if (assets[part] && manifest.files?.[part]) await fill(env, `${app}/${manifest.tag}/${names[part]}`, assets[part], manifest.files[part])
   }
 }
 
-/** The cron's part for Exo Launcher: promote a new release (with its card), reconcile missed changelogs, and make sure the newest's large files are in R2. */
-async function syncLauncher(env, ctx) {
-  const current = await readManifest('launcher', env)
-  const result = await promote(env, ctx, { current })
-  if (!validManifest('launcher', result.manifest)) return
-  await announcePending(env, result.manifest.tag)
-  await reconcileChangelog(env, result.manifest.tag)
-  const release = result.release ?? (await releaseForTag(result.manifest.tag, env, ctx))
-  if (release) await fillLarge(release, result.manifest, env)
+/** The cron's part per app: promote a new release (with its card), reconcile missed changelogs, and fill its large files in R2. */
+async function syncApp(app, env, ctx) {
+  const current = await readManifest(app, env)
+  const result = await promote(env, ctx, { app, current })
+  if (!validManifest(app, result.manifest)) return
+  await announcePending(app, env, result.manifest.tag)
+  await reconcileChangelog(env, result.manifest.tag, app)
+  const release = result.release ?? (await releaseForTag(result.manifest.tag, env, ctx, { app }))
+  if (release) await fillLarge(app, release, result.manifest, env)
 }
 /**
  * POST /v1/<app>/announce, body {"tag":"vX.Y.Z","announce":true|false}. It posts the release card only for a tag the mirror
@@ -173,9 +174,12 @@ async function announceRoute(app, request, env, ctx) {
   }
   if (typeof body?.tag !== 'string' || !TAG.test(body.tag)) return reply({ status: 'bad-request' }, 400)
   try {
-    // A launcher release just published on GitHub is promoted here (asking the announced tag directly when GitHub's
+    // A release just published on GitHub is promoted here (asking the announced tag directly when GitHub's
     // /latest listing is still catching up), so the announce workflow finds it on the first call when ready.
-    if (app === 'launcher') await launcherManifest(env, ctx, { maxAge: 30, hintTag: body.tag })
+    if (body.announce !== false && GITHUB_APPS.includes(app)) {
+      const live = await readJson(env.MIRROR, `${app}/latest.json`)
+      if (live?.tag !== body.tag) await appManifest(app, env, ctx, { maxAge: 30, hintTag: body.tag })
+    }
     const result = await announce({ app, tag: body.tag, announce: body.announce !== false, env, mirror: env.MIRROR })
     return reply({ status: result.status }, ANNOUNCE_STATUS[result.status] ?? 200)
   } catch {
@@ -190,7 +194,7 @@ async function latest(app, origin, request, env, ctx) {
   const key = new Request(`${origin}/v1/${app}/latest?schema=${CACHE_SCHEMA}`)
   const kept = await cache?.match(key)
   if (kept) return revalidated(request, kept)
-  const manifest = app === 'launcher' ? await launcherManifest(env, ctx) : await readManifest(app, env)
+  const manifest = GITHUB_APPS.includes(app) ? await appManifest(app, env, ctx) : await readManifest(app, env)
   if (!manifest) return new Response('No release found', { status: 503, headers: { 'cache-control': 'no-store' } })
   // The file-level update's two files are named only when the release has them; older apps never read them.
   const names = {
@@ -254,7 +258,7 @@ function validManifest(app, manifest) {
   return pairValid(DELTA) && pairValid(EXOPACK_DELTA) && pairValid(EXOPACK_FULL)
 }
 /**
- * A release file: the mirror's copy. A launcher file the mirror doesn't hold yet comes from the tag's GitHub release
+ * A release file: the mirror's copy. A release file the mirror doesn't hold yet comes from the tag's GitHub release
  * (fromGitHub), so a release is downloadable the moment GitHub has it.
  */
 async function download(app, tag, name, request, env, ctx) {
@@ -267,25 +271,25 @@ async function download(app, tag, name, request, env, ctx) {
       ? 'text/plain; charset=utf-8'
       : undefined
   const served = await fromMirror(key, request, env, { seconds: TAG_SECONDS, type })
-  if (served.status !== 404 || app !== 'launcher' || !env.MIRROR) return served
-  return fromGitHub(tag, part, key, type, request, env, ctx)
+  if (served.status !== 404 || !GITHUB_APPS.includes(app) || !env.MIRROR) return served
+  return fromGitHub(app, tag, part, key, type, request, env, ctx)
 }
 /**
- * A launcher file not yet in R2. The small ones are written by materialize and then served from R2. A large one (the
+ * A release file not yet in R2. The small ones are written by materialize and then served from R2. A large one (the
  * installer, files.pack) is copied into R2 in the background (R2 checks its SHA-256; a mismatch is deleted) while this
  * request is passed through from GitHub, byte ranges included; every later request is R2's.
  */
-async function fromGitHub(tag, part, key, type, request, env, ctx) {
+async function fromGitHub(app, tag, part, key, type, request, env, ctx) {
   const missing = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
-  const release = await releaseForTag(tag, env, ctx)
+  const release = await releaseForTag(tag, env, ctx, { app })
   if (!release) return missing()
-  const { manifest, error } = await materialize(release, env)
+  const { manifest, error } = await materialize(release, env, { app })
   if (!manifest) {
     console.warn(`GitHub release ${tag} not served: ${error}.`)
     return missing()
   }
   if (!LARGE.has(part)) return found(await fromMirror(key, request, env, { seconds: TAG_SECONDS, type }))
-  const asset = assetsOf(release)[part]
+  const asset = assetsOf(release, app)[part]
   const expected = manifest.files[part]
   if (!asset || !expected) return missing()
   ctx?.waitUntil?.(fill(env, key, asset, expected).catch(() => {}))
