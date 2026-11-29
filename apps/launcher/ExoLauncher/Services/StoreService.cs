@@ -397,7 +397,7 @@ internal sealed partial class StoreService : IDisposable
         if (add) _ = Task.Run(async () =>
         {
             try { await CheckWishlistAsync(CancellationToken.None).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { AppLog.Debug("Store: wishlist check failed: " + ex.Message); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or ObjectDisposedException) { AppLog.Debug("Store: wishlist check failed: " + ex.Message); }
         });
         return Wishlist();
     }
