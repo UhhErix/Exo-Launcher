@@ -11,7 +11,8 @@
     "lint": "oxlint -c .oxlintrc.json --deny-warnings src && eslint src --max-warnings 0",
     "check": "node scripts/build-protocol.mjs && npm run -s typecheck && npm run -s lint && node scripts/css-design.mjs && node --test test/*.test.ts",
     "test": "node --test test/*.test.ts",
-    "postinstall": "node scripts/build-protocol.mjs"
+    "postinstall": "node scripts/build-protocol.mjs",
+    "vendor:check": "node scripts/check-vendor.mjs"
   },
   "dependencies": {
     "@openmouse/protocol": "file:vendor/openmouse-protocol",

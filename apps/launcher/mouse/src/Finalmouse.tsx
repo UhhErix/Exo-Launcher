@@ -273,7 +273,7 @@ const BHOP = [{ value: 0, label: 'Off' }, { value: 1, label: 'Scroll up' }, { va
 const PASS = [{ value: 100, label: '100 ms' }, { value: 500, label: '500 ms' }, { value: 1000, label: '1 s' }, { value: 1500, label: '1.5 s' }] as const
 
 type Rgb = { r: number; g: number; b: number }
-/** The receiver's custom color (command 54), which the patched driver reads; see scripts/patch-protocol.mjs. */
+/** The receiver's custom color (command 54). */
 export const indicatorColor = (status: MouseStatus) => (status as unknown as { finalmouseIndicatorColor?: Rgb | null }).finalmouseIndicatorColor ?? null
 const hex = ({ r, g, b }: Rgb) => `#${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`
 const rgb = (value: string): [number, number, number] => [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16)) as [number, number, number]
