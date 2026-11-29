@@ -1,12 +1,12 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::AppState;
 use exo_kit::{
-    Btn, DISABLED_ALPHA, EmptyTone, FG, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
-    PAGE_SCROLL_FADE_TOP, PRIMARY_FG, RADIUS_SHEET, ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, bad, card_of, divider, empty_state, fg_muted, icon_chevron_down,
-    icon_chevron_up, icon_close, icon_pause, icon_play, modal_card_transition, progress_bar_fill,
-    scaled, scrim_fill, section_head, spinner, switch_pill_keyed, type_body, type_section,
-    type_small, type_title,
+    Btn, DISABLED_ALPHA, EmptyTone, ExoGlass, ExoScrollBar, FG, GlassBackdrop, IconBtn,
+    PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PRIMARY_FG, RADIUS_SHEET,
+    ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass_over, bad, card_of,
+    divider, empty_state, fg_muted, icon_chevron_down, icon_chevron_up, icon_close, icon_pause,
+    icon_play, modal_card_transition, progress_bar_fill, scaled, scrim_fill, section_head, spinner,
+    switch_pill_keyed, type_body, type_section, type_small, type_title,
 };
 use exo_rpc::{ActionResult, HostEvent, InstallProgress};
 use rune::{Cursor, El, ScrollFade, ScrollSpec, Transition, col, row, text};
@@ -671,40 +671,45 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let (card_w, card_h) = sheet_bounds(s);
 
-    let card = col()
-        .key("downloads-sheet")
-        .w(card_w)
-        .role("dialog")
-        .label("Downloads")
-        .max_h(card_h)
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .clip_rounded(RADIUS_SHEET)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
-        .motion(SPRING_BASE)
-        .transition(modal_card_transition())
-        .modal(true, |s: &mut AppState| s.close_downloads())
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .focus_return("top-downloads-btn")
-        .child(header)
-        .child(divider())
-        .child(
-            col()
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(
-                    ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
-                        .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
-                )
-                .child(body),
-        );
+    let card = apply_glass_over(
+        col()
+            .key("downloads-sheet")
+            .w(card_w)
+            .role("dialog")
+            .label("Downloads")
+            .max_h(card_h)
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Sheet,
+        GlassBackdrop::Black,
+    )
+    .motion(SPRING_BASE)
+    .transition(modal_card_transition())
+    .modal(true, |s: &mut AppState| s.close_downloads())
+    .modal_live(["top-bar"])
+    .modal_scrim(scrim_fill())
+    .focus_return("top-downloads-btn")
+    .child(header)
+    .child(divider())
+    .child(
+        col()
+            .key("downloads-scroll")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(
+                ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
+                    .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+            )
+            .child(body)
+            .amoled_scroll_bar(),
+    );
 
     let host = col()
         .key("downloads-host")

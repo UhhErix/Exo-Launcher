@@ -52,8 +52,30 @@ internal sealed class JunkAutoClean(AppServices services) : IDisposable
     /// </summary>
     internal static bool BackupOld(DateTime made, DateTime appArrived, DateTime now) => now - (made > appArrived ? made : appArrived) >= BackupKept;
 
+    internal sealed record ActivityState(
+        bool IsIdle,
+        bool GameRunning,
+        bool DownloadActive,
+        bool CaptureActive,
+        bool CallActive,
+        bool InstallOrUpdateActive,
+        bool OnBattery);
+
+    internal static bool CanRunNow(ActivityState state) =>
+        state.IsIdle
+        && !state.GameRunning
+        && !state.DownloadActive
+        && !state.CaptureActive
+        && !state.CallActive
+        && !state.InstallOrUpdateActive
+        && !state.OnBattery;
+
+    internal sealed record CategoryCleanSummary(string Id, string Name, long BytesBefore, long BytesReclaimed, int FilesDeleted, int FilesSkipped);
+
+    internal sealed record AutoCleanCycleResult(bool Completed, long BytesReclaimed, int FilesDeleted, IReadOnlyList<CategoryCleanSummary> Summaries);
+
     /// <summary>An automatic clean: when (UTC) and how much went; WeekAt, when the weekly kinds last went (null before the first).</summary>
-    internal sealed record Last(DateTime At, long Bytes, DateTime? WeekAt = null, DateTime? OrphansAt = null);
+    internal sealed record Last(DateTime At, long Bytes, DateTime? WeekAt = null, DateTime? OrphansAt = null, IReadOnlyList<CategoryCleanSummary>? Categories = null);
 
     /// <summary>
     /// Old leftovers go at most once a day (the clock set back counts as due), never with a game running and only while the PC
@@ -115,47 +137,125 @@ internal sealed class JunkAutoClean(AppServices services) : IDisposable
     private bool Quiet()
     {
         var launcher = services.Launcher;
-        return !launcher.AnyGameRunning && !LeanSignal.Active && DiscordClient.DiscordSession.Current?.InCall != true
-            && !launcher.IsBusy && !launcher.HasQueuedJobs && !services.Updater.Installing && !services.Dependencies.Busy
-            && !DriverInstallSignal.Installing && GpuDriverUpdate.Updating is null && !DriverCatalog.Shared.Running
-            && NvidiaDriverService.Current.Stage is not ("downloading" or "unpacking" or "waiting" or "installing")
-            && PcIdle.Now(() => launcher.AnyGameRunning || LeanSignal.Active);
+        var gameRunning = launcher.AnyGameRunning || LeanSignal.Active || MainWindow.RunningLibraryGames().Count > 0;
+        var downloadActive = launcher.IsBusy || launcher.HasQueuedJobs;
+        var captureActive = services.IsCaptureBusy;
+        var callActive = DiscordClient.DiscordSession.Current?.InCall == true;
+        var installOrUpdateActive = services.Updater.Installing || services.Dependencies.Busy
+            || DriverInstallSignal.Installing || GpuDriverUpdate.Updating is not null || DriverCatalog.Shared.Running
+            || NvidiaDriverService.Current.Stage is ("downloading" or "unpacking" or "waiting" or "installing");
+        var onBattery = PcIdle.IsOnBattery();
+        if (gameRunning || downloadActive || captureActive || callActive || installOrUpdateActive || onBattery)
+            return false;
+        var isIdle = PcIdle.Now(() => launcher.AnyGameRunning || LeanSignal.Active || MainWindow.RunningLibraryGames().Count > 0);
+        return CanRunNow(new ActivityState(isIdle, gameRunning, downloadActive, captureActive, callActive, installOrUpdateActive, onBattery));
+    }
+
+    internal static AutoCleanCycleResult RunCycle(
+        JunkEnvironment env,
+        DateTime nowUtc,
+        IReadOnlyList<string> kinds,
+        Func<bool> stillQuiet,
+        IReadOnlyCollection<string>? runningProcesses = null,
+        DeletionGate.Policy? policy = null,
+        Func<string, bool>? deletableProbe = null,
+        Func<(long Bytes, int Count)>? cleanExoBackups = null,
+        Func<(long Bytes, int Count)>? cleanOldBin = null,
+        Func<long>? exoBackupsPreviewBytes = null)
+    {
+        var summaries = new List<CategoryCleanSummary>();
+        long totalBytes = 0;
+        var totalFiles = 0;
+        var previewByCategory = JunkFiles.ScanDetailed(env, nowUtc, autoMode: true, policy: policy, deletableProbe: deletableProbe)
+            .ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < kinds.Count; i++)
+        {
+            if (i > 0 && !stillQuiet())
+                return new(Completed: false, totalBytes, totalFiles, summaries);
+
+            var kindId = kinds[i];
+            if (!Auto(kindId)) continue;
+
+            long gone;
+            int count;
+            var skipped = 0;
+            var beforeBytes = previewByCategory.TryGetValue(kindId, out var preview) ? preview.Bytes : 0;
+            if (kindId == "exo")
+            {
+                beforeBytes += exoBackupsPreviewBytes?.Invoke() ?? 0;
+                var (backupBytes, backupCount) = cleanExoBackups?.Invoke() ?? (0, 0);
+                var outcome = JunkFiles.CleanDetailed("exo", env, nowUtc, autoMode: true, runningProcesses: runningProcesses, policy: policy, deletableProbe: deletableProbe);
+                gone = backupBytes + outcome.BytesReclaimed;
+                count = backupCount + outcome.FilesDeleted;
+                skipped = outcome.FilesSkippedLocked + outcome.FilesSkippedProtected + outcome.FilesSkippedReparse + outcome.FilesSkippedRecent;
+            }
+            else if (kindId == "bin-old")
+            {
+                (gone, count) = cleanOldBin?.Invoke() ?? (0, 0);
+                beforeBytes = gone;
+            }
+            else
+            {
+                var outcome = JunkFiles.CleanDetailed(kindId, env, nowUtc, autoMode: true, runningProcesses: runningProcesses, policy: policy, deletableProbe: deletableProbe);
+                gone = outcome.BytesReclaimed;
+                count = outcome.FilesDeleted;
+                skipped = outcome.FilesSkippedLocked + outcome.FilesSkippedProtected + outcome.FilesSkippedReparse + outcome.FilesSkippedRecent;
+            }
+            if (count > 0 || beforeBytes > 0)
+                summaries.Add(new CategoryCleanSummary(kindId, Named(kindId), beforeBytes, gone, count, skipped));
+            totalBytes += gone;
+            totalFiles += count;
+        }
+        return new(Completed: true, totalBytes, totalFiles, summaries);
     }
 
     private void Clean()
     {
         var now = DateTime.UtcNow;
+        var env = JunkEnvironment.Current();
         var appArrived = Directory.GetCreationTimeUtc(AppContext.BaseDirectory);
-        var went = new List<string>();
-        long bytes = 0;
         // What went is the change in free bytes on the system drive, measured, never the sum of the sizes.
         var root = Path.GetPathRoot(AppContext.BaseDirectory) ?? AppContext.BaseDirectory;
         var freeBefore = DeletionGate.FreeBytesOf(root);
         long Freed() => Math.Max(0, DeletionGate.FreeBytesOf(root) - freeBefore);
-        string Said() => went.Count == 0 ? "nothing to delete" : $"{Freed() / 1_000_000} MB: {string.Join(", ", went)}";
         var weekAt = Latest()?.WeekAt;
         var week = WeekDue(weekAt, now);
         IReadOnlyList<string> kinds = week ? [.. Kinds, .. WeeklyKinds] : Kinds;
-        for (var i = 0; i < kinds.Count; i++)
+        var runningProcesses = RunningProcessNames();
+        var cycle = RunCycle(
+            env,
+            now,
+            kinds,
+            Quiet,
+            runningProcesses,
+            cleanExoBackups: () => JunkFiles.CleanExoOldFolders(folder => BackupOld(Directory.GetCreationTimeUtc(folder), appArrived, now)),
+            cleanOldBin: () => JunkFiles.CleanOldBin(BinKept),
+            exoBackupsPreviewBytes: () => DriveSpace.ExoOld().Bytes);
+        var went = cycle.Summaries
+            .Where(item => item.FilesDeleted > 0)
+            .Select(item => $"{item.Name} {item.BytesReclaimed / 1_000_000} MB ({item.FilesDeleted} {(item.Id is "exo" or "bin-old" ? "items" : "files")})")
+            .ToList();
+        string Said() => went.Count == 0 ? "nothing to delete" : $"{Freed() / 1_000_000} MB: {string.Join(", ", went)}";
+        if (!cycle.Completed)
         {
             // Someone came back, or a game or a download started: the rest waits for the next idle moment.
-            if (i > 0 && !Quiet())
-            {
-                AppLog.Info($"Junk: the automatic clean stopped, the PC is in use; {Said()}.");
-                return;
-            }
-            var (gone, count) = kinds[i] switch
-            {
-                "exo" => JunkFiles.CleanExoBackups(folder => BackupOld(Directory.GetCreationTimeUtc(folder), appArrived, now)),
-                "bin-old" => JunkFiles.CleanOldBin(BinKept),
-                var kind => JunkFiles.Clean(kind),
-            };
-            if (count > 0) went.Add($"{Named(kinds[i])} {gone / 1_000_000} MB ({count} {(kinds[i] is "exo" ? "folders" : kinds[i] == "bin-old" ? "items" : "files")})");
-            bytes += gone;
+            AppLog.Info($"Junk: the automatic clean stopped, the PC is in use; {Said()}.");
+            return;
         }
         Volatile.Write(ref _big, 0);
-        Remember(new Last(now, Freed(), week ? now : weekAt, Latest()?.OrphansAt));
+        Remember(new Last(now, Freed(), week ? now : weekAt, Latest()?.OrphansAt, cycle.Summaries));
         AppLog.Info($"Junk: cleaned by itself, {Said()}.");
+    }
+
+    private static IReadOnlyCollection<string>? RunningProcessNames()
+    {
+        if (!ProcessSnapshot.TryRead(out var rows)) return null;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+            if (row.Pid > 0 && !string.IsNullOrEmpty(row.Name))
+                names.Add(ProcessSnapshot.StripExe(row.Name));
+        return names;
     }
 
     private static void Remember(Last last)

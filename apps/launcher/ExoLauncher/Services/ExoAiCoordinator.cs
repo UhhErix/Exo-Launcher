@@ -42,6 +42,11 @@ internal sealed class ExoAiCoordinator : IDisposable
             if (apOn && gmErr is null && Autopilot.GameMode.Held is not null) applied.Add("Windows Game Mode managed by Autopilot");
             var maErr = Autopilot.HandMouseAccel();
             if (apOn && maErr is null && Autopilot.MouseAccel.IsOff()) applied.Add("Pointer acceleration off");
+            try
+            {
+                NetworkBest.Shared.RefreshDnsBenchmarkIfNeeded(gameRunning: DriverKeep.AnyGameRunning());
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { AppLog.Debug("ExoAI: DNS benchmark skipped: " + ex.GetType().Name); }
             return applied;
         },
         () =>

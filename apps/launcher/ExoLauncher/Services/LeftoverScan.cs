@@ -70,6 +70,10 @@ internal sealed record Trail(string Name)
     internal string? Publisher { get; init; }
     internal string? ProductCode { get; init; }
     internal IReadOnlyList<string> Keep { get; init; } = [];
+    internal IReadOnlyList<string> SiblingNames { get; init; } = [];
+    internal IReadOnlyList<string> PreShortcuts { get; init; } = [];
+    internal IReadOnlyList<SnapshotRunEntry> PreRunEntries { get; init; } = [];
+    internal IReadOnlyList<string> PreDataDirs { get; init; } = [];
 
     /// <summary>Why its own folder isn't to be taken in one press (a store's holds games and saves).</summary>
     internal string? HomeHeld { get; init; }
@@ -109,6 +113,8 @@ internal sealed partial class LeftoverScan
         _isTest = hkcuBase.Length > 0;
         Recycler = _isTest ? ForGood : Recycle;
     }
+
+    internal bool IsTest => _isTest;
 
     /// <summary>Moves a file or folder to the Recycle Bin: null when it went, else why it stayed. Tests delete for good, or set their own.</summary>
     internal Func<string, string?> Recycler { get; init; }
@@ -150,18 +156,22 @@ internal sealed partial class LeftoverScan
     // all its programs.
     private static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
     {
-        "install", "installer", "settings", "config", "configuration", "users", "data", "common", "common files", "shared", "tools", "update", "updates",
-        "updater", "app", "apps", "program", "programs", "games", "game", "launcher", "client", "cache", "temp", "logs", "bin", "x64", "x86",
+        "install", "installer", "settings", "config", "configuration", "users", "data", "common", "common files", "commonfiles", "shared", "tools", "update", "updates",
+        "updater", "app", "apps", "program", "programs", "games", "game", "launcher", "client", "cache", "caches", "temp", "tmp", "logs", "bin", "x64", "x86",
         "microsoft", "windows", "windowsapps", "packages", "package cache", "uninstall information", "directx", "nvidia corporation", "amd",
-        "intel", "google", "mozilla", "adobe", "steam", "epic games", "riot games", "ubisoft", "electronic arts", "valve", "software", "classes",
-        "wow6432node", "policies", "clients", "system", "drivers", "runtime", "runtimes", "plugins", "extensions", "services", "helper",
+        "intel", "google", "mozilla", "adobe", "steam", "epic", "epic games", "riot", "riot games", "ubisoft", "electronic arts", "ea", "valve", "software", "classes",
+        "wow6432node", "policies", "clients", "system", "system32", "syswow64", "drivers", "runtime", "runtimes", "plugins", "extensions", "services", "helper",
         "microsoft corporation", "nvidia", "intel corporation", "advanced micro devices, inc.", "google llc", "mozilla corporation", "adobe inc.",
         "adobe systems incorporated", "apple", "apple inc.", "oracle", "oracle corporation", "valve corporation", "epic games, inc.", "riot games, inc.",
-        "ubisoft entertainment", "blizzard entertainment", "activision", "bethesda softworks", "rockstar games", "unity technologies", "jetbrains",
+        "ubisoft entertainment", "blizzard", "blizzard entertainment", "activision", "bethesda softworks", "rockstar games", "unity technologies", "jetbrains",
         "autodesk", "logitech", "razer", "razer inc.", "corsair", "asus", "asustek computer inc.", "realtek", "realtek semiconductor corp.", "samsung",
         "lenovo", "dell", "dell inc.", "hp inc.", "hewlett-packard", "western digital", "seagate", "steelseries", "elgato", "dolby", "khronos group",
-        "python software foundation", "meta", "oculus",
+        "python software foundation", "meta", "oculus", "xbox", "d3dscache", "crashdumps", "public", "default", "all users", "programdata", "appdata", "local", "locallow", "roaming",
+        "advanced micro devices", "program files", "program files (x86)", "windows defender", "system volume information", "steamapps",
+        "desktop", "documents", "downloads", "pictures", "videos", "music", "onedrive", "start menu", "startup", "application data",
     };
+
+    internal static bool IsGenericOrProtectedName(string name) => string.IsNullOrWhiteSpace(name) || Generic.Contains(name.Trim());
 
     /// <summary>Everything that app left, each once (none inside another that goes), only what is there now.</summary>
     internal List<Leftover> Find(Trail trail, bool deep)
@@ -173,7 +183,11 @@ internal sealed partial class LeftoverScan
         var theirs = Homes(trail.Keep);
         bool Ours(string? text) => PointsInto(text, homes) && !PointsInto(text, theirs) && !AntiCheatIn(text);
         // A name alone (likely) is never a generic or company name, nor the publisher's own: its key holds all its programs.
+        var siblingNames = new HashSet<string>(
+            trail.SiblingNames.Where(sibling => !string.IsNullOrWhiteSpace(sibling)).Select(sibling => sibling.Trim()),
+            StringComparer.OrdinalIgnoreCase);
         var names = trail.Names.Where(name => OneName(name) && (trail.NamesSure || name.Length > 4 && !Generic.Contains(name) &&
+            !siblingNames.Contains(name) &&
             !string.Equals(name, trail.Publisher?.Trim(), StringComparison.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var likely = !trail.NamesSure;
         var list = new List<Leftover>();
@@ -194,9 +208,17 @@ internal sealed partial class LeftoverScan
             {
                 list.Add(new($@"HKCU\Software\{publisher}\{name}", true, null, false, likely) { Loose = loose });
                 list.Add(new($@"HKLM\SOFTWARE\{publisher}\{name}", true, null, true, likely) { Loose = loose });
-                foreach (var root in new[] { "{LocalAppData}", "{AppData}", "{ProgramData}" }) list.Add(new(Expand($@"{root}\{publisher}\{name}"), false, null, MachinePlace(root), likely) { Loose = loose });
-                tied.UnionWith([$@"HKCU\Software\{publisher}\{name}", $@"HKLM\SOFTWARE\{publisher}\{name}", .. new[] { "{LocalAppData}", "{AppData}", "{ProgramData}" }.Select(root => Expand($@"{root}\{publisher}\{name}"))]);
+                foreach (var root in new[] { "{LocalAppData}", "{LocalLow}", "{AppData}", "{ProgramData}" }) list.Add(new(Expand($@"{root}\{publisher}\{name}"), false, null, MachinePlace(root), likely) { Loose = loose });
+                tied.UnionWith([$@"HKCU\Software\{publisher}\{name}", $@"HKLM\SOFTWARE\{publisher}\{name}", .. new[] { "{LocalAppData}", "{LocalLow}", "{AppData}", "{ProgramData}" }.Select(root => Expand($@"{root}\{publisher}\{name}"))]);
             }
+        }
+        foreach (var preDir in trail.PreDataDirs)
+        {
+            if (!Directory.Exists(preDir) || IsLink(preDir)) continue;
+            var dirName = Path.GetFileName(preDir.TrimEnd('\\'));
+            if (string.IsNullOrEmpty(dirName) || Generic.Contains(dirName) || siblingNames.Contains(dirName)) continue;
+            if (!list.Any(existing => !existing.IsKey && existing.Path.Equals(preDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+                list.Add(new(preDir.TrimEnd('\\'), false, null, MachinePlace(preDir), Likely: true) { Loose = false });
         }
         // Crash dumps and Windows Error Reporting's reports, by the executable's name.
         foreach (var exe in trail.Exes.Where(exe => exe.Length > 4 && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -231,12 +253,20 @@ internal sealed partial class LeftoverScan
             if (deep && !sources.Deep) sources = _sources = ReadSources(deep);
             var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, name, text, machine) in sources.Values)
+            {
+                if (IsRunKeyPath(key))
+                {
+                    if (IsExclusiveRunMatch(text, homes, theirs))
+                        list.Add(new(key, true, name, machine) { Because = PointsThere });
+                    continue;
+                }
                 if (Ours(name) || Ours(text) ||
                     ids.Any(id => name.Contains(id, StringComparison.OrdinalIgnoreCase) || text.Contains(id, StringComparison.OrdinalIgnoreCase)))
                 {
                     list.Add(new(key, true, name, machine) { Because = Ours(name) || Ours(text) ? PointsThere : ItsId });
                     if (key.Equals(FirewallRules, StringComparison.OrdinalIgnoreCase) && FirewallGroup(text) is { } group) groups.Add(group);
                 }
+            }
             // The firewall group its own rules are in: the group's other rules (a port it opened, naming no program) are possible.
             foreach (var (key, name, text, machine) in sources.Values)
                 if (groups.Count > 0 && key.Equals(FirewallRules, StringComparison.OrdinalIgnoreCase) && FirewallGroup(text) is { } group && groups.Contains(group) && !AntiCheatIn(text))
@@ -257,6 +287,27 @@ internal sealed partial class LeftoverScan
             foreach (var (path, target, machine) in sources.Shortcuts)
                 if (Ours(target) || ids.Any(id => target.StartsWith(id + '|', StringComparison.OrdinalIgnoreCase)))
                     list.Add(new(path, false, null, machine) { Because = Ours(target) ? PointsThere : ItsId });
+            foreach (var shortcut in trail.PreShortcuts)
+            {
+                if (!File.Exists(shortcut) || IsLink(shortcut)) continue;
+                var currentTarget = shortcut.EndsWith(".url", StringComparison.OrdinalIgnoreCase)
+                    ? InternetShortcut(shortcut)
+                    : ShortcutTarget(shortcut) ?? ShortcutWorkingDir(shortcut);
+                if (currentTarget is null) continue;
+                if (Ours(currentTarget))
+                    list.Add(new(shortcut, false, null, MachinePlace(shortcut)) { Because = PointsThere });
+            }
+            foreach (var run in trail.PreRunEntries)
+            {
+                try
+                {
+                    using var regKey = Open(run.KeyPath, writable: false);
+                    if (regKey?.GetValue(run.ValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string currentCmd
+                        && IsExclusiveRunMatch(currentCmd, homes, theirs))
+                        list.Add(new(run.KeyPath, true, run.ValueName, run.Machine) { Because = PointsThere });
+                }
+                catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException) { }
+            }
             foreach (var (path, exe) in sources.Tasks)
                 if (Ours(exe)) list.Add(new(path, false, null, true, false, LeftoverKind.Task) { Because = PointsThere });
             // What names the app's COM classes and file types (Revo's moderate scan): its shell extensions' entries and
@@ -283,9 +334,9 @@ internal sealed partial class LeftoverScan
             });
         }
         // A startup entry that goes takes Task Manager's on/off record of it along.
-        foreach (var run in list.Where(item => item.Value is { } name && item.Path.EndsWith(@"\CurrentVersion\Run", StringComparison.OrdinalIgnoreCase)).ToList())
-            foreach (var approved in new[] { "Run", "Run32" })
-                list.Add(new(run.Path.Replace(@"\CurrentVersion\Run", @"\CurrentVersion\Explorer\StartupApproved\" + approved, StringComparison.OrdinalIgnoreCase), true, run.Value, run.Machine));
+        foreach (var run in list.Where(item => item.Value is { } && item.Path.EndsWith(@"\CurrentVersion\Run", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (var approvedPath in StartupApprovedPaths(run.Path))
+                list.Add(new(approvedPath, true, run.Value, run.Machine));
         var found = Weighed(Outermost(list.Where(item => Allowed(item, keep) && Exists(item)).ToList()), theirs)
             .Select(item => item.Likely && item.Because != SameGroup && (tied.Contains(item.Path) || HoldsItsExe(item, trail.Exes))
                 ? item with { Likely = false, Loose = false, Because = tied.Contains(item.Path) ? "Its name, in its publisher's folder" : "Holds the app's own program" } : item).ToList();
@@ -321,7 +372,8 @@ internal sealed partial class LeftoverScan
     {
         try
         {
-            return new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true })
+            if (IsLink(folder)) return false;
+            return new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
                 .Any(entry => AntiCheatIn(entry.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
@@ -330,13 +382,121 @@ internal sealed partial class LeftoverScan
     // A folder found by name that also holds one of the program's own exes (never its updater or a helper): that's its.
     private static bool HoldsItsExe(Leftover item, IReadOnlyList<string> exes)
     {
-        if (item.Kind != LeftoverKind.Folder || exes.Count == 0) return false;
+        if (item.Kind != LeftoverKind.Folder || exes.Count == 0 || IsLink(item.Path)) return false;
         try
         {
-            return Directory.EnumerateFiles(item.Path, "*.exe", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true })
+            return Directory.EnumerateFiles(item.Path, "*.exe", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
                 .Select(Path.GetFileName).OfType<string>().Any(exe => AppsUsage.Opened(exe) && exes.Contains(exe, StringComparer.OrdinalIgnoreCase));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool IsExclusiveRunMatch(string? command, List<string> homes, List<string> theirs)
+    {
+        if (string.IsNullOrWhiteSpace(command) || homes.Count == 0 || AntiCheatIn(command)) return false;
+        var exe = CommandTarget(command);
+        return exe is not null
+            && !UnderWindows(exe)
+            && homes.Any(home => exe.StartsWith(home, StringComparison.OrdinalIgnoreCase))
+            && !theirs.Any(other => exe.StartsWith(other, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IEnumerable<string> StartupApprovedPaths(string runKeyPath)
+    {
+        if (runKeyPath.Contains(@"\WOW6432Node\", StringComparison.OrdinalIgnoreCase))
+        {
+            var nativeRun = runKeyPath.Replace(@"\WOW6432Node\", @"\", StringComparison.OrdinalIgnoreCase);
+            yield return nativeRun.Replace(@"\CurrentVersion\Run", @"\CurrentVersion\Explorer\StartupApproved\Run32", StringComparison.OrdinalIgnoreCase);
+            yield break;
+        }
+        yield return runKeyPath.Replace(@"\CurrentVersion\Run", @"\CurrentVersion\Explorer\StartupApproved\Run", StringComparison.OrdinalIgnoreCase);
+        yield return runKeyPath.Replace(@"\CurrentVersion\Run", @"\CurrentVersion\Explorer\StartupApproved\Run32", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal List<string> CaptureShortcutsPointingInto(List<string> homes, List<string> theirs)
+    {
+        var captured = new List<string>();
+        if (homes.Count == 0) return captured;
+        bool Matches(string? text) => PointsInto(text, homes) && !PointsInto(text, theirs) && !AntiCheatIn(text);
+        foreach (var (folder, recurse, _) in ShortcutFolders)
+        {
+            var full = Expand(folder);
+            if (!Directory.Exists(full)) continue;
+            foreach (var link in Matching(full, "*.lnk", recurse))
+            {
+                var effective = ShortcutTarget(link) ?? ShortcutWorkingDir(link);
+                if (Matches(effective))
+                    captured.Add(link);
+            }
+            foreach (var link in Matching(full, "*.url", recurse))
+            {
+                if (InternetShortcut(link) is { } target && Matches(target))
+                    captured.Add(link);
+            }
+        }
+        return captured.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal List<SnapshotRunEntry> CaptureRunEntriesPointingInto(List<string> homes, List<string> theirs)
+    {
+        var captured = new List<SnapshotRunEntry>();
+        if (homes.Count == 0) return captured;
+        foreach (var keyPath in RunKeyPaths)
+        {
+            var machine = keyPath.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                using var key = Open(keyPath, writable: false);
+                if (key is null) continue;
+                foreach (var valueName in key.GetValueNames())
+                {
+                    if (string.IsNullOrEmpty(valueName)) continue;
+                    if (key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string cmd
+                        && IsExclusiveRunMatch(cmd, homes, theirs))
+                        captured.Add(new(keyPath, valueName, cmd, machine));
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException) { }
+        }
+        return captured;
+    }
+
+    internal List<string> CaptureCandidateDataDirs(
+        IReadOnlyList<string> candidateNames,
+        string? publisher,
+        IReadOnlyList<string> keep,
+        IReadOnlySet<string> siblingNames)
+    {
+        var dirs = new List<string>();
+        var keepPrefixes = keep.Select(path => path.TrimEnd('\\') + '\\').ToList();
+        var roots = new[] { "{LocalAppData}", "{LocalLow}", "{AppData}", "{ProgramData}" };
+        var validNames = candidateNames
+            .Where(name => OneName(name) && name.Length > 4 && !Generic.Contains(name) && !siblingNames.Contains(name)
+                && !string.Equals(name, publisher?.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var name in validNames)
+        {
+            foreach (var root in roots)
+            {
+                var candidate = Expand(root + '\\' + name);
+                if (IsValidPreDataDir(candidate, keepPrefixes)) dirs.Add(candidate);
+                if (publisher is { Length: > 4 } pub && OneName(pub) && !Generic.Contains(pub) && !pub.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    var pubCandidate = Expand($@"{root}\{pub}\{name}");
+                    if (IsValidPreDataDir(pubCandidate, keepPrefixes)) dirs.Add(pubCandidate);
+                }
+            }
+        }
+        return dirs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private bool IsValidPreDataDir(string path, List<string> keepPrefixes)
+    {
+        if (!Directory.Exists(path) || IsLink(path)) return false;
+        var item = new Leftover(path, false, null, MachinePlace(path), Likely: true, As: LeftoverKind.Folder);
+        return Allowed(item, keepPrefixes);
     }
 
     internal const string DriverHeld = "A driver: only take it if no device needs it";
@@ -501,6 +661,15 @@ internal sealed partial class LeftoverScan
         }
         foreach (var (path, exe) in sources.Tasks)
             if (Gone(exe, out var target)) { list.Add(new(path, false, null, true, false, LeftoverKind.Task)); Dead(target); }
+        foreach (var (key, name, text, machine) in sources.Values)
+            if (IsRunKeyPath(key) && Gone(text, out var exe))
+            {
+                list.Add(new(key, true, name, machine) { Because = PointsThere });
+                if (key.EndsWith(@"\CurrentVersion\Run", StringComparison.OrdinalIgnoreCase))
+                    foreach (var approvedPath in StartupApprovedPaths(key))
+                        list.Add(new(approvedPath, true, name, machine) { Because = PointsThere });
+                Dead(exe);
+            }
         foreach (var folder in folders)
             if (Path.GetFileName(folder) is { Length: > 4 } name && !Generic.Contains(name)) list.Add(new(folder, false, null, MachinePlace(folder), Likely: true));
         return Weighed(Outermost(list.Where(item => Allowed(item, kept) && Exists(item)).ToList()), theirs);
@@ -545,7 +714,8 @@ internal sealed partial class LeftoverScan
     {
         if (!(DriveThere?.Invoke(folder) ?? DriveIsHere(folder))) return false;
         if (!Directory.Exists(folder)) return Missing(folder);
-        try { return !Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any(); }
+        if (IsLink(folder)) return false;
+        try { return !Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).Any(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
     }
 
@@ -679,7 +849,13 @@ internal sealed partial class LeftoverScan
     private IEnumerable<Leftover> DeadEntries(Trail trail)
     {
         if (trail.DisplayNames.Count == 0) yield break;
-        foreach (var (hive, view) in new[] { ("HKCU", Uninstall), ("HKLM", Uninstall), ("HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall") })
+        foreach (var (hive, view) in new[]
+        {
+            ("HKCU", Uninstall),
+            ("HKCU", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            ("HKLM", Uninstall),
+            ("HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        })
         {
             var entries = new List<string>();
             try
@@ -1121,7 +1297,7 @@ internal sealed partial class LeftoverScan
     private static IEnumerable<string> Folders(string folder, string pattern)
     {
         if (!Directory.Exists(folder)) return [];
-        try { return Directory.EnumerateDirectories(folder, pattern, new EnumerationOptions { IgnoreInaccessible = true }).ToList(); }
+        try { return Directory.EnumerateDirectories(folder, pattern, new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }).ToList(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 

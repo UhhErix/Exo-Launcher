@@ -1,13 +1,14 @@
 use crate::components::popover_transition_from;
-use crate::glass::{ExoGlass, apply_glass};
+use crate::glass::{ExoGlass, GlassBackdrop, apply_glass, apply_glass_over};
 use crate::icons::{icon_check, icon_chevron_down};
 use crate::layout::compact_scroll_fade;
+use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BTN_GAP, BTN_H, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP,
     MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE, RADIUS_CARD,
-    RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, fg_muted,
-    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hover_fill,
-    pressed_fill, scaled, selected_fill, subtle_fill, type_control,
+    RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT,
+    control_border, fg_muted, focus_ring_color, glass_still_control_fill, hover_fill, pressed_fill,
+    scaled, selected_fill, type_control,
 };
 use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
@@ -68,7 +69,7 @@ impl SelectTrigger {
             open: false,
             disabled: false,
             gamepad_focus: false,
-            flat: false,
+            flat: true,
         }
     }
 
@@ -96,6 +97,11 @@ impl SelectTrigger {
         self.flat = flat;
         self
     }
+
+    pub fn glass(mut self, glass: bool) -> Self {
+        self.flat = !glass;
+        self
+    }
 }
 
 pub fn select_trigger<S: 'static>(
@@ -118,6 +124,7 @@ pub fn select_trigger<S: 'static>(
         .label(aria_label)
         .expanded(open)
         .h(BTN_H)
+        .max_w(scaled(220.0))
         .px(12.0)
         .gap(BTN_GAP)
         .center_y()
@@ -138,7 +145,7 @@ pub fn select_trigger<S: 'static>(
             } else {
                 glass_still_control_fill()
             })
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
+            .border(1.0, control_border());
     } else {
         if open {
             trigger = trigger.fill(selected_fill());
@@ -209,6 +216,13 @@ pub struct SelectMenuSpec<S: 'static> {
 }
 
 pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
+    select_menu_layers_over(spec, GlassBackdrop::Black)
+}
+
+pub fn select_menu_layers_over<S: 'static>(
+    spec: SelectMenuSpec<S>,
+    backdrop: GlassBackdrop,
+) -> Vec<El> {
     let SelectMenuSpec {
         id,
         trigger_key,
@@ -256,7 +270,7 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
                     Cursor::Pointer
                 })
                 .fill(if is_selected {
-                    subtle_fill()
+                    selected_fill()
                 } else {
                     TRANSPARENT
                 })
@@ -319,15 +333,25 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
 
     let dismiss_modal = Rc::clone(&on_dismiss);
     let panel_radius = RADIUS_CARD + 2.0;
-    let panel = apply_glass(
+    let scroll_list = col()
+        .key(format!("{id}-scroll"))
+        .w_full()
+        .max_h(scaled(380.0))
+        .px(MENU_SURFACE_PAD)
+        .py(MENU_SURFACE_PAD)
+        .gap(MENU_SURFACE_GAP)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(compact_scroll_fade())
+        .children(rows)
+        .amoled_scroll_bar();
+    let panel = apply_glass_over(
         col()
             .key(format!("{id}-menu"))
             .role("listbox")
             .focus_group()
             .min_w(width)
-            .px(MENU_SURFACE_PAD)
-            .py(MENU_SURFACE_PAD)
-            .gap(MENU_SURFACE_GAP)
             .radius(panel_radius)
             .continuous_corners()
             .clip_rounded(panel_radius)
@@ -338,13 +362,9 @@ pub fn select_menu_layers<S: 'static>(spec: SelectMenuSpec<S>) -> Vec<El> {
             .modal_tx(true, move |s: &mut S, tx| dismiss_modal(s, tx))
             .modal_live(["top-bar", trigger_key.as_str()])
             .focus_return(trigger_key)
-            .max_h(scaled(380.0))
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .scroll_fade(compact_scroll_fade())
-            .children(rows),
+            .child(scroll_list),
         ExoGlass::Menu,
+        backdrop,
     );
 
     vec![panel]

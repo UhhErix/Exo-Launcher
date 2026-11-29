@@ -1,9 +1,9 @@
 use crate::library_state::format_bytes_short;
 use crate::state::{AppState, InputMode};
 use exo_kit::{
-    Btn, ExoGlass, FG, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PILL, SPRING_BASE,
-    SPRING_QUICK, apply_glass, bad, context_menu_layers, float_line, icon_eye, icon_eye_off,
-    icon_folder, icon_folder_plus, icon_trash, type_control,
+    Btn, ExoGlass, FG, GlassBackdrop, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PILL,
+    SPRING_BASE, SPRING_QUICK, apply_glass_over, bad, context_menu_layers, float_line, icon_eye,
+    icon_eye_off, icon_folder, icon_folder_plus, icon_trash, type_control,
 };
 use rune::{Align, El, Side, SpringPair, Transition, Tx, el, row, text};
 use std::rc::Rc;
@@ -52,7 +52,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     .disabled(count == 0)
     .on_press(|s: &mut AppState| s.bulk_hide_picked());
 
-    let mut bar = apply_glass(
+    let mut bar = apply_glass_over(
         row()
             .key("library-select-bar")
             .role("toolbar")
@@ -76,6 +76,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             )
             .child(hide_btn),
         ExoGlass::Bar,
+        GlassBackdrop::Black,
     );
 
     if !hidden_view {

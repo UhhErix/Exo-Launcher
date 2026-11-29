@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ExoLauncher.Helpers;
 
 namespace ExoLauncher.Services;
@@ -38,14 +39,23 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
     internal static readonly string[] AutoTuning = ["disabled", "highlyrestricted", "restricted", "normal", "experimental"];
     private const int Normal = 3;
 
-    /// <summary>Windows' TCP settings: the Internet template's receive window auto-tuning level, and receive-side scaling.</summary>
-    internal sealed record Tcp(int AutoTuning, bool Rss);
+    /// <summary>Windows' TCP settings: the Internet template's receive window auto-tuning level, receive-side scaling, and ECN capability.</summary>
+    internal sealed record Tcp(int AutoTuning, bool Rss, bool Ecn = false);
+
+    internal const string DnsCacheParamsKey = @"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters";
+    internal const string DisableParallelAandAAAA = "DisableParallelAandAAAA";
+
+    internal sealed record StrayDnsParam(string Name, string Type, string Value);
+
+    internal static readonly TimeSpan BenchmarkTtl = TimeSpan.FromHours(24);
+
+    internal sealed record DnsBenchmark(DateTimeOffset MeasuredAt, string NetworkSignature, string V4ProviderId, string V6ProviderId, double? V4MedianMs, double? V6MedianMs);
 
     /// <summary>
-    /// What Exo keeps: the items the player turned off, each adapter's DNS before Exo set Cloudflare's, Cloudflare's
-    /// addresses Exo registered with their template, and Windows' TCP settings before Exo put them back.
+    /// What Exo keeps: the items the player turned off, each adapter's DNS before Exo set encrypted DNS, the
+    /// addresses Exo registered with their templates, and Windows' TCP settings before Exo put them back.
     /// </summary>
-    internal sealed record Saved(DateTimeOffset WrittenAt, List<string> Off, List<CloudflareDns.Entry> Dns, List<string> Registered, Tcp? Tcp);
+    internal sealed record Saved(DateTimeOffset WrittenAt, List<string> Off, List<CloudflareDns.Entry> Dns, List<string> Registered, Tcp? Tcp, DnsBenchmark? Benchmark = null, List<StrayDnsParam>? StrayDnsParams = null, int? PriorDisableParallel = null);
 
     /// <summary>One item of the group: on (set, or nothing to set), whether Exo has something to put back, and whether the player turned it off.</summary>
     internal sealed record Item(string Key, string Label, string Detail, bool On, bool CanUndo, bool Off);
@@ -81,6 +91,18 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         /// <summary>A DNS lookup answers now.</summary>
         bool Online();
         Sample Measure();
+        IReadOnlyDictionary<string, double?> ProbeDnsServers(IReadOnlyList<string> servers) =>
+            new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyDictionary<string, CloudflareDns.ProbeStats?> ProbeDnsServerStats(IReadOnlyList<string> servers)
+        {
+            var simple = ProbeDnsServers(servers);
+            var map = new Dictionary<string, CloudflareDns.ProbeStats?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (server, ms) in simple)
+                map[server] = ms is { } v && v >= 0 && double.IsFinite(v) ? new CloudflareDns.ProbeStats(1, 1, v, v, 0) : null;
+            return map;
+        }
+        IReadOnlyList<StrayDnsParam> StrayDnsParams() => [];
+        int? DisableParallelAandAAAAValue() => null;
     }
 
     /// <summary>The script's exit codes: 8 ran to its end, plus a bit for each item it put back because a lookup stopped answering.</summary>
@@ -101,12 +123,26 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
             items.Add(new(AdapterKey, "Adapter settings for games", "Power saving that drops the link is off.", true, true, off.Contains(AdapterKey)));
 
         var inUse = InUse();
-        if (inUse.Count > 0)
+        var stray = system.StrayDnsParams();
+        var parallelDisabled = system.DisableParallelAandAAAAValue() is { } dp && dp != 0;
+        var hasDnsUndo = saved?.Dns.Any(e => inUse.Any(a => a.Nic.Guid == e.Guid)) == true
+            || saved?.StrayDnsParams is { Count: > 0 }
+            || saved?.PriorDisableParallel is not null;
+        if (inUse.Count > 0 || stray.Count > 0 || parallelDisabled || hasDnsUndo)
         {
-            var on = inUse.All(CloudflareDns.IsOn);
+            var adaptersOn = inUse.Count == 0 || inUse.All(CloudflareDns.IsOn);
+            var on = adaptersOn && stray.Count == 0 && !parallelDisabled;
             var noV6 = inUse.Where(a => !a.Nic.Ipv6).Select(a => a.Nic.Name).ToList();
-            var detail = "Faster lookups, and your DNS is private." + (noV6.Count > 0 ? $" IPv4 only on {string.Join(" and ", noV6)}: it has no IPv6." : "");
-            items.Add(new(DnsKey, "Cloudflare DNS, encrypted", detail, on, saved?.Dns.Any(e => inUse.Any(a => a.Nic.Guid == e.Guid)) == true, off.Contains(DnsKey)));
+            var summary = adaptersOn && inUse.Count > 0 ? CloudflareDns.ActiveSummary(inUse) : null;
+            var detail = on && summary is not null
+                ? $"Using {summary}. Faster lookups, and your DNS is private."
+                : !adaptersOn && (stray.Count > 0 || parallelDisabled)
+                    ? "Picks the fastest encrypted DNS for IPv4 and IPv6 and repairs broken DNS client registry entries."
+                    : stray.Count > 0 || parallelDisabled
+                        ? "Repairs broken DNS client registry entries left by prior tweaks."
+                        : "Picks the fastest encrypted DNS for IPv4 and IPv6.";
+            if (noV6.Count > 0) detail += $" IPv4 only on {string.Join(" and ", noV6)}: it has no IPv6.";
+            items.Add(new(DnsKey, "Fastest encrypted DNS", detail, on, hasDnsUndo, off.Contains(DnsKey)));
         }
 
         if (system.Tcp() is { } tcp && (TcpOff(tcp) is not null || saved?.Tcp is not null))
@@ -114,14 +150,75 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         return new State(items, net);
     }
 
-    /// <summary>What's wrong with Windows' TCP settings, in words, or null when both are Windows' defaults.</summary>
+    /// <summary>What's wrong with Windows' TCP settings, in words, or null when all are Windows' defaults.</summary>
     internal static string? TcpOff(Tcp tcp)
     {
         var wrong = new List<string>();
         if (tcp.AutoTuning != Normal) wrong.Add($"receive window tuning {(tcp.AutoTuning is >= 0 and < 5 ? AutoTuning[tcp.AutoTuning] : "changed")}");
         if (!tcp.Rss) wrong.Add("receive-side scaling off");
-        return wrong.Count == 0 ? null : string.Join(" and ", wrong);
+        if (tcp.Ecn) wrong.Add("ECN enabled");
+        return wrong.Count switch
+        {
+            0 => null,
+            1 => wrong[0],
+            2 => $"{wrong[0]} and {wrong[1]}",
+            _ => $"{string.Join(", ", wrong[..^1])} and {wrong[^1]}",
+        };
     }
+
+    internal static Tcp? ParseTcpOutput(string stdout)
+    {
+        var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length >= 3 && int.TryParse(lines[0], out var tuning3) && int.TryParse(lines[1], out var rss3) && int.TryParse(lines[2], out var ecn3))
+            return new Tcp(tuning3, rss3 == 1, ecn3 == 1);
+        if (lines.Length == 2 && int.TryParse(lines[0], out var tuning2) && int.TryParse(lines[1], out var rss2))
+            return new Tcp(tuning2, rss2 == 1, false);
+        return null;
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_]{1,64}$")]
+    private static partial Regex SafeDnsParamToken();
+
+    internal static bool IsStrayDnsParamName(string? name) =>
+        name is { Length: > 0 }
+        && name != name.Trim()
+        && SafeDnsParamToken().IsMatch(name.Trim())
+        && name.All(c => c is ' ' or '\t' || char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    internal static bool IsSafeDnsParamValue(string? type, string? value) =>
+        type switch
+        {
+            "DWord" => value is not null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "QWord" => value is not null && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "String" or "ExpandString" => value is not null && value.Length <= 256 && value.All(c => c is >= ' ' and <= '~' && c is not ('\'' or '"' or '`' or '$')),
+            _ => false,
+        };
+
+    internal static IReadOnlyList<string>? RemoveStrayDnsParamLines(IReadOnlyList<StrayDnsParam> stray)
+    {
+        var lines = new List<string>(stray.Count);
+        foreach (var item in stray)
+        {
+            if (!IsStrayDnsParamName(item.Name)) return null;
+            lines.Add($"Remove-ItemProperty -LiteralPath 'HKLM:\\{DnsCacheParamsKey}' -Name '{item.Name}' -Force");
+        }
+        return lines;
+    }
+
+    internal static IReadOnlyList<string>? RestoreStrayDnsParamLines(IReadOnlyList<StrayDnsParam> stray)
+    {
+        var lines = new List<string>(stray.Count);
+        foreach (var item in stray)
+        {
+            if (!IsStrayDnsParamName(item.Name) || !IsSafeDnsParamValue(item.Type, item.Value)) return null;
+            var val = item.Type is "DWord" or "QWord" ? item.Value : $"'{item.Value}'";
+            lines.Add($"New-Item -Path 'HKLM:\\{DnsCacheParamsKey}' -Force | Out-Null; New-ItemProperty -LiteralPath 'HKLM:\\{DnsCacheParamsKey}' -Name '{item.Name}' -PropertyType {item.Type} -Value {val} -Force | Out-Null");
+        }
+        return lines;
+    }
+
+    internal static string SetDisableParallelLine(int value) =>
+        $"New-Item -Path 'HKLM:\\{DnsCacheParamsKey}' -Force | Out-Null; New-ItemProperty -LiteralPath 'HKLM:\\{DnsCacheParamsKey}' -Name '{DisableParallelAandAAAA}' -PropertyType DWord -Value {value} -Force | Out-Null";
 
     private List<CloudflareDns.Adapter> InUse() => system.Adapters().Where(a => CloudflareDns.InUse(a.Nic)).ToList();
 
@@ -202,27 +299,85 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         var dnsAdapters = new List<CloudflareDns.Adapter>();
         var snapshots = new Dictionary<string, CloudflareDns.Entry>(StringComparer.OrdinalIgnoreCase);
         var registered = new List<string>();
+        var dnsSelection = CloudflareDns.DefaultSelection;
+        var strayBefore = new List<StrayDnsParam>();
+        int? parallelBefore = null;
         if (wanted.Contains(DnsKey))
         {
             dnsAdapters = InUse().Where(a => !CloudflareDns.IsOn(a)).ToList();
-            var known = system.Registered();
-            var v6 = dnsAdapters.Any(a => a.Nic.Ipv6);
-            registered = CloudflareDns.V4.Concat(v6 ? CloudflareDns.V6 : []).Where(a => !known.Contains(a)).ToList();
-            foreach (var a in dnsAdapters) snapshots[a.Nic.Guid] = CloudflareDns.Snapshot(a);
-            var entries = saved.Dns.Where(e => dnsAdapters.All(a => a.Nic.Guid != e.Guid)).ToList();
-            entries.AddRange(dnsAdapters.Select(a => saved.Dns.Find(e => e.Guid == a.Nic.Guid) ?? snapshots[a.Nic.Guid]));
-            var set = dnsAdapters.Select(CloudflareDns.Apply).ToList();
-            var back = dnsAdapters.Select(a => CloudflareDns.Revert(snapshots[a.Nic.Guid])).ToList();
-            if (set.Any(s => s is null) || back.Any(s => s is null) || CloudflareDns.Register(registered) is not { } add)
+            strayBefore = system.StrayDnsParams().Where(p => IsStrayDnsParamName(p.Name) && IsSafeDnsParamValue(p.Type, p.Value)).ToList();
+            parallelBefore = system.DisableParallelAandAAAAValue() is { } dp && dp != 0 ? dp : null;
+
+            var dnsSet = new List<string>();
+            var dnsBack = new List<string>();
+            var dnsValid = true;
+            var entries = saved.Dns;
+            var nextRegistered = saved.Registered;
+            var nextBenchmark = saved.Benchmark;
+
+            if (dnsAdapters.Count > 0)
             {
-                dnsAdapters = [];
-                said.Add("Exo didn't recognize a network adapter, so its DNS didn't change.");
+                var known = system.Registered();
+                var v6 = dnsAdapters.Any(a => a.Nic.Ipv6);
+                var probeStats = system.ProbeDnsServerStats(CloudflareDns.CandidateProbeTargets(v6));
+                dnsSelection = CloudflareDns.PickFastestPair(probeStats, v6);
+                nextBenchmark = BuildBenchmark(inUseAdapters: dnsAdapters, probeStats, dnsSelection, v6);
+                registered = dnsSelection.Servers(v6).Where(a => !known.Contains(a)).ToList();
+                foreach (var a in dnsAdapters) snapshots[a.Nic.Guid] = CloudflareDns.Snapshot(a, dnsSelection);
+                entries = saved.Dns.Where(e => dnsAdapters.All(a => a.Nic.Guid != e.Guid)).ToList();
+                entries.AddRange(dnsAdapters.Select(a => saved.Dns.Find(e => e.Guid == a.Nic.Guid) is { } existing
+                    ? CloudflareDns.MergeEntry(existing, snapshots[a.Nic.Guid])
+                    : snapshots[a.Nic.Guid]));
+                var set = dnsAdapters.Select(a => CloudflareDns.Apply(a, dnsSelection)).ToList();
+                var back = dnsAdapters.Select(a => CloudflareDns.Revert(snapshots[a.Nic.Guid])).ToList();
+                if (set.Any(s => s is null) || back.Any(s => s is null) || CloudflareDns.Register(registered) is not { } add)
+                {
+                    dnsAdapters = [];
+                    dnsValid = false;
+                    said.Add("Exo didn't recognize a network adapter, so its DNS didn't change.");
+                }
+                else
+                {
+                    nextRegistered = [.. saved.Registered.Union(registered)];
+                    dnsSet.AddRange(add);
+                    dnsSet.AddRange(set.SelectMany(s => s!));
+                    dnsBack.AddRange(back.SelectMany(s => s!));
+                    dnsBack.AddRange(CloudflareDns.Unregister(registered));
+                }
             }
-            else
+
+            if (dnsValid && strayBefore.Count > 0)
             {
-                saved = saved with { Dns = entries, Registered = [.. saved.Registered.Union(registered)] };
-                Step(script, DnsKey, add.Concat(set.SelectMany(s => s!)),
-                    back.SelectMany(s => s!).Concat(CloudflareDns.Unregister(registered)));
+                if (RemoveStrayDnsParamLines(strayBefore) is { } rm && RestoreStrayDnsParamLines(strayBefore) is { } rs)
+                {
+                    dnsSet.AddRange(rm);
+                    dnsBack.AddRange(rs);
+                }
+                else
+                {
+                    strayBefore = [];
+                }
+            }
+            if (dnsValid && parallelBefore is { } pb)
+            {
+                dnsSet.Add(SetDisableParallelLine(0));
+                dnsBack.Add(SetDisableParallelLine(pb));
+            }
+
+            if (dnsSet.Count > 0)
+            {
+                var mergedStray = (saved.StrayDnsParams ?? [])
+                    .Concat(strayBefore.Where(s => (saved.StrayDnsParams ?? []).All(e => !e.Name.Equals(s.Name, StringComparison.Ordinal))))
+                    .ToList();
+                saved = saved with
+                {
+                    Dns = entries,
+                    Registered = nextRegistered,
+                    Benchmark = nextBenchmark,
+                    StrayDnsParams = mergedStray.Count > 0 ? mergedStray : saved.StrayDnsParams,
+                    PriorDisableParallel = saved.PriorDisableParallel ?? parallelBefore,
+                };
+                Step(script, DnsKey, dnsSet, dnsBack);
             }
         }
 
@@ -232,10 +387,10 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         {
             tcpBefore = tcp;
             saved = saved with { Tcp = saved.Tcp ?? tcp };
-            Step(script, TcpKey, TcpLines(new Tcp(Normal, true)), TcpLines(tcp));
+            Step(script, TcpKey, TcpLines(new Tcp(Normal, true, false)), TcpLines(tcp));
         }
 
-        if (staged is null && dnsAdapters.Count == 0 && tcpBefore is null) return Said(said);
+        if (staged is null && dnsAdapters.Count == 0 && strayBefore.Count == 0 && parallelBefore is null && tcpBefore is null) return Said(said);
         if (!Save(saved with { WrittenAt = now() }))
         {
             if (staged is not null) tune.PutBack(staged);
@@ -267,28 +422,53 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
             }
             else if (tune.Finish(staged, null) is { } missed) said.Add(missed);
         }
-        if (dnsAdapters.Count > 0)
+        if (dnsAdapters.Count > 0 || strayBefore.Count > 0 || parallelBefore is not null)
         {
+            var providerName = dnsSelection.Label(dnsAdapters.Any(a => a.Nic.Ipv6));
             if ((exit & PutBackBit[DnsKey]) != 0)
             {
-                saved = saved with { Dns = prior.Dns, Registered = prior.Registered };
-                said.Add("DNS lookups stopped answering with Cloudflare, so Exo put your DNS back.");
+                saved = saved with { Dns = prior.Dns, Registered = prior.Registered, StrayDnsParams = prior.StrayDnsParams, PriorDisableParallel = prior.PriorDisableParallel };
+                var rollbackTarget = dnsAdapters.Count > 0 ? $"with {providerName}" : "after updating DNS settings";
+                said.Add($"DNS lookups stopped answering {rollbackTarget}, so Exo put your DNS back.");
             }
             else
             {
-                var after = InUse().Where(a => dnsAdapters.Any(d => d.Nic.Guid == a.Nic.Guid)).ToList();
-                // An adapter Windows left exactly as it was keeps the record from before this press; one with any change
-                // (one family taken, keys written) keeps the record that puts it back.
-                var unchanged = after.Where(a => CloudflareDns.Same(CloudflareDns.Snapshot(a), snapshots[a.Nic.Guid]))
-                    .Select(a => a.Nic.Guid).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (unchanged.Count > 0)
-                    saved = saved with { Dns = [.. saved.Dns.Where(e => !unchanged.Contains(e.Guid)), .. prior.Dns.Where(e => unchanged.Contains(e.Guid))] };
-                if (unchanged.Count == after.Count)
+                if (dnsAdapters.Count > 0)
                 {
-                    saved = saved with { Registered = prior.Registered };
-                    said.Add("Windows didn't take Cloudflare's DNS.");
+                    var after = InUse().Where(a => dnsAdapters.Any(d => d.Nic.Guid == a.Nic.Guid)).ToList();
+                    // An adapter Windows left exactly as it was keeps the record from before this press; one with any change
+                    // (one family taken, keys written) keeps the record that puts it back.
+                    var unchanged = after.Where(a => CloudflareDns.Same(CloudflareDns.Snapshot(a, dnsSelection), snapshots[a.Nic.Guid]))
+                        .Select(a => a.Nic.Guid).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (unchanged.Count > 0)
+                        saved = saved with { Dns = [.. saved.Dns.Where(e => !unchanged.Contains(e.Guid)), .. prior.Dns.Where(e => unchanged.Contains(e.Guid))] };
+                    if (unchanged.Count == after.Count)
+                    {
+                        saved = saved with { Registered = prior.Registered };
+                        said.Add($"Windows didn't take {providerName}'s DNS.");
+                    }
+                    else said.AddRange(DnsMissed(after, dnsSelection));
                 }
-                else said.AddRange(DnsMissed(after));
+                if (strayBefore.Count > 0)
+                {
+                    var remaining = system.StrayDnsParams().Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+                    var removed = strayBefore.Where(s => !remaining.Contains(s.Name)).ToList();
+                    if (removed.Count == 0)
+                    {
+                        saved = saved with { StrayDnsParams = prior.StrayDnsParams };
+                        said.Add("Windows didn't clean up stray DNS cache parameters.");
+                    }
+                    else if (remaining.Overlaps(strayBefore.Select(s => s.Name)))
+                    {
+                        var keptStray = (prior.StrayDnsParams ?? []).Concat(removed.Where(r => (prior.StrayDnsParams ?? []).All(e => !e.Name.Equals(r.Name, StringComparison.Ordinal)))).ToList();
+                        saved = saved with { StrayDnsParams = keptStray.Count > 0 ? keptStray : null };
+                    }
+                }
+                if (parallelBefore is not null && system.DisableParallelAandAAAAValue() is { } dpAfter && dpAfter != 0)
+                {
+                    saved = saved with { PriorDisableParallel = prior.PriorDisableParallel };
+                    said.Add("Windows didn't re-enable parallel DNS lookups.");
+                }
             }
         }
         if (tcpBefore is not null)
@@ -312,11 +492,18 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
         return Said(said);
     }
 
-    /// <summary>What an adapter that didn't take everything is missing, plainly: its encryption, or Cloudflare's servers.</summary>
-    internal static IEnumerable<string> DnsMissed(IEnumerable<CloudflareDns.Adapter> after) =>
-        after.Where(a => !CloudflareDns.IsOn(a)).Select(a => CloudflareDns.ServersOnly(a)
-            ? $"Encryption didn't turn on for {a.Nic.Name}, so its lookups go to Cloudflare unencrypted."
-            : $"{a.Nic.Name} didn't take Cloudflare's DNS.");
+    /// <summary>What an adapter that didn't take everything is missing, plainly: its encryption, or the selected servers.</summary>
+    internal static IEnumerable<string> DnsMissed(IEnumerable<CloudflareDns.Adapter> after, CloudflareDns.Selection? selection = null)
+    {
+        var chosen = selection ?? CloudflareDns.DefaultSelection;
+        return after.Where(a => !CloudflareDns.IsOn(a, chosen)).Select(a =>
+        {
+            var name = chosen.Label(a.Nic.Ipv6);
+            return CloudflareDns.ServersOnly(a, chosen)
+                ? $"Encryption didn't turn on for {a.Nic.Name}, so its lookups go to {name} unencrypted."
+                : $"{a.Nic.Name} didn't take {name}'s DNS.";
+        });
+    }
 
     private string? TurnOffNow(string key)
     {
@@ -328,7 +515,7 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
             case AdapterKey:
                 if (tune.Read().Applied) problem = tune.Undo();
                 break;
-            case DnsKey when saved.Dns.Count > 0:
+            case DnsKey when saved.Dns.Count > 0 || saved.StrayDnsParams is { Count: > 0 } || saved.PriorDisableParallel is not null:
             {
                 // Each record by its adapter's GUID, at the interface number it has now (a reinstalled adapter gets a new
                 // one); a record whose adapter isn't here waits for it.
@@ -337,11 +524,14 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
                 var away = saved.Dns.Where(e => Find(adapters, e.Guid) is null).ToList();
                 var lines = here.Select(CloudflareDns.Revert).ToList();
                 if (lines.Any(l => l is null)) return "Exo's record of your DNS couldn't be read, so nothing changed.";
-                if (here.Count > 0)
+                var strayLines = saved.StrayDnsParams is { Count: > 0 } savedStray ? RestoreStrayDnsParamLines(savedStray) : [];
+                if (strayLines is null) return "Exo's record of your DNS couldn't be read, so nothing changed.";
+                var parallelLines = saved.PriorDisableParallel is { } priorDp ? new[] { SetDisableParallelLine(priorDp) } : [];
+                if (here.Count > 0 || strayLines.Count > 0 || parallelLines.Length > 0)
                 {
                     var script = new StringBuilder(Prelude);
-                    var unregister = away.Count == 0 ? CloudflareDns.Unregister(saved.Registered) : [];
-                    foreach (var line in lines.SelectMany(l => l!).Concat(unregister)) script.Append(line).Append('\n');
+                    var unregister = away.Count == 0 && here.Count > 0 ? CloudflareDns.Unregister(saved.Registered) : [];
+                    foreach (var line in lines.SelectMany(l => l!).Concat(unregister).Concat(strayLines).Concat(parallelLines)) script.Append(line).Append('\n');
                     script.Append($"Clear-DnsClientCache\nexit {Ran}\n");
                     if (Run(script.ToString()) is { } refused) return refused;
                 }
@@ -349,11 +539,25 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
                 var now = system.Adapters();
                 var notBack = here.Where(e => !Restored(e, now)).ToList();
                 var kept = saved.Dns.Where(e => away.Contains(e) || notBack.Any(n => n.Guid == e.Guid)).ToList();
-                saved = saved with { Dns = kept, Registered = kept.Count == 0 ? [] : saved.Registered };
+                var currentStray = system.StrayDnsParams().Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+                var strayNotBack = (saved.StrayDnsParams ?? []).Where(s => !currentStray.Contains(s.Name)).ToList();
+                var dpNotBack = saved.PriorDisableParallel is { } expDp && system.DisableParallelAandAAAAValue() != expDp;
+                saved = saved with
+                {
+                    Dns = kept,
+                    Registered = kept.Count == 0 ? [] : saved.Registered,
+                    StrayDnsParams = strayNotBack.Count > 0 ? strayNotBack : null,
+                    PriorDisableParallel = dpNotBack ? saved.PriorDisableParallel : null,
+                };
                 if (notBack.Count > 0)
                 {
                     Save(saved);
                     return $"Windows didn't put back the DNS of {string.Join(" and ", notBack.Select(e => e.Name))}. Try again.";
+                }
+                if (strayNotBack.Count > 0 || dpNotBack)
+                {
+                    Save(saved);
+                    return "Windows didn't put back your DNS cache parameters. Try again.";
                 }
                 if (away.Count > 0)
                 {
@@ -386,12 +590,64 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
     private static CloudflareDns.Adapter? Find(IReadOnlyList<CloudflareDns.Adapter> adapters, string guid) =>
         adapters.FirstOrDefault(a => a.Nic.Guid.Equals(guid, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The adapter shows what it was recorded with: its servers per family (DHCP as DHCP) and Cloudflare's DoH keys as they were.</summary>
+    /// <summary>The adapter shows what it was recorded with: its servers per family (DHCP as DHCP) and the tracked DoH keys as they were.</summary>
     internal static bool Restored(CloudflareDns.Entry e, IReadOnlyList<CloudflareDns.Adapter> adapters) =>
-        Find(adapters, e.Guid) is { } a && CloudflareDns.Same(CloudflareDns.Snapshot(a) with { Index = e.Index, Name = e.Name, Ipv6 = e.Ipv6 }, e);
+        Find(adapters, e.Guid) is { } a && CloudflareDns.Same(CloudflareDns.Snapshot(a, e.Applied4, e.Applied6) with { Index = e.Index, Name = e.Name, Ipv6 = e.Ipv6 }, e);
 
     /// <summary>Measures now, for the group's check line (no press).</summary>
     internal Check Measure() => LastCheck = new Check(null, system.Measure(), "");
+
+    internal static string NetworkSignature(IReadOnlyList<CloudflareDns.Adapter> inUse) =>
+        string.Join("|", inUse.OrderBy(a => a.Nic.Guid, StringComparer.OrdinalIgnoreCase)
+            .Select(a => $"{a.Nic.Guid.ToLowerInvariant()}:{(a.Nic.Ipv6 ? 6 : 4)}"));
+
+    internal static bool ShouldRebenchmark(Saved? saved, DateTimeOffset utcNow, string networkSignature, bool gameRunning)
+    {
+        if (gameRunning || string.IsNullOrEmpty(networkSignature)) return false;
+        if (saved?.Benchmark is not { } bench) return true;
+        if (!string.Equals(bench.NetworkSignature, networkSignature, StringComparison.OrdinalIgnoreCase)) return true;
+        return utcNow - bench.MeasuredAt >= BenchmarkTtl;
+    }
+
+    internal DnsBenchmark? RefreshDnsBenchmarkIfNeeded(bool gameRunning, bool force = false)
+    {
+        if (gameRunning || Volatile.Read(ref _busy) != 0 || system.StillRunning()) return null;
+        var inUse = InUse();
+        if (inUse.Count == 0) return null;
+        var sig = NetworkSignature(inUse);
+        var saved = Load();
+        var utcNow = now();
+        if (!force && !ShouldRebenchmark(saved, utcNow, sig, gameRunning: false))
+            return saved?.Benchmark;
+        if (!system.Online()) return saved?.Benchmark;
+        var v6 = inUse.Any(a => a.Nic.Ipv6);
+        var stats = system.ProbeDnsServerStats(CloudflareDns.CandidateProbeTargets(v6));
+        var selection = CloudflareDns.PickFastestPair(stats, v6);
+        var bench = BuildBenchmark(inUse, stats, selection, v6);
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return bench;
+        try
+        {
+            if (system.StillRunning()) return bench;
+            var fresh = Load() ?? new Saved(utcNow, [], [], [], null);
+            Save(fresh with { Benchmark = bench });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
+        return bench;
+    }
+
+    private DnsBenchmark BuildBenchmark(
+        IReadOnlyList<CloudflareDns.Adapter> inUseAdapters,
+        IReadOnlyDictionary<string, CloudflareDns.ProbeStats?> stats,
+        CloudflareDns.Selection selection,
+        bool ipv6)
+    {
+        var v4Ms = stats.TryGetValue(selection.V4.V4[0], out var s4) && s4 is not null ? (double?)Math.Round(s4.MedianMs, 2) : null;
+        var v6Ms = ipv6 && stats.TryGetValue(selection.V6.V6[0], out var s6) && s6 is not null ? (double?)Math.Round(s6.MedianMs, 2) : null;
+        return new DnsBenchmark(now(), NetworkSignature(inUseAdapters), selection.V4.Id, selection.V6.Id, v4Ms, v6Ms);
+    }
 
     private string? Run(string script)
     {
@@ -430,6 +686,7 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
     [
         $"netsh interface tcp set global autotuninglevel={AutoTuning[Math.Clamp(tcp.AutoTuning, 0, AutoTuning.Length - 1)]}",
         $"netsh interface tcp set global rss={(tcp.Rss ? "enabled" : "disabled")}",
+        $"netsh interface tcp set global ecncapability={(tcp.Ecn ? "enabled" : "disabled")}",
     ];
 
     /// <summary>

@@ -44,7 +44,7 @@ internal static partial class QuietUninstall
         {
             Kind.Vendor => entry.Quiet!.Trim(),
             // BuildUninstallStartInfo turns any MSI uninstall into /X {code} /passive /norestart.
-            Kind.Msi => entry.ProductCode is { } code ? $"MsiExec.exe /X{code} /passive /norestart" : command,
+            Kind.Msi => (entry.ProductCode ?? ExtractMsiProductCode(command)) is { } code ? $"MsiExec.exe /X{code} /passive /norestart" : command,
             Kind.Inno => With(command, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"),
             Kind.Nsis => With(command, "/S"),
             Kind.Squirrel => With(command, "-s"),
@@ -74,6 +74,19 @@ internal static partial class QuietUninstall
     [GeneratedRegex(@"^unins\d{3}\.exe$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex InnoName();
 
+    [GeneratedRegex(@"msiexec(?:\.exe)?""?\s+/[IX]\s*(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MsiCommandGuid();
+
+    internal static string? ExtractMsiProductCode(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var match = MsiCommandGuid().Match(command);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static readonly byte[] InnoUtf16 = System.Text.Encoding.Unicode.GetBytes("Inno Setup");
+    private static readonly byte[] NullsoftUtf16 = System.Text.Encoding.Unicode.GetBytes("Nullsoft");
+
     /// <summary>
     /// The installer that made an uninstaller, by what it writes into its own file: NSIS's "Nullsoft" (its manifest and its
     /// stub's own name), Inno Setup's name, WiX Burn's ".wixburn" section. Unknown for anything else, or a file past 64 MB
@@ -93,8 +106,8 @@ internal static partial class QuietUninstall
     internal static Kind Marker(ReadOnlySpan<byte> bytes)
     {
         if (bytes.IndexOf(".wixburn"u8) >= 0) return Kind.Burn;
-        if (bytes.IndexOf("Inno Setup"u8) >= 0) return Kind.Inno;
-        if (bytes.IndexOf("Nullsoft"u8) >= 0 || bytes.IndexOf("NullsoftInst"u8) >= 0) return Kind.Nsis;
+        if (bytes.IndexOf("Inno Setup"u8) >= 0 || bytes.IndexOf(InnoUtf16) >= 0) return Kind.Inno;
+        if (bytes.IndexOf("Nullsoft"u8) >= 0 || bytes.IndexOf("NullsoftInst"u8) >= 0 || bytes.IndexOf(NullsoftUtf16) >= 0) return Kind.Nsis;
         return Kind.Unknown;
     }
 

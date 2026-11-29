@@ -8,13 +8,13 @@ use crate::discord_threads::{
 };
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SPRING_BASE, SPRING_QUICK, TRANSPARENT, apply_glass, bad, chip_row, fg_muted, focus_ring_color,
-    glass_control_fill, glass_rim, good, hairline, hex, hover_fill, icon_close, icon_hash,
-    icon_plus, icon_search, icon_star, icon_star_filled, icon_trash, modal_host, pressed_fill,
-    scaled, selected_fill, subtle_fill, switch_pill_keyed, type_body, type_control, type_label,
-    type_section, type_small,
+    BG, Btn, Chip, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    GlassBackdrop, IconBtn, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
+    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, chip_row,
+    fg_muted, focus_ring_color, glass_control_fill, glass_rim, good, hairline, hex, hover_fill,
+    icon_close, icon_hash, icon_plus, icon_search, icon_star, icon_star_filled, icon_trash,
+    modal_host, pressed_fill, scaled, selected_fill, subtle_fill, switch_pill_keyed, type_body,
+    type_control, type_label, type_section, type_small,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -1077,7 +1077,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         "Expression picker"
     };
 
-    let mut box_el = apply_glass(
+    let mut box_el = apply_glass_over(
         col()
             .key("dc-expr-picker")
             .role("dialog")
@@ -1094,6 +1094,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .cursor(Cursor::Default)
             .transition(picker_pop_transition()),
         ExoGlass::Menu,
+        GlassBackdrop::Black,
     )
     .modal(true, close_expression_picker)
     .modal_live(["top-bar", "dc-composer-emoji"]);
@@ -2757,7 +2758,7 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
         return None;
     }
 
-    let mut panel = apply_glass(
+    let mut panel = apply_glass_over(
         col()
             .key("dc-mention-ac")
             .role("listbox")
@@ -2778,6 +2779,7 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                 }
             }),
         ExoGlass::Menu,
+        GlassBackdrop::Black,
     );
     for r in rows {
         panel = panel.child(r);
@@ -2822,7 +2824,7 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
         .take(12)
         .collect();
 
-    let mut panel = apply_glass(
+    let mut panel = apply_glass_over(
         col()
             .key("dc-slash-list")
             .role("listbox")
@@ -2843,6 +2845,7 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
                 }
             }),
         ExoGlass::Menu,
+        GlassBackdrop::Black,
     );
 
     if loading && entries.is_empty() {
@@ -3366,7 +3369,8 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     stick_bottom: false,
                 })
                 .scroll_fade(dc_scroll_fade())
-                .child(left_tabs),
+                .child(left_tabs)
+                .amoled_scroll_bar(),
         )
         .child(el().w(1.0).h_full().fill(hairline()))
         .child(
@@ -3379,7 +3383,8 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     stick_bottom: false,
                 })
                 .scroll_fade(dc_scroll_fade())
-                .child(users_list),
+                .child(users_list)
+                .amoled_scroll_bar(),
         );
 
     Some(dc_finish_modal(

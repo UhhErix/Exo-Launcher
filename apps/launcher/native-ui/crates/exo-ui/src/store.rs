@@ -1,14 +1,15 @@
 use crate::state::{AppState, InputMode};
 use crate::store_page::{OwnedGameLookup, friendly_store_error};
 use exo_kit::{
-    BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H,
-    SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT,
-    apply_glass, bad, card_border, discount_badge, fg_faint, fg_muted, focus_ring_color,
-    glass_plate_fill, good, hover_fill, icon_arrow_right, icon_bookmark_filled, icon_check,
-    icon_chevron_left, icon_chevron_right, icon_close, icon_refresh, icon_search, pressed_fill,
-    scaled, selected_fill, spinner, status_badge, subtle_fill, surface_card, type_body,
-    type_control, type_first_run, type_label, type_read, type_section, type_small, type_title,
+    BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
+    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
+    SEARCH_FIELD_H, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT,
+    TRANSPARENT, apply_glass_over, bad, card_border, control_border, discount_badge, fg_faint,
+    fg_muted, focus_ring_color, glass_plate_fill, good, hover_fill, icon_arrow_right,
+    icon_bookmark_filled, icon_check, icon_chevron_left, icon_chevron_right, icon_close,
+    icon_refresh, icon_search, pressed_fill, scaled, selected_fill, spinner, status_badge,
+    subtle_fill, surface_card, type_body, type_control, type_first_run, type_label, type_read,
+    type_section, type_small, type_title,
 };
 use exo_rpc::{StoreArt, StoreTile, types::format_cents};
 use rune::{
@@ -310,7 +311,7 @@ fn store_tile_card_with_owned(
             poster = poster.pixels_fit(loaded.pixels(), SurfaceFit::Fill);
         }
     } else {
-        poster = poster.fill(BG);
+        poster = poster.fill(BG).border(1.0, card_border());
     }
 
     if wished {
@@ -930,10 +931,11 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .radius(RADIUS_PANEL)
         .continuous_corners()
         .clip_rounded(RADIUS_PANEL);
+    let has_hero_art = hero_img.is_some();
     if let Some(img) = hero_img {
         banner_art = banner_art.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
-        banner_art = banner_art.fill(BG);
+        banner_art = banner_art.fill(BG).border(1.0, card_border());
     }
     banner_art = banner_art
         .child(
@@ -967,20 +969,23 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .gap(12.0)
         .items_start();
 
+    let hero_backdrop =
+        GlassBackdrop::from_media(has_hero_art && !crate::shell::modal_scrim_active(s));
     if hero.soon || hero_wished {
         let mut tags = row().gap(8.0).center_y().flex_wrap();
         if hero.soon {
-            tags = tags.child(apply_glass(
+            tags = tags.child(apply_glass_over(
                 el().px(12.0).py(4.0).radius(RADIUS_PILL).child(
                     text(hero_when(hero.when.as_deref()))
                         .font(type_small())
                         .color(FG),
                 ),
                 ExoGlass::ClearMedia,
+                hero_backdrop,
             ));
         }
         if hero_wished {
-            tags = tags.child(apply_glass(
+            tags = tags.child(apply_glass_over(
                 row()
                     .px(12.0)
                     .py(4.0)
@@ -990,6 +995,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .child(icon_bookmark_filled(12.0, FG))
                     .child(text("On your wishlist").font(type_small()).color(FG)),
                 ExoGlass::ClearMedia,
+                hero_backdrop,
             ));
         }
         copy_col = copy_col.child(tags);
@@ -1016,7 +1022,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         false,
         true,
     ) {
-        copy_col = copy_col.child(apply_glass(
+        copy_col = copy_col.child(apply_glass_over(
             row()
                 .h(32.0)
                 .px(14.0)
@@ -1025,6 +1031,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                 .radius(RADIUS_PILL)
                 .child(price_el),
             ExoGlass::ClearMedia,
+            hero_backdrop,
         ));
     }
 
@@ -1317,7 +1324,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             s.store_run_search_now(q);
         });
 
-    let mut search_bar = apply_glass(
+    let mut search_bar = apply_glass_over(
         row()
             .role("textbox")
             .grow(1.0)
@@ -1335,11 +1342,12 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .hit()
             .cursor(Cursor::Text)
             .radius(RADIUS_PILL)
-            .border(1.0, card_border())
+            .border(1.0, control_border())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(icon_search(14.0, FG.alpha(0.82)))
             .child(search_input),
         ExoGlass::Control,
+        GlassBackdrop::Black,
     );
 
     if !s.store_query.text.is_empty() {
@@ -1354,7 +1362,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         );
     }
 
-    let tab_group = apply_glass(
+    let tab_group = apply_glass_over(
         row()
             .role("tablist")
             .label("Store sections")
@@ -1364,7 +1372,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .py(2.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .border(1.0, card_border())
+            .border(1.0, control_border())
             .child(
                 tab_pill("store-tab-discover", "Discover", active_home, gamepad).on_press(
                     |s: &mut AppState| {
@@ -1385,6 +1393,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 ),
             ),
         ExoGlass::Control,
+        GlassBackdrop::Black,
     );
 
     struct StatusError<'a> {
@@ -1466,7 +1475,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 tx.live_only();
             }
         })
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
+        .transition(
+            Transition::offset(0.0, 10.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+        )
         .child(sub_bar);
 
     if let Some(err) = status_err {
@@ -1534,10 +1547,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
         );
     };
 
-    let mut discover = col()
-        .key("store-discover-body")
-        .w_full()
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+    let mut discover = col().key("store-discover-body").w_full().transition(
+        Transition::offset(0.0, 8.0)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+    );
 
     let mut rendered_any = false;
     let hero_items = dedupe_tiles(&home.hero);

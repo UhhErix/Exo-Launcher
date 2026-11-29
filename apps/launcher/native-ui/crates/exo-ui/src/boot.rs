@@ -2,9 +2,9 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
     BG, Btn, FG, RADIUS_PANEL, RADIUS_PILL, SPRING_FLIGHT, SPRING_INTRO, SPRING_MOVE, bad,
-    exo_app_icon, fg_muted, glass_button, glass_button_opt, glass_panel, good, icon_alert,
-    icon_check, icon_cpu, icon_monitor, primary_button, progress_bar, scaled, track_fill,
-    type_body, type_small, type_title,
+    exo_app_icon, fg_muted, glass_button_opt, glass_panel, good, icon_alert, icon_check, icon_cpu,
+    icon_monitor, primary_button, progress_bar, scaled, track_fill, type_body, type_small,
+    type_title,
 };
 use exo_rpc::HostEvent;
 use rune::{Color, El, SpringPair, Transition, col, el, row, text};
@@ -751,11 +751,11 @@ pub fn error_boundary_card(label: &str, message: &str) -> El {
                     ),
                 )
                 .child(
-                    glass_button("boundary-logs", "Open logs", None)
+                    glass_button_opt("boundary-logs", "Open logs", None, false)
                         .on_press(|s: &mut AppState| s.open_app_logs()),
                 )
                 .child(
-                    glass_button("boundary-copy-logs", "Copy logs", None).on_press(
+                    glass_button_opt("boundary-copy-logs", "Copy logs", None, false).on_press(
                         move |s: &mut AppState| {
                             s.copy_error_logs(err_for_copy.clone(), area.clone());
                         },
@@ -936,7 +936,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
     match install.phase {
         DriverInstallPhase::Waiting => {
             foot = foot.child(
-                glass_button("driver-hide", "Hide until it installs", None)
+                glass_button_opt("driver-hide", "Hide until it installs", None, false)
                     .on_press(|s: &mut AppState| s.hide_driver_install_while_waiting()),
             );
         }
@@ -962,7 +962,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             });
             foot = foot
                 .child(
-                    glass_button("driver-copy-logs", "Copy logs", None).on_press(
+                    glass_button_opt("driver-copy-logs", "Copy logs", None, false).on_press(
                         move |s: &mut AppState| {
                             s.copy_error_logs(err_copy.clone(), "Driver install".into());
                         },

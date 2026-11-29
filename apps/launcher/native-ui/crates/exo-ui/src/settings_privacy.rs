@@ -4,7 +4,7 @@ use crate::settings_shell::{
 use crate::settings_state::{BackupOp, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, fg_muted, glass_rim_bottom, glass_rim_top,
+    BG, Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, card_border, fg_muted,
     type_small,
 };
 use rune::{ScrollFade, ScrollSpec, col, text};
@@ -166,7 +166,7 @@ pub fn privacy_section(s: &AppState) -> Group {
                                 .padding(10.0)
                                 .radius(RADIUS_SMALL)
                                 .fill(BG)
-                                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                                .border(1.0, card_border())
                                 .child(
                                     text(payload.clone())
                                         .w_full()
@@ -189,6 +189,7 @@ pub fn privacy_section(s: &AppState) -> Group {
                                 .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
                         )
                         .child(items)
+                        .amoled_scroll_bar()
                 }
             }
         };

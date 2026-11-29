@@ -163,7 +163,7 @@ pub fn status_offline() -> Color {
 }
 
 pub fn md_code_bg() -> Color {
-    surface_elevated()
+    FG_PURE.alpha(0.08)
 }
 
 pub fn md_code_block_bg() -> Color {
@@ -187,7 +187,7 @@ pub fn md_link_fg() -> Color {
 }
 
 pub fn md_spoiler_hidden_bg() -> Color {
-    surface_control()
+    hex(0x1e2026, 1.0)
 }
 
 pub fn md_quote_bar() -> Color {
@@ -195,11 +195,11 @@ pub fn md_quote_bar() -> Color {
 }
 
 pub fn glass_control_fill() -> Color {
-    srgb(5, 6, 8, 0.56)
+    BG.alpha(0.54)
 }
 
 pub fn glass_panel_fill() -> Color {
-    srgb(5, 6, 8, 0.76)
+    BG.alpha(0.76)
 }
 
 pub fn glass_plate_fill() -> Color {
@@ -207,31 +207,39 @@ pub fn glass_plate_fill() -> Color {
 }
 
 pub fn glass_still_control_fill() -> Color {
-    srgb(14, 15, 18, 0.94)
+    BG
 }
 
 pub fn glass_still_panel_fill() -> Color {
-    srgb(10, 11, 13, 0.97)
+    BG
 }
 
 pub fn glass_rim_top() -> Color {
-    FG_PURE.alpha(0.18)
+    FG_PURE.alpha(0.20)
 }
 
 pub fn glass_rim_bottom() -> Color {
-    FG_PURE.alpha(0.04)
-}
-
-pub fn glass_rim() -> Color {
     FG_PURE.alpha(0.09)
 }
 
+pub fn glass_rim() -> Color {
+    FG_PURE.alpha(0.14)
+}
+
 pub fn card_border() -> Color {
-    FG_PURE.alpha(0.10)
+    FG_PURE.alpha(0.12)
+}
+
+pub fn control_border() -> Color {
+    FG_PURE.alpha(0.15)
+}
+
+pub fn border_elevated() -> Color {
+    FG_PURE.alpha(0.20)
 }
 
 pub fn border_strong() -> Color {
-    FG_PURE.alpha(0.22)
+    FG_PURE.alpha(0.24)
 }
 
 pub fn hairline() -> Color {
@@ -243,43 +251,43 @@ pub fn float_line() -> Color {
 }
 
 pub fn hover_fill() -> Color {
-    FG_PURE.alpha(0.075)
+    FG_PURE.alpha(0.065)
 }
 
 pub fn pressed_fill() -> Color {
-    FG_PURE.alpha(0.115)
+    FG_PURE.alpha(0.105)
 }
 
 pub fn selected_fill() -> Color {
-    FG_PURE.alpha(0.13)
+    FG_PURE.alpha(0.12)
 }
 
 pub fn track_fill() -> Color {
-    FG_PURE.alpha(0.16)
+    FG_PURE.alpha(0.15)
 }
 
 pub fn scrim_fill() -> Color {
-    BG.alpha(0.68)
+    BG.alpha(0.80)
 }
 
 pub fn surface_recessed() -> Color {
-    hex(0x060708, 1.0)
+    BG
 }
 
 pub fn surface_card() -> Color {
-    hex(0x0b0c0e, 1.0)
+    BG
 }
 
 pub fn surface_elevated() -> Color {
-    hex(0x121316, 1.0)
+    BG
 }
 
 pub fn surface_elevated_hi() -> Color {
-    hex(0x181a1e, 1.0)
+    BG
 }
 
 pub fn surface_control() -> Color {
-    hex(0x222429, 1.0)
+    BG
 }
 
 pub fn surface_sidebar() -> Color {
@@ -287,11 +295,19 @@ pub fn surface_sidebar() -> Color {
 }
 
 pub fn art_surface_fill() -> Color {
-    FG_PURE.alpha(0.03)
+    BG
 }
 
 pub fn subtle_fill() -> Color {
-    FG_PURE.alpha(0.04)
+    FG_PURE.alpha(0.045)
+}
+
+pub fn scrollbar_thumb_fill() -> Color {
+    FG_PURE.alpha(0.18)
+}
+
+pub fn scrollbar_thumb_hover_fill() -> Color {
+    accent().alpha(0.85)
 }
 
 pub fn primary_hover_fill() -> Color {
@@ -361,8 +377,8 @@ pub const CHIP_MIN_W: f32 = 48.0;
 pub const CARD_PAD_X: f32 = 20.0;
 pub const CARD_PAD_Y: f32 = 16.0;
 pub const CARD_GAP: f32 = 12.0;
-pub const SECTION_HEAD_MIN_H: f32 = 32.0;
-pub const SECTION_HEAD_GAP: f32 = 8.0;
+pub const SECTION_HEAD_MIN_H: f32 = 24.0;
+pub const SECTION_HEAD_GAP: f32 = 6.0;
 
 pub const ROW_MIN_H: f32 = 56.0;
 pub const ROW_INNER_MIN_H: f32 = 36.0;
@@ -395,15 +411,19 @@ pub const GAP: f32 = 10.0;
 pub const PAGE_GUTTER: f32 = 24.0;
 pub const TITLEBAR_HEIGHT: f32 = 52.0;
 
-pub const SETTINGS_SIDEBAR_W: f32 = 256.0;
+pub const SETTINGS_SIDEBAR_W: f32 = 240.0;
 pub const SETTINGS_ROW_MIN_H: f32 = 36.0;
 pub const SETTINGS_ROW_PAD_X: f32 = 18.0;
 pub const SETTINGS_ROW_PAD_Y: f32 = 10.0;
-pub const SETTINGS_CONTENT_PAD_X: f32 = 28.0;
-pub const SETTINGS_COLUMN_MAX_W: f32 = 780.0;
-pub const SETTINGS_SHEET_W: f32 = 1120.0;
+pub const SETTINGS_CONTENT_PAD_X: f32 = 24.0;
+pub const SETTINGS_COLUMN_MAX_W: f32 = 912.0;
+pub const SETTINGS_SHEET_W: f32 = 1200.0;
 pub const SETTINGS_SHEET_H: f32 = 820.0;
-pub const SETTINGS_SLIDER_W: f32 = 200.0;
+pub const SETTINGS_SLIDER_W: f32 = 176.0;
+
+pub const SCROLLBAR_W: f32 = 4.0;
+pub const SCROLLBAR_HOVER_W: f32 = 6.0;
+pub const SCROLLBAR_MIN_THUMB: f32 = 28.0;
 
 pub const GLASS_CONTAINER_SPACING: f32 = 0.0;
 pub const EXO_MAX_BACKDROP_BLURS: usize = 16;
@@ -415,16 +435,16 @@ pub const SLIDER_THUMB: f32 = 14.0;
 pub const SLIDER_HIT: f32 = 24.0;
 pub const SLIDER_THUMB_REST_SCALE: f32 = 0.6;
 
-pub const SPRING_PRESS: Spring = Spring::new(0.09, 0.0);
-pub const SPRING_QUICK: Spring = Spring::new(0.12, 0.0);
-pub const SPRING_BASE: Spring = Spring::new(0.16, 0.0);
-pub const SPRING_SNAPPY: Spring = Spring::new(0.18, 0.0);
-pub const SPRING_POPOVER: Spring = Spring::new(0.19, 0.0);
-pub const SPRING_MOVE: Spring = Spring::new(0.22, 0.0);
-pub const SPRING_SMOOTH: Spring = Spring::new(0.26, 0.0);
-pub const SPRING_FLIGHT: Spring = Spring::new(0.30, 0.0);
-pub const SPRING_INTRO: Spring = Spring::new(0.32, 0.0);
-pub const STAGGER_STEP: f32 = 0.04;
+pub const SPRING_PRESS: Spring = Spring::new(0.075, 0.0);
+pub const SPRING_QUICK: Spring = Spring::new(0.10, 0.0);
+pub const SPRING_BASE: Spring = Spring::new(0.135, 0.0);
+pub const SPRING_SNAPPY: Spring = Spring::new(0.145, 0.0);
+pub const SPRING_POPOVER: Spring = Spring::new(0.15, 0.0);
+pub const SPRING_MOVE: Spring = Spring::new(0.17, 0.0);
+pub const SPRING_SMOOTH: Spring = Spring::new(0.195, 0.0);
+pub const SPRING_FLIGHT: Spring = Spring::new(0.23, 0.0);
+pub const SPRING_INTRO: Spring = Spring::new(0.25, 0.0);
+pub const STAGGER_STEP: f32 = 0.03;
 pub const ACTIVITY_PERIOD: f32 = 1.2;
 
 pub fn art_ring() -> Color {
@@ -647,13 +667,13 @@ mod tests {
 
     #[test]
     fn discord_markdown_status_and_avatar_tokens_match_expected_values() {
-        assert_eq!(md_code_bg(), hex(0x121316, 1.0));
-        assert_eq!(md_code_block_bg(), hex(0x060708, 1.0));
+        assert_eq!(md_code_bg(), FG_PURE.alpha(0.08));
+        assert_eq!(md_code_block_bg(), BG);
         assert_eq!(md_code_fg(), hex(0xe6e8ee, 1.0));
         assert_eq!(md_mention_bg(), hex(0x0e2436, 0.90));
         assert_eq!(md_mention_fg(), hex(0x94d3ff, 1.0));
         assert_eq!(md_link_fg(), hex(0x60baff, 1.0));
-        assert_eq!(md_spoiler_hidden_bg(), hex(0x222429, 1.0));
+        assert_eq!(md_spoiler_hidden_bg(), hex(0x1e2026, 1.0));
         assert_eq!(md_quote_bar(), fg_faint());
         assert_eq!(status_offline(), fg_faint());
         assert_eq!(
@@ -690,29 +710,50 @@ mod tests {
     }
 
     #[test]
-    fn amoled_obsidian_elevation_ladder_is_strictly_monotonic_and_halation_free() {
+    fn true_amoled_black_surfaces_border_hierarchy_and_wcag_contrast() {
         let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         let contrast = |a: Color, b: Color| {
             let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
             (hi + 0.05) / (lo + 0.05)
         };
 
-        let ladder = [
+        for surface in [
             BG,
             surface_recessed(),
             surface_card(),
             surface_elevated(),
             surface_elevated_hi(),
             surface_control(),
+            surface_sidebar(),
+            glass_still_control_fill(),
+            glass_still_panel_fill(),
+            art_surface_fill(),
+        ] {
+            assert_eq!(
+                surface,
+                Color::BLACK,
+                "every resting surface must be pure #000000 AMOLED black: {surface:?}"
+            );
+        }
+
+        let borders = [
+            float_line(),
+            hairline(),
+            card_border(),
+            control_border(),
+            border_elevated(),
+            border_strong(),
         ];
-        for pair in ladder.windows(2) {
+        for pair in borders.windows(2) {
             assert!(
-                luma(pair[0]) < luma(pair[1]),
-                "surface ladder must increase monotonically: {:?} -> {:?}",
+                pair[0].a < pair[1].a,
+                "architectural border ladder must increase monotonically: {:?} -> {:?}",
                 pair[0],
                 pair[1]
             );
         }
+        assert!(hover_fill().a < pressed_fill().a);
+        assert!(pressed_fill().a < selected_fill().a);
 
         assert!(
             luma(FG) < luma(FG_PURE),

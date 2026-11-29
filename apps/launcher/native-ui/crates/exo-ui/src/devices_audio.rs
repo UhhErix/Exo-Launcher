@@ -1,10 +1,10 @@
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    ListRow, MENU_ROW_MIN_H, MENU_ROW_PAD_X, PAGE_GAP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, Switch,
-    TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint, fg_muted,
+    BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    IconBtn, ListRow, MENU_ROW_MIN_H, MENU_ROW_PAD_X, PAGE_GAP, RADIUS_PANEL, RADIUS_PILL,
+    RADIUS_SMALL, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK,
+    Switch, TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint, fg_muted,
     focus_ring_color, glass_still_control_fill, hairline, hover_fill, icon_check,
     icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart, icon_search, list_card,
     page_frame, pressed_fill, selected_fill, slider_drag_fraction, slider_range, slider_track,
@@ -444,7 +444,7 @@ pub(crate) fn device_hero_media(
     } else {
         fallback
     };
-    let mut box_el = el().w_full().max_w(320.0).h(220.0).center().child(inner);
+    let mut box_el = el().w_full().max_w(320.0).h(184.0).center().child(inner);
     if let Some(id) = flight_id {
         box_el = box_el.matched(id).motion(SPRING_FLIGHT);
     }
@@ -503,7 +503,7 @@ fn device_page_shell_inner(
         .child(
             col()
                 .w_full()
-                .h(252.0)
+                .h(208.0)
                 .px(CARD_PAD_X)
                 .py(CARD_PAD_Y)
                 .center()
@@ -1971,7 +1971,7 @@ fn endpoint_panel(
                             false
                         }
                     })
-                    .child(list),
+                    .child(list.amoled_scroll_bar()),
             );
         }
     } else if let Some(ref fmt) = ep.format {
@@ -2152,7 +2152,7 @@ pub fn audio_page(
         col_a.push(device_panel("Sound", sound));
     }
     if let (Some(_), Some(ep)) = (output, s.pc.audio.as_ref().and_then(|a| a.output.as_ref())) {
-        col_a.push(endpoint_panel(s, "Output", true, ep));
+        col_b.push(endpoint_panel(s, "Output", true, ep));
     }
     if let (Some(_), Some(ep)) = (mic, s.pc.audio.as_ref().and_then(|a| a.mic.as_ref())) {
         col_b.push(endpoint_panel(s, "Microphone", false, ep));

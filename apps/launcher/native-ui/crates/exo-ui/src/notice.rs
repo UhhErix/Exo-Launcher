@@ -3,7 +3,7 @@ use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
     Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL,
     RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar,
-    apply_glass, bad, fg_muted, focus_ring_color, good, hover_fill, icon_alert, icon_bell,
+    apply_glass_over, bad, fg_muted, focus_ring_color, good, hover_fill, icon_alert, icon_bell,
     icon_check, icon_close, pressed_fill, scaled, selected_fill, type_body, type_section,
     type_small,
 };
@@ -1042,7 +1042,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         );
     }
 
-    let mut card = apply_glass(
+    let mut card = apply_glass_over(
         col()
             .key(format!("notice-{id}"))
             .w(TOAST_WIDTH)
@@ -1051,6 +1051,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
             .clip_rounded(RADIUS_CARD)
             .hit(),
         ExoGlass::Notice,
+        crate::shell::top_bar_backdrop(s),
     )
     .role(if item.tone == NoticeTone::Bad {
         "alert"

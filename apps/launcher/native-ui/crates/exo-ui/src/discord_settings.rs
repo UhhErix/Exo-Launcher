@@ -13,10 +13,10 @@ use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
     BG, Btn, Chip, ExoGlass, FG, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
     SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK, SelectMenuSpec, SelectOption,
-    SelectTrigger, bad, fg_muted, good, hairline, icon_bell, icon_chat, icon_check, icon_close,
-    icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host, scaled,
-    select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body, type_control,
-    type_label, type_small, warn,
+    SelectTrigger, bad, control_border, fg_muted, good, icon_bell, icon_chat, icon_check,
+    icon_close, icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host,
+    scaled, select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body,
+    type_control, type_label, type_small, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -3087,7 +3087,7 @@ pub fn custom_status_modal(s: &AppState) -> El {
                 .px(12.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
+                .border(1.0, control_border())
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {

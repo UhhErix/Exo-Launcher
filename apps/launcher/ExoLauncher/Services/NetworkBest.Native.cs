@@ -81,7 +81,10 @@ internal sealed partial class NetworkBest
                 foreach (var name in root?.GetSubKeyNames() ?? [])
                 {
                     using var key = root!.OpenSubKey(name);
-                    if (key?.GetValue("Template") is string template && template.Equals(CloudflareDns.Template, StringComparison.OrdinalIgnoreCase) && CloudflareDns.Address(name) is { } address)
+                    if (key?.GetValue("Template") is string template
+                        && CloudflareDns.Address(name) is { } address
+                        && CloudflareDns.TemplateFor(address) is { } expected
+                        && template.Equals(expected, StringComparison.OrdinalIgnoreCase))
                         known.Add(address);
                 }
             }
@@ -98,10 +101,10 @@ internal sealed partial class NetworkBest
             return value;
         }
 
-        /// <summary>The Internet template's auto-tuning level and receive-side scaling, as numbers (PowerShell's names are the same in every language).</summary>
+        /// <summary>The Internet template's auto-tuning level, receive-side scaling, and ECN capability as numbers (PowerShell's names are the same in every language).</summary>
         private static Tcp? ReadTcp()
         {
-            const string command = "[int](Get-NetTCPSetting -SettingName Internet).AutoTuningLevelLocal;[int](Get-NetOffloadGlobalSetting).ReceiveSideScaling";
+            const string command = "$t=Get-NetTCPSetting -SettingName Internet;[int]$t.AutoTuningLevelLocal;[int](Get-NetOffloadGlobalSetting).ReceiveSideScaling;[int]$t.EcnCapability";
             try
             {
                 var info = new ProcessStartInfo(LeftoverScan.PowerShell, "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
@@ -113,10 +116,46 @@ internal sealed partial class NetworkBest
                 };
                 var result = ProcessOutput.RunCaptureText(info, TimeSpan.FromSeconds(4));
                 if (!result.Completed) return null;
-                var lines = result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                return lines.Length == 2 && int.TryParse(lines[0], out var tuning) && int.TryParse(lines[1], out var rss) ? new Tcp(tuning, rss == 1) : null;
+                return ParseTcpOutput(result.Stdout);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
+        }
+
+        public IReadOnlyList<StrayDnsParam> StrayDnsParams()
+        {
+            var found = new List<StrayDnsParam>();
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(DnsCacheParamsKey);
+                if (key is null) return found;
+                foreach (var name in key.GetValueNames())
+                {
+                    if (!IsStrayDnsParamName(name)) continue;
+                    var kind = key.GetValueKind(name);
+                    var raw = key.GetValue(name);
+                    var (type, value) = kind switch
+                    {
+                        RegistryValueKind.DWord when raw is int d => ("DWord", d.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                        RegistryValueKind.QWord when raw is long q => ("QWord", q.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                        RegistryValueKind.String when raw is string s => ("String", s),
+                        RegistryValueKind.ExpandString when raw is string s => ("ExpandString", s),
+                        _ => ("", ""),
+                    };
+                    if (IsSafeDnsParamValue(type, value)) found.Add(new StrayDnsParam(name, type, value));
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+            return found;
+        }
+
+        public int? DisableParallelAandAAAAValue()
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(DnsCacheParamsKey);
+                return key?.GetValue(DisableParallelAandAAAA) is int v ? v : null;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
         }
 
         public (int? Code, string? Problem) Elevated(string script)
@@ -175,6 +214,94 @@ internal sealed partial class NetworkBest
             var router = Gateway() is { } gateway ? Pings(gateway, 4) : [];
             var lookups = Enumerable.Range(0, 3).Select(_ => Lookup()).OfType<double>().ToList();
             return new Sample(Median(ping), ping.Count > 1 ? ping.Zip(ping.Skip(1), (a, b) => Math.Abs(a - b)).Average() : null, Median(router), Median(lookups));
+        }
+
+        public IReadOnlyDictionary<string, double?> ProbeDnsServers(IReadOnlyList<string> servers)
+        {
+            var stats = ProbeDnsServerStats(servers);
+            var results = new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (server, s) in stats) results[server] = s?.MedianMs;
+            return results;
+        }
+
+        public IReadOnlyDictionary<string, CloudflareDns.ProbeStats?> ProbeDnsServerStats(IReadOnlyList<string> servers)
+        {
+            if (servers.Count == 0) return new Dictionary<string, CloudflareDns.ProbeStats?>(StringComparer.OrdinalIgnoreCase);
+            var tasks = servers.Select(server => Task.Run(async () => (Server: server, Stats: await ProbeServerStatsAsync(server).ConfigureAwait(false)))).ToArray();
+            try { Task.WhenAll(tasks).Wait(TimeSpan.FromSeconds(4)); }
+            catch (AggregateException) { }
+            var results = new Dictionary<string, CloudflareDns.ProbeStats?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var task in tasks)
+            {
+                if (task.IsCompletedSuccessfully) results[task.Result.Server] = task.Result.Stats;
+            }
+            return results;
+        }
+
+        private static async Task<CloudflareDns.ProbeStats?> ProbeServerStatsAsync(string server)
+        {
+            if (!IPAddress.TryParse(server, out var ip)) return null;
+            const int attempts = 4;
+            var samples = new List<double>(attempts);
+            var useTcpFallback = false;
+            for (var i = 0; i < attempts; i++)
+            {
+                double? sample;
+                if (!useTcpFallback)
+                {
+                    sample = await ProbeUdpDnsAsync(ip).ConfigureAwait(false);
+                    if (sample is null && i == 0)
+                    {
+                        sample = await ProbeTcp443Async(ip).ConfigureAwait(false);
+                        if (sample is not null) useTcpFallback = true;
+                    }
+                }
+                else
+                {
+                    sample = await ProbeTcp443Async(ip).ConfigureAwait(false);
+                }
+                if (sample is { } ms) samples.Add(ms);
+            }
+            return CloudflareDns.SummarizeSamples(samples, attempts);
+        }
+
+        private static async Task<double?> ProbeUdpDnsAsync(IPAddress ip)
+        {
+            try
+            {
+                using var udp = new UdpClient(ip.AddressFamily);
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
+                var txid = (ushort)Random.Shared.Next(1, ushort.MaxValue);
+                byte[] query =
+                [
+                    (byte)(txid >> 8), (byte)(txid & 0xFF),
+                    0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x02, 0x00, 0x01,
+                ];
+                var endpoint = new IPEndPoint(ip, 53);
+                var sw = Stopwatch.StartNew();
+                await udp.SendAsync(query, endpoint, cts.Token).ConfigureAwait(false);
+                var reply = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
+                sw.Stop();
+                if (reply.Buffer.Length >= 12 && reply.Buffer[0] == query[0] && reply.Buffer[1] == query[1])
+                    return sw.Elapsed.TotalMilliseconds;
+                return null;
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException) { return null; }
+        }
+
+        private static async Task<double?> ProbeTcp443Async(IPAddress ip)
+        {
+            try
+            {
+                using var tcp = new TcpClient(ip.AddressFamily);
+                using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
+                var sw = Stopwatch.StartNew();
+                await tcp.ConnectAsync(ip, 443, cts.Token).ConfigureAwait(false);
+                sw.Stop();
+                return sw.Elapsed.TotalMilliseconds;
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException) { return null; }
         }
 
         /// <summary>

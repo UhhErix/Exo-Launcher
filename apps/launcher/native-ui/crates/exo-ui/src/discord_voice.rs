@@ -7,11 +7,11 @@ use crate::discord_threads::{
 use crate::discord_voice_state::{GoLiveTab, VoicePanel};
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
-    BG, Btn, BtnKind, CARD_PAD_X, CARD_PAD_Y, Chip, DISABLED_ALPHA, ExoGlass, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
-    TRANSPARENT, apply_glass, bad, chip_row, divider, fg_muted, focus_ring_color,
-    glass_control_fill, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, hairline,
+    BG, Btn, BtnKind, CARD_PAD_X, CARD_PAD_Y, Chip, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG,
+    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, card_border, chip_row, divider, fg_muted,
+    focus_ring_color, glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, hairline,
     hover_fill, icon_app_window, icon_chat, icon_chevron_left, icon_close, icon_hand,
     icon_headphones, icon_headphones_off, icon_lock, icon_maximize, icon_mic, icon_mic_off,
     icon_monitor, icon_music, icon_phone, icon_phone_off, icon_screen_share, icon_search,
@@ -253,16 +253,13 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         .border(1.0, bad().alpha(0.45))
                         .child(text("Live").font(type_label()).color(bad())),
                 )
-                .child(
-                    text(streamer_name)
-                        .font(type_section())
-                        .color(FG)
-                        .truncate(),
-                )
+                .child(text(streamer_name).font(type_section()).color(FG))
                 .child(
                     text(telemetry)
                         .font(type_label())
                         .color(fg_muted())
+                        .grow(1.0)
+                        .min_w(0.0)
                         .truncate(),
                 ),
         )
@@ -273,11 +270,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                 .child(
                     Btn::secondary(
                         "dc-stream-mute",
-                        if mix.stream_muted {
-                            "Unmute stream"
-                        } else {
-                            "Mute stream"
-                        },
+                        if mix.stream_muted { "Unmute" } else { "Mute" },
                     )
                     .compact()
                     .checked(mix.stream_muted)
@@ -301,7 +294,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                         }),
                 )
                 .child(
-                    Btn::secondary("dc-stream-stop", "Stop watching")
+                    Btn::secondary("dc-stream-stop", "Stop")
                         .compact()
                         .icon(icon_close(13.0, FG))
                         .on_press(|s: &mut AppState| s.stop_watching_discord_stream()),
@@ -346,13 +339,13 @@ fn participant_tile(
     };
 
     let (w, h) = if compact {
-        let cw = tile_w.clamp(120.0, 216.0);
-        (cw, (cw * 9.0 / 16.0).round().clamp(84.0, 122.0))
+        let cw = tile_w.clamp(112.0, 200.0);
+        (cw, (cw * 9.0 / 16.0).round().clamp(110.0, 124.0))
     } else {
         (tile_w, (tile_w * 9.0 / 16.0).round())
     };
     let av_size = if compact {
-        if w < 150.0 { 36.0 } else { 46.0 }
+        if w < 144.0 { 30.0 } else { 36.0 }
     } else if w >= 600.0 {
         112.0
     } else {
@@ -393,16 +386,22 @@ fn participant_tile(
 
     tile = tile.border_gradient(1.0, glass_rim_top(), glass_rim_bottom());
 
-    let mut center_col = col().w_full().h_full().center().gap(10.0).child(avatar_box(
-        s,
-        m.avatar.as_deref(),
-        &m.name,
-        av_size,
-        av_size * 0.5,
-        None,
-        speaking,
-        scale,
-    ));
+    let mut center_col = col()
+        .w_full()
+        .h_full()
+        .pb(if compact { 20.0 } else { 0.0 })
+        .center()
+        .gap(if compact { 6.0 } else { 10.0 })
+        .child(avatar_box(
+            s,
+            m.avatar.as_deref(),
+            &m.name,
+            av_size,
+            av_size * 0.5,
+            None,
+            speaking,
+            scale,
+        ));
 
     if m.stream {
         center_col = center_col.child(
@@ -421,8 +420,8 @@ fn participant_tile(
                 .hit()
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
-                .h(28.0)
-                .px(12.0)
+                .h(if compact { 24.0 } else { 28.0 })
+                .px(if compact { 10.0 } else { 12.0 })
                 .gap(6.0)
                 .center_y()
                 .radius(RADIUS_PILL)
@@ -2223,9 +2222,18 @@ pub fn voice_stage_view(
         );
     } else if !s.discord.voice_ui.fullscreen_stream {
         let (sw, sh) = s.discord.voice_ui.stage_size;
-        let dyn_w = if sw > 0.0 && sh > 0.0 {
+        let dyn_w = if watching_any {
+            let cols = total_tiles.clamp(1, 4) as f32;
+            if sw > 0.0 {
+                ((sw - 12.0 * (cols - 1.0)) / cols)
+                    .floor()
+                    .clamp(112.0, 200.0)
+            } else {
+                152.0
+            }
+        } else if sw > 0.0 && sh > 0.0 {
             fit_tiles(sw, sh, total_tiles.max(1), 12.0)
-        } else if total_tiles == 1 && !watching_any {
+        } else if total_tiles == 1 {
             420.0
         } else {
             280.0
@@ -2274,7 +2282,8 @@ pub fn voice_stage_view(
                     col().w_full().child(tiles)
                 } else {
                     col().w_full().grow(1.0).min_h(320.0).center().child(tiles)
-                }),
+                })
+                .amoled_scroll_bar(),
         );
     }
 
@@ -2400,8 +2409,6 @@ pub fn voice_stage_view(
             .px(28.0)
             .center()
             .radius(RADIUS_PILL)
-            .fill(glass_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
             .hover(hover_fill())
             .press(pressed_fill())
             .hover_motion(SPRING_QUICK, SPRING_BASE)
@@ -2549,7 +2556,13 @@ pub fn voice_stage_view(
             .child(leave_btn)
     };
 
-    voice_bar = apply_glass(voice_bar, ExoGlass::Bar);
+    let voice_has_video = !crate::shell::modal_scrim_active(s)
+        && (watching_any || show_my_stream || cam || speakers.iter().any(|m| m.video));
+    voice_bar = apply_glass_over(
+        voice_bar,
+        ExoGlass::Bar,
+        GlassBackdrop::from_media(voice_has_video),
+    );
 
     let voice_pane = el()
         .key("dc-voice-stage")
@@ -2559,7 +2572,7 @@ pub fn voice_stage_view(
         .min_h(0.0)
         .radius(RADIUS_PANEL)
         .fill(BG)
-        .border(1.0, hairline())
+        .border(1.0, card_border())
         .child(
             col()
                 .w_full()
@@ -2765,7 +2778,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                         .child(icon_phone_off(15.0, FG)),
                 ),
         );
-    card = apply_glass(card, ExoGlass::Notice);
+    card = apply_glass_over(card, ExoGlass::Notice, crate::shell::top_bar_backdrop(s));
     Some(card)
 }
 

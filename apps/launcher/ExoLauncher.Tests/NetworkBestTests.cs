@@ -36,11 +36,24 @@ public sealed class NetworkBestTests : IDisposable
         public List<string> Scripts { get; } = [];
         /// <summary>What Windows does when the script runs (before its exit code comes back).</summary>
         public Action<string>? OnRun { get; set; }
-        public HashSet<string> Known { get; } = [.. CloudflareDns.V4, .. CloudflareDns.V6];
+        public HashSet<string> Known { get; } = [.. CloudflareDns.V4, .. CloudflareDns.V6, .. CloudflareDns.Quad9.V4, .. CloudflareDns.Quad9.V6, .. CloudflareDns.Google.V4, .. CloudflareDns.Google.V6];
+        public Dictionary<string, double?> ProbeLatencies { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public int ProbeCalls { get; private set; }
+        public List<StrayDnsParam> Stray { get; } = [];
+        public int? DisableParallel { get; set; }
 
         public IReadOnlyList<CloudflareDns.Adapter> Adapters() => List;
         public IReadOnlySet<string> Registered() => Known;
         public Tcp? Tcp() => TcpNow;
+        public IReadOnlyList<StrayDnsParam> StrayDnsParams() => [.. Stray];
+        public int? DisableParallelAandAAAAValue() => DisableParallel;
+        public Action? OnProbe { get; set; }
+        public IReadOnlyDictionary<string, double?> ProbeDnsServers(IReadOnlyList<string> servers)
+        {
+            ProbeCalls++;
+            OnProbe?.Invoke();
+            return ProbeLatencies;
+        }
         public (int? Code, string? Problem) Elevated(string script)
         {
             Scripts.Add(script);
@@ -54,13 +67,16 @@ public sealed class NetworkBestTests : IDisposable
         public Sample Measure() => new(20, 2, 1, 30);
 
         /// <summary>Windows taking Cloudflare's DNS on every adapter (with or without its DoH keys).</summary>
-        public void TakeDns(bool doh = true)
+        public void TakeDns(bool doh = true, CloudflareDns.Selection? selection = null)
         {
+            var chosen = selection ?? CloudflareDns.DefaultSelection;
+            var doh4 = chosen.V4.V4.Select(s => new CloudflareDns.Doh(s, 1)).ToArray();
+            var doh6 = chosen.V6.V6.Select(s => new CloudflareDns.Doh(s, 1)).ToArray();
             for (var i = 0; i < List.Count; i++)
             {
                 var a = List[i];
-                List[i] = a with { Dns = a.Dns with { Static4 = CloudflareDns.V4, Now4 = CloudflareDns.V4, Static6 = a.Nic.Ipv6 ? CloudflareDns.V6 : null,
-                    Now6 = a.Nic.Ipv6 ? CloudflareDns.V6 : [], Doh4 = doh ? V4On : [], Doh6 = doh && a.Nic.Ipv6 ? V6On : [] } };
+                List[i] = a with { Dns = a.Dns with { Static4 = chosen.V4.V4, Now4 = chosen.V4.V4, Static6 = a.Nic.Ipv6 ? chosen.V6.V6 : null,
+                    Now6 = a.Nic.Ipv6 ? chosen.V6.V6 : [], Doh4 = doh ? doh4 : [], Doh6 = doh && a.Nic.Ipv6 ? doh6 : [] } };
             }
         }
     }
@@ -510,5 +526,244 @@ public sealed class NetworkBestTests : IDisposable
         Assert.Contains("one.one.one.one", Prelude);
         Assert.Contains("dns.msftncsi.com", Prelude);
         Assert.Contains("1.1.1.1", Prelude);
+    }
+
+    [Fact]
+    public void Apply_PicksFastestPerFamilyDohResolver_AndRestoresCleanly()
+    {
+        var (best, system) = Make();
+        system.List.Add(Ethernet());
+        system.Known.Remove("9.9.9.9");
+        system.ProbeLatencies["1.1.1.1"] = 35.56;
+        system.ProbeLatencies["9.9.9.9"] = 14.96;
+        system.ProbeLatencies["8.8.8.8"] = 19.23;
+        system.ProbeLatencies["2606:4700:4700::1111"] = 13.47;
+        system.ProbeLatencies["2620:fe::fe"] = 22.10;
+        system.ProbeLatencies["2001:4860:4860::8888"] = 20.40;
+
+        var expectedSelection = new CloudflareDns.Selection(CloudflareDns.Quad9, CloudflareDns.Cloudflare);
+        system.OnRun = _ => system.TakeDns(doh: true, selection: expectedSelection);
+
+        Assert.Null(best.Apply());
+        var script = Assert.Single(system.Scripts);
+        Assert.Contains("Add-DnsClientDohServerAddress -ServerAddress '9.9.9.9' -DohTemplate 'https://dns.quad9.net/dns-query'", script);
+        Assert.Contains(@"\DohInterfaceSettings\Doh\9.9.9.9'", script);
+        Assert.Contains(@"\DohInterfaceSettings\Doh\149.112.112.112'", script);
+        Assert.Contains(@"\DohInterfaceSettings\Doh6\2606:4700:4700::1111'", script);
+        Assert.Contains("'9.9.9.9','149.112.112.112','2606:4700:4700::1111','2606:4700:4700::1001'", script);
+
+        var item = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(item.On);
+        Assert.True(item.CanUndo);
+        Assert.Contains("Quad9 (IPv4) + Cloudflare (IPv6)", item.Detail);
+
+        system.OnRun = _ => system.List[0] = Ethernet();
+        Assert.Null(best.TurnOff(DnsKey));
+        var off = system.Scripts[^1];
+        Assert.Contains(@"\Doh\9.9.9.9'", off);
+        Assert.Contains(@"\Doh\149.112.112.112'", off);
+        Assert.Contains(@"\Doh6\2606:4700:4700::1111'", off);
+        Assert.Contains("Remove-DnsClientDohServerAddress -ServerAddress '9.9.9.9' -Confirm:$false", off);
+    }
+
+    [Fact]
+    public void Apply_NeverStompsFasterCustomDohPairBackToCloudflare()
+    {
+        var (best, system) = Make();
+        var customDoh = Ethernet() with
+        {
+            Dns = new CloudflareDns.Servers(
+                ["9.9.9.9", "8.8.8.8"],
+                ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+                ["9.9.9.9", "8.8.8.8"],
+                ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+                [new("9.9.9.9", 1), new("8.8.8.8", 1)],
+                [new("2606:4700:4700::1111", 1), new("2606:4700:4700::1001", 1)]),
+        };
+        system.List.Add(customDoh);
+
+        var item = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(item.On);
+        Assert.Null(best.Apply());
+        Assert.Empty(system.Scripts);
+    }
+
+    [Fact]
+    public void TurnOff_LegacySavedLedgerWithoutAppliedFields_StillRestoresCloudflare()
+    {
+        var (best, system) = Make();
+        system.List.Add(Ethernet());
+        system.TakeDns();
+        var legacyJson = """{"WrittenAt":"2026-10-01T00:00:00+00:00","Off":[],"Dns":[{"Guid":"{223d47ff-8ac3-4986-84ea-edd78f436a6d}","Index":12,"Name":"Ethernet","Static4":null,"Static6":null,"Ipv6":true,"Doh4":[],"Doh6":[]}],"Registered":[],"Tcp":null}""";
+        File.WriteAllText(SavedPath, legacyJson);
+
+        var item = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(item.On);
+        Assert.True(item.CanUndo);
+
+        system.OnRun = _ => system.List[0] = Ethernet();
+        Assert.Null(best.TurnOff(DnsKey));
+        var off = Assert.Single(system.Scripts);
+        Assert.Contains("netsh interface ipv4 set dnsservers name=12 source=dhcp", off);
+        Assert.Contains(@"\Doh\1.1.1.1'", off);
+        Assert.Contains(@"\Doh6\2606:4700:4700::1111'", off);
+    }
+
+    [Fact]
+    public void RefreshDnsBenchmark_NeverProbesDuringGame_AndRefreshesOnNetworkChangeOrAfter24Hours()
+    {
+        var clock = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var system = new FakeSystem();
+        system.List.Add(Ethernet());
+        system.ProbeLatencies["1.1.1.1"] = 35.56;
+        system.ProbeLatencies["9.9.9.9"] = 14.96;
+        system.ProbeLatencies["2606:4700:4700::1111"] = 13.47;
+        var tune = new NetworkTune(new NoAdapters(), new NoWriter(), TunePath, () => clock);
+        var best = new NetworkBest(tune, system, SavedPath, () => clock);
+
+        Assert.Null(best.RefreshDnsBenchmarkIfNeeded(gameRunning: true));
+        Assert.Equal(0, system.ProbeCalls);
+
+        var first = best.RefreshDnsBenchmarkIfNeeded(gameRunning: false);
+        Assert.NotNull(first);
+        Assert.Equal("quad9", first!.V4ProviderId);
+        Assert.Equal("cloudflare", first.V6ProviderId);
+        Assert.Equal(1, system.ProbeCalls);
+
+        clock = clock.AddHours(6);
+        Assert.NotNull(best.RefreshDnsBenchmarkIfNeeded(gameRunning: false));
+        Assert.Equal(1, system.ProbeCalls);
+
+        clock = clock.AddHours(19);
+        Assert.NotNull(best.RefreshDnsBenchmarkIfNeeded(gameRunning: false));
+        Assert.Equal(2, system.ProbeCalls);
+
+        system.List[0] = CloudflareDnsTests.Dhcp(CloudflareDnsTests.Ethernet(ipv6: false));
+        var afterNetChange = best.RefreshDnsBenchmarkIfNeeded(gameRunning: false);
+        Assert.NotNull(afterNetChange);
+        Assert.Equal(3, system.ProbeCalls);
+    }
+
+    [Fact]
+    public void Tcp_DetectsAndDisablesNonDefaultEcnCapability_AndRestoresOnTurnOff()
+    {
+        Assert.Equal(new Tcp(3, true, true), ParseTcpOutput("3\n1\n1\n"));
+        Assert.Equal(new Tcp(3, true, false), ParseTcpOutput("3\n1\n0\n"));
+        Assert.Equal(new Tcp(3, true, false), ParseTcpOutput("3\n1\n2\n"));
+        Assert.Equal(new Tcp(3, true, false), ParseTcpOutput("3\n1\n"));
+
+        var (best, system) = Make();
+        system.TcpNow = new(3, true, Ecn: true);
+        var tcpRow = Assert.Single(best.Read().Items, i => i.Key == TcpKey);
+        Assert.False(tcpRow.On);
+        Assert.Equal("ECN enabled.", tcpRow.Detail);
+
+        system.OnRun = _ => system.TcpNow = new(3, true, Ecn: false);
+        Assert.Null(best.Apply([TcpKey]));
+        var applyScript = Assert.Single(system.Scripts);
+        Assert.Contains("netsh interface tcp set global ecncapability=disabled", applyScript);
+        Assert.Contains("netsh interface tcp set global ecncapability=enabled", applyScript);
+        Assert.True(best.Read().Items.Single(i => i.Key == TcpKey).On);
+
+        system.OnRun = _ => system.TcpNow = new(3, true, Ecn: true);
+        Assert.Null(best.TurnOff(TcpKey));
+        Assert.Contains("netsh interface tcp set global ecncapability=enabled", system.Scripts[^1]);
+    }
+
+    [Fact]
+    public void Dnscache_RepairsStrayWhitespaceKeyAndDisabledParallel_WithoutStompingCustomDoh_AndRestores()
+    {
+        Assert.True(IsStrayDnsParamName("DisableParallelAandAAAA "));
+        Assert.True(IsStrayDnsParamName(" DisableParallelAandAAAA"));
+        Assert.False(IsStrayDnsParamName("DisableParallelAandAAAA"));
+        Assert.False(IsStrayDnsParamName("DisableParallelAandAAAA'; calc "));
+        Assert.Null(RemoveStrayDnsParamLines([new("DisableParallelAandAAAA'; calc ", "DWord", "1")]));
+
+        var (best, system) = Make();
+        var customDoh = Ethernet() with
+        {
+            Dns = new CloudflareDns.Servers(
+                ["9.9.9.9", "8.8.8.8"],
+                ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+                ["9.9.9.9", "8.8.8.8"],
+                ["2606:4700:4700::1111", "2606:4700:4700::1001"],
+                [new("9.9.9.9", 1), new("8.8.8.8", 1)],
+                [new("2606:4700:4700::1111", 1), new("2606:4700:4700::1001", 1)]),
+        };
+        system.List.Add(customDoh);
+        system.Stray.Add(new StrayDnsParam("DisableParallelAandAAAA ", "DWord", "1"));
+        system.DisableParallel = 1;
+
+        var beforeItem = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.False(beforeItem.On);
+        Assert.Contains("DNS client registry", beforeItem.Detail);
+
+        system.OnRun = _ =>
+        {
+            system.Stray.Clear();
+            system.DisableParallel = 0;
+        };
+        Assert.Null(best.Apply());
+        var script = Assert.Single(system.Scripts);
+        Assert.Contains("Remove-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters' -Name 'DisableParallelAandAAAA ' -Force", script);
+        Assert.Contains("-Name 'DisableParallelAandAAAA' -PropertyType DWord -Value 0 -Force", script);
+        Assert.DoesNotContain("Set-DnsClientServerAddress", script);
+
+        var afterItem = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(afterItem.On);
+        Assert.True(afterItem.CanUndo);
+
+        system.OnRun = _ =>
+        {
+            system.Stray.Add(new StrayDnsParam("DisableParallelAandAAAA ", "DWord", "1"));
+            system.DisableParallel = 1;
+        };
+        Assert.Null(best.TurnOff(DnsKey));
+        var off = system.Scripts[^1];
+        Assert.Contains("-Name 'DisableParallelAandAAAA ' -PropertyType DWord -Value 1 -Force", off);
+        Assert.Contains("-Name 'DisableParallelAandAAAA' -PropertyType DWord -Value 1 -Force", off);
+    }
+
+    [Fact]
+    public void RefreshDnsBenchmark_PreservesUndoLedgerWrittenDuringProbe_AndSkipsWhileBusy()
+    {
+        var clock = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var system = new FakeSystem();
+        var own = Ethernet() with { Dns = new CloudflareDns.Servers(["8.8.8.8"], null, ["8.8.8.8"], [], [], []) };
+        system.List.Add(own);
+        system.ProbeLatencies["1.1.1.1"] = 35.56;
+        system.ProbeLatencies["9.9.9.9"] = 14.96;
+        system.ProbeLatencies["2606:4700:4700::1111"] = 13.47;
+        var tune = new NetworkTune(new NoAdapters(), new NoWriter(), TunePath, () => clock);
+        var best = new NetworkBest(tune, system, SavedPath, () => clock);
+
+        var appliedDuringProbe = false;
+        system.OnProbe = () =>
+        {
+            if (appliedDuringProbe) return;
+            appliedDuringProbe = true;
+            system.OnRun = _ => system.TakeDns(doh: true, selection: new CloudflareDns.Selection(CloudflareDns.Quad9, CloudflareDns.Cloudflare));
+            Assert.Null(best.Apply());
+        };
+
+        var bench = best.RefreshDnsBenchmarkIfNeeded(gameRunning: false);
+        Assert.NotNull(bench);
+        Assert.True(appliedDuringProbe);
+
+        var item = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.True(item.On);
+        Assert.True(item.CanUndo);
+
+        var reentrantCalls = 0;
+        system.OnProbe = null;
+        system.OnRun = _ =>
+        {
+            reentrantCalls++;
+            Assert.Null(best.RefreshDnsBenchmarkIfNeeded(gameRunning: false, force: true));
+            system.List[0] = own;
+        };
+        Assert.Null(best.TurnOff(DnsKey));
+        Assert.Equal(1, reentrantCalls);
+        Assert.Contains("source=static address=8.8.8.8 validate=no", system.Scripts[^1]);
     }
 }

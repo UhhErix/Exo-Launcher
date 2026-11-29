@@ -3,7 +3,7 @@ use crate::tokens::{
     ACTIVITY_PERIOD, BTN_GAP, BTN_H, BTN_H_COMPACT, BTN_PAD_X, BTN_PAD_X_COMPACT, CHIP_GAP, CHIP_H,
     CHIP_PAD_X, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ICON_BTN_SIZE,
     ICON_BTN_SIZE_COMPACT, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, SPRING_BASE, SPRING_QUICK,
-    TRANSPARENT, bad, card_border, danger_armed_hover_fill, danger_armed_press_fill,
+    TRANSPARENT, bad, control_border, danger_armed_hover_fill, danger_armed_press_fill,
     danger_hover_fill, danger_press_fill, focus_ring_color, glass_still_control_fill, hover_fill,
     pressed_fill, primary_hover_fill, primary_press_fill, type_control,
 };
@@ -95,12 +95,12 @@ fn apply_button_surface(
         BtnKind::Secondary if glass => apply_glass(node, ExoGlass::Control),
         BtnKind::Secondary => node
             .fill(glass_still_control_fill())
-            .border(1.0, card_border()),
+            .border(1.0, control_border()),
         BtnKind::Danger if armed => node.fill(bad()),
         BtnKind::Danger if glass => apply_glass(node, ExoGlass::Control),
         BtnKind::Danger => node
             .fill(glass_still_control_fill())
-            .border(1.0, card_border()),
+            .border(1.0, control_border()),
         BtnKind::Quiet => node.fill(TRANSPARENT),
     };
     if !interactive {
@@ -599,7 +599,7 @@ impl Chip {
                 apply_glass(node, ExoGlass::Control)
             } else {
                 node.fill(glass_still_control_fill())
-                    .border(1.0, card_border())
+                    .border(1.0, control_border())
             };
             if interactive {
                 styled

@@ -1,7 +1,7 @@
 use crate::pc_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    ExoGlass, FG, GAP, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, apply_glass, fg_muted,
+    ExoGlass, FG, GAP, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, fg_muted,
     icon_gamepad, selected_fill, type_small,
 };
 use rune::{El, SpringPair, Transition, el, row, text};
@@ -253,8 +253,9 @@ pub fn bar_view(s: &AppState) -> El {
         .combined(Transition::opacity())
         .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
 
+    let backdrop = crate::shell::top_bar_backdrop(s);
     if s.chrome.gamepad_paused {
-        return apply_glass(
+        return exo_kit::apply_glass_over(
             row()
                 .key("gamepad-bar")
                 .role("complementary")
@@ -273,6 +274,7 @@ pub fn bar_view(s: &AppState) -> El {
                         .color(fg_muted()),
                 ),
             ExoGlass::Bar,
+            backdrop,
         );
     }
 
@@ -292,7 +294,7 @@ pub fn bar_view(s: &AppState) -> El {
         s.room
     };
     let hints = hints_for(detected, room, overlay_open);
-    apply_glass(
+    exo_kit::apply_glass_over(
         row()
             .key("gamepad-bar")
             .role("complementary")
@@ -320,6 +322,7 @@ pub fn bar_view(s: &AppState) -> El {
                     .child(text(label).font(type_small()).color(fg_muted()))
             })),
         ExoGlass::Bar,
+        backdrop,
     )
 }
 

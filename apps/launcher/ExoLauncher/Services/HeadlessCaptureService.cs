@@ -126,6 +126,16 @@ internal sealed class HeadlessCaptureService : IDisposable
 
     internal CaptureAddon? StreamCapture => Addon;
 
+    internal bool IsCaptureBusy
+    {
+        get
+        {
+            if (Volatile.Read(ref _lastState)?["recording"]?.GetValue<bool>() == true) return true;
+            if (Volatile.Read(ref _shrinkRunning) == 1) return true;
+            lock (_reelGate) return _reelCts is not null || _reelWaiting is not null;
+        }
+    }
+
     internal void Prewarm()
     {
         if (HostMode.IsDisposable || Addon is not { } addon) return;

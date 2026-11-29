@@ -25,6 +25,7 @@ public sealed class AppServices
     internal HdrHostService HdrHost => _hdrHost.Value;
     private readonly Lazy<HdrHostService> _hdrHost;
     internal HeadlessCaptureService HeadlessCapture => _headlessCapture.Value;
+    internal bool IsCaptureBusy => _headlessCapture.IsValueCreated && _headlessCapture.Value.IsCaptureBusy;
     private readonly Lazy<HeadlessCaptureService> _headlessCapture;
     internal HeadlessMusicService HeadlessMusic => _headlessMusic.Value;
     private readonly Lazy<HeadlessMusicService> _headlessMusic;

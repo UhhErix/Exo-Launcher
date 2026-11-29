@@ -123,7 +123,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
         .transition(Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)))
         .child(content);
 
-    let panel_col = panel_col.child(
+    let panel_col = panel_col.child(exo_kit::ExoScrollBar::amoled_scroll_bar(
         col()
             .key("music-panel-scroll")
             .grow(1.0)
@@ -134,7 +134,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
             })
             .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
             .child(animated_content),
-    );
+    ));
 
     col()
         .key("music-side-panel-wrap")

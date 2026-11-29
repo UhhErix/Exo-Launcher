@@ -11,19 +11,19 @@ use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    MENU_ROW_GAP, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_FLIGHT, SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass, art_surface_fill, bad, fg_faint,
-    fg_muted, focus_ring_color, glass_button, glass_button_opt, glass_rim, glass_rim_bottom,
-    glass_rim_top, good, hairline, hex, hover_fill, icon_arrow_up, icon_bell_off, icon_bookmark,
-    icon_bookmark_filled, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right,
-    icon_chevron_up, icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash,
-    icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search,
-    icon_smile, icon_sparkles, icon_trash, popover_transition_from, pressed_fill, primary_button,
-    primary_hover_fill, primary_press_fill, scrim_fill, selected_fill, subtle_fill, surface_card,
-    surface_elevated_hi, text_scale, type_body, type_control, type_label, type_page, type_section,
-    type_small,
+    BG, Btn, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    GlassBackdrop, IconBtn, MENU_ROW_GAP, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP,
+    MENU_SURFACE_PAD, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
+    RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, TITLEBAR_HEIGHT,
+    apply_glass_over, art_surface_fill, bad, fg_faint, fg_muted, focus_ring_color,
+    glass_button_opt, glass_rim, glass_rim_bottom, glass_rim_top, good, hairline, hex, hover_fill,
+    icon_arrow_up, icon_bell_off, icon_bookmark, icon_bookmark_filled, icon_check,
+    icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up, icon_close,
+    icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz, icon_paperclip,
+    icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles,
+    icon_trash, popover_transition_from, pressed_fill, primary_button, primary_hover_fill,
+    primary_press_fill, scrim_fill, selected_fill, subtle_fill, surface_card, surface_elevated_hi,
+    text_scale, type_body, type_control, type_label, type_page, type_section, type_small,
 };
 use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
@@ -3826,7 +3826,7 @@ fn message_row(
                                 .on_press(|s: &mut AppState| s.save_discord_edit()),
                         )
                         .child(
-                            glass_button("dc-edit-cancel", "Cancel", None)
+                            glass_button_opt("dc-edit-cancel", "Cancel", None, false)
                                 .key(format!("dc-edit-cancel-{}", msg.id))
                                 .on_press(|s: &mut AppState| s.cancel_edit_discord_message()),
                         ),
@@ -4280,7 +4280,7 @@ pub fn timeline_and_composer(
         let cid_more = channel_id.to_string();
         feed = feed.child(
             el().w_full().py(10.0).center().child(
-                glass_button(
+                glass_button_opt(
                     "dc-load-older",
                     if loading {
                         "Loading older…"
@@ -4288,6 +4288,7 @@ pub fn timeline_and_composer(
                         "Load older messages"
                     },
                     None,
+                    false,
                 )
                 .on_press(move |s: &mut AppState| {
                     s.load_discord_messages(&cid_more, Some(&oldest_id))
@@ -4378,7 +4379,8 @@ pub fn timeline_and_composer(
         .w_full()
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
-        .child(feed);
+        .child(feed)
+        .amoled_scroll_bar();
 
     let mut composer_wrap = col().w_full().px(14.0).pb(12.0).pt(6.0).gap(6.0);
 
@@ -5305,7 +5307,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
     }
     if s.discord.chat.plus_menu_open {
         let has_text = !s.discord.chat.composer.text.trim().is_empty();
-        let mut pmenu = apply_glass(
+        let mut pmenu = apply_glass_over(
             col()
                 .key("dc-plus-menu")
                 .role("menu")
@@ -5326,6 +5328,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 1.0))),
             ExoGlass::Menu,
+            GlassBackdrop::Black,
         )
         .child(
             menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(14.0, FG)).on_press(
@@ -5380,7 +5383,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             && !comp.options.is_empty()
         {
             let trigger_key = format!("dc-comp-sel-{open_sid}");
-            let mut opts = apply_glass(
+            let mut opts = apply_glass_over(
                 col()
                     .key(format!("dc-comp-smenu-{open_sid}"))
                     .role("listbox")
@@ -5405,6 +5408,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .hit()
                     .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
                 ExoGlass::Menu,
+                GlassBackdrop::Black,
             );
             for (oi, opt) in comp.options.iter().enumerate() {
                 let cid = msg.channel_id.clone();
@@ -5490,7 +5494,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             .get(&cid)
             .and_then(|list| list.iter().find(|m| m.id == *mid));
         let trigger_key = format!("dc-msg-react-{mid}");
-        let mut bar = apply_glass(
+        let mut bar = apply_glass_over(
             row()
                 .key(format!("dc-emoji-bar-{mid}"))
                 .role("menu")
@@ -5505,6 +5509,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
             ExoGlass::Menu,
+            GlassBackdrop::Black,
         );
         for &(em, em_name) in QUICK_EMOJIS {
             let cid_q = cid.clone();
@@ -5566,7 +5571,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             im.x.round() as i32,
             im.y.round() as i32
         );
-        let menu = apply_glass(
+        let menu = apply_glass_over(
             col()
                 .key("dc-image-menu")
                 .role("menu")
@@ -5582,6 +5587,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
             ExoGlass::Menu,
+            GlassBackdrop::Black,
         )
         .child(
             menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(13.0, FG))

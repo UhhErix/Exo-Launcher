@@ -3,18 +3,18 @@ use crate::snip_editor;
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
     BG, BadgeTone, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    IconBtn, ListRow, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, TRANSPARENT, art_surface_fill, bad, card_border, chip_row, exo_glass,
-    fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill, glass_rim,
-    glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera, icon_check,
-    icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film, icon_gallery,
-    icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay, icon_scissors,
-    icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume, icon_volume_off,
-    list_card, modal_card_transition, popover_transition_for, pressed_fill, progress_bar_fill,
-    scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge, subtle_fill,
-    switch_pill, type_body, type_control, type_label, type_page, type_section, type_small,
-    type_title, warn,
+    GlassBackdrop, IconBtn, ListRow, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
+    RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, art_surface_fill,
+    bad, card_border, chip_row, fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill,
+    glass_rim, glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera,
+    icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film,
+    icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay,
+    icon_scissors, icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume,
+    icon_volume_off, list_card, modal_card_transition, popover_transition_for, pressed_fill,
+    progress_bar_fill, scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge,
+    subtle_fill, switch_pill, type_body, type_control, type_label, type_page, type_section,
+    type_small, type_title, warn,
 };
 use exo_rpc::local_time::{LocalDate, iso_to_epoch_secs, to_local_date};
 use exo_rpc::{
@@ -1324,25 +1324,28 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         "top-capture-btn"
     };
 
-    let mut menu = col()
-        .key("capture-popover-menu")
-        .min_w(scaled(264.0))
-        .radius(RADIUS_CARD)
-        .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Menu))
-        .transition(popover_transition_for(Side::Bottom, Align::End))
-        .role("menu")
-        .label("Capture")
-        .focus_group()
-        .modal(true, |s: &mut AppState| s.capture_menu_open = false)
-        .modal_live(["top-bar"])
-        .focus_return(anchor_key)
-        .anchored_fit(anchor_key, Side::Bottom, Align::End, 7.0)
-        .padding(8.0)
-        .gap(2.0);
+    let mut menu = apply_glass_over(
+        col()
+            .key("capture-popover-menu")
+            .min_w(scaled(264.0))
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Menu,
+        crate::shell::top_bar_backdrop(s),
+    )
+    .transition(popover_transition_for(Side::Bottom, Align::End))
+    .role("menu")
+    .label("Capture")
+    .focus_group()
+    .modal(true, |s: &mut AppState| s.capture_menu_open = false)
+    .modal_live(["top-bar"])
+    .focus_return(anchor_key)
+    .anchored_fit(anchor_key, Side::Bottom, Align::End, 7.0)
+    .padding(8.0)
+    .gap(2.0);
 
     if present {
         let replay_row = popover_row(
@@ -1737,98 +1740,101 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
         "Send".into()
     };
 
-    let card = col()
-        .key("cap-send-modal")
-        .role("dialog")
-        .label("Send to")
-        .w(card_w)
-        .max_h(h_room)
-        .padding(20.0)
-        .gap(12.0)
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .clip_rounded(RADIUS_SHEET)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_glass(ExoGlass::Sheet))
-        .transition(modal_card_transition())
-        .focus_return("cap-viewer-share")
-        .child(text("Send to").font(type_title()).color(FG))
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(glass_still_control_fill())
-                .border(1.0, card_border())
-                .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .child(
-                    text_input(&dlg.query, type_body())
-                        .key("cap-send-search")
-                        .label("Search conversations")
-                        .autofocus()
-                        .single_line()
-                        .grow(1.0)
-                        .color(FG)
-                        .placeholder("Search", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            &mut s.media.captures_ui.send_dialog.query
-                        })),
-                ),
-        )
-        .child(list)
-        .child(
-            row()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(glass_still_control_fill())
-                .border(1.0, card_border())
-                .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .child(
-                    text_input(&dlg.note, type_body())
-                        .key("cap-send-note")
-                        .label("Optional message")
-                        .single_line()
-                        .grow(1.0)
-                        .color(FG)
-                        .placeholder("Add an optional message", fg_muted())
-                        .on_edit(edit_access(|s: &mut AppState| {
-                            &mut s.media.captures_ui.send_dialog.note
-                        }))
-                        .on_submit(|s: &mut AppState, _| s.capture_send_to_discord()),
-                ),
-        )
-        .children(dlg.error.as_ref().map(|err| {
-            text(err.clone())
-                .font(type_small())
-                .color(bad())
-                .w_full()
-                .wrap()
-        }))
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(
-                    Btn::secondary("cap-send-cancel", "Cancel")
-                        .disabled(dlg.busy)
-                        .on_press(|s: &mut AppState| {
-                            s.media.captures_ui.send_dialog.open = false;
-                        }),
-                )
-                .child(
-                    Btn::primary("cap-send-go", send_label)
-                        .disabled(dlg.picked.is_empty())
-                        .busy(dlg.busy)
-                        .on_press(|s: &mut AppState| s.capture_send_to_discord()),
-                ),
-        );
+    let card = apply_glass_over(
+        col()
+            .key("cap-send-modal")
+            .role("dialog")
+            .label("Send to")
+            .w(card_w)
+            .max_h(h_room)
+            .padding(20.0)
+            .gap(12.0)
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Sheet,
+        GlassBackdrop::Black,
+    )
+    .transition(modal_card_transition())
+    .focus_return("cap-viewer-share")
+    .child(text("Send to").font(type_title()).color(FG))
+    .child(
+        row()
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_PILL)
+            .fill(glass_still_control_fill())
+            .border(1.0, card_border())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(
+                text_input(&dlg.query, type_body())
+                    .key("cap-send-search")
+                    .label("Search conversations")
+                    .autofocus()
+                    .single_line()
+                    .grow(1.0)
+                    .color(FG)
+                    .placeholder("Search", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        &mut s.media.captures_ui.send_dialog.query
+                    })),
+            ),
+    )
+    .child(exo_kit::ExoScrollBar::amoled_scroll_bar(list))
+    .child(
+        row()
+            .w_full()
+            .h(34.0)
+            .px(10.0)
+            .center_y()
+            .radius(RADIUS_PILL)
+            .fill(glass_still_control_fill())
+            .border(1.0, card_border())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .child(
+                text_input(&dlg.note, type_body())
+                    .key("cap-send-note")
+                    .label("Optional message")
+                    .single_line()
+                    .grow(1.0)
+                    .color(FG)
+                    .placeholder("Add an optional message", fg_muted())
+                    .on_edit(edit_access(|s: &mut AppState| {
+                        &mut s.media.captures_ui.send_dialog.note
+                    }))
+                    .on_submit(|s: &mut AppState, _| s.capture_send_to_discord()),
+            ),
+    )
+    .children(dlg.error.as_ref().map(|err| {
+        text(err.clone())
+            .font(type_small())
+            .color(bad())
+            .w_full()
+            .wrap()
+    }))
+    .child(
+        row()
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .child(
+                Btn::secondary("cap-send-cancel", "Cancel")
+                    .disabled(dlg.busy)
+                    .on_press(|s: &mut AppState| {
+                        s.media.captures_ui.send_dialog.open = false;
+                    }),
+            )
+            .child(
+                Btn::primary("cap-send-go", send_label)
+                    .disabled(dlg.picked.is_empty())
+                    .busy(dlg.busy)
+                    .on_press(|s: &mut AppState| s.capture_send_to_discord()),
+            ),
+    );
 
     let card = if dlg.busy {
         card.modal_trap()
@@ -2203,20 +2209,22 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         );
     }
 
-    let inspector = col()
-        .key("clip-ed-inspector")
-        .w(scaled(300.0).min(340.0))
-        .h_full()
-        .min_h(0.0)
-        .padding(16.0)
-        .gap(16.0)
-        .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-        .child(tabs)
-        .child(panel);
+    let inspector = exo_kit::ExoScrollBar::amoled_scroll_bar(
+        col()
+            .key("clip-ed-inspector")
+            .w(scaled(300.0).min(340.0))
+            .h_full()
+            .min_h(0.0)
+            .padding(16.0)
+            .gap(16.0)
+            .border_sides([0.0, 0.0, 0.0, 1.0], hairline())
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
+            .child(tabs)
+            .child(panel),
+    );
 
     col()
         .key("clip-editor-root")
@@ -2883,6 +2891,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
         call_sw,
     ));
 
+    let mut hotkey_rows = Vec::new();
     for (highlight_id, label, field, keys, ok) in [
         (
             "capture-hk-save-replay",
@@ -2915,7 +2924,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
         };
         let err: Option<String> = settings_err_for(s, field)
             .or_else(|| (!ok).then(|| "Another app already uses these keys. Pick others.".into()));
-        rec_rows.push(crate::settings::set_row(
+        hotkey_rows.push(crate::settings::set_row(
             label,
             None,
             err.as_deref(),
@@ -2957,7 +2966,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
             })
         }
     };
-    rec_rows.push(crate::settings::set_row(
+    hotkey_rows.push(crate::settings::set_row(
         "Print Screen snips",
         None,
         prt_err.as_deref(),
@@ -3037,6 +3046,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
 
     vec![
         crate::settings_shell::group("Recording", rec_rows),
+        crate::settings_shell::group("Hotkeys", hotkey_rows),
         crate::settings_shell::group("Storage", storage_rows),
     ]
 }
@@ -3628,7 +3638,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     scroll_col = scroll_col.child(day_col);
                 }
             }
-            scroll_col
+            exo_kit::ExoScrollBar::amoled_scroll_bar(scroll_col)
         };
 
         col().w_full().h_full().child(header).child(body)
@@ -3714,22 +3724,25 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .padding(PAGE_GUTTER)
                 .center()
                 .child(
-                    el().key("captures-sheet")
-                        .role("dialog")
-                        .label("Captures")
-                        .w_full()
-                        .max_w(1280.0)
-                        .h_full()
-                        .max_h(900.0)
-                        .radius(RADIUS_SHEET)
-                        .continuous_corners()
-                        .clip_rounded(RADIUS_SHEET)
-                        .hit()
-                        .on_press(|_: &mut AppState| {})
-                        .cursor(Cursor::Default)
-                        .liquid_glass(exo_glass(ExoGlass::Sheet))
-                        .transition(modal_card_transition())
-                        .child(sheet_inner),
+                    apply_glass_over(
+                        el().key("captures-sheet")
+                            .role("dialog")
+                            .label("Captures")
+                            .w_full()
+                            .max_w(1280.0)
+                            .h_full()
+                            .max_h(900.0)
+                            .radius(RADIUS_SHEET)
+                            .continuous_corners()
+                            .clip_rounded(RADIUS_SHEET)
+                            .hit()
+                            .on_press(|_: &mut AppState| {})
+                            .cursor(Cursor::Default),
+                        ExoGlass::Sheet,
+                        GlassBackdrop::Black,
+                    )
+                    .transition(modal_card_transition())
+                    .child(sheet_inner),
                 ),
         )
         .children(viewer_menus)

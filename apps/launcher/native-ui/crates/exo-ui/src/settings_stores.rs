@@ -9,9 +9,9 @@ use crate::settings_state::{
 use crate::state::{AppState, InputMode};
 use exo_kit::{
     BG, Btn, ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_SMALL,
-    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, fg_muted,
-    glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, icon_chevron_down, scaled,
-    store_logo_or_fallback, type_body, type_section, type_small,
+    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, control_border,
+    fg_muted, glass_still_control_fill, good, icon_chevron_down, scaled, store_logo_or_fallback,
+    type_body, type_section, type_small,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -33,7 +33,7 @@ fn field_box(input: El, w: Option<f32>) -> El {
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
         .fill(glass_still_control_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .border(1.0, control_border())
         .child(input);
     if let Some(width) = w {
         r = r.w(width);
@@ -439,7 +439,7 @@ fn steam_library_panel(s: &AppState) -> El {
                         .size(160.0, 160.0)
                         .radius(RADIUS_SMALL)
                         .fill(BG)
-                        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                        .border(1.0, control_border())
                         .center()
                         .child(text("Invalid QR").font(type_small()).color(fg_muted())),
                 }
@@ -447,7 +447,7 @@ fn steam_library_panel(s: &AppState) -> El {
                 el().size(160.0, 160.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                    .border(1.0, control_border())
                     .center()
                     .child(
                         Btn::primary("steam-qr-new", "New code")
@@ -458,7 +458,7 @@ fn steam_library_panel(s: &AppState) -> El {
                 el().size(160.0, 160.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                    .border(1.0, control_border())
                     .center()
                     .child(text("Getting code…").font(type_small()).color(fg_muted()))
             };
@@ -524,7 +524,7 @@ fn steam_library_panel(s: &AppState) -> El {
                                     .gap(8.0)
                                     .radius(RADIUS_SMALL)
                                     .fill(glass_still_control_fill())
-                                    .border(glass_rim_top(), FG)
+                                    .border(control_border(), FG)
                                     .color(FG)
                                     .text_style(TextStyle::new(scaled(16.0), 600.0))
                                     .disabled(busy)
@@ -693,6 +693,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
         row()
             .gap(8.0)
             .center_y()
+            .flex_wrap()
             .child(text(saved_id.clone()).font(type_small()).color(good()))
             .child(
                 Btn::secondary("set-riot-replace", "Replace")
@@ -792,6 +793,7 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
         row()
             .gap(8.0)
             .center_y()
+            .flex_wrap()
             .child(
                 Btn::secondary("set-riot-sync-hours", "Sync hours")
                     .disabled(busy)
@@ -834,6 +836,7 @@ pub fn stores_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
     let installed = settings_store_rows(&s.wp4.stores);
     let missing = available_store_rows(&s.wp4.stores);
+    let store_weight = (installed.len() + missing.len()).max(2) + 1;
     let accounts = s.wp4.store_accounts.as_ref();
     let check_busy = s.wp4.store_check_busy;
 
@@ -964,7 +967,7 @@ pub fn stores_section(s: &AppState) -> Group {
         }
     }
 
-    Group::card("Game stores", Some(check_btn), card)
+    Group::card("Game stores", Some(check_btn), card).with_weight(store_weight)
 }
 fn render_installed_store(
     s: &AppState,

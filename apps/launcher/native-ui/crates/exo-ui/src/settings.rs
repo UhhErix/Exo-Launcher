@@ -382,7 +382,7 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
 
     vec![
         group("Achievements", ach_rows),
-        group("FPS counter", fps_rows),
+        group("FPS counter", fps_rows).with_weight(if fps_on { 5 } else { 1 }),
     ]
 }
 
@@ -644,7 +644,10 @@ fn about_groups(s: &AppState) -> Vec<Group> {
                 )),
         );
 
-    vec![Group::card("App", None, card), privacy_section(s)]
+    vec![
+        Group::card("App", None, card).with_weight(4),
+        privacy_section(s),
+    ]
 }
 
 fn tab_groups(s: &AppState, at: SettingsSection) -> (Vec<Group>, Option<String>) {
@@ -832,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_is_one_column_in_one_fixed_sheet() {
+    fn settings_is_bento_in_one_fixed_sheet_with_zero_glass() {
         let rt = settled(app_settings(SettingsSection::General), (1920.0, 1080.0));
         let sheet = rect(&rt, "settings-modal");
         assert!(
@@ -840,15 +843,17 @@ mod tests {
                 && (sheet[3] - exo_kit::SETTINGS_SHEET_H).abs() <= 0.5,
             "{sheet:?}"
         );
-        assert!(rt.presented("settings-col-left").is_none());
         let a = rect(&rt, "set-label-Text size");
         let b = rect(&rt, "general-last-backup-label");
         let c = rect(&rt, "set-label-Music service");
         assert!(
-            (a[0] - b[0]).abs() <= 0.5 && (a[0] - c[0]).abs() <= 0.5,
-            "{a:?} {b:?} {c:?}"
+            a[0] < c[0],
+            "Exo in left bento column, Music in right: {a:?} {c:?}"
         );
-        assert!(a[1] < c[1] && c[1] < b[1], "Exo, then Music, then Backups");
+        assert!(
+            (b[0] - c[0]).abs() <= 0.5 && c[1] < b[1],
+            "Music stacked above Backups in right bento column: {c:?} {b:?}"
+        );
         let side = rect(&rt, "settings-sidebar");
         let scroll = rect(&rt, "settings-scroll");
         assert!(
@@ -863,7 +868,10 @@ mod tests {
             .iter()
             .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
             .count();
-        assert!(glass <= 6, "Settings: {glass} Liquid Glass draws, bound 6");
+        assert_eq!(
+            glass, 0,
+            "Settings over black must emit 0 Liquid Glass draws, got {glass}"
+        );
 
         let small = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
         let sheet = rect(&small, "settings-modal");
@@ -901,8 +909,8 @@ mod tests {
             let scroll = rect(&rt, "settings-scroll");
             let at = rect(&rt, head);
             assert!(
-                at[1] >= scroll[1] && at[1] <= scroll[1] + 40.0,
-                "{sec:?}: {head} at {at:?}, scroll {scroll:?}"
+                at[1] >= scroll[1] && at[1] + at[3] <= scroll[1] + scroll[3],
+                "{sec:?}: {head} at {at:?} must be visible inside scroll {scroll:?}"
             );
         }
     }
@@ -914,7 +922,10 @@ mod tests {
         let mut rt = settled(state, (1920.0, 1080.0));
         let ach = rect(&rt, "set-sec-head-Achievements");
         let rec = rect(&rt, "set-sec-head-Recording");
-        assert!((ach[0] - rec[0]).abs() <= 0.5, "{ach:?} vs {rec:?}");
+        assert!(
+            (ach[2] - rec[2]).abs() <= 0.5,
+            "equal bento column widths: {ach:?} vs {rec:?}"
+        );
         let row = rect(&rt, "set-label-Show achievement pop-ups");
 
         rt.update(|s, _| {
@@ -927,7 +938,10 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0);
         let label = rect(&rt, "set-label-Exo Capture");
-        assert!((label[0] - row[0]).abs() <= 0.5, "{label:?} vs {row:?}");
+        assert!(
+            ((label[0] - rec[0]) - (row[0] - ach[0])).abs() <= 0.5,
+            "same card inset across bento columns: {label:?} vs {row:?}"
+        );
         assert!(rt.find("set-sec-head-Exo Capture").is_none());
         assert!(rt.find("cap-set-get").is_none());
         assert!(rt.presented("set-sub-Exo Capture").is_some());

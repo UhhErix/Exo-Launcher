@@ -3,13 +3,13 @@ use crate::pc_state::{AutoTuneStageStatus, PcPartMenu, any_restart_required, tri
 use crate::shell::release_slider;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, BadgeTone, Btn, BtnKind, ExoGlass, FG, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
-    RADIUS_CARD, RADIUS_PANEL, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch,
-    TITLEBAR_HEIGHT, apply_glass, bad, card_border, divider, fg_muted, glass_still_panel_fill,
-    good, icon_check, icon_chevron_down, icon_close, icon_cpu, icon_hard_drive, icon_monitor,
-    modal_card_transition, popover_transition_for, progress_bar, progress_bar_fill, scaled,
-    scrim_fill, slider_range, status_badge, type_body, type_control, type_page, type_section,
-    type_small, type_title, warn,
+    BG, BadgeTone, Btn, BtnKind, ExoGlass, ExoScrollBar, FG, GlassBackdrop, IconBtn, PAGE_GUTTER,
+    PAGE_SCROLL_FADE_BOTTOM, RADIUS_CARD, RADIUS_PANEL, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H,
+    ROW_PAD_Y, Switch, TITLEBAR_HEIGHT, apply_glass_over, bad, card_border, divider, fg_muted,
+    glass_still_panel_fill, good, icon_check, icon_chevron_down, icon_close, icon_cpu,
+    icon_hard_drive, icon_monitor, modal_card_transition, popover_transition_for, progress_bar,
+    progress_bar_fill, scaled, scrim_fill, slider_range, status_badge, type_body, type_control,
+    type_page, type_section, type_small, type_title, warn,
 };
 use exo_rpc::{AutopilotReport, DriverProgress, DriverState, OutputColor};
 use rune::{Align, Cursor, El, Key, ScrollFade, ScrollSpec, Side, TextStyle, col, el, row, text};
@@ -1111,9 +1111,10 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         .scroll_fade(
             ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
         )
-        .child(card_body);
+        .child(card_body)
+        .amoled_scroll_bar();
 
-    let mut card = apply_glass(
+    let mut card = apply_glass_over(
         col()
             .key("exo-at-cinema-card")
             .w_full()
@@ -1130,6 +1131,7 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
             .transition(modal_card_transition())
             .child(scroll_body),
         ExoGlass::Panel,
+        GlassBackdrop::Black,
     );
 
     card = if running {
@@ -1298,9 +1300,10 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
         .scroll_fade(
             ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
         )
-        .child(content);
+        .child(content)
+        .amoled_scroll_bar();
 
-    let card = apply_glass(
+    let card = apply_glass_over(
         col()
             .key("gpu-driver-consent-dialog")
             .w_full()
@@ -1323,6 +1326,7 @@ fn driver_consent_layer(s: &AppState) -> Option<El> {
             .focus_return("gpu-driver-action")
             .child(scroll_body),
         ExoGlass::Panel,
+        GlassBackdrop::Black,
     );
 
     Some(
@@ -1434,9 +1438,10 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
     } else {
         panel = panel.focusable(true).autofocus().modal_trap();
     }
-    let panel = apply_glass(
+    let panel = apply_glass_over(
         panel.modal_scrim(scrim_fill()).modal_live(["top-bar"]),
         ExoGlass::Panel,
+        GlassBackdrop::Black,
     );
     Some(
         col()
@@ -1777,33 +1782,36 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .child(row().w_full().px(16.0).py(8.0).justify_end().child(action))
     });
 
-    let panel = col()
-        .key("pc-facts-pop")
-        .w(scaled(400.0))
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(ExoGlass::Popover))
-        .transition(popover_transition_for(Side::Bottom, Align::Start))
-        .role("dialog")
-        .label(facts.title)
-        .focusable(true)
-        .focus_return(anchor)
-        .anchored_fit(anchor, Side::Bottom, Align::Start, 6.0)
-        .on_key(|s: &mut AppState, ev, _| {
-            if ev.key == Key::Escape {
-                s.pc.part_menu = None;
-                s.pc.armed_confirm = None;
-                true
-            } else {
-                false
-            }
-        })
-        .child(head)
-        .child(body)
-        .children(footer);
+    let panel = apply_glass_over(
+        col()
+            .key("pc-facts-pop")
+            .w(scaled(400.0))
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default)
+            .transition(popover_transition_for(Side::Bottom, Align::Start))
+            .role("dialog")
+            .label(facts.title)
+            .focusable(true)
+            .focus_return(anchor)
+            .anchored_fit(anchor, Side::Bottom, Align::Start, 6.0)
+            .on_key(|s: &mut AppState, ev, _| {
+                if ev.key == Key::Escape {
+                    s.pc.part_menu = None;
+                    s.pc.armed_confirm = None;
+                    true
+                } else {
+                    false
+                }
+            })
+            .child(head)
+            .child(body.amoled_scroll_bar())
+            .children(footer),
+        ExoGlass::Popover,
+        GlassBackdrop::Black,
+    );
     el().key("pc-facts-root")
         .absolute(0.0, 0.0)
         .size(0.0, 0.0)
@@ -2017,40 +2025,44 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
             .scroll_fade(
                 ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
             )
-            .child(body_inner);
-        let card = col()
-            .key("pc-part-menu")
-            .w_full()
-            .max_w(580.0)
-            .shrink()
-            .min_h(0.0)
-            .radius(RADIUS_PANEL)
-            .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
-            .hit()
-            .cursor(Cursor::Default)
-            .liquid_glass(exo_kit::exo_glass(ExoGlass::Sheet))
-            .role("dialog")
-            .label(title)
-            .transition(modal_card_transition())
-            .modal(true, |s: &mut AppState| {
-                s.pc.part_menu = None;
-                s.pc.armed_confirm = None;
-            })
-            .modal_scrim(scrim_fill())
-            .modal_live(["top-bar"])
-            .focus_return(anchor)
-            .on_key(|s: &mut AppState, ev, _| {
-                if ev.key == Key::Escape {
+            .child(body_inner)
+            .amoled_scroll_bar();
+        let card = apply_glass_over(
+            col()
+                .key("pc-part-menu")
+                .w_full()
+                .max_w(580.0)
+                .shrink()
+                .min_h(0.0)
+                .radius(RADIUS_PANEL)
+                .continuous_corners()
+                .clip_rounded(RADIUS_PANEL)
+                .hit()
+                .cursor(Cursor::Default)
+                .role("dialog")
+                .label(title)
+                .transition(modal_card_transition())
+                .modal(true, |s: &mut AppState| {
                     s.pc.part_menu = None;
                     s.pc.armed_confirm = None;
-                    true
-                } else {
-                    false
-                }
-            })
-            .child(head)
-            .child(body);
+                })
+                .modal_scrim(scrim_fill())
+                .modal_live(["top-bar"])
+                .focus_return(anchor)
+                .on_key(|s: &mut AppState, ev, _| {
+                    if ev.key == Key::Escape {
+                        s.pc.part_menu = None;
+                        s.pc.armed_confirm = None;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .child(head)
+                .child(body),
+            ExoGlass::Sheet,
+            GlassBackdrop::Black,
+        );
         layers.push(
             col()
                 .key("pc-part-menu-host")

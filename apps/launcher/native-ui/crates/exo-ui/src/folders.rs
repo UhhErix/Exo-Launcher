@@ -65,7 +65,7 @@ fn folder_art_el_refs(
             let paper = cover_surface(game, s, scale, [paper_w, paper_h], false, true, false)
                 .radius(RADIUS_SMALL)
                 .clip_rounded(RADIUS_SMALL)
-                .shadow(4.0, 14.0, BG.alpha(0.45));
+                .border(1.0, card_border());
             art = art.child(
                 el().pin(Some(base_left), None, None, Some(base_bottom))
                     .offset(dx, dy)
@@ -76,18 +76,20 @@ fn folder_art_el_refs(
     }
 
     let flap_h = h * 0.58;
-    let mut flap = col()
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .h(flap_h)
-        .px(12.0)
-        .pb(12.0)
-        .justify_end()
-        .gap(2.0)
-        .radius(RADIUS_CARD)
-        .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .liquid_glass(exo_kit::exo_glass(ExoGlass::Control))
-        .border_gradient(1.0, FG.alpha(0.22), TRANSPARENT);
+    let mut flap = exo_kit::apply_glass_over(
+        col()
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(flap_h)
+            .px(12.0)
+            .pb(12.0)
+            .justify_end()
+            .gap(2.0)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD),
+        ExoGlass::Control,
+        exo_kit::GlassBackdrop::from_media(art_url.is_some()),
+    );
 
     if art_url.is_none() {
         flap = flap.linear_gradient(
@@ -516,36 +518,41 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let max_grid_h = (clamped_panel_h - 140.0).clamp(200.0, 560.0);
     let grid_h = (row_count as f32 * ALL_CARD_H + row_count.saturating_sub(1) as f32 * 12.0 + 16.0)
         .min(max_grid_h);
-    let grid = col()
-        .w_full()
-        .h(grid_h)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-        .gap(12.0)
-        .py(4.0)
-        .children(rows);
+    let grid = exo_kit::ExoScrollBar::amoled_scroll_bar(
+        col()
+            .w_full()
+            .h(grid_h)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
+            .gap(12.0)
+            .py(4.0)
+            .children(rows),
+    );
 
-    let panel = col()
-        .key("folder-panel")
-        .role("dialog")
-        .label(folder.name.clone())
-        .w(panel_w.min(1040.0).min(max_panel_w))
-        .max_h(clamped_panel_h)
-        .px(32.0)
-        .pt(26.0)
-        .pb(32.0)
-        .gap(20.0)
-        .radius(RADIUS_PANEL)
-        .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Panel))
-        .transition(modal_card_transition())
-        .child(head)
-        .child(grid);
+    let panel = exo_kit::apply_glass_over(
+        col()
+            .key("folder-panel")
+            .role("dialog")
+            .label(folder.name.clone())
+            .w(panel_w.min(1040.0).min(max_panel_w))
+            .max_h(clamped_panel_h)
+            .px(32.0)
+            .pt(26.0)
+            .pb(32.0)
+            .gap(20.0)
+            .radius(RADIUS_PANEL)
+            .continuous_corners()
+            .clip_rounded(RADIUS_PANEL)
+            .hit()
+            .cursor(Cursor::Default)
+            .transition(modal_card_transition())
+            .child(head)
+            .child(grid),
+        exo_kit::ExoGlass::Panel,
+        exo_kit::GlassBackdrop::Black,
+    );
 
     let mut layers = vec![
         el().key("folder-panel-scrim")
@@ -733,40 +740,42 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
         700.0
     };
 
-    let mut panel = el()
-        .key("folder-sheet-dialog")
-        .role("dialog")
-        .label(if s.lib.folder_cropper.is_some() {
-            "Crop picture"
-        } else if sheet.is_new {
-            "New folder"
-        } else {
-            "Edit folder"
-        })
-        .w(860.0_f32.min(max_w))
-        .h(700.0_f32.min(max_h))
-        .px(32.0)
-        .pt(26.0)
-        .pb(24.0)
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .clip_rounded(RADIUS_SHEET)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Panel))
-        .transition(modal_card_transition())
-        .modal_tx(true, |s: &mut AppState, tx| {
-            if let Some(ref c) = s.lib.folder_cropper {
-                if !c.busy {
-                    s.lib.folder_cropper = None;
-                }
+    let mut panel = exo_kit::apply_glass_over(
+        el().key("folder-sheet-dialog")
+            .role("dialog")
+            .label(if s.lib.folder_cropper.is_some() {
+                "Crop picture"
+            } else if sheet.is_new {
+                "New folder"
             } else {
-                s.request_close_folder_sheet(tx);
-            }
-        })
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(body);
+                "Edit folder"
+            })
+            .w(860.0_f32.min(max_w))
+            .h(700.0_f32.min(max_h))
+            .px(32.0)
+            .pt(26.0)
+            .pb(24.0)
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default)
+            .transition(modal_card_transition())
+            .modal_tx(true, |s: &mut AppState, tx| {
+                if let Some(ref c) = s.lib.folder_cropper {
+                    if !c.busy {
+                        s.lib.folder_cropper = None;
+                    }
+                } else {
+                    s.request_close_folder_sheet(tx);
+                }
+            })
+            .modal_live(["top-bar"])
+            .modal_scrim(scrim_fill())
+            .child(body),
+        exo_kit::ExoGlass::Panel,
+        exo_kit::GlassBackdrop::Black,
+    );
 
     if s.lib.folder_cropper.is_none() {
         panel = panel

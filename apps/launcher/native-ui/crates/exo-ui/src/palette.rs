@@ -2,12 +2,13 @@ use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER, RADIUS_SHEET, RADIUS_SMALL,
-    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, fg_muted,
-    focus_ring_color, glass_enter, hairline, hover_fill, icon_chat, icon_close, icon_download,
-    icon_gamepad, icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh,
-    icon_search, icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles,
-    pressed_fill, scaled, scrim_fill, type_body, type_control, type_small,
+    ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
+    PAGE_GUTTER, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, fg_muted, focus_ring_color, glass_enter,
+    hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad, icon_key,
+    icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search, icon_server,
+    icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, pressed_fill, scaled,
+    scrim_fill, type_body, type_control, type_small,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
@@ -735,6 +736,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                     .reveal_selected(true)
                     .children(rows),
             )
+            .amoled_scroll_bar()
     };
 
     let pal_transition = Transition::asymmetric(
@@ -748,30 +750,33 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     } else {
         scaled(576.0)
     };
-    let card = col()
-        .key("command-palette")
-        .role("dialog")
-        .label("Search")
-        .w(pal_w)
-        .max_h(max_palette_h)
-        .radius(RADIUS_SHEET)
-        .continuous_corners()
-        .clip_rounded(RADIUS_SHEET)
-        .hit()
-        .cursor(Cursor::Default)
-        .liquid_glass(exo_kit::exo_glass(exo_kit::ExoGlass::Sheet))
-        .motion(SPRING_BASE)
-        .transition(pal_transition)
-        .focus_return("search-capsule")
-        .modal_tx(true, |s: &mut AppState, tx| {
-            tx.instant();
-            s.close_palette();
-        })
-        .modal_live(["top-bar"])
-        .modal_scrim(scrim_fill())
-        .child(header)
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(body);
+    let card = apply_glass_over(
+        col()
+            .key("command-palette")
+            .role("dialog")
+            .label("Search")
+            .w(pal_w)
+            .max_h(max_palette_h)
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default),
+        ExoGlass::Sheet,
+        GlassBackdrop::Black,
+    )
+    .motion(SPRING_BASE)
+    .transition(pal_transition)
+    .focus_return("search-capsule")
+    .modal_tx(true, |s: &mut AppState, tx| {
+        tx.instant();
+        s.close_palette();
+    })
+    .modal_live(["top-bar"])
+    .modal_scrim(scrim_fill())
+    .child(header)
+    .child(el().w_full().h(1.0).fill(hairline()))
+    .child(body);
 
     let host = col()
         .key("palette-host")
@@ -887,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn palette_renders_visible_liquid_glass_sheet_geometry() {
+    fn palette_renders_true_amoled_sheet_with_zero_liquid_glass_over_black() {
         let mut s = AppState::with_demo_games();
         s.palette_open = true;
         s.palette_needs_focus = true;
@@ -898,8 +903,6 @@ mod tests {
             rune::Env::new(true, 2.0),
         );
         rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-        // Simulate startup poll focusing the palette input before frame 0 paints:
-        // initial glass shapes must still land materialized (1.0) on the first frame.
         rt.update(|s, tx| {
             s.palette_needs_focus = false;
             tx.focus("palette-input", false);
@@ -909,25 +912,29 @@ mod tests {
             .presented("command-palette")
             .map(|(r, _)| r)
             .expect("command-palette presented");
-        let shapes = &rt.liquid_glass_frame().shapes;
         assert!(
             rect[2] > 500.0 && rect[3] > 200.0,
             "command-palette collapsed: {rect:?}"
         );
-        let pal_shape = shapes
-            .iter()
-            .find(|sh| {
-                (sh.rect[2] - rect[2] * 2.0).abs() < 8.0 && (sh.rect[3] - rect[3] * 2.0).abs() < 8.0
-            })
-            .expect("command-palette missing from liquid_glass shapes");
+        let shapes = &rt.liquid_glass_frame().shapes;
         assert!(
-            pal_shape.extra[3] > 0.99,
-            "command-palette should be fully materialized on frame 0, got {}",
-            pal_shape.extra[3]
+            shapes.is_empty(),
+            "command-palette over black scrim must shut off liquid glass passes, got {} shapes",
+            shapes.len()
         );
+        let pure_black_sheet = rt.instances.iter().any(|i| {
+            (i.rect[0] - rect[0] * 2.0).abs() <= 4.0
+                && (i.rect[1] - rect[1] * 2.0).abs() <= 4.0
+                && (i.rect[2] - rect[2] * 2.0).abs() <= 4.0
+                && (i.rect[3] - rect[3] * 2.0).abs() <= 4.0
+                && i.fill[0] == 0.0
+                && i.fill[1] == 0.0
+                && i.fill[2] == 0.0
+                && i.fill[3] >= 0.99
+        });
         assert!(
-            shapes.iter().all(|sh| sh.extra[3] > 0.99),
-            "all initial liquid_glass shapes must land materialized on frame 0"
+            pure_black_sheet,
+            "command-palette should render a true #000000 AMOLED black fill"
         );
     }
 

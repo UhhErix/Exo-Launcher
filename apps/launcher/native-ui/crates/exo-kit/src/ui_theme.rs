@@ -2,9 +2,9 @@ use crate::glass::{ExoGlass, exo_glass};
 use crate::tokens::{
     BG, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
     RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK, accent, bad,
-    border_strong, fg_faint, fg_muted, float_line, glass_panel_fill, glass_still_control_fill,
-    good, hairline, hover_fill, pressed_fill, scrim_fill, selected_fill, streaming, subtle_fill,
-    surface_card, surface_elevated, type_body, type_control, type_small, warn,
+    border_strong, card_border, fg_faint, fg_muted, float_line, good, hairline, hover_fill,
+    pressed_fill, scrim_fill, selected_fill, streaming, surface_card, surface_elevated, type_body,
+    type_control, type_small, warn,
 };
 use rune_kit::Kit;
 use rune_ui::{
@@ -16,11 +16,11 @@ pub fn exo_rune_kit() -> Kit {
     k.c.page = BG;
     k.c.bg_base = BG;
     k.c.bg_deep = surface_card();
-    k.c.layer_01 = glass_panel_fill();
-    k.c.layer_02 = subtle_fill();
+    k.c.layer_01 = BG;
+    k.c.layer_02 = BG;
     k.c.bg_inverse = FG;
     k.c.bg_contrast = FG;
-    k.c.bg_button_neutral = glass_still_control_fill();
+    k.c.bg_button_neutral = BG;
     k.c.bg_accent = FG;
     k.c.submit_fg = PRIMARY_FG;
     k.c.submit_icon = PRIMARY_FG;
@@ -34,7 +34,7 @@ pub fn exo_rune_kit() -> Kit {
     k.c.icon_faint = fg_faint();
     k.c.icon_inverse = PRIMARY_FG;
     k.c.border_muted = hairline();
-    k.c.border_base = float_line();
+    k.c.border_base = card_border();
     k.c.border_strong = border_strong();
     k.c.border_focus = selected_fill();
     k.c.hover = hover_fill();

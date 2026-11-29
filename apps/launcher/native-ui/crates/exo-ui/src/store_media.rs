@@ -2,12 +2,12 @@ use crate::image_cache::bucket_dim;
 use crate::native_media::{NativeMediaSession, NativeMediaSource, NativeMediaState};
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
-    BG, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER, PRESS_SCALE,
-    RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, fg_muted, focus_ring_color, hover_fill,
-    icon_chevron_left, icon_chevron_right, icon_close, icon_maximize, icon_pause, icon_play,
-    icon_volume, icon_volume_off, pressed_fill, spinner, subtle_fill, track_fill, type_control,
-    type_small,
+    BG, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
+    PAGE_GUTTER, PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT,
+    SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, fg_muted,
+    focus_ring_color, hover_fill, icon_chevron_left, icon_chevron_right, icon_close, icon_maximize,
+    icon_pause, icon_play, icon_volume, icon_volume_off, pressed_fill, spinner, subtle_fill,
+    track_fill, type_control, type_small,
 };
 use exo_rpc::{StoreArt, StoreGame, StoreMedia, remote_art};
 use rune::{
@@ -799,7 +799,7 @@ fn trailer_control_strip(
             .live_text(&s.store_ext.trailer_time_live)
     };
 
-    apply_glass(
+    apply_glass_over(
         row()
             .key("sg-trailer-controls")
             .pin(Some(12.0), None, Some(12.0), Some(12.0))
@@ -813,6 +813,7 @@ fn trailer_control_strip(
             .child(time_el)
             .child(mute_btn),
         ExoGlass::ClearMedia,
+        GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
     )
 }
 
@@ -927,13 +928,16 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         el().key("sg-trailer-standalone")
                             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .center()
-                            .child(apply_glass(
+                            .child(apply_glass_over(
                                 el().px(14.0).py(8.0).radius(RADIUS_PILL).child(
                                     text("Trailers aren’t available in offline preview.")
                                         .font(type_small())
                                         .color(FG),
                                 ),
                                 ExoGlass::ClearMedia,
+                                GlassBackdrop::from_media(
+                                    poster_img.is_some() && !crate::shell::modal_scrim_active(s),
+                                ),
                             )),
                     );
                 } else if let Some(mf) = mf_ref
@@ -1025,7 +1029,10 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                             )
                             .child(
                                 Btn::secondary("sg-trailer-retry", "Try again")
-                                    .glass(true)
+                                    .glass(
+                                        poster_img.is_some()
+                                            && !crate::shell::modal_scrim_active(s),
+                                    )
                                     .on_press(move |s: &mut AppState| {
                                         s.store_retry_trailer(trailer_idx);
                                     }),
@@ -1065,13 +1072,14 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                 match remote_image_status(s, url, 1440.0, scale) {
                     RemoteImageStatus::Ready(img) => {
                         art_surface = art_surface.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        let mut expand_badge = apply_glass(
+                        let mut expand_badge = apply_glass_over(
                             el().pin(None, None, Some(12.0), Some(12.0))
                                 .size(32.0, 32.0)
                                 .radius(RADIUS_PILL)
                                 .center()
                                 .child(icon_maximize(14.0, FG)),
                             ExoGlass::ClearMedia,
+                            GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
                         );
                         if !gamepad {
                             expand_badge = expand_badge.group_opacity(0.0, 1.0);
@@ -1409,7 +1417,9 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         }
     }
 
-    let counter = apply_glass(
+    let lb_glass = !crate::shell::modal_scrim_active(s);
+    let lb_backdrop = GlassBackdrop::from_media(lb_glass);
+    let counter = apply_glass_over(
         el().key("store-lightbox-counter")
             .role("status")
             .live_region(LiveRegion::Polite)
@@ -1423,6 +1433,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .color(FG),
             ),
         ExoGlass::Control,
+        lb_backdrop,
     );
 
     let close_btn = IconBtn::secondary(
@@ -1430,7 +1441,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         "Close screenshot viewer",
         icon_close(16.0, FG),
     )
-    .glass(true)
+    .glass(lb_glass)
     .on_press(|s: &mut AppState| s.store_close_lightbox())
     .autofocus();
 
@@ -1449,14 +1460,14 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             "Previous screenshot",
             icon_chevron_left(18.0, FG),
         )
-        .glass(true)
+        .glass(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(-1));
         let next = IconBtn::secondary(
             "store-lightbox-next",
             "Next screenshot",
             icon_chevron_right(18.0, FG),
         )
-        .glass(true)
+        .glass(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(1));
         stage_row = stage_row.child(prev).child(image_box).child(next);
     } else {

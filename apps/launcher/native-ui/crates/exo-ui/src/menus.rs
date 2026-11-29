@@ -8,7 +8,7 @@ use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
     ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
-    context_menu_layers_live, fg_faint, fg_muted, icon_bell_off, icon_camera, icon_chat,
+    context_menu_layers_live_over, fg_faint, fg_muted, icon_bell_off, icon_camera, icon_chat,
     icon_chevron_left, icon_chevron_right, icon_copy, icon_download, icon_edit, icon_eye,
     icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_key,
     icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh, icon_replay, icon_reply,
@@ -2130,7 +2130,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             }
         }),
     };
-    context_menu_layers_live(spec, &live_refs)
+    context_menu_layers_live_over(spec, &live_refs, crate::shell::top_bar_backdrop(s))
 }
 
 pub fn library_more_overlay(s: &AppState) -> Vec<El> {
@@ -2178,7 +2178,7 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
         ("home-more-btn", Side::Bottom)
     };
 
-    context_menu_layers_live(
+    context_menu_layers_live_over(
         ContextMenuSpec {
             id: "library-more".into(),
             anchor: MenuAnchor::Element {
@@ -2196,6 +2196,7 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
+        crate::shell::top_bar_backdrop(s),
     )
 }
 
@@ -2228,7 +2229,7 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
         ("home-add-btn", Side::Bottom)
     };
 
-    context_menu_layers_live(
+    context_menu_layers_live_over(
         ContextMenuSpec {
             id: "library-add".into(),
             anchor: MenuAnchor::Element {
@@ -2246,6 +2247,7 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
+        crate::shell::top_bar_backdrop(s),
     )
 }
 
@@ -2361,7 +2363,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                         s.lib.picked.clear();
                     }),
             ));
-            context_menu_layers_live(
+            context_menu_layers_live_over(
                 ContextMenuSpec {
                     id: "dd-library-sort".into(),
                     anchor: MenuAnchor::Element {
@@ -2379,6 +2381,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                     on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
                 },
                 &["top-bar", "sort-cycle"],
+                crate::shell::top_bar_backdrop(s),
             )
         }
         OpenDropdown::GameDisplayMode

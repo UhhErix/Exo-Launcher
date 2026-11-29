@@ -31,6 +31,20 @@ internal sealed partial class LeftoverScan
         internal List<(string Ext, string ProgId)> Choices { get; init; } = [];
     }
 
+    private static readonly HashSet<string> RunKeyPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+        @"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce",
+        @"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+        @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+        @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+        @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+        @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+        @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce",
+    };
+
+    private static bool IsRunKeyPath(string keyPath) => RunKeyPaths.Contains(keyPath);
+
     // Windows' records of a program by its path, in a value's name or data: the name cache, compatibility, startup, recent apps.
     private static readonly string[] UserValues =
     [
@@ -223,6 +237,7 @@ internal sealed partial class LeftoverScan
             if (!Directory.Exists(full)) continue;
             foreach (var link in Matching(full, "*.lnk", recurse))
                 if (ShortcutTarget(link) is { } target) shortcuts.Add((link, target, machine));
+                else if (ShortcutWorkingDir(link) is { } workDir) shortcuts.Add((link, workDir, machine));
             foreach (var link in Matching(full, "*.url", recurse))
                 if (InternetShortcut(link) is { } target) shortcuts.Add((link, target, machine));
         }
@@ -449,17 +464,27 @@ internal sealed partial class LeftoverScan
             if (BitConverter.ToUInt32(bytes, 0) != 0x4C) return null;
             var flags = BitConverter.ToUInt32(bytes, 0x14);
             var at = 0x4C;
-            if ((flags & 0x1) != 0) at += 2 + BitConverter.ToUInt16(bytes, at);
+            if ((flags & 0x1) != 0)
+            {
+                if (at + 2 > bytes.Length) return null;
+                at += 2 + BitConverter.ToUInt16(bytes, at);
+            }
             if ((flags & 0x2) != 0)
             {
+                if (at < 0 || at + 0x1C > bytes.Length) return null;
                 var start = at;
                 var size = (int)BitConverter.ToUInt32(bytes, start);
+                if (size < 0x1C || start + size > bytes.Length) return null;
                 var header = BitConverter.ToUInt32(bytes, start + 4);
                 if ((BitConverter.ToUInt32(bytes, start + 8) & 0x1) != 0)
                 {
-                    if (header >= 0x24 && BitConverter.ToUInt32(bytes, start + 0x1C) is var wide and > 0) return Unicode(bytes, start + (int)wide);
-                    var local = Ansi(bytes, start + (int)BitConverter.ToUInt32(bytes, start + 0x10));
-                    var suffix = Ansi(bytes, start + (int)BitConverter.ToUInt32(bytes, start + 0x18));
+                    if (header >= 0x24 && start + 0x20 <= bytes.Length && BitConverter.ToUInt32(bytes, start + 0x1C) is var wide and > 0 && start + (int)wide < bytes.Length)
+                        return Unicode(bytes, start + (int)wide);
+                    var localOff = (int)BitConverter.ToUInt32(bytes, start + 0x10);
+                    var suffixOff = (int)BitConverter.ToUInt32(bytes, start + 0x18);
+                    if (localOff < 0 || suffixOff < 0 || start + localOff >= bytes.Length || start + suffixOff >= bytes.Length) return null;
+                    var local = Ansi(bytes, start + localOff);
+                    var suffix = Ansi(bytes, start + suffixOff);
                     return local + suffix;
                 }
                 at = start + size;
@@ -467,9 +492,15 @@ internal sealed partial class LeftoverScan
             if (!relativeToo) return null;
             // StringData: the name first (when there is one), then the path relative to the shortcut.
             var unicode = (flags & 0x80) != 0;
-            if ((flags & 0x4) != 0) at += 2 + BitConverter.ToUInt16(bytes, at) * (unicode ? 2 : 1);
-            if ((flags & 0x8) == 0) return null;
+            var charSize = unicode ? 2 : 1;
+            if ((flags & 0x4) != 0)
+            {
+                if (at < 0 || at + 2 > bytes.Length) return null;
+                at += 2 + BitConverter.ToUInt16(bytes, at) * charSize;
+            }
+            if ((flags & 0x8) == 0 || at < 0 || at + 2 > bytes.Length) return null;
             var count = BitConverter.ToUInt16(bytes, at);
+            if (at + 2 + count * charSize > bytes.Length) return null;
             var relative = unicode ? Encoding.Unicode.GetString(bytes, at + 2, count * 2) : Encoding.Default.GetString(bytes, at + 2, count);
             return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(link)!, relative));
         }
@@ -487,5 +518,49 @@ internal sealed partial class LeftoverScan
             var end = Array.IndexOf(bytes, (byte)0, at);
             return Encoding.Default.GetString(bytes, at, (end < 0 ? bytes.Length : end) - at);
         }
+    }
+
+    internal static string? ShortcutWorkingDir(string link)
+    {
+        try
+        {
+            var info = new FileInfo(link);
+            if (info.Length is < 0x4C or > 1 << 20) return null;
+            var bytes = File.ReadAllBytes(link);
+            if (BitConverter.ToUInt32(bytes, 0) != 0x4C) return null;
+            var flags = BitConverter.ToUInt32(bytes, 0x14);
+            if ((flags & 0x10) == 0) return null;
+            var at = 0x4C;
+            if ((flags & 0x1) != 0)
+            {
+                if (at + 2 > bytes.Length) return null;
+                at += 2 + BitConverter.ToUInt16(bytes, at);
+            }
+            if ((flags & 0x2) != 0)
+            {
+                if (at < 0 || at + 4 > bytes.Length) return null;
+                var size = (int)BitConverter.ToUInt32(bytes, at);
+                if (size < 4 || at + size > bytes.Length) return null;
+                at += size;
+            }
+            var unicode = (flags & 0x80) != 0;
+            var charSize = unicode ? 2 : 1;
+            if ((flags & 0x4) != 0)
+            {
+                if (at < 0 || at + 2 > bytes.Length) return null;
+                at += 2 + BitConverter.ToUInt16(bytes, at) * charSize;
+            }
+            if ((flags & 0x8) != 0)
+            {
+                if (at < 0 || at + 2 > bytes.Length) return null;
+                at += 2 + BitConverter.ToUInt16(bytes, at) * charSize;
+            }
+            if (at < 0 || at + 2 > bytes.Length) return null;
+            var count = BitConverter.ToUInt16(bytes, at);
+            if (count == 0 || at + 2 + count * charSize > bytes.Length) return null;
+            var workingDir = unicode ? Encoding.Unicode.GetString(bytes, at + 2, count * 2) : Encoding.Default.GetString(bytes, at + 2, count);
+            return Path.IsPathFullyQualified(workingDir) ? workingDir : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
 }

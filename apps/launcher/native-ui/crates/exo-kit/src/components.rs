@@ -1,14 +1,14 @@
 use crate::button::{Btn, Chip, IconBtn};
-use crate::glass::{ExoGlass, apply_glass};
+use crate::glass::{ExoGlass, GlassBackdrop, apply_glass_over};
 use crate::icons::{icon_close, icon_minimize, icon_win_maximize, icon_win_restore};
 use crate::layout::ListRow;
 use crate::tokens::{
     ACTIVITY_PERIOD, BG, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, PRESS_SCALE,
     PRIMARY_FG, PROGRESS_H, PROGRESS_RADIUS, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
-    SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, SWITCH_COMPACT_H, SWITCH_COMPACT_HIT_H,
-    SWITCH_COMPACT_KNOB, SWITCH_COMPACT_W, SWITCH_H, SWITCH_KNOB, SWITCH_W, TITLEBAR_HEIGHT,
-    TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, good, hover_fill, pressed_fill,
-    primary_hover_fill, primary_press_fill, selected_fill, subtle_fill, surface_card, track_fill,
+    SPRING_MOVE, SPRING_POPOVER, SPRING_QUICK, SPRING_SMOOTH, SWITCH_COMPACT_H,
+    SWITCH_COMPACT_HIT_H, SWITCH_COMPACT_KNOB, SWITCH_COMPACT_W, SWITCH_H, SWITCH_KNOB, SWITCH_W,
+    TITLEBAR_HEIGHT, TRANSPARENT, bad, card_border, fg_muted, focus_ring_color, good, hover_fill,
+    pressed_fill, primary_hover_fill, primary_press_fill, selected_fill, surface_card, track_fill,
     type_section, type_small, warn,
 };
 use rune::{
@@ -92,7 +92,7 @@ pub fn popover_transition_from(anchor: Vec2) -> Transition {
     enter.insertion.offset = slide;
     let exit =
         Transition::scale_anchor(0.965, anchor).combined(Transition::offset(slide.x, slide.y));
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_POPOVER, SPRING_QUICK))
 }
 
 pub fn modal_scrim_transition() -> Transition {
@@ -101,13 +101,17 @@ pub fn modal_scrim_transition() -> Transition {
 }
 
 pub fn modal_card_transition() -> Transition {
-    let mut enter = glass_enter(0.965, Vec2::new(0.5, 0.5));
-    enter.insertion.offset = Vec2::new(0.0, 10.0);
-    let exit = Transition::scale(0.965).combined(Transition::offset(0.0, 6.0));
+    let mut enter = glass_enter(0.97, Vec2::new(0.5, 0.5));
+    enter.insertion.offset = Vec2::new(0.0, 8.0);
+    let exit = Transition::scale(0.97).combined(Transition::offset(0.0, 5.0));
     Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
 }
 
 pub fn glass_capsule(key: &'static str) -> El {
+    glass_capsule_over(key, GlassBackdrop::Media)
+}
+
+pub fn glass_capsule_over(key: &'static str, backdrop: GlassBackdrop) -> El {
     let capsule = row()
         .key(key)
         .h(36.0)
@@ -115,10 +119,14 @@ pub fn glass_capsule(key: &'static str) -> El {
         .gap(2.0)
         .center_y()
         .radius(RADIUS_PILL);
-    apply_glass(capsule, ExoGlass::Bar)
+    apply_glass_over(capsule, ExoGlass::Bar, backdrop)
 }
 
 pub fn glass_panel(key: impl Into<String>, width: f32) -> El {
+    glass_panel_over(key, width, GlassBackdrop::Black)
+}
+
+pub fn glass_panel_over(key: impl Into<String>, width: f32, backdrop: GlassBackdrop) -> El {
     let panel = rune::col()
         .key(key)
         .w(width)
@@ -127,7 +135,7 @@ pub fn glass_panel(key: impl Into<String>, width: f32) -> El {
         .clip_rounded(RADIUS_PANEL)
         .hit()
         .cursor(Cursor::Default);
-    apply_glass(panel, ExoGlass::Panel)
+    apply_glass_over(panel, ExoGlass::Panel, backdrop)
 }
 
 pub fn amoled_card(radius: f32) -> El {
@@ -159,7 +167,6 @@ pub fn exo_play_button(key: &'static str, label: &'static str, icon: Option<El>)
         .fill(FG)
         .hover(primary_hover_fill())
         .press(primary_press_fill())
-        .shadow(2.0, 10.0, BG.alpha(0.35))
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK);
     if let Some(ic) = icon {
@@ -389,7 +396,6 @@ impl Switch {
             .size(knob_sz, knob_sz)
             .radius(knob_sz * 0.5)
             .fill(FG)
-            .shadow(1.0, 3.0, BG.alpha(0.35))
             .absolute(knob_x, inset)
             .motion(SPRING_MOVE);
 
@@ -493,7 +499,6 @@ pub fn switch_track(on: bool) -> El {
         .size(SWITCH_KNOB, SWITCH_KNOB)
         .radius(SWITCH_KNOB * 0.5)
         .fill(FG)
-        .shadow(1.0, 3.0, BG.alpha(0.35))
         .absolute(
             if on {
                 SWITCH_W - SWITCH_KNOB - inset
@@ -604,7 +609,7 @@ pub fn status_badge(label: String, tone: BadgeTone) -> El {
         BadgeTone::Good => (good().alpha(0.14), good(), good().alpha(0.30)),
         BadgeTone::Warn => (warn().alpha(0.14), warn(), warn().alpha(0.30)),
         BadgeTone::Bad => (bad().alpha(0.14), bad(), bad().alpha(0.32)),
-        BadgeTone::Neutral => (subtle_fill(), fg_muted(), card_border()),
+        BadgeTone::Neutral => (BG, fg_muted(), card_border()),
     };
     el().h(22.0)
         .px(9.0)
