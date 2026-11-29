@@ -280,6 +280,7 @@ struct PauseGateState {
 pub struct PauseController {
     inner: Arc<(Mutex<PauseGateState>, Condvar)>,
     cancel_flag: Arc<AtomicBool>,
+    paused_flag: Arc<AtomicBool>,
 }
 
 impl Default for PauseController {
@@ -293,6 +294,7 @@ impl PauseController {
         Self {
             inner: Arc::new((Mutex::new(PauseGateState::default()), Condvar::new())),
             cancel_flag: Arc::new(AtomicBool::new(false)),
+            paused_flag: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -302,6 +304,7 @@ impl PauseController {
 
     pub fn reset(&self) {
         self.cancel_flag.store(false, Ordering::Release);
+        self.paused_flag.store(false, Ordering::Release);
         if let Ok(mut g) = self.inner.0.lock() {
             g.paused = false;
             g.reason = None;
@@ -311,6 +314,7 @@ impl PauseController {
     }
 
     pub fn pause(&self, reason: PauseReason) {
+        self.paused_flag.store(true, Ordering::Release);
         if let Ok(mut g) = self.inner.0.lock() {
             g.paused = true;
             g.reason = Some(reason);
@@ -319,6 +323,7 @@ impl PauseController {
     }
 
     pub fn resume(&self) {
+        self.paused_flag.store(false, Ordering::Release);
         if let Ok(mut g) = self.inner.0.lock() {
             g.paused = false;
             g.reason = None;
@@ -328,11 +333,16 @@ impl PauseController {
 
     pub fn cancel(&self) {
         self.cancel_flag.store(true, Ordering::Release);
+        self.paused_flag.store(false, Ordering::Release);
         if let Ok(mut g) = self.inner.0.lock() {
             g.cancelled = true;
             g.paused = false;
             self.inner.1.notify_all();
         }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused_flag.load(Ordering::Acquire)
     }
 
     pub fn is_cancelled(&self) -> bool {

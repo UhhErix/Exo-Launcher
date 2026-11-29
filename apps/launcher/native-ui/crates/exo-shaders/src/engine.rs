@@ -1077,6 +1077,8 @@ fn emit_event(state: &mut EngineState, event: EngineEvent) {
 
 fn compute_capabilities(state: &EngineState) -> Capabilities {
     let fossilize_available = detect_default_steam_root().is_some();
+    let worker_available =
+        crate::worker::resolve_worker_command(state.config.worker_exe.as_deref()).is_some();
     let recorder_available = state
         .config
         .recorder_dll_path
@@ -1093,7 +1095,7 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
             windows_cleanup_guard: false,
             asd_probe: true,
             asd_cloud_download: false,
-            isolated_d3d12_worker: false,
+            isolated_d3d12_worker: worker_available,
             before_first_play_ue: false,
             before_first_play_dx_standalone: false,
             before_first_play_fossilize: fossilize_available,

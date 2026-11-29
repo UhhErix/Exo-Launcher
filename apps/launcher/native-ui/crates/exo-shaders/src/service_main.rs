@@ -78,6 +78,10 @@ fn emit_line(out: &mut impl Write, val: &Value) {
 }
 
 fn main() -> ExitCode {
+    if env::args().any(|a| a == "--shader-worker") {
+        let code = exo_shaders::worker::run_worker_stdio();
+        return ExitCode::from(code.clamp(0, 255) as u8);
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {

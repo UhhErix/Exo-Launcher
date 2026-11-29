@@ -14,6 +14,7 @@ pub mod pso_store;
 pub mod scheduler;
 pub mod types;
 pub mod ue_archive;
+pub mod worker;
 
 pub use engine::Engine;
 pub use types::{
