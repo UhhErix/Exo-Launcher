@@ -1,6 +1,6 @@
 # .NET 11 release readiness
 
-`global.json` pins the stable .NET 10 SDK (`10.0.403`, `rollForward: latestFeature`, no
+`global.json` pins the stable .NET 10 SDK (`10.0.404`, `rollForward: latestFeature`, no
 prereleases), so any newer 10.0 SDK builds it too. .NET 11 comes in only as a stable
 release that passes release validation, not as a preview or RC.
 As of October 28, 2026, the official [.NET 11 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/11.0)
