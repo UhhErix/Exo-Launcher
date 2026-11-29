@@ -6,7 +6,7 @@ const FRAME = /^\s*at\s+(.+?)\s*$/
 const ERROR_LINE = /^Error \([^)]*\):\s*(.*)$/
 const CI_OS_BUILD = /^10\.0\.26100(?:\.|$)/
 const CI_RUNNER_MARKER = /\b(?:windows-2025|GITHUB_ACTIONS|RUNNER_[A-Z0-9_]+|runner-[a-z0-9-]+)\b/i
-const TEST_SUITE_LOG = /\b(?:GpuPreferenceTests|WootingTests)\b/
+const TEST_SUITE_LOG = /\b(?:GpuPreferenceTests|WootingTests|ExoCinema\.Tests|ExoLauncher\.Tests|SmokeTestException)\b|test: the suite's own log/
 const PLUMBING_FRAMES = [
   /^System\.Runtime\.CompilerServices\./,
   /^System\.Runtime\.ExceptionServices\.ExceptionDispatchInfo\./,
@@ -92,6 +92,7 @@ export function errorMessageOf(report) {
 export function isTestRun(report) {
   if (!report || typeof report !== 'object') return false
   if (String(report.version ?? '').trim() === '9.9.9') return true
+  if (String(report.errorType ?? '').trim() === 'SmokeTestException') return true
   const excerpt = String(report.excerpt ?? '')
   if (TEST_SUITE_LOG.test(excerpt)) return true
   if (CI_OS_BUILD.test(String(report.osBuild ?? '')) && CI_RUNNER_MARKER.test(excerpt)) return true
