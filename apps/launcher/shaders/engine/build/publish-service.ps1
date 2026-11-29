@@ -27,7 +27,7 @@ param(
     [string]$NativeFrom = (Join-Path $PSScriptRoot '..\prebuilt'),
     [string]$Out,
     # Every assembly's version. Core's test hooks (SCSK_TEST_HOOKS) build in only under 0.0.0-internal, a plain build's.
-    [string]$Version = '1.4.8-exo.1',
+    [string]$Version = '1.4.9-exo.1',
     [switch]$SkipCli
 )
 
