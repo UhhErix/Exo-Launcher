@@ -1,0 +1,201 @@
+# Exo Shaders combined engine architecture
+
+## 1. Licence and clean-room wall
+
+Exo Shaders' next-generation engine is **MIT-licensed**, built clean-room from scratch in Rust as a standalone process (`exo-shaders-service.exe`) speaking Exo's existing NDJSON stdio contract ([CONTRACT.md](../../shaders/engine/CONTRACT.md)).
+
+To preserve a clean legal boundary between GPL-3.0-or-later code and Exo's MIT codebase:
+
+1. **This authoring thread's boundary:** this thread inspected upstream SCSKiller's GPL-3.0-or-later source and therefore wrote **only** the clean-room functional specification ([exo-shaders-spec.md](exo-shaders-spec.md)), this requirements and architecture document, and the black-box acceptance gate ([tools/shaders-gate/](../../tools/shaders-gate/README.md)). Zero engine source code was written or modified by this thread. The temporary upstream clone was deleted once specification writing began.
+2. **Implementer isolation rule:** the implementer thread building the MIT Rust engine is strictly forbidden from reading upstream SCSKiller's source code, any file under `apps\launcher\shaders\` other than `apps\launcher\shaders\engine\CONTRACT.md` (which Exo authored for host-service IPC), Epic Games' proprietary Unreal Engine source code, or any working notes from this thread.
+3. **Permissive third-party references:** the implementer may read and port from MIT and Apache-2.0 libraries listed in [exo-shaders-spec.md](exo-shaders-spec.md) Section 12 (for example CUE4Parse under Apache-2.0 excluding game keys, ValveSoftware/Fossilize under MIT, ValveResourceFormat under MIT, DirectXShaderCompiler under Apache-2.0 with LLVM exception / NCSA, AMD AGS SDK under MIT, NVIDIA NVAPI headers) with proper notices in `THIRD_PARTY_NOTICES`.
+4. **Interim shipping arrangement:** until the clean-room MIT Rust engine passes every milestone and the black-box acceptance gate, Exo Launcher continues to ship the existing separate out-of-process GPL-3.0-or-later fork (`apps\launcher\shaders\`) over stdio with its published source archive. No GPL code is ever linked into `ExoLauncher\`, `ui\`, `exo-ui`, or any MIT Rust crate.
+
+## 2. Measured baseline and current state
+
+All fork figures below were measured black-box by spawning the published fork executable (`ExoShaders.Service.exe` `1.4.8-exo.1`, .NET 10 ReadyToRun win-x64 self-contained plus native helpers) through [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) against isolated temporary data directories and synthetic fixtures on this Windows 11 x64 PC. No games were started.
+
+### 2.1 Shipped .NET fork (black-box observations)
+
+| Metric | Measured baseline | Notes |
+| --- | --- | --- |
+| Shipped install footprint | `129.15 MB` (`256 files`) | Self-contained .NET 10 runtime, ReadyToRun assemblies, VC++ runtime, and native helper binaries |
+| Cold / warm start to `ready` | `482–831 ms` median across runs (`1,270 ms` first cold) | `906 ms` to first `state` snapshot |
+| Idle memory after start (`--safe`) | `32.4 MB` private (pre-scan) to `124.3 MB` private (after initial library load); `77.8 MB`+ working set | Grows substantially once the initial library scan populates managed heaps |
+| Full scan (`exo.library` + `scan`) | `26.9–51.2 s` | Includes scanning every installed store game on the PC in addition to synthetic fixtures |
+| Safety and board honesty gate | `PASS` | Refuses all protected classes without writing to refused folders; never falsely reports `compiling` |
+
+Observed player-facing weaknesses of the shipped .NET fork:
+
+- **Large install footprint:** `129.15 MB` across `256` files duplicates a second self-contained .NET 10 runtime beside Exo Launcher.
+- **Slow startup:** ~`0.8–1.3 s` before `ready` and ~`0.9 s` before the first `state` snapshot whenever the user clicks Refresh or Compile.
+- **Coarse scheduling and no thermal guard:** idle checks poll on a 500 ms timer and have no GPU temperature pause/abort guard (`> 78 °C` pause / `>= 80 °C` abort).
+- **Maintenance and licence overhead:** shipping a separate GPL-3.0-or-later add-on requires dedicated source archive packaging, R2 publication, and ongoing upstream three-way merges.
+- **Broad upstream surface:** upstream features Exo refuses by policy (risk sessions, offline anti-cheat bypasses, community server uploads) still live inside the compiled dependency tree and must be continuously fenced off.
+
+### 2.2 Existing Rust skeleton on `main` (`native-ui/crates/exo-shaders`)
+
+Black-box measurement of `target\release\exo-shaders-service.exe` (`0.1.0`, ~2,470 lines):
+
+| Metric | Measured baseline | Notes |
+| --- | --- | --- |
+| Binary size | `0.45 MB` (`1 file`) | No engine readers, staging worker, or compiler payload yet |
+| Cold / warm start to `ready` | `61 ms` median (`154 ms` first cold, `61 ms`, `55 ms`) | `61 ms` to first `state` snapshot |
+| Idle memory (`--safe`) | `1.8 MB` private / `9.5 MB` working set | Minimal resident footprint |
+| Fixture scan (`exo.library` + `scan`) | `41 ms` | Scans only `exo.library` entries and driver cache dirs; does not discover stores or extract shaders |
+| Board honesty and contract gate | **FAIL (8 failures)** | Caught missing `CONTRACT.md` queue/game fields, stubbed `ok: true` replies (`driver.setCacheLimit` accepting index `9999`), unknown IDs sticking in `compiling`, uncompilable fixtures falsely marked `status=ready` and stuck in `compiling` with zero progress, and fake `game.verify` `started: true` |
+
+What is real on `main` today: DXGI hardware adapter query and driver version tracking (`driver_cache.rs`), parallel directory walk of Windows shader cache folders (`driver_cache.rs`), anti-cheat marker floor check (`policy.rs`), cooperative `< 50 ms` cancellation scheduler primitives (`scheduler.rs`), magic-byte header probes for `.pak`/`.utoc`/`.foz` (`ue_archive.rs`, `fossilize.rs`), and a synthetic HLSL compute PSO benchmark (`pso_dx12.rs`, `bench_main.rs`).
+
+What is broken or absent on `main`: zero real game shader extraction, zero staged driver-cache warming, synchronous single-threaded stdin dispatch, incomplete snapshot schema, and dishonest stub handlers that flip `compiling = true` while doing nothing.
+
+### 2.3 Existing Rust branch `origin/feat/native-polish-2` (commit `1210cee0`)
+
+Inspecting `origin/feat/native-polish-2` (+6,814 lines across `exo-shaders` and `exo-shaders-recorder`) shows useful reusable MIT primitives alongside three fundamental architectural gaps:
+
+- **Useful independent MIT modules:** NVAPI DRS query/set for NVIDIA shader cache size (`nvidia_drs.rs`), driver/adapter cache invalidation and backup pruning (`cache_guard.rs`), ASD status probing (`asd.rs`), Fossilize replay wrapper (`fossilize.rs`), and a Rust D3D12 COM proxy recorder (`exo-shaders-recorder`) with `.exopso`/`.exoplib` serialization (`pso_format.rs`, `pso_store.rs`).
+- **Gap 1 — no before-first-play extraction:** it still only sniffs `.pak`/`.utoc` headers to produce a synthetic count estimate; it cannot extract shaders or pipeline caches from Unreal, Unity, Source 2, or other game installs before first play.
+- **Gap 2 — wrong driver-cache key:** `compile_recorded_corpus` runs inside `exo-shaders-service.exe` instead of an isolated worker staged under the game's executable filename, so Windows GPU drivers key the cache to `exo-shaders-service.exe` rather than the game. The compiled `.exoplib` only helps when the recorder DLL remains loaded inside the game process, which is forbidden on every anti-cheat game and unnecessary on clean games when the driver cache is warmed properly.
+- **Gap 3 — blocking IPC and partial board schema:** `queue.start` executes synchronously inside the request loop without emitting `progress` events or full `CONTRACT.md` `queue` / `game` fields.
+
+## 3. Target clean-room architecture
+
+The combined engine combines **before-first-play read-only shader extraction and out-of-process driver-cache warming** (works on every supported engine, including non-Riot anti-cheat games, with zero files placed in the game folder) with **strictly gated opt-in recording** (clean, consented, Exo-launched sessions only, for engines or states that static reading cannot cover).
+
+```mermaid
+flowchart LR
+  UI["exo-ui Shader Board (MIT)"] -->|Named Pipe RPC| Host["ExoLauncher Host (MIT)\nAntiCheatCheck + ShadersAddon"]
+  Host -->|NDJSON stdio CONTRACT v1| Svc["exo-shaders-service.exe (MIT)\nControl, Discovery, Scheduler, Policy"]
+  Svc -->|Read-only I/O| InstallFiles["Installed Game Files\n(.pak, .utoc/.ucas, .ushaderbytecode,\n.upipelinecache, Unity, .foz, .vpk)"]
+  Svc -->|Spawns under Game.exe name| Warm["exo-shaders-warm.exe (MIT)\nStaged in %LOCALAPPDATA%\\ExoShaders\\stage"]
+  Warm -->|D3D12 / D3D11 / Vulkan| Driver["GPU Driver Disk Cache\n(NVIDIA DXCache / AMD DxcCache / Intel / D3DSCache)"]
+  Svc -.->|Clean + Consented + Exo Session ONLY| Rec["exo-shaders-recorder.dll (MIT)\nTracked SHA-256, removed on exit"]
+```
+
+### 3.1 Process and crate boundaries (all MIT)
+
+No shader engine crate is linked into `exo-ui` or `ExoLauncher`.
+
+| Component / crate | Binary / role | Responsibility |
+| --- | --- | --- |
+| `exo-shaders-core` | Library (MIT) | Protocol v1 NDJSON state machine, concurrent request dispatcher, honest progress tracker, store + `exo.library` discovery, defence-in-depth anti-cheat gate, DXGI/driver cache inventory, NVAPI DRS & cleanup guard, `< 50 ms` thermal/input/game/battery scheduler, verification coordinator |
+| `exo-shaders-readers` | Library (MIT) | Clean-room read-only parsers: DirectX Container (DXBC/DXIL `ISGN`/`OSGN`/`PSV0`/`RDAT`/`SHEX`), Unreal `.pak` / `.utoc` / `.ucas` / `.ushaderbytecode` / `.upipelinecache` (referencing CUE4Parse Apache-2.0 and public UE docs), Unity serialized / `UnityFS`, Steam Fossilize `.foz`, Source 2 `.vpk` / `.vcs`, Microsoft ASD `.sodb` / `.psdb` |
+| `exo-shaders-warm` | Binary `exo-shaders-warm.exe` (MIT) | Minimal native GPU worker staged under the target game's executable filename (plus Agility SDK `D3D12Core.dll` when present); creates D3D12/D3D11/Vulkan pipelines, isolates `DXGI_ERROR_DEVICE_REMOVED` / TDR faults, flushes cleanly on stop, runs cold-vs-warm verification probes |
+| `exo-shaders-service` | Binary `exo-shaders-service.exe` (MIT) | CLI entrypoint, single-instance mutex, stdin/stdout NDJSON loop, spawns and supervises `exo-shaders-warm.exe` and optional elevated helper |
+| `exo-shaders-recorder` | Optional cdylib `exo-shaders-recorder.dll` (MIT) | Minimal D3D12/D3D11 pass-through recorder and/or Vulkan implicit layer; deployed strictly for clean, consented, Exo-launched sessions and deleted by hash on exit |
+| `exo-shaders-probe` | Dev/test binary (MIT) | Clean-room hardware probe tool used by developers to measure GPU vendor cache keying, state sensitivity, and flush timing on real NVIDIA, AMD, and Intel GPUs |
+
+## 4. Before-first-play discovery, warming, and verification requirements
+
+Full format layouts and public references are defined in [exo-shaders-spec.md](exo-shaders-spec.md) Sections 5–7.
+
+### 4.1 Engine-family coverage order
+
+1. **Unreal Engine 4 and 5 (Milestone 2 — highest player impact):** read `.pak` and IoStore `.utoc`/`.ucas` archives read-only; extract `ShaderArchive-*.ushaderbytecode` libraries and `*.stable.upipelinecache` / local `*.upipelinecache` manifests; parse DXBC/DXIL containers (`ISGN`/`OSGN`/`PSV0`/`RDAT`/`SHEX`); synthesize D3D12/D3D11 pipeline inputs and warm via staged `exo-shaders-warm.exe`. Encrypted archives surface `needsAesKey` without bundling keys.
+2. **Vulkan / Steam Fossilize (Milestone 3):** discover valid `.foz` archives in Steam's `shadercache\<appId>\fozpipelinesv6\` or game folders; replay via `fossilize-replay` or native Vulkan replayer with `VK_EXT_pipeline_creation_cache_control` verification.
+3. **Unity (Milestone 3):** parse serialized assets and `UnityFS` bundles (`Shader` class 48, `ComputeShader` class 72), detect API from `BuildSettings` / `Player.log` / launch flags, warm D3D11 bytecode directly and D3D12 where root signatures are known or cleanly recorded.
+4. **Source 2 and Microsoft ASD (Milestone 4):** read `.vpk` / `.vcs` per MIT `ValveResourceFormat` specs (read-only, never recording on VAC titles), and integrate Windows 11 24H2+ Advanced Shader Delivery `.sodb`/`.psdb` compilation and lifecycle cleanup (`--asd-remove-all`, `game.asdUndo`).
+
+### 4.2 Warming and proving a pipeline reached the driver cache
+
+The engine must never mark a game `warmed` merely because `CreatePipelineState` returned `S_OK` inside the service process:
+
+1. **Stage under game identity:** copy/hard-link `exo-shaders-warm.exe` to `<dataDir>\stage\<run-id>\<GameExeName>.exe` (with the game's Agility SDK `D3D12\D3D12Core.dll` when shipped). Never place staging files inside the game directory.
+2. **Isolate crashes and flush cleanly:** on `DXGI_ERROR_DEVICE_REMOVED` or abnormal worker exit, resume from the last completed item, binary-search or isolate failing items, persist crash-culprit hashes per driver version, and always wait for graceful device release so asynchronous driver cache writers flush to disk.
+3. **Two-step verification:**
+   - Check driver cache directory metadata delta (file creation or size growth, without reading cache contents) after the staged worker exits.
+   - Spawn a second fresh staged worker under the same executable filename and time creation of a bounded sample (`200–1,200` pipelines). Confirm warm median latency drops into the cache-hit band (expected `< 5–20 ms` vs cold compilation) and record `sampled`, `hitRate`, `coldMedianMs`, `warmMedianMs`.
+   - For games where hardware probing indicates vendor-specific key requirements (such as AMD AGS registration or NVIDIA Aftermath debug flags), report honestly if the warm cannot yet be verified to reach the game (`needsFirstLaunch: true`) rather than claiming full coverage.
+
+### 4.3 When recording adds value and its non-negotiable safety gate
+
+Recording adds value when an engine builds D3D12 root signatures dynamically without static metadata, on state-dependent driver caches (AMD/Intel) where gameplay recordings capture exact render-target/blend/input-layout states, or for runtime-generated / ray-tracing shaders.
+
+Safety gate (all required simultaneously; enforced by both `ExoLauncher\Services\AntiCheatCheck.cs` and `exo-shaders-core`):
+
+- `AntiCheatCheck` reports **no anti-cheat** (`noRecorder` false, `antiCheatClass` clean offline; unknown/unreadable/possibly-VAC counts as protected; Riot and competitive PvP games always refused).
+- Player explicitly consented for that game.
+- Session was started by Exo Launcher.
+- Engine's own bounded read-only marker walk finds zero anti-cheat files/folders and completes without unreadable entries or truncation.
+- Zero files are ever written into a refused game's folder; every file written into a clean, consented game folder is tracked by SHA-256 and deleted on game exit or next startup.
+- Refused games (other than Riot) still get full before-first-play file-based precompilation.
+
+### 4.4 Scheduling, driver-update re-warming, and cache management
+
+- **Pause within 50 ms** on keyboard/mouse activity during idle runs (`GetLastInputInfo`), any library game launch, GPU temperature `> 78 °C` (abort `>= 80 °C`), battery power, or user `queue.pause`/`queue.stop`.
+- **Driver-update re-warm:** detect driver changes via persisted DXGI adapter + driver stamp, mark warmed games `stale`, emit `driverStale` notice, and compile only when Exo's `ShaderRebuildWatch` (`docs/architecture/shader-rebuild.md`) or the user starts the queue.
+- **Cache size management:** read-only cache inventory (`cache.inventory`), safe old-driver pruning (`cache.freeOldDriver`, refusing symlink targets and in-use files), NVIDIA cache limit via NVAPI DRS (`driver.setCacheLimit`, warning immediately when cache is disabled), and reversible Windows Disk Cleanup guard (`driver.setCleanupGuard`).
+
+## 5. Player-visible improvements and measurable acceptance criteria
+
+Every target below is enforced automatically by [tools/shaders-gate/run.mjs](../../tools/shaders-gate/run.mjs) comparing the candidate binary against the published fork binary on the same machine:
+
+| Player-visible improvement | Fork baseline (measured) | Clean-room MIT target | How measured |
+| --- | --- | --- | --- |
+| Faster startup on Compile / Refresh | `482–831 ms` median (`1,270 ms` first cold) | `<= 250 ms` median (stretch `< 100 ms`) and faster than fork | Black-box gate: spawn to `ready` across 3 cold starts |
+| Lower background memory | `32.4–124.3 MB` private | `<= 64 MB` private (stretch `< 20 MB`) and lower than fork | Black-box gate: private bytes after startup + settle |
+| Much smaller Exo install footprint | `129.15 MB` (`256 files`) | `<= 30 MB` total (stretch `< 15 MB`, `<= 5 files`) and smaller than fork | Black-box gate: recursive install dir bytes (excl. `.pdb`) |
+| Zero coverage regressions per engine family | Reference output per fixture | `0 misses` per shipped engine family vs fork | Black-box gate: differential parity across synthetic + local read-only fixtures |
+| Faster pause on input, game launch, and heat | 500 ms idle poll; no GPU temp guard | `<= 50 ms` pause on input, game launch, battery, or GPU `> 78 °C` (abort `>= 80 °C`) | Unit + scheduler latency tests (`< 50 ms`) |
+| Honest shader board (no stuck "Compiling") | Passes basic honesty; coarse progress | `0` false `compiling` states; live `pipelinesFound`/`Compiled`/`Failed`/`Skipped`, `bytesProcessed`, `currentFile`; explicit errors on unimplemented methods | Black-box gate: honesty & contract suite |
+| Zero anti-cheat risk surface | Upstream risk/offline modes exist in binary (fenced by policy) | Risk/offline bypasses absent from code; `0` violations and `0` file writes in refused dirs | Black-box gate: safety suite with SHA-256 directory tree diff |
+
+## 6. Board honesty contract and method-by-method status
+
+Honest status vocabulary:
+
+- **real**: performs the full intended operation and returns verified results.
+- **partial**: performs real work for a subset of inputs/engines and explicitly refuses the rest.
+- **stub**: returns a fake success or flips state flags without doing real work (forbidden in Milestone 1 and beyond).
+- **absent**: not implemented; must return a clear `"not supported yet"` error rather than succeeding silently.
+
+| Contract method | Current `main` skeleton | Milestone 1 (honest shell) | Milestone 2 (UE first path) | Full parity (Milestones 3–5) |
+| --- | --- | --- | --- | --- |
+| `snapshot` | partial (missing queue/game fields) | real | real | real |
+| `ui.visible` | partial (flag only, no pause of state events) | real | real | real |
+| `exitWhenIdle` | real | real | real | real |
+| `shutdown` | real | real | real | real |
+| `exo.library` | partial (drops `noRecorder`, no validation) | real | real | real |
+| `scan` | partial (driver dirs only, no store discovery) | real | real | real |
+| `cache.inventory` | absent | real | real | real |
+| `cache.refreshSizes` | absent | real | real | real |
+| `cache.freeOldDriver` | stub (`ok: true`) | real (or honest error if none) | real | real |
+| `game.compile` | stub (sets `compiling=true`) | honest error (`not supported yet`) | real (Unreal) / honest error (others) | real |
+| `queue.add` / `move` / `remove` | partial (no ID validation) | real (validates IDs & readiness) | real | real |
+| `queue.start` | stub (sets `compiling=true`) | honest refusal if nothing compilable | real (async worker + `progress`) | real |
+| `queue.pause` / `resume` / `stop` | stub (flips flags only) | real (controls scheduler/queue honestly) | real (`<= 50 ms` pause + graceful flush) | real |
+| `game.verify` / `verifyStop` | stub (`started: true`) | honest error (`no compile to verify`) | real (staged cold-vs-warm sample) | real |
+| `game.setAesKey` | absent | absent (`not supported yet`) | real (local key verify + store) | real |
+| `driver.setCacheLimit` | stub (`ok: true`) | real (NVAPI DRS read/set) | real | real |
+| `driver.setCleanupGuard` | stub (`ok: true`) | real (registry `Autorun` toggle) | real | real |
+| `asd.refresh` / `game.asdUndo` | stub (`ok: true`) | absent (`not supported yet`) | absent (`not supported yet`) | real |
+| `recorder.auto` / `recorder.set` | partial (`recorder.set` always errors) | real defence-in-depth refusal (`not supported yet` on clean games) | real refusal | real (clean consented Exo sessions only) |
+| `recorder.offline` / `startOffline` / `checkRisk` / `startRisk` | absent | permanently refused | permanently refused | permanently refused |
+| `sharing.*` | absent | permanently refused (local-only) | permanently refused | permanently refused |
+
+## 7. Testing strategy without running games
+
+No automated test or agent session ever launches a game or loads a recorder into a real game process. Proof comes from four layers:
+
+1. **Unit tests with tiny committed synthetic fixtures:** minimal valid PE64 stubs, synthetic `.pak` / `.utoc` / `.ushaderbytecode` / `.upipelinecache` / DXBC / DXIL / `.foz` / `.vpk` / anti-cheat directory trees built in code or tiny test vectors (kilobytes, zero copyrighted game data).
+2. **GPU warm-and-verify hardware tests (synthetic shaders only):** compile small synthetic HLSL shaders to DXBC/DXIL, warm them in a staged `exo-shaders-warm.exe` under a synthetic executable name, verify cache directory growth, and verify cold-vs-warm creation speedup in a second fresh staged process, plus TDR/cancel recovery tests.
+3. **Read-only local game fixture verification (developer PC, never committed):** pass `--local-game` paths pointing to games already installed on a developer PC to inspect archive parsing, shader extraction counts, and pipeline planning read-only without ever launching the game or committing any game bytes.
+4. **Black-box differential acceptance gate ([tools/shaders-gate/](../../tools/shaders-gate/README.md)):** runs the built fork service and the candidate MIT Rust service side-by-side over the public NDJSON contract on identical fixture sets, enforcing zero parity misses per engine family, startup time, idle memory, install size, find/compile time, safety (zero writes in refused folders), and board honesty.
+
+## 8. Milestones, research risks, and fork handoff
+
+| Milestone | Size | Scope | What stays the fork's job until this lands |
+| --- | --- | --- | --- |
+| **M1: Honest service shell** | medium | Full `CONTRACT.md` snapshot/queue/progress schema, concurrent stdin/stdout loop, real `exo.library` + store discovery + engine-family detection, real `cache.inventory` / `cache.freeOldDriver` / `driver.setCacheLimit` / `driver.setCleanupGuard`, `< 50 ms` scheduler (input, game launch, thermal, battery), defence-in-depth anti-cheat refusal tests, zero stub `ok: true` handlers. Passes gate safety, honesty, startup, memory, and size checks. | All shader extraction, planning, compilation, verification, and recording remain in the shipped GPL fork. |
+| **M2: Unreal Engine before-first-play path** | large | `exo-shaders-readers` (DXBC/DXIL container parser + Unreal `.pak`, `.utoc`/`.ucas`, `FShaderCodeArchive`/`FIoStoreShaderCodeArchive` `.ushaderbytecode`, `.stable.upipelinecache`, local `game.setAesKey`), root-signature synthesis for stock UE4/UE5 verified by `exo-shaders-probe`, `exo-shaders-warm.exe` staged worker with Agility SDK matching and TDR isolation, and `game.verify` cold-vs-warm proof. Differential parity verified on Unreal fixtures and read-only local UE installs. | Unity, Vulkan/Fossilize, Source 2, ASD, other proprietary engines, and opt-in recording stay in the fork. |
+| **M3: Vulkan/Fossilize and Unity** | medium | Steam `.foz` discovery and Fossilize replay with `VK_EXT_pipeline_creation_cache_control` verification; Unity serialized / `UnityFS` shader extraction, `Player.log` API detection, and D3D11 staged warming. | Source 2, ASD, proprietary engines, AMD/Intel state-dependent recording stay in the fork. |
+| **M4: Source 2, Microsoft ASD, and driver-update re-warm** | medium | Source 2 `.vpk`/`.vcs` reader (read-only on VAC titles); Windows 11 24H2+ ASD `.sodb`/`.psdb` refresh and `--asd-remove-all`; full end-to-end integration with Exo's `ShaderRebuildWatch`. | Opt-in recording and non-public proprietary engines stay in the fork. |
+| **M5: Optional clean-game MIT recorder and cutover** | large | Strictly gated MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through + Vulkan `vk_loader_settings.json` layer) for clean, consented, Exo-launched sessions only, with SHA-256 tracked cleanup and crash recovery; full black-box gate pass across all target engine families; switch `Build-ShadersEngine.ps1` from fork to MIT Rust engine. | Fork is retired only after M5 passes the full black-box gate and owner signs off on coverage. |
+
+### Research risks (require empirical investigation, not just implementation)
+
+1. **Vendor GPU driver cache-keying behaviour:** NVIDIA, AMD, and Intel do not publish complete specifications of which D3D12/D3D11 state fields, Agility SDK flags, AMD AGS registrations, NVIDIA Aftermath flags, or Windows `D3DSCache` behaviours alter cache lookup keys. Mitigated by building `exo-shaders-probe` early in M2 to measure each vendor's real driver behaviour cleanly.
+2. **Unreal Engine version and fork root-signature variance:** UE 4.2x through 5.8 evolved root-signature parameter ordering, bindless heap flags, and static samplers across releases and studio forks, and Epic's engine source cannot be copied into an MIT crate. Mitigated by deriving stock UE4/UE5 layouts empirically from public docs + shader `PSV0`/`SHEX` bindings + clean sample runs, and flagging unverified forks honestly until observed.
+3. **Oodle decompression licensing:** many UE5 `.utoc`/`.ucas` archives use Oodle compression, which is proprietary. An MIT crate cannot vendor proprietary Oodle code; the engine must either load a clean permissive decompressor where legally available or reuse Exo's documented hash-pinned codec download path (listed in [PRIVACY.md](../../PRIVACY.md)) with clear status when absent.
+4. **Packaged (Xbox / AppX) cache identity:** warming under an AppX package identity requires Windows desktop AppX activation APIs whose behaviour differs across Windows builds and must be tested cleanly against a non-game test package.
+5. **Coverage tail of proprietary engines:** engines without public formats or permissive OSS parsers (RE Engine, Frostbite, Snowdrop, Northlight, REDengine, CryEngine, etc.) cannot be precompiled before first play without independent format research or safe opt-in recording on clean games. The owner must decide at M5 cutover whether Exo retires the fork once Unreal + Unity + Vulkan/Fossilize + Source 2 + ASD + clean-game recording reach parity, or keeps the fork until additional engines are covered.
