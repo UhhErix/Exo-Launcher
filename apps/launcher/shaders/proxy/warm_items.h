@@ -33,13 +33,3 @@ inline bool journal_first_unfinished(const uint8_t* b, uint64_t size, uint64_t p
     from = j;
     return true;
 }
-
-// The items the journal's bytes show finished (created, failed or skipped): the start watchdog's progress after the start.
-inline bool journal_finished_count(const uint8_t* b, uint64_t size, uint64_t pid, uint64_t& count) {
-    ItemsHeader h;
-    if (!journal_check(b, size, pid, h)) return false;
-    uint64_t c = 0;
-    for (uint64_t j = 0; j < h.n12; ++j) c += item_finished(b[sizeof h + j]);
-    count = c;
-    return true;
-}
