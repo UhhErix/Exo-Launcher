@@ -19,6 +19,7 @@ internal static class UpdateStartupHealth
     /// (a scanner holding the folder for a second must not have the updater take a working build for a dead one).</summary>
     internal static void UiReady(string version)
     {
+        StartupGate.SignalUiReady();
         if (!Requested || Interlocked.Exchange(ref _reported, 1) == 1) return;
         _ = Task.Run(async () =>
         {
@@ -64,14 +65,8 @@ internal static class UpdateStartupHealth
             var age = DateTimeOffset.UtcNow - created;
             if (age < TimeSpan.Zero || age > TimeSpan.FromMinutes(5)) return false;
             var receipt = Path.Combine(root, "update-health-" + nonce + ".json");
-            var temporary = receipt + ".tmp-" + Guid.NewGuid().ToString("N");
-            try
-            {
-                File.WriteAllText(temporary, JsonSerializer.Serialize(new { schema = 1, nonce, version = asked, processId, executable, healthy = true }));
-                File.Move(temporary, receipt, overwrite: true);
-                return true;
-            }
-            finally { if (File.Exists(temporary)) DeletionGate.DeleteFile(temporary); }
+            AtomicFile.WriteJson(receipt, new { schema = 1, nonce, version = asked, processId, executable, healthy = true });
+            return true;
         }
         catch (Exception ex)
         {

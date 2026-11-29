@@ -271,13 +271,9 @@ public sealed class AppServices
         Setups.Start(Launcher, _lifetime.Token);
         _ = Task.Run(async () =>
         {
-            // Saved downloads resume once the library can answer for them: a
-            // resume checks the game against the current library first.
             try
             {
-                for (var waited = 0; waited < 60 && Library.PeekCachedLibrary().Count == 0; waited++)
-                    await Task.Delay(1000, _lifetime.Token).ConfigureAwait(false);
-                await Task.Delay(2000, _lifetime.Token).ConfigureAwait(false);
+                await Library.WaitForFirstSnapshotAsync(TimeSpan.FromSeconds(60), _lifetime.Token).ConfigureAwait(false);
                 Launcher.ResumeAfterRestart();
             }
             catch (OperationCanceledException) { }

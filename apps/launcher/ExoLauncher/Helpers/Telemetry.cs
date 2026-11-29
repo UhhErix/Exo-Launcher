@@ -576,13 +576,8 @@ internal static partial class Telemetry
         return null;
     }
 
-    private static void WriteAtomic(string path, string text)
-    {
-        Directory.CreateDirectory(Dir);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
-    }
+    private static void WriteAtomic(string path, string text) =>
+        AtomicFile.WriteAllText(path, text);
 
     private static void TryDelete(string path)
     {

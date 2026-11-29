@@ -364,9 +364,7 @@ internal sealed partial class NetworkTune(NetworkTune.IAdapters adapters, Networ
     {
         try
         {
-            var temp = backupPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(backup));
-            File.Move(temp, backupPath, overwrite: true);
+            AtomicFile.WriteAllText(backupPath, JsonSerializer.Serialize(backup));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

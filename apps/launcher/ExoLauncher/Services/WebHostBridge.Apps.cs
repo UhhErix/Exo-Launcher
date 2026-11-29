@@ -210,8 +210,7 @@ public sealed partial class WebHostBridge
         try
         {
             var kept = pictures.Count > 400 ? pictures.Where(pair => IconsShown.ContainsKey(pair.Key)) : pictures;
-            File.WriteAllText(IconPicturesPath + ".tmp", JsonSerializer.Serialize(kept.ToDictionary(pair => pair.Key, pair => pair.Value)));
-            File.Move(IconPicturesPath + ".tmp", IconPicturesPath, overwrite: true);
+            AtomicFile.WriteAllText(IconPicturesPath, JsonSerializer.Serialize(kept.ToDictionary(pair => pair.Key, pair => pair.Value)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Apps: icons not saved: " + ex.Message); }
     }

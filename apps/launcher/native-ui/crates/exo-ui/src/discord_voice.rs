@@ -5,7 +5,7 @@ use crate::discord_threads::{
     dc_drawer_transition, dc_finish_modal, dc_modal_size, dc_scroll_fade, dc_window_bounds,
 };
 use crate::discord_voice_state::{GoLiveTab, VoicePanel};
-use crate::state::{AppState, ContextMenuTarget, Room};
+use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
     BG, Btn, BtnKind, CARD_PAD_X, CARD_PAD_Y, Chip, DISABLED_ALPHA, ExoGlass, FG,
     FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
@@ -492,7 +492,7 @@ fn participant_tile(
                 .py(3.0)
                 .radius(RADIUS_PILL)
                 .fill(bad())
-                .child(text("Live").font(type_label()).color(FG)),
+                .child(text("Live").font(type_label()).color(PRIMARY_FG)),
         );
     }
 
@@ -2638,211 +2638,6 @@ pub fn voice_stage_view(
         .gap(12.0)
         .child(voice_pane)
         .child(chat_pane)
-}
-
-pub fn island_call_capsule(s: &AppState) -> Option<El> {
-    if s.room == Room::Discord || s.discord.voice.state == "off" {
-        return None;
-    }
-    let connected = s.discord.voice.state == "connected";
-    let muted = s.discord.voice.muted;
-    let deaf = s.discord.voice.deafened;
-    let streaming = s.discord.voice_ui.golive_state != "off";
-    let active_speaking = !s.discord.speaking.is_empty();
-    let sub_ink = if active_speaking { FG } else { fg_muted() };
-    let channel_label = s.discord.voice_channel_label();
-    let members: Vec<DiscordVoiceMember> = if let Some(ref gid) = s.discord.voice.guild_id
-        && let Some(ref cid) = s.discord.voice.channel_id
-    {
-        s.discord
-            .channels_by_guild
-            .get(gid)
-            .and_then(|c| c.channels.iter().find(|x| &x.id == cid))
-            .and_then(|c| c.members.clone())
-            .unwrap_or_default()
-    } else if let Some(ref cid) = s.discord.voice.channel_id {
-        s.discord
-            .home
-            .dms
-            .iter()
-            .find(|d| &d.id == cid)
-            .and_then(|d| d.call.clone())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-
-    let mut faces = row().gap(3.0).center_y();
-    for m in members.iter().take(4) {
-        let sp = s.discord.speaking.contains(&m.id)
-            && !s
-                .discord
-                .voice_ui
-                .user_mix
-                .get(&m.id)
-                .is_some_and(|x| x.muted);
-        faces = faces.child(avatar_box(
-            s,
-            m.avatar.as_deref(),
-            &m.name,
-            20.0,
-            10.0,
-            None,
-            sp,
-            1.0,
-        ));
-    }
-    if members.len() > 4 {
-        faces = faces.child(
-            text(format!("+{}", members.len() - 4))
-                .font(type_label())
-                .color(sub_ink),
-        );
-    }
-
-    let mut pill = row()
-        .key("exo-island-call")
-        .h(36.0)
-        .pl(8.0)
-        .pr(6.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .child(
-            row()
-                .key("exo-island-call-open")
-                .role("button")
-                .label("Open Discord call")
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .min_h(26.0)
-                .px(4.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .on_press(|s: &mut AppState| s.open_active_voice_channel())
-                .child(el().size(7.0, 7.0).radius(4.0).fill(if connected {
-                    good()
-                } else {
-                    warn()
-                }))
-                .child(
-                    text(if connected {
-                        channel_label
-                    } else {
-                        "Connecting".into()
-                    })
-                    .font(type_control())
-                    .color(FG)
-                    .max_w(120.0)
-                    .truncate(),
-                ),
-        )
-        .children((!members.is_empty()).then_some(faces))
-        .children(streaming.then(|| {
-            row()
-                .px(6.0)
-                .py(2.0)
-                .radius(RADIUS_PILL)
-                .fill(bad())
-                .child(text("Live").font(type_label()).color(FG))
-        }))
-        .children(
-            s.voice_duration_label()
-                .map(|d| text(d).font(type_label()).color(sub_ink)),
-        )
-        .child(
-            el().key("exo-island-mute")
-                .role("button")
-                .label(if muted { "Unmute" } else { "Mute" })
-                .checked(muted)
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .size(26.0, 26.0)
-                .radius(RADIUS_PILL)
-                .fill(if muted {
-                    bad().alpha(0.22)
-                } else {
-                    TRANSPARENT
-                })
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .center()
-                .on_press(|s: &mut AppState| s.toggle_discord_mute())
-                .child(if muted {
-                    icon_mic_off(14.0, bad())
-                } else {
-                    icon_mic(14.0, FG)
-                }),
-        )
-        .child(
-            el().key("exo-island-deaf")
-                .role("button")
-                .label(if deaf { "Undeafen" } else { "Deafen" })
-                .checked(deaf)
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .size(26.0, 26.0)
-                .radius(RADIUS_PILL)
-                .fill(if deaf { bad().alpha(0.22) } else { TRANSPARENT })
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .center()
-                .on_press(|s: &mut AppState| s.toggle_discord_deafen())
-                .child(if deaf {
-                    icon_headphones_off(14.0, bad())
-                } else {
-                    icon_headphones(14.0, FG)
-                }),
-        )
-        .child(
-            el().key("exo-island-leave")
-                .role("button")
-                .label("Leave call")
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .cursor(Cursor::Pointer)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .size(26.0, 26.0)
-                .radius(RADIUS_PILL)
-                .fill(bad())
-                .hover(BG.alpha(0.10))
-                .press(BG.alpha(0.18))
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
-                .center()
-                .on_press(|s: &mut AppState| s.leave_discord_voice())
-                .child(icon_phone_off(14.0, FG)),
-        );
-
-    let surface = if active_speaking {
-        ExoGlass::Tinted(good().alpha(0.32))
-    } else {
-        ExoGlass::Bar
-    };
-    pill = apply_glass(pill, surface);
-    Some(pill)
 }
 
 pub fn incoming_call_overlay(s: &AppState) -> Option<El> {

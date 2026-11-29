@@ -28,8 +28,8 @@ use exo_rpc::{
     StoreSaleEvent, StoreSpec, StoreTile, remote_art, types::format_cents,
 };
 use rune::{
-    Cursor, El, Key, Live, LiveText, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
-    Waker, col, el, row, text,
+    Cursor, El, Key, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, SpringPair, SurfaceFit,
+    Transition, Tx, Waker, col, el, row, text,
 };
 #[cfg(windows)]
 use serde_json::json;
@@ -3371,9 +3371,15 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .pin(None, Some(0.0), Some(0.0), None)
             .w(right_w)
             .max_h(right_max_h)
-            .child(right_col.w_full().max_h(right_max_h).scroll(ScrollSpec {
-                stick_bottom: false,
-            }));
+            .child(
+                right_col
+                    .w_full()
+                    .max_h(right_max_h)
+                    .scroll(ScrollSpec {
+                        stick_bottom: false,
+                    })
+                    .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0))),
+            );
         let media_col = col()
             .w_full()
             .pr(right_w + 20.0)

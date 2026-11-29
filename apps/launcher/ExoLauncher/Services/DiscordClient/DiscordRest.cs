@@ -84,13 +84,13 @@ internal sealed partial class DiscordRest : IDisposable
         ["client_event_source"] = null,
         ["client_launch_id"] = LaunchId,
         ["client_heartbeat_session_id"] = HeartbeatSessionId,
-        ["client_app_state"] = (focused ?? (App.MainAppWindow is not null || HostWindow.HasNativeState ? HostWindow.IsActive : true)) ? "focused" : "unfocused",
+        ["client_app_state"] = (focused ?? (HostWindow.HasNativeState ? HostWindow.IsActive : true)) ? "focused" : "unfocused",
     };
 
     internal static string SuperProperties()
     {
         var build = Build;
-        var focused = App.MainAppWindow is not null || HostWindow.HasNativeState ? HostWindow.IsActive : true;
+        var focused = HostWindow.HasNativeState ? HostWindow.IsActive : true;
         var cached = _superPropertiesCache;
         if (cached.Build == build && cached.Focused == focused && cached.Encoded is not null) return cached.Encoded;
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(Properties(focused).ToJsonString()));

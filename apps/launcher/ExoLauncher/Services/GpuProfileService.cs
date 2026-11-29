@@ -330,9 +330,7 @@ internal static class GpuProfileService
                 ["driver"] = backup.Driver,
                 ["before"] = backup.Before.OrderBy(item => item.Key).ToDictionary(item => $"0x{item.Key:X8}", item => item.Value),
             };
-            var temp = BackupPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(body));
-            File.Move(temp, BackupPath, overwrite: true);
+            AtomicFile.WriteAllText(BackupPath, JsonSerializer.Serialize(body));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

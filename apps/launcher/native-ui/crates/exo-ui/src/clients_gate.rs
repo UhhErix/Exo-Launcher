@@ -1,12 +1,12 @@
 use crate::settings_state::{clients_fix_copy, clients_heading};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, FG, PAGE_BOTTOM, PAGE_GUTTER, PAGE_TOP, RADIUS_CARD, RADIUS_PANEL, amoled_card, bad,
-    divider, fg_muted, good, icon_check, modal_card_transition, store_logo_or_fallback, type_body,
-    type_page, type_small, warn,
+    BG, Btn, FG, PAGE_BOTTOM, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP,
+    RADIUS_CARD, RADIUS_PANEL, amoled_card, bad, divider, fg_muted, good, icon_check,
+    modal_card_transition, store_logo_or_fallback, type_body, type_page, type_small, warn,
 };
 use exo_rpc::ClientsStatus;
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, ScrollFade, ScrollSpec, col, el, row, text};
 
 fn client_tile(store: &str, name: &str, status_text: &str, ready: bool) -> El {
     amoled_card(RADIUS_CARD)
@@ -203,6 +203,10 @@ pub fn clients_start_view(s: &AppState) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(
+            ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
+                .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+        )
         .child(
             col()
                 .w_full()

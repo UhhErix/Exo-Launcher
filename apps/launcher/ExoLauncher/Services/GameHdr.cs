@@ -242,9 +242,7 @@ internal static partial class GameHdr
     {
         try
         {
-            var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_kept));
-            File.Move(temp, FilePath, overwrite: true);
+            AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(_kept));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

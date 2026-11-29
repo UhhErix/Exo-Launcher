@@ -36,8 +36,7 @@ public sealed partial class WebHostBridge
             if (result.Ok && id == "snipping")
             {
                 using var patch = System.Text.Json.JsonDocument.Parse("""{"printScreen":true}""");
-                if (App.MainAppWindow is { } window) await window.CaptureSetSettingsAsync(patch.RootElement).ConfigureAwait(true);
-                else await _services.HeadlessCapture.UpdateSettingsAsync(patch.RootElement).ConfigureAwait(true);
+                await _services.HeadlessCapture.UpdateSettingsAsync(patch.RootElement).ConfigureAwait(true);
             }
             if (result.Cleared is { Count: > 0 } summary)
             {
@@ -114,9 +113,7 @@ public sealed partial class WebHostBridge
                 try
                 {
                     Directory.CreateDirectory(PathHelper.AppDataDir);
-                    var temp = FilePath + ".tmp";
-                    File.WriteAllText(temp, JsonSerializer.Serialize(all));
-                    File.Move(temp, FilePath, overwrite: true);
+                    AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(all));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

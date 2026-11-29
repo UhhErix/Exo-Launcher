@@ -150,8 +150,7 @@ internal static class ExoComponents
         var failures = new Dictionary<ExoComponent, int>();
         try
         {
-            // Out of the way of Exo's own start: the library, the rooms and their pictures come first.
-            await Task.Delay(TimeSpan.FromSeconds(20), lifetime).ConfigureAwait(false);
+            await StartupGate.WaitAfterUiReadyAsync(TimeSpan.FromSeconds(5), lifetime).ConfigureAwait(false);
             RemoveRetired();
             // Held as downloads are, and while any game runs whatever Pause downloads while playing says: these are
             // Exo's own parts, never worth a game's bandwidth.

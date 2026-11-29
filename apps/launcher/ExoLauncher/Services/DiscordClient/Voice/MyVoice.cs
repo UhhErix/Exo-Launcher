@@ -310,9 +310,7 @@ internal static class Voiceprint
     internal static void Save(VoiceprintLearning.State state)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var temp = FilePath + ".tmp";
-        File.WriteAllBytes(temp, ExoDpapi.Protect(VoiceprintLearning.Encode(state)));
-        File.Move(temp, FilePath, overwrite: true);
+        AtomicFile.WriteAllBytes(FilePath, ExoDpapi.Protect(VoiceprintLearning.Encode(state)));
         _learned = true;
     }
 

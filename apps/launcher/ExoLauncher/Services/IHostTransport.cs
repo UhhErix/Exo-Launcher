@@ -12,5 +12,6 @@ public interface IHostTransport : IDisposable
     void PostJson(string json);
     void PostJsonUtf8(byte[] utf8Json) => PostJson(System.Text.Encoding.UTF8.GetString(utf8Json));
     void PostBinaryFrame(string metaJson, byte[] frame);
+    Task FlushOutboundAsync(TimeSpan timeout, CancellationToken ct = default) => Task.CompletedTask;
     void Detach();
 }

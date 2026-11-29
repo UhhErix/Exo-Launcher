@@ -19,7 +19,7 @@ internal static class AccountSyncMap
     [
         "AchievementBanners", "AchievementVolume", "AntiCheatSafeMode", "AutoInstallRedistributables", "AutoUpdateGames",
         "Background", "CloseStoreClientsAfterLaunch", "ControllerSound", "DiscordLayout", "DownloadHoursEnd", "DownloadHoursStart", "FpsCounter",
-        "FpsCounterHideOverBuiltIn", "FpsCounterItems", "HiddenGames", "KeepAwakeDownloads", "LibraryShowInstalled", "LibraryShowOwned",
+        "FpsCounterHideOverBuiltIn", "FpsCounterItems", "HiddenGames", "KeepAwakeDownloads",
         "MinimizeWhilePlaying", "PauseDownloadsWhilePlaying", "ShowLibraryTools", "SortMode",
         "StoreClientsQuiet", "TextColour", "TextSize", "UiPrefs",
     ];
@@ -33,7 +33,7 @@ internal static class AccountSyncMap
     /// <summary>Stays on this PC: paths, window and display, GPU, Discord and voice, consents, and first-run flags.</summary>
     internal static readonly string[] DeviceSettings =
     [
-        "AllowResize", "AppVersion", "AutoUpdateChipset", "CompressWhileIdle", "RecompressAfterUpdates", "AutoUpdateUpscalers", "CheckForUpdates", "CopyPortableIntoLibrary", "DefaultInstallRoot",
+        "AppVersion", "AutoUpdateChipset", "CompressWhileIdle", "RecompressAfterUpdates", "AutoUpdateUpscalers", "CheckForUpdates", "DefaultInstallRoot",
         "DiscordAttenuateOthers", "DiscordAttenuateSelf", "DiscordAttenuation", "DiscordAutoSensitivity",
         "DiscordDesktopNotifications", "DiscordDisableAllSounds", "DiscordDisabledSounds", "DiscordEchoCancellation",
         "DiscordEvenVoices", "DiscordVoiceTargetLufs", "DiscordMicAutoGain", "DiscordInputDevice", "DiscordInputProfile", "DiscordInputVolume",

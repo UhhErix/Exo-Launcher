@@ -75,8 +75,6 @@ internal static partial class ControllerLab
     internal static void StoreGameProfiles(IReadOnlyList<GameProfile> profiles)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(GameProfilesPath)!);
-        var temporary = GameProfilesPath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(profiles, SavedJson));
-        File.Move(temporary, GameProfilesPath, overwrite: true);
+        AtomicFile.WriteAllText(GameProfilesPath, JsonSerializer.Serialize(profiles, SavedJson));
     }
 }

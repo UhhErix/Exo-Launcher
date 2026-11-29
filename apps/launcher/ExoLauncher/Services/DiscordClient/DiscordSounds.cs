@@ -63,9 +63,7 @@ internal static class DiscordSounds
         var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         if (bytes.Length is 0 or > 1_000_000) return null;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
-        File.Move(temp, path, overwrite: true);
+        await AtomicFile.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
         return path;
     }
 

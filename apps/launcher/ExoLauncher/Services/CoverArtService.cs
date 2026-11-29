@@ -216,17 +216,23 @@ public static partial class CoverArtService
     private static readonly ConcurrentDictionary<string, byte> NoArtLogged = new(StringComparer.OrdinalIgnoreCase);
     private static string TitleMapPath => Path.Combine(CacheRoot, "title-steam-map.json");
 
+    private readonly record struct CacheFileMeta(long Length, long LastWriteTimeUtcTicks);
+    private sealed record CoverCacheSnapshot(string Root, Dictionary<string, CacheFileMeta> Files);
+
     public static IReadOnlyList<GameEntry> WithCovers(IEnumerable<GameEntry> games)
     {
-        var list = games as IReadOnlyCollection<GameEntry> ?? games.ToList();
+        var list = games as IReadOnlyList<GameEntry> ?? games.ToList();
         if (list.Count == 0) return Array.Empty<GameEntry>();
         var cacheFiles = SnapshotCacheFiles();
-        return list.Select(g => WithCover(g, cacheFiles)).ToList();
+        var result = new GameEntry[list.Count];
+        for (var i = 0; i < list.Count; i++)
+            result[i] = WithCover(list[i], cacheFiles);
+        return result;
     }
 
     public static GameEntry WithCover(GameEntry g) => WithCover(g, cacheFiles: null);
 
-    private static GameEntry WithCover(GameEntry g, HashSet<string>? cacheFiles)
+    private static GameEntry WithCover(GameEntry g, CoverCacheSnapshot? cacheFiles)
     {
         var preferred = ResolvePreferredUrl(g, cacheFiles);
 
@@ -254,36 +260,46 @@ public static partial class CoverArtService
         return g;
     }
 
-    private static HashSet<string> SnapshotCacheFiles()
+    private static CoverCacheSnapshot SnapshotCacheFiles()
     {
-        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = Path.TrimEndingDirectorySeparator(CacheRoot);
+        var files = new Dictionary<string, CacheFileMeta>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var root = CacheRoot;
-            if (!Directory.Exists(root)) return files;
-            foreach (var entry in Directory.EnumerateFiles(root))
+            if (!Directory.Exists(root)) return new CoverCacheSnapshot(root, files);
+            var entries = new System.IO.Enumeration.FileSystemEnumerable<(string Name, long Length, long Mtime)>(
+                root,
+                (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                    (entry.FileName.ToString(), entry.Length, entry.LastWriteTimeUtc.Ticks))
             {
-                var name = Path.GetFileName(entry);
-                if (!string.IsNullOrEmpty(name)) files.Add(name);
+                ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory,
+            };
+            foreach (var (name, length, mtime) in entries)
+            {
+                if (!string.IsNullOrEmpty(name))
+                    files[name] = new CacheFileMeta(length, mtime);
             }
         }
         catch { /* per-file fallback would behave identically when empty/unreadable */ }
-        return files;
+        return new CoverCacheSnapshot(root, files);
     }
 
-    private static bool ExistsInCacheOrDisk(string path, IReadOnlySet<string>? cacheFiles)
+    private static bool TryGetSnapshotMeta(string path, CoverCacheSnapshot? cacheFiles, out CacheFileMeta meta, out bool inCacheRoot)
     {
-        if (cacheFiles is not null && IsInCacheRoot(path))
-            return cacheFiles.Contains(Path.GetFileName(path));
-        return true;
-    }
-
-    private static bool IsInCacheRoot(string path)
-    {
-        var root = Path.TrimEndingDirectorySeparator(CacheRoot);
-        var dir = Path.GetDirectoryName(path);
-        return !string.IsNullOrEmpty(dir) &&
-               string.Equals(Path.TrimEndingDirectorySeparator(dir), root, StringComparison.OrdinalIgnoreCase);
+        meta = default;
+        inCacheRoot = false;
+        if (cacheFiles is null) return false;
+        var root = cacheFiles.Root;
+        if (path.Length <= root.Length + 1 ||
+            !path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var sep = path[root.Length];
+        if (sep != Path.DirectorySeparatorChar && sep != Path.AltDirectorySeparatorChar)
+            return false;
+        var fileName = path[(root.Length + 1)..];
+        if (fileName.IndexOfAny(['\\', '/']) >= 0) return false;
+        inCacheRoot = true;
+        return cacheFiles.Files.TryGetValue(fileName, out meta);
     }
 
     /// <summary>
@@ -426,11 +442,52 @@ public static partial class CoverArtService
     public static string? ResolvePreferredUrl(GameEntry g) =>
         ResolvePreferredUrl(g, cacheFiles: null);
 
-    private static string? ResolvePreferredUrl(GameEntry g, HashSet<string>? cacheFiles)
+    private static readonly string[] CoverCandidateExts = [".jpg", ".png", ".jpeg", ".webp"];
+    private static readonly string[] LocalFolderCoverNames =
+    [
+        "cover.jpg", "cover.png", "library.jpg", "poster.png",
+        "icon.png", "cover.jpeg", "game.ico", "icon.ico",
+    ];
+
+    private static string? ResolvePreferredUrl(GameEntry g, CoverCacheSnapshot? cacheFiles)
     {
         // Gather every portrait file this game could use, then pick the sharpest.
         // Landscape art has a separate hero_* cache and ResolveWideArtUrl path.
-        var candidates = new List<string>();
+        var root = cacheFiles?.Root ?? Path.TrimEndingDirectorySeparator(CacheRoot);
+        string? bestPath = null;
+        string? bestName = null;
+        var bestRank = double.NegativeInfinity;
+
+        void ConsiderFile(string fileName)
+        {
+            CacheFileMeta meta = default;
+            var hasMeta = false;
+            if (cacheFiles is not null)
+            {
+                if (!cacheFiles.Files.TryGetValue(fileName, out meta))
+                    return;
+                hasMeta = true;
+            }
+            if (bestName is not null && string.Equals(fileName, bestName, StringComparison.OrdinalIgnoreCase))
+                return;
+            var fullPath = Path.Combine(root, fileName);
+            if (!IsValidImageFile(fullPath, cacheFiles, hasMeta, meta))
+                return;
+            var size = ReadImageSize(fullPath, cacheFiles, hasMeta, meta);
+            if (size is null) return;
+            var (w, h) = size.Value;
+            if (w <= 0 || h <= 0) return;
+            var aspect = w / (double)h;
+            if (aspect > MaxCoverAspect) return;
+            if (IsBannerFillPortrait(fullPath, hasMeta, meta)) return;
+            var rank = CoverRankFromSize(w, h, aspect);
+            if (bestPath is null || rank > bestRank)
+            {
+                bestPath = fullPath;
+                bestName = fileName;
+                bestRank = rank;
+            }
+        }
 
         // Steam cache (native app id, or mapped Steam id for Epic/etc. covers only).
         // Read-only: the Steam library-cache import and landscape discard run
@@ -438,8 +495,8 @@ public static partial class CoverArtService
         var appId = CardArtAppId(g) ?? MappedSteamAppId(g);
         if (appId is not null)
         {
-            candidates.Add(Path.Combine(CacheRoot, appId + ".jpg"));
-            candidates.Add(Path.Combine(CacheRoot, appId + "_2x.jpg"));
+            ConsiderFile(appId + ".jpg");
+            ConsiderFile(appId + "_2x.jpg");
         }
 
         // Riot ships no public cover endpoint; its art arrives from the Epic
@@ -451,9 +508,9 @@ public static partial class CoverArtService
             {
                 foreach (var safe in CacheIdentityCandidates(productId))
                 {
-                    foreach (var ext in new[] { ".jpg", ".png", ".jpeg", ".webp" })
-                        candidates.Add(Path.Combine(CacheRoot, "riot_" + safe + ext));
-                    candidates.Add(Path.Combine(CacheRoot, "riot_" + safe + "_card.png"));
+                    foreach (var ext in CoverCandidateExts)
+                        ConsiderFile("riot_" + safe + ext);
+                    ConsiderFile("riot_" + safe + "_card.png");
                 }
             }
         }
@@ -462,8 +519,8 @@ public static partial class CoverArtService
         // so a Steam title with only hero art can still gain a real poster.
         foreach (var slug in CacheIdentityCandidates(g.Id))
         {
-            foreach (var ext in new[] { ".jpg", ".png", ".jpeg", ".webp" })
-                candidates.Add(Path.Combine(CacheRoot, slug + ext));
+            foreach (var ext in CoverCandidateExts)
+                ConsiderFile(slug + ext);
         }
 
         // GOG product art from the official GOG cache.
@@ -471,28 +528,23 @@ public static partial class CoverArtService
         {
             var gogId = GogProductId(g);
             if (gogId is not null)
-                candidates.Add(Path.Combine(CacheRoot, "gog_" + gogId + ".jpg"));
+                ConsiderFile("gog_" + gogId + ".jpg");
         }
 
-        candidates.Add(Path.Combine(CacheRoot, GameIconArt.CacheFileName(g.Id)));
+        ConsiderFile(GameIconArt.CacheFileName(g.Id));
         if (appId is not null)
-            candidates.Add(Path.Combine(CacheRoot, GameIconArt.CacheFileName("steam:" + appId)));
+            ConsiderFile(GameIconArt.CacheFileName("steam:" + appId));
 
-        var best = PickBestArt(candidates, cacheFiles);
-        if (best is not null)
+        if (bestPath is not null)
         {
-            var url = PreferLocalArt(best, Path.GetFileName(best), cacheFiles);
+            var url = PreferLocalArt(bestPath, bestName!, cacheFiles);
             if (url is not null) return url;
         }
 
         // 4) Local install folder art
         if (!string.IsNullOrWhiteSpace(g.Path) && Directory.Exists(g.Path))
         {
-            foreach (var name in new[]
-                     {
-                         "cover.jpg", "cover.png", "library.jpg", "poster.png",
-                         "icon.png", "cover.jpeg", "game.ico", "icon.ico",
-                     })
+            foreach (var name in LocalFolderCoverNames)
             {
                 var hit = Path.Combine(g.Path, name);
                 if (!IsValidImageFile(hit) && !hit.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
@@ -505,14 +557,14 @@ public static partial class CoverArtService
                     var isIco = hit.EndsWith(".ico", StringComparison.OrdinalIgnoreCase);
                     if (!isIco && !IsPortraitCover(hit)) continue;
 
-                    Directory.CreateDirectory(CacheRoot);
+                    Directory.CreateDirectory(root);
                     var safe = isIco
                         ? GameIconArt.CacheFileName(g.Id)
                         : "local_" + Convert.ToHexString(
                             System.Security.Cryptography.SHA256.HashData(
                                 System.Text.Encoding.UTF8.GetBytes(hit.ToLowerInvariant())))[..16]
                           + Path.GetExtension(hit);
-                    var dest = Path.Combine(CacheRoot, safe);
+                    var dest = Path.Combine(root, safe);
                     if (!File.Exists(dest) || !IsPortraitCover(dest))
                     {
                         if (isIco)
@@ -523,11 +575,13 @@ public static partial class CoverArtService
                         else
                             File.Copy(hit, dest, overwrite: true);
                     }
-                    cacheFiles?.Add(safe);
+                    var destInfo = new FileInfo(dest);
+                    if (destInfo.Exists && cacheFiles is not null)
+                        cacheFiles.Files[safe] = new CacheFileMeta(destInfo.Length, destInfo.LastWriteTimeUtc.Ticks);
                     if (!IsPortraitCover(dest))
                     {
                         DiscardIfLandscape(dest);
-                        cacheFiles?.Remove(safe);
+                        cacheFiles?.Files.Remove(safe);
                         continue;
                     }
                     var url = PreferLocalArt(dest, safe, cacheFiles);
@@ -861,7 +915,7 @@ public static partial class CoverArtService
     public static string? PreferLocalArt(string path, string virtualFileName) =>
         PreferLocalArt(path, virtualFileName, cacheFiles: null);
 
-    private static string? PreferLocalArt(string path, string virtualFileName, IReadOnlySet<string>? cacheFiles)
+    private static string? PreferLocalArt(string path, string virtualFileName, CoverCacheSnapshot? cacheFiles)
     {
         // Prefer a sibling .jpg when the primary file is a huge PNG.
         if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
@@ -889,7 +943,7 @@ public static partial class CoverArtService
     public static string? TryResolveLocalFile(string? url) =>
         TryResolveLocalFile(url, cacheFiles: null);
 
-    private static string? TryResolveLocalFile(string? url, IReadOnlySet<string>? cacheFiles)
+    private static string? TryResolveLocalFile(string? url, CoverCacheSnapshot? cacheFiles)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;
         if (url.StartsWith(VirtualHostOrigin + "/", StringComparison.OrdinalIgnoreCase))
@@ -899,7 +953,7 @@ public static partial class CoverArtService
                 rest.Contains('/') || rest.Contains('\\'))
                 return null;
             if (cacheFiles is not null)
-                return cacheFiles.Contains(rest) ? Path.Combine(CacheRoot, rest) : null;
+                return cacheFiles.Files.ContainsKey(rest) ? Path.Combine(cacheFiles.Root, rest) : null;
             var path = Path.Combine(CacheRoot, rest);
             return File.Exists(path) ? path : null;
         }
@@ -985,14 +1039,40 @@ public static partial class CoverArtService
     public const double MaxCoverAspect = 0.90;
 
     /// <summary>Read pixel dimensions from the file header (no imaging dependency).</summary>
-    public static (int Width, int Height)? ReadImageSize(string path)
+    public static (int Width, int Height)? ReadImageSize(string path) =>
+        ReadImageSize(path, cacheFiles: null, hasMeta: false, meta: default);
+
+    private static (int Width, int Height)? ReadImageSize(
+        string path,
+        CoverCacheSnapshot? cacheFiles,
+        bool hasMeta,
+        CacheFileMeta meta)
     {
         try
         {
-            var info = new FileInfo(path);
-            if (!info.Exists) return null;
-            var mtime = info.LastWriteTimeUtc.Ticks;
-            var len = info.Length;
+            long len;
+            long mtime;
+            if (hasMeta)
+            {
+                len = meta.Length;
+                mtime = meta.LastWriteTimeUtcTicks;
+            }
+            else if (TryGetSnapshotMeta(path, cacheFiles, out var snapMeta, out var inCacheRoot))
+            {
+                len = snapMeta.Length;
+                mtime = snapMeta.LastWriteTimeUtcTicks;
+            }
+            else if (inCacheRoot)
+            {
+                return null;
+            }
+            else
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return null;
+                mtime = info.LastWriteTimeUtc.Ticks;
+                len = info.Length;
+            }
             if (ImageSizeCache.TryGetValue(path, out var cached) &&
                 cached.Len == len && cached.Mtime == mtime)
                 return (cached.W, cached.H);
@@ -1156,15 +1236,41 @@ public static partial class CoverArtService
     public static string? PickBestArt(IEnumerable<string> paths) =>
         PickBestArt(paths, cacheFiles: null);
 
-    private static string? PickBestArt(IEnumerable<string> paths, IReadOnlySet<string>? cacheFiles)
+    private static string? PickBestArt(IEnumerable<string> paths, CoverCacheSnapshot? cacheFiles)
     {
-        return paths
-            .Where(path => IsValidImageFile(path, cacheFiles))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(IsPortraitCover)
-            .Where(p => !IsBannerFillPortrait(p))
-            .OrderByDescending(CoverRank)
-            .FirstOrDefault();
+        string? best = null;
+        var bestRank = double.NegativeInfinity;
+        HashSet<string>? seen = null;
+        foreach (var path in paths)
+        {
+            if (best is not null)
+            {
+                if (string.Equals(path, best, StringComparison.OrdinalIgnoreCase)) continue;
+                seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase) { best };
+                if (!seen.Add(path)) continue;
+            }
+            if (!IsValidImageFile(path, cacheFiles)) continue;
+            var size = ReadImageSize(path, cacheFiles, hasMeta: false, meta: default);
+            if (size is null) continue;
+            var (w, h) = size.Value;
+            if (w <= 0 || h <= 0) continue;
+            var aspect = w / (double)h;
+            if (aspect > MaxCoverAspect) continue;
+            if (IsBannerFillPortrait(path, hasMeta: false, meta: default)) continue;
+            var rank = CoverRankFromSize(w, h, aspect);
+            if (best is null || rank > bestRank)
+            {
+                best = path;
+                bestRank = rank;
+            }
+        }
+        return best;
+    }
+
+    private static double CoverRankFromSize(int w, int h, double aspect)
+    {
+        double shape = aspect <= 0.75 ? 3000 : 2500;
+        return shape * 1_000_000 + (long)w * h;
     }
 
     /// <summary>Higher is better among portrait files (sharper / taller).</summary>
@@ -1176,10 +1282,9 @@ public static partial class CoverArtService
         if (w <= 0 || h <= 0) return 0;
         var aspect = w / (double)h;
         if (aspect > MaxCoverAspect) return 0;
-        double shape = aspect <= 0.75 ? 3000 : 2500;
         // Once the aspect is appropriate, pixels determine quality. A filename
         // suffix must never make a 600x900 cache beat the publisher's 1200x1800.
-        return shape * 1_000_000 + (long)w * h;
+        return CoverRankFromSize(w, h, aspect);
     }
 
     /// <summary>True when the file is a 2:3 (or taller) poster. Unknown size = no.</summary>
@@ -1199,14 +1304,18 @@ public static partial class CoverArtService
     /// always JPEG; Exo's own plated-icon fallbacks (flat margins by design)
     /// are PNG and skip the check.
     /// </summary>
-    public static bool IsBannerFillPortrait(string path)
+    public static bool IsBannerFillPortrait(string path) =>
+        IsBannerFillPortrait(path, hasMeta: false, meta: default);
+
+    private static bool IsBannerFillPortrait(string path, bool hasMeta, CacheFileMeta meta)
     {
         try
         {
             if (!path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) &&
                 !path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)) return false;
             if (IsTemporaryCacheName(Path.GetFileName(path))) return DetectBannerFill(path);
-            var key = path + "|" + new FileInfo(path).Length;
+            var len = hasMeta ? meta.Length : new FileInfo(path).Length;
+            var key = path + "|" + len;
             var verdicts = BannerFillVerdicts.Value;
             if (verdicts.TryGetValue(key, out var cached)) return cached;
             var verdict = DetectBannerFill(path);
@@ -1249,9 +1358,7 @@ public static partial class CoverArtService
                     .Where(entry => File.Exists(entry.Key[..Math.Max(0, entry.Key.LastIndexOf('|'))]))
                     .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.OrdinalIgnoreCase);
                 Directory.CreateDirectory(CacheRoot);
-                var temporary = BannerFillVerdictPath + ".tmp";
-                await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(live)).ConfigureAwait(false);
-                File.Move(temporary, BannerFillVerdictPath, true);
+                await AtomicFile.WriteAllTextAsync(BannerFillVerdictPath, JsonSerializer.Serialize(live)).ConfigureAwait(false);
             }
             catch (Exception ex) { AppLog.Debug("Cover verdicts could not be saved: " + ex.GetType().Name); }
         });
@@ -1340,21 +1447,46 @@ public static partial class CoverArtService
     }
 
     public static bool IsValidImageFile(string path) =>
-        IsValidImageFile(path, cacheFiles: null);
+        IsValidImageFile(path, cacheFiles: null, hasMeta: false, meta: default);
 
-    private static bool IsValidImageFile(string path, IReadOnlySet<string>? cacheFiles)
+    private static bool IsValidImageFile(string path, CoverCacheSnapshot? cacheFiles) =>
+        IsValidImageFile(path, cacheFiles, hasMeta: false, meta: default);
+
+    private static bool IsValidImageFile(
+        string path,
+        CoverCacheSnapshot? cacheFiles,
+        bool hasMeta,
+        CacheFileMeta meta)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
-            if (!ExistsInCacheOrDisk(path, cacheFiles)) return false;
-            var info = new FileInfo(path);
-            if (!info.Exists) return false;
-            var len = info.Length;
+            long len;
+            long mtime;
+            if (hasMeta)
+            {
+                len = meta.Length;
+                mtime = meta.LastWriteTimeUtcTicks;
+            }
+            else if (TryGetSnapshotMeta(path, cacheFiles, out var snapMeta, out var inCacheRoot))
+            {
+                len = snapMeta.Length;
+                mtime = snapMeta.LastWriteTimeUtcTicks;
+            }
+            else if (inCacheRoot)
+            {
+                return false;
+            }
+            else
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return false;
+                len = info.Length;
+                mtime = info.LastWriteTimeUtc.Ticks;
+            }
             if (len < MinCoverBytes || len > 8 * 1024 * 1024) return false;
             // Every cover refresh asks this of each candidate file, several
             // times per game; the header only changes when the file does.
-            var mtime = info.LastWriteTimeUtc.Ticks;
             if (ImageHeaderCache.TryGetValue(path, out var cached) &&
                 cached.Len == len && cached.Mtime == mtime)
                 return cached.Ok;
@@ -4251,14 +4383,35 @@ public static partial class CoverArtService
         return false;
     }
 
+    private static readonly ConcurrentDictionary<string, string> CollisionSafeIdCache = new(StringComparer.Ordinal);
+
     internal static string CollisionSafeCacheId(string id)
     {
+        if (CollisionSafeIdCache.TryGetValue(id, out var cached))
+            return cached;
         var readable = LegacySanitizeId(id);
         if (readable.Length > 48) readable = readable[..48];
         if (readable.Length == 0) readable = "item";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..16]
-            .ToLowerInvariant();
-        return readable + "_" + hash;
+        Span<byte> hashBytes = stackalloc byte[32];
+        var utf8Len = Encoding.UTF8.GetByteCount(id);
+        byte[]? rented = null;
+        Span<byte> utf8 = utf8Len <= 256
+            ? stackalloc byte[utf8Len]
+            : (rented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Len)).AsSpan(0, utf8Len);
+        try
+        {
+            Encoding.UTF8.GetBytes(id, utf8);
+            SHA256.HashData(utf8, hashBytes);
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+        }
+        var hex = Convert.ToHexStringLower(hashBytes[..8]);
+        var result = string.Concat(readable, "_", hex);
+        if (CollisionSafeIdCache.Count < 20_000)
+            CollisionSafeIdCache.TryAdd(id, result);
+        return result;
     }
 
     private static string SanitizeId(string id) => CollisionSafeCacheId(id);
@@ -4278,11 +4431,12 @@ public static partial class CoverArtService
         return uri.IdnHost + uri.AbsolutePath;
     }
 
-    private static string LegacySanitizeId(string id)
-    {
-        var chars = id.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray();
-        return new string(chars);
-    }
+    private static string LegacySanitizeId(string id) =>
+        string.Create(id.Length, id, static (dst, src) =>
+        {
+            for (var i = 0; i < src.Length; i++)
+                dst[i] = char.IsLetterOrDigit(src[i]) ? src[i] : '_';
+        });
 
     private static string? CoverSourceFor(GameEntry g, string? coverUrl = null)
     {

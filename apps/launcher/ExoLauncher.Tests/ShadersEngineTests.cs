@@ -40,7 +40,7 @@ public sealed partial class ShadersEngineTests
         Assert.True(marker >= 0);
         var engine = EngineMethod().Matches(protocolSrc[marker..])
             .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
-        var host = new[] { "MainWindow.Shaders.cs", Path.Combine("Services", "ShadersAddon.cs"), Path.Combine("Services", "WebHostBridge.Shaders.cs") }
+        var host = new[] { Path.Combine("Services", "ShadersHostService.cs"), Path.Combine("Services", "ShadersAddon.cs"), Path.Combine("Services", "WebHostBridge.Shaders.cs") }
             .SelectMany(file => HostMethod().Matches(File.ReadAllText(Repo.PathOf("ExoLauncher", file))))
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
             .Concat(ShadersAddon.PageMethods).ToHashSet(StringComparer.Ordinal);

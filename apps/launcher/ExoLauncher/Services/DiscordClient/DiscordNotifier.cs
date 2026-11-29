@@ -123,9 +123,7 @@ internal static class DiscordNotifier
             var bytes = await Http.GetByteArrayAsync(png).ConfigureAwait(false);
             if (bytes.Length is 0 or > 1_000_000) return null;
             Directory.CreateDirectory(dir);
-            var temp = path + ".tmp";
-            await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
-            File.Move(temp, path, overwrite: true);
+            await AtomicFile.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
             // A few hundred people at most: the oldest pictures go first.
             var files = new DirectoryInfo(dir).GetFiles("*.png");
             if (files.Length > 300)

@@ -1643,9 +1643,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
     {
         try
         {
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(saved));
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, JsonSerializer.Serialize(saved));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

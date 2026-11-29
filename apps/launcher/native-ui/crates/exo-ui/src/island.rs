@@ -2,12 +2,12 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, Room};
 use exo_kit::{
     ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_MIN_H, PRESS_SCALE,
-    RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
+    PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
     SPRING_QUICK, TRANSPARENT, apply_glass, bad, fg_muted, focus_ring_color, glass_enter, good,
     hairline, hover_fill, icon_headphones, icon_headphones_off, icon_mic, icon_mic_off, icon_phone,
     icon_phone_off, popover_transition_from, pressed_fill, scaled, selected_fill,
     slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
-    type_small,
+    type_small, voice_speaking,
 };
 use exo_rpc::{DiscordChannels, DiscordHome, DiscordVoiceMember, HostEvent};
 use rune::{Cursor, El, Phase, SpringPair, SurfaceFit, Transition, Vec2, col, el, row, text};
@@ -162,7 +162,10 @@ impl AppState {
                     "discord.channels",
                     json!({ "guildId": guild_id }),
                     move |s, res: Result<DiscordChannels, String>| {
-                        if let Ok(list) = res {
+                        if let Ok(list) = res
+                            && s.island_in_call()
+                            && s.discord.voice.channel_id.as_deref() == Some(cid.as_str())
+                        {
                             let ch = list.channels.iter().find(|c| c.id == cid);
                             s.island.place_channel =
                                 Some(ch.map(|c| c.name.clone()).unwrap_or_else(|| "Voice".into()));
@@ -188,7 +191,10 @@ impl AppState {
                     "discord.home",
                     json!({}),
                     move |s, res: Result<DiscordHome, String>| {
-                        if let Ok(home) = res {
+                        if let Ok(home) = res
+                            && s.island_in_call()
+                            && s.discord.voice.channel_id.as_deref() == Some(cid.as_str())
+                        {
                             let dm = home.dms.iter().find(|d| d.id == cid);
                             s.island.place_channel =
                                 Some(dm.map(|d| d.name.clone()).unwrap_or_else(|| "Call".into()));
@@ -324,7 +330,7 @@ fn island_btn(
     btn.on_press(on_press)
 }
 
-pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
+pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     if let Some(caller) = s.island.ringing_caller.as_ref() {
         let mut ring = row()
             .key("exo-island-ring")
@@ -342,7 +348,11 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 text(caller.clone())
                     .font(type_small())
                     .color(FG)
-                    .max_w(scaled(120.0))
+                    .max_w(if available_w > 0.0 && available_w < 240.0 {
+                        scaled(68.0)
+                    } else {
+                        scaled(120.0)
+                    })
                     .truncate(),
             )
             .child(island_btn(
@@ -363,6 +373,9 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 None,
                 |s| s.island_decline_ring(),
             ));
+        if available_w > 0.0 {
+            ring = ring.max_w(available_w).clip_rounded(RADIUS_PILL);
+        }
         ring = apply_glass(ring, ExoGlass::Bar);
         return Some(ring);
     }
@@ -392,12 +405,16 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             el().key("island-speaking-halo")
                 .pin(Some(2.0), Some(2.0), Some(2.0), Some(2.0))
                 .radius(RADIUS_PILL)
-                .fill(good())
-                .opacity(if speaking { 0.30 } else { 0.0 })
+                .fill(voice_speaking())
+                .opacity(if speaking { 0.32 } else { 0.0 })
                 .opacity_motion(SPRING_QUICK)
                 .inert(),
         )
-        .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
+        .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(if speaking {
+            voice_speaking()
+        } else {
+            good()
+        }));
 
     let leading = if let Some(ref icon_url) = s.island.place_icon
         && let Some(img) = s.discord_remote_image_sized(icon_url, 22.0, scale)
@@ -410,11 +427,30 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
         dot
     };
 
+    let label_max_w = if available_w > 0.0 && available_w < 270.0 {
+        scaled(68.0)
+    } else if available_w > 0.0 && available_w < 330.0 {
+        scaled(88.0)
+    } else {
+        scaled(116.0)
+    };
+    let max_faces = if available_w <= 0.0 || available_w >= 360.0 {
+        MAX_FACES
+    } else if available_w >= 300.0 {
+        2
+    } else if available_w >= 235.0 {
+        1
+    } else {
+        0
+    };
+    let show_extra_faces = available_w <= 0.0 || available_w >= 285.0;
+    let show_duration = available_w <= 0.0 || available_w >= 310.0;
+
     let mut label_col = col().gap(0.0).min_w(0.0).child(
         text(channel_label)
             .font(type_small())
             .color(FG)
-            .max_w(scaled(116.0))
+            .max_w(label_max_w)
             .truncate(),
     );
     if let Some(ref server) = s.island.place_server {
@@ -422,7 +458,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             text(server.clone())
                 .font(type_label())
                 .color(fg_muted())
-                .max_w(scaled(116.0))
+                .max_w(label_max_w)
                 .truncate(),
         );
     }
@@ -465,9 +501,9 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
         .transition(island_transition())
         .child(main_btn);
 
-    if !s.island.place_members.is_empty() {
+    if max_faces > 0 && !s.island.place_members.is_empty() {
         let mut faces = row().gap(3.0).center_y().px(2.0);
-        for member in s.island.place_members.iter().take(MAX_FACES) {
+        for member in s.island.place_members.iter().take(max_faces) {
             let muted_user = s
                 .discord
                 .voice_ui
@@ -505,7 +541,7 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 .key(format!("island-face-ring-{}", member.id))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(RADIUS_PILL)
-                .border(2.0, good())
+                .border(2.0, voice_speaking())
                 .opacity(if is_speaking { 1.0 } else { 0.0 })
                 .opacity_motion(SPRING_QUICK)
                 .inert();
@@ -543,8 +579,8 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
                 .child(speaking_ring);
             faces = faces.child(face);
         }
-        if s.island.place_members.len() > MAX_FACES {
-            let extra = s.island.place_members.len() - MAX_FACES;
+        if show_extra_faces && s.island.place_members.len() > max_faces {
+            let extra = s.island.place_members.len() - max_faces;
             faces = faces.child(
                 el().h(22.0)
                     .px(6.0)
@@ -563,20 +599,20 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
 
     if streaming {
         cap = cap.child(
-            el().px(6.0)
+            el().px(7.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
                 .fill(bad())
-                .child(text("Live").font(type_small()).color(FG)),
+                .child(text("Live").font(type_small()).color(PRIMARY_FG)),
         );
     }
 
-    if let Some(started) = s.island.call_started_at {
+    if show_duration && let Some(started) = s.island.call_started_at {
         let elapsed = (s.clock_secs() - started).max(0.0) as u64;
         cap = cap.child(
             el().px(4.0).child(
                 text(format_call_duration(elapsed))
-                    .font(type_small())
+                    .font(type_small().features("'tnum' 1"))
                     .color(fg_muted()),
             ),
         );
@@ -619,6 +655,9 @@ pub fn capsule(s: &AppState, scale: f32) -> Option<El> {
             |s| s.leave_discord_voice(),
         ));
 
+    if available_w > 0.0 {
+        cap = cap.max_w(available_w).clip_rounded(RADIUS_PILL);
+    }
     cap = apply_glass(cap, ExoGlass::Bar);
     Some(cap)
 }
@@ -638,12 +677,13 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
     let vol_frac = (user_audio.volume / 200.0).clamp(0.0, 1.0);
     let vol_pct = user_audio.volume.round() as i32;
 
-    let mut body = col()
-        .w_full()
-        .px(10.0)
-        .py(10.0)
-        .gap(8.0)
-        .child(text(menu.name.clone()).font(type_section()).color(FG));
+    let mut body = col().w_full().px(10.0).py(10.0).gap(8.0).child(
+        text(menu.name.clone())
+            .font(type_section())
+            .color(FG)
+            .w_full()
+            .truncate(),
+    );
 
     if !menu.is_me {
         let uid_mute = uid.clone();
@@ -735,7 +775,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
                             .child(text("User volume").font(type_small()).color(fg_muted()))
                             .child(
                                 text(format!("{vol_pct}%"))
-                                    .font(type_small())
+                                    .font(type_small().features("'tnum' 1"))
                                     .color(fg_muted()),
                             ),
                     )
@@ -806,7 +846,7 @@ mod tests {
     fn island_shows_outside_discord_during_call_and_hides_in_discord() {
         let mut s = AppState::default();
         s.room = Room::Library;
-        assert!(capsule(&s, 1.0).is_none());
+        assert!(capsule(&s, 1.0, 0.0).is_none());
 
         s.apply_host_event(HostEvent::DiscordVoice(DiscordVoice {
             state: "connected".into(),
@@ -817,10 +857,10 @@ mod tests {
             ..Default::default()
         }));
         assert!(s.island_in_call());
-        assert!(capsule(&s, 1.0).is_some());
+        assert!(capsule(&s, 1.0, 0.0).is_some());
 
         s.room = Room::Discord;
-        assert!(capsule(&s, 1.0).is_none());
+        assert!(capsule(&s, 1.0, 0.0).is_none());
     }
 
     #[test]
@@ -831,14 +871,14 @@ mod tests {
             data: json!({ "channelId": "dm-42", "ringing": true, "caller": "Sam" }),
         });
         assert_eq!(s.island.ringing_caller.as_deref(), Some("Sam"));
-        assert!(capsule(&s, 1.0).is_some());
+        assert!(capsule(&s, 1.0, 0.0).is_some());
 
         s.apply_host_event(HostEvent::Raw {
             event: "discord.call".into(),
             data: json!({ "channelId": "dm-42", "ringing": false }),
         });
         assert!(s.island.ringing_channel_id.is_none());
-        assert!(capsule(&s, 1.0).is_none());
+        assert!(capsule(&s, 1.0, 0.0).is_none());
     }
 
     #[test]

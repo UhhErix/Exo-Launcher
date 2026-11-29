@@ -1,10 +1,11 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
-    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
-    ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar, bad, fg_muted,
-    focus_ring_color, glass_panel, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close,
-    pressed_fill, scaled, selected_fill, type_body, type_section, type_small,
+    Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL,
+    RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar,
+    apply_glass, bad, fg_muted, focus_ring_color, good, hover_fill, icon_alert, icon_bell,
+    icon_check, icon_close, pressed_fill, scaled, selected_fill, type_body, type_section,
+    type_small,
 };
 use exo_rpc::HostEvent;
 use rune::{Cursor, El, Phase, Spring, SpringPair, SurfaceFit, Transition, col, el, row, text};
@@ -911,7 +912,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         if item.count > 1 {
             head = head.child(
                 text(format!("{} new", item.count))
-                    .font(type_small())
+                    .font(type_small().features("'tnum' 1"))
                     .color(fg_muted()),
             );
         }
@@ -1041,37 +1042,44 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         );
     }
 
-    let mut card = glass_panel(format!("notice-{id}"), TOAST_WIDTH)
-        .role(if item.tone == NoticeTone::Bad {
-            "alert"
-        } else {
-            "status"
-        })
-        .label(item.text.clone())
-        .cursor(if item.dragging {
-            Cursor::Grabbing
-        } else {
-            Cursor::Grab
-        })
-        .radius(RADIUS_CARD)
-        .clip_rounded(RADIUS_CARD)
-        .offset(drag_x, 0.0)
-        .offset_motion(if item.dragging {
-            Spring::NONE
-        } else {
-            SPRING_MOVE
-        })
-        .opacity(drag_opacity)
-        .opacity_motion(if item.dragging {
-            Spring::NONE
-        } else {
-            SPRING_BASE
-        })
-        .transition(toast_transition())
-        .on_hover_change(move |s: &mut AppState, hovering, tx| {
-            s.set_notice_hovered(id, hovering, tx);
-        })
-        .child(card_col);
+    let mut card = apply_glass(
+        col()
+            .key(format!("notice-{id}"))
+            .w(TOAST_WIDTH)
+            .radius(RADIUS_CARD)
+            .continuous_corners()
+            .clip_rounded(RADIUS_CARD)
+            .hit(),
+        ExoGlass::Notice,
+    )
+    .role(if item.tone == NoticeTone::Bad {
+        "alert"
+    } else {
+        "status"
+    })
+    .label(item.text.clone())
+    .cursor(if item.dragging {
+        Cursor::Grabbing
+    } else {
+        Cursor::Grab
+    })
+    .offset(drag_x, 0.0)
+    .offset_motion(if item.dragging {
+        Spring::NONE
+    } else {
+        SPRING_MOVE
+    })
+    .opacity(drag_opacity)
+    .opacity_motion(if item.dragging {
+        Spring::NONE
+    } else {
+        SPRING_BASE
+    })
+    .transition(toast_transition())
+    .on_hover_change(move |s: &mut AppState, hovering, tx| {
+        s.set_notice_hovered(id, hovering, tx);
+    })
+    .child(card_col);
 
     if !item.lasting {
         card = card

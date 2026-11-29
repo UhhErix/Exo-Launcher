@@ -348,21 +348,12 @@ internal static class Keep
         }
     }
 
-    /// <summary>Beside it, flushed to the disk, then swapped in with the last good one kept as .bak.</summary>
     private static bool SaveLocked(Doc doc)
     {
         if (FailingSave.Value) return false;
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            var temporary = Path + "." + Environment.ProcessId + ".tmp";
-            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, doc, Json);
-                stream.Flush(flushToDisk: true);
-            }
-            if (File.Exists(Path)) File.Replace(temporary, Path, Path + ".bak");
-            else File.Move(temporary, Path);
+            AtomicFile.WriteJson(Path, doc, Json, flushToDisk: true, backupPath: Path + ".bak");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

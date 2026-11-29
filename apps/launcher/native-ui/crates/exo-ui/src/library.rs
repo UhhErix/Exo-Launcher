@@ -1,8 +1,7 @@
-use crate::folders::folder_card;
+use crate::folders::folder_card_snapshot;
 use crate::gifts::gifts_pill;
 use crate::library_state::{
-    FolderView, GameHold, LibraryDragPayload, format_bytes_short, format_playtime_short,
-    is_installing_game,
+    GameHold, LibraryDragPayload, format_bytes_short, format_playtime_short, is_installing_game,
 };
 use crate::state::{
     AppState, ContextMenuTarget, InputMode, LibraryChip, OpenDropdown, SnapshotTile,
@@ -1464,7 +1463,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                 .fill(FG)
                 .child(
                     text(filter_count.to_string())
-                        .font(type_small())
+                        .font(type_small().features("'tnum' 1"))
                         .color(PRIMARY_FG),
                 ),
         );
@@ -1632,48 +1631,52 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             1440.0
         };
         let (grid_cols, card_w, card_h) = all_grid_metrics(grid_vp);
-        let mut folder_counter = 0usize;
-        let rendered: Vec<El> = snap.view_tiles[..visible_len]
-            .iter()
-            .map(|tile| match tile {
-                SnapshotTile::Folder(sf) => {
-                    let idx = folder_counter;
-                    folder_counter += 1;
-                    let fv = FolderView {
-                        id: sf.id.clone(),
-                        name: sf.name.clone(),
-                        color: sf.color,
-                        sort: sf.sort.clone(),
-                        art: sf.art.clone(),
-                        games: sf
-                            .game_indices
-                            .iter()
-                            .map(|&gi| s.games[gi].clone())
-                            .collect(),
-                    };
-                    folder_card(&fv, idx, card_w, card_h, s, scale)
-                }
-                SnapshotTile::Game(gi) => {
-                    all_games_poster_tile(&s.games[*gi], card_w, card_h, s, scale)
-                }
-            })
-            .collect();
-
-        let mut iter = rendered.into_iter();
-        let mut rows: Vec<El> = Vec::with_capacity(visible_len.div_ceil(grid_cols));
-        loop {
-            let chunk: Vec<El> = iter.by_ref().take(grid_cols).collect();
-            if chunk.is_empty() {
-                break;
-            }
-            rows.push(row().w_full().gap(ALL_GRID_GAP).children(chunk));
-        }
+        let row_count = visible_len.div_ceil(grid_cols);
+        let snap_k = Rc::clone(&snap);
+        let snap_b = Rc::clone(&snap);
         col()
+            .key("all-games-virtual-grid")
             .w_full()
             .pt(8.0)
             .px(PAGE_GUTTER)
             .gap(ALL_GRID_GAP)
-            .children(rows)
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                row_count,
+                card_h,
+                move |_s: &AppState, r| {
+                    let start = r * grid_cols;
+                    match snap_k.view_tiles.get(start) {
+                        Some(SnapshotTile::Folder(sf)) => {
+                            Cow::Owned(format!("ag-r{r}-f-{}", sf.id))
+                        }
+                        Some(SnapshotTile::Game(gi)) => Cow::Owned(format!("ag-r{r}-g-{gi}")),
+                        None => Cow::Owned(format!("ag-r{r}")),
+                    }
+                },
+                move |s: &AppState, r| {
+                    let start = r * grid_cols;
+                    let end = (start + grid_cols).min(visible_len);
+                    let mut children = Vec::with_capacity(end.saturating_sub(start));
+                    for (ti, tile) in snap_b.view_tiles[start..end].iter().enumerate() {
+                        let tile_idx = start + ti;
+                        match tile {
+                            SnapshotTile::Folder(sf) => {
+                                children.push(folder_card_snapshot(
+                                    sf, tile_idx, card_w, card_h, s, scale,
+                                ));
+                            }
+                            SnapshotTile::Game(gi) => {
+                                if let Some(g) = s.games.get(*gi) {
+                                    children
+                                        .push(all_games_poster_tile(g, card_w, card_h, s, scale));
+                                }
+                            }
+                        }
+                    }
+                    row().w_full().gap(ALL_GRID_GAP).children(children)
+                },
+            )
     };
 
     let mut page = col()

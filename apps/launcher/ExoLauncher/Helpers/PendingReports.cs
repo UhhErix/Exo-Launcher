@@ -242,21 +242,8 @@ internal sealed class PendingReports
         }
     }
 
-    /// <summary>Temp file, then move: a crash mid-write leaves the old file or none, never half of one.</summary>
-    private static void WriteAtomic(string path, string json)
-    {
-        var temp = path + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, json, Encoding.UTF8);
-            File.Move(temp, path, overwrite: true);
-        }
-        catch
-        {
-            TryDelete(temp);
-            throw;
-        }
-    }
+    private static void WriteAtomic(string path, string json) =>
+        AtomicFile.WriteAllText(path, json, Encoding.UTF8);
 
     private static void TryDelete(string path)
     {

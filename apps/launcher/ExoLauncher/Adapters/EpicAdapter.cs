@@ -787,9 +787,7 @@ public sealed class EpicAdapter : IStoreAdapter, IStoreClientPresence, IStoreAcc
         {
             Directory.CreateDirectory(PathHelper.AppDataDir);
             var payload = SerializeOwnedCache(accountScope, rows);
-            var temp = OwnedCachePath + ".tmp";
-            File.WriteAllText(temp, payload);
-            File.Move(temp, OwnedCachePath, overwrite: true);
+            AtomicFile.WriteAllText(OwnedCachePath, payload);
             return true;
         }
         catch

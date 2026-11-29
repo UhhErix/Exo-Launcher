@@ -2,13 +2,13 @@ use crate::state::{AppState, InputMode};
 use crate::store_page::{OwnedGameLookup, friendly_store_error};
 use exo_kit::{
     BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE,
-    SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass, bad,
-    card_border, discount_badge, fg_faint, fg_muted, focus_ring_color, glass_plate_fill, good,
-    hover_fill, icon_arrow_right, icon_bookmark_filled, icon_check, icon_chevron_left,
-    icon_chevron_right, icon_close, icon_refresh, icon_search, pressed_fill, scaled, selected_fill,
-    spinner, status_badge, subtle_fill, surface_card, type_body, type_control, type_first_run,
-    type_label, type_read, type_section, type_small, type_title,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H,
+    SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT,
+    apply_glass, bad, card_border, discount_badge, fg_faint, fg_muted, focus_ring_color,
+    glass_plate_fill, good, hover_fill, icon_arrow_right, icon_bookmark_filled, icon_check,
+    icon_chevron_left, icon_chevron_right, icon_close, icon_refresh, icon_search, pressed_fill,
+    scaled, selected_fill, spinner, status_badge, subtle_fill, surface_card, type_body,
+    type_control, type_first_run, type_label, type_read, type_section, type_small, type_title,
 };
 use exo_rpc::{StoreArt, StoreTile, types::format_cents};
 use rune::{
@@ -1160,7 +1160,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     meta_col = meta_col.child(
                         text(hero_when(item.when.as_deref()))
                             .font(type_small())
-                            .color(fg_faint())
+                            .color(fg_muted())
                             .truncate(),
                     );
                 } else if let Some(price_el) = render_price(
@@ -1265,12 +1265,12 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .px(8.0)
                     .justify_between()
                     .center_y()
-                    .child(text("Featured").font(type_label()).color(fg_faint()))
+                    .child(text("Featured").font(type_label()).color(fg_muted()))
                     .child(
                         text(format!("{}/{}", active_idx + 1, visible_count))
                             .key("store-hero-counter")
                             .font(type_label().features("'tnum' 1"))
-                            .color(fg_faint()),
+                            .color(fg_muted()),
                     ),
             )
             .child(
@@ -1319,19 +1319,24 @@ pub fn view(s: &AppState, scale: f32) -> El {
 
     let mut search_bar = apply_glass(
         row()
+            .role("textbox")
             .grow(1.0)
             .min_w(140.0)
             .max_w(360.0)
-            .h(32.0)
+            .h(SEARCH_FIELD_H)
             .pl(12.0)
             .pr(if s.store_query.text.is_empty() {
                 12.0
             } else {
-                2.0
+                4.0
             })
             .gap(8.0)
             .center_y()
+            .hit()
+            .cursor(Cursor::Text)
             .radius(RADIUS_PILL)
+            .border(1.0, card_border())
+            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(icon_search(14.0, FG.alpha(0.82)))
             .child(search_input),
         ExoGlass::Control,
@@ -1359,6 +1364,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .py(2.0)
             .center_y()
             .radius(RADIUS_PILL)
+            .border(1.0, card_border())
             .child(
                 tab_pill("store-tab-discover", "Discover", active_home, gamepad).on_press(
                     |s: &mut AppState| {

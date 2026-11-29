@@ -47,8 +47,6 @@ internal static class CompetitiveSync
             DeletionGate.DeleteFile(StatePath);
             return;
         }
-        var temporary = StatePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(all));
-        File.Move(temporary, StatePath, overwrite: true);
+        AtomicFile.WriteAllText(StatePath, JsonSerializer.Serialize(all));
     }
 }

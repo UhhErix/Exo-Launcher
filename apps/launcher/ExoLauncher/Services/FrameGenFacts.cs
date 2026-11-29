@@ -129,9 +129,7 @@ internal static class FrameGenFacts
             try
             {
                 Directory.CreateDirectory(PathHelper.AppDataDir);
-                var temp = FilePath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(_cache));
-                File.Move(temp, FilePath, overwrite: true);
+                AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(_cache));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

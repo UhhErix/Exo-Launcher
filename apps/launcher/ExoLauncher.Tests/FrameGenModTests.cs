@@ -1621,7 +1621,7 @@ public sealed partial class FrameGenModTests : IDisposable
         UnrealGame();
         var service = Service(dlssgOffered: true);
         Assert.Equal(1, await BestSettingsPass(service));
-        Directory.CreateDirectory(Path.Combine(_data, "frame-gen", "learned.json.tmp"));
+        Directory.CreateDirectory(Path.Combine(_data, "frame-gen", "learned.json"));
 
         Assert.True(service.FrameGenAfterSession(_game, TimeSpan.FromMinutes(10), Rtx3070));
 
@@ -1637,7 +1637,7 @@ public sealed partial class FrameGenModTests : IDisposable
         var service = Service();
         Assert.Equal(1, await BestSettingsPass(service, Radeon));
         DeletionGate.DeleteFile(Path.Combine(_root, UnrealProgram, "dxgi.dll"));
-        Directory.CreateDirectory(Path.Combine(_data, "frame-gen", "learned.json.tmp"));
+        Directory.CreateDirectory(Path.Combine(_data, "frame-gen", "learned.json"));
         var keptOff = new List<string>();
 
         var added = await service.FrameGenEverywhereAsync([_game], Radeon, _ => false, _ => false, TestContext.Current.CancellationToken, keptOff.Add);

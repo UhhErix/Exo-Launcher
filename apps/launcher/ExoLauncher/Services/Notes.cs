@@ -202,9 +202,7 @@ internal sealed class NoteStore
     {
         if (_restoredFileKept) return;
         Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
-        var temp = _statePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(State, Json));
-        File.Move(temp, _statePath, overwrite: true);
+        AtomicFile.WriteAllText(_statePath, JsonSerializer.Serialize(State, Json));
     }
 
     private static bool Under(string path, string folder)
@@ -539,15 +537,7 @@ internal sealed class NoteStore
             return;
         }
         if (new FileInfo(entry.Path).IsReadOnly) throw new UnauthorizedAccessException();
-        var temp = Path.Combine(Path.GetDirectoryName(entry.Path)!, "." + Path.GetFileName(entry.Path) + "." + NewId() + ".tmp");
-        try
-        {
-            File.WriteAllBytes(temp, bytes);
-            // A drive that can't swap files (some network and FAT drives): written over in place.
-            try { File.Replace(temp, entry.Path, null, ignoreMetadataErrors: true); }
-            catch (IOException) when (File.Exists(temp)) { File.Copy(temp, entry.Path, overwrite: true); }
-        }
-        finally { try { if (File.Exists(temp)) DeletionGate.DeleteFile(temp); } catch (IOException) { } }
+        AtomicFile.WriteAllBytes(entry.Path, bytes, preserveMetadata: true);
     }
 
     // ------------------------------------------------------------------ encoding

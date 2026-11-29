@@ -6,26 +6,37 @@ use std::sync::LazyLock;
 static SRGB_LUT: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| srgb_decode(i as f32 / 255.0)));
 
-pub const GEIST_FONT: &[u8] = include_bytes!("../assets/fonts/Geist-Variable.ttf");
-pub const GEIST_ITALIC_FONT: &[u8] = include_bytes!("../assets/fonts/Geist-Italic-Variable.ttf");
-pub const GEIST_MONO_FONT: &[u8] = include_bytes!("../assets/fonts/GeistMono-Variable.ttf");
-pub const GEIST_MONO_ITALIC_FONT: &[u8] =
-    include_bytes!("../assets/fonts/GeistMono-Italic-Variable.ttf");
+pub const INTER_FONT: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
+pub const INTER_ITALIC_FONT: &[u8] = include_bytes!("../assets/fonts/InterVariable-Italic.ttf");
+pub const COMMIT_MONO_REGULAR_FONT: &[u8] =
+    include_bytes!("../assets/fonts/CommitMono-400-Regular.ttf");
+pub const COMMIT_MONO_ITALIC_FONT: &[u8] =
+    include_bytes!("../assets/fonts/CommitMono-400-Italic.ttf");
+pub const COMMIT_MONO_BOLD_FONT: &[u8] =
+    include_bytes!("../assets/fonts/CommitMono-700-Regular.ttf");
+pub const COMMIT_MONO_BOLD_ITALIC_FONT: &[u8] =
+    include_bytes!("../assets/fonts/CommitMono-700-Italic.ttf");
 
 pub const FONTS: &[&[u8]] = &[
-    GEIST_FONT,
-    GEIST_ITALIC_FONT,
-    GEIST_MONO_FONT,
-    GEIST_MONO_ITALIC_FONT,
+    INTER_FONT,
+    INTER_ITALIC_FONT,
+    COMMIT_MONO_REGULAR_FONT,
+    COMMIT_MONO_ITALIC_FONT,
+    COMMIT_MONO_BOLD_FONT,
+    COMMIT_MONO_BOLD_ITALIC_FONT,
 ];
-pub const FONT_FAMILIES: (&str, &str) = ("Geist", "Geist Mono");
+pub const FONT_FAMILIES: (&str, &str) = ("Inter Variable", "CommitMono");
 
 thread_local! {
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
 }
 
 pub fn set_text_scale(scale: f32) {
-    let clamped = scale.clamp(0.75, 1.5);
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.75, 1.5)
+    } else {
+        1.0
+    };
     TEXT_SCALE.with(|cell| cell.set(clamped));
 }
 
@@ -57,28 +68,94 @@ pub fn hex(rgb: u32, a: f32) -> Color {
 }
 
 pub const BG: Color = Color::BLACK;
-pub const FG: Color = Color::WHITE;
+pub const FG_PURE: Color = Color::WHITE;
+pub const FG: Color = Color {
+    r: 0.8879231,
+    g: 0.8962694,
+    b: 0.9130987,
+    a: 1.0,
+};
 pub const PRIMARY_FG: Color = Color::BLACK;
 pub const TRANSPARENT: Color = Color::TRANSPARENT;
 
+pub fn fg_secondary() -> Color {
+    hex(0xd0d2d9, 1.0)
+}
+
 pub fn fg_muted() -> Color {
-    hex(0xb4b4b4, 1.0)
+    hex(0xb0b3bc, 1.0)
 }
 
 pub fn fg_faint() -> Color {
-    hex(0x9a9a9a, 1.0)
+    hex(0x858892, 1.0)
+}
+
+pub fn accent() -> Color {
+    hex(0x60baff, 1.0)
+}
+
+pub fn accent_hover() -> Color {
+    hex(0x82caff, 1.0)
+}
+
+pub fn accent_fill() -> Color {
+    accent().alpha(0.14)
+}
+
+pub fn accent_border() -> Color {
+    accent().alpha(0.34)
+}
+
+pub fn info() -> Color {
+    accent()
 }
 
 pub fn good() -> Color {
-    hex(0x3dd68c, 1.0)
+    hex(0x3ad992, 1.0)
+}
+
+pub fn good_fill() -> Color {
+    good().alpha(0.14)
+}
+
+pub fn good_border() -> Color {
+    good().alpha(0.34)
+}
+
+pub fn voice_speaking() -> Color {
+    hex(0x2ee88d, 1.0)
 }
 
 pub fn warn() -> Color {
-    hex(0xffb340, 1.0)
+    hex(0xfbc24e, 1.0)
+}
+
+pub fn warn_fill() -> Color {
+    warn().alpha(0.14)
+}
+
+pub fn warn_border() -> Color {
+    warn().alpha(0.34)
 }
 
 pub fn bad() -> Color {
-    hex(0xff5c5c, 1.0)
+    hex(0xff7575, 1.0)
+}
+
+pub fn recording() -> Color {
+    hex(0xff5c77, 1.0)
+}
+
+pub fn recording_fill() -> Color {
+    recording().alpha(0.16)
+}
+
+pub fn recording_border() -> Color {
+    recording().alpha(0.38)
+}
+
+pub fn streaming() -> Color {
+    hex(0xb89eff, 1.0)
 }
 
 pub fn status_offline() -> Color {
@@ -86,31 +163,31 @@ pub fn status_offline() -> Color {
 }
 
 pub fn md_code_bg() -> Color {
-    hex(0x1b1b20, 1.0)
+    surface_elevated()
 }
 
 pub fn md_code_block_bg() -> Color {
-    hex(0x0c0c10, 1.0)
+    surface_recessed()
 }
 
 pub fn md_code_fg() -> Color {
-    hex(0xe5e5ea, 1.0)
+    hex(0xe6e8ee, 1.0)
 }
 
 pub fn md_mention_bg() -> Color {
-    hex(0x1f3344, 0.9)
+    hex(0x0e2436, 0.90)
 }
 
 pub fn md_mention_fg() -> Color {
-    hex(0x7dd3fc, 1.0)
+    hex(0x94d3ff, 1.0)
 }
 
 pub fn md_link_fg() -> Color {
-    hex(0x64d2ff, 1.0)
+    accent()
 }
 
 pub fn md_spoiler_hidden_bg() -> Color {
-    hex(0x28282f, 1.0)
+    surface_control()
 }
 
 pub fn md_quote_bar() -> Color {
@@ -118,79 +195,91 @@ pub fn md_quote_bar() -> Color {
 }
 
 pub fn glass_control_fill() -> Color {
-    BG.alpha(0.54)
+    srgb(5, 6, 8, 0.56)
 }
 
 pub fn glass_panel_fill() -> Color {
-    BG.alpha(0.76)
+    srgb(5, 6, 8, 0.76)
 }
 
 pub fn glass_plate_fill() -> Color {
-    BG.alpha(0.72)
+    BG.alpha(0.74)
 }
 
 pub fn glass_still_control_fill() -> Color {
-    srgb(8, 8, 8, 0.94)
+    srgb(14, 15, 18, 0.94)
 }
 
 pub fn glass_still_panel_fill() -> Color {
-    srgb(4, 4, 4, 0.97)
+    srgb(10, 11, 13, 0.97)
 }
 
 pub fn glass_rim_top() -> Color {
-    Color::WHITE.alpha(0.11)
+    FG_PURE.alpha(0.18)
 }
 
 pub fn glass_rim_bottom() -> Color {
-    Color::WHITE.alpha(0.03)
+    FG_PURE.alpha(0.04)
 }
 
 pub fn glass_rim() -> Color {
-    Color::WHITE.alpha(0.075)
+    FG_PURE.alpha(0.09)
 }
 
 pub fn card_border() -> Color {
-    Color::WHITE.alpha(0.08)
+    FG_PURE.alpha(0.10)
+}
+
+pub fn border_strong() -> Color {
+    FG_PURE.alpha(0.22)
 }
 
 pub fn hairline() -> Color {
-    Color::WHITE.alpha(0.065)
+    FG_PURE.alpha(0.08)
 }
 
 pub fn float_line() -> Color {
-    Color::WHITE.alpha(0.055)
+    FG_PURE.alpha(0.06)
 }
 
 pub fn hover_fill() -> Color {
-    Color::WHITE.alpha(0.07)
+    FG_PURE.alpha(0.075)
 }
 
 pub fn pressed_fill() -> Color {
-    Color::WHITE.alpha(0.10)
+    FG_PURE.alpha(0.115)
 }
 
 pub fn selected_fill() -> Color {
-    Color::WHITE.alpha(0.105)
+    FG_PURE.alpha(0.13)
 }
 
 pub fn track_fill() -> Color {
-    Color::WHITE.alpha(0.15)
+    FG_PURE.alpha(0.16)
 }
 
 pub fn scrim_fill() -> Color {
-    BG.alpha(0.60)
+    BG.alpha(0.68)
+}
+
+pub fn surface_recessed() -> Color {
+    hex(0x060708, 1.0)
 }
 
 pub fn surface_card() -> Color {
-    Color::WHITE.alpha(0.025)
+    hex(0x0b0c0e, 1.0)
 }
 
 pub fn surface_elevated() -> Color {
-    BG
+    hex(0x121316, 1.0)
 }
 
 pub fn surface_elevated_hi() -> Color {
-    srgb(10, 10, 10, 1.0)
+    hex(0x181a1e, 1.0)
+}
+
+pub fn surface_control() -> Color {
+    hex(0x222429, 1.0)
 }
 
 pub fn surface_sidebar() -> Color {
@@ -198,11 +287,11 @@ pub fn surface_sidebar() -> Color {
 }
 
 pub fn art_surface_fill() -> Color {
-    Color::WHITE.alpha(0.03)
+    FG_PURE.alpha(0.03)
 }
 
 pub fn subtle_fill() -> Color {
-    Color::WHITE.alpha(0.04)
+    FG_PURE.alpha(0.04)
 }
 
 pub fn primary_hover_fill() -> Color {
@@ -316,7 +405,7 @@ pub const SETTINGS_SHEET_W: f32 = 1120.0;
 pub const SETTINGS_SHEET_H: f32 = 820.0;
 pub const SETTINGS_SLIDER_W: f32 = 200.0;
 
-pub const GLASS_CONTAINER_SPACING: f32 = 10.0;
+pub const GLASS_CONTAINER_SPACING: f32 = 0.0;
 pub const EXO_MAX_BACKDROP_BLURS: usize = 16;
 pub const PRESS_SCALE: f32 = 0.97;
 pub const DISABLED_ALPHA: f32 = 0.4;
@@ -354,41 +443,61 @@ pub fn app_icon_bottom() -> Color {
     hex(0x040405, 1.0)
 }
 
+pub const OT_UI: &str = "'cv05' 1, 'cv11' 1, 'calt' 1";
+pub const OT_UI_NUM: &str = "'cv05' 1, 'cv11' 1, 'calt' 1, 'tnum' 1";
+pub const OT_MONO: &str = "'tnum' 1, 'zero' 1";
+
+pub fn type_tabular(style: TextStyle) -> TextStyle {
+    style.features(OT_UI_NUM)
+}
+
 pub fn type_label() -> TextStyle {
-    TextStyle::new(scaled(10.0), 500.0)
+    TextStyle::new(scaled(11.0), 500.0).features(OT_UI_NUM)
 }
 
 pub fn type_small() -> TextStyle {
-    TextStyle::new(scaled(12.0), 400.0)
+    TextStyle::new(scaled(12.0), 450.0).features(OT_UI_NUM)
 }
 
 pub fn type_body() -> TextStyle {
-    TextStyle::new(scaled(13.0), 400.0)
+    TextStyle::new(scaled(13.0), 400.0).features(OT_UI)
 }
 
 pub fn type_control() -> TextStyle {
-    TextStyle::new(scaled(13.0), 500.0)
+    TextStyle::new(scaled(13.0), 500.0).features(OT_UI_NUM)
 }
 
 pub fn type_section() -> TextStyle {
-    TextStyle::new(scaled(13.0), 600.0)
+    TextStyle::new(scaled(13.0), 600.0).features(OT_UI)
 }
 
 pub fn type_read() -> TextStyle {
-    let size = scaled(15.0);
-    TextStyle::new(size, 400.0).lh(size * 1.375)
+    let size = scaled(14.5);
+    TextStyle::new(size, 400.0).lh(size * 1.45).features(OT_UI)
 }
 
 pub fn type_title() -> TextStyle {
-    TextStyle::new(scaled(20.0), 600.0)
+    TextStyle::new(scaled(19.0), 600.0).features(OT_UI)
 }
 
 pub fn type_page() -> TextStyle {
-    TextStyle::new(scaled(28.0), 650.0)
+    TextStyle::new(scaled(26.0), 640.0).features(OT_UI)
 }
 
 pub fn type_first_run() -> TextStyle {
-    TextStyle::new(scaled(32.0), 700.0)
+    TextStyle::new(scaled(32.0), 680.0).features(OT_UI)
+}
+
+pub fn type_mono() -> TextStyle {
+    TextStyle::new(scaled(12.5), 450.0).mono().features(OT_MONO)
+}
+
+pub fn type_telemetry() -> TextStyle {
+    TextStyle::new(scaled(12.0), 500.0).mono().features(OT_MONO)
+}
+
+pub fn type_stat_num() -> TextStyle {
+    TextStyle::new(scaled(20.0), 600.0).features(OT_UI_NUM)
 }
 
 pub const FOLDER_COLOR_IDS: [&str; 8] = [
@@ -469,10 +578,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_geist_fonts_resolve_regular_italic_weights_and_mono() {
+    fn embedded_fonts_resolve_regular_italic_weights_and_mono() {
         let _guard = rune::text::with_fonts(FONTS, FONT_FAMILIES);
         let (reg_adv, _, reg_mono) =
-            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0)).expect("Geist regular");
+            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0)).expect("Inter Variable regular");
         assert!(!reg_mono);
         let narrow = reg_adv[(b'i' - 32) as usize];
         let wide = reg_adv[(b'W' - 32) as usize];
@@ -482,12 +591,13 @@ mod tests {
         );
 
         let (italic_adv, _, italic_mono) =
-            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).italic()).expect("Geist Italic");
+            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).italic())
+                .expect("Inter Variable Italic");
         assert!(!italic_mono);
         assert!(italic_adv[(b'a' - 32) as usize] > 0.0);
 
         let (mono_adv, _, is_mono) =
-            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono()).expect("Geist Mono");
+            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono()).expect("CommitMono");
         assert!(is_mono);
         let mono_i = mono_adv[(b'i' - 32) as usize];
         let mono_w = mono_adv[(b'W' - 32) as usize];
@@ -498,14 +608,19 @@ mod tests {
 
         let (mono_italic_adv, _, is_mono_italic) =
             rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono().italic())
-                .expect("Geist Mono Italic");
+                .expect("CommitMono Italic");
         assert!(is_mono_italic);
         assert!(mono_italic_adv[(b'a' - 32) as usize] > 0.0);
 
         let light = rune::text::primary_extents(TextStyle::new(14.0, 300.0)).expect("weight 300");
         let bold = rune::text::primary_extents(TextStyle::new(14.0, 700.0)).expect("weight 700");
         assert!(light.0 > 0.0 && bold.0 > 0.0);
-        assert!(type_read() == TextStyle::new(scaled(15.0), 400.0).lh(scaled(15.0) * 1.375));
+        assert_eq!(
+            type_read(),
+            TextStyle::new(scaled(14.5), 400.0)
+                .lh(scaled(14.5) * 1.45)
+                .features(OT_UI)
+        );
     }
 
     #[test]
@@ -518,20 +633,27 @@ mod tests {
             assert_eq!(c.b.to_bits(), expected.to_bits());
             assert_eq!(c.a.to_bits(), 0.5_f32.to_bits());
         }
-        assert_eq!(fg_muted(), hex(0xb4b4b4, 1.0));
-        assert_eq!(good(), hex(0x3dd68c, 1.0));
-        assert_eq!(bad(), hex(0xff5c5c, 1.0));
+        assert_eq!(fg_secondary(), hex(0xd0d2d9, 1.0));
+        assert_eq!(fg_muted(), hex(0xb0b3bc, 1.0));
+        assert_eq!(fg_faint(), hex(0x858892, 1.0));
+        assert_eq!(accent(), hex(0x60baff, 1.0));
+        assert_eq!(good(), hex(0x3ad992, 1.0));
+        assert_eq!(voice_speaking(), hex(0x2ee88d, 1.0));
+        assert_eq!(warn(), hex(0xfbc24e, 1.0));
+        assert_eq!(bad(), hex(0xff7575, 1.0));
+        assert_eq!(recording(), hex(0xff5c77, 1.0));
+        assert_eq!(streaming(), hex(0xb89eff, 1.0));
     }
 
     #[test]
     fn discord_markdown_status_and_avatar_tokens_match_expected_values() {
-        assert_eq!(md_code_bg(), hex(0x1b1b20, 1.0));
-        assert_eq!(md_code_block_bg(), hex(0x0c0c10, 1.0));
-        assert_eq!(md_code_fg(), hex(0xe5e5ea, 1.0));
-        assert_eq!(md_mention_bg(), hex(0x1f3344, 0.9));
-        assert_eq!(md_mention_fg(), hex(0x7dd3fc, 1.0));
-        assert_eq!(md_link_fg(), hex(0x64d2ff, 1.0));
-        assert_eq!(md_spoiler_hidden_bg(), hex(0x28282f, 1.0));
+        assert_eq!(md_code_bg(), hex(0x121316, 1.0));
+        assert_eq!(md_code_block_bg(), hex(0x060708, 1.0));
+        assert_eq!(md_code_fg(), hex(0xe6e8ee, 1.0));
+        assert_eq!(md_mention_bg(), hex(0x0e2436, 0.90));
+        assert_eq!(md_mention_fg(), hex(0x94d3ff, 1.0));
+        assert_eq!(md_link_fg(), hex(0x60baff, 1.0));
+        assert_eq!(md_spoiler_hidden_bg(), hex(0x222429, 1.0));
         assert_eq!(md_quote_bar(), fg_faint());
         assert_eq!(status_offline(), fg_faint());
         assert_eq!(
@@ -565,5 +687,48 @@ mod tests {
             press_lum > 0.70,
             "darkened primary fill must keep strong contrast with black ink: {press_lum}"
         );
+    }
+
+    #[test]
+    fn amoled_obsidian_elevation_ladder_is_strictly_monotonic_and_halation_free() {
+        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let contrast = |a: Color, b: Color| {
+            let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
+            (hi + 0.05) / (lo + 0.05)
+        };
+
+        let ladder = [
+            BG,
+            surface_recessed(),
+            surface_card(),
+            surface_elevated(),
+            surface_elevated_hi(),
+            surface_control(),
+        ];
+        for pair in ladder.windows(2) {
+            assert!(
+                luma(pair[0]) < luma(pair[1]),
+                "surface ladder must increase monotonically: {:?} -> {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+
+        assert!(
+            luma(FG) < luma(FG_PURE),
+            "FG must reduce OLED halation below pure white"
+        );
+        assert!(contrast(FG, BG) >= 18.0, "FG on BG must remain AAA");
+        assert!(contrast(fg_secondary(), surface_card()) >= 12.0);
+        assert!(contrast(fg_muted(), surface_card()) >= 9.0);
+        assert!(contrast(fg_faint(), surface_card()) >= 5.0);
+        assert!(contrast(accent(), surface_card()) >= 9.0);
+        assert!(contrast(good(), surface_card()) >= 10.0);
+        assert!(contrast(voice_speaking(), surface_card()) >= 12.0);
+        assert!(contrast(warn(), surface_card()) >= 11.5);
+        assert!(contrast(bad(), surface_card()) >= 7.0);
+        assert!(contrast(recording(), surface_card()) >= 6.5);
+        assert!(contrast(streaming(), surface_card()) >= 8.5);
+        assert_eq!(GLASS_CONTAINER_SPACING, 0.0);
     }
 }

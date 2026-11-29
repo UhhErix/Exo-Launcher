@@ -13,18 +13,31 @@ public static class PathHelper
     /// </summary>
     public const string DataDirOverrideVariable = "EXO_LAUNCHER_DATA_DIR";
 
+    private static readonly string DefaultAppDataDir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ExoLauncher");
+    private static int _defaultAppDataEnsured;
+    private static readonly string DefaultGamesRoot = Path.Combine(DefaultAppDataDir, "Games");
+    private static int _defaultGamesRootEnsured;
+    private static readonly string DefaultLogsDir = Path.Combine(DefaultAppDataDir, "logs");
+    private static int _defaultLogsDirEnsured;
+
     public static string AppDataDir
     {
         get
         {
             var overridden = Environment.GetEnvironmentVariable(DataDirOverrideVariable);
-            var dir = !string.IsNullOrWhiteSpace(overridden)
-                ? overridden!
-                : Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ExoLauncher");
-            Directory.CreateDirectory(dir);
-            return dir;
+            if (string.IsNullOrWhiteSpace(overridden))
+            {
+                if (Volatile.Read(ref _defaultAppDataEnsured) == 0)
+                {
+                    Directory.CreateDirectory(DefaultAppDataDir);
+                    Volatile.Write(ref _defaultAppDataEnsured, 1);
+                }
+                return DefaultAppDataDir;
+            }
+            Directory.CreateDirectory(overridden);
+            return overridden;
         }
     }
 
@@ -39,7 +52,17 @@ public static class PathHelper
     {
         get
         {
-            var dir = Path.Combine(AppDataDir, "Games");
+            var appData = AppDataDir;
+            if (ReferenceEquals(appData, DefaultAppDataDir))
+            {
+                if (Volatile.Read(ref _defaultGamesRootEnsured) == 0)
+                {
+                    Directory.CreateDirectory(DefaultGamesRoot);
+                    Volatile.Write(ref _defaultGamesRootEnsured, 1);
+                }
+                return DefaultGamesRoot;
+            }
+            var dir = Path.Combine(appData, "Games");
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -49,7 +72,17 @@ public static class PathHelper
     {
         get
         {
-            var dir = Path.Combine(AppDataDir, "logs");
+            var appData = AppDataDir;
+            if (ReferenceEquals(appData, DefaultAppDataDir))
+            {
+                if (Volatile.Read(ref _defaultLogsDirEnsured) == 0)
+                {
+                    Directory.CreateDirectory(DefaultLogsDir);
+                    Volatile.Write(ref _defaultLogsDirEnsured, 1);
+                }
+                return DefaultLogsDir;
+            }
+            var dir = Path.Combine(appData, "logs");
             Directory.CreateDirectory(dir);
             return dir;
         }

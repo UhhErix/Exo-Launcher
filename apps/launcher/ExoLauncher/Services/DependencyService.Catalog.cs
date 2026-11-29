@@ -539,8 +539,7 @@ public sealed partial class DependencyService
         if (text is null || !known) return text;
         try
         {
-            File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(new GraphicsAnswer(drivers, text)));
-            File.Move(path + ".tmp", path, overwrite: true);
+            AtomicFile.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new GraphicsAnswer(drivers, text)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Runtimes: Direct3D 12's answer wasn't kept: " + ex.GetType().Name); }
         return text;

@@ -1065,6 +1065,7 @@ pub struct AppState {
     pub image_cache: Option<ImageCache>,
     pub remote_cache_dir: Option<PathBuf>,
     pub images: RefCell<ImageLruCache>,
+    pub(crate) memory_sweep: crate::memory_reclaim::MemorySweep,
     last_scale_bucket: Cell<u8>,
     display_scale: Cell<f32>,
     art_settle_dirty: bool,
@@ -1247,6 +1248,7 @@ impl AppState {
             image_cache: None,
             remote_cache_dir: remote_art::default_cache_dir(),
             images: RefCell::new(ImageLruCache::default()),
+            memory_sweep: crate::memory_reclaim::MemorySweep::new(),
             last_scale_bucket: Cell::new(0),
             display_scale: Cell::new(1.0),
             art_settle_dirty: false,
@@ -1382,6 +1384,7 @@ impl AppState {
             image_cache: None,
             remote_cache_dir: remote_art::default_cache_dir(),
             images: RefCell::new(ImageLruCache::default()),
+            memory_sweep: crate::memory_reclaim::MemorySweep::new(),
             last_scale_bucket: Cell::new(0),
             display_scale: Cell::new(1.0),
             art_settle_dirty: false,
@@ -3608,7 +3611,14 @@ impl AppState {
             && !self.art_settle_dirty
     }
 
-    pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
+    pub fn tick_memory_sweep(&mut self, now: f64) {
+        if self.memory_sweep.should_sweep_low_memory(now) {
+            self.reclaim_memory_caches();
+            self.memory_sweep.reclaim_process_memory();
+        }
+    }
+
+    fn reclaim_memory_caches(&mut self) {
         self.prune_inactive_rooms(self.clock_secs, true);
         self.enforce_cache_bounds();
         self.discord
@@ -3619,6 +3629,11 @@ impl AppState {
         if let Some(ref ic) = self.image_cache {
             ic.evict_all();
         }
+    }
+
+    pub fn on_rest(&mut self, _tx: &mut Tx) -> bool {
+        self.reclaim_memory_caches();
+        self.memory_sweep.reclaim_process_memory();
         false
     }
 

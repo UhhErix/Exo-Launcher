@@ -267,9 +267,7 @@ public sealed partial class DlssSwapService
         lock (CatalogGate)
         {
             var kept = found.Concat(_watched ?? LoadWatched()).ToList();
-            var temp = WatchedPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(kept));
-            File.Move(temp, WatchedPath, overwrite: true);
+            AtomicFile.WriteAllText(WatchedPath, JsonSerializer.Serialize(kept));
             _watched = kept;
             _allReleases = null;
         }

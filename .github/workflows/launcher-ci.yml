@@ -1,7 +1,6 @@
 name: Launcher CI
 
-# Every pull request and every push to main: the UI checks (TS 7.1 native + TS 6, host contract, oxlint/ESLint +
-# landmines, CSS rules, unit tests), comment ratchet, Cloud Worker tests, and Windows .NET tests.
+# Every pull request and every push to main: contracts & Exo Mouse checks, comment ratchet, Cloud Worker tests, and Windows .NET tests.
 
 on:
   # Every pull request, with no path filter: `test` is a required check, so a PR that skipped it could never merge.
@@ -17,8 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  ui-check:
-    name: UI check
+  contracts-and-mouse:
+    name: Contracts & Exo Mouse
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -38,80 +37,23 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/launcher/ui/package-lock.json
+          cache-dependency-path: apps/launcher/mouse/package-lock.json
 
-      - id: ui-nm-cache
+      - id: mouse-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/launcher/ui/node_modules
-          key: ${{ runner.os }}-node24-ui-nm-${{ hashFiles('apps/launcher/ui/package-lock.json') }}
+          path: apps/launcher/mouse/node_modules
+          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
 
-      - name: Install UI dependencies
-        if: steps.ui-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix ui --no-audit --no-fund --prefer-offline
+      - name: Install Exo Mouse dependencies
+        if: steps.mouse-nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
 
-      - name: Run UI checks in parallel
-        shell: bash
+      - name: Run contract and Exo Mouse checks
         run: |
-          set -euo pipefail
-          logs=$(mktemp -d)
-          names=(typecheck contracts lint lint:tests lint:css css:prune:check test)
-          pids=()
-          for script in "${names[@]}"; do
-            npm run -s "$script" --prefix ui >"$logs/${script//:/_}.log" 2>&1 &
-            pids+=($!)
-          done
-          failed=0
-          for i in "${!names[@]}"; do
-            script="${names[$i]}"
-            logfile="$logs/${script//:/_}.log"
-            if wait "${pids[$i]}"; then
-              echo "::group::${script} (ok)"
-              cat "$logfile"
-              echo "::endgroup::"
-            else
-              echo "::error::UI check '${script}' failed"
-              cat "$logfile"
-              failed=1
-            fi
-          done
-          exit "$failed"
-
-  typecheck-tsc6:
-    name: Typecheck (TS 6)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: apps/launcher
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          filter: blob:none
-          sparse-checkout: |
-            apps/launcher/ui
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: apps/launcher/ui/package-lock.json
-
-      - id: ui-nm-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/launcher/ui/node_modules
-          key: ${{ runner.os }}-node24-ui-nm-${{ hashFiles('apps/launcher/ui/package-lock.json') }}
-
-      - name: Install UI dependencies
-        if: steps.ui-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix ui --no-audit --no-fund --prefer-offline
-
-      - name: TypeScript 6 typecheck
-        run: npm run -s typecheck:tsc6 --prefix ui
+          node tools/check-contracts.mjs
+          node --test tools/check-contracts.test.mjs
+          npm run -s check --prefix mouse
 
   comment-ratchet:
     name: Comment ratchet
@@ -134,17 +76,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/launcher/ui/package-lock.json
+          cache-dependency-path: apps/launcher/mouse/package-lock.json
 
-      - id: ui-nm-cache
+      - id: mouse-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/launcher/ui/node_modules
-          key: ${{ runner.os }}-node24-ui-nm-${{ hashFiles('apps/launcher/ui/package-lock.json') }}
+          path: apps/launcher/mouse/node_modules
+          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
 
-      - name: Install UI dependencies (TypeScript AST scanner)
-        if: steps.ui-nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --prefix ui --no-audit --no-fund --prefer-offline
+      - name: Install Exo Mouse dependencies (TypeScript AST scanner)
+        if: steps.mouse-nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
 
       - name: Comment ratchet tests and check
         run: |
@@ -224,13 +166,13 @@ jobs:
 
   ui-and-cloud:
     name: UI & Cloud Workers
-    needs: [ui-check, typecheck-tsc6, comment-ratchet, cloud-workers]
+    needs: [contracts-and-mouse, comment-ratchet, cloud-workers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: All UI, comment ratchet, and Cloud Worker checks passed
-        run: echo "UI check, TS 6 typecheck, Comment ratchet, and Cloud Worker tests succeeded."
+      - name: All contract, Exo Mouse, comment ratchet, and Cloud Worker checks passed
+        run: echo "Contracts, Exo Mouse, Comment ratchet, and Cloud Worker tests succeeded."
 
   test:
     runs-on: windows-latest
@@ -264,9 +206,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: |
-            apps/launcher/ui/package-lock.json
-            apps/launcher/mouse/package-lock.json
+          cache-dependency-path: apps/launcher/mouse/package-lock.json
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -275,10 +215,8 @@ jobs:
       - id: web-nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            apps/launcher/ui/node_modules
-            apps/launcher/mouse/node_modules
-          key: ${{ runner.os }}-node24-web-nm-${{ hashFiles('apps/launcher/ui/package-lock.json', 'apps/launcher/mouse/package-lock.json') }}
+          path: apps/launcher/mouse/node_modules
+          key: ${{ runner.os }}-node24-mouse-nm-${{ hashFiles('apps/launcher/mouse/package-lock.json') }}
 
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -288,11 +226,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Install the UI and Exo Mouse
+      - name: Install Exo Mouse
         if: steps.web-nm-cache.outputs.cache-hit != 'true'
-        run: |
-          npm ci --prefix ui --no-audit --no-fund --prefer-offline
-          npm ci --prefix mouse --no-audit --no-fund --prefer-offline
+        run: npm ci --prefix mouse --no-audit --no-fund --prefer-offline
 
       - name: .NET tests
         run: dotnet test ExoLauncher.Tests/ExoLauncher.Tests.csproj -p:Platform=x64 -nologo

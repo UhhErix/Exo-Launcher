@@ -330,8 +330,21 @@ impl WireWriter {
     }
 
     pub fn put_short_str(&mut self, s: &str) {
+        assert!(
+            s.len() <= u16::MAX as usize,
+            "put_short_str length {} exceeds u16::MAX",
+            s.len()
+        );
         self.put_u16(s.len() as u16);
         self.buf.extend_from_slice(s.as_bytes());
+    }
+
+    pub fn try_put_short_str(&mut self, s: &str) -> Result<(), WireError> {
+        let len = u16::try_from(s.len())
+            .map_err(|_| WireError::FrameTooLarge(s.len().min(u32::MAX as usize) as u32))?;
+        self.put_u16(len);
+        self.buf.extend_from_slice(s.as_bytes());
+        Ok(())
     }
 
     pub fn put_opt_str(&mut self, s: Option<&str>) {

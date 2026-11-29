@@ -105,7 +105,8 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             apps/launcher/native-ui
-            apps/launcher/ui/contracts
+            apps/launcher/contracts
+            apps/launcher/docs/media
             apps/launcher/ExoLauncher/Assets/Fonts
           persist-credentials: false
 

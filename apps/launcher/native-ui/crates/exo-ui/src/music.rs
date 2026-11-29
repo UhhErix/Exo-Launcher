@@ -28,8 +28,9 @@ use exo_kit::{
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
-    Anim, Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, Phase, ScrollSpec, SpringPair,
-    SurfaceFit, TextStyle, Transition, Tx, col, edit_access, el, oklch, row, text, text_input,
+    Anim, Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, Phase, ScrollFade, ScrollSpec,
+    SpringPair, SurfaceFit, TextStyle, Transition, Tx, col, edit_access, el, oklch, row, text,
+    text_input,
 };
 use serde_json::json;
 use std::borrow::Cow;
@@ -749,6 +750,7 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(scroll_inner);
 
     col()
@@ -1269,6 +1271,10 @@ fn main_panel(s: &AppState, scale: f32) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(
+                    ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
+                        .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
+                )
                 .child(
                     col()
                         .w_full()
@@ -2113,6 +2119,7 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })
+                    .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
                     .child(body),
             ),
         ExoGlass::ClearMedia,

@@ -87,7 +87,7 @@ public sealed class ExoEqTests
         var phones = ExoEqSounds.Chain(Phones, store.Outputs[Phones], store, null, night: false);
         Assert.Equal([new(EqKind.Peak, 3000, -2, 2), .. ExoEqSounds.Filters(ExoEqSounds.Bass, [])], phones.Filters);
         Assert.Empty(ExoEqSounds.Chain(Speakers, store.Outputs[Speakers], store, null, night: false).Filters);
-        var text = ExoEq.TextFor(store, null, night: false, compare: false);
+        var text = ExoEq.TextFor(store, activeGame: null, night: false, compare: false, desktopFlat: false);
         Assert.Contains("Device: " + Phones, text, StringComparison.Ordinal);
         Assert.DoesNotContain("Device: " + Speakers, text, StringComparison.Ordinal);
     }

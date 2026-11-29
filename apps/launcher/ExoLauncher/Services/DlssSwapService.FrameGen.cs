@@ -2052,9 +2052,7 @@ public sealed partial class DlssSwapService
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FrameGenIndexPath)!);
-                var temp = FrameGenIndexPath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(index));
-                File.Move(temp, FrameGenIndexPath, overwrite: true);
+                AtomicFile.WriteAllText(FrameGenIndexPath, JsonSerializer.Serialize(index));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Frame generation list not saved: " + ex.Message); }
         }
@@ -2117,9 +2115,7 @@ public sealed partial class DlssSwapService
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(FrameGenMemoryPath)!);
-                var temp = FrameGenMemoryPath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(all));
-                File.Move(temp, FrameGenMemoryPath, overwrite: true);
+                AtomicFile.WriteAllText(FrameGenMemoryPath, JsonSerializer.Serialize(all));
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

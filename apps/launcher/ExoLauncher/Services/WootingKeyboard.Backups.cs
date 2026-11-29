@@ -317,9 +317,7 @@ internal static partial class WootingKeyboard
 
         var payload = new KeyboardBackupFile(2, modelName, pid, version, createdUtc, active, slots);
         var json = SerializeBackup(payload);
-        var tmp = full + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, full, overwrite: true);
+        AtomicFile.WriteAllText(full, json);
         return new(fileName, modelName, pid, version, createdUtc, slots.Count);
     }
 

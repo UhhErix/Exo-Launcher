@@ -375,16 +375,12 @@ internal sealed class ShaderRebuild(
         }
     }
 
-    /// <summary>Saves the record whole (a temporary file, then a replace); false when it could not be saved.</summary>
     internal static bool SaveTo(string path, Record record)
     {
         if (HostMode.IsDisposable) return false;
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-            var temporary = path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(record, Json));
-            File.Move(temporary, path, overwrite: true);
+            AtomicFile.WriteJson(path, record, Json);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

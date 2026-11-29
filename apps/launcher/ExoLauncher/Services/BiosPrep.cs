@@ -222,8 +222,7 @@ internal static partial class BiosPrep
 
     private static void Save(Staged staged)
     {
-        File.WriteAllText(StatePath + ".tmp", JsonSerializer.Serialize(staged));
-        File.Move(StatePath + ".tmp", StatePath, overwrite: true);
+        AtomicFile.WriteAllText(StatePath, JsonSerializer.Serialize(staged));
     }
 
     /// <summary>A path cmd reads as it is.</summary>

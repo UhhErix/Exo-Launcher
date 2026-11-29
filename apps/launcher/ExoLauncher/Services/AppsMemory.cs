@@ -41,8 +41,7 @@ internal sealed class AppsMemory(string file)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(state));
-            File.Move(file + ".tmp", file, overwrite: true);
+            AtomicFile.WriteAllText(file, JsonSerializer.Serialize(state));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Apps memory: not saved: " + ex.GetType().Name); }
     }

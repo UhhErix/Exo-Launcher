@@ -480,9 +480,7 @@ internal sealed class RadeonProfileService(IGpuDriver driver, string folder, Fun
         try
         {
             Directory.CreateDirectory(folder);
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(body, Json));
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, JsonSerializer.Serialize(body, Json));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

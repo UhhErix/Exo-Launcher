@@ -3,15 +3,15 @@ use crate::settings_state::{
 };
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER, PRIMARY_FG,
-    RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad, fg_muted, focus_ring_color,
-    glass_panel, glass_rim_bottom, glass_rim_top, glass_still_control_fill, hairline, icon_check,
-    modal_card_transition, scaled, scrim_fill, switch_pill, type_body, type_control, type_small,
-    type_title,
+    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER,
+    PRIMARY_FG, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad, fg_muted,
+    focus_ring_color, glass_panel, glass_rim_bottom, glass_rim_top, glass_still_control_fill,
+    hairline, icon_check, icon_close, modal_card_transition, scaled, scrim_fill, switch_pill,
+    type_body, type_control, type_mono, type_small, type_title,
 };
 use rune::{
-    Cursor, El, Key, ScrollSpec, SpringPair, Transition, col, edit_access, el, row, text,
-    text_input,
+    Cursor, El, Key, ScrollFade, ScrollSpec, SpringPair, Transition, col, edit_access, el, row,
+    text, text_input,
 };
 
 fn report_modal_bounds(s: &AppState) -> (f32, f32) {
@@ -233,10 +233,23 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .px(22.0)
         .py(20.0)
         .gap(14.0)
-        .child(text("Report a problem").font(type_title()).color(FG))
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(12.0)
+                .child(text("Report a problem").font(type_title()).color(FG))
+                .child(
+                    IconBtn::quiet("report-close", "Close", icon_close(15.0, fg_muted()))
+                        .compact()
+                        .on_press(|s: &mut AppState| s.wp4_close_report()),
+                ),
+        )
         .child(
             col()
                 .w_full()
@@ -264,15 +277,17 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .max_h(160.0)
                 .padding(10.0)
                 .radius(RADIUS_SMALL)
+                .continuous_corners()
                 .fill(BG)
                 .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
                 .transition(preview_transition)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(ScrollFade::strength(10.0).with_end(ScrollFade::strength(14.0)))
                 .child(
                     text(preview_text.to_string())
-                        .font(type_small())
+                        .font(type_mono())
                         .color(fg_muted())
                         .wrap(),
                 ),
@@ -292,7 +307,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 "Send goes privately to Exo’s team. Open on GitHub posts in public, without logs.",
             )
             .font(type_small())
-            .color(FG.alpha(0.75))
+            .color(fg_muted())
             .wrap(),
         );
 

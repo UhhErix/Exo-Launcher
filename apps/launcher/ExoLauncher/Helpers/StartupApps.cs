@@ -11,20 +11,20 @@ internal sealed record StartupAppState(string Id, bool Enabled);
 /// Store clients and apps that start with Windows although Exo starts them
 /// (or does their job) when needed, so Exo turns each off by itself, quietly,
 /// the way Task Manager's Startup apps page does: the vendor's own HKCU Run
-/// value stays as it is and its StartupApproved\Run entry is marked disabled,
-/// so the vendor cannot re-add it on its next start and turning it back on in
-/// Task Manager restores it exactly. A Microsoft Store edition's startup task
-/// is marked disabled by the user the same way. Each app is turned off once:
-/// one the user turns back on afterwards stays on. The Epic Games Launcher
-/// (2026) reads that same StartupApproved key itself. Only per-user entries:
-/// machine-wide ones need admin rights, and Riot Vanguard's tray (HKLM) is
-/// anti-cheat, which Exo never touches.
-/// shortcut: shortcuts in the Startup folder are not handed off.
+/// value and Startup folder shortcut stay as they are and their StartupApproved
+/// entry is marked disabled, so the vendor cannot re-add them on its next start
+/// and turning them back on in Task Manager restores them exactly. A Microsoft
+/// Store edition's startup task is marked disabled by the user the same way.
+/// Each app is turned off once: one the user turns back on afterwards stays on.
+/// The Epic Games Launcher (2026) reads that same StartupApproved key itself.
+/// Only per-user entries: machine-wide ones need admin rights, and Riot
+/// Vanguard's tray (HKLM) is anti-cheat, which Exo never touches.
 /// </summary>
 internal static class StartupApps
 {
     internal const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     internal const string ApprovedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    internal const string FolderApprovedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
     /// <summary>Per package family, one subkey per startup task holding its State.</summary>
     internal const string PackagedTasksPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
 
@@ -117,33 +117,90 @@ internal static class StartupApps
         return value;
     }
 
-    internal static IReadOnlyList<StartupAppState> Read(RegistryKey? run, RegistryKey? approved)
+    internal static IReadOnlyList<StartupAppState> Read(
+        RegistryKey? run,
+        RegistryKey? approved,
+        string? startupFolder = null,
+        RegistryKey? folderApproved = null,
+        Func<string, string?>? readShortcutCommand = null)
     {
         var states = new Dictionary<string, StartupAppState>(StringComparer.Ordinal);
-        if (run is null) return [];
-        foreach (var name in run.GetValueNames())
+        if (run is not null)
         {
-            if (Match(run.GetValue(name) as string) is not { } app) continue;
-            var enabled = IsEnabled(approved?.GetValue(name) as byte[]);
-            // Two entries for one app: it starts if either is on.
+            foreach (var name in run.GetValueNames())
+            {
+                if (Match(run.GetValue(name) as string) is not { } app) continue;
+                var enabled = IsEnabled(approved?.GetValue(name) as byte[]);
+                states[app.Id] = new StartupAppState(app.Id, enabled || (states.TryGetValue(app.Id, out var seen) && seen.Enabled));
+            }
+        }
+        foreach (var (fileName, app) in EnumerateFolderEntries(startupFolder, readShortcutCommand))
+        {
+            var enabled = IsEnabled(folderApproved?.GetValue(fileName) as byte[]);
             states[app.Id] = new StartupAppState(app.Id, enabled || (states.TryGetValue(app.Id, out var seen) && seen.Enabled));
         }
         return Known.Where(app => states.ContainsKey(app.Id)).Select(app => states[app.Id]).ToArray();
     }
 
-    /// <summary>Turns every Run entry of <paramref name="id"/> on or off; false when it has none.</summary>
-    internal static bool Set(RegistryKey? run, RegistryKey approved, string id, bool enabled, DateTime utcNow)
+    internal static bool Set(
+        RegistryKey? run,
+        RegistryKey? approved,
+        string id,
+        bool enabled,
+        DateTime utcNow,
+        string? startupFolder = null,
+        RegistryKey? folderApproved = null,
+        Func<string, string?>? readShortcutCommand = null)
     {
         if (HostMode.IsDisposable) return false;
-        if (run is null) return false;
         var changed = false;
-        foreach (var name in run.GetValueNames())
+        if (run is not null && approved is not null)
         {
-            if (Match(run.GetValue(name) as string)?.Id != id) continue;
-            approved.SetValue(name, Approved(enabled, utcNow), RegistryValueKind.Binary);
-            changed = true;
+            foreach (var name in run.GetValueNames())
+            {
+                if (Match(run.GetValue(name) as string)?.Id != id) continue;
+                approved.SetValue(name, Approved(enabled, utcNow), RegistryValueKind.Binary);
+                changed = true;
+            }
+        }
+        if (folderApproved is not null)
+        {
+            foreach (var (fileName, app) in EnumerateFolderEntries(startupFolder, readShortcutCommand))
+            {
+                if (app.Id != id) continue;
+                folderApproved.SetValue(fileName, Approved(enabled, utcNow), RegistryValueKind.Binary);
+                changed = true;
+            }
         }
         return changed;
+    }
+
+    private static IEnumerable<(string FileName, StartupApp App)> EnumerateFolderEntries(
+        string? startupFolder,
+        Func<string, string?>? readShortcutCommand)
+    {
+        if (string.IsNullOrWhiteSpace(startupFolder) || !Directory.Exists(startupFolder)) yield break;
+        readShortcutCommand ??= ReadShortcutCommand;
+        string[] files;
+        try { files = Directory.GetFiles(startupFolder, "*.lnk", SearchOption.TopDirectoryOnly); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var file in files)
+        {
+            string? command;
+            try { command = readShortcutCommand(file); }
+            catch { continue; }
+            if (Match(command) is { } app)
+                yield return (Path.GetFileName(file), app);
+        }
+    }
+
+    private static string? ReadShortcutCommand(string path)
+    {
+        var link = ShellLinkFile.Read(path);
+        if (link is null || string.IsNullOrWhiteSpace(link.Target)) return null;
+        return string.IsNullOrWhiteSpace(link.Arguments)
+            ? $"\"{link.Target}\""
+            : $"\"{link.Target}\" {link.Arguments}";
     }
 
     /// <summary>A Store app's startup task states (Windows.ApplicationModel.StartupTaskState).</summary>
@@ -153,13 +210,14 @@ internal static class StartupApps
     /// Turns off the start with Windows of every known app not in <paramref name="handed"/>
     /// (the ones Exo turned off before); returns the ids it turned off now.
     /// </summary>
-    internal static IReadOnlyList<string> HandOff(RegistryKey? run, RegistryKey approved, RegistryKey? packages,
-        IReadOnlySet<string> handed, DateTime utcNow)
+    internal static IReadOnlyList<string> HandOff(RegistryKey? run, RegistryKey? approved, RegistryKey? packages,
+        IReadOnlySet<string> handed, DateTime utcNow,
+        string? startupFolder = null, RegistryKey? folderApproved = null, Func<string, string?>? readShortcutCommand = null)
     {
         if (HostMode.IsDisposable) return Array.Empty<string>();
         var off = new List<string>();
-        foreach (var state in Read(run, approved))
-            if (state.Enabled && !handed.Contains(state.Id) && Set(run, approved, state.Id, enabled: false, utcNow))
+        foreach (var state in Read(run, approved, startupFolder, folderApproved, readShortcutCommand))
+            if (state.Enabled && !handed.Contains(state.Id) && Set(run, approved, state.Id, enabled: false, utcNow, startupFolder, folderApproved, readShortcutCommand))
                 off.Add(state.Id);
         foreach (var app in Known)
         {
@@ -186,11 +244,14 @@ internal static class StartupApps
         if (HostMode.IsDisposable) return Array.Empty<string>();
         using var run = Registry.CurrentUser.OpenSubKey(RunPath);
         using var approved = Registry.CurrentUser.OpenSubKey(ApprovedPath, writable: true);
+        using var folderApproved = Registry.CurrentUser.OpenSubKey(FolderApprovedPath, writable: true);
         using var packages = Registry.CurrentUser.OpenSubKey(PackagedTasksPath);
+        var startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
         var on = new List<string>();
-        if (approved is not null)
-            foreach (var state in Read(run, approved))
-                if (!state.Enabled && handed.Contains(state.Id) && Set(run, approved, state.Id, enabled: true, DateTime.UtcNow)) on.Add(state.Id);
+        if (approved is not null || folderApproved is not null)
+            foreach (var state in Read(run, approved, startupFolder, folderApproved))
+                if (!state.Enabled && handed.Contains(state.Id) && Set(run, approved, state.Id, enabled: true, DateTime.UtcNow, startupFolder, folderApproved))
+                    on.Add(state.Id);
         foreach (var app in Known.Where(app => app.PackageFamily is not null && handed.Contains(app.Id)))
         {
             using var family = packages?.OpenSubKey(app.PackageFamily!, writable: true);
@@ -213,8 +274,10 @@ internal static class StartupApps
         {
             using var run = Registry.CurrentUser.OpenSubKey(RunPath);
             using var approved = Registry.CurrentUser.CreateSubKey(ApprovedPath);
+            using var folderApproved = Registry.CurrentUser.CreateSubKey(FolderApprovedPath);
             using var packages = Registry.CurrentUser.OpenSubKey(PackagedTasksPath);
-            var off = HandOff(run, approved, packages, handed, DateTime.UtcNow);
+            var startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+            var off = HandOff(run, approved, packages, handed, DateTime.UtcNow, startupFolder, folderApproved);
             if (off.Count > 0) AppLog.Info("Startup: " + string.Join(", ", off) + " no longer start with Windows; Exo starts them when needed.");
             return off;
         }

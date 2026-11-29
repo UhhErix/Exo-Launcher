@@ -455,8 +455,7 @@ internal static partial class GameSettings
     {
         try
         {
-            // After the start's own work: a game that is running is looked at as it closes.
-            await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            await StartupGate.WaitAfterUiReadyAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false);
             var library = await App.Services.Library.GetLibraryAsync().ConfigureAwait(false);
             Pc? pc = null;
             var seen = new HashSet<string>(StringComparer.Ordinal);

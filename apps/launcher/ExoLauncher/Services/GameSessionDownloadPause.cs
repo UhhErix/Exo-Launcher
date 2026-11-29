@@ -316,14 +316,7 @@ internal sealed class GameSessionDownloadPause(
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
-            var tmp = journalPath + ".tmp";
-            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(stream, record, Json);
-                stream.Flush(true);
-            }
-            if (File.Exists(journalPath)) File.Replace(tmp, journalPath, null);
-            else File.Move(tmp, journalPath);
+            AtomicFile.WriteJson(journalPath, record, Json, flushToDisk: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

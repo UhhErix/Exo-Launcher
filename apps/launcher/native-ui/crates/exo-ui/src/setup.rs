@@ -17,8 +17,8 @@ use exo_kit::{
     type_first_run, type_page, type_small, type_title,
 };
 use rune::{
-    Align, Color, Cursor, El, ScrollSpec, Side, SpringPair, SurfaceFit, Transition, col, el, row,
-    text,
+    Align, Color, Cursor, El, ScrollFade, ScrollSpec, Side, SpringPair, SurfaceFit, Transition,
+    col, el, row, text,
 };
 use serde_json::json;
 use std::collections::VecDeque;
@@ -1404,6 +1404,7 @@ fn accounts(s: &AppState) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(
             amoled_card(RADIUS_CARD)
                 .key("setup-account-card")
@@ -1455,6 +1456,7 @@ fn accounts(s: &AppState) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
                 .child(text("Accounts & stores").font(type_page()).color(FG))
                 .child(
                     text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")

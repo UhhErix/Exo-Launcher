@@ -25,10 +25,9 @@ from above, no thin lines, no sharp corners.
     python tools/make-logo.py
 
 Writes ExoLauncher/Assets/ExoLauncher.ico (the app, setup, uninstaller,
-shortcuts and Apps & features all use it), the web marks (ui/public/logo.png,
-favicon.png, logo.svg, favicon.svg, docs/media/logo.png, brand/exo-mark.svg)
-and tools/installer/ui/*.bmp (setup's own screens, one file per Windows scale
-so nothing is stretched up).
+shortcuts and Apps & features all use it), the marks (docs/media/logo.png,
+setup/ui/logo.svg, brand/exo-mark.svg) and tools/installer/ui/*.bmp (setup's
+own screens, one file per Windows scale so nothing is stretched up).
 """
 from __future__ import annotations
 
@@ -265,11 +264,11 @@ def main() -> None:
     frames[-1].save(assets / "ExoLauncher.ico", format="ICO", sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1])
     print(f"icon         {assets / 'ExoLauncher.ico'} ({list(ICO_SIZES)})")
 
-    big, small = frames[-1], frames[ICO_SIZES.index(32)]
-    for path, img in ((REPO / "ui" / "public" / "logo.png", big), (REPO / "docs" / "media" / "logo.png", big), (REPO / "ui" / "public" / "favicon.png", small)):
-        img.save(path, optimize=True)
-        print(f"web          {path}")
-    for path, text in ((REPO / "ui" / "public" / "logo.svg", svg(False)), (REPO / "brand" / "exo-mark.svg", svg(False)), (REPO / "ui" / "public" / "favicon.svg", svg(True))):
+    big = frames[-1]
+    logo_png = REPO / "docs" / "media" / "logo.png"
+    big.save(logo_png, optimize=True)
+    print(f"web          {logo_png}")
+    for path, text in ((REPO / "setup" / "ui" / "logo.svg", svg(False)), (REPO / "brand" / "exo-mark.svg", svg(False))):
         path.write_text(text, encoding="utf-8")
         print(f"svg          {path}")
 

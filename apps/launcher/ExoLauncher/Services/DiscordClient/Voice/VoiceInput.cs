@@ -146,8 +146,15 @@ internal sealed class VoiceGate
     internal bool Voiced(ReadOnlySpan<float> frame, bool automatic, int threshold, float? before = null, float? speech = null, bool knock = false, float? vadProb = null)
     {
         double sum = 0;
-        foreach (var s in frame) sum += s * s;
-        var db = MathF.Max(-100f, 10 * MathF.Log10((float)(sum / Math.Max(1, frame.Length)) + 1e-10f));
+        foreach (var s in frame)
+        {
+            if (float.IsFinite(s)) sum += (double)s * s;
+        }
+        var mean = sum / Math.Max(1, frame.Length);
+        var db = double.IsFinite(mean) ? MathF.Max(-100f, 10 * MathF.Log10((float)mean + 1e-10f)) : -100f;
+        if (!float.IsFinite(db)) db = -100f;
+        if (before is { } b && !float.IsFinite(b)) before = null;
+        if (speech is { } sp && !float.IsFinite(sp)) speech = null;
         Level = db;
         _noiseFloor = db < _noiseFloor ? db : _noiseFloor + 0.05f;
         var steady = Steady(db);
@@ -321,7 +328,9 @@ internal sealed class QuietFloor
 
     internal void Add(float db)
     {
-        var power = MathF.Pow(10, db / 10);
+        if (!float.IsFinite(db)) return;
+        var power = MathF.Pow(10, Math.Clamp(db, -120f, 20f) / 10);
+        if (!float.IsFinite(power)) return;
         _smooth = _smooth < 0 ? power : _smooth + (power - _smooth) * Smoothing;
         _now = MathF.Min(_now, _smooth);
         if (++_frames < Span) return;
@@ -410,8 +419,13 @@ internal sealed class SpeechLeveler
     internal static float Level(ReadOnlySpan<float> frame)
     {
         double sum = 0;
-        foreach (var s in frame) sum += s * s;
-        return MathF.Max(-100f, 10 * MathF.Log10((float)(sum / Math.Max(1, frame.Length)) + 1e-10f));
+        foreach (var s in frame)
+        {
+            if (float.IsFinite(s)) sum += (double)s * s;
+        }
+        var mean = sum / Math.Max(1, frame.Length);
+        var db = double.IsFinite(mean) ? MathF.Max(-100f, 10 * MathF.Log10((float)mean + 1e-10f)) : -100f;
+        return float.IsFinite(db) ? db : -100f;
     }
 }
 
@@ -442,8 +456,10 @@ internal sealed class VoiceShape
     {
         for (var i = 0; i + 1 < stereo.Length; i += 2)
         {
-            var l = _highL.Run(_lowL.Run(stereo[i]));
-            var r = _highR.Run(_lowR.Run(stereo[i + 1]));
+            var inL = float.IsFinite(stereo[i]) ? stereo[i] : 0f;
+            var inR = float.IsFinite(stereo[i + 1]) ? stereo[i + 1] : 0f;
+            var l = _highL.Run(_lowL.Run(inL));
+            var r = _highR.Run(_lowR.Run(inR));
             // The de-esser sees the sibilant band the presence shelf lifted; only it is pulled down.
             var essL = _essL.Run(l);
             var essR = _essR.Run(r);
@@ -466,8 +482,10 @@ internal sealed class VoiceShape
             }
             _gain += (_target - _gain) / Block;
             _essGain += (_essTarget - _essGain) / Block;
-            stereo[i] = Math.Clamp((l - essL * (1 - _essGain)) * _gain, -Ceiling, Ceiling);
-            stereo[i + 1] = Math.Clamp((r - essR * (1 - _essGain)) * _gain, -Ceiling, Ceiling);
+            var outL = (l - essL * (1 - _essGain)) * _gain;
+            var outR = (r - essR * (1 - _essGain)) * _gain;
+            stereo[i] = float.IsFinite(outL) ? Math.Clamp(outL, -Ceiling, Ceiling) : 0f;
+            stereo[i + 1] = float.IsFinite(outR) ? Math.Clamp(outR, -Ceiling, Ceiling) : 0f;
         }
     }
 
@@ -517,7 +535,13 @@ internal sealed class VoiceShape
 
         internal float Run(float x)
         {
+            if (!float.IsFinite(x)) x = 0f;
             var y = _b0 * x + _b1 * _x1 + _b2 * _x2 + _a1 * _y1 + _a2 * _y2;
+            if (!double.IsFinite(y))
+            {
+                _x1 = _x2 = _y1 = _y2 = 0;
+                return 0f;
+            }
             _x2 = _x1; _x1 = x; _y2 = _y1; _y1 = y;
             return (float)y;
         }

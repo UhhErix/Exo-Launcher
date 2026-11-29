@@ -289,9 +289,7 @@ internal static partial class Drives
                 DeletionGate.DeleteFile(BackupPath);
                 return true;
             }
-            var temp = BackupPath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(backup));
-            File.Move(temp, BackupPath, overwrite: true);
+            AtomicFile.WriteAllText(BackupPath, JsonSerializer.Serialize(backup));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

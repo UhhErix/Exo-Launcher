@@ -387,9 +387,7 @@ internal sealed class HeadlessCaptureService : IDisposable
         lock (_gate)
         {
             Directory.CreateDirectory(DataDir);
-            var tmp = SettingsPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Config, JsonOpts));
-            File.Move(tmp, SettingsPath, overwrite: true);
+            AtomicFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(Config, JsonOpts));
         }
     }
 
@@ -400,9 +398,7 @@ internal sealed class HeadlessCaptureService : IDisposable
             lock (_gate)
             {
                 Directory.CreateDirectory(DataDir);
-                var tmp = IndexPath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(Index, JsonOpts));
-                File.Move(tmp, IndexPath, overwrite: true);
+                AtomicFile.WriteAllText(IndexPath, JsonSerializer.Serialize(Index, JsonOpts));
             }
         }
         catch { }
@@ -605,9 +601,7 @@ internal sealed class HeadlessCaptureService : IDisposable
         if (bytes.Length < 8 || bytes[0] != 0x89 || bytes[1] != (byte)'P') return new { ok = false, message = "Nothing to save." };
         try
         {
-            var temp = path + ".tmp";
-            await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
-            File.Move(temp, path, overwrite: true);
+            await AtomicFile.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
             try { DeletionGate.DeleteFile(Path.Combine(ThumbsDir, CaptureId(Path.GetFullPath(path)) + ".jpg")); } catch { }
             if (Addon is { } addon)
                 await addon.CallAsync("copyImage", new JsonObject { ["path"] = path }, CancellationToken.None).ConfigureAwait(false);

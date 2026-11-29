@@ -152,7 +152,7 @@ impl PresentStateMachine {
         let Some(last) = self.last_any_api_qpc else {
             return false;
         };
-        let elapsed_s = (now_qpc - last).max(0) as f64 / self.qpc_freq;
+        let elapsed_s = now_qpc.saturating_sub(last).max(0) as f64 / self.qpc_freq;
         elapsed_s < KERNEL_FALLBACK_SECS
     }
 
@@ -178,7 +178,7 @@ impl PresentStateMachine {
                 track.pending_displays = track.pending_displays.saturating_add(1);
 
                 let prev_qpc = prev?;
-                let dt_ticks = ev.qpc_ticks - prev_qpc;
+                let dt_ticks = ev.qpc_ticks.saturating_sub(prev_qpc);
                 if dt_ticks <= 0 {
                     return None;
                 }
@@ -209,7 +209,7 @@ impl PresentStateMachine {
                 if let Some(start) = track.in_flight_start_qpc
                     && (track.in_flight_tid == 0 || track.in_flight_tid == ev.tid)
                 {
-                    let dur_ticks = ev.qpc_ticks - start;
+                    let dur_ticks = ev.qpc_ticks.saturating_sub(start);
                     if dur_ticks >= 0 {
                         let ms = (dur_ticks as f64 * 1000.0) / qpc_freq;
                         if ms < 200.0 {
@@ -237,9 +237,9 @@ impl PresentStateMachine {
                     _ => {}
                 }
                 if let Some(last_api) = track.last_api_qpc {
-                    let api_age_s = (ev.qpc_ticks - last_api).max(0) as f64 / qpc_freq;
+                    let api_age_s = ev.qpc_ticks.saturating_sub(last_api).max(0) as f64 / qpc_freq;
                     if api_age_s < KERNEL_FALLBACK_SECS {
-                        let lat_ticks = ev.qpc_ticks - last_api;
+                        let lat_ticks = ev.qpc_ticks.saturating_sub(last_api);
                         if lat_ticks >= 0 {
                             let lat_ms = (lat_ticks as f64 * 1000.0) / qpc_freq;
                             if lat_ms < 250.0 {
@@ -247,7 +247,7 @@ impl PresentStateMachine {
                             }
                         }
                         if let Some(prev_disp) = track.last_display_qpc {
-                            let gpu_ticks = ev.qpc_ticks - prev_disp;
+                            let gpu_ticks = ev.qpc_ticks.saturating_sub(prev_disp);
                             if gpu_ticks > 0 {
                                 let busy = ((gpu_ticks as f64 * 1000.0) / qpc_freq).min(100.0);
                                 track.last_gpu_busy_ms = Some(busy);
@@ -259,7 +259,7 @@ impl PresentStateMachine {
                     }
                 }
                 let prev = track.last_kernel_qpc.replace(ev.qpc_ticks)?;
-                let dt_ticks = ev.qpc_ticks - prev;
+                let dt_ticks = ev.qpc_ticks.saturating_sub(prev);
                 if dt_ticks <= 0 {
                     return None;
                 }
@@ -301,7 +301,7 @@ impl PresentStateMachine {
                     _ => {}
                 }
                 if let Some(start) = track.last_completed_start_qpc.or(track.last_api_qpc) {
-                    let lat_ticks = ev.qpc_ticks - start;
+                    let lat_ticks = ev.qpc_ticks.saturating_sub(start);
                     if lat_ticks >= 0 {
                         let lat_ms = (lat_ticks as f64 * 1000.0) / qpc_freq;
                         if lat_ms < 250.0 {

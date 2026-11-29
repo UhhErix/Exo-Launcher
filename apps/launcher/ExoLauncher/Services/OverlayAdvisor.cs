@@ -283,9 +283,7 @@ internal sealed class OverlayAdvisor(OverlayAdvisor.ISystem system, string backu
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
-            var tmp = backupPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(doc, Json));
-            File.Move(tmp, backupPath, overwrite: true);
+            AtomicFile.WriteAllText(backupPath, JsonSerializer.Serialize(doc, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
@@ -379,9 +377,7 @@ internal sealed class OverlayAdvisor(OverlayAdvisor.ISystem system, string backu
                     var next = SteamOverlayConfig.SetValue(text, GlobalOverlayPath, "EnableGameOverlay", enabled ? "1" : "0");
                     if (next != text)
                     {
-                        var tmp = path + ".exo.tmp";
-                        File.WriteAllText(tmp, next);
-                        File.Move(tmp, path, overwrite: true);
+                        AtomicFile.WriteAllText(path, next);
                         changed = true;
                     }
                     else
@@ -492,9 +488,7 @@ internal sealed class OverlayAdvisor(OverlayAdvisor.ISystem system, string backu
                     }
                 }
                 if (!any) return false;
-                var tmp = path + ".exo.tmp";
-                File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                File.Move(tmp, path, overwrite: true);
+                AtomicFile.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return false; }

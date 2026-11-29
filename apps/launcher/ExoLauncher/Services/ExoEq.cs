@@ -51,9 +51,7 @@ internal static class ExoEq
     private static void Save(EqStore store)
     {
         if (HostMode.IsDisposable) return;
-        var tmp = StoreFile + ".tmp";
-        File.WriteAllText(tmp, store.Text(), new UTF8Encoding(false));
-        File.Move(tmp, StoreFile, overwrite: true);
+        AtomicFile.WriteAllText(StoreFile, store.Text(), new UTF8Encoding(false));
     }
 
     /// <summary>Changes the player's EQ, keeps it and writes exo.txt. Returns what to tell the player, or null.</summary>
@@ -157,17 +155,6 @@ internal static class ExoEq
         (TimeSpan Sunset, TimeSpan Sunrise)? sun) =>
         store.Night.On && ResolveNightSchedule(now, windowsNightLightOn, windowsNightLightSchedule, sun).Active;
 
-    /// <summary>What exo.txt says for <paramref name="store"/> now (legacy overload for explicit test chains).</summary>
-    internal static string TextFor(EqStore store, (string Id, string Title)? game, bool night, bool compare)
-    {
-        if (!store.On) return ExoEqConfig.Text([], "Off: Exo EQ is switched off in Exo.");
-        if (compare) return ExoEqConfig.Text([], "Compare: Exo EQ is off while you listen without it.");
-        var chains = store.Outputs.OrderBy(o => o.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(o => ExoEqSounds.Chain(o.Key.ToLowerInvariant(), o.Value, store, game, night)).ToList();
-        return ExoEqConfig.Text(chains);
-    }
-
-    /// <summary>What exo.txt says for <paramref name="store"/> now, applying <paramref name="activeGame"/> live across configured or active APO outputs.</summary>
     internal static string TextFor(EqStore store, EqActiveGame? activeGame, bool night, bool compare,
         (string Guid, string Name)? activeOutput = null, bool desktopFlat = true)
     {
@@ -210,11 +197,11 @@ internal static class ExoEq
         try
         {
             var own = Path.Combine(folder, ExoEqConfig.FileName);
-            if (!File.Exists(own) || File.ReadAllText(own) != text) WriteWhole(own, text, Encoding.ASCII);
+            if (!File.Exists(own) || File.ReadAllText(own) != text) AtomicFile.WriteAllText(own, text, Encoding.ASCII);
             var config = Path.Combine(folder, "config.txt");
             var before = File.Exists(config) ? File.ReadAllText(config, Encoding.Latin1) : "";
             var after = ExoEqConfig.Prepared(before, lucidOff: false);
-            if (after != before) WriteWhole(config, after, Encoding.Latin1);
+            if (after != before) AtomicFile.WriteAllText(config, after, Encoding.Latin1);
             _written = text;
             _problem = null;
         }
@@ -224,14 +211,6 @@ internal static class ExoEq
             _problem = "Exo couldn't write to Equalizer APO's config folder. Install Equalizer APO again, then try again.";
         }
         return _problem;
-    }
-
-    /// <summary>A file written whole through a temporary one beside it, so APO never reads half of it.</summary>
-    private static void WriteWhole(string path, string text, Encoding encoding)
-    {
-        var tmp = path + ".exo-tmp";
-        File.WriteAllText(tmp, text, encoding);
-        File.Move(tmp, path, overwrite: true);
     }
 
     /// <summary>Whether Lucid's EQ block in config.txt still plays (a Lucid the player runs on their own writes it).</summary>
@@ -255,7 +234,7 @@ internal static class ExoEq
             if (!File.Exists(config)) return null;
             var before = File.ReadAllText(config, Encoding.Latin1);
             var after = ExoEqConfig.LucidOff(before);
-            if (after != before) WriteWhole(config, after, Encoding.Latin1);
+            if (after != before) AtomicFile.WriteAllText(config, after, Encoding.Latin1);
             AppLog.Info("Exo EQ: Lucid's EQ block turned off in config.txt.");
             return null;
         }
@@ -277,7 +256,7 @@ internal static class ExoEq
             {
                 var before = File.ReadAllText(config, Encoding.Latin1);
                 var after = ExoEqConfig.WithoutInclude(before);
-                if (after != before) WriteWhole(config, after, Encoding.Latin1);
+                if (after != before) AtomicFile.WriteAllText(config, after, Encoding.Latin1);
             }
             DeletionGate.DeleteFile(Path.Combine(folder, ExoEqConfig.FileName));
         }

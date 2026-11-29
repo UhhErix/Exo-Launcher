@@ -149,8 +149,7 @@ internal sealed partial class MouseCore
     {
         try
         {
-            File.WriteAllText(LayoutPath + ".tmp", JsonSerializer.Serialize(saved));
-            File.Move(LayoutPath + ".tmp", LayoutPath, overwrite: true);
+            AtomicFile.WriteAllText(LayoutPath, JsonSerializer.Serialize(saved));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

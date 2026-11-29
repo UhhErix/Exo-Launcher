@@ -507,9 +507,7 @@ internal sealed partial class MouseDiagnostics
             {
                 var dir = Path.GetDirectoryName(backupPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                var tmp = backupPath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(backup));
-                File.Move(tmp, backupPath, overwrite: true);
+                AtomicFile.WriteAllText(backupPath, JsonSerializer.Serialize(backup));
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

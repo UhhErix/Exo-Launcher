@@ -2500,7 +2500,7 @@ fn dispatch_line_to(
 mod tests {
     use super::*;
 
-    const CONTRACT_JSON: &str = include_str!("../../../../ui/contracts/host-v1.json");
+    const CONTRACT_JSON: &str = include_str!("../../../../contracts/host-v1.json");
 
     #[test]
     fn host_contract_contains_every_rust_rpc_method() {

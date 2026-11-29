@@ -95,9 +95,7 @@ internal static class RiotIdStore
     private static void Write(string riotId)
     {
         Directory.CreateDirectory(PathHelper.AppDataDir);
-        var temp = FilePath + ".tmp";
-        File.WriteAllText(temp, riotId, new UTF8Encoding(false));
-        File.Move(temp, FilePath, overwrite: true);
+        AtomicFile.WriteAllText(FilePath, riotId, new UTF8Encoding(false));
     }
 
     private static void Clear()

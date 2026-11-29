@@ -205,9 +205,7 @@ internal static partial class GameSettings
         try
         {
             Directory.CreateDirectory(Folder);
-            var temporary = NvidiaBackupPath(profile) + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(backup));
-            File.Move(temporary, NvidiaBackupPath(profile), overwrite: true);
+            AtomicFile.WriteAllText(NvidiaBackupPath(profile), JsonSerializer.Serialize(backup));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn($"Game settings: {profile.Title}'s NVIDIA backup couldn't be saved: {ex.Message}"); }
     }

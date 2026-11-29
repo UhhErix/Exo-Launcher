@@ -10,12 +10,19 @@ internal sealed class HidWriteGuard
     internal static readonly TimeSpan DefaultLongWindow = TimeSpan.FromSeconds(60);
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, Queue<long>> _windows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DeviceWindow> _windows = new(StringComparer.Ordinal);
     private readonly long _shortTicks;
     private readonly long _longTicks;
     private readonly int _maxShort;
     private readonly int _maxLong;
     private readonly Func<long> _utcNowTicks;
+
+    private sealed class DeviceWindow
+    {
+        internal readonly Queue<long> Writes = new();
+        internal long LastTick;
+        internal bool HasLastTick;
+    }
 
     internal HidWriteGuard(
         TimeSpan? shortWindow = null,
@@ -24,11 +31,17 @@ internal sealed class HidWriteGuard
         int maxLong = DefaultMaxLongWindow,
         Func<long>? utcNowTicks = null)
     {
-        _shortTicks = (shortWindow ?? DefaultShortWindow).Ticks;
-        _longTicks = (longWindow ?? DefaultLongWindow).Ticks;
+        var shortTicks = (shortWindow ?? DefaultShortWindow).Ticks;
+        var longTicks = (longWindow ?? DefaultLongWindow).Ticks;
+        if (shortTicks <= 0) throw new ArgumentOutOfRangeException(nameof(shortWindow));
+        if (longTicks < shortTicks) throw new ArgumentOutOfRangeException(nameof(longWindow));
+        if (maxShort <= 0) throw new ArgumentOutOfRangeException(nameof(maxShort));
+        if (maxLong < maxShort) throw new ArgumentOutOfRangeException(nameof(maxLong));
+        _shortTicks = shortTicks;
+        _longTicks = longTicks;
         _maxShort = maxShort;
         _maxLong = maxLong;
-        _utcNowTicks = utcNowTicks ?? (() => DateTime.UtcNow.Ticks);
+        _utcNowTicks = utcNowTicks ?? (() => Environment.TickCount64 * TimeSpan.TicksPerMillisecond);
     }
 
     internal HidWriteDecision TryAcquire(string deviceKey)
@@ -38,11 +51,21 @@ internal sealed class HidWriteGuard
         var shortCutoff = now - _shortTicks;
         lock (_gate)
         {
-            if (!_windows.TryGetValue(deviceKey, out var queue))
+            if (!_windows.TryGetValue(deviceKey, out var window))
             {
-                queue = new Queue<long>();
-                _windows[deviceKey] = queue;
+                window = new DeviceWindow();
+                _windows[deviceKey] = window;
             }
+            var queue = window.Writes;
+            if (window.HasLastTick && now < window.LastTick)
+            {
+                var shift = window.LastTick - now;
+                var count = queue.Count;
+                for (var i = 0; i < count; i++)
+                    queue.Enqueue(queue.Dequeue() - shift);
+            }
+            window.LastTick = now;
+            window.HasLastTick = true;
             while (queue.Count > 0 && queue.Peek() <= longCutoff) queue.Dequeue();
             var longCount = queue.Count;
             var shortCount = 0;

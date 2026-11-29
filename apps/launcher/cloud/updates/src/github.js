@@ -335,12 +335,13 @@ export async function materialize(release, env) {
     } catch {}
     if (!notes) return { error: `${tag}'s whats-new.json asset is unreadable or for another version` }
   } else {
-    const bytes = await tagFile(tag, 'ui/src/lib/whatsNew.json', LIMITS.whatsNewSource)
+    const bytes = (await tagFile(tag, 'contracts/whats-new.json', LIMITS.whatsNewSource))
+      ?? (await tagFile(tag, 'ui/src/lib/whatsNew.json', LIMITS.whatsNewSource))
     let entry = null
     try {
       entry = bytes ? JSON.parse(text(bytes)).find((item) => item?.version === version) : null
     } catch {}
-    if (!entry) return { error: `ui/src/lib/whatsNew.json at ${tag} has no ${version} entry` }
+    if (!entry) return { error: `contracts/whats-new.json at ${tag} has no ${version} entry` }
     notes = new TextEncoder().encode(JSON.stringify(entry, null, 2))
   }
 

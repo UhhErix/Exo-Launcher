@@ -79,7 +79,7 @@ internal static class WindowsHdr
     /// <summary>What the screen's EDID says it takes; null when Windows has no EDID for it.</summary>
     internal static MonitorCaps? Caps(Screen screen) => Edid.Parse(ReadEdid(screen));
 
-    private static byte[]? ReadEdid(Screen screen)
+    internal static byte[]? ReadEdid(Screen screen)
     {
         try
         {

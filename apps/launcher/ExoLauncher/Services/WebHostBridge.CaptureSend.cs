@@ -29,9 +29,7 @@ public sealed partial class WebHostBridge
         var captureId = ReadString(p, hasParams, "id");
         var startMs = ReadDouble(p, hasParams, "startMs");
         var endMs = ReadDouble(p, hasParams, "endMs");
-        var upload = App.MainAppWindow is { } window
-            ? await Task.Run(() => window.CaptureUploadAsync(captureId, startMs, endMs, ct), ct).ConfigureAwait(true)
-            : await Task.Run(() => _services.HeadlessCapture.UploadAsync(captureId, startMs, endMs, ct), ct).ConfigureAwait(true);
+        var upload = await Task.Run(() => _services.HeadlessCapture.UploadAsync(captureId, startMs, endMs, ct), ct).ConfigureAwait(true);
         if (upload.File is not { } file) return new { ok = false, message = upload.Error, item = upload.Made };
         var sent = new List<string>();
         foreach (var id in channels)

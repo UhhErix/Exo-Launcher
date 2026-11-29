@@ -80,27 +80,7 @@ public sealed partial class WebHostBridge
         if (!result.Installed && !result.AlreadyLatest && !result.Staged) _services.Updater.OnOpen.Failed();
 
         if (result.ShouldExit)
-        {
             Push("Restarting…", null);
-            // Let the normal Window.Closed path flush active playtime,
-            // settings, sync state, tray resources, and bridge services before
-            // the installer swaps the application directory.
-            _ = Task.Run(async () =>
-            {
-                try { await Task.Delay(350).ConfigureAwait(false); } catch { /* */ }
-                _queue.Enqueue(() =>
-                {
-                    if (RequestHostShutdown is { } shutdown)
-                    {
-                        try { shutdown(); } catch { }
-                        return;
-                    }
-                    try { App.MainAppWindow?.CloseWindow(); } catch { /* installer will time out safely */ }
-                    // Exo did not close: the installer stops on its own (it can't swap a running app), and the update failed.
-                    try { Microsoft.UI.Xaml.Application.Current?.Exit(); } catch { _services.Updater.Move(UpdateFlow.Step.ApplyFailed); }
-                });
-            });
-        }
 
         return new ExoUpdateResponse
         {
@@ -116,6 +96,39 @@ public sealed partial class WebHostBridge
             NotNow = _services.Updater.OnOpen.NotNow ? true : null,
             State = UpdateStateName(_services.Updater.State),
         };
+    }
+
+    private void ScheduleUpdateExit()
+    {
+        var transport = _transport;
+        _ = Task.Run(async () =>
+        {
+            if (transport is not null)
+            {
+                try
+                {
+                    await transport.FlushOutboundAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                }
+                catch { }
+            }
+
+            _queue.Enqueue(() =>
+            {
+                if (RequestHostShutdown is { } shutdown)
+                {
+                    try { shutdown(); } catch { }
+                    return;
+                }
+                try
+                {
+                    Microsoft.UI.Xaml.Application.Current?.Exit();
+                }
+                catch
+                {
+                    _services.Updater.Move(UpdateFlow.Step.ApplyFailed);
+                }
+            });
+        });
     }
 
 }

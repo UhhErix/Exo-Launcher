@@ -39,8 +39,16 @@ foreach ($setupFile in @('ExoSetup.exe', 'Uninstall.exe')) {
 $uiTargets = @(Get-Process 'exo-ui' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $app 'exo-ui.exe') })
 foreach ($p in $uiTargets) { try { [void]$p.CloseMainWindow() } catch { } }
 $targets = @(Get-Process ExoLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $app 'ExoLauncher.exe') })
-if ($targets.Count) {
-    & (Join-Path $PSScriptRoot 'e2e\lib\win.ps1') -Command close -W 20 | Out-Null
+foreach ($p in $targets) { try { [void]$p.CloseMainWindow() } catch { } }
+if ($targets.Count -or $uiTargets.Count) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $still = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -eq (Join-Path $app 'ExoLauncher.exe') -or $_.Path -eq (Join-Path $app 'exo-ui.exe')
+        })
+        if ($still.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 250
+    }
 }
 # The Lucid an installed Exo before 3.26 hosts (addons\lucid in the app folder, or addons\lucid-current in its data folder)
 # stays running when that Exo exits, and would stop the swap below. Asked to close, then ended if it won't, only when it is

@@ -62,8 +62,8 @@ fn format_discord_timestamp(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(unix);
-        let diff = unix - now;
-        let abs = diff.abs();
+        let diff = unix.saturating_sub(now);
+        let abs = diff.unsigned_abs();
         let unit = if abs < 60 {
             format!("{abs}s")
         } else if abs < 3600 {
@@ -180,313 +180,417 @@ fn parse_styled(
     (start, end)
 }
 
+const SPECIAL_BYTE: [bool; 256] = {
+    let mut t = [false; 256];
+    t[b'`' as usize] = true;
+    t[b'|' as usize] = true;
+    t[b'*' as usize] = true;
+    t[b'~' as usize] = true;
+    t[b'_' as usize] = true;
+    t[b'<' as usize] = true;
+    t[b'@' as usize] = true;
+    t[b'[' as usize] = true;
+    t[b'h' as usize] = true;
+    t[b':' as usize] = true;
+    t
+};
+
+const NO_BACKTICK: u16 = 1 << 0;
+const NO_SPOILER: u16 = 1 << 1;
+const NO_TRIPLE_STAR: u16 = 1 << 2;
+const NO_DOUBLE_STAR: u16 = 1 << 3;
+const NO_TILDE: u16 = 1 << 4;
+const NO_UNDERLINE: u16 = 1 << 5;
+const NO_STAR: u16 = 1 << 6;
+const NO_GT: u16 = 1 << 7;
+const NO_LINK_MID: u16 = 1 << 8;
+const NO_LINK_PAREN: u16 = 1 << 9;
+const NO_COLON: u16 = 1 << 10;
+
 fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
+    let mut no_close: u16 = 0;
 
     while i < len {
-        if bytes[i] == b'`'
-            && let Some(end_rel) = input[i + 1..].find('`')
-            && end_rel > 0
-        {
-            let inner = &input[i + 1..i + 1 + end_rel];
-            let start = out.plain.len();
-            out.plain.push(' ');
-            out.plain.push_str(inner);
-            out.plain.push(' ');
-            let end = out.plain.len();
-            let mut sp = Span::new(start, end).bg(md_code_bg(), 2.0);
-            sp.mono = true;
-            sp.size = Some(type_small().size);
-            sp.color = Some(md_code_fg());
-            out.spans.push(sp);
-            i = i + 2 + end_rel;
-            continue;
-        }
-
-        if input[i..].starts_with("||")
-            && let Some(end_rel) = input[i + 2..].find("||")
-            && end_rel > 0
-        {
-            out.has_spoiler = true;
-            let inner = &input[i + 2..i + 2 + end_rel];
-            if cx.reveal_spoilers {
-                parse_styled(inner, cx, out, |sp| {
-                    sp.bg = Some(subtle_fill());
-                    sp.bg_pad = 2.0;
-                    sp.color = Some(FG);
-                });
-            } else {
-                let start = out.plain.len();
-                out.plain.push_str(" spoiler ");
-                let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(md_spoiler_hidden_bg(), 2.0);
-                sp.color = Some(fg_faint());
-                out.spans.push(sp);
+        let b = bytes[i];
+        if !SPECIAL_BYTE[b as usize] {
+            let start = i;
+            i += 1;
+            while i < len && !SPECIAL_BYTE[bytes[i] as usize] {
+                i += 1;
             }
-            i = i + 4 + end_rel;
+            out.plain.push_str(&input[start..i]);
             continue;
         }
 
-        if input[i..].starts_with("***")
-            && let Some(end_rel) = input[i + 3..].find("***")
-            && end_rel > 0
-        {
-            let inner = &input[i + 3..i + 3 + end_rel];
-            parse_styled(inner, cx, out, |sp| {
-                sp.weight = Some(680.0);
-                sp.italic = true;
-            });
-            i = i + 6 + end_rel;
-            continue;
-        }
-
-        if input[i..].starts_with("**")
-            && let Some(end_rel) = input[i + 2..].find("**")
-            && end_rel > 0
-        {
-            let inner = &input[i + 2..i + 2 + end_rel];
-            parse_styled(inner, cx, out, |sp| sp.weight = Some(680.0));
-            i = i + 4 + end_rel;
-            continue;
-        }
-
-        if input[i..].starts_with("~~")
-            && let Some(end_rel) = input[i + 2..].find("~~")
-            && end_rel > 0
-        {
-            let inner = &input[i + 2..i + 2 + end_rel];
-            let range = parse_styled(inner, cx, out, |sp| sp.color = Some(fg_muted()));
-            out.strikes.push(range);
-            i = i + 4 + end_rel;
-            continue;
-        }
-
-        if input[i..].starts_with("__")
-            && let Some(end_rel) = input[i + 2..].find("__")
-            && end_rel > 0
-        {
-            let inner = &input[i + 2..i + 2 + end_rel];
-            parse_styled(inner, cx, out, |sp| sp.underline = Some(FG));
-            i = i + 4 + end_rel;
-            continue;
-        }
-
-        if bytes[i] == b'*'
-            && !input[i..].starts_with("**")
-            && let Some(end_rel) = input[i + 1..].find('*')
-            && end_rel > 0
-        {
-            let inner = &input[i + 1..i + 1 + end_rel];
-            parse_styled(inner, cx, out, |sp| sp.italic = true);
-            i = i + 2 + end_rel;
-            continue;
-        }
-
-        if bytes[i] == b'<'
-            && let Some(close_rel) = input[i + 1..].find('>')
-        {
-            let token = &input[i + 1..i + 1 + close_rel];
-            if let Some(uid) = token.strip_prefix("@!").or_else(|| token.strip_prefix('@'))
-                && !uid.starts_with('&')
-                && uid.chars().all(|c| c.is_ascii_digit())
-            {
-                let label = cx
-                    .mentions
-                    .iter()
-                    .find(|u| u.id == uid)
-                    .map(|u| {
-                        u.global_name
-                            .as_deref()
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or(&u.username)
-                            .to_string()
-                    })
-                    .unwrap_or_else(|| "user".into());
-                let start = out.plain.len();
-                out.plain.push_str(&format!(" @{label} "));
-                let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
-                sp.color = Some(md_mention_fg());
-                sp.weight = Some(560.0);
-                out.spans.push(sp);
-                i = i + 2 + close_rel;
-                continue;
+        match b {
+            b'`' => {
+                if (no_close & NO_BACKTICK) == 0 {
+                    match input[i + 1..].find('`') {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 1..i + 1 + end_rel];
+                            let start = out.plain.len();
+                            out.plain.push(' ');
+                            out.plain.push_str(inner);
+                            out.plain.push(' ');
+                            let end = out.plain.len();
+                            let mut sp = Span::new(start, end).bg(md_code_bg(), 2.0);
+                            sp.mono = true;
+                            sp.size = Some(type_small().size);
+                            sp.color = Some(md_code_fg());
+                            out.spans.push(sp);
+                            i = i + 2 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_BACKTICK,
+                        _ => {}
+                    }
+                }
             }
-            if let Some(rid) = token.strip_prefix("@&")
-                && rid.chars().all(|c| c.is_ascii_digit())
-            {
-                let start = out.plain.len();
-                let resolved = (cx.role_lookup)(rid);
-                let label = resolved
-                    .filter(|r| !r.name.is_empty())
-                    .map(|r| format!(" @{} ", r.name.trim_start_matches('@')))
-                    .unwrap_or_else(|| " @role ".into());
-                let (bg, fg) = match resolved.and_then(|r| r.color) {
-                    Some(c) => (c.alpha(0.14), lift_accent_color(c)),
-                    None => (md_mention_bg(), md_mention_fg()),
-                };
-                out.plain.push_str(&label);
-                let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(bg, 2.0);
-                sp.color = Some(fg);
-                sp.weight = Some(560.0);
-                out.spans.push(sp);
-                i = i + 2 + close_rel;
-                continue;
+            b'|' => {
+                if (no_close & NO_SPOILER) == 0 && i + 1 < len && bytes[i + 1] == b'|' {
+                    match input[i + 2..].find("||") {
+                        Some(end_rel) if end_rel > 0 => {
+                            out.has_spoiler = true;
+                            let inner = &input[i + 2..i + 2 + end_rel];
+                            if cx.reveal_spoilers {
+                                parse_styled(inner, cx, out, |sp| {
+                                    sp.bg = Some(subtle_fill());
+                                    sp.bg_pad = 2.0;
+                                    sp.color = Some(FG);
+                                });
+                            } else {
+                                let start = out.plain.len();
+                                out.plain.push_str(" spoiler ");
+                                let end = out.plain.len();
+                                let mut sp = Span::new(start, end).bg(md_spoiler_hidden_bg(), 2.0);
+                                sp.color = Some(fg_faint());
+                                out.spans.push(sp);
+                            }
+                            i = i + 4 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_SPOILER,
+                        _ => {}
+                    }
+                }
             }
-            if let Some(cid) = token.strip_prefix('#')
-                && cid.chars().all(|c| c.is_ascii_digit())
-            {
-                let start = out.plain.len();
-                let label = (cx.channel_lookup)(cid)
-                    .filter(|name| !name.is_empty())
-                    .map(|name| format!(" #{name} "))
-                    .unwrap_or_else(|| " #channel ".into());
-                out.plain.push_str(&label);
-                let end = out.plain.len();
-                let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
-                sp.color = Some(FG);
-                sp.weight = Some(540.0);
-                out.spans.push(sp);
-                i = i + 2 + close_rel;
-                continue;
+            b'*' => {
+                let is_double = i + 1 < len && bytes[i + 1] == b'*';
+                let is_triple = is_double && i + 2 < len && bytes[i + 2] == b'*';
+                if is_triple && (no_close & NO_TRIPLE_STAR) == 0 {
+                    match input[i + 3..].find("***") {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 3..i + 3 + end_rel];
+                            parse_styled(inner, cx, out, |sp| {
+                                sp.weight = Some(680.0);
+                                sp.italic = true;
+                            });
+                            i = i + 6 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_TRIPLE_STAR,
+                        _ => {}
+                    }
+                }
+                if is_double && (no_close & NO_DOUBLE_STAR) == 0 {
+                    match input[i + 2..].find("**") {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 2..i + 2 + end_rel];
+                            parse_styled(inner, cx, out, |sp| sp.weight = Some(680.0));
+                            i = i + 4 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_DOUBLE_STAR,
+                        _ => {}
+                    }
+                }
+                if !is_double && (no_close & NO_STAR) == 0 {
+                    match input[i + 1..].find('*') {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 1..i + 1 + end_rel];
+                            parse_styled(inner, cx, out, |sp| sp.italic = true);
+                            i = i + 2 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_STAR,
+                        _ => {}
+                    }
+                }
             }
-            if token.starts_with("https://") || token.starts_with("http://") {
-                push_url(out, token);
-                i = i + 2 + close_rel;
-                continue;
+            b'~' => {
+                if (no_close & NO_TILDE) == 0 && i + 1 < len && bytes[i + 1] == b'~' {
+                    match input[i + 2..].find("~~") {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 2..i + 2 + end_rel];
+                            let range =
+                                parse_styled(inner, cx, out, |sp| sp.color = Some(fg_muted()));
+                            out.strikes.push(range);
+                            i = i + 4 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_TILDE,
+                        _ => {}
+                    }
+                }
             }
-            let custom_em = if let Some(rest) = token.strip_prefix("a:") {
-                Some((true, rest))
-            } else {
-                token.strip_prefix(':').map(|rest| (false, rest))
-            };
-            if let Some((animated, rest)) = custom_em
-                && let Some((ename, eid)) = rest.split_once(':')
-                && !ename.is_empty()
-                && !eid.is_empty()
-                && eid.chars().all(|c| c.is_ascii_digit())
-            {
-                let start = out.plain.len();
-                out.plain.push_str(&format!(":{ename}:"));
-                let end = out.plain.len();
-                out.custom_emojis.push(InlineCustomEmoji {
-                    start,
-                    end,
-                    id: eid.to_string(),
-                    name: ename.to_string(),
-                    animated,
-                });
-                i = i + 2 + close_rel;
-                continue;
+            b'_' => {
+                if (no_close & NO_UNDERLINE) == 0 && i + 1 < len && bytes[i + 1] == b'_' {
+                    match input[i + 2..].find("__") {
+                        Some(end_rel) if end_rel > 0 => {
+                            let inner = &input[i + 2..i + 2 + end_rel];
+                            parse_styled(inner, cx, out, |sp| sp.underline = Some(FG));
+                            i = i + 4 + end_rel;
+                            continue;
+                        }
+                        None => no_close |= NO_UNDERLINE,
+                        _ => {}
+                    }
+                }
             }
-            if let Some(rest) = token.strip_prefix("t:") {
-                let mut parts = rest.split(':');
-                let ts_part = parts.next().unwrap_or("");
-                let style = parts.next().unwrap_or("f");
-                if let Ok(unix) = ts_part.parse::<i64>() {
-                    let formatted =
-                        format_discord_timestamp(unix, style, exo_rpc::local_time::to_local_date);
+            b'<' => {
+                if (no_close & NO_GT) == 0 {
+                    match input[i + 1..].find('>') {
+                        Some(close_rel) => {
+                            let token = &input[i + 1..i + 1 + close_rel];
+                            if let Some(uid) =
+                                token.strip_prefix("@!").or_else(|| token.strip_prefix('@'))
+                                && !uid.starts_with('&')
+                                && uid.bytes().all(|c| c.is_ascii_digit())
+                            {
+                                let label = cx
+                                    .mentions
+                                    .iter()
+                                    .find(|u| u.id == uid)
+                                    .map(|u| {
+                                        u.global_name
+                                            .as_deref()
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or(&u.username)
+                                    })
+                                    .unwrap_or("user");
+                                let start = out.plain.len();
+                                out.plain.push_str(" @");
+                                out.plain.push_str(label);
+                                out.plain.push(' ');
+                                let end = out.plain.len();
+                                let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
+                                sp.color = Some(md_mention_fg());
+                                sp.weight = Some(560.0);
+                                out.spans.push(sp);
+                                i = i + 2 + close_rel;
+                                continue;
+                            }
+                            if let Some(rid) = token.strip_prefix("@&")
+                                && rid.bytes().all(|c| c.is_ascii_digit())
+                            {
+                                let start = out.plain.len();
+                                let resolved = (cx.role_lookup)(rid);
+                                let (bg, fg) = match resolved.and_then(|r| r.color) {
+                                    Some(c) => (c.alpha(0.14), lift_accent_color(c)),
+                                    None => (md_mention_bg(), md_mention_fg()),
+                                };
+                                if let Some(r) = resolved.filter(|r| !r.name.is_empty()) {
+                                    out.plain.push_str(" @");
+                                    out.plain.push_str(r.name.trim_start_matches('@'));
+                                    out.plain.push(' ');
+                                } else {
+                                    out.plain.push_str(" @role ");
+                                }
+                                let end = out.plain.len();
+                                let mut sp = Span::new(start, end).bg(bg, 2.0);
+                                sp.color = Some(fg);
+                                sp.weight = Some(560.0);
+                                out.spans.push(sp);
+                                i = i + 2 + close_rel;
+                                continue;
+                            }
+                            if let Some(cid) = token.strip_prefix('#')
+                                && cid.bytes().all(|c| c.is_ascii_digit())
+                            {
+                                let start = out.plain.len();
+                                if let Some(name) =
+                                    (cx.channel_lookup)(cid).filter(|name| !name.is_empty())
+                                {
+                                    out.plain.push_str(" #");
+                                    out.plain.push_str(name);
+                                    out.plain.push(' ');
+                                } else {
+                                    out.plain.push_str(" #channel ");
+                                }
+                                let end = out.plain.len();
+                                let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
+                                sp.color = Some(FG);
+                                sp.weight = Some(540.0);
+                                out.spans.push(sp);
+                                i = i + 2 + close_rel;
+                                continue;
+                            }
+                            if token.starts_with("https://") || token.starts_with("http://") {
+                                push_url(out, token);
+                                i = i + 2 + close_rel;
+                                continue;
+                            }
+                            let custom_em = if let Some(rest) = token.strip_prefix("a:") {
+                                Some((true, rest))
+                            } else {
+                                token.strip_prefix(':').map(|rest| (false, rest))
+                            };
+                            if let Some((animated, rest)) = custom_em
+                                && let Some((ename, eid)) = rest.split_once(':')
+                                && !ename.is_empty()
+                                && !eid.is_empty()
+                                && eid.bytes().all(|c| c.is_ascii_digit())
+                            {
+                                let start = out.plain.len();
+                                out.plain.push(':');
+                                out.plain.push_str(ename);
+                                out.plain.push(':');
+                                let end = out.plain.len();
+                                out.custom_emojis.push(InlineCustomEmoji {
+                                    start,
+                                    end,
+                                    id: eid.to_string(),
+                                    name: ename.to_string(),
+                                    animated,
+                                });
+                                i = i + 2 + close_rel;
+                                continue;
+                            }
+                            if let Some(rest) = token.strip_prefix("t:") {
+                                let mut parts = rest.split(':');
+                                let ts_part = parts.next().unwrap_or("");
+                                let style = parts.next().unwrap_or("f");
+                                if let Ok(unix) = ts_part.parse::<i64>() {
+                                    let formatted = format_discord_timestamp(
+                                        unix,
+                                        style,
+                                        exo_rpc::local_time::to_local_date,
+                                    );
+                                    let start = out.plain.len();
+                                    out.plain.push(' ');
+                                    out.plain.push_str(&formatted);
+                                    out.plain.push(' ');
+                                    let end = out.plain.len();
+                                    let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
+                                    sp.color = Some(fg_muted());
+                                    out.spans.push(sp);
+                                    i = i + 2 + close_rel;
+                                    continue;
+                                }
+                            }
+                        }
+                        None => no_close |= NO_GT,
+                    }
+                }
+            }
+            b'@' => {
+                let tail = &input[i..];
+                if tail.starts_with("@everyone") || tail.starts_with("@here") {
+                    let word = if tail.starts_with("@everyone") {
+                        "@everyone"
+                    } else {
+                        "@here"
+                    };
                     let start = out.plain.len();
-                    out.plain.push_str(&format!(" {formatted} "));
+                    out.plain.push(' ');
+                    out.plain.push_str(word);
+                    out.plain.push(' ');
                     let end = out.plain.len();
-                    let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
-                    sp.color = Some(fg_muted());
+                    let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
+                    sp.color = Some(md_mention_fg());
+                    sp.weight = Some(600.0);
                     out.spans.push(sp);
-                    i = i + 2 + close_rel;
+                    i += word.len();
                     continue;
                 }
             }
-        }
-
-        if input[i..].starts_with("@everyone") || input[i..].starts_with("@here") {
-            let word = if input[i..].starts_with("@everyone") {
-                "@everyone"
-            } else {
-                "@here"
-            };
-            let start = out.plain.len();
-            out.plain.push_str(&format!(" {word} "));
-            let end = out.plain.len();
-            let mut sp = Span::new(start, end).bg(md_mention_bg(), 2.0);
-            sp.color = Some(md_mention_fg());
-            sp.weight = Some(600.0);
-            out.spans.push(sp);
-            i += word.len();
-            continue;
-        }
-
-        if bytes[i] == b'['
-            && let Some(mid) = input[i + 1..].find("](")
-        {
-            let label = &input[i + 1..i + 1 + mid];
-            let url_start = i + 1 + mid + 2;
-            if !label.is_empty()
-                && !label.contains('\n')
-                && let Some(close_paren) = input[url_start..].find(')')
-            {
-                let raw_url = input[url_start..url_start + close_paren]
-                    .trim()
-                    .trim_start_matches('<')
-                    .trim_end_matches('>');
-                if raw_url.starts_with("https://") || raw_url.starts_with("http://") {
-                    let (start, end) = parse_styled(label, cx, out, |sp| {
-                        sp.color = Some(FG);
-                        sp.underline = Some(FG);
-                    });
-                    out.links.push((start, end, raw_url.to_string()));
-                    i = url_start + close_paren + 1;
+            b'[' => {
+                if (no_close & (NO_LINK_MID | NO_LINK_PAREN)) == 0 {
+                    match input[i + 1..].find("](") {
+                        Some(mid) => {
+                            let label = &input[i + 1..i + 1 + mid];
+                            let url_start = i + 1 + mid + 2;
+                            if !label.is_empty() && !label.contains('\n') {
+                                match input[url_start..].find(')') {
+                                    Some(close_paren) => {
+                                        let raw_url = input[url_start..url_start + close_paren]
+                                            .trim()
+                                            .trim_start_matches('<')
+                                            .trim_end_matches('>');
+                                        if raw_url.starts_with("https://")
+                                            || raw_url.starts_with("http://")
+                                        {
+                                            let (start, end) = parse_styled(label, cx, out, |sp| {
+                                                sp.color = Some(FG);
+                                                sp.underline = Some(FG);
+                                            });
+                                            out.links.push((start, end, raw_url.to_string()));
+                                            i = url_start + close_paren + 1;
+                                            continue;
+                                        }
+                                    }
+                                    None => no_close |= NO_LINK_PAREN,
+                                }
+                            }
+                        }
+                        None => no_close |= NO_LINK_MID,
+                    }
+                }
+            }
+            b'h' => {
+                let tail = &input[i..];
+                if tail.starts_with("https://") || tail.starts_with("http://") {
+                    let end_rel = tail
+                        .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '>'))
+                        .unwrap_or(len - i);
+                    push_url(out, &input[i..i + end_rel]);
+                    i += end_rel;
                     continue;
                 }
             }
-        }
-
-        if input[i..].starts_with("https://") || input[i..].starts_with("http://") {
-            let end_rel = input[i..]
-                .find(|c: char| c.is_whitespace() || matches!(c, ')' | ']' | '>'))
-                .unwrap_or(len - i);
-            push_url(out, &input[i..i + end_rel]);
-            i += end_rel;
-            continue;
-        }
-
-        if bytes[i] == b':' {
-            let prev_blocks = i > 0
-                && (bytes[i - 1].is_ascii_alphanumeric()
-                    || bytes[i - 1] == b'/'
-                    || bytes[i - 1] == b':');
-            if !prev_blocks
-                && let Some(end_rel) = input[i + 1..].find(':')
-                && (2..=34).contains(&end_rel)
-            {
-                let candidate = &input[i + 1..i + 1 + end_rel];
-                if candidate
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~'))
-                    && let Some((eid, animated)) = (cx.shortcode_lookup)(candidate)
-                    && !eid.is_empty()
-                {
-                    let start = out.plain.len();
-                    out.plain.push_str(&format!(":{candidate}:"));
-                    let end = out.plain.len();
-                    out.custom_emojis.push(InlineCustomEmoji {
-                        start,
-                        end,
-                        id: eid,
-                        name: candidate.to_string(),
-                        animated,
-                    });
-                    i = i + 2 + end_rel;
-                    continue;
+            b':' if (no_close & NO_COLON) == 0 => {
+                let prev_blocks = i > 0
+                    && (bytes[i - 1].is_ascii_alphanumeric()
+                        || bytes[i - 1] == b'/'
+                        || bytes[i - 1] == b':');
+                if !prev_blocks {
+                    match input[i + 1..].find(':') {
+                        Some(end_rel) if (2..=34).contains(&end_rel) => {
+                            let candidate = &input[i + 1..i + 1 + end_rel];
+                            if candidate.bytes().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'~')
+                            }) && let Some((eid, animated)) = (cx.shortcode_lookup)(candidate)
+                                && !eid.is_empty()
+                            {
+                                let start = out.plain.len();
+                                out.plain.push(':');
+                                out.plain.push_str(candidate);
+                                out.plain.push(':');
+                                let end = out.plain.len();
+                                out.custom_emojis.push(InlineCustomEmoji {
+                                    start,
+                                    end,
+                                    id: eid,
+                                    name: candidate.to_string(),
+                                    animated,
+                                });
+                                i = i + 2 + end_rel;
+                                continue;
+                            }
+                        }
+                        None => no_close |= NO_COLON,
+                        _ => {}
+                    }
                 }
             }
+            _ => {}
         }
 
-        let ch = input[i..].chars().next().unwrap_or(' ');
-        out.plain.push(ch);
-        i += ch.len_utf8();
+        out.plain.push(b as char);
+        i += 1;
     }
 }
 
@@ -514,31 +618,32 @@ pub(crate) fn extract_custom_emojis(content: &str) -> Vec<(String, bool)> {
     let len = bytes.len();
     let mut i = 0usize;
     while i < len {
-        if bytes[i] == b'<'
-            && let Some(close_rel) = content[i + 1..].find('>')
+        let Some(rel_lt) = content[i..].find('<') else {
+            break;
+        };
+        i += rel_lt;
+        let Some(close_rel) = content[i + 1..].find('>') else {
+            break;
+        };
+        let token = &content[i + 1..i + 1 + close_rel];
+        let pair = if let Some(rest) = token.strip_prefix("a:") {
+            Some((true, rest))
+        } else {
+            token.strip_prefix(':').map(|rest| (false, rest))
+        };
+        if let Some((animated, rest)) = pair
+            && let Some((ename, eid)) = rest.split_once(':')
+            && !ename.is_empty()
+            && !eid.is_empty()
+            && eid.bytes().all(|c| c.is_ascii_digit())
         {
-            let token = &content[i + 1..i + 1 + close_rel];
-            let pair = if let Some(rest) = token.strip_prefix("a:") {
-                Some((true, rest))
-            } else {
-                token.strip_prefix(':').map(|rest| (false, rest))
-            };
-            if let Some((animated, rest)) = pair
-                && let Some((ename, eid)) = rest.split_once(':')
-                && !ename.is_empty()
-                && !eid.is_empty()
-                && eid.chars().all(|c| c.is_ascii_digit())
-            {
-                let id_s = eid.to_string();
-                if !out.iter().any(|(k, a)| k == &id_s && *a == animated) {
-                    out.push((id_s, animated));
-                }
-                i = i + 2 + close_rel;
-                continue;
+            if !out.iter().any(|(k, a)| k == eid && *a == animated) {
+                out.push((eid.to_string(), animated));
             }
+            i = i + 2 + close_rel;
+            continue;
         }
-        let ch = content[i..].chars().next().unwrap_or(' ');
-        i += ch.len_utf8();
+        i += 1;
     }
     out
 }
@@ -549,15 +654,19 @@ pub(crate) fn extract_shortcodes(content: &str) -> Vec<String> {
     let len = bytes.len();
     let mut i = 0usize;
     while i < len {
-        if bytes[i] == b':' {
-            let prev_blocks = i > 0
-                && (bytes[i - 1].is_ascii_alphanumeric()
-                    || bytes[i - 1] == b'/'
-                    || bytes[i - 1] == b':');
-            if !prev_blocks
-                && let Some(end_rel) = content[i + 1..].find(':')
-                && (2..=34).contains(&end_rel)
-            {
+        let Some(rel_col) = content[i..].find(':') else {
+            break;
+        };
+        i += rel_col;
+        let prev_blocks = i > 0
+            && (bytes[i - 1].is_ascii_alphanumeric()
+                || bytes[i - 1] == b'/'
+                || bytes[i - 1] == b':');
+        if !prev_blocks {
+            let Some(end_rel) = content[i + 1..].find(':') else {
+                break;
+            };
+            if (2..=34).contains(&end_rel) {
                 let candidate = &content[i + 1..i + 1 + end_rel];
                 if candidate
                     .bytes()
@@ -571,8 +680,7 @@ pub(crate) fn extract_shortcodes(content: &str) -> Vec<String> {
                 }
             }
         }
-        let ch = content[i..].chars().next().unwrap_or(' ');
-        i += ch.len_utf8();
+        i += 1;
     }
     out
 }

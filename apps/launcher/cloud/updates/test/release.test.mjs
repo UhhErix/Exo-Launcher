@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(new URL('../release.ps1', import.meta.url))
 const DASH = '—'
 const WHATS_NEW = {
-  launcher: 'ui/src/lib/whatsNew.json',
+  launcher: 'contracts/whats-new.json',
   cinema: 'src/ExoCinema/wwwroot/whats-new.json',
 }
 

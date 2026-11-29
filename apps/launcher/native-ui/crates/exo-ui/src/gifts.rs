@@ -9,7 +9,7 @@ use exo_kit::{
     type_section, type_small,
 };
 use exo_rpc::StoreGift;
-use rune::{Align, Cursor, El, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
+use rune::{Align, Cursor, El, ScrollFade, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
 
 pub fn gifts_pill(s: &AppState) -> Option<El> {
     let shown = s.visible_gifts();
@@ -87,17 +87,14 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
     .pt(10.0)
     .pb(12.0)
     .gap(8.0)
-    .child(
-        text("Gifts waiting")
-            .font(type_small())
-            .color(FG.alpha(0.82)),
-    )
+    .child(text("Gifts waiting").font(type_small()).color(fg_muted()))
     .child(
         col()
             .w_full()
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)))
             .gap(8.0)
             .children(rows),
     );
@@ -126,11 +123,13 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     {
         el().size(112.0, 63.0)
             .radius(RADIUS_CARD)
+            .continuous_corners()
             .clip_rounded(RADIUS_CARD)
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
     } else {
         el().size(112.0, 63.0)
             .radius(RADIUS_CARD)
+            .continuous_corners()
             .center()
             .fill(BG)
             .border(1.0, card_border())
@@ -148,7 +147,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         copy = copy.child(
             text(format!("From {sender}"))
                 .font(type_small())
-                .color(FG.alpha(0.82))
+                .color(fg_muted())
                 .w_full()
                 .truncate(),
         );
@@ -157,7 +156,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         copy = copy.child(
             text(msg.to_string())
                 .font(type_small())
-                .color(FG.alpha(0.82))
+                .color(fg_muted())
                 .w_full()
                 .wrap(),
         );
@@ -211,6 +210,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         .gap(12.0)
         .center_y()
         .radius(RADIUS_CARD)
+        .continuous_corners()
         .fill(surface_card())
         .border(1.0, card_border())
         .motion(SPRING_MOVE)

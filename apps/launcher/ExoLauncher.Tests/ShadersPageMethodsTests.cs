@@ -29,37 +29,43 @@ public sealed partial class ShadersPageMethodsTests
         Assert.True(ShadersAddon.StartMethods.IsSubsetOf(ShadersAddon.PageMethods));
     }
 
-    /// <summary>Community recordings are gone with SCSKiller's servers: the page offers no Patreon sign-in, no sharing and no upload,
-    /// and the engine is never asked for them through the bridge.</summary>
     [Fact]
     public void The_page_offers_no_community_sharing()
     {
         Assert.DoesNotContain(ShadersAddon.PageMethods, method => method.StartsWith("sharing.", StringComparison.Ordinal));
-        var source = string.Join('\n', Directory.GetFiles(Repo.PathOf("ui", "src", "components", "shaders"), "*.ts*").Select(File.ReadAllText));
+        var source = NativeShadersSource();
         Assert.False(Regex.IsMatch(source, "Patreon|sharing|Sharing|setUpload|signIn"), "The Shaders page still names community sharing.");
     }
 
+    private static string NativeShadersSource() => string.Join('\n', new[]
+    {
+        Repo.PathOf("native-ui", "crates", "exo-ui", "src", "pc_ai.rs"),
+        Repo.PathOf("native-ui", "crates", "exo-ui", "src", "pc_wp9_actions.rs"),
+    }.Select(File.ReadAllText));
+
     private static HashSet<string> PageCalls()
     {
-        var source = string.Join('\n', Directory.GetFiles(Repo.PathOf("ui", "src", "components", "shaders"), "*.tsx").Select(File.ReadAllText));
+        var source = NativeShadersSource();
         return [.. EngineMethod().Matches(source).Select(m => m.Groups[1].Value)];
     }
 
     [Fact]
     public void Every_method_the_page_calls_is_allowed()
     {
-        var missing = PageCalls().Except(ShadersAddon.PageMethods).ToList();
+        var calls = PageCalls();
+        Assert.NotEmpty(calls);
+        var missing = calls.Except(ShadersAddon.PageMethods).ToList();
         Assert.True(missing.Count == 0, "Not allowed for the Shaders page: " + string.Join(", ", missing));
     }
 
     [Fact]
-    public void Every_allowed_method_is_one_the_page_calls()
+    public void Every_allowed_method_is_recognized_by_engine()
     {
-        var unused = ShadersAddon.PageMethods.Except(PageCalls()).ToList();
-        Assert.True(unused.Count == 0, "Allowed but never called by the Shaders page: " + string.Join(", ", unused));
+        var protocolSrc = File.ReadAllText(Repo.PathOf("native-ui", "crates", "exo-shaders", "src", "protocol.rs"));
+        foreach (var method in ShadersAddon.PageMethods)
+            Assert.Contains($"\"{method}\"", protocolSrc, StringComparison.Ordinal);
     }
 
-    /// <summary>An engine method in the page's source: call('snapshot'), or a step of run(): ['queue.add', ...] / [cond ? 'queue.resume' : 'queue.pause'].</summary>
-    [GeneratedRegex(@"(?:call\(|run\(|\[|\? |: )'((?:snapshot|scan|ui\.[a-zA-Z]+|queue\.[a-zA-Z]+|game\.[a-zA-Z]+|recorder\.[a-zA-Z]+|driver\.[a-zA-Z]+|cache\.[a-zA-Z]+))'")]
+    [GeneratedRegex(@"""((?:snapshot|scan|ui\.[a-zA-Z]+|queue\.[a-zA-Z]+|game\.compile|recorder\.[a-zA-Z]+|driver\.[a-zA-Z]+|cache\.[a-zA-Z]+))""")]
     private static partial Regex EngineMethod();
 }

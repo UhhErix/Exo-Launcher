@@ -154,7 +154,9 @@ public sealed class HeadlessHostTests
     public void HeadlessShimContractsMatchExpectedBehavior()
     {
         Assert.True(MainWindow.WantsHdr("on", supports: true));
-        Assert.False(MainWindow.WantsHdr("on", supports: false));
+        Assert.True(MainWindow.WantsHdr("on", supports: false));
+        Assert.True(MainWindow.WantsHdr("auto", supports: true));
+        Assert.False(MainWindow.WantsHdr("auto", supports: false));
         Assert.False(MainWindow.WantsHdr("off", supports: true));
 
         Assert.True(MainWindow.CaptureHoldsCall(JsonNode.Parse("""{"recording":true}""")));
@@ -179,7 +181,7 @@ public sealed class HeadlessHostTests
         Assert.Single(warnings);
         Assert.Null(RuneHostSession.TryParse(["--host-pipe"], _ => null, _ => false));
         Assert.Null(RuneHostSession.TryParse(["--host-pipe=bad value"], _ => null, _ => true));
-        Assert.Null(RuneHostSession.TryParse(null, _ => null, _ => false));
+        Assert.True(RuneHostSession.TryParse(null, _ => null, _ => false) is { SpawnUi: true });
     }
 
     [Fact]

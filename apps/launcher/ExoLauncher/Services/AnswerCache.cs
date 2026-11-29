@@ -94,9 +94,7 @@ internal sealed class AnswerCache(string path, string version, Func<string> read
     {
         try
         {
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, $"{{\"version\":{JsonSerializer.Serialize(version)},\"answer\":{json}}}");
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, $"{{\"version\":{JsonSerializer.Serialize(version)},\"answer\":{json}}}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug($"Cached answer: {Path.GetFileName(path)} not saved: {ex.Message}"); }
     }

@@ -328,8 +328,7 @@ internal static class LauncherBackup
                 var path = Path.Combine(pictures, name);
                 if (writePictures && !File.Exists(path))
                 {
-                    File.WriteAllBytes(path + ".tmp", entry.Bytes);
-                    File.Move(path + ".tmp", path, overwrite: true);
+                    AtomicFile.WriteAllBytes(path, entry.Bytes);
                     // Stamped with the backup's own time, the clock this backup was handed (the clean-up compares these times).
                     File.SetLastWriteTimeUtc(path, now.UtcDateTime);
                 }
@@ -1070,8 +1069,6 @@ internal static class LauncherBackup
     /// <summary>Writes the text to a temp file beside the path, then moves it over the path: a reader sees the old file or the new one.</summary>
     private static void WriteAtomic(string path, string text)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteAllText(path, text, new UTF8Encoding(false));
     }
 }

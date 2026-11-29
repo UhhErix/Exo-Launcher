@@ -250,12 +250,14 @@ internal static partial class AntiCheatCheck
     /// <summary>The first launch argument refused in a game that isn't clean, or null.</summary>
     internal static string? RefusedArgument(string? arguments)
     {
-        foreach (var raw in (arguments ?? "").Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var raw in (arguments ?? "").Split([' ', '\t', '\r', '\n', '\v', '\f'], StringSplitOptions.RemoveEmptyEntries))
         {
             var token = raw.Trim('"', '\'');
             if (token.Contains(".dll", StringComparison.OrdinalIgnoreCase) || token.Contains("plugin", StringComparison.OrdinalIgnoreCase)) return raw;
             var name = token.TrimStart('-', '+', '/');
-            if (RefusedSwitches.Contains(name, StringComparer.OrdinalIgnoreCase) || AntiCheatOff().IsMatch(name)) return raw;
+            var sep = name.IndexOfAny(['=', ':']);
+            var stem = sep >= 0 ? name[..sep] : name;
+            if (RefusedSwitches.Contains(stem, StringComparer.OrdinalIgnoreCase) || AntiCheatOff().IsMatch(name)) return raw;
         }
         return null;
     }
@@ -388,10 +390,19 @@ internal static partial class AntiCheatCheck
     internal static Func<uint, SteamWord> SteamSource { get; set; } = SteamVacFile.Default.Word;
 
     /// <summary>Riot's games: by store, installed under a Riot Games folder, or a Riot program as the game's own.</summary>
-    internal static bool IsRiot(GameEntry game) =>
-        game.Store == StoreKind.Riot ||
-        (game.Path ?? string.Empty).Replace('/', '\\').Contains("\\Riot Games\\", StringComparison.OrdinalIgnoreCase) ||
-        Path.GetFileName(game.LaunchTarget ?? game.Path ?? "") is { Length: > 0 } program && RiotPrograms.Contains(program, StringComparer.OrdinalIgnoreCase);
+    internal static bool IsRiot(GameEntry game)
+    {
+        if (game.Store == StoreKind.Riot) return true;
+        var normalizedPath = (game.Path ?? string.Empty).Replace('/', '\\');
+        if (normalizedPath.Contains("\\Riot Games\\", StringComparison.OrdinalIgnoreCase) ||
+            normalizedPath.EndsWith("\\Riot Games", StringComparison.OrdinalIgnoreCase)) return true;
+        if (game.LaunchTarget is { Length: > 0 } target &&
+            Path.GetFileName(target) is { Length: > 0 } targetExe &&
+            RiotPrograms.Contains(targetExe, StringComparer.OrdinalIgnoreCase)) return true;
+        return game.Path is { Length: > 0 } path &&
+            Path.GetFileName(path) is { Length: > 0 } pathExe &&
+            RiotPrograms.Contains(pathExe, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>The store's own anti-cheat: Riot's Vanguard, Battle.net's Warden, Roblox's Hyperion.</summary>
     internal static string? ForStore(StoreKind store) => store switch

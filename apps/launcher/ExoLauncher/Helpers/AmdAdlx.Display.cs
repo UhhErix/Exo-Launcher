@@ -19,16 +19,15 @@ internal static unsafe partial class AmdAdlx
 {
     private const int SystemGetDisplaysServices = 3;
     private const int DisplaysGetDisplays = 4, DisplaysGetColorDepth = 14, DisplaysGetPixelFormat = 15;
-    private const int DisplayName = 6;
+    private const int DisplayName = 6, DisplayEdid = 7;
     private const int ValueGet = 4, ValueSet = 5, ValueIsSupported = 6;
 
     private static readonly (string Format, bool Full, int Code)[] PixelFormats =
         [("rgb", true, 1), ("444", false, 2), ("422", false, 3), ("rgb", false, 4), ("420", false, 5)];
     private static readonly (int Bpc, int Code)[] Depths = [(6, 1), (8, 2), (10, 3), (12, 4)];
 
-    /// <summary>The current color and every format and depth pair for the screen ADLX names <paramref name="name"/>; null when ADLX has no such screen.</summary>
-    internal static (OutputColor? Current, List<OutputColor> Supported)? ReadDisplay(string name) =>
-        WithDisplay(name, [DisplaysGetColorDepth, DisplaysGetPixelFormat], items =>
+    internal static (OutputColor? Current, List<OutputColor> Supported)? ReadDisplay(string name, byte[]? edid = null) =>
+        WithDisplay(name, edid, [DisplaysGetColorDepth, DisplaysGetPixelFormat], items =>
         {
             var (depth, format) = (items[0], items[1]);
             if (!Supported(depth) || !Supported(format)) return null;
@@ -46,9 +45,9 @@ internal static unsafe partial class AmdAdlx
     /// seconds, and two took 10 s on an RX 6600), and reads both back; null on success, <see cref="DisplayOutput.NotKept"/>
     /// when the screen runs another, else a plain line. app.log gets how long each Set took and what runs after.
     /// </summary>
-    internal static string? WriteDisplay(string name, OutputColor color)
+    internal static string? WriteDisplay(string name, OutputColor color, byte[]? edid = null)
     {
-        var result = WithDisplay(name, [DisplaysGetColorDepth, DisplaysGetPixelFormat], items =>
+        var result = WithDisplay(name, edid, [DisplaysGetColorDepth, DisplaysGetPixelFormat], items =>
         {
             var (depth, format) = (items[0], items[1]);
             if (!Supported(depth) || !Supported(format)) return null;
@@ -84,8 +83,8 @@ internal static unsafe partial class AmdAdlx
     private const int DisplaysGetCustomColor = 16;
     private const int DisplaysGetVariBright = 19;
 
-    internal static bool? ReadVariBright(string name) =>
-        WithDisplay(name, [DisplaysGetVariBright], items =>
+    internal static bool? ReadVariBright(string name, byte[]? edid = null) =>
+        WithDisplay(name, edid, [DisplaysGetVariBright], items =>
         {
             var vb = items[0];
             byte supported = 0, enabled = 0;
@@ -102,9 +101,8 @@ internal static unsafe partial class AmdAdlx
 
     [StructLayout(LayoutKind.Sequential)] private struct IntRange { public int Min, Max, Step; }
 
-    /// <summary>AMD Software's Custom Color controls this screen has, with their ranges; null when ADLX has none.</summary>
-    internal static List<ColorControl>? ReadColor(string name) =>
-        WithDisplay(name, [DisplaysGetCustomColor], items =>
+    internal static List<ColorControl>? ReadColor(string name, byte[]? edid = null) =>
+        WithDisplay(name, edid, [DisplaysGetCustomColor], items =>
         {
             var color = items[0];
             var controls = new List<ColorControl>();
@@ -121,10 +119,9 @@ internal static unsafe partial class AmdAdlx
             return controls.Count > 0 ? controls : null;
         });
 
-    /// <summary>Sets Custom Color values (each within its range) and reads them back; null on success, else a plain line.</summary>
-    internal static string? WriteColor(string name, IReadOnlyList<(string Key, int Value)> changes)
+    internal static string? WriteColor(string name, IReadOnlyList<(string Key, int Value)> changes, byte[]? edid = null)
     {
-        var result = WithDisplay(name, [DisplaysGetCustomColor], items =>
+        var result = WithDisplay(name, edid, [DisplaysGetCustomColor], items =>
         {
             var color = items[0];
             foreach (var (key, wanted) in changes)
@@ -145,24 +142,70 @@ internal static unsafe partial class AmdAdlx
         return result is null ? "AMD's driver did not find this screen." : result.Length == 0 ? null : result;
     }
 
-    // Finds the screen, fetches the per-display interfaces at those IADLXDisplayServices slots and runs body on them (null when ADLX has no such screen or interface).
-    private static T? WithDisplay<T>(string name, int[] slots, Func<nint[], T?> body) =>
+    internal static bool MatchesEdid(string? adlxEdid, byte[]? windowsEdid)
+    {
+        if (string.IsNullOrWhiteSpace(adlxEdid) || windowsEdid is not { Length: >= 128 }) return false;
+        var parsed = ParseHexBytes(adlxEdid);
+        if (parsed is not { Length: >= 128 }) return false;
+        var compareLength = Math.Min(parsed.Length, windowsEdid.Length);
+        return parsed.AsSpan(0, compareLength).SequenceEqual(windowsEdid.AsSpan(0, compareLength));
+    }
+
+    private static byte[]? ParseHexBytes(string text)
+    {
+        var hex = new List<char>(text.Length);
+        foreach (var ch in text)
+        {
+            if (char.IsWhiteSpace(ch) || ch is '-' or ':') continue;
+            if (!Uri.IsHexDigit(ch)) return null;
+            hex.Add(ch);
+        }
+        if (hex.Count < 256 || (hex.Count & 1) != 0) return null;
+        var bytes = new byte[hex.Count / 2];
+        for (var i = 0; i < bytes.Length; i++)
+            bytes[i] = (byte)((HexValue(hex[i * 2]) << 4) | HexValue(hex[i * 2 + 1]));
+        return bytes;
+    }
+
+    private static int HexValue(char ch) => ch switch
+    {
+        >= '0' and <= '9' => ch - '0',
+        >= 'a' and <= 'f' => ch - 'a' + 10,
+        _ => ch - 'A' + 10,
+    };
+
+    private static T? WithDisplay<T>(string name, byte[]? edid, int[] slots, Func<nint[], T?> body) =>
         WithSystem("display", system =>
         {
-            nint services = 0, list = 0, display = 0;
+            nint services = 0, list = 0, display = 0, nameFallback = 0;
             var items = new nint[slots.Length];
             try
             {
                 if (Call(system, SystemGetDisplaysServices, &services) != AdlxOk || services == 0) return default;
                 if (Call(services, DisplaysGetDisplays, &list) != AdlxOk || list == 0) return default;
                 var size = ((delegate* unmanaged[Stdcall]<nint, uint>)Slot(list, ListSize))(list);
-                // shortcut: matched by the monitor's name, so two identical monitors on one AMD GPU both map to the first; match by EDID when someone has that setup.
+                var trimmedName = name.Trim();
                 for (uint index = 0; index < size && display == 0; index++)
                 {
                     nint item = 0;
                     if (((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(list, ListAt))(list, index, &item) != AdlxOk || item == 0) continue;
-                    if (string.Equals(Text(item, DisplayName), name.Trim(), StringComparison.OrdinalIgnoreCase)) display = item;
-                    else ReleaseOf(item);
+                    if (edid is not null && MatchesEdid(Text(item, DisplayEdid), edid))
+                    {
+                        display = item;
+                    }
+                    else if (nameFallback == 0 && string.Equals(Text(item, DisplayName), trimmedName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        nameFallback = item;
+                    }
+                    else
+                    {
+                        ReleaseOf(item);
+                    }
+                }
+                if (display == 0)
+                {
+                    display = nameFallback;
+                    nameFallback = 0;
                 }
                 if (display == 0) return default;
                 for (var i = 0; i < slots.Length; i++)
@@ -176,7 +219,7 @@ internal static unsafe partial class AmdAdlx
             finally
             {
                 foreach (var item in items) if (item != 0) ReleaseOf(item);
-                ReleaseAll(display, list, services);
+                ReleaseAll(nameFallback, display, list, services);
             }
         });
 

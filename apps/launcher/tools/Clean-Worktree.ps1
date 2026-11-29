@@ -8,11 +8,8 @@ $ErrorActionPreference = 'Stop'
 
 $resolved = (Resolve-Path -LiteralPath $WorktreeRoot).Path
 $relPaths = @(
-    'apps\launcher\ui\node_modules',
     'apps\launcher\mouse\node_modules',
-    'apps\launcher\ui\dist',
     'apps\launcher\mouse\dist',
-    'apps\launcher\ui\.vite',
     'apps\launcher\ExoLauncher\bin',
     'apps\launcher\ExoLauncher\obj',
     'apps\launcher\ExoLauncher.Tests\bin',

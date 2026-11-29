@@ -235,7 +235,7 @@ public sealed class LocalAdapter : IStoreAdapter
             Path.AltDirectorySeparatorChar)));
         // A native port stays where it is: its folder holds the saves and what it made from the player's own game, which
         // Exo never copies, and removing it from Library then never deletes them.
-        var copy = recomp is null && (_copyPortableIntoLibrary ?? _settings?.Current.CopyPortableIntoLibrary == true);
+        var copy = recomp is null && _copyPortableIntoLibrary == true;
         var copied = false;
         string? managedRoot = null;
         if (copy)

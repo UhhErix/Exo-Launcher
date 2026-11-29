@@ -31,6 +31,8 @@ mod gifts;
 #[cfg(test)]
 mod glass_proof;
 mod gpu_tuning;
+#[cfg(test)]
+mod historical_bug_proptests;
 mod hud_overlay;
 mod hw_sensors;
 mod image_cache;
@@ -39,6 +41,7 @@ mod key_modal;
 mod library;
 mod library_state;
 mod media_state;
+mod memory_reclaim;
 mod menus;
 mod music;
 mod music_pages;
@@ -57,6 +60,8 @@ mod pc_menus;
 mod pc_state;
 mod pc_storage;
 mod pc_wp9_actions;
+#[cfg(test)]
+mod perf_bench;
 mod power_guard;
 mod report;
 mod select_bar;
@@ -451,6 +456,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let deck_hover = s.tick_deck_hover_handoff(now, tx);
     let intro = s.tick_boot_intro(now, tx);
     let art = s.tick_art(now, tx);
+    s.tick_memory_sweep(now);
     s.tick_audio_eq_polling_with_tx(now, Some(tx));
     s.tick_controller_watch_with_tx(now, Some(tx));
     let store = s.store_tick_with_tx(now, Some(tx));
@@ -2353,24 +2359,23 @@ fn load_live_state_sync(pipe: &str, scene: Option<&str>) -> AppState {
     state
 }
 
-fn tray_icon_rgba() -> TrayIcon {
-    const SIZE: u32 = 16;
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x as f32 - 7.5;
-            let dy = y as f32 - 7.5;
-            let r2 = dx * dx + dy * dy;
-            let idx = ((y * SIZE + x) * 4) as usize;
-            if (16.0..=52.0).contains(&r2) {
-                rgba[idx] = 255;
-                rgba[idx + 1] = 255;
-                rgba[idx + 2] = 255;
-                rgba[idx + 3] = 255;
-            }
-        }
+const EXO_TRAY_LOGO_PNG: &[u8] = include_bytes!("../../../../docs/media/logo.png");
+
+fn tray_icon_rgba_pixels() -> (u32, u32, Vec<u8>) {
+    const SIZE: u32 = 32;
+    if let Ok(img) = image::load_from_memory_with_format(EXO_TRAY_LOGO_PNG, image::ImageFormat::Png)
+    {
+        let rgba = img
+            .resize_exact(SIZE, SIZE, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        return (SIZE, SIZE, rgba.into_raw());
     }
-    TrayIcon::rgba(SIZE, SIZE, rgba)
+    (SIZE, SIZE, vec![0u8; (SIZE * SIZE * 4) as usize])
+}
+
+fn tray_icon_rgba() -> TrayIcon {
+    let (w, h, rgba) = tray_icon_rgba_pixels();
+    TrayIcon::rgba(w, h, rgba)
 }
 
 fn select_device_by_kind(s: &mut AppState, kind: &str) {
@@ -6713,7 +6718,7 @@ mod motion_audit {
         });
         rt.frame(1.0 / 60.0);
         assert!(
-            rt.find("exo-island-call").is_some(),
+            rt.find("exo-island").is_some(),
             "Exo Island call capsule in top bar over Library"
         );
 
@@ -7309,5 +7314,28 @@ mod motion_audit {
             )
         );
         assert!(resolved_repo.is_file());
+    }
+
+    #[test]
+    fn tray_icon_decodes_exo_brand_mark() {
+        let (w, h, rgba) = tray_icon_rgba_pixels();
+        assert_eq!((w, h), (32, 32));
+        assert_eq!(rgba.len(), (32 * 32 * 4) as usize);
+        let dark_opaque = rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[0] < 48 && px[1] < 48 && px[2] < 48)
+            .count();
+        let bright_bars = rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] > 200 && px[0] > 200 && px[1] > 200 && px[2] > 200)
+            .count();
+        assert!(
+            dark_opaque > 200,
+            "expected obsidian squircle backdrop, got {dark_opaque}"
+        );
+        assert!(
+            bright_bars > 100,
+            "expected luminous Exo bars, got {bright_bars}"
+        );
     }
 }

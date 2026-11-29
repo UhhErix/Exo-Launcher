@@ -335,8 +335,6 @@ internal static partial class ControllerLab
     {
         var path = SavedPath(id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(saved, SavedJson));
-        File.Move(tmp, path, overwrite: true);
+        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(saved, SavedJson));
     }
 }

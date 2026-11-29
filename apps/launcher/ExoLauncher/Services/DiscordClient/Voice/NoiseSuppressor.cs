@@ -374,10 +374,12 @@ internal sealed class DelayTracker
     /// <summary>A new user: back to the plugin's starting delay until measured again.</summary>
     internal void Reset()
     {
+        Array.Clear(_history);
         Array.Clear(_score);
         _votes = 0;
         _frames = 0;
         Samples = Start;
+        InputDb = null;
     }
 
     // The hop count the ten frames matched best, when it clearly did (its average correlation over 0.5, and 0.1 over the next).

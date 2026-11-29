@@ -175,6 +175,9 @@ impl DpdfNetStream {
             .ok_or("missing hop_length metadata")?
             .parse()
             .map_err(|_| "invalid hop_length")?;
+        if sample_rate == 0 || n_fft < 2 || !n_fft.is_multiple_of(2) || hop == 0 || hop > n_fft {
+            return Err("invalid dpdfnet STFT parameters".to_string());
+        }
         let state_size: usize = session
             .metadata_str("state_size")?
             .ok_or("missing state_size metadata")?
@@ -417,16 +420,13 @@ impl DpdfNetStream {
 }
 
 pub fn estimate_speech_db(in_power: f64, out_power: f64) -> f32 {
-    if in_power <= 1e-10 || out_power <= 1e-10 {
+    if !in_power.is_finite() || !out_power.is_finite() || in_power <= 1e-10 || out_power <= 1e-10 {
         return -15.0;
     }
     let ratio = (out_power / in_power).clamp(1e-6, 1.0);
-    if ratio <= 0.02 {
-        return -15.0;
-    }
-    if ratio >= 0.98 {
+    if ratio >= 0.9995 {
         return 30.0;
     }
     let snr = 10.0 * (ratio / (1.0 - ratio)).log10();
-    (snr as f32).clamp(-15.0, 35.0)
+    (snr as f32).clamp(-15.0, 30.0)
 }

@@ -1,10 +1,10 @@
 use crate::glass::{ExoGlass, exo_glass};
 use crate::tokens::{
     BG, FG, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
-    RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK, bad,
-    fg_faint, fg_muted, float_line, glass_panel_fill, glass_still_control_fill, good, hairline,
-    hex, hover_fill, pressed_fill, scrim_fill, selected_fill, subtle_fill, surface_card, type_body,
-    type_control, type_small, warn,
+    RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_PRESS, SPRING_QUICK, accent, bad,
+    border_strong, fg_faint, fg_muted, float_line, glass_panel_fill, glass_still_control_fill,
+    good, hairline, hover_fill, pressed_fill, scrim_fill, selected_fill, streaming, subtle_fill,
+    surface_card, surface_elevated, type_body, type_control, type_small, warn,
 };
 use rune_kit::Kit;
 use rune_ui::{
@@ -35,13 +35,13 @@ pub fn exo_rune_kit() -> Kit {
     k.c.icon_inverse = PRIMARY_FG;
     k.c.border_muted = hairline();
     k.c.border_base = float_line();
-    k.c.border_strong = FG.alpha(0.24);
+    k.c.border_strong = border_strong();
     k.c.border_focus = selected_fill();
     k.c.hover = hover_fill();
     k.c.pressed = pressed_fill();
     k.c.scrim = scrim_fill();
     k.c.surface_base = BG;
-    k.c.surface_raised = surface_card();
+    k.c.surface_raised = surface_elevated();
     k.c.surface_hover = hover_fill();
     k.c.knob = FG;
     k.c.knob_on = PRIMARY_FG;
@@ -99,7 +99,7 @@ pub fn exo_ui_theme(game_running: bool) -> UiTheme {
         press_scale: PRESS_SCALE,
     };
     let chart = ChartPalette {
-        series: [FG, good(), warn(), hex(0x60a5fa, 1.0), bad(), fg_muted()],
+        series: [FG, accent(), good(), warn(), bad(), streaming()],
         grid: hairline(),
         axis: fg_muted(),
         crosshair: float_line(),

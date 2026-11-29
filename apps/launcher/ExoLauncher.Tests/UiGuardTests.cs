@@ -191,19 +191,13 @@ internal static class UiCallbackScanner
     /// <summary>Raw callbacks that are deliberately not wrapped, with the reason. Paths are relative to ExoLauncher/.</summary>
     internal static readonly (string File, string Event, string Reason)[] Allowlist =
     [
-        ("MainWindow.xaml.cs", "Activated", "Window.Activated is a XAML event; it reaches Application.UnhandledException"),
         ("Helpers/ExoConnectedTheme.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
         ("Helpers/ExoConnectedTheme.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
-        ("MainWindow.Confirm.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
-        ("MainWindow.Confirm.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
+        ("MainWindow.WebCard.cs", "PointerEntered", "XAML Button pointer event (UIElement), not an AppSDK source"),
+        ("MainWindow.WebCard.cs", "PointerExited", "XAML Button pointer event (UIElement), not an AppSDK source"),
         ("Services/StoreGifts.cs", "NavigationCompleted", "method group, so the -= in finally still matches; Completed's body is wrapped where it is declared"),
-        ("Services/StoreGifts.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
+        ("Helpers/HiddenWebView.cs", "NewWindowRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
         ("Services/StoreGifts.cs", "WebResourceRequested", "stored handler, so the -= in Dispose matches; body is wrapped in UiGuard.Run where it is assigned"),
-        ("MainWindow.xaml.cs", "ProcessInfosChanged", "stored handler, so the -= in ReleaseShellEnvironmentLease matches; body is wrapped in UiGuard.Run where it is assigned"),
-        ("MainWindow.xaml.cs", "BrowserProcessExited", "stored handler, so the -= in ReleaseShellEnvironmentLease matches; body is wrapped in UiGuard.Run where it is assigned"),
-        ("Services/WebViewHostTransport.cs", "WebMessageReceived", "method group, so the -= in Detach still matches; OnWebMessageReceived's body is wrapped where it is declared"),
-        ("Services/WebViewHostTransport.cs", "NavigationStarting", "method group, so the -= in Detach still matches; OnNavigationStarting's body is wrapped where it is declared"),
-        ("MainWindow.xaml.cs", "Tick", "method group, so the -= in StopWebViewWindowGuard still matches; OnWebViewWindowGuardTick's body is wrapped where it is declared"),
         ("Services/WebHostBridge.Gifts.cs", "Tick", "method group, so the -= in StopGiftsTimer still matches; OnGiftsTimerTick's body is wrapped where it is declared"),
     ];
 

@@ -7,7 +7,7 @@ export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const RATCHET_PATH = path.join(APP_ROOT, 'tools', 'comments-ratchet.json')
 
 let tsApi = null
-const tsModulePath = process.env.EXO_COMMENTS_TS_PATH || '../ui/node_modules/typescript/lib/typescript.js'
+const tsModulePath = process.env.EXO_COMMENTS_TS_PATH || '../mouse/node_modules/typescript/lib/typescript.js'
 try {
   const tsMod = await import(tsModulePath)
   tsApi = tsMod.default ?? tsMod
@@ -15,7 +15,7 @@ try {
 
 export function requireTypeScript(api = tsApi) {
   if (!api) {
-    throw new Error('TypeScript compiler API missing (ui/node_modules/typescript/lib/typescript.js); run npm ci --prefix ui first.')
+    throw new Error('TypeScript compiler API missing (mouse/node_modules/typescript/lib/typescript.js); run npm ci --prefix mouse first.')
   }
   return api
 }

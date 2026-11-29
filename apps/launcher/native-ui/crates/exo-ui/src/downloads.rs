@@ -1,14 +1,15 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::AppState;
 use exo_kit::{
-    Btn, DISABLED_ALPHA, FG, IconBtn, PAGE_GUTTER, PRIMARY_FG, RADIUS_SHEET, ROW_CONTROL_GAP,
-    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad, card_of, fg_muted, icon_chevron_down,
+    Btn, DISABLED_ALPHA, EmptyTone, FG, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
+    PAGE_SCROLL_FADE_TOP, PRIMARY_FG, RADIUS_SHEET, ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK,
+    TITLEBAR_HEIGHT, bad, card_of, divider, empty_state, fg_muted, icon_chevron_down,
     icon_chevron_up, icon_close, icon_pause, icon_play, modal_card_transition, progress_bar_fill,
     scaled, scrim_fill, section_head, spinner, switch_pill_keyed, type_body, type_section,
     type_small, type_title,
 };
 use exo_rpc::{ActionResult, HostEvent, InstallProgress};
-use rune::{Cursor, El, ScrollSpec, Transition, col, row, text};
+use rune::{Cursor, El, ScrollFade, ScrollSpec, Transition, col, row, text};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -484,6 +485,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let header = row()
         .w_full()
+        .px(24.0)
+        .py(18.0)
         .center_y()
         .justify_between()
         .gap(12.0)
@@ -496,7 +499,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .child(close_btn),
         );
 
-    let mut body = col().w_full().px(24.0).py(20.0).gap(16.0).child(header);
+    let mut body = col().w_full().px(24.0).py(20.0).gap(16.0);
 
     if let Some(ref err) = s.downloads.error {
         body = body.child(
@@ -549,11 +552,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 ),
         );
     } else if list.is_some() && lines.is_empty() {
-        body = body.child(
-            text("Nothing is downloading.")
-                .font(type_body())
-                .color(fg_muted()),
-        );
+        body = body.child(empty_state(
+            "Nothing is downloading.",
+            Some("Active installs, updates, and queued games appear here."),
+            None,
+            EmptyTone::Neutral,
+            Vec::new(),
+        ));
     }
 
     let running: Vec<&DownloadLine> = lines.iter().filter(|l| l.state == "running").collect();
@@ -684,14 +689,20 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
         .focus_return("top-downloads-btn")
+        .child(header)
+        .child(divider())
         .child(
             col()
                 .w_full()
+                .shrink()
                 .min_h(0.0)
-                .max_h(card_h)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .scroll_fade(
+                    ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
+                        .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
+                )
                 .child(body),
         );
 

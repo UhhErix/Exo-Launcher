@@ -106,11 +106,12 @@ pub fn is_safe_relative_path(path: &str) -> bool {
         || path.starts_with('/')
         || path.ends_with('/')
         || path.contains('\\')
+        || path.contains(':')
         || path.contains('\0')
+        || path
+            .bytes()
+            .any(|b| b < 0x20 || matches!(b, b'<' | b'>' | b'"' | b'|' | b'?' | b'*'))
     {
-        return false;
-    }
-    if path.len() >= 2 && path.as_bytes()[1] == b':' {
         return false;
     }
     for seg in path.split('/') {
@@ -120,7 +121,12 @@ pub fn is_safe_relative_path(path: &str) -> bool {
         if seg.ends_with(' ') || seg.ends_with('.') {
             return false;
         }
-        let stem = seg.split('.').next().unwrap_or(seg).to_ascii_uppercase();
+        let stem = seg
+            .split('.')
+            .next()
+            .unwrap_or(seg)
+            .trim_end_matches(' ')
+            .to_ascii_uppercase();
         let reserved = matches!(
             stem.as_str(),
             "CON"
@@ -167,22 +173,26 @@ pub fn is_reparse_point(meta: &fs::Metadata) -> bool {
 
 pub fn assert_no_reparse_ancestors(root: &Path, target: &Path) -> Result<(), DeltaError> {
     let mut current = root.to_path_buf();
-    if current.exists() {
-        let meta = fs::symlink_metadata(&current)?;
-        if is_reparse_point(&meta) {
+    match fs::symlink_metadata(&current) {
+        Ok(meta) if is_reparse_point(&meta) => {
             return Err(DeltaError::UnsafePath(current.display().to_string()));
         }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
     }
     let rel = target
         .strip_prefix(root)
         .map_err(|_| DeltaError::UnsafePath(target.display().to_string()))?;
     for comp in rel.components() {
         current.push(comp);
-        if current.exists() {
-            let meta = fs::symlink_metadata(&current)?;
-            if is_reparse_point(&meta) {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if is_reparse_point(&meta) => {
                 return Err(DeltaError::UnsafePath(current.display().to_string()));
             }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
         }
     }
     Ok(())
@@ -329,7 +339,14 @@ pub fn parse_delta_pack(pack: &[u8]) -> Result<(DeltaManifest, &[u8]), DeltaErro
     if payload_start > body_end {
         return Err(DeltaError::Truncated);
     }
-    let manifest = zstd::bulk::decompress(&pack[16..payload_start], raw_manifest_len + 64)
+    const MAX_MANIFEST_BYTES: usize = 64 * 1024 * 1024;
+    if raw_manifest_len > MAX_MANIFEST_BYTES {
+        return Err(DeltaError::Codec("manifest exceeds maximum size".into()));
+    }
+    let manifest_cap = raw_manifest_len
+        .checked_add(64)
+        .ok_or(DeltaError::Truncated)?;
+    let manifest = zstd::bulk::decompress(&pack[16..payload_start], manifest_cap)
         .map_err(|e| DeltaError::Codec(e.to_string()))?;
     if manifest.len() != raw_manifest_len || manifest.len() < 4 {
         return Err(DeltaError::Truncated);

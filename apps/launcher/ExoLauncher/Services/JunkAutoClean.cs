@@ -163,8 +163,7 @@ internal sealed class JunkAutoClean(AppServices services) : IDisposable
         Volatile.Write(ref _newer, last);
         try
         {
-            File.WriteAllText(StatePath + ".tmp", JsonSerializer.Serialize(last));
-            File.Move(StatePath + ".tmp", StatePath, overwrite: true);
+            AtomicFile.WriteAllText(StatePath, JsonSerializer.Serialize(last));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Debug("Junk: when it last cleaned wasn't saved: " + ex.Message); }
     }

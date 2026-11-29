@@ -1,5 +1,5 @@
 use rune::{Image, ImageCache};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 const FAILED_BACKOFF_BASE: Duration = Duration::from_secs(120);
@@ -71,7 +71,6 @@ struct CacheEntry {
 }
 
 struct PendingWatch {
-    key: String,
     image: Image,
     room: CacheRoom,
 }
@@ -94,13 +93,16 @@ const MAX_PENDING_WATCH: usize = 1024;
 
 pub struct ImageLruCache {
     entries: HashMap<String, CacheEntry>,
+    non_global_order: BTreeMap<u64, String>,
+    global_order: BTreeMap<u64, String>,
     failed: HashMap<String, FailedEntry>,
+    failed_order: BTreeMap<u64, String>,
     hot_evicted: HashMap<String, HotEvictEntry>,
     total_bytes: usize,
     max_bytes: usize,
     max_entries: usize,
     tick: u64,
-    pending: Vec<PendingWatch>,
+    pending: HashMap<String, PendingWatch>,
 }
 
 impl Default for ImageLruCache {
@@ -114,13 +116,16 @@ impl ImageLruCache {
     pub fn new(max_bytes: usize, max_entries: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            non_global_order: BTreeMap::new(),
+            global_order: BTreeMap::new(),
             failed: HashMap::new(),
+            failed_order: BTreeMap::new(),
             hot_evicted: HashMap::new(),
             total_bytes: 0,
             max_bytes: max_bytes.max(1 << 20),
             max_entries: max_entries.max(8),
             tick: 0,
-            pending: Vec::new(),
+            pending: HashMap::new(),
         }
     }
 
@@ -167,7 +172,7 @@ impl ImageLruCache {
 
     #[cfg(test)]
     pub fn wait_pending(&self) {
-        let images: Vec<Image> = self.pending.iter().map(|w| w.image.clone()).collect();
+        let images: Vec<Image> = self.pending.values().map(|w| w.image.clone()).collect();
         for img in images {
             let _ = img.wait();
         }
@@ -196,14 +201,14 @@ impl ImageLruCache {
     #[allow(dead_code)]
     pub fn settle_pending(&mut self) -> (bool, bool) {
         let before = self.pending.len();
-        self.pending.retain(|w| !w.image.is_ready());
+        self.pending.retain(|_, w| !w.image.is_ready());
         (self.pending.len() < before, !self.pending.is_empty())
     }
 
     pub fn settle_pending_for_room(&mut self, active: CacheRoom) -> (bool, bool) {
         let mut visible_settled = false;
         let mut visible_waiting = false;
-        self.pending.retain(|w| {
+        self.pending.retain(|_, w| {
             let visible = w.room == CacheRoom::Global || w.room == active;
             if w.image.is_ready() {
                 if visible {
@@ -246,10 +251,20 @@ impl ImageLruCache {
         self.tick
     }
 
+    fn remove_from_entry_order(&mut self, room: CacheRoom, tick: u64) {
+        if room == CacheRoom::Global {
+            self.global_order.remove(&tick);
+        } else {
+            self.non_global_order.remove(&tick);
+        }
+    }
+
     pub fn get(&mut self, key: &str, cache: Option<&ImageCache>) -> Option<Option<Image>> {
         let tick = self.next_tick();
         if let Some(entry) = self.entries.get_mut(key) {
             let mut needs_evict = false;
+            let old_tick = entry.last_used;
+            let room = entry.room;
             entry.last_used = tick;
             if let Some(ref img) = entry.image {
                 if let Some(ic) = cache {
@@ -273,6 +288,14 @@ impl ImageLruCache {
                 }
             }
             let out = entry.image.clone();
+            let order = if room == CacheRoom::Global {
+                &mut self.global_order
+            } else {
+                &mut self.non_global_order
+            };
+            if let Some(owned_key) = order.remove(&old_tick) {
+                order.insert(tick, owned_key);
+            }
             if needs_evict {
                 self.evict_to_budget(Some(key));
             }
@@ -281,7 +304,11 @@ impl ImageLruCache {
         if let Some(entry) = self.failed.get_mut(key)
             && entry.failed_at.elapsed() < entry.cooldown
         {
+            let old_tick = entry.last_used;
             entry.last_used = tick;
+            if let Some(owned_key) = self.failed_order.remove(&old_tick) {
+                self.failed_order.insert(tick, owned_key);
+            }
             return Some(None);
         }
         None
@@ -319,8 +346,9 @@ impl ImageLruCache {
         let Some(img) = image else {
             if let Some(old) = self.entries.remove(&key) {
                 self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+                self.remove_from_entry_order(old.room, old.last_used);
             }
-            self.pending.retain(|w| w.key != key);
+            self.pending.remove(&key);
             self.hot_evicted.remove(&key);
             let prev_attempts = self.failed.get(&key).map_or(0, |e| e.attempts);
             let attempts = prev_attempts.saturating_add(1).min(4);
@@ -329,8 +357,8 @@ impl ImageLruCache {
                 .checked_mul(1u32 << shift)
                 .unwrap_or(FAILED_BACKOFF_MAX)
                 .min(FAILED_BACKOFF_MAX);
-            self.failed.insert(
-                key,
+            if let Some(old_f) = self.failed.insert(
+                key.clone(),
                 FailedEntry {
                     room,
                     failed_at: Instant::now(),
@@ -339,19 +367,25 @@ impl ImageLruCache {
                     last_used: tick,
                     stage,
                 },
-            );
+            ) {
+                self.failed_order.remove(&old_f.last_used);
+            }
+            self.failed_order.insert(tick, key);
             self.evict_failed_to_budget();
             return;
         };
-        self.failed.remove(&key);
+        if let Some(old_f) = self.failed.remove(&key) {
+            self.failed_order.remove(&old_f.last_used);
+        }
         self.hot_evicted.remove(&key);
-        self.pending.retain(|w| w.key != key);
-        if self.pending.len() < MAX_PENDING_WATCH {
-            self.pending.push(PendingWatch {
-                key: key.clone(),
-                image: img.clone(),
-                room,
-            });
+        if self.pending.contains_key(&key) || self.pending.len() < MAX_PENDING_WATCH {
+            self.pending.insert(
+                key.clone(),
+                PendingWatch {
+                    image: img.clone(),
+                    room,
+                },
+            );
         }
         let pending_est = estimate_pending_bytes(dim_pt, scale);
         let actual = img.decoded_bytes();
@@ -374,6 +408,12 @@ impl ImageLruCache {
             },
         ) {
             self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            self.remove_from_entry_order(old.room, old.last_used);
+        }
+        if room == CacheRoom::Global {
+            self.global_order.insert(tick, key.clone());
+        } else {
+            self.non_global_order.insert(tick, key.clone());
         }
         self.total_bytes = self.total_bytes.saturating_add(bytes);
         self.evict_to_budget(Some(&key));
@@ -403,30 +443,64 @@ impl ImageLruCache {
     pub fn remove(&mut self, key: &str) {
         if let Some(old) = self.entries.remove(key) {
             self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
+            self.remove_from_entry_order(old.room, old.last_used);
         }
-        self.failed.remove(key);
+        if let Some(old_f) = self.failed.remove(key) {
+            self.failed_order.remove(&old_f.last_used);
+        }
         self.hot_evicted.remove(key);
-        self.pending.retain(|w| w.key != key);
+        self.pending.remove(key);
     }
 
     pub fn clear_failed_for_room(&mut self, room: CacheRoom) {
-        self.failed.retain(|_, e| e.room != room);
+        self.failed.retain(|_, e| {
+            if e.room == room {
+                self.failed_order.remove(&e.last_used);
+                false
+            } else {
+                true
+            }
+        });
         self.hot_evicted.retain(|_, e| e.room != room);
     }
 
     pub fn evict_room(&mut self, room: CacheRoom) -> usize {
         let before = self.entries.len();
-        self.entries.retain(|_, e| e.room != room);
-        self.failed.retain(|_, e| e.room != room);
+        let non_global_order = &mut self.non_global_order;
+        let global_order = &mut self.global_order;
+        self.entries.retain(|_, e| {
+            if e.room == room {
+                if e.room == CacheRoom::Global {
+                    global_order.remove(&e.last_used);
+                } else {
+                    non_global_order.remove(&e.last_used);
+                }
+                false
+            } else {
+                true
+            }
+        });
+        let failed_order = &mut self.failed_order;
+        self.failed.retain(|_, e| {
+            if e.room == room {
+                failed_order.remove(&e.last_used);
+                false
+            } else {
+                true
+            }
+        });
         self.hot_evicted.retain(|_, e| e.room != room);
-        self.pending.retain(|w| w.room != room);
+        self.pending.retain(|_, w| w.room != room);
         self.recompute_bytes();
         before.saturating_sub(self.entries.len())
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.non_global_order.clear();
+        self.global_order.clear();
         self.failed.clear();
+        self.failed_order.clear();
         self.hot_evicted.clear();
         self.pending.clear();
         self.total_bytes = 0;
@@ -438,45 +512,56 @@ impl ImageLruCache {
 
     fn evict_failed_to_budget(&mut self) {
         while self.failed.len() > MAX_FAILED_ENTRIES {
-            let victim = self
-                .failed
-                .iter()
-                .min_by_key(|(_, e)| e.last_used)
-                .map(|(k, _)| k.clone());
-            let Some(k) = victim else {
+            let Some((_, k)) = self.failed_order.pop_first() else {
                 break;
             };
             self.failed.remove(&k);
         }
     }
 
+    fn pick_oldest_from(
+        order: &BTreeMap<u64, String>,
+        protect: Option<&str>,
+        allow_protected: bool,
+    ) -> Option<u64> {
+        order
+            .iter()
+            .find(|(_, k)| allow_protected || protect.is_none_or(|p| k.as_str() != p))
+            .map(|(&t, _)| t)
+    }
+
     fn evict_to_budget(&mut self, protect: Option<&str>) {
         while (self.total_bytes > self.max_bytes || self.entries.len() > self.max_entries)
             && !self.entries.is_empty()
         {
-            let victim = self
-                .entries
-                .iter()
-                .filter(|(k, e)| {
-                    (protect.is_none_or(|p| k.as_str() != p) || self.entries.len() == 1)
-                        && (e.room != CacheRoom::Global || self.entries.len() <= 2)
-                })
-                .min_by_key(|(_, e)| e.last_used)
-                .or_else(|| {
-                    self.entries
-                        .iter()
-                        .filter(|(k, _)| {
-                            protect.is_none_or(|p| k.as_str() != p) || self.entries.len() == 1
-                        })
-                        .min_by_key(|(_, e)| e.last_used)
-                })
-                .map(|(k, _)| k.clone());
+            let allow_protected = self.entries.len() == 1;
+            let ng_tick = Self::pick_oldest_from(&self.non_global_order, protect, allow_protected);
+            let victim = if self.entries.len() > 2 {
+                if let Some(t) = ng_tick {
+                    self.non_global_order.remove(&t)
+                } else if let Some(t) =
+                    Self::pick_oldest_from(&self.global_order, protect, allow_protected)
+                {
+                    self.global_order.remove(&t)
+                } else {
+                    None
+                }
+            } else {
+                let g_tick = Self::pick_oldest_from(&self.global_order, protect, allow_protected);
+                match (ng_tick, g_tick) {
+                    (Some(nt), Some(gt)) if nt <= gt => self.non_global_order.remove(&nt),
+                    (Some(_), Some(gt)) => self.global_order.remove(&gt),
+                    (Some(nt), None) => self.non_global_order.remove(&nt),
+                    (None, Some(gt)) => self.global_order.remove(&gt),
+                    (None, None) => None,
+                }
+            };
             let Some(k) = victim else {
                 break;
             };
             if let Some(old) = self.entries.remove(&k) {
                 self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
-                self.pending.retain(|w| w.key != k);
+                self.pending.remove(&k);
                 if old.room != CacheRoom::Global
                     && self.tick.saturating_sub(old.last_used)
                         <= (self.max_entries as u64).saturating_add(64)
@@ -661,5 +746,37 @@ mod tests {
         lru.insert("dup".into(), Some(a), CacheRoom::Discord, 64.0, 1.0);
         lru.insert("dup".into(), Some(b), CacheRoom::Discord, 64.0, 1.0);
         assert_eq!(lru.pending_len(), 1);
+    }
+
+    #[test]
+    fn global_entries_survive_room_evictions_and_budget_pressure() {
+        let ic = ImageCache::new(Arc::new(|| {}));
+        let mut lru = ImageLruCache::new(64 << 20, 16);
+        let g = ic.rgba(2, 2, vec![10; 16]);
+        let _ = g.wait();
+        lru.insert(
+            "global:avatar".into(),
+            Some(g),
+            CacheRoom::Global,
+            64.0,
+            1.0,
+        );
+        for i in 0..20 {
+            let img = ic.rgba(2, 2, vec![(i % 250) as u8; 16]);
+            let _ = img.wait();
+            lru.insert(format!("lib:{i}"), Some(img), CacheRoom::Library, 64.0, 1.0);
+        }
+        assert!(lru.get("global:avatar", None).is_some());
+        assert!(lru.len() <= 16);
+    }
+
+    #[test]
+    fn scale_budget_scales_up_on_hidpi() {
+        let mut lru = ImageLruCache::default();
+        let b1 = lru.set_budget_for_scale(1.0);
+        let b2 = lru.set_budget_for_scale(1.5);
+        let b3 = lru.set_budget_for_scale(2.0);
+        assert!(b1 < b2 && b2 < b3);
+        assert_eq!(lru.max_bytes(), b3);
     }
 }

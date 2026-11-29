@@ -49,6 +49,17 @@ public sealed class LibraryService
     private IReadOnlyList<GameEntry> _cache = Array.Empty<GameEntry>();
     private readonly Lazy<Task> _diskSnapshotTask;
     private bool _hasLibrarySnapshot;
+    private readonly TaskCompletionSource _firstSnapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal async Task WaitForFirstSnapshotAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (Volatile.Read(ref _hasLibrarySnapshot)) return;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var wait = Task.Delay(timeout, limit.Token);
+        var completed = await Task.WhenAny(_firstSnapshot.Task, wait).ConfigureAwait(false);
+        if (completed == _firstSnapshot.Task) limit.Cancel();
+        else ct.ThrowIfCancellationRequested();
+    }
     private readonly Dictionary<string, IReadOnlyList<GameEntry>> _lastGoodByAdapter =
         new(StringComparer.OrdinalIgnoreCase);
     // Opaque account scopes are process-local cache keys. They never cross the
@@ -200,6 +211,7 @@ public sealed class LibraryService
                 ReportNames.Add(disk.Select(game => game.Title));
                 SeedLastGoodFrom(disk);
                 Volatile.Write(ref _hasLibrarySnapshot, true);
+                _firstSnapshot.TrySetResult();
                 RaiseLibraryUpdated();
                 // Disk rows can predate cover files that finished warming after
                 // the last save. Resolving every row's local art costs over a
@@ -690,6 +702,7 @@ public sealed class LibraryService
             warmLibrary);
         if (precomputed is null) _cacheAt = DateTimeOffset.UtcNow;
         Volatile.Write(ref _hasLibrarySnapshot, true);
+        _firstSnapshot.TrySetResult();
         scanStopwatch.Stop();
         var adapterTimings = string.Join(' ', results.Select(result => scanned.Contains(result.Id)
             ? $"{result.Id}:{result.ElapsedMilliseconds}ms/{result.Items.Count}/{(result.Succeeded ? "ok" : "failed")}"
@@ -1358,47 +1371,135 @@ public sealed class LibraryService
     {
         if (entries.Count < 2) return entries;
 
-        return entries
-            .GroupBy(CanonicalTitleKeyFor, StringComparer.Ordinal)
-            .SelectMany(group =>
+        var groups = new Dictionary<string, object>(entries.Count, StringComparer.Ordinal);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var key = CanonicalTitleKeyFor(entry);
+            if (!groups.TryGetValue(key, out var existing))
             {
-                var rows = group.ToArray();
-                if (rows.Length < 2 || rows.Select(row => row.Store).Distinct().Count() < 2)
-                    return rows;
+                groups[key] = entry;
+            }
+            else if (existing is GameEntry single)
+            {
+                groups[key] = new List<GameEntry>(2) { single, entry };
+            }
+            else
+            {
+                ((List<GameEntry>)existing).Add(entry);
+            }
+        }
 
-                var selected = rows
-                    .OrderByDescending(row => row.Installed)
-                    // Never hide a real pending update behind an equally
-                    // installed sibling whose action is only Play.
-                    .ThenByDescending(row => row.UpdateAvailable)
-                    .ThenByDescending(row => row.PrimaryAction == "play")
-                    .ThenByDescending(row => row.Owned)
-                    .ThenBy(row => StorePreference(row.Store))
-                    .ThenBy(row => row.Id, StringComparer.OrdinalIgnoreCase)
-                    .First();
-                var variants = rows
-                    .OrderByDescending(row => string.Equals(row.Id, selected.Id, StringComparison.OrdinalIgnoreCase))
-                    .ThenByDescending(row => row.Installed)
-                    .ThenBy(row => StorePreference(row.Store))
-                    .ThenBy(row => row.Id, StringComparer.OrdinalIgnoreCase)
-                    .Select(GameVariant.FromGame)
-                    .ToArray();
-                return new[]
+        var output = new List<GameEntry>(entries.Count);
+        foreach (var (key, value) in groups)
+        {
+            if (value is GameEntry single)
+            {
+                output.Add(single);
+                continue;
+            }
+
+            var rows = (List<GameEntry>)value;
+            var firstStore = rows[0].Store;
+            var multiStore = false;
+            for (var i = 1; i < rows.Count; i++)
+            {
+                if (rows[i].Store != firstStore)
                 {
-                    CopyWithVariants(
-                        selected,
-                        group.Key,
-                        variants)
-                };
-            })
-            .OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(row => row.Id, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+                    multiStore = true;
+                    break;
+                }
+            }
+            if (!multiStore)
+            {
+                output.AddRange(rows);
+                continue;
+            }
+
+            var selected = rows[0];
+            for (var i = 1; i < rows.Count; i++)
+            {
+                if (CompareVariantCandidate(rows[i], selected) < 0)
+                    selected = rows[i];
+            }
+
+            var selectedId = selected.Id;
+            rows.Sort((a, b) => CompareVariantOrder(a, b, selectedId));
+            var variants = new GameVariant[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+                variants[i] = GameVariant.FromGame(rows[i]);
+
+            output.Add(CopyWithVariants(selected, key, variants));
+        }
+
+        var result = output.ToArray();
+        Array.Sort(result, static (a, b) =>
+        {
+            var c = StringComparer.OrdinalIgnoreCase.Compare(a.Title, b.Title);
+            return c != 0 ? c : StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
+        });
+        return result;
+    }
+
+    private static int CompareVariantCandidate(GameEntry a, GameEntry b)
+    {
+        var c = b.Installed.CompareTo(a.Installed);
+        if (c != 0) return c;
+        // Never hide a real pending update behind an equally
+        // installed sibling whose action is only Play.
+        c = b.UpdateAvailable.CompareTo(a.UpdateAvailable);
+        if (c != 0) return c;
+        c = (b.PrimaryAction == "play").CompareTo(a.PrimaryAction == "play");
+        if (c != 0) return c;
+        c = b.Owned.CompareTo(a.Owned);
+        if (c != 0) return c;
+        c = StorePreference(a.Store).CompareTo(StorePreference(b.Store));
+        if (c != 0) return c;
+        return StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
+    }
+
+    private static int CompareVariantOrder(GameEntry a, GameEntry b, string selectedId)
+    {
+        var aSel = string.Equals(a.Id, selectedId, StringComparison.OrdinalIgnoreCase);
+        var bSel = string.Equals(b.Id, selectedId, StringComparison.OrdinalIgnoreCase);
+        var c = bSel.CompareTo(aSel);
+        if (c != 0) return c;
+        c = b.Installed.CompareTo(a.Installed);
+        if (c != 0) return c;
+        c = StorePreference(a.Store).CompareTo(StorePreference(b.Store));
+        if (c != 0) return c;
+        return StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
     }
 
     internal static string CanonicalTitleKeyFor(GameEntry game)
     {
-        var title = (game.Title ?? string.Empty).Normalize(System.Text.NormalizationForm.FormD);
+        var raw = game.Title ?? string.Empty;
+        var ascii = true;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] >= 128)
+            {
+                ascii = false;
+                break;
+            }
+        }
+        if (ascii)
+        {
+            if (raw.Length == 0) return "id:" + game.Id.ToLowerInvariant();
+            Span<char> buf = raw.Length <= 256 ? stackalloc char[raw.Length] : new char[raw.Length];
+            var len = 0;
+            for (var i = 0; i < raw.Length; i++)
+            {
+                var ch = raw[i];
+                if ((uint)(ch - 'a') <= ('z' - 'a') || (uint)(ch - '0') <= ('9' - '0'))
+                    buf[len++] = ch;
+                else if ((uint)(ch - 'A') <= ('Z' - 'A'))
+                    buf[len++] = (char)(ch | 0x20);
+            }
+            return len == 0 ? "id:" + game.Id.ToLowerInvariant() : new string(buf[..len]);
+        }
+
+        var title = raw.Normalize(System.Text.NormalizationForm.FormD);
         var builder = new System.Text.StringBuilder(title.Length);
         foreach (var character in title)
         {

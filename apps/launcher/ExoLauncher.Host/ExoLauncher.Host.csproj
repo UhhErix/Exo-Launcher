@@ -60,7 +60,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="..\ExoLauncher\**\*.cs"
-             Exclude="..\ExoLauncher\bin\**;..\ExoLauncher\obj\**;..\ExoLauncher\Program.cs;..\ExoLauncher\App.xaml.cs;..\ExoLauncher\MainWindow*.cs;..\ExoLauncher\FpsOverlay.cs;..\ExoLauncher\AchievementBanner.cs;..\ExoLauncher\Helpers\ChromePreview.cs;..\ExoLauncher\Helpers\EmbeddedClientFrame.cs;..\ExoLauncher\Helpers\ExoConnectedTheme.cs;..\ExoLauncher\Helpers\HangWatchdog.cs;..\ExoLauncher\Helpers\ReportSmokeHooks.cs;..\ExoLauncher\Ui\CaptionDragRegions.cs;..\ExoLauncher\Shell\Scene\Tokens.cs;..\ExoLauncher\Services\WebViewHostTransport.cs;..\ExoLauncher\Services\StoreAuthWindow.cs;..\ExoLauncher\Services\DiscordClient\DiscordNotifier.cs" />
+             Exclude="..\ExoLauncher\bin\**;..\ExoLauncher\obj\**;..\ExoLauncher\Program.cs;..\ExoLauncher\App.xaml.cs;..\ExoLauncher\MainWindow.WebCard.cs;..\ExoLauncher\FpsOverlay.cs;..\ExoLauncher\AchievementBanner.cs;..\ExoLauncher\Helpers\ChromePreview.cs;..\ExoLauncher\Helpers\ExoConnectedTheme.cs;..\ExoLauncher\Helpers\HangWatchdog.cs;..\ExoLauncher\Helpers\ReportSmokeHooks.cs;..\ExoLauncher\Shell\Scene\Tokens.cs;..\ExoLauncher\Services\StoreAuthWindow.cs;..\ExoLauncher\Services\DiscordClient\DiscordNotifier.cs" />
   </ItemGroup>
 
   <Target Name="RejectUnsupportedPublishAot" BeforeTargets="BeforeBuild;BeforePublish" Condition="'$(PublishAot)' == 'true'">

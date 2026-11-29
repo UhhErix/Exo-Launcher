@@ -76,28 +76,20 @@ internal sealed partial class RuneHostSession
         return psi;
     }
 
-#if DEBUG
-    internal const bool ClassicUiAllowed = true;
-#else
-    internal const bool ClassicUiAllowed = false;
-#endif
-
     internal static Options? TryParse(
         string[]? args,
         Func<string, string?>? readEnv = null,
         Func<string, bool>? fileExists = null,
-        Action<string>? onWarning = null,
-        bool allowClassic = ClassicUiAllowed)
+        Action<string>? onWarning = null)
     {
         readEnv ??= Environment.GetEnvironmentVariable;
-        fileExists ??= File.Exists;
+        _ = fileExists;
         try
         {
             string? explicitPipe = null;
             var hasExplicitPipeFlag = false;
             string? uiMode = null;
             string? uiExe = null;
-            var smokeTest = false;
 
             if (args is not null)
             {
@@ -107,11 +99,7 @@ internal sealed partial class RuneHostSession
                     if (string.IsNullOrEmpty(arg))
                         continue;
 
-                    if (arg.Equals("--smoke-test", StringComparison.Ordinal))
-                    {
-                        smokeTest = true;
-                    }
-                    else if (arg.Equals("--host-pipe", StringComparison.OrdinalIgnoreCase))
+                    if (arg.Equals("--host-pipe", StringComparison.OrdinalIgnoreCase))
                     {
                         hasExplicitPipeFlag = true;
                         explicitPipe = i + 1 < args.Length ? args[++i] : string.Empty;
@@ -144,41 +132,22 @@ internal sealed partial class RuneHostSession
             {
                 if (!IsSafePipeName(explicitPipe))
                 {
-                    SafeWarn(onWarning, "RuneHostSession: ignoring invalid --host-pipe argument; falling back.");
+                    SafeWarn(onWarning, "RuneHostSession: ignoring invalid --host-pipe argument.");
                     return null;
                 }
                 return new Options(explicitPipe!, SpawnUi: false, UiExecutableOverride: null);
             }
 
-            if (smokeTest)
-                return null;
-
             uiMode ??= SafeReadEnv(readEnv, "EXO_UI", onWarning);
-            if (!allowClassic && uiMode is not null && uiMode.StartsWith("web", StringComparison.OrdinalIgnoreCase))
-                SafeWarn(onWarning, $"RuneHostSession: ui mode '{uiMode}' is only available in development builds; starting the native interface.");
-            if (allowClassic && string.Equals(uiMode, "web", StringComparison.OrdinalIgnoreCase)
-                || allowClassic && string.Equals(uiMode, "webview", StringComparison.OrdinalIgnoreCase)
-                || allowClassic && string.Equals(uiMode, "webview2", StringComparison.OrdinalIgnoreCase))
-            {
-                return null;
-            }
+            if (uiMode is not null && uiMode.StartsWith("web", StringComparison.OrdinalIgnoreCase))
+                SafeWarn(onWarning, $"RuneHostSession: ui mode '{uiMode}' has been retired; starting the native interface.");
 
             uiExe ??= SafeReadEnv(readEnv, "EXO_RUNE_UI_PATH", onWarning);
-            var explicitRune = string.Equals(uiMode, "rune", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(uiMode, "native", StringComparison.OrdinalIgnoreCase);
-            if (!explicitRune)
-            {
-                var bundledUi = Path.Combine(AppContext.BaseDirectory, "exo-ui.exe");
-                var hasOverride = !string.IsNullOrWhiteSpace(uiExe) && SafeFileExists(fileExists, uiExe, onWarning);
-                if (allowClassic && !hasOverride && !SafeFileExists(fileExists, bundledUi, onWarning))
-                    return null;
-            }
-
             return new Options($"exo-launcher-rpc-{Environment.ProcessId}", SpawnUi: true, UiExecutableOverride: uiExe);
         }
         catch (Exception ex)
         {
-            SafeWarn(onWarning, $"RuneHostSession: failed to parse launch options ({ex.GetType().Name}); falling back.");
+            SafeWarn(onWarning, $"RuneHostSession: failed to parse launch options ({ex.GetType().Name}).");
             return null;
         }
     }
@@ -193,19 +162,6 @@ internal sealed partial class RuneHostSession
         {
             SafeWarn(onWarning, $"RuneHostSession: failed to read {name} ({ex.GetType().Name}); ignoring.");
             return null;
-        }
-    }
-
-    private static bool SafeFileExists(Func<string, bool> fileExists, string path, Action<string>? onWarning)
-    {
-        try
-        {
-            return fileExists(path);
-        }
-        catch (Exception ex)
-        {
-            SafeWarn(onWarning, $"RuneHostSession: failed to probe UI executable path ({ex.GetType().Name}); ignoring.");
-            return false;
         }
     }
 

@@ -442,7 +442,7 @@ public sealed partial class WebHostBridge
         });
         var settings = App.Services.Settings.Current;
         if (keybinds is not null) DiscordSession.Current?.KeybindsChanged();
-        if (settings.DiscordUnreadBadge != badgeBefore) App.MainAppWindow?.RefreshTaskbarBadge();
+        _ = badgeBefore;
         if (VoiceProcessing.From(settings).NoiseSuppression || settings.DiscordOthersNoiseSuppression)
             _ = NoiseSuppressorDownload.EnsureAsync(CancellationToken.None);
         var (captureMode, serviceDisabled) = CaptureServiceHealth.CurrentStatus();

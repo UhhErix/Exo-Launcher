@@ -150,58 +150,41 @@ public sealed partial class WebHostBridge
         return new { ok = true };
     }
 
-    /// <summary>Any text file, from Windows' picker, as a tab.</summary>
     private async Task<object> NotesOpenAsync()
     {
-        var picked = await OnUiThread(async () =>
-        {
-            var picker = new Windows.Storage.Pickers.FileOpenPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainAppWindow!));
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
-            picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.List;
-            picker.FileTypeFilter.Add("*");
-            return (await picker.PickSingleFileAsync())?.Path;
-        }).ConfigureAwait(true);
+        var picked = await HostWindow.PickOpenFileAsync(
+            "Open note",
+            [("All files", "*.*")],
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)).ConfigureAwait(true);
         if (picked.Failed) return new { ok = false, message = "The file picker could not open." };
         if (picked.Path is null) return new { ok = false, cancelled = true };
         var id = await Task.Run(() => NoteStore.Shared.Open(picked.Path, out var problem) is { } opened ? (opened, (string?)null) : (null, problem)).ConfigureAwait(true);
         return new { ok = id.Item1 is not null, id = id.Item1, message = id.Item2 };
     }
 
-    /// <summary>The words to a file you pick (Windows asks before replacing one); that file then takes the tab's place.</summary>
     private async Task<object> NotesSaveAsAsync(JsonElement p, bool hasParams)
     {
         var id = ReadString(p, hasParams, "id") ?? "";
         var text = ReadString(p, hasParams, "text") ?? "";
         if (NoteStore.Shared.PathOf(id) is not { } from) return new { ok = false, message = "That note is gone." };
-        var picked = await OnUiThread(async () =>
-        {
-            var picker = new Windows.Storage.Pickers.FileSavePicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainAppWindow!));
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
-            var extension = Path.GetExtension(from) is { Length: > 1 } ext ? ext : ".txt";
-            picker.FileTypeChoices.Add(extension.Equals(".md", StringComparison.OrdinalIgnoreCase) ? "Markdown" : "Text", [extension]);
-            if (!extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)) picker.FileTypeChoices.Add("Text", [".txt"]);
-            picker.SuggestedFileName = Path.GetFileNameWithoutExtension(from);
-            return (await picker.PickSaveFileAsync())?.Path;
-        }).ConfigureAwait(true);
+        var extension = Path.GetExtension(from) is { Length: > 1 } ext ? ext : ".txt";
+        var filters = extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)
+            ? new[] { ("Text", "*.txt") }
+            : new[] { (extension.Equals(".md", StringComparison.OrdinalIgnoreCase) ? "Markdown" : "Text", "*" + extension), ("Text", "*.txt") };
+        var picked = await HostWindow.PickSaveFileAsync(
+            "Save note",
+            filters,
+            Path.GetFileNameWithoutExtension(from),
+            extension.TrimStart('.'),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)).ConfigureAwait(true);
         if (picked.Failed) return new { ok = false, message = "The file picker could not open." };
         if (picked.Path is null) return new { ok = false, cancelled = true };
         var result = await Task.Run(() => NoteStore.Shared.SaveAs(id, picked.Path, text, out var problem) is { } saved ? (saved, (string?)null) : (null, problem)).ConfigureAwait(true);
         return new { ok = result.Item1 is not null, id = result.Item1, message = result.Item2 };
     }
 
-    /// <summary>
-    /// The Notes folder's Photos on their own host for Preview (img only, in the page's CSP), served by LocalFileHost
-    /// (MainWindow): pictures you pasted into notes, and the page frames outside players. notes.list gives the page its
-    /// base, with this run's token.
-    /// </summary>
     internal const string NotePhotosHost = "note-photos.exo-launcher.local";
 
-    /// <summary>
-    /// A picture into a note: the one pasted or dropped (its bytes, base64), else one you pick in Windows' picker. It is
-    /// written to the Notes folder's Photos; the page gets its Markdown path, never a full one.
-    /// </summary>
     private async Task<object> NotesPhotoAsync(JsonElement p, bool hasParams)
     {
         string? path = null;
@@ -213,15 +196,10 @@ public sealed partial class WebHostBridge
         }
         else
         {
-            var picked = await OnUiThread(async () =>
-            {
-                var picker = new Windows.Storage.Pickers.FileOpenPicker();
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainAppWindow!));
-                picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary;
-                picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.Thumbnail;
-                foreach (var type in new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" }) picker.FileTypeFilter.Add(type);
-                return (await picker.PickSingleFileAsync())?.Path;
-            }).ConfigureAwait(true);
+            var picked = await HostWindow.PickOpenFileAsync(
+                "Choose photo",
+                [("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp")],
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)).ConfigureAwait(true);
             if (picked.Failed) return new { ok = false, message = "The file picker could not open." };
             if (picked.Path is null) return new { ok = false, cancelled = true };
             path = picked.Path;
@@ -232,24 +210,6 @@ public sealed partial class WebHostBridge
             return (added, why);
         }).ConfigureAwait(true);
         return new { ok = src is not null, src, message = problem };
-    }
-
-    /// <summary>A picker on the window's thread; Failed when it could not open.</summary>
-    private async Task<(string? Path, bool Failed)> OnUiThread(Func<Task<string?>> pick)
-    {
-        var done = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task RunAsync()
-        {
-            try
-            {
-                if (App.MainAppWindow is null) { done.TrySetResult((null, true)); return; }
-                done.TrySetResult((await pick(), false));
-            }
-            catch (Exception ex) { AppLog.Warn("Notes: file picker: " + ex.GetType().Name); done.TrySetResult((null, true)); }
-        }
-        if (!_queue.HasThreadAccess) _queue.Enqueue(() => _ = RunAsync());
-        else _ = RunAsync();
-        return await done.Task.ConfigureAwait(true);
     }
 
     /// <summary>A right-clicked word: spelled right, or Windows' suggestions; add puts it in Windows' own word list.</summary>

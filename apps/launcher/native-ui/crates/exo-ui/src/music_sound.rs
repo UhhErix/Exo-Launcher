@@ -21,8 +21,8 @@ use exo_kit::{
 };
 use exo_rpc::{PlayerCard, PlayerTrack, SpotifyAudio};
 use rune::{
-    Align, Cursor, El, GrowthSpec, Phase, ScrollSpec, Side, SpringPair, Transition, col,
-    edit_access, el, row, text, text_input,
+    Align, Cursor, El, GrowthSpec, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition,
+    col, edit_access, el, row, text, text_input,
 };
 use serde_json::json;
 use std::borrow::Cow;
@@ -132,6 +132,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
             .child(animated_content),
     );
 

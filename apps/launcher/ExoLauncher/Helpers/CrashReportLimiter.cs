@@ -179,17 +179,14 @@ public static class CrashReportLimiter
 
     private static bool Save(CrashReportLimit state, string path)
     {
-        var temp = path + ".tmp";
         try
         {
-            File.WriteAllText(temp, state.ToJson(), Encoding.UTF8);
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.WriteAllText(path, state.ToJson(), Encoding.UTF8);
             return true;
         }
         catch (Exception ex)
         {
             AppLog.Warn($"Crash report limit file not saved ({ex.GetType().Name}).");
-            try { DeletionGate.DeleteFile(temp); } catch { /* best-effort */ }
             return false;
         }
     }

@@ -71,11 +71,12 @@ pub fn to_local_date(secs: i64) -> LocalDate {
 }
 
 pub fn civil_to_days(year: i32, month: u32, day: u32) -> i64 {
-    let y = year as i64 - if month <= 2 { 1 } else { 0 };
+    let m = month.clamp(1, 12) as u64;
+    let d = day.clamp(1, 31) as u64;
+    let y = year as i64 - if m <= 2 { 1 } else { 0 };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as u64;
-    let m = month as u64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as u64 - 1;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe as i64 - 719468
 }
@@ -106,21 +107,41 @@ pub fn to_utc_date(secs: i64) -> LocalDate {
 }
 
 pub fn iso_to_epoch_secs(stamp: &str) -> Option<i64> {
-    let num = |range: std::ops::Range<usize>| stamp.get(range)?.parse::<i64>().ok();
+    let num = |range: std::ops::Range<usize>| {
+        let s = stamp.get(range)?;
+        if !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<i64>().ok()
+    };
     let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
     let (hour, min) = (num(11..13)?, num(14..16)?);
     let sec = num(17..19).unwrap_or(0);
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&min) || !(0..=60).contains(&sec) {
+        return None;
+    }
     let tail = stamp.get(16..).unwrap_or("");
     let offset = match tail.rfind(['+', '-']) {
         Some(at) => {
             let sign = if tail[at..].starts_with('-') { -1 } else { 1 };
             let zone = &tail[at + 1..];
-            let hours = zone.get(0..2)?.parse::<i64>().ok()?;
+            let hours_s = zone.get(0..2)?;
+            if !hours_s.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let hours = hours_s.parse::<i64>().ok()?;
             let mins = zone
                 .get(3..5)
                 .or_else(|| zone.get(2..4))
+                .filter(|m| m.bytes().all(|b| b.is_ascii_digit()))
                 .and_then(|m| m.parse::<i64>().ok())
                 .unwrap_or(0);
+            if !(0..=23).contains(&hours) || !(0..=59).contains(&mins) {
+                return None;
+            }
             sign * (hours * 3600 + mins * 60)
         }
         None => 0,

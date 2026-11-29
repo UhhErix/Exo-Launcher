@@ -3,7 +3,7 @@ use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
     Btn, ExoGlass, FG, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET, SPRING_BASE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, activity_bar, bad, exo_glass, fg_muted, glass_panel, icon_app_window,
+    TITLEBAR_HEIGHT, activity_bar, apply_glass, bad, exo_glass, fg_muted, icon_app_window,
     icon_bell, icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download, icon_film,
     icon_folder, icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive, icon_hash,
     icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
@@ -15,13 +15,15 @@ use exo_kit::{
     type_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, SpringPair, Transition, col, el, row, text};
+use rune::{
+    Cursor, El, GrowthSpec, ScrollFade, ScrollSpec, SpringPair, Transition, col, el, row, text,
+};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-const WHATS_NEW_JSON: &str = include_str!("../../../../ui/src/lib/whatsNew.json");
+const WHATS_NEW_JSON: &str = include_str!("../../../../contracts/whats-new.json");
 
 fn read_gzip_changelog(path: &std::path::Path) -> Option<String> {
     use std::io::Read;
@@ -84,7 +86,7 @@ pub fn load_changelog_md() -> &'static str {
             }
         }
         if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
-            let dev_path = std::path::Path::new(manifest_dir).join("../../../../CHANGELOG.md");
+            let dev_path = std::path::Path::new(manifest_dir).join("../../../CHANGELOG.md");
             if let Ok(text) = std::fs::read_to_string(dev_path) {
                 return text;
             }
@@ -1181,7 +1183,7 @@ fn render_whats_new_row(entry: &WhatsNewRow) -> El {
             .child(
                 text(label.clone())
                     .font(type_section().lh(line_h))
-                    .color(FG.alpha(0.75)),
+                    .color(fg_muted()),
             ),
         WhatsNewRow::Item(item) => {
             let icon_circle = el()
@@ -1200,7 +1202,7 @@ fn render_whats_new_row(entry: &WhatsNewRow) -> El {
                 words = words.child(
                     text(item.detail.clone())
                         .font(type_body().lh(line_h))
-                        .color(FG)
+                        .color(fg_muted())
                         .wrap(),
                 );
             }
@@ -1348,7 +1350,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .clip_fade_linear(0.0, 0.0, 0.0, 24.0)
+                .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(24.0)))
                 .child(list_col),
         );
 
@@ -1446,7 +1448,11 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
                 .transition(
                     Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
                 )
-                .child(text(words).font(type_small()).color(fg_muted()))
+                .child(
+                    text(words)
+                        .font(type_small().features("'tnum' 1"))
+                        .color(fg_muted()),
+                )
                 .child(activity_bar(share)),
         );
     } else {
@@ -1478,15 +1484,23 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         inner = inner.child(foot);
     }
 
-    let base_card = glass_panel("update-sheet", card_w)
-        .max_h(h_room)
-        .role("alertdialog")
-        .label("Update available")
-        .radius(RADIUS_SHEET)
-        .clip_rounded(RADIUS_SHEET)
-        .motion(SPRING_BASE)
-        .transition(modal_card_transition())
-        .child(inner);
+    let base_card = apply_glass(
+        col()
+            .key("update-sheet")
+            .w(card_w)
+            .max_h(h_room)
+            .role("alertdialog")
+            .label("Update available")
+            .radius(RADIUS_SHEET)
+            .continuous_corners()
+            .clip_rounded(RADIUS_SHEET)
+            .hit()
+            .cursor(Cursor::Default)
+            .motion(SPRING_BASE)
+            .transition(modal_card_transition())
+            .child(inner),
+        ExoGlass::Sheet,
+    );
 
     let card = if dismissible {
         base_card

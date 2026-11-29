@@ -284,12 +284,6 @@ public sealed partial class WebHostBridge
         return preferences;
     }
 
-    public void Attach(CoreWebView2 web)
-    {
-        ObjectDisposedException.ThrowIf(_detached, this);
-        Attach(new WebViewHostTransport(web, _queue));
-    }
-
     public void Attach(IHostTransport transport)
     {
         ObjectDisposedException.ThrowIf(_detached, this);
@@ -298,7 +292,7 @@ public sealed partial class WebHostBridge
         _services.EpicAuth.AttachDispatcher(_queue);
         _services.MusicEngine.Attach(_queue, PostEvent);
         _services.MousePanel.Attach(_queue, this);
-        _services.HeadlessMusic.Attach(PostEvent, () => _services.MusicEngine.IsActive || App.MainAppWindow is not null);
+        _services.HeadlessMusic.Attach(PostEvent, () => _services.MusicEngine.IsActive);
         _services.HeadlessCapture.Attach(PostCaptureEvent);
         Services.Achievements.AchievementWatch.Unlocked -= OnAchievementUnlocked;
         Services.Achievements.AchievementWatch.Unlocked += OnAchievementUnlocked;
@@ -844,27 +838,21 @@ public sealed partial class WebHostBridge
 
                 "web.preferences.set" => await SaveWebPreferencesAsync(paramsEl),
                 "shell.heartbeat" => HeartbeatReply(paramsEl, hasParams),
-                "shell.painted" => App.MainAppWindow is { } paintedWindow
-                    && paintedWindow.DispatcherQueue.Enqueue(paintedWindow.RevealPainted)
-                    ? new { ok = true }
-                    : new { ok = false },
-                // The UI reached a usable start (Library or first-run setup): an update's startup receipt (UpdateStartupHealth).
+                "shell.painted" => ShellPainted(),
                 "shell.ready" => ShellReady(),
                 "shell.bootstrap" => await ShellBootstrapAsync(requestToken).ConfigureAwait(false),
                 "shell.windowFocus" => HandleShellWindowFocus(paramsEl, hasParams),
-                "shell.prepare" => App.MainAppWindow is { } prepareWindow
-                    ? await prepareWindow.PrepareConnectedRoomsAsync()
-                    : await PrepareHeadlessConnectedRoomsAsync(),
-                "music.playback" => _services.MusicEngine.IsActive || App.MainAppWindow is not null
+                "shell.prepare" => await PrepareHeadlessConnectedRoomsAsync(),
+                "music.playback" => _services.MusicEngine.IsActive
                     ? await _services.MusicEngine.PlaybackAsync().ConfigureAwait(false)
                     : await _services.HeadlessMusic.PlaybackAsync().ConfigureAwait(false),
                 "music.match" => hasParams ? MusicMatch.Answer(paramsEl) : new { ok = false, message = "Nothing to match." },
-                "music.control" => _services.MusicEngine.IsActive || App.MainAppWindow is not null
+                "music.control" => _services.MusicEngine.IsActive
                     ? await _services.MusicEngine.ControlAsync(ReadString(paramsEl, hasParams, "action"),
                         ReadDouble(paramsEl, hasParams, "positionMs")).ConfigureAwait(false)
                     : await _services.HeadlessMusic.ControlAsync(ReadString(paramsEl, hasParams, "action"),
                         ReadDouble(paramsEl, hasParams, "positionMs")).ConfigureAwait(false),
-                "music.volume" => _services.MusicEngine.IsActive || App.MainAppWindow is not null
+                "music.volume" => _services.MusicEngine.IsActive
                     ? await _services.MusicEngine.VolumeAsync(ReadDouble(paramsEl, hasParams, "level"),
                         ReadBool(paramsEl, hasParams, "muted")).ConfigureAwait(false)
                     : await _services.HeadlessMusic.VolumeAsync(ReadDouble(paramsEl, hasParams, "level"),
@@ -899,39 +887,20 @@ public sealed partial class WebHostBridge
                 "shaders.call" => await _services.ShadersHost.CallAsync(ReadString(paramsEl, hasParams, "method"),
                         hasParams && paramsEl.TryGetProperty("params", out var shadersParams) ? System.Text.Json.Nodes.JsonNode.Parse(shadersParams.GetRawText()) : null,
                         requestToken).ConfigureAwait(true),
-                "capture.status" => App.MainAppWindow?.CaptureStatus() ?? _services.HeadlessCapture.Status(),
-                "capture.settings" => App.MainAppWindow is { } captureWindow
-                    ? await captureWindow.CaptureSetSettingsAsync(paramsEl).ConfigureAwait(true)
-                    : await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
-                "capture.act" => App.MainAppWindow is { } actWindow
-                    ? await actWindow.CaptureActAsync(ReadString(paramsEl, hasParams, "action")).ConfigureAwait(true)
-                    : await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
-                "capture.list" => App.MainAppWindow is { } listWindow
-                    ? await Task.Run(() => listWindow.CaptureList(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(true)
-                    : await Task.Run(() => _services.HeadlessCapture.List(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(false),
-                // Each finds its file by scanning the captures folder, then moves, writes or decodes it: off the UI thread.
-                "capture.item" => App.MainAppWindow is { } itemWindow
-                    ? await Task.Run(() => itemWindow.CaptureItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false)
-                    : await Task.Run(() => _services.HeadlessCapture.ItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false),
-                "capture.edit" => App.MainAppWindow is { } editWindow
-                    ? await Task.Run(() => editWindow.CaptureEditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
-                        ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"))).ConfigureAwait(false)
-                    : await Task.Run(() => _services.HeadlessCapture.EditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
-                        ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"), requestToken)).ConfigureAwait(false),
-                "capture.reel" => App.MainAppWindow is { } reelWindow && hasParams
-                    ? await Task.Run(() => reelWindow.CaptureReelStart(paramsEl)).ConfigureAwait(false)
-                    : hasParams ? await Task.Run(() => _services.HeadlessCapture.ReelStart(paramsEl)).ConfigureAwait(false) : new { ok = false },
-                "capture.reel.cancel" => App.MainAppWindow?.CaptureReelCancel() ?? _services.HeadlessCapture.ReelCancel(),
-                "capture.text" => App.MainAppWindow is { } textWindow
-                    ? await Task.Run(() => textWindow.CaptureTextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
-                        ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false)
-                    : await Task.Run(() => _services.HeadlessCapture.TextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
-                        ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false),
+                "capture.status" => _services.HeadlessCapture.Status(),
+                "capture.settings" => await _services.HeadlessCapture.UpdateSettingsAsync(paramsEl).ConfigureAwait(false),
+                "capture.act" => await _services.HeadlessCapture.ActAsync(ReadString(paramsEl, hasParams, "action"), requestToken).ConfigureAwait(false),
+                "capture.list" => await Task.Run(() => _services.HeadlessCapture.List(ReadString(paramsEl, hasParams, "gameId"), (int?)ReadDouble(paramsEl, hasParams, "limit"))).ConfigureAwait(false),
+                "capture.item" => await Task.Run(() => _services.HeadlessCapture.ItemAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "action"))).ConfigureAwait(false),
+                "capture.edit" => await Task.Run(() => _services.HeadlessCapture.EditAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "preset"),
+                    ReadDouble(paramsEl, hasParams, "startMs"), ReadDouble(paramsEl, hasParams, "endMs"), requestToken)).ConfigureAwait(false),
+                "capture.reel" => hasParams ? await Task.Run(() => _services.HeadlessCapture.ReelStart(paramsEl)).ConfigureAwait(false) : new { ok = false },
+                "capture.reel.cancel" => _services.HeadlessCapture.ReelCancel(),
+                "capture.text" => await Task.Run(() => _services.HeadlessCapture.TextAsync(ReadString(paramsEl, hasParams, "id"), ReadDouble(paramsEl, hasParams, "x"), ReadDouble(paramsEl, hasParams, "y"),
+                    ReadDouble(paramsEl, hasParams, "width"), ReadDouble(paramsEl, hasParams, "height"))).ConfigureAwait(false),
                 "capture.send" => await CaptureSendAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
-                "capture.saveImage" => App.MainAppWindow is { } imageWindow
-                    ? await Task.Run(() => imageWindow.CaptureSaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false)
-                    : await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
-                "friends.badge" => App.MainAppWindow?.FriendsBadge() ?? new { count = DiscordClient.DiscordSession.CurrentBadge },
+                "capture.saveImage" => await Task.Run(() => _services.HeadlessCapture.SaveImageAsync(ReadString(paramsEl, hasParams, "id"), ReadString(paramsEl, hasParams, "png"))).ConfigureAwait(false),
+                "friends.badge" => new { count = DiscordClient.DiscordSession.CurrentBadge },
                 "deps.list" => await _rpcWork.RunAsync(method, DepsList, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "runtimes.list" => await _rpcWork.RunAsync(method, RuntimesListAsync, requestToken, coalesceKey: method).ConfigureAwait(false),
                 "runtimes.install" => await RuntimesInstallAsync(paramsEl, hasParams, requestToken).ConfigureAwait(false),
@@ -1198,6 +1167,8 @@ public sealed partial class WebHostBridge
 
             if (!_detached && scope?.Token.IsCancellationRequested != true)
                 PostResponseCore(id, wireReqId, wireMethodId, isWire, ok: true, result: result, elapsedMs: Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (result is ExoUpdateResponse { ShouldExit: true })
+                ScheduleUpdateExit();
         }
         catch (OperationCanceledException)
         {
@@ -2408,33 +2379,15 @@ public sealed partial class WebHostBridge
     {
         try
         {
-            if (App.MainAppWindow is not { } window)
-            {
-                var (path, failed) = await HostWindow.PickOpenFileAsync(
-                    "Choose Riot data export",
-                    [("Riot data export", "*.zip;*.json")],
-                    HostWindow.DownloadsFolder()).ConfigureAwait(false);
-                tcs.TrySetResult(failed
-                    ? new PickedFile(null, true, "The file picker could not open.")
-                    : path is null
-                        ? new PickedFile(null, true, null)
-                        : new PickedFile(path, false, null));
-                return;
-            }
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var picker = new Windows.Storage.Pickers.FileOpenPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads;
-            picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.List;
-            picker.FileTypeFilter.Add(".zip");
-            picker.FileTypeFilter.Add(".json");
-            var file = await picker.PickSingleFileAsync();
-            if (file is null)
-            {
-                tcs.TrySetResult(new PickedFile(null, true, null));
-                return;
-            }
-            tcs.TrySetResult(new PickedFile(file.Path, false, null));
+            var (path, failed) = await HostWindow.PickOpenFileAsync(
+                "Choose Riot data export",
+                [("Riot data export", "*.zip;*.json")],
+                HostWindow.DownloadsFolder()).ConfigureAwait(false);
+            tcs.TrySetResult(failed
+                ? new PickedFile(null, true, "The file picker could not open.")
+                : path is null
+                    ? new PickedFile(null, true, null)
+                    : new PickedFile(path, false, null));
         }
         catch (Exception ex)
         {
@@ -2573,36 +2526,15 @@ public sealed partial class WebHostBridge
     {
         try
         {
-            if (App.MainAppWindow is not { } window)
-            {
-                var (path, failed) = await HostWindow.PickOpenFileAsync(
-                    "Choose cover art",
-                    [("Images", "*.png;*.jpg;*.jpeg;*.webp;*.gif")],
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)).ConfigureAwait(false);
-                tcs.TrySetResult(failed
-                    ? new PickedFile(null, true, "The file picker could not open.")
-                    : path is null
-                        ? new PickedFile(null, true, null)
-                        : new PickedFile(path, false, null));
-                return;
-            }
-
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var picker = new Windows.Storage.Pickers.FileOpenPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary;
-            picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.Thumbnail;
-            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp", ".gif" })
-                picker.FileTypeFilter.Add(extension);
-
-            var file = await picker.PickSingleFileAsync();
-            if (file is null)
-            {
-                tcs.TrySetResult(new PickedFile(null, true, null));
-                return;
-            }
-
-            tcs.TrySetResult(new PickedFile(file.Path, false, null));
+            var (path, failed) = await HostWindow.PickOpenFileAsync(
+                "Choose cover art",
+                [("Images", "*.png;*.jpg;*.jpeg;*.webp;*.gif")],
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)).ConfigureAwait(false);
+            tcs.TrySetResult(failed
+                ? new PickedFile(null, true, "The file picker could not open.")
+                : path is null
+                    ? new PickedFile(null, true, null)
+                    : new PickedFile(path, false, null));
         }
         catch (Exception ex)
         {
@@ -2942,80 +2874,31 @@ public sealed partial class WebHostBridge
     public void NotifyMaximizeHover(bool maximized, bool hover) =>
         PostEvent("shell.window", new { maximized, maximizeHover = hover });
 
-    private object ToggleMaximize()
-    {
-        var maximized = false;
-        try { maximized = App.MainAppWindow?.ToggleMaximize() ?? false; } catch { }
-        return new { ok = true, maximized };
-    }
+    private static object ShellPainted() => new { ok = false };
 
-    private object WindowState()
-    {
-        var maximized = false;
-        try { maximized = App.MainAppWindow?.IsMaximized ?? false; } catch { }
-        return new { ok = true, maximized };
-    }
+    private static object ToggleMaximize() => new { ok = true, maximized = false };
 
-    /// The title band's controls in CSS px: every other point of the band drags.
-    private object SetChrome(JsonElement p, bool hasParams)
+    private static object WindowState() => new { ok = true, maximized = false };
+
+    private static object SetChrome(JsonElement p, bool hasParams)
     {
-        Windows.Graphics.RectInt32[]? interactiveRegions = null;
-        if (hasParams && p.TryGetProperty("interactiveRegions", out var regions) &&
-            regions.ValueKind == JsonValueKind.Array && regions.GetArrayLength() <= 128)
-        {
-            var parsed = new List<Windows.Graphics.RectInt32>();
-            foreach (var region in regions.EnumerateArray())
-                if (ReadChromeRect(region) is { } rect) parsed.Add(rect);
-            if (parsed.Count > 0) interactiveRegions = parsed.ToArray();
-        }
-        var maximizeButton = hasParams && p.TryGetProperty("maximizeButton", out var max) ? ReadChromeRect(max) : null;
-        void Go()
-        {
-            try { App.MainAppWindow?.SetChromeLayout(interactiveRegions, maximizeButton); } catch { }
-        }
-        if (!_queue.HasThreadAccess) _queue.Enqueue(Go); else Go();
+        _ = (p, hasParams);
         return new { ok = true };
     }
 
-    private static Windows.Graphics.RectInt32? ReadChromeRect(JsonElement region)
-    {
-        if (region.ValueKind != JsonValueKind.Object ||
-            !region.TryGetProperty("x", out var rx) || rx.ValueKind != JsonValueKind.Number || !rx.TryGetInt32(out var x) || x is < 0 or > 32768 ||
-            !region.TryGetProperty("y", out var ry) || ry.ValueKind != JsonValueKind.Number || !ry.TryGetInt32(out var y) || y < 0 ||
-            !region.TryGetProperty("width", out var rw) || rw.ValueKind != JsonValueKind.Number || !rw.TryGetInt32(out var width) || width is <= 0 or > 32768 ||
-            !region.TryGetProperty("height", out var rh) || rh.ValueKind != JsonValueKind.Number || !rh.TryGetInt32(out var height) || height <= 0)
-            return null;
-        // The title band is 52 CSS px; a slightly overflowing control still
-        // needs its hole. Clip instead of dropping it.
-        if (y > 96) return null;
-        if (y + height > 96) height = 96 - y;
-        return height <= 0 ? null : new Windows.Graphics.RectInt32(x, y, width, height);
-    }
-
-    private object MinimizeWindow()
-    {
-        void Go()
-        {
-            try { App.MainAppWindow?.MinimizeWindow(); } catch { }
-        }
-        if (!_queue.HasThreadAccess) _queue.Enqueue(Go); else Go();
-        return new { ok = true };
-    }
+    private static object MinimizeWindow() => new { ok = true };
 
     private object CloseWindow()
     {
-        void Go()
+        if (RequestHostShutdown is { } shutdown)
         {
-            try { App.MainAppWindow?.CloseWindow(); } catch { }
-            // WinUI's dispatcher can outlive its final unpackaged window. End
-            // the application loop explicitly after Closed has flushed state;
-            // otherwise the user sees no window but Exo keeps its files locked.
-            try { Microsoft.UI.Xaml.Application.Current?.Exit(); } catch { }
+            shutdown();
+            return new { ok = true };
         }
-        // This RPC starts synchronously inside WebMessageReceived even on the
-        // UI thread. Let that native callback return before destroying its
-        // WebView and exiting WinUI's message loop.
-        var queued = _queue.Enqueue(Go);
+        var queued = _queue.Enqueue(() =>
+        {
+            try { Microsoft.UI.Xaml.Application.Current?.Exit(); } catch { }
+        });
         return new { ok = queued };
     }
 
@@ -3248,88 +3131,38 @@ public sealed partial class WebHostBridge
         RiotAdapter.TryResolveRiotClientServicesPublic();
 
     // FolderPicker has no title, so the UI's "title" param is not read.
-    /// <summary>A game's program (.exe), for the shader add-on's Add a game.</summary>
-    private async Task<object> PickProgramAsync()
-    {
-        var tcs = new TaskCompletionSource<object>();
-        async Task Run()
-        {
-            try
-            {
-                if (App.MainAppWindow is not { } window)
-                {
-                    var (path, failed) = await HostWindow.PickOpenFileAsync(
-                        "Choose game executable",
-                        [("Programs", "*.exe")]).ConfigureAwait(false);
-                    if (failed) { tcs.TrySetResult(new { ok = false, cancelled = true, message = "The file picker could not open." }); return; }
-                    if (path is not null) Helpers.PickedPaths.Remember(path);
-                    tcs.TrySetResult(path is null ? new { ok = false, cancelled = true, message = "Canceled." } : new { ok = true, cancelled = false, path });
-                    return;
-                }
-                var picker = new Windows.Storage.Pickers.FileOpenPicker();
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
-                picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder;
-                picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.List;
-                picker.FileTypeFilter.Add(".exe");
-                var file = await picker.PickSingleFileAsync();
-                if (file is not null) Helpers.PickedPaths.Remember(file.Path);
-                tcs.TrySetResult(file is null ? new { ok = false, cancelled = true, message = "Canceled." } : new { ok = true, cancelled = false, path = file.Path });
-            }
-            catch (Exception ex) { AppLog.Warn("File picker: " + ex.Message); tcs.TrySetResult(new { ok = false, cancelled = false, message = "The file picker could not open." }); }
-        }
-        if (!_queue.HasThreadAccess) _queue.Enqueue(() => _ = Run());
-        else _ = Run();
-        return await tcs.Task.ConfigureAwait(true);
-    }
-
-    private async Task<object> PickFolderAsync()
-    {
-        var tcs = new TaskCompletionSource<object>();
-        void Run() => _ = RunPickFolderAsync(tcs);
-
-        if (!_queue.HasThreadAccess)
-            _queue.Enqueue(Run);
-        else
-            Run();
-
-        return await tcs.Task.ConfigureAwait(true);
-    }
-
-    private static async Task RunPickFolderAsync(TaskCompletionSource<object> tcs)
+    private static async Task<object> PickProgramAsync()
     {
         try
         {
-            if (App.MainAppWindow is not { } window)
-            {
-                var (path, failed) = await HostWindow.PickFolderAsync("Choose folder").ConfigureAwait(false);
-                if (failed) { tcs.TrySetResult(new { ok = false, cancelled = true, message = "The folder picker could not open." }); return; }
-                if (path is null) { tcs.TrySetResult(new { ok = false, cancelled = true, message = "Canceled." }); return; }
-                Helpers.PickedPaths.Remember(path);
-                tcs.TrySetResult(new { ok = true, cancelled = false, path });
-                return;
-            }
+            var (path, failed) = await HostWindow.PickOpenFileAsync(
+                "Choose game executable",
+                [("Programs", "*.exe")]).ConfigureAwait(false);
+            if (failed) return new { ok = false, cancelled = true, message = "The file picker could not open." };
+            if (path is not null) Helpers.PickedPaths.Remember(path);
+            return path is null ? new { ok = false, cancelled = true, message = "Canceled." } : new { ok = true, cancelled = false, path };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("File picker: " + ex.Message);
+            return new { ok = false, cancelled = false, message = "The file picker could not open." };
+        }
+    }
 
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-            var picker = new Windows.Storage.Pickers.FolderPicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder;
-            picker.FileTypeFilter.Add("*");
-            picker.ViewMode = Windows.Storage.Pickers.PickerViewMode.List;
-
-            var folder = await picker.PickSingleFolderAsync();
-            if (folder is null)
-            {
-                tcs.TrySetResult(new { ok = false, cancelled = true, message = "Canceled." });
-                return;
-            }
-
-            Helpers.PickedPaths.Remember(folder.Path);
-            tcs.TrySetResult(new { ok = true, cancelled = false, path = folder.Path });
+    private static async Task<object> PickFolderAsync()
+    {
+        try
+        {
+            var (path, failed) = await HostWindow.PickFolderAsync("Choose folder").ConfigureAwait(false);
+            if (failed) return new { ok = false, cancelled = true, message = "The folder picker could not open." };
+            if (path is null) return new { ok = false, cancelled = true, message = "Canceled." };
+            Helpers.PickedPaths.Remember(path);
+            return new { ok = true, cancelled = false, path };
         }
         catch (Exception ex)
         {
             AppLog.Warn("Folder picker: " + ex.Message);
-            tcs.TrySetResult(new { ok = false, cancelled = false, message = "The folder picker could not open." });
+            return new { ok = false, cancelled = false, message = "The folder picker could not open." };
         }
     }
 
@@ -3809,7 +3642,7 @@ public sealed partial class WebHostBridge
         var libraryTask = Task.Run(() => LibraryGetAsync(default, false), ct);
         var settingsTask = Task.Run(BuildSettings, ct);
         var musicTask = Task.Run(
-            () => _services.MusicEngine.IsActive || App.MainAppWindow is not null
+            () => _services.MusicEngine.IsActive
                 ? _services.MusicEngine.PlaybackAsync()
                 : _services.HeadlessMusic.PlaybackAsync(),
             ct);

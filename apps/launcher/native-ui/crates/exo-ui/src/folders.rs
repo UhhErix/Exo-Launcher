@@ -17,13 +17,17 @@ use exo_kit::{
 };
 use exo_rpc::Game;
 use rune::{
-    Align, Cursor, El, FileDialogOptions, Key, Phase, ScrollSpec, SpringPair, SurfaceFit, TextEdit,
-    Transition, col, edit_access, el, row, text, text_input,
+    Align, Cursor, El, FileDialogOptions, Key, Phase, ScrollFade, ScrollSpec, SpringPair,
+    SurfaceFit, TextEdit, Transition, col, edit_access, el, row, text, text_input,
 };
 use std::rc::Rc;
 
-fn folder_art_el(
-    folder: &FolderView,
+#[allow(clippy::too_many_arguments)]
+fn folder_art_el_refs(
+    name: &str,
+    color: &'static str,
+    art_url: Option<&str>,
+    papers: &[&Game],
     s: &AppState,
     scale: f32,
     hovered: bool,
@@ -36,20 +40,19 @@ fn folder_art_el(
         .continuous_corners()
         .clip_rounded(RADIUS_CARD);
 
-    if let Some(art_url) = folder.art.as_deref()
+    if let Some(art_url) = art_url
         && let Some(img) = s.folder_art_image(art_url, scale)
     {
         art = art.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
-        let top = folder_color_mix_black(folder.color, 0.62);
-        let bot = folder_color_mix_black(folder.color, 0.34);
+        let top = folder_color_mix_black(color, 0.62);
+        let bot = folder_color_mix_black(color, 0.34);
         art = art.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .linear_gradient(std::f32::consts::PI, [(0.0, top), (1.0, bot)])
                 .border(1.0, card_border()),
         );
 
-        let papers: Vec<&Game> = folder.games.iter().take(3).collect();
         let count = papers.len();
         let paper_w = w * 0.46;
         let paper_h = paper_w * 1.5;
@@ -86,13 +89,13 @@ fn folder_art_el(
         .liquid_glass(exo_kit::exo_glass(ExoGlass::Control))
         .border_gradient(1.0, FG.alpha(0.22), TRANSPARENT);
 
-    if folder.art.is_none() {
+    if art_url.is_none() {
         flap = flap.linear_gradient(
             std::f32::consts::PI,
             [
-                (0.0, folder_color_swatch(folder.color, 0.30)),
-                (0.5, folder_color_swatch(folder.color, 0.24)),
-                (1.0, folder_color_swatch(folder.color, 0.46)),
+                (0.0, folder_color_swatch(color, 0.30)),
+                (0.5, folder_color_swatch(color, 0.24)),
+                (1.0, folder_color_swatch(color, 0.46)),
             ],
         );
     } else {
@@ -100,7 +103,7 @@ fn folder_art_el(
     }
 
     flap = flap.child(
-        text(folder.name.clone())
+        text(name.to_owned())
             .font(type_section())
             .color(FG)
             .truncate(),
@@ -109,49 +112,59 @@ fn folder_art_el(
     art.child(flap)
 }
 
-pub fn folder_card(
-    folder: &FolderView,
+#[allow(clippy::too_many_arguments)]
+fn folder_card_inner(
+    folder_id: &str,
+    folder_name: &str,
+    folder_color: &'static str,
+    folder_art: Option<&str>,
+    game_count: usize,
+    papers: &[&Game],
     folder_index: usize,
     card_w: f32,
     card_h: f32,
     s: &AppState,
     scale: f32,
 ) -> El {
-    let tile_id = folder_tile_id(&folder.id);
+    let tile_id = folder_tile_id(folder_id);
     let hover_key = format!("tile-{tile_id}");
     let hovered = s.hovered_cover_key.as_deref() == Some(hover_key.as_str())
-        || s.lib.folder_drop_target.as_deref() == Some(folder.id.as_str());
-    let is_dragging = s.lib.dragging_folder_id.as_deref() == Some(folder.id.as_str());
-    let is_open = s.lib.open_folder_id.as_deref() == Some(folder.id.as_str());
-    let drop_into_active = s.lib.folder_drop_target.as_deref() == Some(folder.id.as_str());
+        || s.lib.folder_drop_target.as_deref() == Some(folder_id);
+    let is_dragging = s.lib.dragging_folder_id.as_deref() == Some(folder_id);
+    let is_open = s.lib.open_folder_id.as_deref() == Some(folder_id);
+    let drop_into_active = s.lib.folder_drop_target.as_deref() == Some(folder_id);
 
-    let art = folder_art_el(folder, s, scale, hovered, card_w, card_h);
+    let art = folder_art_el_refs(
+        folder_name,
+        folder_color,
+        folder_art,
+        papers,
+        s,
+        scale,
+        hovered,
+        card_w,
+        card_h,
+    );
 
     let hover_key_cb = hover_key.clone();
-    let fid_open = folder.id.clone();
-    let fid_ctx = folder.id.clone();
-    let fid_drag = folder.id.clone();
-    let fid_drop_folder = folder.id.clone();
-    let fid_drop_game = folder.id.clone();
-    let fid_hover_game = folder.id.clone();
-    let fid_hover_folder = folder.id.clone();
-    let fid_move_folder = folder.id.clone();
-    let preview_name = folder.name.clone();
-    let preview_color = folder.color;
+    let fid_open = folder_id.to_owned();
+    let fid_ctx = folder_id.to_owned();
+    let fid_drag = folder_id.to_owned();
+    let fid_drop_folder = folder_id.to_owned();
+    let fid_drop_game = folder_id.to_owned();
+    let fid_hover_game = folder_id.to_owned();
+    let fid_hover_folder = folder_id.to_owned();
+    let fid_move_folder = folder_id.to_owned();
+    let preview_name = folder_name.to_owned();
+    let preview_color = folder_color;
     let selecting = s.lib.selecting;
 
     let mut card = el()
         .key(hover_key)
         .role("button")
         .label(format!(
-            "{}, folder, {} {}",
-            folder.name,
-            folder.games.len(),
-            if folder.games.len() == 1 {
-                "game"
-            } else {
-                "games"
-            }
+            "{folder_name}, folder, {game_count} {}",
+            if game_count == 1 { "game" } else { "games" }
         ))
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -301,10 +314,10 @@ pub fn folder_card(
     }
 
     if drop_into_active {
-        let accent = if folder.color == "gray" {
+        let accent = if folder_color == "gray" {
             FG
         } else {
-            folder_color_swatch(folder.color, 0.95)
+            folder_color_swatch(folder_color, 0.95)
         };
         card = card.outline(2.0, 2.0, accent);
     }
@@ -315,6 +328,60 @@ pub fn folder_card(
     }
 
     card
+}
+
+pub fn folder_card_snapshot(
+    folder: &crate::state::SnapshotFolderView,
+    folder_index: usize,
+    card_w: f32,
+    card_h: f32,
+    s: &AppState,
+    scale: f32,
+) -> El {
+    let mut papers = Vec::with_capacity(folder.game_indices.len().min(3));
+    for &gi in folder.game_indices.iter().take(3) {
+        if let Some(g) = s.games.get(gi) {
+            papers.push(g);
+        }
+    }
+    folder_card_inner(
+        &folder.id,
+        &folder.name,
+        folder.color,
+        folder.art.as_deref(),
+        folder.game_indices.len(),
+        &papers,
+        folder_index,
+        card_w,
+        card_h,
+        s,
+        scale,
+    )
+}
+
+#[allow(dead_code)]
+pub fn folder_card(
+    folder: &FolderView,
+    folder_index: usize,
+    card_w: f32,
+    card_h: f32,
+    s: &AppState,
+    scale: f32,
+) -> El {
+    let papers: Vec<&Game> = folder.games.iter().take(3).collect();
+    folder_card_inner(
+        &folder.id,
+        &folder.name,
+        folder.color,
+        folder.art.as_deref(),
+        folder.games.len(),
+        &papers,
+        folder_index,
+        card_w,
+        card_h,
+        s,
+        scale,
+    )
 }
 
 pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
@@ -455,6 +522,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .gap(12.0)
         .py(4.0)
         .children(rows);
@@ -1004,6 +1072,7 @@ fn folder_sheet_body(
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
             .gap(14.0)
             .px(4.0)
             .py(4.0)
