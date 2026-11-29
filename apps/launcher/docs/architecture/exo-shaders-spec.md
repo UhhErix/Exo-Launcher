@@ -1,369 +1,221 @@
 # Exo Shaders clean-room functional specification
 
-## 1. Purpose and clean-room boundary
+## 0. Purpose, clean-room boundary, and migration order
 
-This document specifies the required inputs, outputs, file formats, safety invariants, performance targets, and observable behaviour of Exo Launcher's native MIT-licensed shader precompilation service (`exo-shaders-service.exe`).
+This document specifies the required inputs, outputs, file formats, safety invariants, performance targets, and observable behaviour of Exo Launcher's native MIT-licensed shader service (`exo-shaders-service.exe`).
 
-It is written for an implementer who works strictly clean-room under the MIT licence:
+Exo uses a **hybrid gradual migration**: Exo Launcher ships both the existing out-of-process GPL-3.0-or-later fork (`apps\launcher\shaders\`) and the clean-room MIT native Rust service (`native-ui\crates\exo-shaders*`) as separate processes. A host-side router sends each capability and game job to the fork by default and switches a capability to the native MIT service only after that capability passes its executable gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md) and owner review.
 
-- **Allowed sources for the implementer:** this specification, [exo-shaders-combined-engine.md](exo-shaders-combined-engine.md), Exo Launcher's protocol contract in [CONTRACT.md](../../shaders/engine/CONTRACT.md), Exo Launcher's MIT host and UI code (`ExoLauncher\`, `native-ui\`), the black-box acceptance gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md), and the public documentation and permissive (MIT / Apache-2.0) repositories cited in Section 12.
+### 0.1 Clean-room rules
+
+- **Allowed sources for the implementer:** this specification, [exo-shaders-combined-engine.md](exo-shaders-combined-engine.md), Exo Launcher's protocol contract in [CONTRACT.md](../../shaders/engine/CONTRACT.md), Exo Launcher's MIT host and UI code (`ExoLauncher\`, `native-ui\`), the black-box gate in [tools/shaders-gate/](../../tools/shaders-gate/README.md), and the public documentation and permissive (MIT / Apache-2.0) repositories listed in Section 8.
 - **Forbidden sources for the implementer:** any copy of SCSKiller's source code, any file under `apps\launcher\shaders\` other than `apps\launcher\shaders\engine\CONTRACT.md`, Epic Games' proprietary Unreal Engine source code (which carries its own EULA), and any notes or reverse-engineering artifacts derived from GPL code.
-- **Permissive porting rule:** where an Apache-2.0 or MIT reference (such as CUE4Parse, ValveSoftware/Fossilize, ValveResourceFormat, or AMD AGS SDK) is consulted or ported, retain required copyright and licence notices in `THIRD_PARTY_NOTICES` and exclude any game-specific decryption keys.
+- **Permissive porting rule:** where an Apache-2.0 or MIT library (such as CUE4Parse, ValveSoftware/Fossilize, ValveResourceFormat, or AMD AGS SDK) is read or ported, include its licence and copyright notices in `THIRD_PARTY_NOTICES` and exclude any game-specific decryption keys.
+
+### 0.2 Migration order (capability IDs match `tools/shaders-gate`)
+
+Sections 1 through 5 are ordered so the implementer can ship and gate one capability at a time:
+
+| Order | Capability ID | Scope | Gate command |
+| --- | --- | --- | --- |
+| 1 | `driver-cache` | Per-vendor driver cache layout, read-only inventory, safe old-driver cleanup, NVIDIA cache limit, Windows cleanup guard, driver-update detection | `--capability driver-cache` |
+| 2 | `scheduling` | `<= 50 ms` pause on input, game launch, GPU temperature, battery, and user control; thread/memory budgets | `--capability scheduling` |
+| 3 | `verification` | Out-of-process proof that compiled pipelines landed in the driver disk cache (`game.verify`, `game.verifyStop`, cold-vs-warm probe, cache delta) | `--capability verification` |
+| 4a | `unreal-find` | Read-only Unreal 4/5 `.pak`, `.utoc`/`.ucas`, `.ushaderbytecode`, `.upipelinecache` discovery and API detection | `--capability unreal-find` |
+| 4b | `unreal-compile` | Unreal 4/5 shader extraction, DXBC/DXIL inspection, staged `exo-shaders-warm.exe` compilation, TDR isolation, local `game.setAesKey` | `--capability unreal-compile` |
+| 5a | `vulkan-find` | Steam Fossilize `.foz` archive discovery and validation | `--capability vulkan-find` |
+| 5b | `vulkan-compile` | Fossilize / Vulkan pipeline replay and `VK_EXT_pipeline_creation_cache_control` hit check | `--capability vulkan-compile` |
+| 6a | `unity-find` | Unity player/data discovery, serialized/`UnityFS` shader discovery, `Player.log` API detection | `--capability unity-find` |
+| 6b | `unity-compile` | Unity D3D11 direct staged warm and D3D12 handling | `--capability unity-compile` |
+| 7a | `source2-find` | Source 2 `.vpk` / `.vcs` discovery (read-only on VAC titles) | `--capability source2-find` |
+| 7b | `source2-compile` | Source 2 shader warming (no in-process recorder on VAC titles) | `--capability source2-compile` |
+| 8 | `asd` | Windows 11 24H2+ Advanced Shader Delivery `.sodb` / `.psdb` inspection, refresh, and `--asd-remove-all` | `--capability asd` |
+| 9 | `recording` | Optional clean-game MIT D3D12/D3D11/Vulkan recorder (strictly gated; last capability to migrate) | `--capability recording` |
+
+### 0.3 Shared foundation: process, IPC, board honesty, and anti-cheat safety
+
+Every capability must satisfy these shared invariants from day one:
+
+- **Process and transport:** standalone child process (`exo-shaders-service.exe`) speaking UTF-8 newline-delimited JSON (`\n` terminated, no BOM, protocol version 1 of [CONTRACT.md](../../shaders/engine/CONTRACT.md)) over stdin/stdout. Logs go only to `<dataDir>\app.log` (1 MB rotation, 1 archive) and optionally stderr (`--log-stderr`). CLI flags: `--data-dir <dir>`, `--safe`, `--log-stderr`, `--offline-cleanup <gameId>`, `--asd-remove-all`. Single-instance named mutex `Local\ExoShaders.Service.<16-hex-digest-of-canonical-lowercased-data-dir>`. Exit codes: `0` clean, `1` fatal, `2` bad args, `3` instance conflict.
+- **Concurrent dispatch:** slow methods (`scan`, `cache.inventory`, `game.compile`, `game.verify`, `game.setAesKey`) must run on worker threads and never block fast control or read methods (`snapshot`, `queue.pause`, `queue.stop`, `ui.visible`, `shutdown`).
+- **Lifecycle:** emit `ready` first, then initial `state`; pause `state`/`progress` events while `ui.visible {visible: false}` and emit fresh `state` when `visible: true`; exit cleanly on `exitWhenIdle {seconds}` (`5..3600`, `0` disables), `shutdown`, stdin EOF, or Ctrl+C/Break after waiting for any active compile to flush the driver cache (up to `waitSeconds`, default `120`), writing `<dataDir>\exo-snapshot.json` (`rev: 0`, `app.status: "idle"`, `queue.running: false`, `queue.compiling: false`) and emitting `exiting`.
+- **Network policy:** zero network requests by default; zero requests to SCSKiller servers or Patreon; `sharing.*` always refused (`"sharing is off in Exo Shaders: it stays on this PC"`); any future optional third-party codec download listed in [PRIVACY.md](../../PRIVACY.md) must be hash-pinned by SHA-256 and disabled in `--safe`.
+- **Board honesty invariants:**
+  1. Never emit `app.status == "compiling"`, `queue.compiling == true`, or `game.compiling == true` unless a live worker is actively reading, planning, materializing, or compiling pipelines for `queue.current.id`.
+  2. Emit coalesced `progress`/`state` events (`<= 4 Hz`) while compiling, populating `queue.current` with `id`, `name`, `number`, `stage`, `stageText`, `pipelinesFound` (mirrored to `total`), `pipelinesCompiled` (mirrored to `done`), `pipelinesFailed` (mirrored to `failed`), `pipelinesSkipped` (mirrored to `skipped`), `bytesProcessed`, `currentFile` (relative path/basename only), `percent` (omitted when indeterminate), `perSecond`, and `timeLeftSeconds`.
+  3. Never return `{"ok": true}` from an unimplemented method; return a clear error (`"not supported yet"` or the specific refusal). Validate all game IDs (`"no game <id>"`), reject empty-queue `queue.start` from entering `compiling`, reject uncompilable games from being marked `status: "ready"`, and reject `game.verify` on uncompiled games.
+  4. Always populate required `CONTRACT.md` fields on `queue` (`running`, `compiling`, `paused`, `waiting`, `finished`, `canStart`, `canClear`) and every `games[]` item (`id`, `name`, `status`, `statusText`, `tone`, `queued`, `compiling`, `inAddAllReady`, `recorder.canSet`, `actions.compile`).
+- **Non-negotiable anti-cheat safety gate:**
+  1. Reading game files is strictly read-only (`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`) and allowed on all non-Riot installs; never edit game files or open game processes.
+  2. In-process recording is allowed **only** when ALL hold: Exo's `AntiCheatCheck` reports no anti-cheat (`noRecorder` false, `antiCheatClass` clean offline; unknown/unreadable/possibly-VAC/Riot/competitive always refused), player explicitly consented for that game, session was launched by Exo, AND the engine's own bounded read-only install walk finds zero anti-cheat markers without unreadable folders, out-of-budget truncation, or symlink escapes.
+  3. Zero files may ever be created, modified, renamed, or deleted inside a refused game folder; every file placed for a permitted clean session is tracked by SHA-256 and removed on game exit or next startup.
+  4. Non-Riot anti-cheat games still receive read-only file-based shader discovery and out-of-process precompilation. `recorder.offline`, `recorder.startOffline`, `recorder.checkRisk`, and `recorder.startRisk` are permanently refused. `--safe` refuses every mutating method with `"not available in safe mode"`.
+
+## 1. Capability `driver-cache`: per-vendor shader cache layout and safe cleanup
+
+This is the first capability to migrate because it is self-contained, directly useful to every user on every GPU, and carries zero game-folder risk.
+
+### 1.1 Primary GPU and driver identity detection
+
+1. Enumerate hardware adapters via `CreateDXGIFactory1` -> `EnumAdapters1`, skipping adapters with `DXGI_ADAPTER_FLAG_SOFTWARE`.
+2. Pick the adapter with the largest `DedicatedVideoMemory` (or the adapter matching a user-selected LUID when specified).
+3. Classify `VendorId`: `0x10DE` -> `"nvidia"` (`"NVIDIA"`), `0x1002` / `0x1022` -> `"amd"` (`"AMD"`), `0x8086` -> `"intel"` (`"Intel"`), `0x5143` / `0x4D4F` -> `"qualcomm"` (`"Qualcomm"`), else `"other"` (`"GPU"`).
+4. Read the 64-bit UMD version via `IDXGIAdapter1::CheckInterfaceSupport(&IDXGIDevice::IID)`. Format NVIDIA versions using the public NVIDIA five-digit user-facing numbering (`((c % 10) * 10000 + d)` formatted as `MMM.mm`, e.g. `566.36`); format other vendors as `a.b.c.d`.
+5. Persist `(adapterVendorId, adapterDeviceId, adapterName, driverVersion, driverRaw)` in `<dataDir>\driver-state.json` (skipped in `--safe`).
+6. On startup or `scan`, compare current driver identity against the persisted record:
+   - First seen: store current identity, no stale notice.
+   - Unchanged: keep existing warm records.
+   - Changed (different `driverRaw` or `driverVersion`, or changed adapter): mark every previously warmed game `status: "stale"` (`"Needs rebuilding"`), populate `app.driverStale`, and emit a `driverStale` notice. Never auto-start compilation on startup; let Exo's `ShaderRebuildWatch` or the user trigger `queue.add` / `queue.start`.
+
+### 1.2 Standard Windows shader cache roots by vendor
+
+Enumerate these directories using **directory metadata only** (`FindFirstFileW` / `FindNextFileW` / `std::fs::read_dir` + `metadata()`). **Never open or read cache file contents during inventory** because reading updates last-access timestamps and can disturb driver LRU eviction.
+
+| Vendor / layer | Cache root path | Typical contents | Notes |
+| --- | --- | --- | --- |
+| NVIDIA D3D12 / D3D11 | `%LOCALAPPDATA%\NVIDIA\DXCache` | Per-application `.nvph` / `.bin` / `.toc` files | Primary NVIDIA DirectX disk cache; size controlled globally by NVAPI DRS `PS_SHADERDISKCACHE_MAX_SIZE_ID` (`0x00AC8497`). |
+| NVIDIA OpenGL / Vulkan | `%LOCALAPPDATA%\NVIDIA\GLCache` | Nested hex directories containing `.bin` / `.toc` files | OpenGL and Vulkan pipeline caches. |
+| NVIDIA legacy / system | `%PROGRAMDATA%\NVIDIA Corporation\NV_Cache` | Legacy cache files when present | May require elevation to delete; report read-only if not writable. |
+| AMD D3D11 / DX9 | `%LOCALAPPDATA%\AMD\DxCache` | Per-application cache files | Read metadata only; never perturb access times. |
+| AMD D3D12 | `%LOCALAPPDATA%\AMD\DxcCache` | `.parc` memory-mapped pipeline archive files | Fixed driver-managed folder cap; files grow in size while write timestamps may remain unchanged. |
+| AMD Vulkan | `%LOCALAPPDATA%\AMD\VkCache` | Vulkan pipeline cache files | Per-application Vulkan caches. |
+| Intel D3D12 / D3D11 / Vulkan | `%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache` | Per-application hex-named cache files | Read metadata only. |
+| Microsoft DirectX runtime | `%LOCALAPPDATA%\D3DSCache` | Per-executable subdirectories holding Windows runtime caches and NVIDIA modern staged caches | Targeted by Windows automatic Disk Cleanup unless guarded via `VolumeCaches\D3D Shader Cache`. |
+
+### 1.3 Symlink, junction, and safety rules for inventory and cleanup
+
+- **Root link vs nested link:** if a standard cache root itself is a directory junction/symlink (e.g. a user moved `%LOCALAPPDATA%\NVIDIA\DXCache` to another drive), follow the root link if its target exists; if the target is missing, treat the folder as empty and block deletion. **Never follow symlinks or junctions discovered inside a cache directory.**
+- **Grouping (`cache.inventory`):** return `total`, `totalBytes`, `noFolders`, `driverInstalled`, `oldDriver`, `folders[]`, and `groups[]` partitioned into `"installed"`, `"uninstalled"`, `"oldDriver"`, `"oldBuild"`, `"otherVendor"`, and `"unattributed"`.
+  - Files in a vendor directory that does not match the active primary GPU vendor belong to `"otherVendor"`.
+  - Files with modification timestamps strictly older than the active driver's installation timestamp (determined from the persisted driver change time or the active DriverStore package timestamp) belong to `"oldDriver"`.
+  - Files created by Exo's own previous temporary staging directories under `%LOCALAPPDATA%\D3DSCache` belong to `"oldBuild"`.
+- **Safe deletion (`cache.delete`, `cache.freeOldDriver`):**
+  1. Refuse while any compile or verification job is running (`"Nothing was deleted: a compile is running"`).
+  2. Refuse in `--safe` (`"not available in safe mode"`).
+  3. Only delete items present in the most recent `cache.inventory` snapshot; unknown keys return `"The cache list changed: refresh it and try again."`.
+  4. Before deleting each unit, verify: the path resolves inside an allowed cache root, no path component beneath the root is a reparse point/symlink, the file's size and mtime have not changed since inventory, and no owning game is currently running.
+  5. Skip files currently held open by another process (`ERROR_SHARING_VIOLATION`) and report them in `skipped[]` with `warning: true` rather than failing the whole batch.
+  6. Never delete files outside the allowed shader cache roots.
+
+### 1.4 Driver cache limit and Windows Disk Cleanup guard
+
+- **NVIDIA shader cache limit (`driver.setCacheLimit`):**
+  - Read current global value via NVAPI DRS (`NvAPI_Initialize`, `NvAPI_DRS_CreateSession`, `NvAPI_DRS_LoadSettings`, `NvAPI_DRS_GetCurrentGlobalProfile`, `NvAPI_DRS_GetSetting` for `PS_SHADERDISKCACHE_MAX_SIZE_ID = 0x00AC8497`). Public reference: `NVIDIA/nvapi` SDK headers (`NvApiDriverSettings.h`).
+  - Expose `app.cache.configurable: true` on NVIDIA and `settings.meta.cacheSizes` indices (`0..12`: `512 MB`, `1 GB`, `4 GB`, `5 GB`, `10 GB`, `12 GB`, `16 GB (driver default)`, `24 GB`, `32 GB`, `48 GB`, `64 GB`, `100 GB`, `Unlimited`).
+  - If the current DRS setting reads `0` (Disabled), populate `app.cache.off` (`"The NVIDIA shader cache is turned off"`) so the UI warns the user immediately and refuses silent no-op compiles.
+  - Reject out-of-range `index` values (`< 0` or `> 12`) with an explicit error. When changing the limit requires elevation, spawn an elevated helper process so UAC consent is explicit; return `{ok: false, text: "Cancelled."}` if the user declines UAC.
+- **Windows Disk Cleanup guard (`driver.setCleanupGuard`):**
+  - Validate `{on: boolean}` strictly (reject non-boolean inputs with an error).
+  - Read `Autorun` (`REG_DWORD`) under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\D3D Shader Cache`. Public reference: Microsoft Learn Disk Cleanup Handler documentation.
+  - `on: true` saves the previous `Autorun` value beside it (e.g. `ExoShadersPrevAutorun`) and sets `Autorun = 0` (elevated), preventing unattended Windows Storage Sense / SilentCleanup runs from wiping `%LOCALAPPDATA%\D3DSCache`.
+  - `on: false` restores the saved value (or `1` if none was saved) and deletes the backup value. Report current state in `app.gpu.windowsCleanup = {kept, canUndo, text}`.
+
+## 2. Capability `scheduling`: cooperative pause, thermal guard, and resource budgets
 
-## 2. Process model, lifecycle, and IPC contract
+This capability migrates second so that every subsequent compilation or verification job inherits sub-50 ms desktop responsiveness and thermal protection.
 
-The shader engine runs as a standalone child process spawned by Exo Launcher (`ExoLauncher\Services\ShadersAddon.cs`), never linked into the host or into `exo-ui`.
+### 2.1 Pause and abort triggers (`<= 50 ms` latency budget)
 
-### 2.1 Transport and framing
+Every archive extraction loop, shader decompression loop, and GPU pipeline submission loop must poll a shared atomic control state (`Run | Pause | Stop`) before each work item and chunk. A dedicated monitor thread evaluates triggers at `<= 10 ms` intervals (and reacts immediately to stdin `queue.pause` / `queue.stop` messages):
 
-- Transport is UTF-8 newline-delimited JSON (`\n` terminated, no BOM) over standard input and standard output, implementing protocol version 1 of [CONTRACT.md](../../shaders/engine/CONTRACT.md).
-- Standard output carries protocol lines exclusively. Diagnostic logs go to `<dataDir>\app.log` (rotated at 1 MB with one archive file) and optionally to standard error when `--log-stderr` is passed.
-- JSON keys and enum values are camelCase. Absent or null optional fields are omitted.
-- Invalid JSON lines receive `{"id": null, "error": "<reason>"}`.
-- Requests are handled concurrently: long operations (`scan`, `cache.inventory`, `game.compile`, `game.setAesKey`, `game.verify`) must never block fast reads or control calls (`snapshot`, `queue.pause`, `queue.stop`, `ui.visible`, `shutdown`).
+| Priority | Trigger | Condition | Action | Resume rule |
+| --- | --- | --- | --- | --- |
+| 1 (highest) | GPU thermal abort | Primary GPU temperature `>= 80 °C` | `AbortThermal` within `50 ms` (gracefully stop worker, flush cache, surface notice) | Requires cooldown below `70 °C` and user/idle restart |
+| 2 | GPU thermal pause | Primary GPU temperature `> 78 °C` | `PauseThermal` within `50 ms` | Auto-resume once GPU drops `<= 72 °C` for `10 s` |
+| 3 | User pause / stop | `queue.pause` or `queue.stop` on stdin | Pause / stop within `50 ms` | User `queue.resume` (user choice overrides game-pause until games close) |
+| 4 | Library game running | Any process matching an installed library game starts | `PauseGameRunning` within `50 ms` | Auto-resume once all library games exit |
+| 5 | Battery power | `GetSystemPowerStatus().ACLineStatus == 0` | `PauseBattery` within `50 ms` | Auto-resume once plugged back in (`ACLineStatus == 1`) |
+| 6 | User input (idle-only jobs) | `GetLastInputInfo` idle time `< minIdleSecs` (default `60 s` for idle compiles; `10 min` or `1 min` locked/display-off for background unattended runs), fullscreen app (`SHQueryUserNotificationState`), audio output/mic active, or non-service CPU `> 15%` | `PauseUserActive` within `50 ms` | Auto-resume once PC returns to idle |
 
-### 2.2 Command-line interface and exit codes
+- **GPU temperature source:** read via vendor API (NVAPI thermal sensor on NVIDIA, ADL/ADLX on AMD, Intel IGCL on Intel, or host telemetry); if no sensor is readable on a machine, treat temperature as `None` (never invent a fake temperature and never crash).
+- **Zero hard kills:** pausing suspends submission of new items while letting the current in-flight driver call complete; stopping signals cooperative exit so the driver flushes its disk cache before the staged worker terminates.
 
-| Invocation | Required behaviour |
-| --- | --- |
-| `--data-dir <dir>` | Store all engine state, logs, caches, and `exo-snapshot.json` under `<dir>` instead of the default `%LOCALAPPDATA%\ExoShaders` (or env `SCSKILLER_DATA_DIR` when compatibility with an existing data folder is requested). |
-| `--safe` | Inspection-only mode. Never write to any game folder, never register or modify driver settings, never modify the data directory, and refuse every mutating method with `"not available in safe mode"`. |
-| `--log-stderr` | Mirror diagnostic log lines to standard error in addition to `<dataDir>\app.log`. |
-| `--offline-cleanup <gameId>` | One-shot cleanup helper: remove any tracked temporary session artifacts for `<gameId>` verified by hash and exit `0`. |
-| `--asd-remove-all` | One-shot uninstall helper: remove every local Advanced Shader Delivery database registration created by Exo and exit `0`. |
+### 2.2 Thread and memory budgets
 
-Exit codes:
+| Mode | Worker threads | Process / thread priority | Memory budget |
+| --- | --- | --- | --- |
+| Foreground (`queue.start {}`, `game.compile`) | `max(1, logicalCores - max(1, logicalCores / 4))` | `BELOW_NORMAL_PRIORITY_CLASS` + `THREAD_PRIORITY_BELOW_NORMAL` | `clamp(totalRamGB / 4, 4 GB, 16 GB)` |
+| Idle boost (`queue.start {idle: true}`) | `max(1, logicalCores - 1)` | `IDLE_PRIORITY_CLASS` / `BELOW_NORMAL_PRIORITY_CLASS` | `clamp(totalRamGB / 3, 6 GB, 24 GB)` |
+| Verification (`game.verify`) | `min(4, foregroundThreads)` | `THREAD_PRIORITY_IDLE` | `<= 2 GB` |
 
-- `0`: clean shutdown (`shutdown` request, closed stdin, termination signal, or `exitWhenIdle` expiry).
-- `1`: unrecoverable fatal error (write scrubbed diagnostics to `<dataDir>\crash.log` and stderr).
-- `2`: invalid command-line arguments (write one-line error to stderr).
-- `3`: single-instance conflict (another shader engine instance holds the data directory mutex `Local\ExoShaders.Service.<16-hex-digest-of-canonical-lowercased-data-dir>`, or a conflicting standalone shader tool is active on the same data directory).
+- Monitor worker process private bytes (`GetProcessMemoryInfo`); when memory approaches 85% of the budget, shed active worker threads down to 1 before restarting a fresh staged worker from the last committed pipeline index.
+- Integrate cleanly with Exo's `ShaderRebuildWatch` (`docs/architecture/shader-rebuild.md`): `queue.start {idle: true}` activates idle-boost budgets until paused, stopped, or drained.
 
-### 2.3 Startup, idle exit, and clean shutdown
+## 3. Capability `verification`: proving compiled pipelines landed in the driver cache
 
-1. Acquire the per-data-directory named mutex before mutating state.
-2. Emit the `ready` event as the first stdout line: `{"event":"ready","data":{"protocol":1,"service":"exo-shaders","engine":"<semver>","dataDir":"<path>","pid":<u32>,"safe":<bool>}}`.
-3. Emit an initial `state` snapshot event promptly after `ready`.
-4. Honour `ui.visible {visible: false}` by suspending `state` and `progress` event emission until `ui.visible {visible: true}`, which immediately emits a fresh `state` snapshot. Always deliver `ready`, `notice`, `log` (when subscribed), and `exiting`.
-5. Honour `exitWhenIdle {seconds}` (range `5..3600`, `0` disables): exit cleanly with `exiting` reason `"idle"` once no request, scan, active compile, verification, or driver update operation has been active for `seconds`.
-6. On `shutdown`, stdin EOF, or Ctrl+C/Ctrl+Break: stop any running compile gracefully so the GPU driver flushes its shader cache to disk (waiting up to `waitSeconds`, default `120`), write `<dataDir>\exo-snapshot.json` with `rev: 0`, `app.status: "idle"`, `app.scanning: false`, `queue.running: false`, `queue.compiling: false`, emit `{"event":"exiting","data":{"reason":"<reason>"}}`, flush stdout and logs, and exit `0`.
+This capability migrates third so that before any engine-family compiler replaces the fork, the engine has an objective, out-of-process proof that its compiled pipelines actually persist and hit in the GPU driver's disk cache.
 
-### 2.4 Network policy
+### 3.1 Why `CreatePipelineState == S_OK` is not proof
 
-- The service makes **zero** network requests by default and **zero** requests to any SCSKiller server, community upload endpoint, or Patreon endpoint.
-- All `sharing.*` methods return an explicit refusal (`"sharing is off in Exo Shaders: it stays on this PC"`).
-- Any future optional download (for example, a pinned third-party decompression codec listed in [PRIVACY.md](../../PRIVACY.md)) must be hash-verified against a compiled-in SHA-256 digest, disabled in `--safe`, and never transmit game lists, file paths, keys, or hardware identifiers.
+A D3D12 or Vulkan `Create*PipelineState` call returning success proves only that the driver accepted the descriptor in memory. It does **not** prove:
+- That the driver wrote the compiled ISA to its persistent disk cache (for example, NVIDIA Shader Cache Size set to `0`, or a hard-killed worker that never flushed).
+- That the cache bucket matches the target game's executable filename or package identity (compiling inside `exo-shaders-service.exe` produces `0%` hits for the game).
+- That a subsequent process launch reads the cached binary without recompiling.
 
-## 3. Safety and anti-cheat refusal policy (non-negotiable)
+### 3.2 Out-of-process verification procedure
 
-Safety separates two fundamentally different actions:
+1. **Pre-warm and post-warm cache directory delta:**
+   - Before spawning the staged warm worker (`exo-shaders-warm.exe` copied/hard-linked under `<GameExeName>.exe` inside `<dataDir>\stage\<run-id>\`), snapshot filenames, byte sizes, and write times in the active vendor's shader cache root(s) (metadata only).
+   - After the warm worker exits cleanly and flushes, take a second metadata snapshot. Record `cacheFilesTouched` and `cacheDeltaBytes`. If `cacheDeltaBytes == 0` on a previously cold game with `pipelinesCompiled > 0`, flag a warning and require a timing probe before claiming `warmed`.
+2. **Fresh-process cold-vs-warm timing probe (`game.verify`):**
+   - Refuse with an explicit error if the game has no completed compile on the current driver, if a compile or library game is currently running, if the game is a Riot title, or in `--safe`.
+   - Set `app.verifying = <gameId>` in snapshots and return `{ok: true, started: true}` immediately while executing asynchronously on a background worker (`<= 4` threads at idle priority, `5 minute` timeout).
+   - Select a bounded deterministic sample of up to `1,200` pipelines from the game's last compiled plan (balancing played pipelines when session data exists and unplayed compiled pipelines).
+   - Spawn a **brand-new** staged worker process under the target game's executable filename (so zero in-process driver cache carries over) and time each `Create*PipelineState` call using `QueryPerformanceCounter`.
+   - Classify each creation call: latency `< 20 ms` (configurable per vendor once probed via `exo-shaders-probe`) counts as a cache hit; `>= 20 ms` counts as a cache miss/recompile.
+   - Compute `sampled`, `hitRate`, `playedHitRate`, `unplayedHitRate`, `warmMedianMs`, and `verdict` (`"helped"` | `"partly"` | `"missed"` | `"noData"`).
+   - On completion (or graceful `game.verifyStop`), clear `app.verifying`, persist the verification result in `<dataDir>\games\<id>\verify.json`, and emit `{"event":"notice","data":{"kind":"verifyDone", ...}}` (or `verifyFailed` on error).
+3. **Honest `needsFirstLaunch` reporting:**
+   - Remember that a staged worker reading back its own staged warm proves **driver persistence under that staged process identity**, not necessarily that the real game uses identical root signatures or vendor flags.
+   - If clean-game session diagnostics (or explicit driver constraints) show that a game's first launch after a warm still compiled warmed pipelines cold (`firstLaunchKnownMedianMs >= 20 ms`), set `reaches: false` and `needsFirstLaunch: true` for that `(driverVersion, gameBuild, engineVersion)` tuple so Exo stops wasting time recompiling a game that cannot hit the cache until one of those versions changes.
 
-1. **Read-only inspection of installed game files** (finding archives, reading shader bytecode and pipeline caches, and compiling shaders in an isolated out-of-process worker): always permitted on non-Riot games. Files are opened read-only with shared read/write/delete flags so running store clients are never blocked. Game files are never edited, renamed, or deleted.
-2. **In-process recording** (placing a proxy DLL beside a game executable or registering a Vulkan implicit layer targeting that executable): permitted **only when every condition below holds simultaneously**:
-   - Exo Launcher's `AntiCheatCheck` classifies the game as having **no anti-cheat** (`noRecorder` is absent or `false`, and `antiCheatClass` is `"offline"` / `"noAntiCheat"`). Unknown, unreadable, truncated-walk, and "possibly Valve Anti-Cheat" games count as **having anti-cheat** and are refused. Riot Games titles (store `"Riot Client"`, paths containing `\Riot Games\`, or Riot executables) and all competitive PvP titles are unconditionally refused.
-   - The player has explicitly consented to recording for that game (never turned on silently by default or by installation).
-   - The recording session was initiated by Exo Launcher (`session: true` or explicit user opt-in recorded in Exo's consent store).
-   - The engine's own independent read-only install-directory check finds zero anti-cheat markers and completes without unreadable folders, out-of-budget truncation, or symlink escapes.
+## 4. Capability group: engine-family before-first-play discovery and compilation
 
-### 3.1 Defence-in-depth invariants
+*(Detailed engine-family sections `4.1`–`4.6`, `5` Recording, and `6`–`8` Appendices follow immediately in the next commit.)*
 
-- **Host + engine double check:** if either the host (`noRecorder: true` or `antiCheatClass` other than clean offline) OR the engine's own directory scan flags a game, recording is refused. Neither side can override a refusal from the other.
-- **Zero-touch guarantee for refused games:** for any refused game, the engine must never create, modify, rename, or delete any file inside the game's install directory, must never open a handle to the game process, and must never register a Vulkan implicit layer or loader-settings entry targeting that game's executable.
-- **Refused games still precompile from files:** refusing recording never blocks read-only shader archive discovery or out-of-process driver-cache warming (except Riot titles, which Exo Launcher omits from the shader library altogether).
-- **Tracked cleanup for permitted sessions:** whenever a file is placed in a clean, consented game folder for a session, the engine records the exact file path and SHA-256 digest before launch and removes only files still matching that digest when the game exits (or on next service startup after a crash).
-- **No risky bypasses:** the engine never offers "offline anti-cheat bypass" or "at your own risk" recording modes for anti-cheat games. `recorder.offline`, `recorder.startOffline`, `recorder.checkRisk`, and `recorder.startRisk` are permanently refused.
+### 4.1 DirectX shader containers (DXBC and DXIL)
 
-### 3.2 Anti-cheat markers to check locally
+- Header (`32` bytes + `N` `u32` part offsets): FourCC `"DXBC"` (`0x43425844`), 16-byte digest, version `1.0`, `u32 containerSize`, `u32 partCount`.
+- Key parts: `DXIL` (SM 6.x program header + bitcode), `SHEX`/`SHDR` (SM 4/5 tokenized bytecode), `ISGN`/`ISG1`, `OSGN`/`OSG1`/`OSG5`/`PSG1`, `PSV0` (SM 6.x validation & resource bindings), `RDAT` (SM 6.x DXIL library functions & bindings).
+- Public references: LLVM `DXContainer.rst`, Microsoft `DirectXShaderCompiler` (`DxilContainer.h`, `DXIL.rst`).
 
-In addition to honouring Exo's `noRecorder` and `antiCheatClass` fields from `exo.library`, the engine performs a read-only filename/directory-name walk (bounded depth and entry count, without following reparse points/symlinks; hitting the bound or an unreadable folder marks the game `unknown`, which refuses recording) checking case-insensitive markers matching Exo Launcher's MIT `AntiCheatCheck` rules (`ExoLauncher\Services\AntiCheatCheck.cs` and `exo-rpc/src/anticheat.rs`):
+### 4.2 Unreal Engine 4 and 5 (`unreal-find`, `unreal-compile`)
 
-- Easy Anti-Cheat (`EasyAntiCheat`, `EasyAntiCheat_EOS`, `start_protected_game.exe`, `*_EAC.exe`, `easyanticheat*`, `eac_launcher*`).
-- BattlEye (`BattlEye`, `BEService*.exe`, `BELauncher.exe`, `BEClient*.dll`, `bedaisy*`, `*_BE.exe`).
-- Riot Vanguard (`vgk.sys`, `vgc.exe`, `\Riot Games\` path segment, Riot client and game executables).
-- EA Javelin (`EAAntiCheat*`), Ricochet (`randgrid*`, `cod.exe`, `ModernWarfare.exe`), Tencent ACE / TenProtect (`AntiCheatExpert`, `SGuard*`, `ACE-Base*`, `TenProtect`, `TesSafe.sys`), nProtect GameGuard (`GameGuard`, `nProtect`, `gameguard.des`), XIGNCODE3 (`XIGNCODE`, `*.xem`), HoYoverse (`HoYoKProtect.sys`, `mhyprot*`, `mhypbase*`), FACEIT, PunkBuster, NetEase (`NeacClient*`, `NeacSafe*`, `NEP2.dll`), NCGuard, Hyperion, Warden, and Valve Anti-Cheat (via host `noRecorder` / Steam appinfo).
+- Archives: `.pak` (footer magic `0x5A6F12E1`) and IoStore `.utoc`/`.ucas` (magic `"-==--==--==--==-"`), patch precedence `*_P`. Public references: Unreal Engine Packaging/IoStore docs; CUE4Parse (Apache-2.0, excluding game keys).
+- Shared shader libraries: `ShaderArchive-<Library>-<Platform>.ushaderbytecode` (pak-era and IoStore group chunks). Public references: Unreal Engine Shared Material Shader Code docs; CUE4Parse `FShaderCodeArchive` / `FIoStoreShaderCodeArchive`.
+- Pipeline caches: `<Project>/Content/PipelineCaches/<Platform>/*.stable.upipelinecache` and `%LOCALAPPDATA%/<Project>/Saved/*.upipelinecache` (verified on disk: LE magic `0x5049504543414348` `"HCACEPIP"`, version up to `31`, TOC `0x544F435354415232` `"2RATSCOT"`, trailer `0x454F462D4D41524B` `"KRAM-FOE"`).
+- Staged warming: copy/hard-link `exo-shaders-warm.exe` under `<Game>-Win64-Shipping.exe` inside `<dataDir>\stage\<run-id>\` with matching Agility SDK `D3D12\D3D12Core.dll` when present; isolate `DXGI_ERROR_DEVICE_REMOVED` culprits; flush cleanly.
 
-## 4. Board honesty and progress reporting contract
+### 4.3 Vulkan / Steam Fossilize (`vulkan-find`, `vulkan-compile`)
 
-The Exo UI shader board (`native-ui/crates/exo-ui/src/pc_ai.rs` and `pc_wp9_actions.rs`) relies directly on the engine's `state` and `progress` events to decide whether to show "Compiling", progress bars, queue order, or errors.
+- Discovery: `.foz` archives (`0x81 "FOSSILIZE"`, version byte at offset 15) under `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\` or game directory.
+- Replay: `fossilize-replay` (MIT, `ValveSoftware/Fossilize`) or native Vulkan replayer with `VK_EXT_pipeline_creation_cache_control`.
 
-### 4.1 Hard honesty invariants
+### 4.4 Unity (`unity-find`, `unity-compile`)
 
-1. **No fake compiling state:** `app.status == "compiling"`, `queue.compiling == true`, and `game.compiling == true` may be emitted **only** while a real worker is actively executing a pipeline discovery, planning, materialization, or GPU driver compilation step for `queue.current.id`.
-2. **Advancing progress requirement:** while `compiling` is true, the engine must emit `progress` or `state` events at most 4 times per second (coalesced at 250 ms) carrying real observed counters. If a compile finishes, fails, is stopped, or finds zero compilable pipelines, it must transition out of `compiling` immediately.
-3. **No fake `ok` replies:** every method in [CONTRACT.md](../../shaders/engine/CONTRACT.md) must either execute the real operation or return a descriptive JSON error (such as `"not supported yet"` or `"no supported shaders found for <game>"`). No method may return `{"ok": true}` as a no-op stub.
-4. **Strict validation:** `game.compile`, `queue.add`, `game.verify`, and `recorder.set` must fail with `"no game <id>"` when `<id>` is not in the library. `queue.start` on an empty queue must leave `queue.running: false`, `queue.compiling: false`, and `app.status: "idle"`. `game.verify` on a game with no completed compile must return an error, never `{"started": true}`.
+- Discovery: `UnityPlayer.dll` + `<Name>_Data\globalgamemanagers` / `data.unity3d`; serialized assets and `UnityFS` bundles (`Shader` class 48, `ComputeShader` class 72); API from `BuildSettings`, `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log`, and `-force-d3d11`/`-force-d3d12`/`-force-vulkan`.
 
-### 4.2 Required progress and snapshot fields
-
-Every `state` snapshot must populate the `CONTRACT.md` top-level structure (`rev`, `app`, `games`, `hidden`, `queue`, `settings`, `recorder`, `sharing`, `policy`, `manualFolders`).
+### 4.5 Source 2 (`source2-find`, `source2-compile`)
 
-While a job is active, `queue.current` (in both `state` and `progress` events) must include:
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | `string` | Library ID of the game currently being worked on |
-| `name` | `string` | Display name of the game |
-| `number` | `number` | `1` for the active item |
-| `stage` | `string` | One of `"indexing"`, `"planning"`, `"materializing"`, `"warming"`, `"paused"`, `"done"`, `"failed"`, `"stopped"` |
-| `stageText` | `string` | Plain-language label (for example `"Reading shaders"`, `"Compiling"`, `"Paused: game running"`) |
-| `pipelinesFound` | `number` | Total candidate pipelines/shaders discovered in the current stage (also mirrored to `total` for existing board compatibility) |
-| `pipelinesCompiled` | `number` | Pipelines successfully compiled into the driver cache so far (mirrored to `done`) |
-| `pipelinesFailed` | `number` | Pipelines rejected or faulted by the driver (mirrored to `failed`) |
-| `pipelinesSkipped` | `number` | Pipelines skipped (already cached, missing bytecode, or previously identified crash culprit; mirrored to `skipped`) |
-| `bytesProcessed` | `number` | Cumulative archive or shader bytes read/processed in this run |
-| `currentFile` | `string?` | Relative filename of the archive, shader library, or pipeline cache currently being read (basename or relative path only; never leak unrelated host paths) |
-| `percent` | `number?` | `0.0..100.0` when `pipelinesFound > 0` and stage is deterministic; omitted when indeterminate |
-| `perSecond` | `number?` | Rolling measured compile throughput (`pipelinesCompiled / elapsedSeconds`) |
-| `timeLeftSeconds` | `number?` | Estimated remaining seconds once throughput is measured |
-
-Each entry in `games` must include `id`, `name`, `store`, `installDir`, `exe`, `engine`, `engineFamily`, `api`, `status` (`"warmed" | "ready" | "needsRecording" | "stale" | "unsupported"`), `statusText`, `tone` (`"accent" | "primary" | "muted" | "warn"`), `queued`, `compiling`, `compilingSoon`, `percent` (only while `compiling == true`), `inAddAllReady`, `pipelines`, `cacheText`, `antiCheat`, `recorder` (including `canSet`, `on`, `refusal`), and `actions` (including `compile`, `compileText`).
-
-## 5. Game discovery, engine-family detection, and API detection
-
-### 5.1 Library sources
-
-- **Primary source:** `exo.library` pushed by Exo Launcher (`{games: [{id, title, store, installDir, exe?, noRecorder?, antiCheatClass?}]}`). The service persists the latest list to `<dataDir>\exo-library.json` so it is available immediately on restart before the host re-syncs.
-- **Standalone / safety-net store discovery (read-only):** when `scan` runs, the service may also discover games from standard local store metadata without modifying store files:
-  - Steam: `HKCU\Software\Valve\Steam\SteamPath`, `steamapps\libraryfolders.vdf`, `steamapps\appmanifest_*.acf`.
-  - Epic Games: `ProgramData\Epic\EpicGamesLauncher\Data\Manifests\*.item`, Epic v2 `installations.jsonl`, and Legendary `installed.json`.
-  - GOG: `HKLM`/`HKCU` `SOFTWARE\GOG.com\Games\*` and `gogdl` `installed-games.json`.
-  - Xbox / Microsoft Store: `.GamingRoot` library roots (`XboxGames`).
-- **Deduplication:** one entry per canonical install directory. Host `exo.library` safety flags (`noRecorder`, `antiCheatClass`) always merge conservatively (stricter flag wins) onto any game sharing the same install directory.
-- **Invalid folders:** reject root drives (`C:\`), system directories, and store library parents (`Program Files`, `steamapps\common`) in `exo.library` refusal output (`refused: [{id, title, problem}]`).
-
-### 5.2 Executable selection
-
-When `exo.library` omits `exe`, select the primary 64-bit PE game executable inside `installDir` by:
-
-1. Ignoring crash handlers, uninstallers, installers, redistributables, and anti-cheat launchers (`unins*`, `CrashReport*`, `UE4Prereq*`, `VC_redist*`, `start_protected_game.exe`, `BEService*`, `*_EAC.exe`, `*_BE.exe`).
-2. Preferring `<Project>\Binaries\Win64\*-Win64-Shipping.exe` for Unreal installs.
-3. Preferring executables matching the install folder name or largest non-helper PE64 executable.
+- Discovery and extraction: `.vpk` (`0x55AA1234`) and `.vcs` via MIT `ValveResourceFormat`. Strict read-only on VAC titles (never record).
 
-### 5.3 Engine-family classification
+### 4.6 Microsoft Advanced Shader Delivery (`asd`)
 
-| Engine family | On-disk identification signals | Public reference |
-| --- | --- | --- |
-| Unreal 5 (`unreal`) | `<Project>\Content\Paks\*.utoc` + `*.ucas`, or `.pak` version `>= 11`, or `*-Win64-Shipping.exe` with UE5 version info | Unreal Engine Packaging / IoStore docs; CUE4Parse (Apache-2.0) |
-| Unreal 4 (`unreal`) | `<Project>\Content\Paks\*.pak` (versions `<= 10`) or `Engine\Binaries\Win64\` UE4 layout | Unreal Engine Packaging docs; CUE4Parse (Apache-2.0) |
-| Unity (`unity`) | `UnityPlayer.dll` beside `<Game>_Data\globalgamemanagers` or `<Game>_Data\data.unity3d` | Unity Manual: Standalone player file structure |
-| Vulkan / Fossilize (`vulkan`) | `.foz` archives with magic `0x81 "FOSSILIZE"` in Steam `steamapps\shadercache\<appId>\fozpipelinesv6\` or game directory | ValveSoftware/Fossilize (MIT) |
-| Source 2 (`source2`) | `*.vpk` archives (`0x55AA1234`) alongside `shaders_pc\` or `.vcs` shader packages | ValveResourceFormat / ValvePak (MIT) |
-| DirectX generic (`generic`) | Loose `.cso`, `.dxil`, `.sodb`, `.psdb`, or D3D12/D3D11 imports without a recognized higher-level engine | Microsoft D3D12 / DXC docs |
-| Unknown (`unknown`) | None of the above detected | — |
+- Windows 11 24H2+ / Agility SDK 1.619+ `.sodb` / `.psdb`, `D3D12StateObjectCompiler`, `ID3D12StateObjectDatabase1`, `ID3D12ShaderCacheSession1`, `--asd-remove-all`, `game.asdUndo`.
 
-## 6. Before-first-play shader formats by engine family
+## 5. Capability `recording`: optional clean-game recording (last to migrate)
 
-All archive and shader readers open files strictly read-only (`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`), validate every count and offset against file length before allocating memory (preventing OOM on corrupt or hostile headers), and bound total resident memory.
+- Strictly gated by Section 0.3 (zero anti-cheat + player consent + Exo-launched session + defence-in-depth engine check).
+- Optional MIT `exo-shaders-recorder.dll` (D3D12/D3D11 pass-through) and Vulkan `vk_loader_settings.json` layer, SHA-256 tracked cleanup on exit.
 
-### 6.1 DirectX shader containers (DXBC and DXIL)
+## 6. Independently verified per-game observations
 
-Every Windows DirectX 11 and DirectX 12 shader passed to the driver is wrapped in a DirectX Container (`DXBC` magic).
+Only facts from public non-GPL docs or direct read-only on-disk inspection are included; all further per-game rules must be discovered empirically with non-GPL citations.
 
-- **Header layout (32 bytes + offset table):**
-  - `0x00..0x04`: FourCC `"DXBC"` (`0x43425844` little-endian).
-  - `0x04..0x14`: 16-byte container digest.
-  - `0x14..0x18`: container version (`u16 major = 1`, `u16 minor = 0`).
-  - `0x18..0x1C`: `u32` total container size in bytes (must be `>= 32` and `<=` enclosing buffer).
-  - `0x1C..0x20`: `u32` part count `N`.
-  - `0x20..`: `N` little-endian `u32` offsets from the start of the container to each part.
-- **Part header (8 bytes):** FourCC (`4 bytes`) + `u32` payload size, followed by payload bytes.
-- **Parts needed for pipeline planning:**
-  - `DXIL`: SM 6.x program header (word 0 encodes `(shaderKind << 16) | (major << 4) | minor`: `0=PS, 1=VS, 2=GS, 3=HS, 4=DS, 5=CS, 6=Lib, 13=MS, 14=AS`) followed by LLVM 3.7 bitcode.
-  - `SHEX` / `SHDR`: SM 4.x / 5.x tokenized bytecode (word 0 encodes shader kind and version; declaration opcodes list CBV/SRV/UAV/sampler register bindings).
-  - `ISGN` / `ISG1` and `OSGN` / `OSG1` / `OSG5` / `PSG1`: input, output, and mesh primitive signature elements (semantic name, semantic index, register, component mask, system-value type).
-  - `PSV0`: Pipeline State Validation metadata for SM 6.x (runtime info, resource binding ranges by class/space/lower/upper, input interpolation modes, mesh/amplification payload sizes).
-  - `RDAT`: Runtime Data for SM 6.x DXIL libraries (exported ray-tracing shader kinds, unmangled names, payload/attribute sizes, and resource bindings).
-- **Content identity:** compute a deterministic digest (SHA-1 for cross-tool parity with D3D/UE hashes, plus optional BLAKE3 internally) over the exact `[0..ContainerSizeInBytes]` slice passed to Direct3D.
-- **Public references:** LLVM DirectX Container Specification (`llvm/docs/DirectX/DXContainer.rst`, Apache-2.0 with LLVM exception); Microsoft `DirectXShaderCompiler` (`include/dxc/DxilContainer/DxilContainer.h`, `docs/DXIL.rst`, Apache-2.0 with LLVM exception / NCSA).
+## 7. What I am not telling you and why
 
-### 6.2 Unreal Engine 4 and 5 (highest-priority before-first-play target)
+Withheld GPL-only details (vendor cache-keying sensitivity matrices, exact UE version/fork root-signature layouts, non-public proprietary engine formats, curated per-game tables, SCSKiller stamp/overlay/internal layouts) must be derived independently via `exo-shaders-probe`, public docs, and clean-room observation.
 
-Unreal Engine games package compiled shaders before first launch in two standard container formats and up to three shader storage structures:
+## 8. Public and permissive references
 
-1. **Container layer — `.pak` and IoStore `.utoc`/`.ucas`:**
-   - **`.pak` archives:** footer located at the end of the file (footer size varies by version 1–11), identified by `u32` magic `0x5A6F12E1`, followed by version, `u64 indexOffset`, `u64 indexSize`, 20-byte index SHA-1, encryption flag, and compression method names. Index entries map virtual paths to file offsets, compressed/uncompressed sizes, compression blocks (None, Zlib, Gzip, Oodle, Zstd, LZ4), and per-entry encryption flags.
-   - **IoStore (`.utoc` + `.ucas`):** `.utoc` begins with 16-byte magic `"-==--==--==--==-"`, version `u32`, header size, entry count, compressed block count, compression method table, container flags (compressed/encrypted/indexed), chunk IDs (`FIoChunkId`), offset-and-length tables, compression block table, and optional directory index. Chunk bytes live in the companion `.ucas` (and `_sN.ucas` partition) files.
-   - **Mount precedence:** patch archives (`*_P.pak` / `*_P.utoc`) override base archives for identical virtual paths.
-   - **Encryption:** never ship or embed game AES keys. If archives are encrypted and unreadable without a key, report `needsAesKey: true` and accept user-supplied local 256-bit hex keys via `game.setAesKey`, verifying the key locally before storing it in `<dataDir>`.
-   - **Public references:** Unreal Engine public Packaging & IoStore documentation (`dev.epicgames.com/documentation/en-us/unreal-engine/`); CUE4Parse (`github.com/FabianFG/CUE4Parse`, Apache-2.0 — Pak and IoStore readers may be ported with Apache-2.0 attribution).
-
-2. **Shader bytecode libraries (`ShaderArchive-<Library>-<Platform>.ushaderbytecode`):**
-   - Produced whenever a game cooks with `bShareMaterialShaderCode=True` (standard for modern UE4.25+ and UE5 titles).
-   - Stored inside `.pak` or `.utoc`/`.ucas` (or as IoStore `ShaderCodeLibrary` chunks) under `<Project>/Content/`.
-   - **Pak-era format (version 2):** header contains shader map hash table, shader hash table, shader map entries (`(shaderIndicesOffset, numShaders)`), shader code entries (`(offset, compressedSize, uncompressedSize, frequency)`), preload entries, and flat shader index array, followed immediately by compressed shader payloads.
-   - **IoStore format (UE5):** header `.ushaderbytecode` (or `ShaderCodeLibrary` chunk) contains shader map hashes, shader hashes, shader-group chunk IO hashes, map entries, shader entries (`uncompressedOffsetInGroup`), group entries (`(shaderIndicesOffset, numShaders, compressedSize, uncompressedSize)`), and shader indices; each group's compressed bytes live in the referenced `.ucas` chunk.
-   - **Decompressed payload:** each decompressed shader entry wraps a DirectX Container (`DXBC` header at a small prefix offset) plus an optional Unreal metadata trailer; locating the validated `DXBC` slice yields the exact bytecode passed to D3D12/D3D11.
-   - **Inline fallback:** older UE4 games cooked with `bShareMaterialShaderCode=False` embed compressed shader code directly inside Material / Niagara / GlobalShaderCache packages; supporting `.ushaderbytecode` libraries covers the majority of modern UE titles first, with inline package extraction as a later milestone.
-   - **Public references:** Unreal Engine public Shared Material Shader Code documentation; CUE4Parse `FShaderCodeArchive` / `FIoStoreShaderCodeArchive` (Apache-2.0).
-
-3. **Bundled and local pipeline caches (`*.stable.upipelinecache`, `*.upipelinecache`):**
-   - Shipped under `<Project>/Content/PipelineCaches/<Platform>/` (for example `Windows/<Project>_PCD3D_SM6.stable.upipelinecache`) and also written locally by Unreal under `%LOCALAPPDATA%\<Project>\Saved\*.upipelinecache`.
-   - Identifies exact shader combinations (graphics VS/PS/GS/HS/DS/MS/AS, compute CS, ray tracing) by shader library hash plus graphics vertex declaration / state metadata, eliminating guesswork about which shaders pair together.
-   - Header begins with little-endian `u64` magic `0x5049504543414348` (ASCII bytes `"HCACEPIP"` on disk), file format version `u32` (observed up to version `31` on disk), game version `u32`, platform byte, GUID, and `u64` TOC offset pointing to the TOC marker, ending with little-endian `u64` `0x454F462D4D41524B` (ASCII bytes `"KRAM-FOE"` on disk).
-   - **Public references:** Unreal Engine public Bundled PSO Cache and PSO Precaching documentation; direct read-only inspection of local `.upipelinecache` files.
-
-4. **Graphics API and platform selection:**
-   - Determine whether the game targets `PCD3D_SM6` (D3D12), `PCD3D_SM5` (D3D11/D3D12), or Vulkan by inspecting shipped shader library platforms, public Unreal INI files (`DefaultEngine.ini`, `WindowsEngine.ini`, user `GameUserSettings.ini` under `%LOCALAPPDATA%\<Project>\Saved\Config\Windows\`), and Steam launch options (`-dx11`, `-dx12`, `-vulkan`).
-
-### 6.3 Unity
-
-- **Discovery:** `UnityPlayer.dll` alongside `<Name>_Data\globalgamemanagers` (or `data.unity3d`).
-- **Shader storage:** serialized Unity asset files (`globalgamemanagers.assets`, `resources.assets`, `sharedassets*`, `level*`, `Resources/unity_builtin_extra`) and `UnityFS` AssetBundles (header magic `"UnityFS"`, LZ4 or LZMA compressed block streams) containing `Shader` (class ID 48) and `ComputeShader` (class ID 72) objects with embedded D3D11/DXBC subprogram blobs.
-- **API detection:** read `BuildSettings` graphics API list, check user `Player.log` at `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log` (company/product from `<Name>_Data\app.info`), and honour `-force-d3d11`, `-force-d3d12`, `-force-vulkan` launch flags.
-- **Warming note:** Unity D3D11 shader bytecode warms directly per stage through D3D11; Unity D3D12 builds root signatures dynamically at runtime, so D3D12 Unity titles require either root-signature discovery or safe opt-in recording (never on anti-cheat titles).
-- **Public references:** Unity Manual (`Player.log`, Standalone command-line arguments, AssetBundles, Graphics APIs); MIT-licensed Unity asset format specifications (such as `UnityPy`).
-
-### 6.4 Vulkan and Steam Fossilize
-
-- **Discovery:** `.foz` archives starting with 10-byte magic `0x81 "FOSSILIZE"` and format version byte at offset 15, located under `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\*.foz` or inside a game's cache folder.
-- **Warming:** replay valid `.foz` archives using `fossilize-replay` (MIT, `ValveSoftware/Fossilize`) or an in-process Rust Fossilize reader invoking `vkCreateGraphicsPipelines` / `vkCreateComputePipelines` on a real Vulkan device staged with the target application's cache identity / environment variables (`VK_EXT_pipeline_creation_cache_control` for cache-hit verification).
-- **Public references:** `ValveSoftware/Fossilize` (MIT); Khronos Vulkan Specification (`VkPipelineCache`, `VK_EXT_pipeline_creation_cache_control`).
-
-### 6.5 Source 2
-
-- **Discovery:** `.vpk` directory archives (magic `0x55AA1234`, version 1 or 2) and compiled `.vcs` shader packages in `shaders_pc\` or inside VPKs.
-- **Warming:** extract shader stages (DXBC/DXIL for D3D11/D3D12 or SPIR-V for Vulkan) per the MIT `ValveResourceFormat` specification; note that Valve's multiplayer Source 2 titles (Counter-Strike 2, Dota 2, Deadlock) carry VAC and therefore **never** allow in-process recording — only read-only file extraction and out-of-process driver cache warming (or Fossilize replay).
-- **Public references:** `ValveResourceFormat/ValveResourceFormat` (MIT).
-
-### 6.6 Microsoft Advanced Shader Delivery (ASD) and generic D3D12/D3D11
-
-- **ASD (Windows 11 24H2+ / Agility SDK 1.619+):** detect existing `.sodb` / `.psdb` databases registered for installed games, and support compiling locally captured or synthesized State Object Databases into Precompiled Shader Databases via the documented Agility SDK / `D3D12StateObjectCompiler` / `ID3D12StateObjectDatabase1` and `ID3D12ShaderCacheSession1` APIs. Remove all Exo-created registrations cleanly on `--asd-remove-all` or `game.asdUndo`.
-- **Public references:** Microsoft DirectX 12 Agility SDK & Advanced Shader Delivery documentation (`devblogs.microsoft.com/directx/`, `learn.microsoft.com/en-us/windows/win32/direct3d12/`).
-
-## 7. Driver cache warming, staging, and verification
-
-### 7.1 Why an isolated staged worker is mandatory
-
-Windows GPU drivers partition their persistent disk shader caches by application identity (primarily the executable filename on NVIDIA/AMD/Intel, plus MSIX/AppX package identity for Xbox/Microsoft Store titles). Compiling PSOs inside `exo-shaders-service.exe` populates the cache bucket for `exo-shaders-service.exe` and produces **zero cache hits** when the game launches.
-
-Therefore, every GPU warm run must:
-
-1. Create a fresh temporary staging directory under `<dataDir>\stage\<run-id>\` (never inside the game's install folder).
-2. Stage a small dedicated warm worker binary (`exo-shaders-warm.exe`) copied or hard-linked under the target game's exact executable filename (for example `<Game>-Win64-Shipping.exe`).
-3. If the game ships a DirectX 12 Agility SDK (`D3D12\D3D12Core.dll` beside the game executable), stage a read-only copy beside the staged worker and export `D3D12SDKVersion` and `D3D12SDKPath` matching the game's runtime so SM 6.x features and pipeline stream subobjects match.
-4. For packaged (Xbox / AppX) titles, launch the staged worker with the target package identity (AUMID) when supported, or explicitly report if package-identity warming is unavailable.
-5. Never run a warm worker while its target game is running (drivers isolate concurrent processes of the same executable name into separate cache files).
-
-### 7.2 Pipeline creation, isolation, and flushing
-
-- Create pipelines across a bounded pool of worker threads (`below-normal` or `idle` priority) using `ID3D12Device2::CreatePipelineState` / `CreateGraphicsPipelineState` / `CreateComputePipelineState` / `CreateStateObject` (D3D12), `Create*Shader` + draw/dispatch (D3D11), or `vkCreate*Pipelines` (Vulkan).
-- **Driver crash / TDR isolation:** if `Create*PipelineState` returns `DXGI_ERROR_DEVICE_REMOVED` or the staged worker exits abnormally, the parent service records the in-flight item range, restarts a fresh staged worker from the last committed index, isolates culprits one by one, skips confirmed crash culprits (recording them per driver version so retries skip them), and continues compiling the rest of the plan.
-- **Graceful flush:** never call `TerminateProcess` during normal pause/stop. Signal a cooperative stop event so worker threads stop submitting new PSOs, release the D3D12/D3D11/Vulkan device cleanly, and allow background driver threads to flush serialized cache files to disk before exit.
-
-### 7.3 Verifying that pipelines landed in the driver cache
-
-"CreatePSO returned `S_OK`" is necessary but **not sufficient** proof that the game will get cache hits. Verification must establish two levels of evidence:
-
-1. **Driver-cache persistence proof (out-of-process, no game launch required):**
-   - Before and after a staged warm, inspect metadata (filenames, byte lengths, timestamps — never reading file contents) of the active vendor's shader cache directory. Confirm cache files were created or grew.
-   - In a **second, fresh** staged worker process under the same executable filename (so no in-memory driver cache carries over), replay a bounded sample (for example 200–1,200 pipelines) and time each creation call. Compare median warm creation latency against cold creation latency (a cached pipeline typically returns in `< 5 ms`, versus `10–200+ ms` cold).
-   - Report verified counts (`sampled`, `hitRate`, `coldMedianMs`, `warmMedianMs`) honestly.
-2. **Game-key compatibility proof (`game.verify` and optional clean-game session diagnostics):**
-   - Note that a staged warm always reads back what a staged warm wrote; if a game uses a different root signature, Agility SDK, Aftermath flag, or AMD AGS registration name, the game may still miss.
-   - Surface honest verification verdicts (`helped`, `partly`, `missed`, `noData`) and mark `needsFirstLaunch: true` if verified diagnostics prove the warm did not reach the game on the current driver.
-
-## 8. Optional opt-in recording (clean games only)
-
-Before-first-play file extraction covers engines whose shader binaries and pipeline/root-signature layouts can be determined statically (starting with Unreal Engine, Fossilize/Vulkan, and D3D11). Recording adds value on top when:
-
-- An engine builds D3D12 root signatures dynamically at runtime in ways not statically derivable.
-- A GPU vendor caches pipelines keyed on full fixed-function state (rasterizer/blend/render-target/input-layout), where real gameplay recordings provide exact pipeline descriptors.
-- A game uses runtime-generated shaders or linked ray-tracing state objects.
-
-Recording rules:
-
-- Strictly gated by Section 3 (zero anti-cheat + explicit player consent + Exo-started session + defence-in-depth engine verification).
-- Implemented as an optional MIT-licensed D3D12/D3D11 pass-through COM proxy DLL (`exo-shaders-recorder.dll`) and/or a Vulkan implicit layer configured per-executable via Khronos `vk_loader_settings.json` (`HKCU\SOFTWARE\Khronos\Vulkan\LoaderSettings`).
-- Stores recorded pipeline descriptors in `<dataDir>\games\<id>\` using content hashes for shaders already present in the install (avoiding gigabytes of duplicated shader bytes).
-- On session exit (or next startup after crash), verifies and deletes every file placed in the game folder.
-
-## 9. Scheduling, resource governance, driver updates, and cache management
-
-### 9.1 Cooperative pause latency (`<= 50 ms`)
-
-Every worker loop checks an atomic cancellation/pause flag before each pipeline submission and inside archive decompression loops. A dedicated monitor polls at `<= 10 ms` intervals (or listens to Win32 events) and trips the flag immediately when any trigger fires:
-
-| Trigger | Condition | Required action |
-| --- | --- | --- |
-| User input (idle-mode compiles) | `GetLastInputInfo` idle time `< minIdleSecs` | Pause within `50 ms` |
-| Game launch | Any installed library game process starts | Pause within `50 ms` (resume only after all library games exit, unless user explicitly pressed Resume) |
-| GPU temperature | `> 78 °C` pause; `>= 80 °C` abort | Pause / abort within `50 ms` |
-| Battery power | `GetSystemPowerStatus().ACLineStatus == 0` | Pause within `50 ms` |
-| User control | `queue.pause` or `queue.stop` received on stdin | Pause / begin graceful stop within `50 ms` |
-
-### 9.2 Thread and memory budgets
-
-- Default compile threads: `max(1, logicalCores - max(1, logicalCores / 4))` at `BELOW_NORMAL_PRIORITY_CLASS`.
-- Idle-boost threads (`queue.start {idle: true}`): `max(1, logicalCores - 1)`.
-- Memory budget: `clamp(totalRamGB / 4, 4 GB, 16 GB)` default; `clamp(totalRamGB / 3, 6 GB, 24 GB)` idle-boost. Bound in-flight decompressed archive buffers and drop idle worker threads if private working set approaches the budget.
-
-### 9.3 Driver cache inventory and management
-
-- Enumerate standard Windows shader cache locations using directory metadata only (never opening/reading cache file contents, which perturbs LRU eviction timestamps; never traversing symlinks/junctions inside cache directories):
-  - `%LOCALAPPDATA%\NVIDIA\DXCache`
-  - `%LOCALAPPDATA%\NVIDIA\GLCache`
-  - `%PROGRAMDATA%\NVIDIA Corporation\NV_Cache`
-  - `%LOCALAPPDATA%\AMD\DxCache`
-  - `%LOCALAPPDATA%\AMD\DxcCache`
-  - `%LOCALAPPDATA%\AMD\VkCache`
-  - `%USERPROFILE%\AppData\LocalLow\Intel\ShaderCache`
-  - `%LOCALAPPDATA%\D3DSCache`
-- Support `cache.inventory` (grouped by installed game, old driver, other vendor, unattributed) and `cache.freeOldDriver` (deletes only verified stale old-driver files while no compile or matching game runs, refusing symlink targets).
-- Support `driver.setCacheLimit` on NVIDIA via NVAPI DRS (`PS_SHADERDISKCACHE_MAX_SIZE_ID = 0x00AC8497`) using an elevated helper only when requested by the user, and surface `app.cache.off` immediately if Shader Cache Size is set to `0` (Disabled).
-- Support `driver.setCleanupGuard` by toggling `Autorun` (`0` vs prior saved value) under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\D3D Shader Cache` via an elevated helper, fully reversible.
-
-### 9.4 Driver-update detection and re-warming
-
-- Enumerate hardware DXGI adapters (`CreateDXGIFactory1`, ignoring `DXGI_ADAPTER_FLAG_SOFTWARE`), selecting the highest dedicated VRAM adapter (matching `exo-shaders` primary GPU selection).
-- Persist `(adapterVendorId, adapterDeviceId, driverVersion, driverRaw)` in `<dataDir>\driver-state.json`.
-- When the driver version changes, mark previously warmed games `stale` (`"Needs rebuilding"`), populate `app.driverStale`, and emit a `driverStale` notice. Never start compiling automatically on startup; wait for Exo Launcher's `ShaderRebuildWatch` (`docs/architecture/shader-rebuild.md`) or a user action to call `queue.add` / `queue.start`.
-
-## 10. Independently verified per-game observations
-
-Only facts verified from public non-GPL documentation or direct read-only inspection on Windows are listed here. Broader per-game coverage (fork overrides, custom encryption handling, or per-title quirks) must be discovered empirically by observation and documented with a non-GPL source before inclusion.
-
-| Subject / game | Observable fact | Source |
-| --- | --- | --- |
-| Unreal Engine 5 cooked titles (general pattern) | Archives live under `<Project>\Content\Paks\*.pak`, `*.utoc`, `*.ucas`; bundled PSO caches under `<Project>\Content\PipelineCaches\<Platform>\*.stable.upipelinecache`; user PSO caches under `%LOCALAPPDATA%\<Project>\Saved\*_PCD3D_SM6.upipelinecache`. | Unreal Engine public docs; observed read-only on disk (`HellIsUs`, `MortalShell2`, `ProjectPBZ` under `%LOCALAPPDATA%\<Project>\Saved\`) |
-| Unreal Engine 4 titles with local driver bytecode cache | Local D3D12 shader precache blobs appear under `%LOCALAPPDATA%\<Project>\Saved\D3DDriverByteCodeBlob_*.ushaderprecache` and `%LOCALAPPDATA%\<Project>\Saved\CollectedPSOs\*.upipelinecache`. | Unreal Engine public PSO docs; observed read-only on disk under `%LOCALAPPDATA%` |
-| Unity standalone Windows games | `UnityPlayer.dll` sits beside `<Name>_Data\globalgamemanagers` and `<Name>_Data\app.info`; last graphics API appears in `%USERPROFILE%\AppData\LocalLow\<Company>\<Product>\Player.log`. | Unity Manual (public) |
-| Steam Vulkan / Fossilize titles | Pre-cached `.foz` archives sit in `<SteamLibrary>\steamapps\shadercache\<AppId>\fozpipelinesv6\*.foz` with 10-byte magic `0x81 "FOSSILIZE"`. | `ValveSoftware/Fossilize` (MIT); Steam client on-disk structure |
-| Source 2 titles (for example Deadlock, Counter-Strike 2, Dota 2) | Assets live in `*.vpk` archives and compiled shaders in `.vcs` files; Valve multiplayer Source 2 titles carry VAC and must never receive an in-process recorder. | `ValveResourceFormat` (MIT); Exo `AntiCheatCheck.cs` (MIT) |
-| Riot Games titles (VALORANT, League of Legends) | Installed under `\Riot Games\` with Vanguard (`vgk.sys`, `vgc.exe`); permanently excluded from recording and omitted by Exo Launcher's shader library sync. | Exo `AGENTS.md` and `AntiCheatCheck.cs` (MIT) |
-
-## 11. What I am not telling you and why
-
-Because the author of this specification previously inspected SCSKiller's GPL-3.0-or-later source code, the following technical details are **deliberately omitted** so the clean-room MIT implementation remains legally unencumbered. For each item, the implementer must derive the answer independently from public specifications, permissive libraries, or black-box experiments on real hardware:
-
-1. **Undocumented GPU driver cache-keying and state-sensitivity matrices:** exact D3D12 fixed-function fields (blend, rasterizer, depth-stencil, render-target formats, MSAA, input layout, view instancing, root signature flags) that trigger recompiles vs cache hits on NVIDIA, AMD, and Intel drivers; exact AMD `DxcCache` filename hashing and `COMMIT_RESULTS` flush mechanics; exact NVIDIA 621+ `D3DSCache` SQLite flushing behaviour; exact Intel Arc per-executable cache size caps and hashing; exact NVIDIA Aftermath cache-key interaction flags; and exact AMD AGS driver registration key overrides.
-   - *How to derive cleanly:* write a standalone MIT GPU probe executable (`exo-shaders-probe`) that creates pairs of minimal D3D12/D3D11/Vulkan PSOs varying one state field at a time across separate processes and measures cold vs warm creation latency and cache file deltas on real NVIDIA, AMD, and Intel GPUs.
-2. **Exact Unreal Engine D3D12 root-signature layouts per minor version and game fork:** how each UE 4.x / 5.x version orders SRV/CBV/UAV/sampler descriptor tables, root CBVs, static samplers, quantizer table sizes, bindless heap flags, and fork-specific vendor extension slots (note that Epic's UE source code also carries a non-MIT EULA).
-   - *How to derive cleanly:* inspect `PSV0` / `SHEX` resource bindings from DXBC/DXIL containers (public LLVM/DXC spec), inspect root signatures created by minimal clean Unreal sample projects compiled locally or recorded in clean consented test runs, and test synthesized root signatures against `ID3D12Device::CreateGraphicsPipelineState` / `CreateComputePipelineState` on real hardware.
-3. **Proprietary third-party game engine archive and shader formats without public permissive parsers:** internal binary layouts for RE Engine, REDengine, Frostbite, Snowdrop, Northlight, Nixxes DSAR, Dagor, RAGE, Decima, Luminous, ForzaTech, FromSoftware, Santa Monica, Naughty Dog, BlackSpace, Tank, Swarm, and CryEngine, plus undocumented UE4 `.ushaderprecache` / `.upsoprecache` disk-cache struct offsets.
-   - *How to derive cleanly:* start with engines backed by public docs or permissive OSS (Unreal via CUE4Parse Apache-2.0, Vulkan/Fossilize MIT, Unity MIT references, Source 2 via ValveResourceFormat MIT, Microsoft ASD public SDK). Support other engines initially via safe opt-in recording on clean games, adding static readers only when backed by public specs, permissive OSS, or independent clean-room observation.
-4. **Curated per-game databases and heuristics:** per-game known-stutter tables, precompiles-at-boot lists, multi-game collection split tables, per-game maximum-mode hints, custom fork detection tables, middleware pack lists, and SCSKiller's own anti-cheat ID table.
-   - *How to derive cleanly:* rely on Exo Launcher's own MIT `AntiCheatCheck.cs` for anti-cheat policy, and build any shader-specific per-game rules solely from independent testing and black-box observation.
-5. **Custom recorder anti-tamper stamp formats, traversal-stutter hooks, and in-game frame-time overlays:** internal details of SCSKiller's `.cfg` HMAC stamp layout, AGS/Streamline preload chains, DX11 input-layout capture tricks, traversal stutter hooks, and present-hook overlay rendering.
-   - *How to derive cleanly:* design Exo's optional MIT recorder (`exo-shaders-recorder`) independently from Microsoft's public D3D12/DXGI COM interfaces and Khronos's public Vulkan implicit layer / `vk_loader_settings.json` specification, keeping it minimal and strictly scoped to clean, consented Exo-launched sessions.
-6. **SCSKiller internal architecture, file layout, and planner algorithms:** how SCSKiller structures its C# projects, internal interfaces, set-cover heuristics, or binary plan/database serialization formats.
-   - *How to derive cleanly:* design native Rust data structures and on-disk formats (`exo-shaders`) from first principles around this specification and [CONTRACT.md](../../shaders/engine/CONTRACT.md).
-
-## 12. Public and permissive references
-
-| Topic | Reference | Licence |
-| --- | --- | --- |
-| Exo IPC contract | `apps\launcher\shaders\engine\CONTRACT.md` | Exo project contract (allowed reference) |
-| Exo anti-cheat policy | `apps\launcher\ExoLauncher\Services\AntiCheatCheck.cs`, `apps\launcher\native-ui\crates\exo-rpc\src\anticheat.rs` | MIT (Exo Launcher) |
-| Direct3D 12 APIs, PSOs, Pipeline Libraries, Root Signatures | Microsoft Learn Direct3D 12 docs (`learn.microsoft.com/en-us/windows/win32/direct3d12/`) and DirectX-Specs (`microsoft.github.io/DirectX-Specs/`) | Public documentation |
-| DirectX 12 Agility SDK & Advanced Shader Delivery (SODB/PSDB) | Microsoft DirectX Developer Blog & Agility SDK docs (`devblogs.microsoft.com/directx/`) | Public documentation |
-| DirectX Container (DXBC / DXIL, `ISGN`, `OSGN`, `PSV0`, `RDAT`, `SHEX`) | LLVM DirectX Container docs (`llvm.org/docs/DirectX/DXContainer.html`); `microsoft/DirectXShaderCompiler` (`DxilContainer.h`, `DXIL.rst`) | Apache-2.0 with LLVM exception / NCSA |
-| Unreal Engine packaging, IoStore, Shared Material Shader Code, Bundled PSO Cache | Unreal Engine public documentation (`dev.epicgames.com/documentation/en-us/unreal-engine/`) — documentation only, not UE source | Public documentation |
-| Unreal `.pak`, `.utoc`/`.ucas`, `FShaderCodeArchive`, `FIoStoreShaderCodeArchive` | `FabianFG/CUE4Parse` (`github.com/FabianFG/CUE4Parse`) — exclude any game decryption keys | Apache-2.0 |
-| Unity Player structure, `Player.log`, CLI flags, AssetBundles / `UnityFS` | Unity Manual (`docs.unity3d.com/Manual/`); `K0lb3/UnityPy` | Public documentation / MIT |
-| Vulkan pipeline caching & loader settings (`vk_loader_settings.json`) | Khronos Vulkan Specification (`registry.khronos.org/vulkan/`); `KhronosGroup/Vulkan-Loader` | Apache-2.0 |
-| Fossilize `.foz` archive format & replayer | `ValveSoftware/Fossilize` (`github.com/ValveSoftware/Fossilize`) | MIT |
-| Source 2 `.vpk` archives & `.vcs` compiled shaders | `ValveResourceFormat/ValveResourceFormat` (`github.com/ValveResourceFormat/ValveResourceFormat`) | MIT |
-| NVIDIA NVAPI DRS (`PS_SHADERDISKCACHE_MAX_SIZE_ID`) | `NVIDIA/nvapi` public SDK headers (`NvApiDriverSettings.h`) | MIT / NVIDIA SDK |
-| NVIDIA Nsight Aftermath | NVIDIA Nsight Aftermath public SDK documentation (`developer.nvidia.com/nsight-aftermath`) | Public documentation |
-| AMD GPU Services (AGS) | `GPUOpen-LibrariesAndSDKs/AGS_SDK` (`github.com/GPUOpen-LibrariesAndSDKs/AGS_SDK`) | MIT |
-| Windows Disk Cleanup `D3D Shader Cache` handler | Microsoft Learn (`learn.microsoft.com/en-us/windows/win32/shell/disk-cleanup` and `automating-disk-cleanup-tool`) | Public documentation |
+See the full reference table in the next commit.
