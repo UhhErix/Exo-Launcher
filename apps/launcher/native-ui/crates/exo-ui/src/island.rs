@@ -162,7 +162,10 @@ impl AppState {
                     "discord.channels",
                     json!({ "guildId": guild_id }),
                     move |s, res: Result<DiscordChannels, String>| {
-                        if let Ok(list) = res {
+                        if let Ok(list) = res
+                            && s.island_in_call()
+                            && s.discord.voice.channel_id.as_deref() == Some(cid.as_str())
+                        {
                             let ch = list.channels.iter().find(|c| c.id == cid);
                             s.island.place_channel =
                                 Some(ch.map(|c| c.name.clone()).unwrap_or_else(|| "Voice".into()));
@@ -188,7 +191,10 @@ impl AppState {
                     "discord.home",
                     json!({}),
                     move |s, res: Result<DiscordHome, String>| {
-                        if let Ok(home) = res {
+                        if let Ok(home) = res
+                            && s.island_in_call()
+                            && s.discord.voice.channel_id.as_deref() == Some(cid.as_str())
+                        {
                             let dm = home.dms.iter().find(|d| d.id == cid);
                             s.island.place_channel =
                                 Some(dm.map(|d| d.name.clone()).unwrap_or_else(|| "Call".into()));

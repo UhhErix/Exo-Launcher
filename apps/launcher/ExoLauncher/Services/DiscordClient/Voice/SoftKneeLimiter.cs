@@ -88,7 +88,8 @@ internal sealed class SoftKneeLimiter
 
     internal float TargetGain(float peak)
     {
-        if (peak <= _kneeStartLinear) return 1f;
+        if (float.IsNaN(peak) || peak <= _kneeStartLinear) return 1f;
+        if (float.IsPositiveInfinity(peak)) return 0f;
         var xDb = 20f * MathF.Log10(peak);
         if (_kneeDb <= 0f || xDb >= _kneeEndDb)
             return _ceilingLinear / peak;
@@ -133,8 +134,10 @@ internal sealed class SoftKneeLimiter
         var limit = frames << 1;
         for (var i = 0; i < limit; i += 2)
         {
-            var inL = stereo[i];
-            var inR = stereo[i + 1];
+            var rawL = stereo[i];
+            var rawR = stereo[i + 1];
+            var inL = float.IsFinite(rawL) ? rawL : 0f;
+            var inR = float.IsFinite(rawR) ? rawR : 0f;
             var peak = MathF.Max(MathF.Abs(inL), MathF.Abs(inR));
 
             while (tail != head && dequeVal[(tail - 1) & mask] <= peak)
@@ -164,8 +167,8 @@ internal sealed class SoftKneeLimiter
             delayPos += 2;
             if (delayPos == delayLen) delayPos = 0;
 
-            stereo[i] = Math.Clamp(outL, -ceiling, ceiling);
-            stereo[i + 1] = Math.Clamp(outR, -ceiling, ceiling);
+            stereo[i] = float.IsFinite(outL) ? Math.Clamp(outL, -ceiling, ceiling) : 0f;
+            stereo[i + 1] = float.IsFinite(outR) ? Math.Clamp(outR, -ceiling, ceiling) : 0f;
         }
 
         _delayPos = delayPos >> 1;
@@ -200,7 +203,7 @@ internal sealed class SoftKneeLimiter
         {
             var firstPart = delayLen - delayPos;
             var keepStart = total - delayLen;
-            Span<float> tailCopy = stackalloc float[delayLen];
+            Span<float> tailCopy = delayLen <= 2048 ? stackalloc float[delayLen] : new float[delayLen];
             stereo.Slice(keepStart, delayLen).CopyTo(tailCopy);
             stereo.Slice(0, keepStart).CopyTo(stereo.Slice(delayLen, keepStart));
             delay.AsSpan(delayPos, firstPart).CopyTo(stereo.Slice(0, firstPart));
@@ -236,12 +239,20 @@ internal sealed class SoftKneeLimiter
             var limit = samples.Length - Vector<float>.Count;
             ref var r0 = ref MemoryMarshal.GetReference(samples);
             for (; i <= limit; i += Vector<float>.Count)
-                vMax = Vector.Max(vMax, Vector.Abs(Unsafe.As<float, Vector<float>>(ref Unsafe.Add(ref r0, i))));
+            {
+                var vAbs = Vector.Abs(Unsafe.As<float, Vector<float>>(ref Unsafe.Add(ref r0, i)));
+                if (!Vector.EqualsAll(vAbs, vAbs)) return float.PositiveInfinity;
+                vMax = Vector.Max(vMax, vAbs);
+            }
             for (var k = 0; k < Vector<float>.Count; k++)
                 max = MathF.Max(max, vMax[k]);
         }
         for (; i < samples.Length; i++)
-            max = MathF.Max(max, MathF.Abs(samples[i]));
+        {
+            var a = MathF.Abs(samples[i]);
+            if (!float.IsFinite(a)) return float.PositiveInfinity;
+            max = MathF.Max(max, a);
+        }
         return max;
     }
 }

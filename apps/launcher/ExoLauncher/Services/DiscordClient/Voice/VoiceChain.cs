@@ -217,6 +217,8 @@ internal sealed class VoiceChain : IDisposable
     /// <summary>Runs one frame through in place; whether the gate is open (voice to send).</summary>
     internal bool Process(float[] frame, VoiceProcessing processing, string? micId, bool systemGain)
     {
+        for (var i = 0; i < frame.Length; i++)
+            if (!float.IsFinite(frame[i])) frame[i] = 0f;
         var exo = processing.Profile == "exo";
         // The microphone as it came: how loud the voice is, the quiet between words, clipping (MicSense).
         _sense.Hear(frame);
@@ -743,11 +745,13 @@ internal sealed class LowCut
         double qx1 = _state[stage + 1, 0], qx2 = _state[stage + 1, 1], qy1 = _state[stage + 1, 2], qy2 = _state[stage + 1, 3];
         for (var i = 0; i + 1 < stereo.Length; i += 2)
         {
-            double x = stereo[i + offset];
+            double x = float.IsFinite(stereo[i + offset]) ? stereo[i + offset] : 0.0;
             var y = b0 * x + b1 * px1 + b2 * px2 - a1 * py1 - a2 * py2;
-            px2 = px1; px1 = x; py2 = py1; py1 = y;
+            if (!double.IsFinite(y)) { px1 = px2 = py1 = py2 = 0; y = 0; }
+            else { px2 = px1; px1 = x; py2 = py1; py1 = y; }
             var z = b0 * y + b1 * qx1 + b2 * qx2 - a1 * qy1 - a2 * qy2;
-            qx2 = qx1; qx1 = y; qy2 = qy1; qy1 = z;
+            if (!double.IsFinite(z)) { qx1 = qx2 = qy1 = qy2 = 0; z = 0; }
+            else { qx2 = qx1; qx1 = y; qy2 = qy1; qy1 = z; }
             stereo[i + offset] = (float)z;
         }
         (_state[stage, 0], _state[stage, 1], _state[stage, 2], _state[stage, 3]) = (px1, px2, py1, py2);

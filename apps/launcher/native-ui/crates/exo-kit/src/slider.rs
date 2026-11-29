@@ -222,7 +222,24 @@ pub fn slider_range<S: 'static>(
 }
 
 pub fn slider_stepped(value: f64, min: f64, max: f64, step: f64, delta: i32) -> f64 {
-    (value + f64::from(delta) * step).clamp(min, max.max(min))
+    let lo = if min.is_finite() {
+        min
+    } else if max.is_finite() {
+        max
+    } else {
+        0.0
+    };
+    let hi = if max.is_finite() { max.max(lo) } else { lo };
+    let base = if value.is_finite() { value } else { lo };
+    let st = if step.is_finite() { step } else { 0.0 };
+    let next = base + f64::from(delta) * st;
+    if next.is_finite() {
+        next.clamp(lo, hi)
+    } else if next.is_sign_positive() {
+        hi
+    } else {
+        lo
+    }
 }
 
 #[cfg(test)]

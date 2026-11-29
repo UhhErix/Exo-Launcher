@@ -115,13 +115,26 @@ public sealed class NamedPipeHostTransport : IHostTransport
     public void PostJsonUtf8(byte[] utf8Json)
     {
         if (Volatile.Read(ref _detached) || utf8Json.Length == 0) return;
-        if (_reliable.Writer.TryWrite(new ExoWireOutboundFrame(utf8Json, utf8Json.Length, pooled: false, isBinaryWire: false)))
+        var sanitized = SanitizeNdjsonLine(utf8Json);
+        if (_reliable.Writer.TryWrite(new ExoWireOutboundFrame(sanitized, sanitized.Length, pooled: false, isBinaryWire: false)))
         {
             Interlocked.Increment(ref _reliableEnqueued);
             SignalOutbound();
             return;
         }
         DisconnectStalledClient();
+    }
+
+    private static byte[] SanitizeNdjsonLine(byte[] utf8Json)
+    {
+        if (utf8Json.AsSpan().IndexOfAny((byte)'\n', (byte)'\r') < 0) return utf8Json;
+        var copy = new byte[utf8Json.Length];
+        for (var i = 0; i < utf8Json.Length; i++)
+        {
+            var b = utf8Json[i];
+            copy[i] = b is (byte)'\n' or (byte)'\r' ? (byte)' ' : b;
+        }
+        return copy;
     }
 
     internal void PostWireFrame(ExoWireOutboundFrame frame, bool reliable = true)
@@ -273,7 +286,7 @@ public sealed class NamedPipeHostTransport : IHostTransport
             writer.WriteBase64String("data", frame);
             writer.WriteEndObject();
         }
-        var bytes = buffer.WrittenSpan.ToArray();
+        var bytes = SanitizeNdjsonLine(buffer.WrittenSpan.ToArray());
         if (_stream.Writer.TryWrite(new ExoWireOutboundFrame(bytes, bytes.Length, pooled: false, isBinaryWire: false)))
             SignalOutbound();
     }

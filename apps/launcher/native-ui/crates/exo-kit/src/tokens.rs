@@ -32,7 +32,11 @@ thread_local! {
 }
 
 pub fn set_text_scale(scale: f32) {
-    let clamped = scale.clamp(0.75, 1.5);
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.75, 1.5)
+    } else {
+        1.0
+    };
     TEXT_SCALE.with(|cell| cell.set(clamped));
 }
 

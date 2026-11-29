@@ -86,8 +86,14 @@ impl CropShape {
 pub fn centered_crop(ratio: f32, width: u32, height: u32) -> CropRect {
     let wf = width.max(1) as f32;
     let hf = height.max(1) as f32;
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return CropRect::clamped(0.0, 0.0, wf, hf, wf, hf, 8.0);
+    }
     let w = wf.min(hf * ratio);
     let h = w / ratio;
+    if !w.is_finite() || !h.is_finite() {
+        return CropRect::clamped(0.0, 0.0, wf, hf, wf, hf, 8.0);
+    }
     CropRect::clamped((wf - w) * 0.5, (hf - h) * 0.5, w, h, wf, hf, 8.0)
 }
 
@@ -116,10 +122,10 @@ pub fn apply_cell_blur(
 
     let mut by = y0;
     while by < y1 {
-        let by_end = (by + cell).min(y1);
+        let by_end = by.saturating_add(cell).min(y1);
         let mut bx = x0;
         while bx < x1 {
-            let bx_end = (bx + cell).min(x1);
+            let bx_end = bx.saturating_add(cell).min(x1);
             let mut sr: u64 = 0;
             let mut sg: u64 = 0;
             let mut sb: u64 = 0;
@@ -127,7 +133,10 @@ pub fn apply_cell_blur(
             let mut count: u64 = 0;
             for y in by..by_end {
                 for x in bx..bx_end {
-                    let idx = ((y * img_w + x) * 4) as usize;
+                    let idx = ((y as usize)
+                        .saturating_mul(img_w as usize)
+                        .saturating_add(x as usize))
+                    .saturating_mul(4);
                     if idx + 3 < rgba.len() {
                         sr += rgba[idx] as u64;
                         sg += rgba[idx + 1] as u64;
@@ -146,7 +155,10 @@ pub fn apply_cell_blur(
                 let (ar, ag, ab, aa) = (ar as u8, ag as u8, ab as u8, aa as u8);
                 for y in by..by_end {
                     for x in bx..bx_end {
-                        let idx = ((y * img_w + x) * 4) as usize;
+                        let idx = ((y as usize)
+                            .saturating_mul(img_w as usize)
+                            .saturating_add(x as usize))
+                        .saturating_mul(4);
                         if idx + 3 < rgba.len() {
                             rgba[idx] = ar;
                             rgba[idx + 1] = ag;
@@ -1416,6 +1428,17 @@ mod tests {
         assert!((tall.w / tall.h - 9.0 / 16.0).abs() < 0.02);
         let sq = centered_crop(1.0, 1920, 1080);
         assert!((sq.w - 1080.0).abs() < 1.0 && (sq.h - 1080.0).abs() < 1.0);
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let safe = centered_crop(bad, 1920, 1080);
+            assert!(
+                safe.x.is_finite()
+                    && safe.y.is_finite()
+                    && safe.w.is_finite()
+                    && safe.h.is_finite()
+                    && safe.w >= 8.0
+                    && safe.h >= 8.0
+            );
+        }
     }
 
     #[test]

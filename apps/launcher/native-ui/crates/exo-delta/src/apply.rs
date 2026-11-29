@@ -40,11 +40,44 @@ fn zstd_decompress_patch(
 }
 
 fn ensure_safe_parent(root: &Path, dest: &Path) -> Result<(), DeltaError> {
+    assert_no_reparse_ancestors(root, dest)?;
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
-        assert_no_reparse_ancestors(root, parent)?;
+        let rel = parent
+            .strip_prefix(root)
+            .map_err(|_| DeltaError::UnsafePath(parent.display().to_string()))?;
+        let mut current = root.to_path_buf();
+        for comp in rel.components() {
+            current.push(comp);
+            match fs::symlink_metadata(&current) {
+                Ok(meta) => {
+                    if is_reparse_point(&meta) || !meta.is_dir() {
+                        return Err(DeltaError::UnsafePath(current.display().to_string()));
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    match fs::create_dir(&current) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            let meta = fs::symlink_metadata(&current)?;
+                            if is_reparse_point(&meta) || !meta.is_dir() {
+                                return Err(DeltaError::UnsafePath(current.display().to_string()));
+                            }
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
     }
-    Ok(())
+    match fs::symlink_metadata(dest) {
+        Ok(meta) if is_reparse_point(&meta) => {
+            Err(DeltaError::UnsafePath(dest.display().to_string()))
+        }
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+    }
 }
 
 pub fn apply_delta_pack(
@@ -65,7 +98,16 @@ pub fn apply_delta_pack(
         }
     }
     if let Some(root) = out_root {
-        fs::create_dir_all(root)?;
+        match fs::symlink_metadata(root) {
+            Ok(meta) if is_reparse_point(&meta) => {
+                return Err(DeltaError::UnsafePath(root.display().to_string()));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(root)?;
+            }
+            Err(err) => return Err(err.into()),
+        }
         let meta = fs::symlink_metadata(root)?;
         if is_reparse_point(&meta) {
             return Err(DeltaError::UnsafePath(root.display().to_string()));
@@ -109,7 +151,10 @@ pub fn apply_delta_pack(
                 EntryMode::FullZstd => {
                     let slice = &payload_slice
                         [e.payload_offset as usize..(e.payload_offset + e.payload_len) as usize];
-                    let dec = zstd::bulk::decompress(slice, (e.raw_size as usize) + 64)
+                    let cap = (e.raw_size as usize)
+                        .checked_add(64)
+                        .ok_or_else(|| DeltaError::SizeMismatch(e.path.clone()))?;
+                    let dec = zstd::bulk::decompress(slice, cap)
                         .map_err(|err| DeltaError::Codec(err.to_string()))?;
                     if dec.len() as u64 != e.raw_size {
                         return Err(DeltaError::SizeMismatch(e.path.clone()));

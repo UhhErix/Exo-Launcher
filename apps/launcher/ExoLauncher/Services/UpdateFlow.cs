@@ -2,10 +2,10 @@ namespace ExoLauncher.Services;
 
 /// <summary>
 /// Exo's own update as one table (AppUpdateService moves through it). A step the table has no row for leaves the state as it
-/// is. Every state has a way out, and the only rows into Applying are the ones taken with no game running: an update never
-/// goes in while a game runs. A download that finishes during a game waits (WaitingForGame), goes back to Ready when the game
-/// ends, and is applied by the next Update now or at the next start (AppUpdateService.ApplyKeptAtStartAsync). The host
-/// sends each state to the UI (app.updateState and the update answers' state), which draws only from it.
+/// is. Every state has a way out. Explicit Update now (Install/Apply) applies immediately even while a game runs, whereas
+/// automatic startup apply of a kept installer (AppUpdateService.ApplyKeptAtStartAsync) enforces !GameRunningAtStart() before
+/// launching Setup. The host sends each state to the UI (app.updateState and the update answers' state), which draws only
+/// from it.
 /// </summary>
 internal static class UpdateFlow
 {
