@@ -15,7 +15,7 @@ use exo_kit::{
     glass_still_control_fill, good, hover_fill, icon_arrow_right, icon_bookmark, icon_check,
     icon_chevron_left, icon_close, icon_external, page_card, pressed_fill, primary_hover_fill,
     primary_press_fill, scaled, spinner, status_badge, subtle_fill, type_body, type_control,
-    type_page, type_read, type_small, type_title,
+    type_page, type_read, type_section, type_small, type_title,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -25,7 +25,7 @@ use exo_rpc::{
 };
 use exo_rpc::{
     Game, StoreArt, StoreGame, StoreHome, StoreOffer, StoreOtherOffers, StoreRecentReviews,
-    StoreSaleEvent, StoreTile, remote_art, types::format_cents,
+    StoreSaleEvent, StoreSpec, StoreTile, remote_art, types::format_cents,
 };
 use rune::{
     Cursor, El, Key, Live, LiveText, ScrollPos, ScrollSpec, SpringPair, SurfaceFit, Transition, Tx,
@@ -74,6 +74,7 @@ pub struct TrailerResume {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AboutBlock {
+    Heading(String),
     Text(String),
     Image(String),
 }
@@ -713,6 +714,7 @@ fn normalize_about_hyphens(raw: &str) -> String {
 
 pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
     enum RawItem {
+        Heading(String),
         Text(String),
         Image(String),
         DroppedMedia,
@@ -740,6 +742,15 @@ pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
         }
         if line == "•" {
             pending_bullet = true;
+            continue;
+        }
+        if let Some(heading) = line.strip_prefix("## ") {
+            let trimmed = heading.trim();
+            pending_bullet = false;
+            flush_para(&mut para_lines, &mut items);
+            if !trimmed.is_empty() {
+                items.push(RawItem::Heading(trimmed.to_string()));
+            }
             continue;
         }
         if let Some(url) = parse_markdown_image_line(line) {
@@ -779,6 +790,7 @@ pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
     let mut cleaned: Vec<AboutBlock> = Vec::with_capacity(items.len());
     for item in items {
         match item {
+            RawItem::Heading(h) => cleaned.push(AboutBlock::Heading(h)),
             RawItem::Text(t) => {
                 if t.starts_with("• ")
                     && let Some(AboutBlock::Text(prev)) = cleaned.last_mut()
@@ -794,27 +806,38 @@ pub fn parse_about_blocks(raw: &str) -> Vec<AboutBlock> {
                 }
             }
             RawItem::Image(url) => cleaned.push(AboutBlock::Image(url)),
-            RawItem::DroppedMedia => {
-                if let Some(AboutBlock::Text(prev)) = cleaned.last_mut() {
+            RawItem::DroppedMedia => match cleaned.last_mut() {
+                Some(AboutBlock::Text(prev)) => {
                     strip_trailing_short_caption(prev);
                     if prev.is_empty() {
                         cleaned.pop();
                     }
                 }
-            }
+                Some(AboutBlock::Heading(prev)) if is_short_colon_caption(prev) => {
+                    cleaned.pop();
+                }
+                _ => {}
+            },
         }
     }
 
     let mut i = cleaned.len();
     while i > 0 {
         i -= 1;
-        let drop_caption = match cleaned.get(i) {
-            Some(AboutBlock::Text(t)) if is_short_colon_caption(t) => match cleaned.get(i + 1) {
+        let caption_text = match cleaned.get(i) {
+            Some(AboutBlock::Text(t)) if is_short_colon_caption(t) => Some(t.as_str()),
+            Some(AboutBlock::Heading(h)) if is_short_colon_caption(h) => Some(h.as_str()),
+            _ => None,
+        };
+        let drop_caption = if caption_text.is_some() {
+            match cleaned.get(i + 1) {
                 None => true,
                 Some(AboutBlock::Text(next)) => is_short_colon_caption(next),
+                Some(AboutBlock::Heading(next)) => is_short_colon_caption(next),
                 Some(AboutBlock::Image(_)) => false,
-            },
-            _ => false,
+            }
+        } else {
+            false
         };
         if drop_caption {
             cleaned.remove(i);
@@ -829,6 +852,7 @@ pub fn normalize_about_description(raw: &str) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(blocks.len());
     for block in blocks {
         match block {
+            AboutBlock::Heading(h) => parts.push(format!("## {h}")),
             AboutBlock::Text(t) => parts.push(t),
             AboutBlock::Image(u) => parts.push(format!("![image]({u})")),
         }
@@ -2697,6 +2721,7 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
             let desc = g.description.as_deref().unwrap_or("").trim();
             let blocks = parse_about_blocks(desc);
             enum ResolvedAbout {
+                Heading(usize, String),
                 Text(String),
                 ImageReady(usize, rune::Image),
                 ImageLoading(usize),
@@ -2704,6 +2729,7 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
             let mut resolved: Vec<ResolvedAbout> = Vec::with_capacity(blocks.len());
             for (idx, block) in blocks.into_iter().enumerate() {
                 match block {
+                    AboutBlock::Heading(h) => resolved.push(ResolvedAbout::Heading(idx, h)),
                     AboutBlock::Text(t) => resolved.push(ResolvedAbout::Text(t)),
                     AboutBlock::Image(url) => match remote_image_status(s, &url, 600.0, scale) {
                         RemoteImageStatus::Ready(img) => {
@@ -2712,14 +2738,20 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                         RemoteImageStatus::Loading => {
                             resolved.push(ResolvedAbout::ImageLoading(idx));
                         }
-                        RemoteImageStatus::Failed => {
-                            if let Some(ResolvedAbout::Text(prev)) = resolved.last_mut() {
+                        RemoteImageStatus::Failed => match resolved.last_mut() {
+                            Some(ResolvedAbout::Text(prev)) => {
                                 strip_trailing_short_caption(prev);
                                 if prev.is_empty() {
                                     resolved.pop();
                                 }
                             }
-                        }
+                            Some(ResolvedAbout::Heading(_, prev))
+                                if is_short_colon_caption(prev) =>
+                            {
+                                resolved.pop();
+                            }
+                            _ => {}
+                        },
                     },
                 }
             }
@@ -2733,8 +2765,21 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                 );
             } else {
                 let mut body = col().w_full().gap(10.0);
-                for item in resolved {
+                for (pos, item) in resolved.into_iter().enumerate() {
                     match item {
+                        ResolvedAbout::Heading(idx, h) => {
+                            let heading_el = text(h)
+                                .key(format!("sg-about-heading-{idx}"))
+                                .font(type_section().lh(scaled(18.0)))
+                                .color(FG)
+                                .w_full()
+                                .wrap();
+                            body = body.child(if pos == 0 {
+                                heading_el
+                            } else {
+                                el().w_full().pt(6.0).child(heading_el)
+                            });
+                        }
                         ResolvedAbout::Text(t) => {
                             body = body.child(
                                 text(t)
@@ -2914,6 +2959,64 @@ fn facts_card(
         .child(grid)
 }
 
+fn reconcile_spec_fit(
+    fit: Option<&str>,
+    specs: Option<&[StoreSpec]>,
+    show_recommended: bool,
+) -> Option<&'static str> {
+    let raw = fit?;
+    let Some(list) = specs else {
+        return match raw {
+            "recommended" if show_recommended => Some("recommended"),
+            "recommended" | "minimum" => Some("minimum"),
+            "below" => Some("below"),
+            _ => None,
+        };
+    };
+    let mut any_below = false;
+    let mut core_unjudged = false;
+    let mut core_only_minimum = false;
+    for s in list {
+        let is_core = s.label.eq_ignore_ascii_case("OS")
+            || s.label.eq_ignore_ascii_case("Processor")
+            || s.label.eq_ignore_ascii_case("Graphics")
+            || s.label.eq_ignore_ascii_case("Memory");
+        if !is_core {
+            continue;
+        }
+        let has_min = s
+            .minimum
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|v| !v.is_empty());
+        let has_rec = show_recommended
+            && s.recommended
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|v| !v.is_empty());
+        if !has_min && !has_rec {
+            continue;
+        }
+        match s.meets.as_deref() {
+            Some("below") => any_below = true,
+            Some("minimum") if has_rec => core_only_minimum = true,
+            Some("recommended") | Some("minimum") => {}
+            _ => core_unjudged = true,
+        }
+    }
+    if any_below || raw == "below" {
+        return Some("below");
+    }
+    if core_unjudged {
+        return None;
+    }
+    match raw {
+        "recommended" if show_recommended && !core_only_minimum => Some("recommended"),
+        "recommended" | "minimum" => Some("minimum"),
+        _ => None,
+    }
+}
+
 fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     let specs = game.map(|g| g.specs.as_slice());
     let fit = game.and_then(|g| g.fit.as_deref());
@@ -2926,11 +3029,9 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
         })
     });
 
-    let verdict_badge = fit.and_then(|v| match v {
-        "recommended" if show_recommended => {
-            Some(status_badge("Runs at Recommended".into(), BadgeTone::Good))
-        }
-        "recommended" | "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
+    let verdict_badge = reconcile_spec_fit(fit, specs, show_recommended).and_then(|v| match v {
+        "recommended" => Some(status_badge("Runs at Recommended".into(), BadgeTone::Good)),
+        "minimum" => Some(status_badge("Meets Minimum".into(), BadgeTone::Neutral)),
         "below" => Some(status_badge("Below Minimum".into(), BadgeTone::Bad)),
         _ => None,
     });
@@ -4626,6 +4727,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         rt.update(|_, tx| {
+            tx.scroll_to_instant("sg-right-col", 0.0, 240.0);
             tx.scroll_to_instant("room-store-scroll", 0.0, 320.0);
         });
         rt.frame(2.0 / 60.0);
@@ -4644,6 +4746,15 @@ mod tests {
             "top bar backing must cover full titlebar height: {fade_rect:?}"
         );
 
+        let (solid_rect, solid_op) = rt
+            .presented("shell-top-bar-solid")
+            .expect("shell-top-bar-solid must cover full titlebar height opaquely");
+        assert!(solid_op > 0.99);
+        assert!(solid_rect[0].abs() <= 1.0);
+        assert!(solid_rect[1].abs() <= 1.0);
+        assert!(solid_rect[2] >= 1295.0);
+        assert!((solid_rect[3] - TITLEBAR_HEIGHT).abs() <= 0.5);
+
         let (tools_rect, _) = rt
             .presented("titlebar-tools")
             .expect("titlebar-tools presented");
@@ -4655,9 +4766,13 @@ mod tests {
                 inst.rect[0] <= 1.0
                     && inst.rect[1] <= 1.0
                     && inst.rect[2] >= 1295.0
-                    && (inst.rect[3] - fade_rect[3]).abs() <= 1.0
+                    && (inst.rect[3] - TITLEBAR_HEIGHT).abs() <= 1.0
+                    && inst.fill[0] <= 0.01
+                    && inst.fill[1] <= 0.01
+                    && inst.fill[2] <= 0.01
+                    && inst.fill[3] >= 0.999
             })
-            .expect("shell-top-fade draw instance");
+            .expect("opaque shell-top-bar-solid draw instance");
         let nav_idx = rt
             .instances
             .iter()
@@ -4782,5 +4897,174 @@ mod tests {
         ] {
             assert!(!a11y.contains(bad), "a11y must not contain {bad:?}: {a11y}");
         }
+    }
+
+    #[test]
+    fn specs_card_does_not_claim_recommended_when_core_row_is_unjudged() {
+        use crate::shell;
+        use exo_rpc::StoreSpec;
+        use rune::{Env, Runtime};
+
+        let valheim_specs = |cpu_meets: Option<&str>, mem_meets: Option<&str>| {
+            vec![
+                StoreSpec {
+                    label: "OS".into(),
+                    minimum: Some("Windows 10".into()),
+                    recommended: Some("Windows 10".into()),
+                    mine: Some("Windows 11".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Processor".into(),
+                    minimum: Some("2.6 GHz Quad Core".into()),
+                    recommended: Some("i5 3GHz or Ryzen 5 3GHz".into()),
+                    mine: Some("Ryzen 5 5600X".into()),
+                    meets: cpu_meets.map(Into::into),
+                },
+                StoreSpec {
+                    label: "Graphics".into(),
+                    minimum: Some("GTX 950 · HD 7970".into()),
+                    recommended: Some("GTX 1060 · RX 580".into()),
+                    mine: Some("RTX 3070".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Memory".into(),
+                    minimum: Some("8 GB".into()),
+                    recommended: Some("16 GB".into()),
+                    mine: Some("16 GB".into()),
+                    meets: mem_meets.map(Into::into),
+                },
+                StoreSpec {
+                    label: "Storage".into(),
+                    minimum: Some("1 GB".into()),
+                    recommended: Some("1 GB".into()),
+                    mine: Some("625 GB free".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "DirectX".into(),
+                    minimum: Some("DirectX 11".into()),
+                    recommended: Some("DirectX 11".into()),
+                    mine: Some("DirectX 12".into()),
+                    meets: Some("recommended".into()),
+                },
+                StoreSpec {
+                    label: "Network".into(),
+                    minimum: None,
+                    recommended: Some("Broadband".into()),
+                    mine: Some("Online".into()),
+                    meets: Some("recommended".into()),
+                },
+            ]
+        };
+
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Store);
+        s.open_store_game("892970");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "892970".into(),
+            name: "Valheim".into(),
+            fit: Some("recommended".into()),
+            specs: valheim_specs(None, Some("recommended")),
+            ..Default::default()
+        });
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y_unjudged = rt.a11y_json();
+        assert!(a11y_unjudged.contains("Ryzen 5 5600X"));
+        assert!(
+            !a11y_unjudged.contains("Runs at Recommended"),
+            "badge must not claim Runs at Recommended when Processor row is unjudged: {a11y_unjudged}"
+        );
+        assert!(!a11y_unjudged.contains("Meets Minimum"));
+
+        rt.update(|st, _| {
+            if let Some(ref mut g) = st.store_game {
+                g.specs = valheim_specs(Some("recommended"), Some("recommended"));
+            }
+        });
+        rt.frame(2.0 / 60.0);
+        assert!(rt.a11y_json().contains("Runs at Recommended"));
+
+        rt.update(|st, _| {
+            if let Some(ref mut g) = st.store_game {
+                g.fit = Some("below".into());
+                g.specs = valheim_specs(None, Some("below"));
+            }
+        });
+        rt.frame(3.0 / 60.0);
+        assert!(rt.a11y_json().contains("Below Minimum"));
+    }
+
+    #[test]
+    fn about_card_renders_section_headings_with_section_style_and_spacing() {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use crate::shell;
+        use rune::{Env, ImageCache, Runtime};
+
+        let raw_about = "## Medieval Paris, Where the Tolling Bells Herald the End\n\n1499. Paris is engulfed in flames.\n\n## Satisfying Whip Action\n\nCastlevania's iconic whip action is more satisfying than ever!\n\n## Broken clip:\n\n![image](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4231820/extras/broken.png)\n\n## Diverse Bosses and the Arcana System\n\nFace-off against legendary bosses.";
+        let blocks = parse_about_blocks(raw_about);
+        assert!(matches!(
+            blocks.first(),
+            Some(AboutBlock::Heading(h)) if h == "Medieval Paris, Where the Tolling Bells Herald the End"
+        ));
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            AboutBlock::Heading(h) if h == "Satisfying Whip Action"
+        )));
+        assert!(blocks.iter().any(|b| matches!(
+            b,
+            AboutBlock::Heading(h) if h == "Diverse Bosses and the Arcana System"
+        )));
+
+        let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 32 << 20);
+        let mut s = AppState::with_demo_games();
+        s.image_cache = Some(cache);
+        let mut game = StoreGame {
+            ok: true,
+            app_id: "4231820".into(),
+            name: "Castlevania: Belmont's Curse".into(),
+            description: Some(raw_about.into()),
+            screenshots: vec!["https://shared.akamai.steamstatic.com/s0.jpg".into()],
+            ..Default::default()
+        };
+        sanitize_store_game(&mut game);
+        s.switch_room(Room::Store);
+        s.open_store_game("4231820");
+        s.store_game = Some(game);
+
+        let dim = bucket_dim(600.0);
+        let bad_url = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4231820/extras/broken.png";
+        let bad_key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(bad_url));
+        s.images
+            .borrow_mut()
+            .insert(bad_key, None, CacheRoom::Store, dim, 1.0);
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let (h0_rect, _) = rt
+            .presented("sg-about-heading-0")
+            .expect("first section heading must be presented");
+        let (h2_rect, _) = rt
+            .presented("sg-about-heading-2")
+            .expect("second section heading must be presented");
+        assert!(
+            h2_rect[1] > h0_rect[1] + h0_rect[3] + 16.0,
+            "subsequent section heading must sit below previous paragraph with spacing: h0={h0_rect:?} h2={h2_rect:?}"
+        );
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("Satisfying Whip Action"));
+        assert!(a11y.contains("Diverse Bosses and the Arcana System"));
+        assert!(!a11y.contains("## "));
+        assert!(!a11y.contains("Broken clip:"));
     }
 }

@@ -1,3 +1,6 @@
+use crate::discord_admin::{
+    SHOP_ANIM_FRAME_STEP_SECS, ShopAnimClip, ShopAnimSlot, decode_shop_anim_frames,
+};
 use crate::discord_state::DiscordPlace;
 use crate::state::{AppState, HostStatus, Room};
 use exo_rpc::{
@@ -31,11 +34,16 @@ use exo_rpc::{
 use rune::{Image, Pixels, Player, PlayerState, Shape, TextEdit, Tx, Waker};
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+#[cfg(windows)]
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MAX_INLINE_GIF_PLAYERS: usize = 4;
+const MAX_CHAT_ANIM_DECODES: usize = 2;
+const MAX_CHAT_ANIM_CACHE_ENTRIES: usize = 24;
+const MAX_CHAT_ANIM_CACHE_BYTES: usize = 24 << 20;
 const MAX_LOTTIE_SHAPE_CACHE: usize = 64;
 const MAX_STILL_FRAME_CACHE: usize = 32;
 const GIF_SEARCH_DEBOUNCE_SECS: f64 = 0.28;
@@ -49,9 +57,97 @@ pub struct GifPlayerEntry {
     pub last_playing: bool,
 }
 
+pub struct ChatAnimPlayback {
+    pub msg_id: String,
+    pub clip: ShopAnimClip,
+    pub started_at: Option<f64>,
+    pub shown_frame: usize,
+    pub finished: bool,
+    pub last_used: u64,
+}
+
+#[cfg(windows)]
+struct ChatAnimJob {
+    cache_key: String,
+    url: String,
+    dir: PathBuf,
+    max_w: u32,
+    max_h: u32,
+    handle: rune::AppHandle<AppState>,
+}
+
+#[cfg(windows)]
+static CHAT_ANIM_QUEUE: LazyLock<Mutex<(VecDeque<ChatAnimJob>, usize)>> =
+    LazyLock::new(|| Mutex::new((VecDeque::new(), 0)));
+
+fn insert_chat_anim_slot(chat: &DiscordChatState, key: String, slot: ShopAnimSlot) {
+    let mut map = chat.chat_anim_clips.borrow_mut();
+    let mut order = chat.chat_anim_clip_order.borrow_mut();
+    map.insert(key.clone(), slot);
+    order.retain(|k| k != &key);
+    order.push_back(key);
+    let total_bytes = |m: &HashMap<String, ShopAnimSlot>| -> usize {
+        m.values()
+            .map(|s| match s {
+                ShopAnimSlot::Ready(c) => c.decoded_bytes,
+                _ => 0,
+            })
+            .sum()
+    };
+    while map.len() > MAX_CHAT_ANIM_CACHE_ENTRIES
+        || (map.len() > 1 && total_bytes(&map) > MAX_CHAT_ANIM_CACHE_BYTES)
+    {
+        let Some(oldest) = order.pop_front() else {
+            break;
+        };
+        map.remove(&oldest);
+    }
+}
+
+#[cfg(windows)]
+fn enqueue_chat_anim_decode(job: ChatAnimJob) {
+    let mut guard = CHAT_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.0.push_back(job);
+    if guard.1 >= MAX_CHAT_ANIM_DECODES {
+        return;
+    }
+    guard.1 += 1;
+    drop(guard);
+    let _ = std::thread::Builder::new()
+        .name("exo-chat-anim".into())
+        .spawn(|| {
+            loop {
+                let job = {
+                    let mut g = CHAT_ANIM_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(next) = g.0.pop_front() else {
+                        g.1 = g.1.saturating_sub(1);
+                        return;
+                    };
+                    next
+                };
+                let decoded = exo_rpc::remote_art::fetch_cached_image(&job.url, &job.dir)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .and_then(|bytes| decode_shop_anim_frames(&bytes, job.max_w, job.max_h));
+                let key = job.cache_key;
+                job.handle.update_if(move |s, _| {
+                    let slot = match decoded {
+                        Some(d) => ShopAnimSlot::Ready(ShopAnimClip::from_decoded(d)),
+                        None => ShopAnimSlot::Failed,
+                    };
+                    insert_chat_anim_slot(&s.discord.chat, key, slot);
+                    s.discord.chat.gif_state_rev = s.discord.chat.gif_state_rev.saturating_add(1);
+                    s.room == Room::Discord && !s.discord.shop_open
+                });
+            }
+        });
+}
+
 #[derive(Default)]
 pub struct DiscordGifPool {
     pub players: HashMap<String, GifPlayerEntry>,
+    pub anims: HashMap<String, ChatAnimPlayback>,
+    pub anim_epoch: Option<f64>,
+    pub anim_next_tick: Option<f64>,
     pub picker_player: Option<(String, String, Player, bool)>,
     pub animated_gif_lru: Vec<(String, String, u64)>,
     pub seq: u64,
@@ -59,7 +155,147 @@ pub struct DiscordGifPool {
 
 impl DiscordGifPool {
     pub fn is_empty(&self) -> bool {
-        self.players.is_empty() && self.picker_player.is_none() && self.animated_gif_lru.is_empty()
+        self.players.is_empty()
+            && self.anims.is_empty()
+            && self.picker_player.is_none()
+            && self.animated_gif_lru.is_empty()
+    }
+
+    pub fn has_active_anims(&self) -> bool {
+        self.anims
+            .values()
+            .any(|a| a.clip.is_animated() && !a.finished)
+    }
+
+    pub fn bind_anim(&mut self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+        if !clip.is_animated() {
+            return false;
+        }
+        self.seq = self.seq.saturating_add(1);
+        let seq = self.seq;
+        if let Some(existing) = self.anims.get_mut(key) {
+            if existing.clip.pixels.signature().0 == clip.pixels.signature().0 {
+                existing.last_used = seq;
+                existing.msg_id = msg_id.to_string();
+                return true;
+            }
+            self.anims.remove(key);
+        }
+        self.evict_for_slot(MAX_INLINE_GIF_PLAYERS.saturating_sub(1));
+        if let Some(first) = clip.frames.first() {
+            clip.pixels.set(clip.width, clip.height, first.rgba.clone());
+        }
+        self.anims.insert(
+            key.to_string(),
+            ChatAnimPlayback {
+                msg_id: msg_id.to_string(),
+                clip: clip.clone(),
+                started_at: self.anim_epoch,
+                shown_frame: 0,
+                finished: false,
+                last_used: seq,
+            },
+        );
+        true
+    }
+
+    pub fn unbind_anim(&mut self, key: &str) {
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
+    }
+
+    pub fn step_anims(&mut self, now: f64) -> Option<f64> {
+        let mut any_running = false;
+        let mut min_next_due: Option<f64> = None;
+        let step_due = self.anim_next_tick.is_none_or(|due| now >= due);
+        let epoch = *self.anim_epoch.get_or_insert(now);
+        for entry in self.anims.values_mut() {
+            if !entry.clip.is_animated() || entry.finished {
+                continue;
+            }
+            let started = *entry.started_at.get_or_insert(epoch);
+            let elapsed = (now - started).max(0.0);
+            if step_due {
+                match entry.clip.frame_index_at(elapsed) {
+                    Some(idx) => {
+                        if idx != entry.shown_frame {
+                            entry.shown_frame = idx;
+                            if let Some(frame) = entry.clip.frames.get(idx) {
+                                entry.clip.pixels.set(
+                                    entry.clip.width,
+                                    entry.clip.height,
+                                    frame.rgba.clone(),
+                                );
+                            }
+                        }
+                        if let Some(next_elapsed) =
+                            entry.clip.next_change_after(elapsed, entry.shown_frame)
+                        {
+                            let due = (started + next_elapsed).max(now + SHOP_ANIM_FRAME_STEP_SECS);
+                            min_next_due = Some(min_next_due.map_or(due, |cur| cur.min(due)));
+                            any_running = true;
+                        } else {
+                            entry.finished = true;
+                        }
+                    }
+                    None => {
+                        entry.finished = true;
+                    }
+                }
+            } else {
+                any_running = true;
+            }
+        }
+        if !any_running {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+            return None;
+        }
+        if step_due {
+            let next = min_next_due.unwrap_or(now + SHOP_ANIM_FRAME_STEP_SECS);
+            self.anim_next_tick = Some(next);
+            Some(next)
+        } else {
+            self.anim_next_tick
+        }
+    }
+
+    pub fn sync_video_wakers(&mut self, waker: Option<Waker>) {
+        let driven_by_anims = self.has_active_anims();
+        for entry in self.players.values() {
+            let ready = matches!(
+                entry.player.state(),
+                PlayerState::Ready | PlayerState::Playing
+            );
+            if driven_by_anims && ready {
+                entry.player.set_waker(std::sync::Arc::new(|| {}));
+            } else if let Some(ref w) = waker {
+                entry.player.set_waker(w.clone());
+            }
+        }
+    }
+
+    pub fn retain_only_keys(&mut self, keep: &HashSet<String>) {
+        let drop_players: Vec<String> = self
+            .players
+            .keys()
+            .filter(|k| !keep.contains(*k))
+            .cloned()
+            .collect();
+        for k in drop_players {
+            if let Some(old) = self.players.remove(&k) {
+                old.player.pause();
+            }
+        }
+        self.anims.retain(|k, _| keep.contains(k));
+        self.animated_gif_lru.retain(|(k, _, _)| keep.contains(k));
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
     }
 
     pub fn acquire_inline_player(
@@ -151,9 +387,14 @@ impl DiscordGifPool {
     }
 
     fn evict_for_slot(&mut self, max_remaining: usize) {
-        while self.players.len() + self.animated_gif_lru.len() > max_remaining {
+        while self.players.len() + self.anims.len() + self.animated_gif_lru.len() > max_remaining {
             let oldest_player = self
                 .players
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, e)| (k.clone(), e.last_used));
+            let oldest_anim = self
+                .anims
                 .iter()
                 .min_by_key(|(_, e)| e.last_used)
                 .map(|(k, e)| (k.clone(), e.last_used));
@@ -163,26 +404,49 @@ impl DiscordGifPool {
                 .enumerate()
                 .min_by_key(|(_, (_, _, s))| *s)
                 .map(|(i, (_, _, s))| (i, *s));
-            match (oldest_player, oldest_gif) {
-                (Some((pk, ps)), Some((gi, gs))) => {
-                    if ps <= gs {
-                        if let Some(old) = self.players.remove(&pk) {
-                            old.player.pause();
-                        }
-                    } else {
-                        self.animated_gif_lru.remove(gi);
-                    }
-                }
-                (Some((pk, _)), None) => {
-                    if let Some(old) = self.players.remove(&pk) {
+            let mut best_seq = u64::MAX;
+            let mut kind = 0u8;
+            if let Some((_, s)) = &oldest_player
+                && *s <= best_seq
+            {
+                best_seq = *s;
+                kind = 1;
+            }
+            if let Some((_, s)) = &oldest_anim
+                && *s <= best_seq
+            {
+                best_seq = *s;
+                kind = 2;
+            }
+            if let Some((_, s)) = &oldest_gif
+                && *s <= best_seq
+            {
+                kind = 3;
+            }
+            match kind {
+                1 => {
+                    if let Some((pk, _)) = oldest_player
+                        && let Some(old) = self.players.remove(&pk)
+                    {
                         old.player.pause();
                     }
                 }
-                (None, Some((gi, _))) => {
-                    self.animated_gif_lru.remove(gi);
+                2 => {
+                    if let Some((ak, _)) = oldest_anim {
+                        self.anims.remove(&ak);
+                    }
                 }
-                (None, None) => break,
+                3 => {
+                    if let Some((gi, _)) = oldest_gif {
+                        self.animated_gif_lru.remove(gi);
+                    }
+                }
+                _ => break,
             }
+        }
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
         }
     }
 
@@ -202,12 +466,22 @@ impl DiscordGifPool {
         if let Some(entry) = self.players.remove(key) {
             entry.player.pause();
         }
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
+        }
         self.animated_gif_lru.retain(|(k, _, _)| k != key);
     }
 
     pub fn remove_inline(&mut self, key: &str) {
         if let Some(entry) = self.players.remove(key) {
             entry.player.pause();
+        }
+        self.anims.remove(key);
+        if self.anims.is_empty() {
+            self.anim_epoch = None;
+            self.anim_next_tick = None;
         }
         self.animated_gif_lru.retain(|(k, _, _)| k != key);
     }
@@ -224,6 +498,16 @@ impl DiscordGifPool {
             if let Some(entry) = self.players.remove(&key) {
                 entry.player.pause();
                 removed = true;
+            }
+        }
+        let prev_anims = self.anims.len();
+        self.anims
+            .retain(|_, entry| visible_ids.contains(entry.msg_id.as_str()));
+        if self.anims.len() != prev_anims {
+            removed = true;
+            if self.anims.is_empty() {
+                self.anim_epoch = None;
+                self.anim_next_tick = None;
             }
         }
         let prev_len = self.animated_gif_lru.len();
@@ -282,6 +566,9 @@ impl DiscordGifPool {
         for (_, entry) in self.players.drain() {
             entry.player.pause();
         }
+        self.anims.clear();
+        self.anim_epoch = None;
+        self.anim_next_tick = None;
         if let Some((_, _, p, _)) = self.picker_player.take() {
             p.pause();
         }
@@ -1589,6 +1876,9 @@ pub struct DiscordChatState {
     pub gif_manual_play: HashSet<String>,
     pub gif_state_rev: u64,
     pub gif_pool: RefCell<DiscordGifPool>,
+    pub chat_anim_clips: RefCell<HashMap<String, ShopAnimSlot>>,
+    pub chat_anim_clip_order: RefCell<VecDeque<String>>,
+    pub visible_message_range: Option<(String, std::ops::Range<usize>)>,
     pub lottie_shapes: RefCell<HashMap<String, Option<Shape>>>,
     pub still_frames: RefCell<HashMap<(u64, u64), Pixels>>,
     pub friends_badge_count: u32,
@@ -1644,6 +1934,9 @@ impl DiscordChatState {
             gif_manual_play: HashSet::new(),
             gif_state_rev: 0,
             gif_pool: RefCell::new(DiscordGifPool::default()),
+            chat_anim_clips: RefCell::new(HashMap::new()),
+            chat_anim_clip_order: RefCell::new(VecDeque::new()),
+            visible_message_range: None,
             lottie_shapes: RefCell::new(HashMap::new()),
             still_frames: RefCell::new(HashMap::new()),
             friends_badge_count: 0,
@@ -4131,6 +4424,7 @@ impl AppState {
 
     pub fn discord_gif_auto_play(&self) -> bool {
         self.room == Room::Discord
+            && !self.discord.shop_open
             && self.chrome.window_focused
             && !self.discord_reduce_motion()
             && self.discord.settings_ext.user.gif_auto_play
@@ -4138,8 +4432,155 @@ impl AppState {
 
     pub fn discord_gif_should_play(&self, gif_key: &str) -> bool {
         self.room == Room::Discord
+            && !self.discord.shop_open
             && self.chrome.window_focused
             && (self.discord_gif_auto_play() || self.discord.chat.gif_manual_play.contains(gif_key))
+    }
+
+    pub fn discord_msg_is_visible(&self, msg_id: &str) -> bool {
+        let Some((ref cid, ref range)) = self.discord.chat.visible_message_range else {
+            return true;
+        };
+        if self.active_chat_channel_id().as_deref() != Some(cid.as_str()) {
+            return true;
+        }
+        let Some(list) = self.discord.chat.messages_by_channel.get(cid) else {
+            return true;
+        };
+        if list.is_empty() || range.is_empty() {
+            return true;
+        }
+        let start = range.start.min(list.len());
+        let end = range.end.min(list.len());
+        list[start..end].iter().any(|m| m.id == msg_id)
+    }
+
+    pub fn discord_gif_should_play_msg(&self, gif_key: &str, msg_id: &str) -> bool {
+        self.discord_gif_should_play(gif_key) && self.discord_msg_is_visible(msg_id)
+    }
+
+    pub fn discord_chat_anim_cache_key(url: &str, max_w: u32, max_h: u32) -> String {
+        let mw = max_w.clamp(32, 420);
+        let mh = max_h.clamp(32, 320);
+        format!(
+            "chat-anim:{}@{mw}x{mh}",
+            exo_rpc::remote_art::canonical_cache_key(url)
+        )
+    }
+
+    pub fn discord_chat_anim_clip_status(
+        &self,
+        url: &str,
+        max_w: u32,
+        max_h: u32,
+    ) -> Option<ShopAnimSlot> {
+        exo_rpc::remote_art::parse_allowed_https(url)?;
+        let mw = max_w.clamp(32, 420);
+        let mh = max_h.clamp(32, 320);
+        let anim_key = Self::discord_chat_anim_cache_key(url, mw, mh);
+        let cached = self
+            .discord
+            .chat
+            .chat_anim_clips
+            .borrow()
+            .get(&anim_key)
+            .cloned();
+        if let Some(slot) = cached {
+            return Some(slot);
+        }
+
+        #[cfg(windows)]
+        if let (Some(dir), Some(handle)) = (self.remote_cache_dir.clone(), self.handle.clone()) {
+            insert_chat_anim_slot(&self.discord.chat, anim_key.clone(), ShopAnimSlot::Loading);
+            enqueue_chat_anim_decode(ChatAnimJob {
+                cache_key: anim_key,
+                url: url.to_string(),
+                dir,
+                max_w: mw,
+                max_h: mh,
+                handle,
+            });
+            return Some(ShopAnimSlot::Loading);
+        }
+
+        if let Some(ref dir) = self.remote_cache_dir {
+            let cached_path = exo_rpc::remote_art::cache_path_for(dir, url);
+            #[cfg(test)]
+            let path = if !cached_path.is_file()
+                && let Some(fetcher) = self.test_remote_fetcher.as_ref()
+                && let Some(fetched) = fetcher(url, dir)
+            {
+                fetched
+            } else {
+                cached_path
+            };
+            #[cfg(not(test))]
+            let path = cached_path;
+            if path.is_file()
+                && let Ok(bytes) = std::fs::read(&path)
+                && let Some(decoded) = decode_shop_anim_frames(&bytes, mw, mh)
+            {
+                let clip = ShopAnimClip::from_decoded(decoded);
+                let slot = ShopAnimSlot::Ready(clip);
+                insert_chat_anim_slot(&self.discord.chat, anim_key, slot.clone());
+                return Some(slot);
+            }
+            if path.is_file() {
+                insert_chat_anim_slot(&self.discord.chat, anim_key, ShopAnimSlot::Failed);
+                return Some(ShopAnimSlot::Failed);
+            }
+        }
+        None
+    }
+
+    pub fn discord_chat_anim_slot_tag(
+        &self,
+        url: &str,
+        max_w: u32,
+        max_h: u32,
+    ) -> (u8, u32, u32, bool) {
+        let Some(slot) = self.discord_chat_anim_clip_status(url, max_w, max_h) else {
+            return (0, 0, 0, false);
+        };
+        match slot {
+            ShopAnimSlot::Loading => (1, 0, 0, false),
+            ShopAnimSlot::Ready(clip) => (2, clip.natural_w, clip.natural_h, clip.is_animated()),
+            ShopAnimSlot::Failed => (3, 0, 0, false),
+        }
+    }
+
+    pub fn bind_discord_chat_anim(&self, key: &str, msg_id: &str, clip: &ShopAnimClip) -> bool {
+        self.discord
+            .chat
+            .gif_pool
+            .borrow_mut()
+            .bind_anim(key, msg_id, clip)
+    }
+
+    pub fn unbind_discord_chat_anim(&self, key: &str) {
+        self.discord.chat.gif_pool.borrow_mut().unbind_anim(key);
+    }
+
+    pub fn static_clip_frame_pixels(&self, clip: &ShopAnimClip) -> Pixels {
+        let sig = clip.pixels.signature();
+        let cached = self.discord.chat.still_frames.borrow().get(&sig).cloned();
+        if let Some(px) = cached {
+            return px;
+        }
+        let px = Pixels::new();
+        if let Some(first) = clip.frames.first()
+            && clip.width > 0
+            && clip.height > 0
+            && !first.rgba.is_empty()
+        {
+            px.set(clip.width, clip.height, first.rgba.clone());
+        }
+        let mut cache = self.discord.chat.still_frames.borrow_mut();
+        if cache.len() >= MAX_STILL_FRAME_CACHE {
+            cache.clear();
+        }
+        cache.insert(sig, px.clone());
+        px
     }
 
     pub fn discord_emoji_should_animate(&self, hovered: bool) -> bool {
@@ -4199,8 +4640,9 @@ impl AppState {
 
     pub fn static_frame_pixels(&self, img: &Image) -> Pixels {
         let sig = img.pixels().signature();
-        if let Some(px) = self.discord.chat.still_frames.borrow().get(&sig) {
-            return px.clone();
+        let cached = self.discord.chat.still_frames.borrow().get(&sig).cloned();
+        if let Some(px) = cached {
+            return px;
         }
         let (w, h, rgba) = img.pixels().to_rgba8();
         let px = Pixels::new();
@@ -4220,7 +4662,9 @@ impl AppState {
         channel_id: &str,
         visible: std::ops::Range<usize>,
     ) -> bool {
-        if self.discord.chat.gif_pool.borrow().is_empty() {
+        self.discord.chat.visible_message_range = Some((channel_id.to_string(), visible.clone()));
+        let empty = self.discord.chat.gif_pool.borrow().is_empty();
+        if empty {
             return false;
         }
         let visible_ids: HashSet<&str> = self
@@ -4263,6 +4707,17 @@ impl AppState {
             self.retry_remote_image(p, max_dim);
         }
         if let Some(a) = anim_url {
+            let prefix = format!("chat-anim:{}@", exo_rpc::remote_art::canonical_cache_key(a));
+            self.discord
+                .chat
+                .chat_anim_clips
+                .borrow_mut()
+                .retain(|k, _| !k.starts_with(&prefix));
+            self.discord
+                .chat
+                .chat_anim_clip_order
+                .borrow_mut()
+                .retain(|k| !k.starts_with(&prefix));
             self.retry_remote_image(a, max_dim);
         }
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
@@ -4277,6 +4732,7 @@ impl AppState {
     pub fn clear_discord_gif_players(&mut self) {
         self.discord.chat.gif_pool.borrow_mut().clear_all();
         self.discord.chat.gif_manual_play.clear();
+        self.discord.chat.visible_message_range = None;
         self.discord.chat.hovered_message_id = None;
         self.discord.chat.gif_state_rev = self.discord.chat.gif_state_rev.saturating_add(1);
     }
@@ -4313,8 +4769,11 @@ impl AppState {
 
     pub fn tick_discord_media(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        if !self.chrome.window_focused || self.room != Room::Discord {
-            if !self.discord.chat.gif_pool.borrow().is_empty() {
+        let chat_active =
+            self.chrome.window_focused && self.room == Room::Discord && !self.discord.shop_open;
+        if !chat_active {
+            let has_pool = !self.discord.chat.gif_pool.borrow().is_empty();
+            if has_pool {
                 self.discord.chat.gif_pool.borrow_mut().clear_all();
             }
         } else {
@@ -4322,12 +4781,31 @@ impl AppState {
                 && self.discord.chat.picker.tab == ExpressionTab::Gif
                 && self.discord.chat.picker.hovered_gif_key.is_some()
                 && !self.discord_reduce_motion();
-            if !picker_active && self.discord.chat.gif_pool.borrow().picker_player.is_some() {
+            let has_picker = self.discord.chat.gif_pool.borrow().picker_player.is_some();
+            if !picker_active && has_picker {
                 self.discord
                     .chat
                     .gif_pool
                     .borrow_mut()
                     .clear_picker_player();
+            }
+            if !self.discord_gif_auto_play() {
+                let manual = self.discord.chat.gif_manual_play.clone();
+                self.discord
+                    .chat
+                    .gif_pool
+                    .borrow_mut()
+                    .retain_only_keys(&manual);
+            }
+            let next_anim_wake = self.discord.chat.gif_pool.borrow_mut().step_anims(now);
+            let waker = self.store_ext.waker.clone();
+            self.discord
+                .chat
+                .gif_pool
+                .borrow_mut()
+                .sync_video_wakers(waker);
+            if let Some(due) = next_anim_wake {
+                tx.wake_at(due);
             }
         }
         let queued: Vec<String> = {

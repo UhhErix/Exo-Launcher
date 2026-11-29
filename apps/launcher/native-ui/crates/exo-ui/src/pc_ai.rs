@@ -843,7 +843,6 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
         .key(key)
         .role("button")
         .label(title)
-        .expanded(open)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .focus_ring(2.0, 0.0, FG)
@@ -2738,7 +2737,6 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     };
 
     let busy_now = gaming || testing || s.pc.auto_tune_running;
-    let sessions_open = s.pc.part_menu == Some(PcPartMenu::Sessions);
     let header = row()
         .key("exo-ai-head")
         .w_full()
@@ -2776,7 +2774,6 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .child(
                     Btn::secondary("exo-ai-sessions-btn", "Sessions")
                         .compact()
-                        .expanded(sessions_open)
                         .on_press_tx(|s: &mut AppState, tx| {
                             toggle_part_menu(s, PcPartMenu::Sessions, tx);
                         }),
@@ -5778,5 +5775,71 @@ mod tests {
         let a11y_after = rt.a11y_json();
         assert!(a11y_after.contains("All gaming optimizations are applied."));
         assert!(!a11y_after.contains("Not tuned yet"));
+    }
+
+    #[test]
+    fn exo_ai_live_tiles_and_sessions_button_expose_invoke_pattern() {
+        let s = proof_state();
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+
+        let tree = rt.accessibility_tree();
+        for label in [
+            "Processor",
+            "Graphics",
+            "Memory",
+            "Drives",
+            "Network",
+            "Display",
+            "Sessions",
+        ] {
+            let (_, node) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
+                })
+                .unwrap_or_else(|| panic!("missing Exo AI button {label}"));
+            assert!(
+                node.supports_action(rune::accesskit::Action::Click),
+                "{label} must support Click/Invoke"
+            );
+            assert!(
+                node.is_expanded().is_none(),
+                "{label} must not set expanded state that suppresses UIA InvokePattern"
+            );
+            assert!(
+                node.toggled().is_none(),
+                "{label} must not set toggled state that replaces UIA InvokePattern"
+            );
+        }
+
+        assert!(
+            rt.accessibility_action("live-tile-cpu", rune::accesskit::Action::Click, None),
+            "invoking live-tile-cpu must succeed"
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::Cpu)
+        );
+
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert!(rt.state.pc.part_menu.is_none());
+
+        assert!(
+            rt.accessibility_action("exo-ai-sessions-btn", rune::accesskit::Action::Click, None),
+            "invoking exo-ai-sessions-btn must succeed"
+        );
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::Sessions)
+        );
     }
 }

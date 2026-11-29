@@ -94,21 +94,52 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let attach = s.wp4.report_attach_logs;
     let showing = s.wp4.report_showing_excerpt;
-    let toggle_link = Btn::quiet(
-        "report-toggle-preview",
-        if showing {
-            "Hide what’s sent"
+    let toggle_label = if showing {
+        "Hide what’s sent"
+    } else {
+        "Show what’s sent"
+    };
+    let toggle_link = {
+        let base = row()
+            .key("report-toggle-preview")
+            .role("button")
+            .label(toggle_label)
+            .h(exo_kit::BTN_H_COMPACT)
+            .pl(0.0)
+            .pr(8.0)
+            .center_y()
+            .radius(RADIUS_SMALL)
+            .focusable(attach)
+            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .cursor(if attach {
+                Cursor::Pointer
+            } else {
+                Cursor::NotAllowed
+            })
+            .opacity(if attach { 1.0 } else { DISABLED_ALPHA })
+            .child(
+                text(toggle_label)
+                    .key("report-toggle-preview-label")
+                    .font(type_control())
+                    .color(fg_muted()),
+            );
+        if attach {
+            base.hit()
+                .press_on_down()
+                .press_scale(exo_kit::PRESS_SCALE)
+                .hover(exo_kit::hover_fill())
+                .press(exo_kit::pressed_fill())
+                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .motion(SPRING_QUICK)
+                .on_press(|s: &mut AppState| {
+                    if s.wp4.report_attach_logs {
+                        s.wp4.report_showing_excerpt = !s.wp4.report_showing_excerpt;
+                    }
+                })
         } else {
-            "Show what’s sent"
-        },
-    )
-    .compact()
-    .disabled(!attach)
-    .on_press(|s: &mut AppState| {
-        if s.wp4.report_attach_logs {
-            s.wp4.report_showing_excerpt = !s.wp4.report_showing_excerpt;
+            base
         }
-    });
+    };
 
     let attach_switch = {
         let sw = switch_pill("report-attach-logs", "Attach logs", attach)
@@ -142,7 +173,12 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .justify_between()
                 .center_y()
                 .gap(12.0)
-                .child(text("Attach logs").font(type_control()).color(FG))
+                .child(
+                    text("Attach logs")
+                        .key("report-attach-label")
+                        .font(type_control())
+                        .color(FG),
+                )
                 .child(attach_switch),
         )
         .child(
@@ -346,6 +382,12 @@ mod tests {
         let (show_btn_rect, _) = rt
             .presented("report-toggle-preview")
             .expect("report-toggle-preview");
+        let (attach_label_rect, _) = rt
+            .presented("report-attach-label")
+            .expect("report-attach-label");
+        let (show_label_rect, _) = rt
+            .presented("report-toggle-preview-label")
+            .expect("report-toggle-preview-label");
 
         assert!(
             switch_rect[1] >= attach_rect[1] - 1.0
@@ -359,6 +401,10 @@ mod tests {
         assert!(
             show_btn_rect[1] >= attach_rect[1] + attach_rect[3] - 1.0,
             "Show what's sent button must sit below Attach logs: attach={attach_rect:?}, btn={show_btn_rect:?}"
+        );
+        assert!(
+            (show_label_rect[0] - attach_label_rect[0]).abs() < 1.0,
+            "Show what's sent text must align left with Attach logs: attach={attach_label_rect:?}, show={show_label_rect:?}"
         );
     }
 }

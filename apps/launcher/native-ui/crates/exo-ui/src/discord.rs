@@ -54,7 +54,8 @@ fn tnum(mut ts: TextStyle) -> TextStyle {
 }
 
 fn apply_sidebar_row(node: El, active: bool) -> El {
-    node.radius(RADIUS_SMALL)
+    let mut out = node
+        .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(if active { selected_fill() } else { TRANSPARENT })
         .hover(if active { subtle_fill() } else { hover_fill() })
@@ -63,11 +64,14 @@ fn apply_sidebar_row(node: El, active: bool) -> El {
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .checked(active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
-        .press_on_down()
+        .press_on_down();
+    if active {
+        out = out.description("Selected");
+    }
+    out
 }
 
 fn thread_elbow() -> El {
@@ -649,10 +653,10 @@ fn icon_btn(key: String, label: &'static str, active: bool, danger: bool, icon: 
     } else {
         TRANSPARENT
     };
-    el().key(key)
+    let mut btn = el()
+        .key(key)
         .role("button")
         .label(label)
-        .checked(active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -671,7 +675,11 @@ fn icon_btn(key: String, label: &'static str, active: bool, danger: bool, icon: 
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .motion(SPRING_QUICK)
-        .child(icon)
+        .child(icon);
+    if active {
+        btn = btn.description("Active");
+    }
+    btn
 }
 
 fn card_surface() -> Color {
@@ -1066,7 +1074,6 @@ fn band_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) ->
         .key(tile_key.clone())
         .role("button")
         .label(guild_accessible_label(s, guild))
-        .checked(active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -1106,7 +1113,7 @@ fn band_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) ->
         );
 
     if active {
-        btn = btn.child(band_active_indicator());
+        btn = btn.description("Selected").child(band_active_indicator());
     }
 
     let badge_border = BG;
@@ -1663,7 +1670,6 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .key("dc-place-home")
         .role("button")
         .label("Home")
-        .checked(home_active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -1715,7 +1721,9 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
             .child(icon_home(20.0, FG)),
         );
     if home_active {
-        home_btn = home_btn.child(band_active_indicator());
+        home_btn = home_btn
+            .description("Selected")
+            .child(band_active_indicator());
     }
 
     let home_badge_border = BG;
@@ -1735,7 +1743,6 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .key("dc-band-shop")
         .role("button")
         .label("Shop")
-        .checked(shop_active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -1796,7 +1803,9 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
             .child(icon_shop(20.0, if shop_active { FG } else { fg_muted() })),
         );
     if shop_active {
-        shop_btn = shop_btn.child(band_active_indicator());
+        shop_btn = shop_btn
+            .description("Selected")
+            .child(band_active_indicator());
     }
 
     let entries = Rc::new(collect_server_strip_entries(s));
@@ -1841,7 +1850,6 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         })
         .child(
             row()
-                .key("dc-band-vcols")
                 .h(slot_sz)
                 .gap(8.0)
                 .center_y()
@@ -2105,7 +2113,6 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
         .key(tile_key.clone())
         .role("button")
         .label(guild_accessible_label(s, guild))
-        .checked(active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -2149,6 +2156,9 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
                 .inert(),
         );
 
+    if active {
+        btn = btn.description("Selected");
+    }
     if guild.mentions > 0 {
         btn = btn.child(
             el().pin(None, Some(-2.0), Some(-2.0), None)
@@ -2348,7 +2358,6 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .key("dc-place-home")
         .role("button")
         .label("Home")
-        .checked(home_active)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -2378,6 +2387,9 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .motion(SPRING_QUICK)
         .on_press(|s: &mut AppState| s.open_discord_place(DiscordPlace::Home))
         .child(icon_home(20.0, FG));
+    if home_active {
+        home_btn = home_btn.description("Selected");
+    }
     if dm_mentions > 0 {
         home_btn = home_btn.child(
             el().pin(None, Some(-2.0), Some(-2.0), None)
@@ -2396,55 +2408,57 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
     } else {
         face_sz * 0.5
     };
+    let mut classic_shop_btn = el()
+        .key("dc-band-shop")
+        .role("button")
+        .label("Shop")
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .size(face_sz, face_sz)
+        .radius(shop_r)
+        .continuous_corners()
+        .fill(if shop_active {
+            selected_fill()
+        } else {
+            TRANSPARENT
+        })
+        .border(
+            1.0,
+            if shop_active {
+                FG.alpha(0.28)
+            } else {
+                exo_kit::card_border()
+            },
+        )
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        .center()
+        .motion(SPRING_QUICK)
+        .on_press(|s: &mut AppState| {
+            s.discord.shop_open = !s.discord.shop_open;
+            if s.discord.shop_open {
+                s.discord.place = DiscordPlace::Home;
+                s.discord.active_guild_id = None;
+                s.load_discord_shop(false);
+            } else {
+                s.discord.admin.pause_shop_animations();
+            }
+        })
+        .child(icon_shop(19.0, if shop_active { FG } else { fg_muted() }));
+    if shop_active {
+        classic_shop_btn = classic_shop_btn.description("Selected");
+    }
     let shop_slot = row()
         .w_full()
         .h(face_sz + 4.0)
         .center()
         .children(classic_rail_pill(shop_active, false))
-        .child(
-            el().key("dc-band-shop")
-                .role("button")
-                .label("Shop")
-                .checked(shop_active)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hit()
-                .press_on_down()
-                .press_scale(PRESS_SCALE)
-                .size(face_sz, face_sz)
-                .radius(shop_r)
-                .continuous_corners()
-                .fill(if shop_active {
-                    selected_fill()
-                } else {
-                    TRANSPARENT
-                })
-                .border(
-                    1.0,
-                    if shop_active {
-                        FG.alpha(0.28)
-                    } else {
-                        exo_kit::card_border()
-                    },
-                )
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .center()
-                .motion(SPRING_QUICK)
-                .on_press(|s: &mut AppState| {
-                    s.discord.shop_open = !s.discord.shop_open;
-                    if s.discord.shop_open {
-                        s.discord.place = DiscordPlace::Home;
-                        s.discord.active_guild_id = None;
-                        s.load_discord_shop(false);
-                    } else {
-                        s.discord.admin.pause_shop_animations();
-                    }
-                })
-                .child(icon_shop(19.0, if shop_active { FG } else { fg_muted() })),
-        );
+        .child(classic_shop_btn);
 
     let entries: Vec<ServerStripEntry> = collect_server_strip_entries(s)
         .into_iter()
@@ -2478,7 +2492,6 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         })
         .child(
             col()
-                .key("dc-classic-server-vrows")
                 .w_full()
                 .gap(6.0)
                 .items_center()
@@ -3170,7 +3183,6 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         let ids_build = Rc::clone(&ids_key);
         list = list.child(
             col()
-                .key("dc-dm-unpinned")
                 .w_full()
                 .gap(2.0)
                 .growth(GrowthSpec::default())
@@ -3591,7 +3603,6 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         let gid_b = gid_str.clone();
 
         col()
-            .key(format!("dc-server-tree-{}", guild.id))
             .w_full()
             .pt(4.0)
             .px(8.0)
@@ -8378,5 +8389,177 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn discord_nav_buttons_expose_invoke_pattern_and_readable_selected_state() {
+        for layout in ["exo", "classic"] {
+            let mut s = AppState::with_demo_games();
+            s.settings.discord_layout = Some(layout.into());
+            s.discord.status.state = "ready".into();
+            s.switch_room(crate::state::Room::Discord);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+
+            let mut rt = rune::Runtime::new(
+                s,
+                crate::shell::view,
+                (1296.0, 808.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            let tree = rt.accessibility_tree();
+            let find_by_key = |key: &str| {
+                tree.nodes
+                    .iter()
+                    .find(|(_, n)| n.author_id() == Some(key))
+                    .map(|(_, n)| n)
+                    .unwrap_or_else(|| panic!("[{layout}] missing a11y node for {key}"))
+            };
+
+            let assert_invocable_button = |key: &str, expect_selected: bool| {
+                let node = find_by_key(key);
+                assert_eq!(
+                    node.role(),
+                    rune::accesskit::Role::Button,
+                    "[{layout}] {key} must have Button role"
+                );
+                assert!(
+                    node.supports_action(rune::accesskit::Action::Click),
+                    "[{layout}] {key} must support Click/Invoke"
+                );
+                assert!(
+                    node.toggled().is_none(),
+                    "[{layout}] {key} must not set toggled state that drops UIA InvokePattern"
+                );
+                assert!(
+                    node.is_expanded().is_none(),
+                    "[{layout}] {key} must not set expanded state that drops UIA InvokePattern"
+                );
+                assert!(
+                    node.is_selected().is_none(),
+                    "[{layout}] {key} must not set selected state that drops UIA InvokePattern"
+                );
+                if expect_selected {
+                    assert_eq!(
+                        node.description(),
+                        Some("Selected"),
+                        "[{layout}] active {key} must keep selected state readable"
+                    );
+                } else {
+                    assert_ne!(
+                        node.description(),
+                        Some("Selected"),
+                        "[{layout}] inactive {key} must not claim Selected"
+                    );
+                }
+            };
+
+            assert_invocable_button("dc-ch-ch-general", true);
+            assert_invocable_button("dc-ch-ch-builds", false);
+            assert_invocable_button("dc-band-shop", false);
+            assert_invocable_button("dc-place-home", false);
+            assert_invocable_button("dc-guild-tile-g-exo", true);
+            assert_invocable_button("dc-guild-tile-g-hw", false);
+            assert_invocable_button("dc-me-settings", false);
+            assert_invocable_button("dc-server-invite", false);
+
+            assert!(
+                rt.accessibility_action("dc-ch-ch-builds", rune::accesskit::Action::Click, None),
+                "[{layout}] invoking channel button must succeed"
+            );
+            rt.frame(2.0 / 60.0);
+            assert_eq!(
+                rt.state.discord.active_channel_id.as_deref(),
+                Some("ch-builds"),
+                "[{layout}] invoking channel must switch active channel"
+            );
+
+            assert!(
+                rt.accessibility_action("dc-guild-tile-g-hw", rune::accesskit::Action::Click, None),
+                "[{layout}] invoking server tile must succeed"
+            );
+            rt.frame(3.0 / 60.0);
+            assert_eq!(
+                rt.state.discord.active_guild_id.as_deref(),
+                Some("g-hw"),
+                "[{layout}] invoking server tile must switch active guild"
+            );
+
+            assert!(
+                rt.accessibility_action("dc-band-shop", rune::accesskit::Action::Click, None),
+                "[{layout}] invoking Shop button must succeed"
+            );
+            rt.frame(4.0 / 60.0);
+            assert!(
+                rt.state.discord.shop_open,
+                "[{layout}] invoking Shop button must open Shop"
+            );
+        }
+    }
+
+    #[test]
+    fn discord_channel_list_attaches_directly_to_clipping_scroll_view() {
+        let mut s = AppState::with_demo_games();
+        s.discord.status.state = "ready".into();
+        let channels: Vec<exo_rpc::DiscordChannel> = (0..40)
+            .map(|i| exo_rpc::DiscordChannel {
+                id: format!("ch-many-{i}"),
+                name: format!("channel-{i}"),
+                kind: "text".into(),
+                ..Default::default()
+            })
+            .collect();
+        s.discord.channels_by_guild.insert(
+            "g-exo".into(),
+            exo_rpc::DiscordChannels {
+                name: Some("Exo".into()),
+                channels,
+                ..Default::default()
+            },
+        );
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-many-0");
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        let (_, scroll_node) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("dc-server-scroll"))
+            .expect("dc-server-scroll must exist in accessibility tree");
+        assert!(
+            scroll_node.clips_children(),
+            "dc-server-scroll must expose clips_children in AccessKit"
+        );
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.author_id() == Some("dc-server-tree-g-exo")),
+            "intermediate dc-server-tree wrapper must be omitted so channels attach directly under dc-server-scroll"
+        );
+        let (first_ch_id, _) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some("dc-ch-ch-many-0"))
+            .expect("first channel must exist in accessibility tree");
+        assert!(
+            scroll_node.children().contains(first_ch_id),
+            "dc-ch-* buttons must be direct children of clipping dc-server-scroll"
+        );
     }
 }

@@ -591,6 +591,7 @@ enum SessionCmd {
     SetMuted(bool),
     Seek(f64),
     Resize(i32, i32),
+    FrameReady,
     Stop,
 }
 
@@ -650,6 +651,7 @@ impl NativeMediaSession {
                     return;
                 }
                 let (tx, rx) = std::sync::mpsc::channel();
+                let notify_tx = tx.clone();
                 *cmd_cb.lock().unwrap() = Some(tx);
                 let src = source.clone();
                 let surf = surf_cb.clone();
@@ -674,6 +676,7 @@ impl NativeMediaSession {
                             st,
                             sd,
                             wk,
+                            notify_tx,
                             rx,
                         );
                     });
@@ -1044,6 +1047,7 @@ mod win_mf {
     struct EngineNotifyState {
         can_play: AtomicBool,
         first_frame: AtomicBool,
+        seeked: AtomicBool,
         ended: AtomicBool,
         error_code: AtomicU32,
         error_hr: AtomicU32,
@@ -1053,6 +1057,7 @@ mod win_mf {
     #[implement(IMFMediaEngineNotify)]
     struct NotifyImpl {
         state: Arc<EngineNotifyState>,
+        cmd_tx: std::sync::mpsc::Sender<SessionCmd>,
     }
 
     impl IMFMediaEngineNotify_Impl for NotifyImpl_Impl {
@@ -1063,6 +1068,11 @@ mod win_mf {
                 }
                 MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY => {
                     self.state.first_frame.store(true, Ordering::SeqCst);
+                    let _ = self.cmd_tx.send(SessionCmd::FrameReady);
+                }
+                MF_MEDIA_ENGINE_EVENT_SEEKED => {
+                    self.state.seeked.store(true, Ordering::SeqCst);
+                    let _ = self.cmd_tx.send(SessionCmd::FrameReady);
                 }
                 MF_MEDIA_ENGINE_EVENT_ENDED => {
                     self.state.ended.store(true, Ordering::SeqCst);
@@ -1692,6 +1702,7 @@ mod win_mf {
         shared: Arc<Mutex<SharedSessionState>>,
         shutdown: Arc<AtomicBool>,
         waker: Option<Waker>,
+        notify_tx: std::sync::mpsc::Sender<SessionCmd>,
         rx: std::sync::mpsc::Receiver<SessionCmd>,
     ) {
         let wake = || {
@@ -1758,6 +1769,7 @@ mod win_mf {
                 &shared,
                 &shutdown,
                 &waker,
+                notify_tx,
                 rx,
             )
         };
@@ -1784,6 +1796,7 @@ mod win_mf {
         shared: &Arc<Mutex<SharedSessionState>>,
         shutdown: &Arc<AtomicBool>,
         waker: &Option<Waker>,
+        notify_tx: std::sync::mpsc::Sender<SessionCmd>,
         rx: std::sync::mpsc::Receiver<SessionCmd>,
     ) -> Result<(), String> {
         let mut device: Option<ID3D11Device> = None;
@@ -2013,6 +2026,7 @@ mod win_mf {
         let notify_state = Arc::new(EngineNotifyState::default());
         let notify: IMFMediaEngineNotify = NotifyImpl {
             state: Arc::clone(&notify_state),
+            cmd_tx: notify_tx,
         }
         .into();
         unsafe {
@@ -2249,7 +2263,6 @@ mod win_mf {
                 }
             }
         };
-        publish_swapchain();
 
         let read_frames_rendered = || -> u64 {
             unsafe {
@@ -2274,21 +2287,7 @@ mod win_mf {
                 shared.lock().unwrap().opm_status = Some(format!("{status:?}"));
             }
         }
-        {
-            let mut g = shared.lock().unwrap();
-            g.state = if g.desired_playing {
-                NativeMediaState::Playing
-            } else {
-                NativeMediaState::Paused
-            };
-        }
-        if let Some(w) = waker {
-            w();
-        }
 
-        let mut is_active = shared.lock().unwrap().state == NativeMediaState::Playing;
-        let mut last_progress_t = -1.0_f64;
-        let mut stall_ticks: u32 = 0;
         let mut last_raw_frames: u64 = 0;
         let mut total_frames_rendered: u64 = 0;
 
@@ -2303,6 +2302,35 @@ mod win_mf {
             *total = total.saturating_add(delta);
             *total
         };
+
+        let initial_frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+        let initial_frame_ready =
+            notify_state.first_frame.load(Ordering::SeqCst) || initial_frames > 0;
+        if initial_frame_ready {
+            publish_swapchain();
+        }
+        {
+            let mut g = shared.lock().unwrap();
+            if initial_frame_ready {
+                g.frames_rendered = initial_frames.max(1);
+                g.state = if g.desired_playing {
+                    NativeMediaState::Playing
+                } else {
+                    NativeMediaState::Paused
+                };
+            } else if g.desired_playing {
+                g.state = NativeMediaState::Playing;
+            } else {
+                g.state = NativeMediaState::Loading;
+            }
+        }
+        if let Some(w) = waker {
+            w();
+        }
+
+        let mut is_active = shared.lock().unwrap().desired_playing;
+        let mut last_progress_t = -1.0_f64;
+        let mut stall_ticks: u32 = 0;
 
         loop {
             if shutdown.load(Ordering::SeqCst) {
@@ -2330,7 +2358,10 @@ mod win_mf {
                     }
                     let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                     let _ = engine.Play();
-                    publish_swapchain();
+                    if notify_state.first_frame.load(Ordering::SeqCst) || total_frames_rendered > 0
+                    {
+                        publish_swapchain();
+                    }
                     is_active = true;
                     stall_ticks = 0;
                     last_progress_t = -1.0;
@@ -2417,6 +2448,38 @@ mod win_mf {
                     };
                     let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
                 },
+                Ok(SessionCmd::FrameReady) => {
+                    let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
+                    let has_frame = notify_state.first_frame.load(Ordering::SeqCst) || frames > 0;
+                    if has_frame {
+                        unsafe {
+                            let _ = engine_ex.UpdateVideoStream(None, Some(&current_dst), None);
+                        }
+                        publish_swapchain();
+                        let t = unsafe { engine.GetCurrentTime() };
+                        let d = unsafe { engine.GetDuration() };
+                        {
+                            let mut g = shared.lock().unwrap();
+                            if t.is_finite() && t > 0.0 {
+                                g.current_time = t;
+                            }
+                            if d.is_finite() && d > 0.0 && g.duration.is_none() {
+                                g.duration = Some(d);
+                            }
+                            g.frames_rendered = g.frames_rendered.max(frames.max(1));
+                            if g.state == NativeMediaState::Loading {
+                                g.state = if g.desired_playing {
+                                    NativeMediaState::Playing
+                                } else {
+                                    NativeMediaState::Paused
+                                };
+                            }
+                        }
+                        if let Some(w) = waker {
+                            w();
+                        }
+                    }
+                }
                 Ok(SessionCmd::Stop) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     break;
                 }
@@ -2424,7 +2487,10 @@ mod win_mf {
                     let t = unsafe { engine.GetCurrentTime() };
                     let d = unsafe { engine.GetDuration() };
                     let frames = sample_frames(&mut last_raw_frames, &mut total_frames_rendered);
-                    publish_swapchain();
+                    let has_frame = notify_state.first_frame.load(Ordering::SeqCst) || frames > 0;
+                    if has_frame {
+                        publish_swapchain();
+                    }
                     let cur_t = if t.is_finite() { t.max(0.0) } else { 0.0 };
                     let cur_idx = (cur_t / seg_dur).floor() as usize;
                     let lookahead_end = (cur_idx + 6).min(hard_end);
@@ -2477,8 +2543,9 @@ mod win_mf {
                             g.duration = Some(d);
                             notify = true;
                         }
-                        if frames > g.frames_rendered {
-                            g.frames_rendered = frames;
+                        let effective_frames = if has_frame { frames.max(1) } else { frames };
+                        if effective_frames > g.frames_rendered {
+                            g.frames_rendered = effective_frames;
                             notify = true;
                         }
                         if ended {

@@ -214,6 +214,26 @@ public sealed class StoreSpecsTests
         Assert.Null(fit.Verdict);
     }
 
+    [Fact]
+    public void ValheimUnjudgedProcessorDoesNotClaimRunsAtRecommended()
+    {
+        const string valheimMin = "<strong>Minimum:</strong><br><ul class=\"bb_ul\"><li>Requires a 64-bit processor and operating system<br></li><li><strong>OS:</strong> Windows 10 or later<br></li><li><strong>Processor:</strong> 2.6 GHz Quad Core or similar<br></li><li><strong>Memory:</strong> 8 GB RAM<br></li><li><strong>Graphics:</strong> GeForce GTX 950 or Radeon HD 7970<br></li><li><strong>DirectX:</strong> Version 11<br></li><li><strong>Storage:</strong> 1 GB available space<br></li></ul>";
+        const string valheimRec = "<strong>Recommended:</strong><br><ul class=\"bb_ul\"><li>Requires a 64-bit processor and operating system<br></li><li><strong>OS:</strong> Windows 10 or later<br></li><li><strong>Processor:</strong> i5 3GHz or Ryzen 5 3GHz<br></li><li><strong>Memory:</strong> 16 GB RAM<br></li><li><strong>Graphics:</strong> GeForce GTX 1060 or Radeon RX 580<br></li><li><strong>DirectX:</strong> Version 11<br></li><li><strong>Network:</strong> Broadband Internet connection<br></li><li><strong>Storage:</strong> 1 GB available space</li></ul>";
+        var specs = StoreService.ParseSpecs(valheimMin, valheimRec);
+
+        var fit = StoreService.FitSpecs(specs, Desktop with { DirectX = 12, Online = true });
+        Assert.Null(Row(fit, "Processor").Meets);
+        Assert.Equal("recommended", Row(fit, "Graphics").Meets);
+        Assert.Equal("recommended", Row(fit, "Memory").Meets);
+        Assert.Null(fit.Verdict);
+
+        var belowPc = Desktop with { RamGb = 4, DirectX = 12, Online = true };
+        var belowFit = StoreService.FitSpecs(specs, belowPc);
+        Assert.Null(Row(belowFit, "Processor").Meets);
+        Assert.Equal("below", Row(belowFit, "Memory").Meets);
+        Assert.Equal("below", belowFit.Verdict);
+    }
+
     private static string? Graphics(string text) => Short("Graphics", text);
 
     private static string? Processor(string text) => Short("Processor", text);

@@ -43,9 +43,9 @@ public sealed partial class WebHostBridge
         var memory = Running(entries);
         var items = entries.Select(entry =>
         {
-            // Its icon through apps.icons, from the program it starts.
-            var icon = entry.Program is { } program && File.Exists(program) ? "startup:" + entry.Id : null;
-            if (icon is not null) IconFiles[icon] = entry.Program;
+            var iconSource = entry.Icon ?? entry.Program;
+            var icon = iconSource is { } sourcePath && File.Exists(StoreLogo(sourcePath)) ? "startup:" + entry.Id : null;
+            if (icon is not null) IconFiles[icon] = iconSource;
             return (object)new
             {
                 id = entry.Id,

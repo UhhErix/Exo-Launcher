@@ -1661,6 +1661,12 @@ impl MediaState {
     }
 
     pub fn sync_live_music_progress(&self) {
+        if self.music_immersion
+            && self.music_immersion_chrome_faded.get()
+            && self.music_seek_preview_ms.is_none()
+        {
+            return;
+        }
         let pos_ms = self.current_position_ms();
         let dur_ms = self
             .playback
@@ -1671,16 +1677,32 @@ impl MediaState {
             (Some(p), Some(d)) if d > 0 => (p as f32 / d as f32).clamp(0.0, 1.0),
             _ => 0.0,
         };
-        self.music_live_pos_text.set(format_time_clock(pos_ms));
-        self.music_live_rem_text
-            .set(format_remaining_clock(pos_ms, dur_ms));
-        let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
-        self.music_live_bar_fill.set(bar_fill);
-        self.music_live_bar_thumb.set(bar_thumb);
-        let imm_w = self.music_live_imm_width.get().max(160.0);
-        let (imm_fill, imm_thumb) = slider_live_geometry(imm_w, frac);
-        self.music_live_imm_fill.set(imm_fill);
-        self.music_live_imm_thumb.set(imm_thumb);
+        let pos_str = format_time_clock(pos_ms);
+        if self.music_live_pos_text.get().as_ref() != pos_str.as_str() {
+            self.music_live_pos_text.set(pos_str);
+        }
+        let rem_str = format_remaining_clock(pos_ms, dur_ms);
+        if self.music_live_rem_text.get().as_ref() != rem_str.as_str() {
+            self.music_live_rem_text.set(rem_str);
+        }
+        if !self.music_immersion {
+            let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
+            if self.music_live_bar_fill.get() != bar_fill {
+                self.music_live_bar_fill.set(bar_fill);
+            }
+            if self.music_live_bar_thumb.get() != bar_thumb {
+                self.music_live_bar_thumb.set(bar_thumb);
+            }
+        } else if !self.music_immersion_chrome_faded.get() {
+            let imm_w = self.music_live_imm_width.get().max(160.0);
+            let (imm_fill, imm_thumb) = slider_live_geometry(imm_w, frac);
+            if self.music_live_imm_fill.get() != imm_fill {
+                self.music_live_imm_fill.set(imm_fill);
+            }
+            if self.music_live_imm_thumb.get() != imm_thumb {
+                self.music_live_imm_thumb.set(imm_thumb);
+            }
+        }
     }
 
     pub fn reset_music_level_motion(&self) {
@@ -1704,9 +1726,9 @@ pub fn slider_live_geometry(width: f32, fraction: f32) -> ([f32; 4], [f32; 2]) {
         0.0
     };
     let len = width.max(exo_kit::SLIDER_THUMB);
-    let filled = len * frac;
+    let filled = (len * frac * 2.0).round() * 0.5;
     let r = exo_kit::SLIDER_THUMB * 0.5;
-    let thumb_at = filled.clamp(r, (len - r).max(r)) - r;
+    let thumb_at = (filled.clamp(r, (len - r).max(r)) - r).round();
     let thumb_side = (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5;
     (
         [0.0, 0.0, filled, exo_kit::SLIDER_TRACK],
@@ -2517,19 +2539,35 @@ impl AppState {
         self.media.music_level_smoothed = smoothed;
         self.media.music_level_history.rotate_left(1);
         self.media.music_level_history[MUSIC_LEVEL_BAR_COUNT - 1] = raw.max(smoothed * 0.85);
-        self.media.music_live_bg_scale.set(1.0 + smoothed * 0.042);
-        self.media.music_live_bg_glow.set(smoothed * 0.34);
-        self.media
-            .music_live_ring_opacity
-            .set(0.14 + smoothed * 0.68);
-        self.media.music_live_ring_scale.set(1.0 + smoothed * 0.032);
+        let bg_scale = ((1.0 + smoothed * 0.042) * 200.0).round() / 200.0;
+        if (self.media.music_live_bg_scale.get() - bg_scale).abs() > 1e-4 {
+            self.media.music_live_bg_scale.set(bg_scale);
+        }
+        let bg_glow = ((smoothed * 0.34) * 50.0).round() / 50.0;
+        if (self.media.music_live_bg_glow.get() - bg_glow).abs() > 1e-4 {
+            self.media.music_live_bg_glow.set(bg_glow);
+        }
+        let ring_op = ((0.14 + smoothed * 0.68) * 50.0).round() / 50.0;
+        if (self.media.music_live_ring_opacity.get() - ring_op).abs() > 1e-4 {
+            self.media.music_live_ring_opacity.set(ring_op);
+        }
+        let ring_scale = ((1.0 + smoothed * 0.032) * 250.0).round() / 250.0;
+        if (self.media.music_live_ring_scale.get() - ring_scale).abs() > 1e-4 {
+            self.media.music_live_ring_scale.set(ring_scale);
+        }
         for (bar, &lvl) in self
             .media
             .music_live_bars
             .iter()
             .zip(self.media.music_level_history.iter())
         {
-            bar.set(music_level_bar_rect(lvl));
+            let next_rect = music_level_bar_rect(lvl);
+            let cur_rect = bar.get();
+            if (cur_rect[1] - next_rect[1]).abs() >= 0.5
+                || (cur_rect[3] - next_rect[3]).abs() >= 0.5
+            {
+                bar.set(next_rect);
+            }
         }
         let was = self.media.music_level_available;
         self.media.music_level_available = true;
@@ -2540,8 +2578,11 @@ impl AppState {
         self.media
             .music_immersion_last_activity_s
             .set(self.media.music_clock_s);
-        self.media.music_immersion_chrome_faded.set(false);
+        let was_faded = self.media.music_immersion_chrome_faded.replace(false);
         self.media.music_live_imm_chrome_opacity.set(1.0);
+        if was_faded {
+            self.media.sync_live_music_progress();
+        }
         if let Some(t) = tx {
             t.live_only();
         }
@@ -2737,8 +2778,16 @@ impl AppState {
             let focused = self.chrome.window_focused;
             let reduced = self.effective_reduce_motion();
             if playing && focused {
-                self.media.sync_live_music_progress();
-                schedule(now_s.floor() + 1.0);
+                let progress_visible = !self.media.music_immersion
+                    || !self.media.music_immersion_chrome_faded.get()
+                    || self.media.music_seek_preview_ms.is_some();
+                if progress_visible {
+                    let cur_sec = now_s.floor() as i64;
+                    if cur_sec != prev_sec || self.media.music_seek_preview_ms.is_some() {
+                        self.media.sync_live_music_progress();
+                    }
+                    schedule(now_s.floor() + 1.0);
+                }
             }
             if self.media.music_immersion {
                 let can_fade = playing
@@ -2751,20 +2800,23 @@ impl AppState {
                     let fade_at = self.media.music_immersion_last_activity_s.get()
                         + MUSIC_IMMERSION_CHROME_IDLE_S;
                     if now_s >= fade_at {
-                        self.media.music_immersion_chrome_faded.set(true);
-                        self.media.music_live_imm_chrome_opacity.set(0.0);
+                        if !self.media.music_immersion_chrome_faded.replace(true) {
+                            self.media.music_live_imm_chrome_opacity.set(0.0);
+                        }
                     } else {
-                        self.media.music_immersion_chrome_faded.set(false);
-                        self.media.music_live_imm_chrome_opacity.set(1.0);
+                        if self.media.music_immersion_chrome_faded.replace(false) {
+                            self.media.music_live_imm_chrome_opacity.set(1.0);
+                            self.media.sync_live_music_progress();
+                        }
                         schedule(fade_at);
                     }
-                } else {
-                    self.media.music_immersion_chrome_faded.set(false);
+                } else if self.media.music_immersion_chrome_faded.replace(false) {
                     self.media.music_live_imm_chrome_opacity.set(1.0);
+                    self.media.sync_live_music_progress();
                 }
-            } else {
-                self.media.music_immersion_chrome_faded.set(false);
+            } else if self.media.music_immersion_chrome_faded.replace(false) {
                 self.media.music_live_imm_chrome_opacity.set(1.0);
+                self.media.sync_live_music_progress();
             }
             if playing && focused && self.media.music_immersion {
                 if self.media.music_lyrics_synced && !self.media.music_lyrics_lines.is_empty() {
@@ -2781,6 +2833,8 @@ impl AppState {
                                 .and_then(|i| self.media.music_lyrics_lines.get(i))
                                 .is_some_and(|l| !l.words.is_empty());
                         if active_has_words {
+                            let mut any_sweeping = false;
+                            let mut next_word_start: Option<f64> = None;
                             if let Some(idx) = active
                                 && let Some(line) = self.media.music_lyrics_lines.get(idx)
                             {
@@ -2790,11 +2844,35 @@ impl AppState {
                                     .take(self.media.music_live_word_colors.len())
                                     .enumerate()
                                 {
-                                    self.media.music_live_word_colors[wi]
-                                        .set(lyric_word_color(w, pos_ms));
+                                    let col = lyric_word_color(w, pos_ms);
+                                    let cur = self.media.music_live_word_colors[wi].get();
+                                    if (cur.a - col.a).abs() >= 0.02
+                                        || (cur.r - col.r).abs() >= 0.01
+                                        || (cur.g - col.g).abs() >= 0.01
+                                        || (cur.b - col.b).abs() >= 0.01
+                                    {
+                                        self.media.music_live_word_colors[wi].set(col);
+                                    }
+                                    if pos_ms >= w.start && pos_ms < w.end {
+                                        any_sweeping = true;
+                                    } else if w.start > pos_ms {
+                                        next_word_start = Some(
+                                            next_word_start.map_or(w.start, |cur| cur.min(w.start)),
+                                        );
+                                    }
                                 }
                             }
-                            schedule(now_s + 0.08);
+                            if any_sweeping {
+                                schedule(now_s + 0.10);
+                            } else if let Some(next_ms) = next_word_start.or_else(|| {
+                                self.media
+                                    .music_lyrics_lines
+                                    .iter()
+                                    .map(|l| l.start)
+                                    .find(|&ms| ms > pos_ms)
+                            }) {
+                                schedule(now_s + ((next_ms - pos_ms) / 1000.0).max(0.05));
+                            }
                         } else if let Some(next_ms) = self
                             .media
                             .music_lyrics_lines

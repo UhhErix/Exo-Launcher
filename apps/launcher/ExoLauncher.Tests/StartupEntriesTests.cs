@@ -137,4 +137,23 @@ public sealed class StartupEntriesTests
         Assert.Contains("run:cu:Wooting", present);
         Assert.DoesNotContain("run:lm:Ghost", present);
     }
+
+    [Fact]
+    public void ReadWithPresent_carries_package_logo_as_icon_for_packaged_startup_tasks()
+    {
+        var host = new FakeStartupHost();
+        var logoPath = @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0\Images\Square44x44Logo.png";
+        host.Packages.Add(new PackageTaskDecl(
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+            "StartTerminalOnLoginTask",
+            "Windows Terminal",
+            "Microsoft Corporation",
+            "wt.exe",
+            ManifestEnabled: false,
+            Logo: logoPath));
+
+        var (entries, _) = StartupEntries.ReadWithPresent(host);
+        var terminal = Assert.Single(entries, e => e.Id == "package:Microsoft.WindowsTerminal_8wekyb3d8bbwe!StartTerminalOnLoginTask");
+        Assert.Equal(logoPath, terminal.Icon);
+    }
 }

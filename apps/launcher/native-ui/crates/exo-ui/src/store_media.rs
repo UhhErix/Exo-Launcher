@@ -430,8 +430,7 @@ impl AppState {
             }
         }
         if let Some(ref mf) = self.store_ext.trailer_mf {
-            if (mf.time() > 0.01 || mf.frames_rendered() > 0) && !self.store_ext.trailer_seen_frame
-            {
+            if mf.frames_rendered() > 0 && !self.store_ext.trailer_seen_frame {
                 self.store_ext.trailer_seen_frame = true;
                 changed = true;
             }
@@ -943,18 +942,20 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                     let st = mf_state.unwrap_or(NativeMediaState::Loading);
                     let cur_time = mf.time();
                     let dur = mf.duration().unwrap_or(0.0);
-                    let show_poster = st == NativeMediaState::Loading
-                        && cur_time <= 0.01
-                        && !s.store_ext.trailer_seen_frame;
+                    let frame_ready = s.store_ext.trailer_seen_frame || mf.frames_rendered() > 0;
                     art_surface = art_surface.fill(BG).child(
                         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .native_surface(mf.surface(), SurfaceFit::Fit),
                     );
-                    if show_poster && let Some(ref img) = poster_img {
-                        art_surface = art_surface.child(
-                            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                .pixels_fit(img.pixels(), SurfaceFit::Fill),
-                        );
+                    if !frame_ready {
+                        let mut cover = el()
+                            .key("sg-trailer-cover")
+                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                            .fill(BG);
+                        if let Some(ref img) = poster_img {
+                            cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
+                        }
+                        art_surface = art_surface.child(cover);
                     }
                     art_surface = art_surface.child(trailer_scrim());
                     let playing = mf.is_playing();
@@ -964,7 +965,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         s.store_ext.trailer_muted,
                         cur_time,
                         dur,
-                        st == NativeMediaState::Loading && !s.store_ext.trailer_seen_frame,
+                        st == NativeMediaState::Loading && !frame_ready,
                     ));
                 } else if let Some(player) = player_ref
                     && !failed
@@ -972,19 +973,22 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                     let cur_time = player.time();
                     let dur = player.duration().unwrap_or(0.0);
                     let is_loading = matches!(player_state, Some(PlayerState::Loading));
-                    let show_poster = is_loading
-                        || (cur_time <= 0.01
-                            && !s.store_ext.trailer_seen_frame
+                    let show_cover = is_loading
+                        || (!s.store_ext.trailer_seen_frame
                             && !matches!(player_state, Some(PlayerState::Ended)));
                     art_surface = art_surface.fill(BG).child(
                         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .video(player, SurfaceFit::Fit),
                     );
-                    if show_poster && let Some(ref img) = poster_img {
-                        art_surface = art_surface.child(
-                            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                .pixels_fit(img.pixels(), SurfaceFit::Fill),
-                        );
+                    if show_cover {
+                        let mut cover = el()
+                            .key("sg-trailer-cover")
+                            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                            .fill(BG);
+                        if let Some(ref img) = poster_img {
+                            cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
+                        }
+                        art_surface = art_surface.child(cover);
                     }
                     art_surface = art_surface.child(trailer_scrim());
                     let playing = player.is_playing();
@@ -2204,6 +2208,97 @@ mod tests {
         assert!(
             rt.state.store_ext.trailer_playing,
             "clicking Trailer 1 thumbnail after return must start playback"
+        );
+    }
+
+    #[test]
+    fn restored_trailer_keeps_opaque_cover_until_first_frame_renders() {
+        use crate::shell;
+        use crate::state::Room;
+        use rune::{Env, Runtime};
+
+        let mut s = AppState::with_demo_games();
+        s.status = HostStatus::Connected;
+        s.switch_room(Room::Store);
+        s.open_store_game("892970");
+        s.store_game = Some(StoreGame {
+            ok: true,
+            app_id: "892970".into(),
+            name: "Valheim".into(),
+            media: vec![StoreMedia {
+                thumb: String::new(),
+                av1: Some("https://video.akamai.steamstatic.com/valheim/dash_av1.mpd".into()),
+                hls: None,
+            }],
+            ..Default::default()
+        });
+        s.store_ext.shown_media = Some(ShownMedia::Trailer(0));
+        s.store_ext.trailer_seen_frame = true;
+        s.store_ext.trailer_known_dur = 87.0;
+        s.store_ext.trailer_playing = true;
+        s.store_ext.trailer_mf = Some(Box::new(NativeMediaSession::for_test(
+            NativeMediaState::Playing,
+            19.4,
+            Some(87.0),
+        )));
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.0));
+        rt.poll = Some(|st, now, tx| st.store_tick_with_tx(now, Some(tx)));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.update(|st, _| st.switch_room(Room::Devices));
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        rt.frame(3.0 / 60.0);
+        rt.update(|st, _| st.switch_room(Room::Store));
+        rt.frame(4.0 / 60.0);
+        rt.settle_all();
+        rt.frame(5.0 / 60.0);
+
+        let mf = rt
+            .state
+            .store_ext
+            .trailer_mf
+            .as_ref()
+            .expect("restored mf session");
+        assert!(mf.time() >= 19.0);
+        assert_eq!(mf.frames_rendered(), 0);
+        assert!(
+            !rt.state.store_ext.trailer_seen_frame,
+            "initial seek timestamp must not mark trailer_seen_frame before a decoded frame renders"
+        );
+        let (cover_rect, cover_op) = rt
+            .presented("sg-trailer-cover")
+            .expect("restored trailer must show opaque cover before first frame renders");
+        assert!(cover_op > 0.99, "cover_op={cover_op} rect={cover_rect:?}");
+        assert!(cover_rect[2] > 200.0 && cover_rect[3] > 100.0);
+        let dark_cover = rt.instances.iter().any(|inst| {
+            (inst.rect[0] - cover_rect[0]).abs() <= 2.0
+                && (inst.rect[1] - cover_rect[1]).abs() <= 2.0
+                && (inst.rect[2] - cover_rect[2]).abs() <= 2.0
+                && (inst.rect[3] - cover_rect[3]).abs() <= 2.0
+                && inst.fill[0] <= 0.01
+                && inst.fill[1] <= 0.01
+                && inst.fill[2] <= 0.01
+                && inst.fill[3] >= 0.99
+        });
+        assert!(
+            dark_cover,
+            "fallback trailer cover before first frame must be opaque black, never white"
+        );
+
+        if let Some(ref mf) = rt.state.store_ext.trailer_mf {
+            mf.set_test_time(19.4, 1);
+        }
+        rt.frame(5.0 / 60.0);
+        rt.settle_all();
+        rt.frame(6.0 / 60.0);
+        assert!(rt.state.store_ext.trailer_seen_frame);
+        assert!(
+            rt.presented("sg-trailer-cover").is_none(),
+            "opaque cover must unmount once the first decoded frame renders"
         );
     }
 

@@ -464,7 +464,7 @@ const MAX_SHOP_ANIM_CLIP_BYTES: usize = 4 << 20;
 const MAX_SHOP_DETAIL_CACHE: usize = 64;
 const SHOP_TRY_ON_SECS: f64 = 8.0;
 const SHOP_ANIM_MAX_FPS: f64 = 20.0;
-const SHOP_ANIM_FRAME_STEP_SECS: f64 = 1.0 / SHOP_ANIM_MAX_FPS;
+pub(crate) const SHOP_ANIM_FRAME_STEP_SECS: f64 = 1.0 / SHOP_ANIM_MAX_FPS;
 
 #[derive(Clone)]
 pub enum ShopStillSlot {
@@ -483,6 +483,8 @@ pub struct ShopAnimFrame {
 pub struct ShopAnimClip {
     pub width: u32,
     pub height: u32,
+    pub natural_w: u32,
+    pub natural_h: u32,
     pub pixels: rune::Pixels,
     pub frames: std::sync::Arc<Vec<ShopAnimFrame>>,
     pub period_secs: f64,
@@ -491,7 +493,7 @@ pub struct ShopAnimClip {
 }
 
 impl ShopAnimClip {
-    fn from_decoded(decoded: DecodedShopAnim) -> Self {
+    pub(crate) fn from_decoded(decoded: DecodedShopAnim) -> Self {
         let pixels = rune::Pixels::new();
         if let Some(first) = decoded.frames.first() {
             pixels.set(decoded.width, decoded.height, first.rgba.clone());
@@ -499,6 +501,8 @@ impl ShopAnimClip {
         Self {
             width: decoded.width,
             height: decoded.height,
+            natural_w: decoded.natural_w,
+            natural_h: decoded.natural_h,
             pixels,
             frames: std::sync::Arc::new(decoded.frames),
             period_secs: decoded.period_secs,
@@ -567,13 +571,15 @@ pub enum ShopAnimSlot {
     Failed,
 }
 
-struct DecodedShopAnim {
-    width: u32,
-    height: u32,
-    frames: Vec<ShopAnimFrame>,
-    period_secs: f64,
-    plays: Option<u32>,
-    decoded_bytes: usize,
+pub(crate) struct DecodedShopAnim {
+    pub width: u32,
+    pub height: u32,
+    pub natural_w: u32,
+    pub natural_h: u32,
+    pub frames: Vec<ShopAnimFrame>,
+    pub period_secs: f64,
+    pub plays: Option<u32>,
+    pub decoded_bytes: usize,
 }
 
 #[cfg(windows)]
@@ -692,6 +698,8 @@ fn decimate_shop_anim_frames(
     Some(DecodedShopAnim {
         width: tw,
         height: th,
+        natural_w: src_w,
+        natural_h: src_h,
         frames: kept,
         period_secs,
         plays,
@@ -699,7 +707,11 @@ fn decimate_shop_anim_frames(
     })
 }
 
-fn decode_shop_anim_frames(bytes: &[u8], max_w: u32, max_h: u32) -> Option<DecodedShopAnim> {
+pub(crate) fn decode_shop_anim_frames(
+    bytes: &[u8],
+    max_w: u32,
+    max_h: u32,
+) -> Option<DecodedShopAnim> {
     use image::{AnimationDecoder, ImageDecoder};
     let mw = max_w.max(32);
     let mh = max_h.max(32);
@@ -748,6 +760,8 @@ fn decode_shop_anim_frames(bytes: &[u8], max_w: u32, max_h: u32) -> Option<Decod
     Some(DecodedShopAnim {
         width: tw,
         height: th,
+        natural_w: w,
+        natural_h: h,
         frames: vec![ShopAnimFrame {
             rgba: raw,
             end_secs: 0.0,
@@ -900,7 +914,7 @@ fn enqueue_shop_still_decode(job: ShopStillJob) {
         });
 }
 
-fn shop_image_is_multiframe(img: &rune::Image) -> bool {
+pub(crate) fn shop_image_is_multiframe(img: &rune::Image) -> bool {
     let Some([w, h]) = img.size() else {
         return false;
     };

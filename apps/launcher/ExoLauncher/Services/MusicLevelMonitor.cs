@@ -5,7 +5,8 @@ namespace ExoLauncher.Services;
 
 internal sealed class MusicLevelMonitor : IDisposable
 {
-    private const int SamplePeriodMs = 33;
+    private const int SamplePeriodMs = 66;
+    private const float PeakDeadband = 0.015f;
     private readonly Action<float, bool> _onLevel;
     private readonly Func<(bool Available, float Peak)> _reader;
     private readonly object _gate = new();
@@ -14,6 +15,8 @@ internal sealed class MusicLevelMonitor : IDisposable
     private volatile bool _disposed;
     private int _ticking;
     private bool _reportedUnavailable;
+    private bool _hasLastPeak;
+    private float _lastPeak;
     private CoreAudioInterop.IMMDeviceEnumerator? _enumerator;
     private CoreAudioInterop.IMMDevice? _endpoint;
     private CoreAudioInterop.IAudioMeterInformation? _meter;
@@ -38,6 +41,7 @@ internal sealed class MusicLevelMonitor : IDisposable
             if (_watching == on) return;
             _watching = on;
             _reportedUnavailable = false;
+            _hasLastPeak = false;
             if (on)
             {
                 _timer.Change(TimeSpan.Zero, TimeSpan.FromMilliseconds(SamplePeriodMs));
@@ -64,12 +68,19 @@ internal sealed class MusicLevelMonitor : IDisposable
                 if (!_reportedUnavailable)
                 {
                     _reportedUnavailable = true;
+                    _hasLastPeak = false;
                     _onLevel(0f, false);
                 }
                 return;
             }
             _reportedUnavailable = false;
             var peak = float.IsFinite(rawPeak) ? Math.Clamp(rawPeak, 0f, 1f) : 0f;
+            if (_hasLastPeak && MathF.Abs(peak - _lastPeak) < PeakDeadband)
+            {
+                return;
+            }
+            _hasLastPeak = true;
+            _lastPeak = peak;
             _onLevel(peak, true);
         }
         catch

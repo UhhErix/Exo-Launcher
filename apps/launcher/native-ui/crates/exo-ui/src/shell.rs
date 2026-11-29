@@ -1230,7 +1230,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .key("nav-settings")
         .role("button")
         .label("Settings")
-        .checked(settings_active)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
@@ -1391,19 +1390,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let island_cap = island::capsule(s, scale);
 
-    let top_fade = el()
+    let top_fade = col()
         .key("shell-top-fade")
         .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(exo_kit::TITLEBAR_HEIGHT + 12.0)
-        .linear_gradient(
+        .child(
+            el().key("shell-top-bar-solid")
+                .w_full()
+                .h(exo_kit::TITLEBAR_HEIGHT)
+                .fill(BG),
+        )
+        .child(el().w_full().h(12.0).linear_gradient(
             std::f32::consts::PI,
-            [
-                (0.0, BG.alpha(1.0)),
-                (0.80, BG.alpha(0.98)),
-                (1.0, BG.alpha(0.0)),
-            ],
-        );
+            [(0.0, BG.alpha(1.0)), (1.0, BG.alpha(0.0))],
+        ));
 
     let island_call = discord_voice::island_call_capsule(s);
     let show_bar = !s.top_bar_hidden();
@@ -1418,16 +1419,22 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .on_hover_change(|s: &mut AppState, inside, tx| {
             s.note_top_bar_top_edge_hover(inside, tx);
         })
-        .on_layout(|s: &mut AppState, r| {
+        .on_layout_tx(|s: &mut AppState, r, tx| {
+            let mut changed = false;
             if r[2] > 0.0 {
                 if (s.chrome.top_bar_width - r[2]).abs() > 0.5 {
                     s.chrome.top_bar_width = r[2];
                     s.sync_chrome_layout();
+                    changed = true;
                 }
                 let slot = MiniBarSlot::from_width(r[2]);
                 if s.mini_bar_slot != slot {
                     s.mini_bar_slot = slot;
+                    changed = true;
                 }
+            }
+            if !changed {
+                tx.live_only();
             }
         })
         .child(
@@ -1535,9 +1542,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .fill(BG)
-        .on_layout(|s: &mut AppState, r| {
+        .on_layout_tx(|s: &mut AppState, r, tx| {
             if r[3] > 0.0 && (s.chrome.window_height - r[3]).abs() > 0.5 {
                 s.chrome.window_height = r[3];
+            } else {
+                tx.live_only();
             }
         })
         .on_pointer_move_local(|s: &mut AppState, p, tx| {
@@ -3142,5 +3151,46 @@ mod tests {
             (tab_pill_fill[0] - active_fill[0]).abs() > 0.5,
             "active discord-nav-badge fill must contrast against nav-active-pill: badge={active_fill:?} tab={tab_pill_fill:?}"
         );
+    }
+
+    #[test]
+    fn top_bar_settings_button_exposes_invoke_pattern() {
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = true;
+        s.room = Room::Library;
+
+        let mut rt = Runtime::new(s, super::view, (1440.0, 900.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let tree = rt.accessibility_tree();
+        let (_, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == rune::accesskit::Role::Button && n.label() == Some("Settings")
+            })
+            .expect("Settings button in top bar");
+        assert!(
+            node.supports_action(rune::accesskit::Action::Click),
+            "Settings button must support Click/Invoke"
+        );
+        assert!(
+            node.toggled().is_none(),
+            "Settings button must not set toggled state that replaces UIA InvokePattern"
+        );
+        assert!(
+            node.is_expanded().is_none(),
+            "Settings button must not set expanded state"
+        );
+
+        assert!(
+            rt.accessibility_action("nav-settings", rune::accesskit::Action::Click, None),
+            "invoking nav-settings must succeed"
+        );
+        rt.frame(2.0 / 60.0);
+        assert!(rt.state.settings_open);
     }
 }

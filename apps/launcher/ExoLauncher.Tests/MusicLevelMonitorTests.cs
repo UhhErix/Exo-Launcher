@@ -66,4 +66,27 @@ public sealed class MusicLevelMonitorTests
         Assert.Contains(items, e => e.Available && e.Peak == 0f);
         Assert.Equal(1, items.Count(e => !e.Available));
     }
+
+    [Fact]
+    public async Task SuppressesSteadyPeaksWithinDeadband()
+    {
+        var emitted = new ConcurrentQueue<(float Peak, bool Available)>();
+        var step = 0;
+        using var monitor = new MusicLevelMonitor(
+            (peak, available) => emitted.Enqueue((peak, available)),
+            () =>
+            {
+                var n = Interlocked.Increment(ref step);
+                return n <= 3 ? (true, 0.25f) : (true, 0.55f);
+            });
+
+        monitor.SetWatching(true);
+        await Task.Delay(320, TestContext.Current.CancellationToken);
+        monitor.SetWatching(false);
+
+        var items = emitted.ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.True(MathF.Abs(items[0].Peak - 0.25f) < 0.001f);
+        Assert.True(MathF.Abs(items[1].Peak - 0.55f) < 0.001f);
+    }
 }

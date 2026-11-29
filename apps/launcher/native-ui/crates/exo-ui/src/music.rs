@@ -2724,7 +2724,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
 pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     if s.room == Room::Music
         || s.setup.beat.is_some()
-        || s.palette_open
         || s.key_modal_open
         || s.downloads.open
         || s.whats_new.mode.is_some()
@@ -2835,11 +2834,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let full = step == MiniStep::Full;
     let mut mute_btn = IconBtn::quiet(
         "mini-mute",
-        if full {
-            if muted { "Unmute music" } else { "Mute music" }
-        } else {
-            "Music volume"
-        },
+        if muted { "Unmute music" } else { "Mute music" },
         vol_icon,
     )
     .compact();
@@ -7364,6 +7359,342 @@ mod tests {
         assert_ne!(
             word4_before, word4_after,
             "live word color channel must still animate karaoke progress without committing views"
+        );
+    }
+
+    #[cfg(windows)]
+    fn bench_music_process_cpu_secs() -> f64 {
+        use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let mut create = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        unsafe {
+            let _ = GetProcessTimes(
+                GetCurrentProcess(),
+                &mut create,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            );
+        }
+        let k = (u64::from(kernel.dwHighDateTime) << 32) | u64::from(kernel.dwLowDateTime);
+        let u = (u64::from(user.dwHighDateTime) << 32) | u64::from(user.dwLowDateTime);
+        (k.saturating_add(u)) as f64 * 1e-7
+    }
+
+    #[cfg(not(windows))]
+    fn bench_music_process_cpu_secs() -> f64 {
+        0.0
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_music_immersion_playback_cpu() {
+        let cache = rune::ImageCache::new(std::sync::Arc::new(|| {}));
+        let (cw, ch) = (300u32, 300u32);
+        let mut cover_rgba = vec![0u8; (cw * ch * 4) as usize];
+        for y in 0..ch {
+            for x in 0..cw {
+                let idx = ((y * cw + x) * 4) as usize;
+                cover_rgba[idx] = ((x * 255) / cw) as u8;
+                cover_rgba[idx + 1] = ((y * 200) / ch) as u8;
+                cover_rgba[idx + 2] = 180;
+                cover_rgba[idx + 3] = 255;
+            }
+        }
+        let cover_img = cache.rgba(cw, ch, cover_rgba);
+        let _ = cover_img.wait();
+
+        let gpu = rune::render::Gpu::headless();
+        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let (pw, ph) = (
+            (1296.0_f32 * 1.5).round() as u32,
+            (808.0_f32 * 1.5).round() as u32,
+        );
+        let target = rune::render::Offscreen::with_format(&gpu.device, pw, ph, renderer.format());
+
+        let run_case = |label: &str,
+                        chrome_faded: bool,
+                        level_period_s: f64,
+                        renderer: &mut rune::render::Renderer| {
+            let mut s = sample_playing_state();
+            s.settings.reduce_motion = false;
+            s.chrome.window_focused = true;
+            s.chrome.top_bar_width = 1296.0;
+            s.chrome.window_height = 808.0;
+            s.room = Room::Music;
+            s.media.music_immersion = true;
+            if chrome_faded {
+                s.chrome.top_bar_auto.active_surface.set(true);
+                s.chrome.top_bar_auto.last_input_s.set(-20.0);
+                s.chrome.top_bar_auto.hidden = true;
+            }
+            s.media.music_track_uri = "spotify:track:bench-imm".into();
+            s.media.music_lyrics_uri = "spotify:track:bench-imm".into();
+            s.media.music_lyrics_synced = true;
+            s.media.music_lyrics_lines = (0..24)
+                .map(|i| {
+                    let start = (i as f64) * 3500.0;
+                    let words = if i <= 3 {
+                        (0..7)
+                            .map(|w| exo_rpc::LyricsWord {
+                                start: start + (w as f64) * 420.0,
+                                end: start + ((w + 1) as f64) * 420.0,
+                                text: format!("word{w}"),
+                                bg: false,
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    exo_rpc::LyricsLine {
+                        start,
+                        text: format!("Line {i} singing through the night sky tonight"),
+                        words,
+                        agent: None,
+                    }
+                })
+                .collect();
+            if let Some(ref mut pb) = s.media.playback {
+                pb.status = "playing".into();
+                pb.position_ms = Some(1000);
+                pb.duration_ms = Some(240_000);
+            }
+            s.media.current_art = Some(cover_img.clone());
+            s.media.music_clock_s = 0.0;
+            s.media.music_playback_anchor_s = 0.0;
+            s.media
+                .music_immersion_last_activity_s
+                .set(if chrome_faded { -20.0 } else { 100.0 });
+            s.apply_music_level(&serde_json::json!({ "peak": 0.52, "available": true }));
+
+            let text_sys =
+                rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+            let mut rt = rune::Runtime::with_text(
+                s,
+                crate::shell::view,
+                (1296.0, 808.0),
+                rune::Env::new(true, 1.5),
+                text_sys,
+            );
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            rt.poll = Some(crate::poll_state);
+            rt.set_system_reduced_motion(false);
+
+            let draw_gpu = |rt: &mut rune::Runtime<AppState>,
+                            renderer: &mut rune::render::Renderer|
+             -> (f64, f64, f64, usize) {
+                let t0 = std::time::Instant::now();
+                renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+                let t1 = std::time::Instant::now();
+                renderer.set_srgb_blend(rt.srgb_blend());
+                renderer.set_fade_stops(rt.fade_stops());
+                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+                let glass = rt.liquid_glass_frame();
+                let glass_n = glass.shapes.len();
+                renderer.set_liquid_glass(glass);
+                renderer.prepare(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut rt.text.atlas,
+                    &rt.instances,
+                    (pw, ph),
+                );
+                let t2 = std::time::Instant::now();
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                renderer.draw(&mut enc, &target.view, rt.clear_color());
+                gpu.queue.submit([enc.finish()]);
+                let t3 = std::time::Instant::now();
+                (
+                    (t1 - t0).as_secs_f64() * 1000.0,
+                    (t2 - t1).as_secs_f64() * 1000.0,
+                    (t3 - t2).as_secs_f64() * 1000.0,
+                    glass_n,
+                )
+            };
+
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let _ = draw_gpu(&mut rt, renderer);
+
+            let commits_before = rt.stats.commits;
+            let sim_start = rt.clock;
+            let sim_end = sim_start + 5.0;
+            let mut next_level_at = sim_start + level_period_s;
+            let mut level_seq = 0usize;
+            let mut frames = 0usize;
+            let mut drawn_frames = 0usize;
+            let mut glass_shapes_max = 0usize;
+            let mut rt_ms = 0.0_f64;
+            let mut upload_ms = 0.0_f64;
+            let mut prep_ms = 0.0_f64;
+            let mut draw_ms = 0.0_f64;
+            let wall_0 = std::time::Instant::now();
+            let cpu_0 = bench_music_process_cpu_secs();
+
+            while rt.clock < sim_end {
+                let wake_next = rt
+                    .wake_deadline()
+                    .map(|d| (d + 1e-6).max(rt.clock + 1.0 / 120.0));
+                let target_t = match wake_next {
+                    Some(w) => w.min(next_level_at),
+                    None => next_level_at,
+                }
+                .min(sim_end);
+                let dt = (target_t - rt.clock).max(1.0 / 120.0);
+                let mut level_fired = false;
+                if rt.clock + dt + 1e-6 >= next_level_at {
+                    level_seq += 1;
+                    let peak = 0.22 + 0.62 * ((level_seq as f64) * 0.27).sin().abs();
+                    let _ = rt.state.apply_music_level(&serde_json::json!({
+                        "peak": peak,
+                        "available": true
+                    }));
+                    next_level_at += level_period_s;
+                    level_fired = true;
+                }
+                let f0 = std::time::Instant::now();
+                let active = rt.frame(dt);
+                rt_ms += f0.elapsed().as_secs_f64() * 1000.0;
+                if active || level_fired {
+                    let (u, p, d, gn) = draw_gpu(&mut rt, renderer);
+                    upload_ms += u;
+                    prep_ms += p;
+                    draw_ms += d;
+                    drawn_frames += 1;
+                    glass_shapes_max = glass_shapes_max.max(gn);
+                }
+                frames += 1;
+                if frames > 2000 {
+                    break;
+                }
+            }
+            let mut sync_enc = gpu.device.create_command_encoder(&Default::default());
+            target.copy(&mut sync_enc);
+            gpu.queue.submit([sync_enc.finish()]);
+            let _ = target.read(&gpu.device);
+            let wall_ms = wall_0.elapsed().as_secs_f64() * 1000.0;
+            let cpu_ms = (bench_music_process_cpu_secs() - cpu_0) * 1000.0;
+            let commits_delta = rt.stats.commits.saturating_sub(commits_before);
+            eprintln!(
+                "BENCH_MUSIC_IMMERSION [{label}] 5s: frames={frames} drawn={drawn_frames} commits={commits_delta} glass_shapes={glass_shapes_max} | rt={rt_ms:.1}ms upload={upload_ms:.1}ms prep={prep_ms:.1}ms draw={draw_ms:.1}ms | wall={wall_ms:.1}ms cpu={cpu_ms:.1}ms"
+            );
+        };
+
+        run_case("chrome_visible_30hz_level", false, 0.033, &mut renderer);
+        run_case("chrome_visible_15hz_level", false, 0.066, &mut renderer);
+        run_case("chrome_faded_15hz_level", true, 0.066, &mut renderer);
+    }
+
+    #[test]
+    fn mini_player_mute_button_uses_mute_label_and_stays_visible_under_palette() {
+        for (width, full) in [(1296.0_f32, false), (1920.0_f32, true)] {
+            let mut s = sample_playing_state();
+            s.settings.reduce_motion = true;
+            s.room = Room::Library;
+            s.chrome.top_bar_width = width;
+            s.mini_bar_slot = crate::state::MiniBarSlot::from_width(width);
+
+            let mut rt = Runtime::new(s, shell::view, (width, 900.0), Env::new(true, 1.0));
+            rt.set_system_reduced_motion(true);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+
+            assert!(rt.presented("music-mini-player").is_some());
+            let tree = rt.accessibility_tree();
+            assert!(
+                tree.nodes.iter().any(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some("Mute music")
+                }),
+                "mini-mute must be named Mute music at width={width}"
+            );
+            assert!(
+                !tree.nodes.iter().any(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some("Music volume")
+                }),
+                "mini-mute button must not be named Music volume at width={width}"
+            );
+            if full {
+                assert!(
+                    tree.nodes.iter().any(|(_, n)| {
+                        n.role() == rune::accesskit::Role::Slider
+                            && n.label() == Some("Music volume")
+                    }),
+                    "volume slider must keep Music volume label"
+                );
+            }
+
+            rt.update(|st, _| st.media.music_muted = true);
+            rt.frame(2.0 / 60.0);
+            let muted_tree = rt.accessibility_tree();
+            assert!(
+                muted_tree.nodes.iter().any(|(_, n)| {
+                    n.role() == rune::accesskit::Role::Button && n.label() == Some("Unmute music")
+                }),
+                "muted mini-mute must be named Unmute music at width={width}"
+            );
+
+            rt.update(|st, tx| st.open_palette(tx));
+            rt.frame(3.0 / 60.0);
+            rt.settle_all();
+            rt.frame(4.0 / 60.0);
+            assert!(rt.presented("palette-input").is_some());
+            assert!(
+                rt.presented("music-mini-player").is_some(),
+                "mini player must remain visible (dimmed) while Ctrl+K palette is open at width={width}"
+            );
+        }
+    }
+
+    #[test]
+    fn music_immersion_steady_playback_skips_redundant_live_dirtying() {
+        let mut s = sample_playing_state();
+        s.room = Room::Music;
+        s.media.music_immersion = true;
+        s.media.music_clock_s = 10.0;
+        s.media.music_playback_anchor_s = 10.0;
+        s.media.music_immersion_last_activity_s.set(-20.0);
+        s.media.music_immersion_chrome_faded.set(true);
+        s.media.music_live_imm_chrome_opacity.set(0.0);
+        s.media.music_live_pos_text.set("0:05");
+        s.media.music_live_rem_text.set("-3:55");
+
+        let mut rt = Runtime::new(s, shell::view, (1296.0, 808.0), Env::new(true, 1.5));
+        rt.poll = Some(crate::poll_state);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let before_pos = rt.state.media.music_live_pos_text.get();
+        let before_fill = rt.state.media.music_live_imm_fill.get();
+        for _ in 0..10 {
+            rt.frame(0.15);
+        }
+        assert_eq!(
+            rt.state.media.music_live_pos_text.get(),
+            before_pos,
+            "faded immersion chrome must not dirty hidden progress clock text"
+        );
+        assert_eq!(
+            rt.state.media.music_live_imm_fill.get(),
+            before_fill,
+            "faded immersion chrome must not dirty hidden seek bar geometry"
+        );
+
+        rt.state.wake_immersion_controls(None);
+        assert!(
+            !rt.state.media.music_immersion_chrome_faded.get(),
+            "waking immersion controls must clear faded state"
+        );
+        assert_ne!(
+            rt.state.media.music_live_pos_text.get(),
+            before_pos,
+            "waking immersion controls must immediately refresh progress clock text"
         );
     }
 }

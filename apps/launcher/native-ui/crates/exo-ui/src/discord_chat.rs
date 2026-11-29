@@ -1,4 +1,5 @@
 use crate::discord::{avatar_box, avatar_box_animated};
+use crate::discord_admin::{ShopAnimSlot, shop_image_is_multiframe};
 use crate::discord_chat_state::{
     ChatDrawer, ComponentPress, ExpressionTab, FileTextEntry, GiftCardEntry, ImageMenuState,
     InviteCardEntry, LightboxSlide, PendingAttachment, ProfileOpenRequest, ProfileTab,
@@ -385,6 +386,81 @@ fn gif_box_dims(width: Option<u32>, height: Option<u32>) -> (f32, f32) {
     }
 }
 
+fn url_may_be_animated_image(url: &str) -> bool {
+    let trimmed = url.trim();
+    let (base, query) = match trimmed.split_once('?') {
+        Some((b, q)) => (b, Some(q)),
+        None => (trimmed, None),
+    };
+    let lower = base.to_ascii_lowercase();
+    if lower.ends_with(".gif") || lower.ends_with(".webp") || lower.ends_with(".apng") {
+        return true;
+    }
+    query.is_some_and(|q| {
+        q.split('&').any(|p| {
+            let p = p.to_ascii_lowercase();
+            p == "animated=true" || p == "format=webp" || p == "format=gif"
+        })
+    })
+}
+
+fn resolve_chat_embed_media_pixels(
+    s: &AppState,
+    slot_key: &str,
+    msg_id: &str,
+    media: &exo_rpc::DiscordEmbedMedia,
+    url: &str,
+    max_box: (f32, f32),
+    scale: f32,
+) -> Option<(rune::Pixels, Option<[u32; 2]>)> {
+    let (max_w, max_h) = max_box;
+    let (cap_w, cap_h) = if let (Some(w), Some(h)) = (media.width, media.height)
+        && w > 0
+        && h > 0
+    {
+        let (bw, bh) = embed_image_box_dims(Some(w), Some(h), None, max_w, max_h);
+        chat_anim_box_cap(bw, bh)
+    } else {
+        chat_anim_box_cap(max_w, max_h)
+    };
+    if url_may_be_animated_image(url) {
+        match s.discord_chat_anim_clip_status(url, cap_w, cap_h) {
+            Some(ShopAnimSlot::Ready(clip)) => {
+                let nat = Some([clip.natural_w, clip.natural_h]);
+                let px = if clip.is_animated() {
+                    if s.discord_gif_should_play_msg(slot_key, msg_id)
+                        && s.bind_discord_chat_anim(slot_key, msg_id, &clip)
+                    {
+                        clip.pixels.clone()
+                    } else {
+                        s.unbind_discord_chat_anim(slot_key);
+                        s.static_clip_frame_pixels(&clip)
+                    }
+                } else {
+                    clip.pixels.clone()
+                };
+                return Some((px, nat));
+            }
+            Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => return None,
+            None => {}
+        }
+    }
+    let img = s.remote_image_sized(url, embed_media_request_dim(media, max_w), scale)?;
+    let px = if shop_image_is_multiframe(&img) && !s.discord_gif_should_play_msg(slot_key, msg_id) {
+        s.static_frame_pixels(&img)
+    } else {
+        img.pixels().clone()
+    };
+    Some((px, img.size()))
+}
+
+fn chat_anim_box_cap(w: f32, h: f32) -> (u32, u32) {
+    (
+        (w.round() as u32).clamp(32, 420),
+        (h.round() as u32).clamp(32, 320),
+    )
+}
+
 fn render_inline_gif_tile(
     s: &AppState,
     gif_key: String,
@@ -395,8 +471,9 @@ fn render_inline_gif_tile(
     scale: f32,
 ) -> El {
     let max_dim = gw.max(320.0);
+    let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
     let reduce_or_manual = s.discord_reduce_motion() || !s.discord.settings_ext.user.gif_auto_play;
-    let should_play = s.discord_gif_should_play(&gif_key);
+    let should_play = s.discord_gif_should_play_msg(&gif_key, msg_id);
 
     let poster_status = gif
         .poster_url
@@ -492,10 +569,39 @@ fn render_inline_gif_tile(
     let mut rendered_media = false;
 
     if should_play {
-        if let Some(ref vurl) = gif.playable_video_url {
-            if let Some(player) = s.acquire_discord_gif_player(&gif_key, msg_id, vurl) {
-                if matches!(player.state(), PlayerState::Failed(_)) {
-                    if let Some(ref anim_url) = gif.animated_image_url {
+        let mut try_video_fallback = false;
+        if let Some(ref anim_url) = gif.animated_image_url {
+            match s.discord_chat_anim_clip_status(anim_url, cap_w, cap_h) {
+                Some(ShopAnimSlot::Ready(clip)) => {
+                    if clip.is_animated() {
+                        if s.bind_discord_chat_anim(&gif_key, msg_id, &clip) {
+                            tile = tile.pixels_fit(&clip.pixels, SurfaceFit::Fill);
+                        } else {
+                            let still = s.static_clip_frame_pixels(&clip);
+                            tile = tile.pixels_fit(&still, SurfaceFit::Fill);
+                        }
+                    } else {
+                        tile = tile.pixels_fit(&clip.pixels, SurfaceFit::Fill);
+                    }
+                    rendered_media = true;
+                }
+                Some(ShopAnimSlot::Loading) => {
+                    if let Some(ref pimg) = poster_img {
+                        tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
+                        rendered_media = true;
+                    }
+                }
+                Some(ShopAnimSlot::Failed) => {
+                    if gif.playable_video_url.is_some() {
+                        try_video_fallback = true;
+                    } else {
+                        playback_failed = true;
+                    }
+                }
+                None => {
+                    if gif.playable_video_url.is_some() {
+                        try_video_fallback = true;
+                    } else if s.allow_discord_animated_gif(&gif_key, msg_id) {
                         match s.remote_image_status(anim_url, max_dim, scale) {
                             RemoteImageStatus::Loaded(img) => {
                                 tile = tile.pixels_fit(img.pixels(), SurfaceFit::Fill);
@@ -511,9 +617,20 @@ fn render_inline_gif_tile(
                                 playback_failed = true;
                             }
                         }
-                    } else {
-                        playback_failed = true;
+                    } else if let Some(ref pimg) = poster_img {
+                        tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
+                        rendered_media = true;
                     }
+                }
+            }
+        } else if gif.playable_video_url.is_some() {
+            try_video_fallback = true;
+        }
+
+        if try_video_fallback && let Some(ref vurl) = gif.playable_video_url {
+            if let Some(player) = s.acquire_discord_gif_player(&gif_key, msg_id, vurl) {
+                if matches!(player.state(), PlayerState::Failed(_)) {
+                    playback_failed = true;
                 } else {
                     let mut vid = el().w_full().h_full().video(&player, SurfaceFit::Fill);
                     if let Some(ref pimg) = poster_img {
@@ -525,49 +642,46 @@ fn render_inline_gif_tile(
             } else {
                 playback_failed = true;
             }
-        } else if let Some(ref anim_url) = gif.animated_image_url {
-            if s.allow_discord_animated_gif(&gif_key, msg_id) {
-                match s.remote_image_status(anim_url, max_dim, scale) {
-                    RemoteImageStatus::Loaded(img) => {
-                        tile = tile.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        rendered_media = true;
-                    }
-                    RemoteImageStatus::Loading => {
-                        if let Some(ref pimg) = poster_img {
-                            tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
-                            rendered_media = true;
-                        }
-                    }
-                    RemoteImageStatus::Failed => {
-                        playback_failed = true;
-                    }
-                }
-            } else if let Some(ref pimg) = poster_img {
-                tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
-                rendered_media = true;
-            }
         }
+    } else {
+        s.unbind_discord_chat_anim(&gif_key);
     }
 
     if !rendered_media {
         if let Some(ref pimg) = poster_img {
-            tile = tile.pixels_fit(pimg.pixels(), SurfaceFit::Fill);
+            let px = if shop_image_is_multiframe(pimg) {
+                s.static_frame_pixels(pimg)
+            } else {
+                pimg.pixels().clone()
+            };
+            tile = tile.pixels_fit(&px, SurfaceFit::Fill);
             rendered_media = true;
         } else if poster_failed {
             playback_failed = true;
         } else if gif.poster_url.is_none()
             && let Some(ref anim_url) = gif.animated_image_url
         {
-            match s.remote_image_status(anim_url, max_dim, scale) {
-                RemoteImageStatus::Loaded(img) => {
-                    let still = s.static_frame_pixels(&img);
+            match s.discord_chat_anim_clip_status(anim_url, cap_w, cap_h) {
+                Some(ShopAnimSlot::Ready(clip)) => {
+                    let still = s.static_clip_frame_pixels(&clip);
                     tile = tile.pixels_fit(&still, SurfaceFit::Fill);
                     rendered_media = true;
                 }
-                RemoteImageStatus::Failed => {
+                Some(ShopAnimSlot::Failed) => {
                     playback_failed = true;
                 }
-                RemoteImageStatus::Loading => {}
+                Some(ShopAnimSlot::Loading) => {}
+                None => match s.remote_image_status(anim_url, max_dim, scale) {
+                    RemoteImageStatus::Loaded(img) => {
+                        let still = s.static_frame_pixels(&img);
+                        tile = tile.pixels_fit(&still, SurfaceFit::Fill);
+                        rendered_media = true;
+                    }
+                    RemoteImageStatus::Failed => {
+                        playback_failed = true;
+                    }
+                    RemoteImageStatus::Loading => {}
+                },
             }
         }
     }
@@ -718,12 +832,65 @@ fn embed_card(
                 })
             });
         if let Some((media, url, prefix)) = picked {
-            let req_dim = embed_media_request_dim(media, EMBED_MEDIA_MAX_W);
-            let img = s.remote_image_sized(url, req_dim, scale);
+            let slot_key = format!("{prefix}:{msg_id}:{embed_idx}");
+            let (cap_w, cap_h) = if let (Some(w), Some(h)) = (media.width, media.height)
+                && w > 0
+                && h > 0
+            {
+                let (bw, bh) = embed_image_box_dims(
+                    Some(w),
+                    Some(h),
+                    None,
+                    EMBED_MEDIA_MAX_W,
+                    EMBED_MEDIA_MAX_H,
+                );
+                chat_anim_box_cap(bw, bh)
+            } else {
+                chat_anim_box_cap(EMBED_MEDIA_MAX_W, EMBED_MEDIA_MAX_H)
+            };
+            let mut decoded_size: Option<[u32; 2]> = None;
+            let mut rendered_px: Option<rune::Pixels> = None;
+            let anim_slot = if url_may_be_animated_image(url) {
+                s.discord_chat_anim_clip_status(url, cap_w, cap_h)
+            } else {
+                None
+            };
+            match anim_slot {
+                Some(ShopAnimSlot::Ready(clip)) => {
+                    decoded_size = Some([clip.natural_w, clip.natural_h]);
+                    if clip.is_animated() {
+                        if s.discord_gif_should_play_msg(&slot_key, msg_id)
+                            && s.bind_discord_chat_anim(&slot_key, msg_id, &clip)
+                        {
+                            rendered_px = Some(clip.pixels.clone());
+                        } else {
+                            s.unbind_discord_chat_anim(&slot_key);
+                            rendered_px = Some(s.static_clip_frame_pixels(&clip));
+                        }
+                    } else {
+                        rendered_px = Some(clip.pixels.clone());
+                    }
+                }
+                Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => {}
+                None => {
+                    let req_dim = embed_media_request_dim(media, EMBED_MEDIA_MAX_W);
+                    if let Some(img) = s.remote_image_sized(url, req_dim, scale) {
+                        decoded_size = img.size();
+                        let px = if shop_image_is_multiframe(&img)
+                            && !s.discord_gif_should_play_msg(&slot_key, msg_id)
+                        {
+                            s.static_frame_pixels(&img)
+                        } else {
+                            img.pixels().clone()
+                        };
+                        rendered_px = Some(px);
+                    }
+                }
+            }
             let (mw, mh) = embed_image_box_dims(
                 media.width,
                 media.height,
-                img.as_ref().and_then(|i| i.size()),
+                decoded_size,
                 EMBED_MEDIA_MAX_W,
                 EMBED_MEDIA_MAX_H,
             );
@@ -731,7 +898,7 @@ fn embed_card(
             let lb_src = url.to_string();
             let lb_orig = orig_c.clone();
             let lb_cap = embed.title.clone().unwrap_or_default();
-            let lb_mid = format!("{prefix}:{msg_id}:{embed_idx}");
+            let lb_mid = slot_key;
             let mut tile = el()
                 .key(format!("dc-emb-media-{msg_id}-{embed_idx}"))
                 .role("button")
@@ -775,8 +942,8 @@ fn embed_card(
                     });
                     tx.focus_when_shown("dc-image-menu-copy", true);
                 });
-            if let Some(img) = img {
-                tile = tile.pixels_fit(img.pixels(), SurfaceFit::Fit);
+            if let Some(px) = rendered_px {
+                tile = tile.pixels_fit(&px, SurfaceFit::Fit);
             }
             return tile;
         }
@@ -914,9 +1081,17 @@ fn embed_card(
             .as_deref()
             .or(media.url.as_deref())
             .filter(|u| !exo_rpc::remote_art::is_video_url(u))
-        && let Some(img) = s.remote_image_sized(url, embed_media_request_dim(media, 360.0), scale)
+        && let Some((px, decoded_size)) = resolve_chat_embed_media_pixels(
+            s,
+            &format!("emb-img:{msg_id}:{embed_idx}"),
+            msg_id,
+            media,
+            url,
+            (360.0, 260.0),
+            scale,
+        )
     {
-        let (mw, mh) = embed_image_box_dims(media.width, media.height, img.size(), 360.0, 260.0);
+        let (mw, mh) = embed_image_box_dims(media.width, media.height, decoded_size, 360.0, 260.0);
         let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
         let lb_src = url.to_string();
         let lb_orig = orig_c.clone();
@@ -962,7 +1137,7 @@ fn embed_card(
                     });
                     tx.focus_when_shown("dc-image-menu-copy", true);
                 })
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
+                .pixels_fit(&px, SurfaceFit::Fit),
         );
     } else if s.discord.settings_ext.user.inline_embed_media
         && let Some(media) = embed.thumbnail.as_ref()
@@ -971,67 +1146,72 @@ fn embed_card(
             .as_deref()
             .or(media.url.as_deref())
             .filter(|u| !exo_rpc::remote_art::is_video_url(u))
-        && let Some(img) = s.remote_image_sized(url, embed_media_request_dim(media, 240.0), scale)
     {
-        let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
-        let lb_src = url.to_string();
-        let lb_orig = orig_c.clone();
-        let lb_cap = embed.title.clone().unwrap_or_default();
-        let lb_mid = format!("emb-thumb:{msg_id}:{embed_idx}");
         let has_copy = embed.title.is_some() || embed.description.is_some();
-        let (tw, th) = if has_copy {
-            embed_image_box_dims(media.width, media.height, img.size(), 112.0, 112.0)
+        let (max_w, max_h) = if has_copy {
+            (112.0, 112.0)
         } else {
-            embed_image_box_dims(
-                media.width,
-                media.height,
-                img.size(),
-                EMBED_MEDIA_MAX_W,
-                EMBED_MEDIA_MAX_H,
-            )
+            (EMBED_MEDIA_MAX_W, EMBED_MEDIA_MAX_H)
         };
-        inner = inner.child(
-            el().role("button")
-                .label("Open image")
-                .focusable(true)
-                .w(tw)
-                .h(th)
-                .radius(RADIUS_SMALL)
-                .clip_rounded(RADIUS_SMALL)
-                .cursor(Cursor::Pointer)
-                .hit()
-                .on_press(move |s: &mut AppState| {
-                    if let Some(cid) = s.active_chat_channel_id() {
-                        s.open_channel_media_lightbox(
-                            &cid,
-                            Some(&lb_mid),
-                            &lb_src,
-                            &lb_orig,
-                            &lb_cap,
-                            &lb_cap,
-                        );
-                    } else {
-                        s.open_discord_lightbox(
-                            vec![LightboxSlide {
-                                src: lb_src.clone(),
-                                original_url: lb_orig.clone(),
-                                caption: lb_cap.clone(),
-                                alt: lb_cap.clone(),
-                            }],
-                            0,
-                        );
-                    }
-                })
-                .on_secondary_press(move |s: &mut AppState, p, tx| {
-                    s.discord.chat.links.image_menu = Some(ImageMenuState {
-                        original_url: orig_c.clone(),
-                        x: p.x,
-                        y: p.y,
-                    });
-                    tx.focus_when_shown("dc-image-menu-copy", true);
-                })
-                .pixels_fit(img.pixels(), SurfaceFit::Fit),
-        );
+        if let Some((px, decoded_size)) = resolve_chat_embed_media_pixels(
+            s,
+            &format!("emb-thumb:{msg_id}:{embed_idx}"),
+            msg_id,
+            media,
+            url,
+            (max_w, max_h),
+            scale,
+        ) {
+            let orig_c = media.url.clone().unwrap_or_else(|| url.to_string());
+            let lb_src = url.to_string();
+            let lb_orig = orig_c.clone();
+            let lb_cap = embed.title.clone().unwrap_or_default();
+            let lb_mid = format!("emb-thumb:{msg_id}:{embed_idx}");
+            let (tw, th) =
+                embed_image_box_dims(media.width, media.height, decoded_size, max_w, max_h);
+            inner = inner.child(
+                el().role("button")
+                    .label("Open image")
+                    .focusable(true)
+                    .w(tw)
+                    .h(th)
+                    .radius(RADIUS_SMALL)
+                    .clip_rounded(RADIUS_SMALL)
+                    .cursor(Cursor::Pointer)
+                    .hit()
+                    .on_press(move |s: &mut AppState| {
+                        if let Some(cid) = s.active_chat_channel_id() {
+                            s.open_channel_media_lightbox(
+                                &cid,
+                                Some(&lb_mid),
+                                &lb_src,
+                                &lb_orig,
+                                &lb_cap,
+                                &lb_cap,
+                            );
+                        } else {
+                            s.open_discord_lightbox(
+                                vec![LightboxSlide {
+                                    src: lb_src.clone(),
+                                    original_url: lb_orig.clone(),
+                                    caption: lb_cap.clone(),
+                                    alt: lb_cap.clone(),
+                                }],
+                                0,
+                            );
+                        }
+                    })
+                    .on_secondary_press(move |s: &mut AppState, p, tx| {
+                        s.discord.chat.links.image_menu = Some(ImageMenuState {
+                            original_url: orig_c.clone(),
+                            x: p.x,
+                            y: p.y,
+                        });
+                        tx.focus_when_shown("dc-image-menu-copy", true);
+                    })
+                    .pixels_fit(&px, SurfaceFit::Fit),
+            );
+        }
     }
     if let Some(ref f) = embed.footer
         && let Some(footer_txt) = f.text.as_deref().filter(|t| !t.is_empty())
@@ -1200,8 +1380,46 @@ fn render_attachment(
                     });
                     tx.focus_when_shown("dc-image-menu-copy", true);
                 });
-            if let Some(img) = s.remote_image_sized(&url, box_w, scale) {
-                img_frame = img_frame.pixels_fit(img.pixels(), SurfaceFit::Fit);
+            let mut rendered_att_px: Option<rune::Pixels> = None;
+            let (cap_w, cap_h) = chat_anim_box_cap(box_w, box_h);
+            let att_slot = if url_may_be_animated_image(&url) {
+                s.discord_chat_anim_clip_status(&url, cap_w, cap_h)
+            } else {
+                None
+            };
+            match att_slot {
+                Some(ShopAnimSlot::Ready(clip)) => {
+                    if clip.is_animated() {
+                        let slot_key = format!("att-anim:{}", att.id);
+                        if s.discord_gif_should_play_msg(&slot_key, msg_id)
+                            && s.bind_discord_chat_anim(&slot_key, msg_id, &clip)
+                        {
+                            rendered_att_px = Some(clip.pixels.clone());
+                        } else {
+                            s.unbind_discord_chat_anim(&slot_key);
+                            rendered_att_px = Some(s.static_clip_frame_pixels(&clip));
+                        }
+                    } else {
+                        rendered_att_px = Some(clip.pixels.clone());
+                    }
+                }
+                Some(ShopAnimSlot::Loading | ShopAnimSlot::Failed) => {}
+                None => {
+                    if let Some(img) = s.remote_image_sized(&url, box_w, scale) {
+                        let slot_key = format!("att-anim:{}", att.id);
+                        let px = if shop_image_is_multiframe(&img)
+                            && !s.discord_gif_should_play_msg(&slot_key, msg_id)
+                        {
+                            s.static_frame_pixels(&img)
+                        } else {
+                            img.pixels().clone()
+                        };
+                        rendered_att_px = Some(px);
+                    }
+                }
+            }
+            if let Some(px) = rendered_att_px {
+                img_frame = img_frame.pixels_fit(&px, SurfaceFit::Fit);
             } else {
                 img_frame = img_frame.center().child(
                     text(att.filename.clone())
@@ -2433,51 +2651,70 @@ fn hash_message_row_version(
             .contains(&att.id)
             .hash(&mut h);
         if let Some(classified) = exo_rpc::remote_art::classify_gif_attachment(att) {
-            let box_w = att
-                .width
-                .filter(|&w| w > 0)
-                .map(|w| (w as f32).min(420.0))
-                .unwrap_or(340.0)
-                .max(320.0);
+            let mut box_w = 340.0f32;
+            let mut box_h = 220.0f32;
+            if let (Some(w), Some(h)) = (att.width, att.height)
+                && w > 0
+                && h > 0
+            {
+                let ratio = (w as f32) / (h as f32);
+                box_w = (w as f32).min(420.0);
+                box_h = (box_w / ratio).clamp(80.0, 320.0);
+            }
+            let max_dim = box_w.max(320.0);
+            let (cap_w, cap_h) = chat_anim_box_cap(box_w, box_h);
             let gif_key = format!("att:{}", att.id);
-            s.discord
-                .chat
-                .gif_manual_play
-                .contains(&gif_key)
+            s.discord_gif_should_play_msg(&gif_key, &msg.id)
                 .hash(&mut h);
             if let Some(ref p) = classified.poster_url {
-                let st = matches!(
-                    s.remote_image_status(p, box_w, scale),
-                    RemoteImageStatus::Loaded(_)
-                );
-                let fail = matches!(
-                    s.remote_image_status(p, box_w, scale),
-                    RemoteImageStatus::Failed
-                );
-                st.hash(&mut h);
-                fail.hash(&mut h);
+                let tag = match s.remote_image_status(p, max_dim, scale) {
+                    RemoteImageStatus::Loaded(_) => 1u8,
+                    RemoteImageStatus::Loading => 2u8,
+                    RemoteImageStatus::Failed => 3u8,
+                };
+                tag.hash(&mut h);
             }
             if let Some(ref a) = classified.animated_image_url {
-                let st = matches!(
-                    s.remote_image_status(a, box_w, scale),
-                    RemoteImageStatus::Loaded(_)
-                );
-                let fail = matches!(
-                    s.remote_image_status(a, box_w, scale),
-                    RemoteImageStatus::Failed
-                );
-                st.hash(&mut h);
-                fail.hash(&mut h);
+                let slot_tag = s.discord_chat_anim_slot_tag(a, cap_w, cap_h);
+                if slot_tag.0 != 0 {
+                    slot_tag.hash(&mut h);
+                } else {
+                    let tag = match s.remote_image_status(a, max_dim, scale) {
+                        RemoteImageStatus::Loaded(_) => 1u8,
+                        RemoteImageStatus::Loading => 2u8,
+                        RemoteImageStatus::Failed => 3u8,
+                    };
+                    tag.hash(&mut h);
+                }
             }
         } else if att.is_image() {
-            let box_w = att
-                .width
-                .filter(|&w| w > 0)
-                .map(|w| (w as f32).min(420.0))
-                .unwrap_or(340.0);
-            s.remote_image_sized(att.best_image_url(), box_w, scale)
-                .is_some()
-                .hash(&mut h);
+            let mut box_w = 340.0f32;
+            let mut box_h = 220.0f32;
+            if let (Some(w), Some(h)) = (att.width, att.height)
+                && w > 0
+                && h > 0
+            {
+                let ratio = (w as f32) / (h as f32);
+                box_w = (w as f32).min(420.0);
+                box_h = (box_w / ratio).clamp(80.0, 320.0);
+            }
+            let url = att.best_image_url();
+            let (cap_w, cap_h) = chat_anim_box_cap(box_w, box_h);
+            let slot_tag = if url_may_be_animated_image(url) {
+                s.discord_chat_anim_slot_tag(url, cap_w, cap_h)
+            } else {
+                (0, 0, 0, false)
+            };
+            if slot_tag.0 != 0 {
+                slot_tag.hash(&mut h);
+                let slot_key = format!("att-anim:{}", att.id);
+                s.discord_gif_should_play_msg(&slot_key, &msg.id)
+                    .hash(&mut h);
+            } else {
+                s.remote_image_sized(url, box_w, scale)
+                    .is_some()
+                    .hash(&mut h);
+            }
         } else if is_text_preview_filename(&att.filename, att.content_type.as_deref()) {
             match s.discord.chat.links.file_texts.get(&att.url) {
                 Some(FileTextEntry::Loading) => 1u8.hash(&mut h),
@@ -2504,20 +2741,19 @@ fn hash_message_row_version(
         emb.fields.len().hash(&mut h);
         hash_embed_emojis(s, emb, row_hovered, scale, &mut h);
         if let Some(classified) = exo_rpc::remote_art::classify_gif_embed(emb) {
-            let (gw, _) = gif_box_dims(classified.width, classified.height);
+            let (gw, gh) = gif_box_dims(classified.width, classified.height);
             let max_dim = gw.max(320.0);
+            let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
             let gif_key = format!("emb:{}:{emb_idx}", msg.id);
-            s.discord
-                .chat
-                .gif_manual_play
-                .contains(&gif_key)
+            s.discord_gif_should_play_msg(&gif_key, &msg.id)
                 .hash(&mut h);
-            s.discord
+            let player_tag = s
+                .discord
                 .chat
                 .gif_pool
                 .borrow()
-                .inline_player_state_tag(&gif_key)
-                .hash(&mut h);
+                .inline_player_state_tag(&gif_key);
+            player_tag.hash(&mut h);
             if let Some(ref p) = classified.poster_url {
                 let tag = match s.remote_image_status(p, max_dim, scale) {
                     RemoteImageStatus::Loaded(_) => 1u8,
@@ -2527,12 +2763,17 @@ fn hash_message_row_version(
                 tag.hash(&mut h);
             }
             if let Some(ref a) = classified.animated_image_url {
-                let tag = match s.remote_image_status(a, max_dim, scale) {
-                    RemoteImageStatus::Loaded(_) => 1u8,
-                    RemoteImageStatus::Loading => 2u8,
-                    RemoteImageStatus::Failed => 3u8,
-                };
-                tag.hash(&mut h);
+                let slot_tag = s.discord_chat_anim_slot_tag(a, cap_w, cap_h);
+                if slot_tag.0 != 0 {
+                    slot_tag.hash(&mut h);
+                } else {
+                    let tag = match s.remote_image_status(a, max_dim, scale) {
+                        RemoteImageStatus::Loaded(_) => 1u8,
+                        RemoteImageStatus::Loading => 2u8,
+                        RemoteImageStatus::Failed => 3u8,
+                    };
+                    tag.hash(&mut h);
+                }
             }
             continue;
         }
@@ -2544,11 +2785,39 @@ fn hash_message_row_version(
                 .or(media.url.as_deref())
                 .filter(|u| !exo_rpc::remote_art::is_video_url(u))
         {
-            let max_dim = if media_only { EMBED_MEDIA_MAX_W } else { 360.0 };
-            let req_dim = embed_media_request_dim(media, max_dim);
-            s.remote_image_sized(url, req_dim, scale)
-                .map(|img| (true, img.size()))
-                .hash(&mut h);
+            let (max_w, max_h) = if media_only {
+                (EMBED_MEDIA_MAX_W, EMBED_MEDIA_MAX_H)
+            } else {
+                (360.0, 260.0)
+            };
+            if url_may_be_animated_image(url) {
+                let (cap_w, cap_h) = if let (Some(w), Some(h)) = (media.width, media.height)
+                    && w > 0
+                    && h > 0
+                {
+                    let (bw, bh) = embed_image_box_dims(Some(w), Some(h), None, max_w, max_h);
+                    chat_anim_box_cap(bw, bh)
+                } else {
+                    chat_anim_box_cap(max_w, max_h)
+                };
+                let slot_tag = s.discord_chat_anim_slot_tag(url, cap_w, cap_h);
+                if slot_tag.0 != 0 {
+                    slot_tag.hash(&mut h);
+                    let slot_key = format!("emb-img:{}:{emb_idx}", msg.id);
+                    s.discord_gif_should_play_msg(&slot_key, &msg.id)
+                        .hash(&mut h);
+                } else {
+                    let req_dim = embed_media_request_dim(media, max_w);
+                    s.remote_image_sized(url, req_dim, scale)
+                        .map(|img| (true, img.size()))
+                        .hash(&mut h);
+                }
+            } else {
+                let req_dim = embed_media_request_dim(media, max_w);
+                s.remote_image_sized(url, req_dim, scale)
+                    .map(|img| (true, img.size()))
+                    .hash(&mut h);
+            }
         }
         if let Some(media) = emb.thumbnail.as_ref()
             && let Some(url) = media
@@ -2557,11 +2826,43 @@ fn hash_message_row_version(
                 .or(media.url.as_deref())
                 .filter(|u| !exo_rpc::remote_art::is_video_url(u))
         {
-            let max_dim = if media_only { EMBED_MEDIA_MAX_W } else { 240.0 };
-            let req_dim = embed_media_request_dim(media, max_dim);
-            s.remote_image_sized(url, req_dim, scale)
-                .map(|img| (true, img.size()))
-                .hash(&mut h);
+            let has_copy = emb.title.is_some() || emb.description.is_some();
+            let (max_w, max_h) = if media_only || !has_copy {
+                (EMBED_MEDIA_MAX_W, EMBED_MEDIA_MAX_H)
+            } else {
+                (112.0, 112.0)
+            };
+            if emb.image.is_none() && url_may_be_animated_image(url) {
+                let (cap_w, cap_h) = if let (Some(w), Some(h)) = (media.width, media.height)
+                    && w > 0
+                    && h > 0
+                {
+                    let (bw, bh) = embed_image_box_dims(Some(w), Some(h), None, max_w, max_h);
+                    chat_anim_box_cap(bw, bh)
+                } else {
+                    chat_anim_box_cap(max_w, max_h)
+                };
+                let slot_tag = s.discord_chat_anim_slot_tag(url, cap_w, cap_h);
+                if slot_tag.0 != 0 {
+                    slot_tag.hash(&mut h);
+                    let slot_key = format!("emb-thumb:{}:{emb_idx}", msg.id);
+                    s.discord_gif_should_play_msg(&slot_key, &msg.id)
+                        .hash(&mut h);
+                } else {
+                    let req_dim = embed_media_request_dim(media, max_w);
+                    s.remote_image_sized(url, req_dim, scale)
+                        .map(|img| (true, img.size()))
+                        .hash(&mut h);
+                }
+            } else {
+                let req_dim = embed_media_request_dim(
+                    media,
+                    if media_only { EMBED_MEDIA_MAX_W } else { 240.0 },
+                );
+                s.remote_image_sized(url, req_dim, scale)
+                    .map(|img| (true, img.size()))
+                    .hash(&mut h);
+            }
         }
     }
     if (msg.flags & 4) == 0 && s.discord.settings_ext.user.inline_embed_media {
@@ -2570,14 +2871,14 @@ fn hash_message_row_version(
                 .iter()
                 .enumerate()
         {
+            let (gw, gh) = gif_box_dims(link_gif.width, link_gif.height);
+            let max_dim = gw.max(320.0);
+            let (cap_w, cap_h) = chat_anim_box_cap(gw, gh);
             let gif_key = format!("link:{}:{lidx}", msg.id);
-            s.discord
-                .chat
-                .gif_manual_play
-                .contains(&gif_key)
+            s.discord_gif_should_play_msg(&gif_key, &msg.id)
                 .hash(&mut h);
             if let Some(ref p) = link_gif.poster_url {
-                let tag = match s.remote_image_status(p, 320.0, scale) {
+                let tag = match s.remote_image_status(p, max_dim, scale) {
                     RemoteImageStatus::Loaded(_) => 1u8,
                     RemoteImageStatus::Loading => 2u8,
                     RemoteImageStatus::Failed => 3u8,
@@ -2585,12 +2886,17 @@ fn hash_message_row_version(
                 tag.hash(&mut h);
             }
             if let Some(ref a) = link_gif.animated_image_url {
-                let tag = match s.remote_image_status(a, 320.0, scale) {
-                    RemoteImageStatus::Loaded(_) => 1u8,
-                    RemoteImageStatus::Loading => 2u8,
-                    RemoteImageStatus::Failed => 3u8,
-                };
-                tag.hash(&mut h);
+                let slot_tag = s.discord_chat_anim_slot_tag(a, cap_w, cap_h);
+                if slot_tag.0 != 0 {
+                    slot_tag.hash(&mut h);
+                } else {
+                    let tag = match s.remote_image_status(a, max_dim, scale) {
+                        RemoteImageStatus::Loaded(_) => 1u8,
+                        RemoteImageStatus::Loading => 2u8,
+                        RemoteImageStatus::Failed => 3u8,
+                    };
+                    tag.hash(&mut h);
+                }
             }
         }
     }
@@ -4001,7 +4307,6 @@ pub fn timeline_and_composer(
         let est_row_h = if s.discord.chat_compact { 28.0 } else { 68.0 };
         feed = feed.child(
             col()
-                .key(format!("dc-vrows-{channel_id}"))
                 .w_full()
                 .growth(GrowthSpec::default())
                 .selection_group(true)
@@ -7841,6 +8146,522 @@ mod tests {
             (large_rect[2] - 400.0).abs() <= 2.0 && (large_rect[3] - 300.0).abs() <= 2.0,
             "large 1200x900 embed must cap to 400x300, got {large_rect:?}"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    fn bench_chat_process_cpu_secs() -> f64 {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let mut create = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let mut exit = create;
+        let mut kernel = create;
+        let mut user = create;
+        let ok = unsafe {
+            GetProcessTimes(
+                GetCurrentProcess(),
+                &mut create,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        if ok == 0 {
+            return 0.0;
+        }
+        let to_u64 = |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
+        (to_u64(kernel) + to_u64(user)) as f64 / 10_000_000.0
+    }
+
+    #[cfg(not(windows))]
+    fn bench_chat_process_cpu_secs() -> f64 {
+        0.0
+    }
+
+    fn encode_test_gif(
+        w: u32,
+        h: u32,
+        frames: u32,
+        delay_ms: u32,
+        seed: u8,
+        duplicate_every_other: bool,
+    ) -> Vec<u8> {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{Delay, Frame, Rgba, RgbaImage};
+        let mut out = Vec::new();
+        {
+            let mut enc = GifEncoder::new(&mut out);
+            enc.set_repeat(Repeat::Infinite).expect("set gif repeat");
+            for i in 0..frames {
+                let eff_i = if duplicate_every_other { i / 2 } else { i };
+                let r = seed.wrapping_add((eff_i.wrapping_mul(11)) as u8);
+                let g = seed.wrapping_add((eff_i.wrapping_mul(19)) as u8);
+                let b = seed.wrapping_add((eff_i.wrapping_mul(29)) as u8);
+                let mut img = RgbaImage::from_pixel(w, h, Rgba([r, g, b, 255]));
+                let x0 = ((eff_i * 7) % w.saturating_sub(24).max(1)).min(w.saturating_sub(1));
+                let y0 = ((eff_i * 5) % h.saturating_sub(24).max(1)).min(h.saturating_sub(1));
+                for y in y0..(y0 + 24).min(h) {
+                    for x in x0..(x0 + 24).min(w) {
+                        img.put_pixel(
+                            x,
+                            y,
+                            Rgba([
+                                r.wrapping_add(90),
+                                g.wrapping_add(45),
+                                b.wrapping_add(130),
+                                255,
+                            ]),
+                        );
+                    }
+                }
+                let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(delay_ms, 1));
+                enc.encode_frame(frame).expect("encode gif frame");
+            }
+        }
+        out
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_channel_animated_embeds_cpu() {
+        use exo_rpc::{
+            DiscordChannel, DiscordChannels, DiscordEmbed, DiscordEmbedMedia, DiscordGuild,
+            DiscordMessage, DiscordUser,
+        };
+
+        let dir =
+            std::env::temp_dir().join(format!("exo-dc-chat-anim-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create bench dir");
+
+        let gif_a = encode_test_gif(480, 360, 30, 30, 30, false);
+        let gif_b = encode_test_gif(480, 360, 30, 40, 110, false);
+        let gif_c = encode_test_gif(480, 360, 30, 50, 190, false);
+        let poster_png = {
+            let mut bytes = Vec::new();
+            let img = image::RgbaImage::from_pixel(320, 240, image::Rgba([45, 55, 75, 255]));
+            let mut cur = std::io::Cursor::new(&mut bytes);
+            img.write_to(&mut cur, image::ImageFormat::Png)
+                .expect("encode poster png");
+            bytes
+        };
+
+        let url_a = "https://cdn.discordapp.com/attachments/1/2/anim_a.gif";
+        let url_b = "https://cdn.discordapp.com/attachments/1/2/anim_b.gif";
+        let url_c = "https://cdn.discordapp.com/attachments/1/2/anim_c.gif";
+        let write_cached = |url: &str, bytes: &[u8]| {
+            let p = exo_rpc::remote_art::cache_path_for(&dir, url);
+            std::fs::write(&p, bytes).expect("write cached art");
+        };
+        write_cached(url_a, &gif_a);
+        write_cached(url_b, &gif_b);
+        write_cached(url_c, &gif_c);
+        for u in [url_a, url_b, url_c] {
+            let poster = exo_rpc::remote_art::discord_proxy_still_url(u);
+            if poster != u {
+                write_cached(&poster, &poster_png);
+            }
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.chrome.top_bar_width = 1296.0;
+        s.chrome.window_height = 808.0;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.test_remote_fetcher = Some(std::sync::Arc::new(|url, cache_dir| {
+            let p = exo_rpc::remote_art::cache_path_for(cache_dir, url);
+            p.is_file().then_some(p)
+        }));
+        s.discord.status.state = "ready".into();
+        s.discord.home.guilds = vec![DiscordGuild {
+            id: "g-bench".into(),
+            name: "Bench Server".into(),
+            ..Default::default()
+        }];
+        s.discord.channels_by_guild.insert(
+            "g-bench".into(),
+            DiscordChannels {
+                name: Some("Bench Server".into()),
+                channels: vec![DiscordChannel {
+                    id: "ch-bench".into(),
+                    name: "general".into(),
+                    kind: "text".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        let make_gif_msg = |id: &str, url: &str| DiscordMessage {
+            id: id.into(),
+            channel_id: "ch-bench".into(),
+            author: DiscordUser {
+                id: "1001".into(),
+                username: "tester".into(),
+                global_name: Some("Tester".into()),
+                ..Default::default()
+            },
+            content: String::new(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            embeds: vec![DiscordEmbed {
+                kind: Some("image".into()),
+                image: Some(DiscordEmbedMedia {
+                    url: Some(url.into()),
+                    proxy_url: Some(url.into()),
+                    width: Some(260),
+                    height: Some(150),
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        s.discord.chat.messages_by_channel.insert(
+            "ch-bench".into(),
+            vec![
+                make_gif_msg("m-anim-1", url_a),
+                make_gif_msg("m-anim-2", url_b),
+                make_gif_msg("m-anim-3", url_c),
+            ],
+        );
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-bench");
+        s.open_discord_channel("ch-bench");
+
+        let gpu = rune::render::Gpu::headless();
+        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let (pw, ph) = (
+            (1296.0_f32 * 1.5).round() as u32,
+            (808.0_f32 * 1.5).round() as u32,
+        );
+        let target = rune::render::Offscreen::with_format(&gpu.device, pw, ph, renderer.format());
+        let text_sys = rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+
+        let mut rt = rune::Runtime::with_text(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.5),
+            text_sys,
+        );
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        rt.poll = Some(crate::poll_state);
+        rt.set_system_reduced_motion(false);
+
+        let draw_gpu = |rt: &mut rune::Runtime<AppState>,
+                        renderer: &mut rune::render::Renderer|
+         -> (f64, f64, f64) {
+            let t0 = std::time::Instant::now();
+            renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+            let t1 = std::time::Instant::now();
+            renderer.set_srgb_blend(rt.srgb_blend());
+            renderer.set_fade_stops(rt.fade_stops());
+            renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
+            renderer.set_liquid_glass(rt.liquid_glass_frame());
+            renderer.prepare(
+                &gpu.device,
+                &gpu.queue,
+                &mut rt.text.atlas,
+                &rt.instances,
+                (pw, ph),
+            );
+            let t2 = std::time::Instant::now();
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            renderer.draw(&mut enc, &target.view, rt.clear_color());
+            gpu.queue.submit([enc.finish()]);
+            let t3 = std::time::Instant::now();
+            (
+                (t1 - t0).as_secs_f64() * 1000.0,
+                (t2 - t1).as_secs_f64() * 1000.0,
+                (t3 - t2).as_secs_f64() * 1000.0,
+            )
+        };
+
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        let _ = draw_gpu(&mut rt, &mut renderer);
+
+        let commits_before = rt.stats.commits;
+        let sim_start = rt.clock;
+        let sim_end = sim_start + 5.0;
+        let mut frames = 0usize;
+        let mut drawn_frames = 0usize;
+        let mut dirty_atlas_frames = 0usize;
+        let mut dirty_rows_total = 0u64;
+        let mut rt_ms = 0.0_f64;
+        let mut upload_ms = 0.0_f64;
+        let mut prep_ms = 0.0_f64;
+        let mut draw_ms = 0.0_f64;
+        let wall_0 = std::time::Instant::now();
+        let cpu_0 = bench_chat_process_cpu_secs();
+        while rt.clock < sim_end {
+            let next = rt
+                .wake_deadline()
+                .map(|d| (d + 1e-6).max(rt.clock + 1.0 / 120.0))
+                .unwrap_or(sim_end)
+                .min(sim_end);
+            let dt = (next - rt.clock).max(1.0 / 120.0);
+            let f0 = std::time::Instant::now();
+            let committed = rt.frame(dt);
+            rt_ms += f0.elapsed().as_secs_f64() * 1000.0;
+            let mut page_dirty = false;
+            for p in &rt.images.pages {
+                if let Some((y0, y1)) = p.dirty {
+                    page_dirty = true;
+                    dirty_rows_total += u64::from(y1.saturating_sub(y0));
+                }
+            }
+            if page_dirty {
+                dirty_atlas_frames += 1;
+            }
+            if committed || page_dirty {
+                let (u, p, d) = draw_gpu(&mut rt, &mut renderer);
+                upload_ms += u;
+                prep_ms += p;
+                draw_ms += d;
+                drawn_frames += 1;
+            }
+            frames += 1;
+            if frames > 2000 {
+                break;
+            }
+        }
+        let wall_s = wall_0.elapsed().as_secs_f64();
+        let cpu_s = bench_chat_process_cpu_secs() - cpu_0;
+        let commits = rt.stats.commits - commits_before;
+        eprintln!(
+            "CHAT_ANIM_BENCH [3 animated embeds]: frames={frames} drawn={drawn_frames} commits={commits} dirty_atlas={dirty_atlas_frames} dirty_rows={dirty_rows_total} rt_ms={rt_ms:.1} upload_ms={upload_ms:.1} prep_ms={prep_ms:.1} draw_ms={draw_ms:.1} wall_5s={wall_s:.3}s cpu_5s={cpu_s:.3}s"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn channel_animated_embeds_use_shared_20fps_clock_zero_commits_and_stop_when_inactive() {
+        use crate::discord_admin::ShopAnimSlot;
+        use exo_rpc::{
+            DiscordChannel, DiscordChannels, DiscordEmbed, DiscordEmbedMedia, DiscordGuild,
+            DiscordMessage, DiscordUser,
+        };
+
+        let dir = std::env::temp_dir().join(format!(
+            "exo-dc-chat-anim-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("create test dir");
+
+        let gif_a = encode_test_gif(480, 360, 20, 30, 30, false);
+        let gif_b = encode_test_gif(480, 360, 20, 40, 110, false);
+        let gif_dup = encode_test_gif(480, 360, 12, 50, 190, true);
+        let url_a = "https://cdn.discordapp.com/attachments/1/2/test_a.gif";
+        let url_b = "https://cdn.discordapp.com/attachments/1/2/test_b.gif";
+        let url_dup = "https://cdn.discordapp.com/attachments/1/2/test_dup.gif";
+        for (u, bytes) in [(url_a, &gif_a), (url_b, &gif_b), (url_dup, &gif_dup)] {
+            let p = exo_rpc::remote_art::cache_path_for(&dir, u);
+            std::fs::write(&p, bytes).expect("write test gif");
+        }
+
+        let mut s = AppState::with_demo_games();
+        s.settings.reduce_motion = false;
+        s.chrome.window_focused = true;
+        s.remote_cache_dir = Some(dir.clone());
+        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.discord.status.state = "ready".into();
+        s.discord.home.guilds = vec![DiscordGuild {
+            id: "g-anim".into(),
+            name: "Anim Server".into(),
+            ..Default::default()
+        }];
+        s.discord.channels_by_guild.insert(
+            "g-anim".into(),
+            DiscordChannels {
+                name: Some("Anim Server".into()),
+                channels: vec![DiscordChannel {
+                    id: "ch-anim".into(),
+                    name: "gifs".into(),
+                    kind: "text".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        let make_msg = |id: &str, url: &str| DiscordMessage {
+            id: id.into(),
+            channel_id: "ch-anim".into(),
+            author: DiscordUser {
+                id: "1001".into(),
+                username: "tester".into(),
+                global_name: Some("Tester".into()),
+                ..Default::default()
+            },
+            content: String::new(),
+            timestamp: "2026-04-02T15:00:00Z".into(),
+            embeds: vec![DiscordEmbed {
+                kind: Some("image".into()),
+                image: Some(DiscordEmbedMedia {
+                    url: Some(url.into()),
+                    proxy_url: Some(url.into()),
+                    width: Some(260),
+                    height: Some(150),
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        s.discord.chat.messages_by_channel.insert(
+            "ch-anim".into(),
+            vec![
+                make_msg("m-1", url_a),
+                make_msg("m-2", url_b),
+                make_msg("m-3", url_dup),
+            ],
+        );
+        s.switch_room(crate::state::Room::Discord);
+        s.open_discord_guild("g-anim");
+        s.open_discord_channel("ch-anim");
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1296.0, 808.0),
+            rune::Env::new(true, 1.5),
+        );
+        rt.poll = Some(crate::poll_state);
+        rt.set_system_reduced_motion(false);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+
+        {
+            let clips = rt.state.discord.chat.chat_anim_clips.borrow();
+            assert_eq!(
+                clips.len(),
+                3,
+                "all 3 animated embeds must decode via ChatAnimClip"
+            );
+            for (k, slot) in clips.iter() {
+                let ShopAnimSlot::Ready(clip) = slot else {
+                    panic!("expected ready clip for {k}");
+                };
+                assert!(
+                    clip.width <= 260 && clip.height <= 150,
+                    "clip {k} must decode at display size <=260x150, got {}x{}",
+                    clip.width,
+                    clip.height
+                );
+                if k.contains("test_dup.gif") {
+                    assert!(
+                        clip.frames.len() <= 6,
+                        "duplicate consecutive frames must merge (got {} frames)",
+                        clip.frames.len()
+                    );
+                }
+            }
+            assert_eq!(
+                rt.state.discord.chat.gif_pool.borrow().anims.len(),
+                3,
+                "all 3 visible embeds must bind into shared gif_pool.anims"
+            );
+        }
+
+        let commits_before = rt.stats.commits;
+        let start = rt.clock;
+        let end = start + 1.0;
+        let mut wake_steps = 0usize;
+        while rt.clock < end {
+            let next = rt
+                .wake_deadline()
+                .expect("active animated embeds must schedule exact next-transition wake")
+                .min(end);
+            let dt = (next - rt.clock).max(1.0 / 120.0);
+            rt.frame(dt);
+            wake_steps += 1;
+        }
+        assert_eq!(
+            rt.stats.commits, commits_before,
+            "stepping 3 animated channel embeds must trigger zero view commits"
+        );
+        assert!(
+            wake_steps <= 22,
+            "shared 20fps clock must cap wakes to <=22 in 1s (got {wake_steps})"
+        );
+
+        rt.update(|st, _| {
+            st.prune_offscreen_discord_gif_players("ch-anim", 10..20);
+        });
+        rt.frame(0.1);
+        assert!(
+            rt.state.discord.chat.gif_pool.borrow().anims.is_empty(),
+            "scrolling animated embeds out of viewport must prune active animations"
+        );
+        assert!(
+            rt.state
+                .discord
+                .chat
+                .gif_pool
+                .borrow()
+                .anim_next_tick
+                .is_none(),
+            "offscreen animated embeds must clear anim_next_tick"
+        );
+        assert!(
+            rt.wake_deadline().is_none_or(|d| d > rt.clock + 1.0),
+            "offscreen animated embeds must not schedule animation wakes (got {:?} at {})",
+            rt.wake_deadline(),
+            rt.clock
+        );
+
+        rt.update(|st, _| {
+            st.prune_offscreen_discord_gif_players("ch-anim", 0..3);
+            st.discord.chat.gif_state_rev = st.discord.chat.gif_state_rev.saturating_add(1);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.frame(0.06);
+        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 3);
+
+        rt.update(|st, _| st.set_window_focused(false));
+        rt.frame(0.1);
+        assert!(rt.state.discord.chat.gif_pool.borrow().anims.is_empty());
+        assert!(
+            rt.state
+                .discord
+                .chat
+                .gif_pool
+                .borrow()
+                .anim_next_tick
+                .is_none()
+        );
+        assert!(
+            rt.wake_deadline().is_none_or(|d| d > rt.clock + 1.0),
+            "unfocused window must not schedule animation wakes"
+        );
+
+        rt.update(|st, _| {
+            st.set_window_focused(true);
+            st.discord.chat.gif_state_rev = st.discord.chat.gif_state_rev.saturating_add(1);
+        });
+        rt.frame(1.0 / 60.0);
+        rt.frame(0.06);
+        assert_eq!(rt.state.discord.chat.gif_pool.borrow().anims.len(), 3);
+
+        rt.update(|st, _| st.switch_room(crate::state::Room::Library));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.discord.chat.gif_pool.borrow().anims.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

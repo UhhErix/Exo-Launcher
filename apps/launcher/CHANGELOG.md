@@ -34,6 +34,12 @@
 - **The top bar player shows only with a track.** The small player in the top bar no longer appears with nothing loaded after a visit to Music. _Verified: on screen._
 - **Music Home gives up politely.** If Home cannot load within 15 seconds it says so on one line with Try again, where it could wait forever before. _Checked in code only._
 - **Featured titles are always text.** Store Featured picks no longer swap some titles for a logo image, and hyphenated words in About text keep their hyphens. _Verified: on screen._
+- **Immersive music is light.** Playing a song in immersive view used about a fifth of a processor core because the window redrew over 100 times a second; it now redraws only when something changes. _Verified: on screen._
+- **No white flash in the Store.** Coming back to a game page shows the trailer's poster until its frame is ready, where the media area could flash white for a second. _Verified: on screen._
+- **Store details read right.** About headings stand out from the text, the system requirements table and its badge agree on the processor, and scrolled text no longer shows behind the window buttons. _Checked in code only._
+- **Animated pictures in Discord rest.** GIFs and animated pictures in a channel share one clock at 20 frames a second, decode at the size shown, and stop when scrolled away or when Exo is not in front. _Checked in code only._
+- **Screen readers can press more.** Discord channels, server tiles and the Shop button, Exo AI tiles and Sessions, and the Settings button can be activated by assistive tools; every reaction is named; the small player's mute button says Mute music. _Checked in code only._
+- **Startup and small layout fixes.** A turned-off startup app with no date says Turned off and shows its own icon, Report a problem lines up its two rows, and the small player stays in the top bar while Ctrl+K is open. _Checked in code only._
 - **More small fixes.** Report a problem puts Attach logs and Show what's sent on their own rows, the Exo AI chart fills its width and labels its real time span, and a Library tile can be chosen by a screen reader without starting the game. _Checked in code only._
 
 ## 4.0.0 — November 28, 2026

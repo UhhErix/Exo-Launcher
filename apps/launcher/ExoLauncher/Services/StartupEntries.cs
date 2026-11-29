@@ -32,6 +32,7 @@ internal sealed record StartupEntry(string Id, StartupSource Source, bool Machin
     /// <summary>What the guard knows of it (<see cref="GuardState"/>), and the one plain sentence to show on its row; null when there is none.</summary>
     public GuardState Guard { get; init; }
     public string? Status { get; init; }
+    public string? Icon { get; init; }
 }
 
 /// <summary>
@@ -308,7 +309,7 @@ internal static partial class StartupEntries
             var policyLocked = state?.Number is 3 or 4;
             var publisher = task.Publisher;
             yield return Describe(host, $"package:{task.Family}!{task.TaskId}", StartupSource.Package, machine: false, task.Name, task.Exe ?? task.Family, null, on.Value)
-                with { Publisher = publisher.Length > 0 ? publisher : null, ReadOnly = policyLocked, Fingerprint = "package:" + task.Family.ToLowerInvariant() + "!" + task.TaskId.ToLowerInvariant() };
+                with { Publisher = publisher.Length > 0 ? publisher : null, Icon = task.Logo, ReadOnly = policyLocked, Fingerprint = "package:" + task.Family.ToLowerInvariant() + "!" + task.TaskId.ToLowerInvariant() };
         }
     }
 

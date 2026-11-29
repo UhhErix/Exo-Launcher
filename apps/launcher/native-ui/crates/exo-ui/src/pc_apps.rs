@@ -956,7 +956,12 @@ fn startup_off_detail(item: &StartupItem) -> String {
     if item.read_only && item.status.as_deref().is_none_or(|st| st.trim().is_empty()) {
         return "Exo can’t enable this startup app. Check Windows Settings, then try again.".into();
     }
-    startup_detail(item)
+    if let Some(ref st) = item.status
+        && !st.trim().is_empty()
+    {
+        return plain_startup_copy(st);
+    }
+    "Turned off".into()
 }
 
 fn startup_detail(item: &StartupItem) -> String {
@@ -2873,5 +2878,56 @@ mod tests {
         rt.settle_all();
         rt.frame(3.0 / 60.0);
         assert!(rt.presented("startup-cmd-run:edge-inst").is_some());
+    }
+
+    #[test]
+    fn startup_turned_off_row_without_date_shows_turned_off_instead_of_publisher() {
+        let mut s = AppState::default();
+        s.switch_room(Room::Apps);
+        s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+        s.pc.startup_list = Some(exo_rpc::StartupListReply {
+            ok: true,
+            message: None,
+            extras: 0,
+            items: vec![exo_rpc::StartupItem {
+                id: "package:Microsoft.WindowsTerminal!Start".into(),
+                name: "Windows Terminal".into(),
+                publisher: Some("Microsoft Corporation".into()),
+                command: "wt.exe".into(),
+                source: "package".into(),
+                enabled: false,
+                ..Default::default()
+            }],
+            removed: vec![exo_rpc::StartupRemovedItem {
+                id: "run:cu:Discord".into(),
+                name: "Discord".into(),
+                at: "2026-11-19T12:00:00Z".into(),
+                ..Default::default()
+            }],
+        });
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1280.0, 800.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let a11y = rt.a11y_json();
+        assert!(
+            a11y.contains("Windows Terminal"),
+            "Windows Terminal must appear in Turned off group"
+        );
+        assert!(
+            a11y.contains("\"Turned off\""),
+            "Turned-off packaged row without a date must show Turned off subtitle"
+        );
+        assert!(
+            !a11y.contains("Microsoft Corporation"),
+            "Turned-off row must not show publisher text where neighbours show Turned off"
+        );
     }
 }
