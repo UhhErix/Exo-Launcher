@@ -459,7 +459,7 @@ public sealed partial class WebHostBridge
             voiceIsolationReady = VoiceModels.VoxLockReady(),
             myVoiceModelReady = SpeakerModel.Ready(),
             othersNoiseSuppression = true,
-            onlyMyVoice = Voiceprint.Learned,
+            onlyMyVoice = settings.DiscordOnlyMyVoice && Voiceprint.Learned,
             myVoiceLearned = Voiceprint.Learned,
             myVoiceSeconds = Voiceprint.Learned ? Voiceprint.Seconds : 0,
             evenVoices = true,
@@ -492,6 +492,7 @@ public sealed partial class WebHostBridge
 
     internal static void ApplyClientSettings(AppSettings s, JsonElement p, bool hasParams, string? profile, List<DiscordKeybind>? keybinds)
     {
+        if (ReadBool(p, hasParams, "onlyMyVoice") is { } onlyMyVoice) s.DiscordOnlyMyVoice = onlyMyVoice;
         if (ReadBool(p, hasParams, "pushToTalk") is { } ptt) s.DiscordPushToTalk = ptt;
         if (ReadDouble(p, hasParams, "pttDelay") is { } delay) s.DiscordPttDelay = (int)Math.Clamp(delay, 0, 2000);
         if (ReadDouble(p, hasParams, "attenuation") is { } att) s.DiscordAttenuation = (int)Math.Clamp(att, 0, 100);

@@ -688,8 +688,10 @@ impl AppState {
         );
     }
 
-    fn _forget_discord_my_voice_unused(&mut self) {
+    pub fn forget_discord_my_voice(&mut self) {
         self.discord.voice_ui.my_voice_learned = false;
+        self.discord.settings_ext.client.my_voice_learned = Some(false);
+        self.discord.settings_ext.client.only_my_voice = false;
         if self.status != HostStatus::Connected {
             return;
         }
@@ -700,6 +702,10 @@ impl AppState {
             |s, res: Result<DiscordMyVoiceReply, String>| {
                 if let Ok(rep) = res {
                     s.discord.voice_ui.my_voice_learned = rep.learned;
+                    s.discord.settings_ext.client.my_voice_learned = Some(rep.learned);
+                    if !rep.learned {
+                        s.discord.settings_ext.client.only_my_voice = false;
+                    }
                 }
             },
         );

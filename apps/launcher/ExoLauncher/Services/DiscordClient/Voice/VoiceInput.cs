@@ -25,10 +25,10 @@ internal readonly record struct VoiceProcessing(string Profile, bool NoiseSuppre
 
     internal static VoiceProcessing From(Models.AppSettings s) =>
         new("exo", true, true, s.DiscordPushToTalk, true, -60, s.DiscordPttDelay, Focus: false,
-            OnlyMyVoice: Voiceprint.Learned,
+            OnlyMyVoice: s.DiscordOnlyMyVoice && Voiceprint.Learned,
             Suppressor: "exo",
             MicAutoGain: false,
-            VoiceTier: "auto",
+            VoiceTier: VoiceTierPolicy.NormalizeTier(s.DiscordVoiceTier),
             VoiceIsolation: false,
             LoopbackEcho: false);
 }
@@ -68,6 +68,12 @@ internal sealed class VoiceGate
     /// Frames the gate stays open after the last voice (500 ms, Discord's vadTrailing of 25 frames).
     /// </summary>
     internal const int Hold = 25;
+
+    internal const float VadOpenThreshold = 0.45f;
+    internal const float VadHoldThreshold = 0.25f;
+    internal const float VadKnockThreshold = 0.60f;
+    internal const float VadMinDb = -72f;
+    internal const int VadHold = 15;
 
     /// <summary>
     /// Two seconds of cleaned sound with most frames (the middle 80%) within this many dB of one level is steady: a hum or a
@@ -137,7 +143,7 @@ internal sealed class VoiceGate
     /// <param name="knock">A knock or slam began in this frame (<see cref="KnockDetector"/>): for 100 ms a shut automatic gate
     /// stays shut unless suppression clearly hears speech (<see cref="SpeechDb"/> + 4), so the desk is never sent, and a
     /// voice already going out isn't cut.</param>
-    internal bool Voiced(ReadOnlySpan<float> frame, bool automatic, int threshold, float? before = null, float? speech = null, bool knock = false)
+    internal bool Voiced(ReadOnlySpan<float> frame, bool automatic, int threshold, float? before = null, float? speech = null, bool knock = false, float? vadProb = null)
     {
         double sum = 0;
         foreach (var s in frame) sum += s * s;
@@ -145,11 +151,15 @@ internal sealed class VoiceGate
         Level = db;
         _noiseFloor = db < _noiseFloor ? db : _noiseFloor + 0.05f;
         var steady = Steady(db);
+        var hasVad = automatic && vadProb is { } vadVal && float.IsFinite(vadVal);
+        var vad = hasVad ? vadProb!.Value : 0f;
         // After suppression: open when the model clearly hears speech, or when what it left is clearly over its own quiet
         // floor, the mic is over its own, and suppression kept most of it (it takes 30 dB and more from a fan or a key's
         // click, and little from a voice); a steady fan is learned into both floors. A steady sound opens it on neither:
         // shut, the floors learn it, and a voice over it opens it again. Without suppression: the level over the noise floor.
-        var onSpeech = automatic && before is not null && !steady && db > -65f && speech > SpeechDb && db > _cleanedFloor.Db + SpeechOverFloorDb;
+        var onSpeech = hasVad
+            ? db > VadMinDb && vad >= (_letThrough ? VadHoldThreshold : VadOpenThreshold)
+            : automatic && before is not null && !steady && db > -65f && speech > SpeechDb && db > _cleanedFloor.Db + SpeechOverFloorDb;
         var micMargin = speech is { } scored && scored > VoiceOverNoiseDb ? MicVoiceOverFloorDb : MicOverFloorDb;
         var loud = before is { } heard
             ? !steady && db > -65f && db > heard - 15f && db > _cleanedFloor.Db + 15f && heard > _micFloor.Db + micMargin
@@ -159,9 +169,10 @@ internal sealed class VoiceGate
         // loud with DeepFilterNet's score over VoiceOverNoiseDb (where it runs), or clear speech. On loudness alone, one
         // frame of whatever suppression kept opened it for 600 ms with its hold and lead-in: a key's attack, a gunshot, a
         // sword, music, kept more at a gentle tuned limit, and clearing a quiet mic's low floors by the 15 dB asked.
-        var passes = onSpeech || loud && (speech is not { } score || score > VoiceOverNoiseDb);
+        var passes = hasVad ? onSpeech : onSpeech || loud && (speech is not { } score || score > VoiceOverNoiseDb);
         _passed = passes ? _passed + 1 : 0;
         var open = !automatic ? db > threshold
+            : hasVad ? onSpeech
             : _letThrough ? onSpeech || loud
             : _passed > Confirm;
         if (before is { } mic)
@@ -175,12 +186,13 @@ internal sealed class VoiceGate
         if (_knockHold > 0)
         {
             _knockHold--;
-            if (automatic && _hangover <= 0 && !(speech > SpeechDb + 4f)) open = false;
+            var strongSpeech = hasVad ? vad >= VadKnockThreshold : speech > SpeechDb + 4f;
+            if (automatic && _hangover <= 0 && !strongSpeech) open = false;
         }
         Speaking = open;
         Closing = false;
         var was = _letThrough;
-        if (open) _hangover = Hold;
+        if (open) _hangover = hasVad ? VadHold : Hold;
         else if (_hangover-- > 0) Closing = _hangover == 0;
         _letThrough = open || Closing || _hangover > 0;
         _stats.Add(open ? (onSpeech ? GateStats.Why.Speech : GateStats.Why.Level) : _letThrough ? GateStats.Why.Hold : GateStats.Why.Shut,

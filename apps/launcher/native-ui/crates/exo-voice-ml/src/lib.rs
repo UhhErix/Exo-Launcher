@@ -4,6 +4,7 @@ pub mod dpdfnet;
 pub mod fft;
 pub mod mel;
 pub mod ort_ffi;
+pub mod silero_vad;
 pub mod titanet;
 pub mod voxlock;
 
@@ -13,6 +14,7 @@ use std::path::Path;
 use std::ptr::null_mut;
 
 use dpdfnet::DpdfNetStream;
+use silero_vad::SileroVadStream;
 use titanet::TitaNetExtractor;
 use voxlock::VoxLockStream;
 
@@ -214,6 +216,60 @@ pub unsafe extern "C" fn exo_voice_voxlock_process_16k(
     .unwrap_or(f32::NAN)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn exo_voice_vad_create(
+    ort_dll_utf8: *const c_char,
+    model_utf8: *const c_char,
+    intra_threads: c_int,
+) -> *mut SileroVadStream {
+    catch_unwind(|| {
+        let (Some(ort), Some(model)) = (cstr_to_path(ort_dll_utf8), cstr_to_path(model_utf8))
+        else {
+            return null_mut();
+        };
+        match SileroVadStream::load(ort, model, intra_threads) {
+            Ok(v) => Box::into_raw(Box::new(v)),
+            Err(_) => null_mut(),
+        }
+    })
+    .unwrap_or(null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn exo_voice_vad_destroy(handle: *mut SileroVadStream) {
+    let _ = catch_unwind(|| {
+        if !handle.is_null() {
+            drop(unsafe { Box::from_raw(handle) });
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn exo_voice_vad_reset(handle: *mut SileroVadStream) {
+    let _ = catch_unwind(|| {
+        if let Some(v) = unsafe { handle.as_mut() } {
+            v.reset();
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn exo_voice_vad_process_48k_stereo(
+    handle: *mut SileroVadStream,
+    stereo: *const f32,
+    float_count: c_int,
+) -> f32 {
+    catch_unwind(|| {
+        if handle.is_null() || stereo.is_null() || float_count <= 0 {
+            return f32::NAN;
+        }
+        let v = unsafe { &mut *handle };
+        let buf = unsafe { std::slice::from_raw_parts(stereo, float_count as usize) };
+        v.process_48k_stereo(buf).unwrap_or(f32::NAN)
+    })
+    .unwrap_or(f32::NAN)
+}
+
 #[cfg(test)]
 mod ffi_unwind_tests {
     use super::*;
@@ -246,6 +302,7 @@ mod ffi_unwind_tests {
         assert!(exo_voice_dpdfnet_create(null_mut(), null_mut(), 1).is_null());
         assert!(exo_voice_titanet_create(null_mut(), null_mut(), 1).is_null());
         assert!(exo_voice_voxlock_create(null_mut(), null_mut(), null_mut(), 1).is_null());
+        assert!(exo_voice_vad_create(null_mut(), null_mut(), 1).is_null());
         unsafe {
             assert_eq!(exo_voice_dpdfnet_sample_rate(null_mut()), 0);
             assert!(exo_voice_dpdfnet_process_48k_stereo(null_mut(), null_mut(), 0).is_nan());
@@ -255,6 +312,7 @@ mod ffi_unwind_tests {
             );
             assert_eq!(exo_voice_voxlock_enroll_16k(null_mut(), null_mut(), 0), 0);
             assert!(exo_voice_voxlock_process_16k(null_mut(), null_mut(), null_mut(), 0).is_nan());
+            assert!(exo_voice_vad_process_48k_stereo(null_mut(), null_mut(), 0).is_nan());
         }
     }
 }

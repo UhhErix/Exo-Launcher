@@ -10,7 +10,7 @@ const N_FFT: usize = 512;
 const N_FREQ: usize = N_FFT / 2 + 1;
 const PREEMPH: f32 = 0.97;
 const LOW_FREQ: f32 = 0.0;
-const HIGH_FREQ: f32 = 7600.0;
+const HIGH_FREQ: f32 = 8000.0;
 
 fn hz_to_mel_slaney(freq: f64) -> f64 {
     const F_MIN: f64 = 0.0;

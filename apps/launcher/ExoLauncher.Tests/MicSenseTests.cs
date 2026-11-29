@@ -137,7 +137,7 @@ public sealed class MicSenseTests
         // A voice just under the leveler's reach gets only what it needs.
         var quiet = new MicSense();
         Pause(quiet, Tone(-80f), 300);
-        Talk(quiet, -45f, MicSense.Learned);
-        Assert.Equal(MicSense.QuietVoiceDb + 6f + 45f, quiet.AutoMissing(), 0.5f);   // 11 dB
+        Talk(quiet, -40f, MicSense.Learned);
+        Assert.Equal(MicSense.AutoLiftTargetDb + 40f, quiet.AutoMissing(), 0.5f);
     }
 }

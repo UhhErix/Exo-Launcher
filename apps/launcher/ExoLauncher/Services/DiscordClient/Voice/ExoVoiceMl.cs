@@ -22,6 +22,10 @@ internal static unsafe class ExoVoiceMl
     private static delegate* unmanaged[Cdecl]<nint, void> _voxDestroy;
     private static delegate* unmanaged[Cdecl]<nint, float*, int, int> _voxEnroll;
     private static delegate* unmanaged[Cdecl]<nint, float*, float*, int, float> _voxProcess;
+    private static delegate* unmanaged[Cdecl]<byte*, byte*, int, nint> _vadCreate;
+    private static delegate* unmanaged[Cdecl]<nint, void> _vadDestroy;
+    private static delegate* unmanaged[Cdecl]<nint, void> _vadReset;
+    private static delegate* unmanaged[Cdecl]<nint, float*, int, float> _vadProcess;
 
     private static readonly Lock TitaNetGate = new();
     private static nint _titanet;
@@ -66,6 +70,16 @@ internal static unsafe class ExoVoiceMl
             _voxDestroy = (delegate* unmanaged[Cdecl]<nint, void>)vd;
             _voxEnroll = (delegate* unmanaged[Cdecl]<nint, float*, int, int>)ve;
             _voxProcess = (delegate* unmanaged[Cdecl]<nint, float*, float*, int, float>)vp;
+            if (NativeLibrary.TryGetExport(lib, "exo_voice_vad_create", out var vadc)
+                && NativeLibrary.TryGetExport(lib, "exo_voice_vad_destroy", out var vadd)
+                && NativeLibrary.TryGetExport(lib, "exo_voice_vad_reset", out var vadr)
+                && NativeLibrary.TryGetExport(lib, "exo_voice_vad_process_48k_stereo", out var vadp))
+            {
+                _vadCreate = (delegate* unmanaged[Cdecl]<byte*, byte*, int, nint>)vadc;
+                _vadDestroy = (delegate* unmanaged[Cdecl]<nint, void>)vadd;
+                _vadReset = (delegate* unmanaged[Cdecl]<nint, void>)vadr;
+                _vadProcess = (delegate* unmanaged[Cdecl]<nint, float*, int, float>)vadp;
+            }
             _library = lib;
             return _version() >= 1;
         }
@@ -176,6 +190,33 @@ internal static unsafe class ExoVoiceMl
         fixed (float* inp = in16k)
         fixed (float* outp = out16k)
             return _voxProcess(handle, inp, outp, in16k.Length);
+    }
+
+    internal static nint CreateSileroVad(string modelPath)
+    {
+        if (!EnsureLoaded() || _vadCreate == null || !File.Exists(modelPath)) return 0;
+        var ortBytes = Encoding.UTF8.GetBytes(OnnxRuntimePath + "\0");
+        var modelBytes = Encoding.UTF8.GetBytes(modelPath + "\0");
+        fixed (byte* ort = ortBytes)
+        fixed (byte* model = modelBytes)
+            return _vadCreate(ort, model, 1);
+    }
+
+    internal static void DestroySileroVad(nint handle)
+    {
+        if (handle != 0 && _vadDestroy != null) _vadDestroy(handle);
+    }
+
+    internal static void ResetSileroVad(nint handle)
+    {
+        if (handle != 0 && _vadReset != null) _vadReset(handle);
+    }
+
+    internal static float ProcessSileroVad48kStereo(nint handle, ReadOnlySpan<float> stereo)
+    {
+        if (handle == 0 || _vadProcess == null || stereo.IsEmpty) return float.NaN;
+        fixed (float* ptr = stereo)
+            return _vadProcess(handle, ptr, stereo.Length);
     }
 }
 
@@ -329,5 +370,61 @@ internal sealed class NeuralNoiseSuppressor : IDisposable
         if (d != 0) ExoVoiceMl.DestroyDpdfNet(d);
         var v = Interlocked.Exchange(ref _vox, 0);
         if (v != 0) ExoVoiceMl.DestroyVoxLock(v);
+    }
+}
+
+internal sealed class SileroVad : IDisposable
+{
+    private nint _handle;
+    private bool _failed;
+
+    internal bool Failed => _failed;
+
+    private SileroVad(nint handle) => _handle = handle;
+
+    internal static SileroVad? Create()
+    {
+        try
+        {
+            if (!VoiceModels.VadReady()) return null;
+            var h = ExoVoiceMl.CreateSileroVad(VoiceModels.VadModelPath);
+            return h != 0 ? new SileroVad(h) : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            AppLog.Info("Discord voice: Silero VAD unavailable (" + ex.GetType().Name + ").");
+            return null;
+        }
+    }
+
+    internal static SileroVad? CreateUnverifiedForTests(string modelPath)
+    {
+        var h = ExoVoiceMl.CreateSileroVad(modelPath);
+        return h != 0 ? new SileroVad(h) : null;
+    }
+
+    internal void Reset()
+    {
+        var h = Volatile.Read(ref _handle);
+        if (h != 0 && !_failed) ExoVoiceMl.ResetSileroVad(h);
+    }
+
+    internal float? Process(ReadOnlySpan<float> stereo)
+    {
+        var h = Volatile.Read(ref _handle);
+        if (_failed || h == 0 || stereo.IsEmpty) return null;
+        var prob = ExoVoiceMl.ProcessSileroVad48kStereo(h, stereo);
+        if (!float.IsFinite(prob))
+        {
+            _failed = true;
+            return null;
+        }
+        return prob;
+    }
+
+    public void Dispose()
+    {
+        var h = Interlocked.Exchange(ref _handle, 0);
+        if (h != 0) ExoVoiceMl.DestroySileroVad(h);
     }
 }

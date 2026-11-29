@@ -1848,14 +1848,35 @@ fn voice_page(s: &AppState) -> Vec<Group> {
         .unwrap_or(
             "Noise suppression, echo cancellation, voice leveling, and input sensitivity are always on.",
         );
-    groups.push(group(
-        "Exo Voice",
-        vec![
-            SetRow::new("Exo cleans your microphone automatically.")
-                .detail(Some(voice_detail))
+    let mut exo_voice_rows = vec![
+        SetRow::new("Exo cleans your microphone automatically.")
+            .detail(Some(voice_detail))
+            .build(),
+    ];
+    let only_my_voice = client.only_my_voice;
+    let voiceprint_learned =
+        s.discord.voice_ui.my_voice_learned || client.my_voice_learned == Some(true);
+    if voiceprint_learned {
+        exo_voice_rows.push(toggle(
+            "dc-set-only-my-voice",
+            "Only my voice",
+            Some("Holds back other voices in the room using your saved voiceprint."),
+            only_my_voice,
+            move |s: &mut AppState| {
+                s.save_discord_client_settings(json!({ "onlyMyVoice": !only_my_voice }));
+            },
+        ));
+        exo_voice_rows.push(
+            SetRow::new("Saved voiceprint")
+                .detail(Some("Forget it if Exo is holding back your own voice."))
+                .control(
+                    set_btn("dc-set-forget-voice", "Forget", None)
+                        .on_press(|s: &mut AppState| s.forget_discord_my_voice()),
+                )
                 .build(),
-        ],
-    ));
+        );
+    }
+    groups.push(group("Exo Voice", exo_voice_rows));
 
     let ptt = client.push_to_talk;
     let ptt_delay = client.ptt_delay;
@@ -3221,6 +3242,8 @@ mod tests {
             soundboard_volume: 100.0,
             ..Default::default()
         });
+        s.discord.voice_ui.my_voice_learned = false;
+        s.discord.settings_ext.client.my_voice_learned = Some(false);
         s.discord.settings_ext.client.noise_suppression = false;
         s.discord.settings_ext.client.auto_sensitivity = false;
         s.discord.settings_ext.client.push_to_talk = true;
@@ -3239,6 +3262,7 @@ mod tests {
             "dc-set-ns",
             "dc-set-voice-tier",
             "dc-set-only-my-voice",
+            "dc-set-forget-voice",
             "dc-set-myvoice-reset",
             "dc-set-loopback-echo",
             "dc-set-even-voices",
@@ -3285,6 +3309,52 @@ mod tests {
                 "jargon {jargon:?} leaked into Voice settings"
             );
         }
+    }
+
+    #[test]
+    fn voice_settings_page_shows_only_my_voice_and_forget_when_voiceprint_learned() {
+        let mut s = AppState::default();
+        s.room = Room::Discord;
+        s.discord.status.signed_in = true;
+        s.discord.loaded = true;
+        s.discord.settings_open = true;
+        s.discord.settings_page = DiscordSettingsPage::Voice;
+        s.discord.voice_ui.my_voice_learned = true;
+        s.discord.settings_ext.client.my_voice_learned = Some(true);
+        s.discord.settings_ext.client.only_my_voice = true;
+
+        let mut rt = rune::Runtime::new(
+            s,
+            crate::shell::view,
+            (1920.0, 1400.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.find("dc-set-only-my-voice").is_some(),
+            "Only my voice toggle must render when a voiceprint is learned"
+        );
+        assert!(
+            rt.find("dc-set-forget-voice").is_some(),
+            "Forget button must render when a voiceprint is learned"
+        );
+
+        rt.state.forget_discord_my_voice();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.find("dc-set-only-my-voice").is_none(),
+            "Only my voice toggle must hide after forgetting the voiceprint"
+        );
+        assert!(
+            rt.find("dc-set-forget-voice").is_none(),
+            "Forget button must hide after forgetting the voiceprint"
+        );
     }
 
     #[test]
