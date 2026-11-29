@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $installedData = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'ExoLauncher')).TrimEnd('\')
 $installedExe = Join-Path $installedData 'app\ExoLauncher.exe'
-$defaultExe = Join-Path $repo 'ExoLauncher\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\ExoLauncher.exe'
+$defaultExe = Join-Path $repo 'ExoLauncher\bin\x64\Debug\net11.0-windows10.0.26100.0\win-x64\ExoLauncher.exe'
 
 if ($Stop -gt 0) {
     $exePath = if ($Exe) { (Resolve-Path -LiteralPath $Exe).Path } else { $defaultExe }

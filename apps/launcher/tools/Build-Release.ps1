@@ -207,7 +207,7 @@ $symbols = Join-Path $artifacts 'symbols'
 if (Test-Path $symbols) { Remove-Item $symbols -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $symbols | Out-Null
 $symbolCandidates = @(
-    (Join-Path $repo 'ExoLauncher\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\ExoLauncher.pdb'),
+    (Join-Path $repo 'ExoLauncher\bin\x64\Release\net11.0-windows10.0.26100.0\win-x64\ExoLauncher.pdb'),
     (Join-Path $repo 'ExoLauncher.SteamIpc\bin\x64\Release\native-publish\ExoLauncher.SteamIpc.pdb'),
     (Join-Path $repo 'capture\out\ExoCapture.pdb'),
     (Join-Path $repo 'native-ui\target\release\exo_ui.pdb'),
