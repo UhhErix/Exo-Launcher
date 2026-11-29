@@ -68,6 +68,8 @@ mod settings_state;
 mod settings_stores;
 mod setup;
 mod setup_runtimes;
+#[cfg(feature = "native-shaders")]
+mod shaders_engine;
 mod shell;
 mod snip_editor;
 mod state;
@@ -458,6 +460,10 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let music = s.music_tick_with_tx(now, Some(tx));
     let pg = s.tick_power_guard_with_tx(now, Some(tx));
     let hw = s.tick_hw_sensors_with_tx(now, Some(tx));
+    #[cfg(feature = "native-shaders")]
+    let native_shaders = s.tick_native_shaders_with_tx(Some(tx));
+    #[cfg(not(feature = "native-shaders"))]
+    let native_shaders = false;
     let typing = s.tick_discord_typing(now, tx);
     let web = s.poll_web_host();
     let bench = s.tick_web_lifecycle_bench(now, tx);
@@ -475,6 +481,7 @@ fn poll_state(s: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         || music
         || pg
         || hw
+        || native_shaders
         || typing
         || web
         || bench
@@ -3945,6 +3952,11 @@ fn apply_window_icon(hwnd_raw: u64, state: &std::sync::Mutex<WindowIconHandles>)
 }
 
 fn main() {
+    #[cfg(feature = "native-shaders")]
+    if std::env::args().any(|a| a == "--shader-worker") {
+        let code = exo_shaders::worker::run_worker_stdio();
+        std::process::exit(code);
+    }
     install_panic_hook();
     #[cfg(windows)]
     set_process_app_user_model_id();

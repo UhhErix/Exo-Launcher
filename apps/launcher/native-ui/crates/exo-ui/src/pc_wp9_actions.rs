@@ -1763,53 +1763,60 @@ impl AppState {
     }
 
     pub fn run_shaders_steps(&mut self, key: &str, steps: Vec<(&'static str, Value)>) {
-        self.pc.shaders_busy = Some(key.to_string());
-        self.pc.shaders_error = None;
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            std::thread::spawn(move || {
-                let mut err_msg: Option<String> = None;
-                for (method, params) in steps {
-                    match call_sync::<Value>(
-                        &rpc,
-                        METHOD_SHADERS_CALL,
-                        &json!({ "method": method, "params": params }),
-                    ) {
-                        Ok(v) => {
-                            if v.get("ok").and_then(|b| b.as_bool()) == Some(false) {
-                                err_msg = v
-                                    .get("message")
-                                    .and_then(|m| m.as_str())
-                                    .map(str::to_string)
-                                    .or_else(|| {
-                                        Some("Exo Shaders didn’t respond. Try again.".into())
-                                    });
+        #[cfg(feature = "native-shaders")]
+        {
+            self.run_native_shaders_steps(key, steps);
+        }
+        #[cfg(not(feature = "native-shaders"))]
+        {
+            self.pc.shaders_busy = Some(key.to_string());
+            self.pc.shaders_error = None;
+            #[cfg(windows)]
+            if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+                std::thread::spawn(move || {
+                    let mut err_msg: Option<String> = None;
+                    for (method, params) in steps {
+                        match call_sync::<Value>(
+                            &rpc,
+                            METHOD_SHADERS_CALL,
+                            &json!({ "method": method, "params": params }),
+                        ) {
+                            Ok(v) => {
+                                if v.get("ok").and_then(|b| b.as_bool()) == Some(false) {
+                                    err_msg = v
+                                        .get("message")
+                                        .and_then(|m| m.as_str())
+                                        .map(str::to_string)
+                                        .or_else(|| {
+                                            Some("Exo Shaders didn’t respond. Try again.".into())
+                                        });
+                                    break;
+                                }
+                            }
+                            Err(_) => {
+                                err_msg = Some("Exo Shaders didn’t respond. Try again.".into());
                                 break;
                             }
                         }
-                        Err(_) => {
-                            err_msg = Some("Exo Shaders didn’t respond. Try again.".into());
-                            break;
+                    }
+                    let snap = call_sync::<Value>(
+                        &rpc,
+                        METHOD_SHADERS_CALL,
+                        &json!({ "method": "snapshot", "params": {} }),
+                    )
+                    .ok()
+                    .and_then(|v| v.get("result").cloned());
+                    handle.update(move |s, _| {
+                        s.pc.shaders_busy = None;
+                        if let Some(e) = err_msg {
+                            s.pc.shaders_error = Some(e);
                         }
-                    }
-                }
-                let snap = call_sync::<Value>(
-                    &rpc,
-                    METHOD_SHADERS_CALL,
-                    &json!({ "method": "snapshot", "params": {} }),
-                )
-                .ok()
-                .and_then(|v| v.get("result").cloned());
-                handle.update(move |s, _| {
-                    s.pc.shaders_busy = None;
-                    if let Some(e) = err_msg {
-                        s.pc.shaders_error = Some(e);
-                    }
-                    if let Some(sv) = snap {
-                        s.apply_shaders_snapshot_value(&sv);
-                    }
+                        if let Some(sv) = snap {
+                            s.apply_shaders_snapshot_value(&sv);
+                        }
+                    });
                 });
-            });
+            }
         }
     }
 

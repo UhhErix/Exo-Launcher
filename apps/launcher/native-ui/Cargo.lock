@@ -1178,6 +1178,7 @@ dependencies = [
  "exo-present",
  "exo-rpc",
  "exo-sensors",
+ "exo-shaders",
  "exo-stores",
  "flate2",
  "image",
