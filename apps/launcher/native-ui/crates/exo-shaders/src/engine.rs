@@ -20,9 +20,9 @@ use crate::policy::{
     AntiCheatClass, RecorderConsent, RouteKind, evaluate_route, resolve_anti_cheat_full,
 };
 use crate::pso_store::{
-    DEFAULT_MAX_RECORDED_PSOS, RecorderConfig, RecorderMode, deploy_recorder, is_recorder_deployed,
-    pipeline_library_path, read_pipeline_library_if_compatible, read_pso_records,
-    recorded_pso_path, remove_recorder,
+    DEFAULT_MAX_RECORDED_PSOS, RecorderConfig, RecorderMode, deploy_recorder,
+    discover_default_recorder_dll, is_recorder_deployed, pipeline_library_path,
+    read_pipeline_library_if_compatible, read_pso_records, recorded_pso_path, remove_recorder,
 };
 use crate::scheduler::{
     PauseController, SchedulerAction, SchedulerLimits, detect_running_game, evaluate_scheduler,
@@ -816,6 +816,7 @@ impl Engine {
                 .recorder_dll_path
                 .as_ref()
                 .is_none_or(|p| !p.is_file())
+            && discover_default_recorder_dll().is_none()
         {
             return Err(EngineError::NotSupported {
                 capability: "d3d12Recorder".into(),
@@ -897,6 +898,7 @@ impl Engine {
 
         let dll = dll_path
             .filter(|p| p.is_file())
+            .or_else(discover_default_recorder_dll)
             .ok_or_else(|| EngineError::NotSupported {
                 capability: "d3d12Recorder".into(),
                 reason: "Recorder DLL is not installed in this build yet.".into(),
@@ -1595,7 +1597,8 @@ fn compute_capabilities(state: &EngineState) -> Capabilities {
         .config
         .recorder_dll_path
         .as_ref()
-        .is_some_and(|p| p.is_file());
+        .is_some_and(|p| p.is_file())
+        || discover_default_recorder_dll().is_some();
     let operations = state
         .capabilities_override
         .clone()

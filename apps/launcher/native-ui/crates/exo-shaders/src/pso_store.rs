@@ -3,7 +3,69 @@ use crate::policy::{
 };
 pub use crate::pso_format::*;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub fn discover_default_recorder_dll() -> Option<PathBuf> {
+    let cur = std::env::current_exe().ok()?;
+    if let Some(dir) = cur.parent() {
+        let direct = dir.join(RECORDER_SOURCE_DLL_NAME);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(parent) = dir.parent() {
+            let sibling = parent.join(RECORDER_SOURCE_DLL_NAME);
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+        }
+    }
+    None
+}
+
+pub struct RecorderSessionGuard {
+    game_dir: PathBuf,
+    manifest: RecorderManifest,
+}
+
+impl RecorderSessionGuard {
+    pub fn begin(
+        game_dir: &Path,
+        source_dll: &Path,
+        config: &RecorderConfig,
+        detection: &AntiCheatDetection,
+        consent: RecorderConsent,
+        game_running: bool,
+    ) -> Result<Self, String> {
+        let manifest = deploy_recorder(
+            game_dir,
+            source_dll,
+            config,
+            detection,
+            consent,
+            game_running,
+        )?;
+        Ok(Self {
+            game_dir: game_dir.to_path_buf(),
+            manifest,
+        })
+    }
+
+    pub fn manifest(&self) -> &RecorderManifest {
+        &self.manifest
+    }
+
+    pub fn finish(self, game_running: bool) -> Result<bool, String> {
+        let dir = self.game_dir.clone();
+        std::mem::forget(self);
+        remove_recorder(&dir, game_running)
+    }
+}
+
+impl Drop for RecorderSessionGuard {
+    fn drop(&mut self) {
+        let _ = remove_recorder(&self.game_dir, false);
+    }
+}
 
 fn file_blake3_hex(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("read {} failed: {e}", path.display()))?;
@@ -273,6 +335,23 @@ mod tests {
 
         assert!(remove_recorder(&game_dir, true).is_err());
         assert!(remove_recorder(&game_dir, false).unwrap());
+        assert!(!is_recorder_deployed(&game_dir));
+        assert!(!game_dir.join(RECORDER_DLL_NAME).exists());
+
+        {
+            let guard = RecorderSessionGuard::begin(
+                &game_dir,
+                &src_dll,
+                &cfg,
+                &clean_det,
+                full_consent,
+                false,
+            )
+            .expect("session guard deploys");
+            assert_eq!(guard.manifest().game_id, "steam:1343240");
+            assert!(is_recorder_deployed(&game_dir));
+            assert!(game_dir.join(RECORDER_DLL_NAME).is_file());
+        }
         assert!(!is_recorder_deployed(&game_dir));
         assert!(!game_dir.join(RECORDER_DLL_NAME).exists());
         let _ = fs::remove_dir_all(&dir);
