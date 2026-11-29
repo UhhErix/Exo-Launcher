@@ -2,25 +2,21 @@
   {
     "id": "driver-cache",
     "label": "Driver cache inventory and cleanup",
-    "handledToday": "fork",
     "group": "core"
   },
   {
     "id": "scheduling",
     "label": "Scheduling and pause",
-    "handledToday": "fork",
     "group": "core"
   },
   {
     "id": "verification",
     "label": "Driver cache verification",
-    "handledToday": "fork",
     "group": "core"
   },
   {
     "id": "unreal-find",
     "label": "Unreal Engine: find",
-    "handledToday": "fork",
     "group": "engine",
     "family": "unreal",
     "phase": "find"
@@ -28,7 +24,6 @@
   {
     "id": "unreal-compile",
     "label": "Unreal Engine: compile",
-    "handledToday": "fork",
     "group": "engine",
     "family": "unreal",
     "phase": "compile"
@@ -36,7 +31,6 @@
   {
     "id": "vulkan-find",
     "label": "Vulkan / Fossilize: find",
-    "handledToday": "fork",
     "group": "engine",
     "family": "vulkan",
     "phase": "find"
@@ -44,7 +38,6 @@
   {
     "id": "vulkan-compile",
     "label": "Vulkan / Fossilize: compile",
-    "handledToday": "fork",
     "group": "engine",
     "family": "vulkan",
     "phase": "compile"
@@ -52,7 +45,6 @@
   {
     "id": "unity-find",
     "label": "Unity: find",
-    "handledToday": "fork",
     "group": "engine",
     "family": "unity",
     "phase": "find"
@@ -60,7 +52,6 @@
   {
     "id": "unity-compile",
     "label": "Unity: compile",
-    "handledToday": "fork",
     "group": "engine",
     "family": "unity",
     "phase": "compile"
@@ -68,7 +59,6 @@
   {
     "id": "source2-find",
     "label": "Source 2: find",
-    "handledToday": "fork",
     "group": "engine",
     "family": "source2",
     "phase": "find"
@@ -76,7 +66,6 @@
   {
     "id": "source2-compile",
     "label": "Source 2: compile",
-    "handledToday": "fork",
     "group": "engine",
     "family": "source2",
     "phase": "compile"
@@ -84,13 +73,11 @@
   {
     "id": "asd",
     "label": "Microsoft Advanced Shader Delivery",
-    "handledToday": "fork",
     "group": "engine"
   },
   {
     "id": "recording",
     "label": "Opt-in clean-game recording",
-    "handledToday": "fork",
     "group": "recording"
   }
 ]

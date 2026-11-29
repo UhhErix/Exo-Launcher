@@ -11,7 +11,7 @@ import {
   evaluateGate,
   formatCapabilityTable,
   formatMarkdownTable,
-  formatMigrationSummaryTable,
+  formatSummaryTable,
   loadCapabilities,
   runEngineSuite,
 } from './checks.mjs'
@@ -325,7 +325,7 @@ test('honest compliant mock service passes all black-box gate checks and all 13 
       thresholds: TEST_THRESHOLDS,
     })
     assert.equal(summary.totalCount, 13)
-    assert.equal(summary.passedCount, 13, formatMigrationSummaryTable(summary))
+    assert.equal(summary.passedCount, 13, formatSummaryTable(summary))
     assert.equal(summary.overallPass, true)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
@@ -475,17 +475,20 @@ test('incremental M1-only service passes driver-cache and scheduling while later
     assert.equal(summary.byId.recording.pass, false)
     assert.equal(summary.overallPass, false)
 
-    const md = formatMigrationSummaryTable(summary)
-    assert.match(md, /\| Driver cache inventory and cleanup \| driver-cache \| fork \|.*\| PASS \|/)
-    assert.match(md, /\| Scheduling and pause \| scheduling \| fork \|.*\| PASS \|/)
-    assert.match(md, /\| Driver cache verification \| verification \| fork \|.*\| FAIL \|/)
-    assert.match(md, /\| Opt-in clean-game recording \| recording \| fork \|.*\| FAIL \|/)
+    const md = formatSummaryTable(summary)
+    assert.match(md, /\| Capability \| Fork \| Native \| Pass\/Fail \|/)
+    assert.doesNotMatch(md, /Handled today/)
+    assert.match(md, /\| Driver cache inventory and cleanup \(driver-cache\) \|.*\| PASS \|/)
+    assert.match(md, /\| Scheduling and pause \(scheduling\) \|.*\| PASS \|/)
+    assert.match(md, /\| Driver cache verification \(verification\) \|.*\| FAIL \|/)
+    assert.match(md, /\| Opt-in clean-game recording \(recording\) \|.*\| FAIL \|/)
 
     const caps = loadCapabilities()
     let prevPos = -1
     for (const c of caps) {
-      const pos = md.indexOf(`| ${c.id} |`)
-      assert.ok(pos > prevPos, `expected ${c.id} in migration order`)
+      assert.equal('handledToday' in c, false)
+      const pos = md.indexOf(`(${c.id})`)
+      assert.ok(pos > prevPos, `expected ${c.id} in implementation order`)
       prevPos = pos
     }
   } finally {
@@ -493,13 +496,14 @@ test('incremental M1-only service passes driver-cache and scheduling while later
   }
 })
 
-test('unknown capability id throws and CLI --list-capabilities prints migration table', async () => {
+test('unknown capability id throws and CLI --list-capabilities prints ordered capability list', async () => {
   assert.throws(
     () => evaluateCapability('does-not-exist', { forkResult: null, candidateResult: null, fixtures: [] }),
     /unknown capability 'does-not-exist'/,
   )
   const runScript = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), 'run.mjs')
   const { stdout } = await execFileAsync(process.execPath, [runScript, '--list-capabilities'])
+  assert.doesNotMatch(stdout, /Handled today/)
   assert.match(stdout, /\| 1 \| driver-cache \|/)
   assert.match(stdout, /\| 13 \| recording \|/)
 })

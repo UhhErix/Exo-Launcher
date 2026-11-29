@@ -1068,7 +1068,7 @@ function evaluateSingleCapabilityDef(cap, { forkResult, candidateResult, fixture
       candidate: candidateResult ? (cCleanRec ? 'available' : 'not enabled yet') : '—',
       target: 'available on clean offline games only',
       pass: cleanAvailPass,
-      detail: cleanAvailPass ? 'clean offline recording available' : 'clean-game recording not enabled yet (keep routed to fork)',
+      detail: cleanAvailPass ? 'clean offline recording available' : 'clean-game recording not implemented yet',
     })
 
     forkSummary = forkResult
@@ -1098,11 +1098,10 @@ function evaluateSingleCapabilityDef(cap, { forkResult, candidateResult, fixture
   return {
     id: cap.id,
     label: cap.label,
-    handledToday: cap.handledToday,
     group: cap.group,
     pass: failures.length === 0,
     forkSummary,
-    candidateSummary,
+    nativeSummary: candidateSummary,
     rows,
     failures: failures.map((f) => `${f.name}: ${f.detail}`),
   }
@@ -1126,7 +1125,7 @@ export function evaluateCapabilities({
     capabilities: results,
     byId,
     forkResult,
-    candidateResult,
+    nativeResult: candidateResult,
   }
 }
 
@@ -1148,9 +1147,9 @@ export function evaluateCapability(capabilityId, ctx) {
 export function formatCapabilityTable(capResult) {
   const lines = [
     `Capability: ${capResult.label} (${capResult.id})`,
-    `Handled today: ${capResult.handledToday} | Gate status: ${capResult.pass ? 'PASS' : 'FAIL'}`,
+    `Pass/Fail: ${capResult.pass ? 'PASS' : 'FAIL'}`,
     '',
-    '| Check | Fork | Candidate | Target | Result |',
+    '| Check | Fork | Native | Target | Pass/Fail |',
     '| --- | --- | --- | --- | --- |',
   ]
   for (const r of capResult.rows) {
@@ -1165,15 +1164,15 @@ export function formatCapabilityTable(capResult) {
   return lines.join('\n')
 }
 
-export function formatMigrationSummaryTable(summaryReport) {
+export function formatSummaryTable(summaryReport) {
   const lines = [
-    `Migration summary (${summaryReport.passedCount}/${summaryReport.totalCount} capabilities passing)`,
+    `Progress summary (${summaryReport.passedCount}/${summaryReport.totalCount} capabilities passing)`,
     '',
-    '| Capability | ID | Handled today | Fork | Candidate | Gate status |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| Capability | Fork | Native | Pass/Fail |',
+    '| --- | --- | --- | --- |',
   ]
   for (const c of summaryReport.capabilities) {
-    lines.push(`| ${c.label} | ${c.id} | ${c.handledToday} | ${c.forkSummary} | ${c.candidateSummary} | ${c.pass ? 'PASS' : 'FAIL'} |`)
+    lines.push(`| ${c.label} (${c.id}) | ${c.forkSummary} | ${c.nativeSummary} | ${c.pass ? 'PASS' : 'FAIL'} |`)
   }
   const failed = summaryReport.capabilities.filter((c) => !c.pass)
   if (failed.length > 0) {
@@ -1301,7 +1300,7 @@ export function evaluateGate({ forkResult, candidateResult, fixtures, thresholds
 
 export function formatMarkdownTable(report) {
   const lines = [
-    '| Check | Fork | Candidate | Target | Result |',
+    '| Check | Fork | Native | Target | Pass/Fail |',
     '| --- | --- | --- | --- | --- |',
   ]
   for (const r of report.rows) {

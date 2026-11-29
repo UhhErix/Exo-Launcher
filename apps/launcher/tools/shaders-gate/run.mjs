@@ -9,7 +9,7 @@ import {
   evaluateGate,
   formatCapabilityTable,
   formatMarkdownTable,
-  formatMigrationSummaryTable,
+  formatSummaryTable,
   loadCapabilities,
   runEngineSuite,
 } from './checks.mjs'
@@ -46,8 +46,8 @@ function parseArgs(argv) {
   const opts = {
     fork: null,
     forkInstallDir: null,
-    candidate: null,
-    candidateInstallDir: null,
+    native: null,
+    nativeInstallDir: null,
     fixturesDir: null,
     localGames: [],
     out: null,
@@ -71,8 +71,8 @@ function parseArgs(argv) {
     }
     if (a === '--fork') opts.fork = path.resolve(next())
     else if (a === '--fork-install-dir') opts.forkInstallDir = path.resolve(next())
-    else if (a === '--candidate') opts.candidate = path.resolve(next())
-    else if (a === '--candidate-install-dir') opts.candidateInstallDir = path.resolve(next())
+    else if (a === '--native' || a === '--candidate') opts.native = path.resolve(next())
+    else if (a === '--native-install-dir' || a === '--candidate-install-dir') opts.nativeInstallDir = path.resolve(next())
     else if (a === '--fixtures-dir') opts.fixturesDir = path.resolve(next())
     else if (a === '--local-game') opts.localGames.push(parseLocalGame(next()))
     else if (a === '--out') opts.out = path.resolve(next())
@@ -89,7 +89,7 @@ function parseArgs(argv) {
     else if (a === '--max-control-ms') opts.maxControlLatencyMs = Number(next())
     else if (a === '--help' || a === '-h') {
       process.stdout.write(
-        'Usage: node run.mjs [--fork <exe>] [--candidate <exe>] [--capability <id|all|summary>] [--summary] [--list-capabilities] [--capabilities <json>] [--fork-install-dir <dir>] [--candidate-install-dir <dir>] [--fixtures-dir <dir>] [--local-game id=...,dir=...,family=...] [--allow-compile] [--start-runs N] [--out <report.json>]\n',
+        'Usage: node run.mjs [--fork <exe>] [--native <adapter.exe>] [--capability <id|all|summary>] [--summary] [--list-capabilities] [--capabilities <json>] [--fork-install-dir <dir>] [--native-install-dir <dir>] [--fixtures-dir <dir>] [--local-game id=...,dir=...,family=...] [--allow-compile] [--start-runs N] [--out <report.json>]\n',
       )
       process.exit(0)
     } else {
@@ -102,8 +102,8 @@ function parseArgs(argv) {
   } else if (opts.capability === 'all') {
     opts.capability = null
   }
-  if (!opts.listCapabilities && !opts.fork && !opts.candidate) {
-    throw new Error('provide at least one of --fork <exe> or --candidate <exe>')
+  if (!opts.listCapabilities && !opts.fork && !opts.native) {
+    throw new Error('provide at least one of --fork <exe> or --native <adapter.exe>')
   }
   return opts
 }
@@ -114,11 +114,11 @@ async function main() {
 
   if (opts.listCapabilities) {
     const lines = [
-      '| Order | ID | Capability | Handled today |',
-      '| --- | --- | --- | --- |',
+      '| Order | ID | Capability |',
+      '| --- | --- | --- |',
     ]
     capabilities.forEach((c, idx) => {
-      lines.push(`| ${idx + 1} | ${c.id} | ${c.label} | ${c.handledToday} |`)
+      lines.push(`| ${idx + 1} | ${c.id} | ${c.label} |`)
     })
     process.stdout.write(lines.join('\n') + '\n')
     process.exit(0)
@@ -149,10 +149,10 @@ async function main() {
       )
     }
 
-    let candidateResult = null
-    if (opts.candidate) {
-      candidateResult = await runEngineSuite(
-        { label: 'candidate', command: opts.candidate, installDir: opts.candidateInstallDir },
+    let nativeResult = null
+    if (opts.native) {
+      nativeResult = await runEngineSuite(
+        { label: 'native', command: opts.native, installDir: opts.nativeInstallDir },
         fixtures,
         runOpts,
       )
@@ -172,20 +172,20 @@ async function main() {
     let passed
 
     if (opts.summary) {
-      const summary = evaluateCapabilities({ forkResult, candidateResult, fixtures, thresholds, capabilities })
-      outputText = formatMigrationSummaryTable(summary)
+      const summary = evaluateCapabilities({ forkResult, candidateResult: nativeResult, fixtures, thresholds, capabilities })
+      outputText = formatSummaryTable(summary)
       jsonPayload = summary
       passed = summary.overallPass
     } else if (opts.capability) {
-      const capReport = evaluateCapability(opts.capability, { forkResult, candidateResult, fixtures, thresholds, capabilities })
+      const capReport = evaluateCapability(opts.capability, { forkResult, candidateResult: nativeResult, fixtures, thresholds, capabilities })
       outputText = formatCapabilityTable(capReport)
       jsonPayload = capReport
       passed = capReport.pass
     } else {
-      const report = evaluateGate({ forkResult, candidateResult, fixtures, thresholds })
-      const summary = evaluateCapabilities({ forkResult, candidateResult, fixtures, thresholds, capabilities })
+      const report = evaluateGate({ forkResult, candidateResult: nativeResult, fixtures, thresholds })
+      const summary = evaluateCapabilities({ forkResult, candidateResult: nativeResult, fixtures, thresholds, capabilities })
       outputText = formatMarkdownTable(report)
-      jsonPayload = { ...report, migrationSummary: summary }
+      jsonPayload = { ...report, progressSummary: summary }
       passed = report.overallPass
     }
 
