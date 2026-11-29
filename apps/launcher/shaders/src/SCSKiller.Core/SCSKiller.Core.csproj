@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>
+    <TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -16,7 +16,7 @@
     <DefineConstants>$(DefineConstants);EXO_BUILD</DefineConstants>
   </PropertyGroup>
 
-  <!-- A platform's own code: *.Windows.cs for the Windows build, *.Linux.cs for the net10.0 one, *.Mac.cs for what that
+  <!-- A platform's own code: *.Windows.cs for the Windows build, *.Linux.cs for the net11.0 one, *.Mac.cs for what that
        build does differently on macOS -->
   <ItemGroup Condition="'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' != 'windows'">
     <Compile Remove="**\*.Windows.cs" />

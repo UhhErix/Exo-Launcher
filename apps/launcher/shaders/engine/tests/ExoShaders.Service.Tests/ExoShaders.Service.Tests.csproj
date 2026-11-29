@@ -3,7 +3,7 @@
   <!-- The service's protocol, run against the built ExoShaders.Service.exe (engine\src\ExoShaders.Service\bin\<config>,
        or EXO_SHADERS_SERVICE) in safe mode on a temporary data folder. GPL-3.0-or-later, like the service. -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net11.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>

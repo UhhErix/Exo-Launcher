@@ -215,7 +215,7 @@ internal sealed class Service : IAsyncDisposable
             if (!Directory.Exists(project)) continue;
             foreach (string config in new[] { "Release", "Debug" })
             {
-                string exe = System.IO.Path.Combine(project, "bin", config, "net10.0-windows", "win-x64", "ExoShaders.Service.exe");
+                string exe = System.IO.Path.Combine(project, "bin", config, "net11.0-windows", "win-x64", "ExoShaders.Service.exe");
                 if (File.Exists(exe)) return exe;
             }
         }
