@@ -527,6 +527,8 @@ pub struct SettingsAndPcState {
     pub hdr_ui: crate::pc_hdr::HdrCalibrationUiState,
     pub power_guard_ui: Box<crate::power_guard::PowerGuardUiState>,
     pub hw_sensors_ui: Box<crate::hw_sensors::HwSensorsUiState>,
+    #[cfg(feature = "native-shaders")]
+    pub native_shaders_ui: Box<crate::shaders_engine::NativeShadersUiState>,
 }
 
 impl SettingsAndPcState {
@@ -1315,6 +1317,8 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
+            #[cfg(feature = "native-shaders")]
+            native_shaders_ui: Box::default(),
         }
     }
 
@@ -1502,6 +1506,8 @@ impl SettingsAndPcState {
             hdr_ui: crate::pc_hdr::HdrCalibrationUiState::default(),
             power_guard_ui: Box::default(),
             hw_sensors_ui: Box::default(),
+            #[cfg(feature = "native-shaders")]
+            native_shaders_ui: Box::default(),
         }
     }
 }

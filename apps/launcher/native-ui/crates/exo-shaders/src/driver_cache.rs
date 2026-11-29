@@ -1,9 +1,11 @@
+use crate::cache_guard::restore_backed_up_cache as guard_restore;
+use crate::pso_format::read_pipeline_library_header;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIDevice, IDXGIFactory1,
 };
@@ -16,6 +18,7 @@ pub struct GpuAdapterInfo {
     pub vendor: String,
     pub vendor_name: String,
     pub vendor_id: u32,
+    pub device_id: u32,
     pub dedicated_vram_bytes: u64,
     pub driver_version: String,
     pub driver_raw: u64,
@@ -45,6 +48,12 @@ pub struct DriverCacheInventory {
     pub scan_us: u64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CacheFootprint {
+    pub total_files: usize,
+    pub total_bytes: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverStamp {
@@ -66,6 +75,26 @@ pub enum DriverChange {
         previous: DriverStamp,
         current: DriverStamp,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleDriverCacheEntry {
+    pub kind: String,
+    pub path: String,
+    pub cached_driver: String,
+    pub current_driver: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OldDriverCleanupReport {
+    pub inspected: usize,
+    pub kept_valid: usize,
+    pub cleared: usize,
+    pub backed_up_bytes: u64,
+    pub backup_paths: Vec<String>,
 }
 
 pub fn query_primary_gpu() -> GpuAdapterInfo {
@@ -108,6 +137,7 @@ pub fn query_primary_gpu() -> GpuAdapterInfo {
                 vendor: vendor.to_string(),
                 vendor_name: vendor_name.to_string(),
                 vendor_id: desc.VendorId,
+                device_id: desc.DeviceId,
                 dedicated_vram_bytes: desc.DedicatedVideoMemory as u64,
                 driver_version,
                 driver_raw,
@@ -130,6 +160,7 @@ fn fallback_gpu() -> GpuAdapterInfo {
         vendor: "other".into(),
         vendor_name: "GPU".into(),
         vendor_id: 0,
+        device_id: 0,
         dedicated_vram_bytes: 0,
         driver_version: "0.0.0.0".into(),
         driver_raw: 0,
@@ -155,7 +186,7 @@ pub fn format_driver_version(vendor: &str, raw: u64) -> String {
 pub fn default_driver_cache_roots() -> Vec<(String, String, PathBuf)> {
     let mut roots = Vec::new();
     if let Ok(local) = env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(local);
+        let base = PathBuf::from(&local);
         roots.push((
             "nvidia-dxcache".into(),
             "nvidia".into(),
@@ -186,6 +217,17 @@ pub fn default_driver_cache_roots() -> Vec<(String, String, PathBuf)> {
             "microsoft".into(),
             base.join("D3DSCache"),
         ));
+        if let Some(app_data) = base.parent() {
+            roots.push((
+                "nvidia-locallow-dxcache".into(),
+                "nvidia".into(),
+                app_data
+                    .join("LocalLow")
+                    .join("NVIDIA")
+                    .join("PerDriverVersion")
+                    .join("DXCache"),
+            ));
+        }
     }
     if let Ok(program_data) = env::var("PROGRAMDATA") {
         let base = PathBuf::from(program_data);
@@ -196,6 +238,30 @@ pub fn default_driver_cache_roots() -> Vec<(String, String, PathBuf)> {
         ));
     }
     roots
+}
+
+pub fn default_per_driver_roots() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(local) = env::var("LOCALAPPDATA")
+        && let Some(app_data) = PathBuf::from(local).parent()
+    {
+        let nv = app_data
+            .join("LocalLow")
+            .join("NVIDIA")
+            .join("PerDriverVersion");
+        if nv.is_dir() {
+            out.push(nv);
+        }
+    }
+    out
+}
+
+pub fn snapshot_cache_footprint(roots: &[(String, String, PathBuf)]) -> CacheFootprint {
+    let reports = scan_roots_parallel(roots);
+    CacheFootprint {
+        total_files: reports.iter().map(|r| r.file_count).sum(),
+        total_bytes: reports.iter().map(|r| r.total_bytes).sum(),
+    }
 }
 
 pub fn scan_driver_caches(roots: &[(String, String, PathBuf)]) -> DriverCacheInventory {
@@ -210,6 +276,16 @@ pub fn scan_driver_caches(roots: &[(String, String, PathBuf)]) -> DriverCacheInv
         total_files,
         total_bytes,
         scan_us: start.elapsed().as_micros() as u64,
+    }
+}
+
+pub fn empty_inventory_for_gpu(gpu: GpuAdapterInfo) -> DriverCacheInventory {
+    DriverCacheInventory {
+        gpu,
+        dirs: Vec::new(),
+        total_files: 0,
+        total_bytes: 0,
+        scan_us: 0,
     }
 }
 
@@ -235,7 +311,9 @@ pub fn scan_roots_parallel(roots: &[(String, String, PathBuf)]) -> Vec<CacheDirR
                     }
                     let (id, vendor, path) = &roots[i];
                     let rep = scan_single_root(id, vendor, path);
-                    *slots[i].lock().unwrap() = Some(rep);
+                    if let Ok(mut guard) = slots[i].lock() {
+                        *guard = Some(rep);
+                    }
                 }
             });
         }
@@ -274,6 +352,9 @@ fn scan_single_root(id: &str, vendor: &str, root: &Path) -> CacheDirReport {
             let Ok(ft) = entry.file_type() else {
                 continue;
             };
+            if ft.is_symlink() {
+                continue;
+            }
             if ft.is_dir() {
                 stack.push(entry.path());
             } else if ft.is_file() {
@@ -309,7 +390,7 @@ fn scan_single_root(id: &str, vendor: &str, root: &Path) -> CacheDirReport {
 }
 
 pub fn check_driver_change(data_dir: &Path, gpu: &GpuAdapterInfo) -> DriverChange {
-    let stamp_path = data_dir.join("exo-shaders-driver.json");
+    let stamp_path = data_dir.join("exo-shaders-native-driver.json");
     let current = DriverStamp {
         adapter_name: gpu.name.clone(),
         driver_version: gpu.driver_version.clone(),
@@ -332,6 +413,240 @@ pub fn check_driver_change(data_dir: &Path, gpu: &GpuAdapterInfo) -> DriverChang
         }
         Some(previous) => DriverChange::Updated { previous, current },
     }
+}
+
+fn looks_like_driver_version_dir(name: &str) -> bool {
+    if name.len() < 4 || name.len() > 32 {
+        return false;
+    }
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() < 2 || parts.len() > 4 {
+        return false;
+    }
+    parts
+        .iter()
+        .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn driver_versions_differ(cached: &str, current: &str) -> bool {
+    let a = cached.trim().to_ascii_lowercase();
+    let b = current.trim().to_ascii_lowercase();
+    if a.is_empty()
+        || b.is_empty()
+        || a == "unknown"
+        || b == "unknown"
+        || a == "0.0.0.0"
+        || b == "0.0.0.0"
+    {
+        return false;
+    }
+    if a == b {
+        return false;
+    }
+    let a_digits: String = a.chars().filter(|c| c.is_ascii_digit()).collect();
+    let b_digits: String = b.chars().filter(|c| c.is_ascii_digit()).collect();
+    !(!a_digits.is_empty()
+        && !b_digits.is_empty()
+        && (a_digits.ends_with(&b_digits) || b_digits.ends_with(&a_digits)))
+}
+
+fn dir_byte_size(root: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(root) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    let mut total = 0u64;
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        total = total.saturating_add(dir_byte_size(&entry.path()));
+    }
+    total
+}
+
+fn copy_path_verified(src: &Path, dst: &Path) -> Result<u64, String> {
+    let meta =
+        fs::symlink_metadata(src).map_err(|e| format!("stat {} failed: {e}", src.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("refusing to follow symlink {}", src.display()));
+    }
+    if meta.is_file() {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("create_dir_all failed: {e}"))?;
+        }
+        let copied = fs::copy(src, dst).map_err(|e| {
+            format!(
+                "backup copy {} -> {} failed: {e}",
+                src.display(),
+                dst.display()
+            )
+        })?;
+        if copied != meta.len() {
+            return Err(format!(
+                "backup byte mismatch for {}: expected {}, got {}",
+                src.display(),
+                meta.len(),
+                copied
+            ));
+        }
+        return Ok(copied);
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(dst)
+            .map_err(|e| format!("create_dir_all {} failed: {e}", dst.display()))?;
+        let mut total = 0u64;
+        for entry in
+            fs::read_dir(src).map_err(|e| format!("read_dir {} failed: {e}", src.display()))?
+        {
+            let entry = entry.map_err(|e| format!("read_dir entry failed: {e}"))?;
+            total += copy_path_verified(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+        return Ok(total);
+    }
+    Err(format!("unsupported path type {}", src.display()))
+}
+
+pub fn find_stale_old_driver_caches(
+    data_dir: &Path,
+    per_driver_roots: &[PathBuf],
+    current_vendor: u32,
+    current_device: u32,
+    current_driver: &str,
+) -> Vec<StaleDriverCacheEntry> {
+    let mut stale = Vec::new();
+    let lib_dir = data_dir.join("libraries");
+    if let Ok(entries) = fs::read_dir(&lib_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("exoplib") {
+                continue;
+            }
+            let Some(hdr) = read_pipeline_library_header(&path) else {
+                continue;
+            };
+            let adapter_diff = (hdr.adapter_vendor != 0
+                && current_vendor != 0
+                && hdr.adapter_vendor != current_vendor)
+                || (hdr.adapter_device != 0
+                    && current_device != 0
+                    && hdr.adapter_device != current_device);
+            let driver_diff = driver_versions_differ(&hdr.driver_version, current_driver);
+            if adapter_diff || driver_diff {
+                stale.push(StaleDriverCacheEntry {
+                    kind: "exo-exoplib".into(),
+                    path: path.display().to_string(),
+                    cached_driver: hdr.driver_version,
+                    current_driver: current_driver.to_string(),
+                    bytes: dir_byte_size(&path),
+                });
+            }
+        }
+    }
+
+    for root in per_driver_roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !looks_like_driver_version_dir(&name) {
+                continue;
+            }
+            if driver_versions_differ(&name, current_driver) {
+                stale.push(StaleDriverCacheEntry {
+                    kind: "per-driver-dir".into(),
+                    path: path.display().to_string(),
+                    cached_driver: name,
+                    current_driver: current_driver.to_string(),
+                    bytes: dir_byte_size(&path),
+                });
+            }
+        }
+    }
+
+    stale.sort_by(|a, b| a.path.cmp(&b.path));
+    stale
+}
+
+pub fn backup_and_clear_old_driver_caches(
+    data_dir: &Path,
+    per_driver_roots: &[PathBuf],
+    current_vendor: u32,
+    current_device: u32,
+    current_driver: &str,
+) -> Result<OldDriverCleanupReport, String> {
+    let mut report = OldDriverCleanupReport::default();
+    let lib_dir = data_dir.join("libraries");
+    if let Ok(entries) = fs::read_dir(&lib_dir) {
+        report.inspected += entries
+            .flatten()
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("exoplib"))
+            .count();
+    }
+    for root in per_driver_roots {
+        if let Ok(entries) = fs::read_dir(root) {
+            report.inspected += entries.flatten().count();
+        }
+    }
+
+    let stale = find_stale_old_driver_caches(
+        data_dir,
+        per_driver_roots,
+        current_vendor,
+        current_device,
+        current_driver,
+    );
+    let backup_root = data_dir.join("backups").join("old-driver");
+    for item in &stale {
+        let src = Path::new(&item.path);
+        if !src.exists() {
+            continue;
+        }
+        let name = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "cache".into());
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let backup_dst = backup_root.join(format!("{stamp}_{name}"));
+        let copied = copy_path_verified(src, &backup_dst)?;
+        let meta =
+            fs::symlink_metadata(src).map_err(|e| format!("stat {} failed: {e}", src.display()))?;
+        if meta.is_dir() {
+            fs::remove_dir_all(src)
+                .map_err(|e| format!("remove_dir_all {} failed: {e}", src.display()))?;
+        } else {
+            fs::remove_file(src)
+                .map_err(|e| format!("remove_file {} failed: {e}", src.display()))?;
+        }
+        report.cleared += 1;
+        report.backed_up_bytes = report.backed_up_bytes.saturating_add(copied);
+        report.backup_paths.push(backup_dst.display().to_string());
+    }
+    report.kept_valid = report.inspected.saturating_sub(report.cleared);
+    Ok(report)
+}
+
+pub fn restore_backed_up_cache(backup_path: &Path, restore_target: &Path) -> Result<u64, String> {
+    guard_restore(backup_path, restore_target)
 }
 
 pub fn format_bytes(bytes: u64) -> String {
@@ -369,6 +684,7 @@ mod tests {
             vendor: "nvidia".into(),
             vendor_name: "NVIDIA".into(),
             vendor_id: 0x10DE,
+            device_id: 0x2484,
             dedicated_vram_bytes: 8 * 1024 * 1024 * 1024,
             driver_version: "566.14".into(),
             driver_raw: 100,
@@ -391,5 +707,57 @@ mod tests {
             DriverChange::Updated { .. }
         ));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_driver_cleanup_only_touches_stale_and_backs_up_first() {
+        let root = env::temp_dir().join(format!(
+            "exo-old-drv-clean-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let data_dir = root.join("data");
+        let libs = data_dir.join("libraries");
+        let per_drv = root.join("PerDriverVersion");
+        fs::create_dir_all(&libs).unwrap();
+        fs::create_dir_all(per_drv.join("566.36")).unwrap();
+        fs::create_dir_all(per_drv.join("621.40")).unwrap();
+        fs::create_dir_all(per_drv.join("DXCache")).unwrap();
+        fs::write(per_drv.join("566.36").join("old.bin"), b"old-driver-blob").unwrap();
+        fs::write(per_drv.join("621.40").join("cur.bin"), b"current-blob").unwrap();
+        fs::write(per_drv.join("DXCache").join("active.nvph"), b"active").unwrap();
+
+        let valid_lib = libs.join("steam_cur.exoplib");
+        let stale_lib = libs.join("steam_old.exoplib");
+        crate::pso_format::write_pipeline_library(
+            &valid_lib, 0x10DE, 0x2484, "621.40", 4, b"valid",
+        )
+        .unwrap();
+        crate::pso_format::write_pipeline_library(
+            &stale_lib, 0x10DE, 0x2484, "566.36", 4, b"stale",
+        )
+        .unwrap();
+
+        let report = backup_and_clear_old_driver_caches(
+            &data_dir,
+            std::slice::from_ref(&per_drv),
+            0x10DE,
+            0x2484,
+            "621.40",
+        )
+        .unwrap();
+        assert_eq!(report.cleared, 2);
+        assert_eq!(report.kept_valid, 3);
+        assert!(valid_lib.exists());
+        assert!(!stale_lib.exists());
+        assert!(per_drv.join("621.40").join("cur.bin").exists());
+        assert!(per_drv.join("DXCache").join("active.nvph").exists());
+        assert!(!per_drv.join("566.36").exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

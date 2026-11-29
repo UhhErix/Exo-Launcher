@@ -3,7 +3,7 @@ name = "exo-shaders"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shader cache service for Exo Launcher"
+description = "Clean-room native shader precompiler library and worker for Exo Launcher"
 
 [lib]
 name = "exo_shaders"
@@ -14,14 +14,20 @@ name = "exo-shaders-service"
 path = "src/service_main.rs"
 
 [[bin]]
+name = "exo-shader-worker"
+path = "src/worker_main.rs"
+
+[[bin]]
 name = "exo-shaders-bench"
 path = "src/bench_main.rs"
 
 [dependencies]
 blake3 = "1"
 exo-rpc = { path = "../exo-rpc" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+zstd = "0.14"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -30,7 +36,12 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

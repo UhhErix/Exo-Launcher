@@ -1140,6 +1140,19 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "exo-rpc",
+ "flate2",
+ "serde",
+ "serde_json",
+ "windows",
+ "zstd",
+]
+
+[[package]]
+name = "exo-shaders-recorder"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "exo-shaders",
  "serde",
  "serde_json",
  "windows",
@@ -1176,6 +1189,7 @@ dependencies = [
  "exo-present",
  "exo-rpc",
  "exo-sensors",
+ "exo-shaders",
  "exo-stores",
  "flate2",
  "image",
