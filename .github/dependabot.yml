@@ -1,9 +1,11 @@
 version: 2
+# Every dependency stays on its newest stable release, majors included. One grouped pull request per ecosystem a day;
+# .github/workflows/dependabot-merge.yml merges it once every check has passed. A hold needs a reason written here.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       actions:
         patterns: ["*"]
@@ -13,40 +15,69 @@ updates:
       - "/apps/launcher/mouse"
       - "/apps/launcher/relay"
       - "/apps/launcher/ui"
+      - "/apps/launcher/tools/exo-agent-kit"
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: daily
+    open-pull-requests-limit: 10
     ignore:
       # Pinned: mouse/scripts/patch-protocol.mjs patches this exact version and stops the build on any other,
       # and THIRD_PARTY_NOTICES names it. A new version is a deliberate change, not a Dependabot bump.
       - dependency-name: "@openmouse/protocol"
       # Pinned repo-wide: every deploy and release script runs npx wrangler@<version>, and covers' @cloudflare/vitest-plugin
-      # is held at the release that bundles that same Wrangler. Move them together, by hand.
+      # is held at the release that bundles that same Wrangler. Move them together, by hand, in every script.
       - dependency-name: "wrangler"
       - dependency-name: "@cloudflare/vitest-plugin"
+      # A nightly on purpose (the TS 7.1 native compiler CI type-checks with); Dependabot would move it to another nightly.
+      - dependency-name: "@typescript/native"
     groups:
-      npm-minor-and-patch:
-        applies-to: version-updates
-        update-types: [minor, patch]
-      npm-security:
-        applies-to: security-updates
+      npm:
         patterns: ["*"]
   - package-ecosystem: nuget
     directories:
       - "/apps/launcher/ExoLauncher"
+      - "/apps/launcher/ExoLauncher.Host"
+      - "/apps/launcher/ExoLauncher.Host.Tests"
       - "/apps/launcher/ExoLauncher.SteamIpc"
       - "/apps/launcher/ExoLauncher.Tests"
+      - "/apps/launcher/capture/ExoCapture"
+      - "/apps/launcher/capture/ExoCapture.Tests"
+      - "/apps/launcher/shaders/engine/src/ExoShaders.Service"
+      - "/apps/launcher/shaders/engine/src/SCSKiller.CliW"
+      - "/apps/launcher/shaders/engine/tests/ExoShaders.Service.Tests"
+      - "/apps/launcher/shaders/src/SCSKiller.Cli"
+      - "/apps/launcher/shaders/src/SCSKiller.Core"
+      - "/apps/launcher/shaders/tests/SCSKiller.Tests"
+      - "/apps/launcher/shaders/tools/keyscan"
+      - "/apps/launcher/tools/AppFiles"
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    ignore:
-      # The 11.x train follows .NET 11, which waits on docs/RUNTIME_RELEASE_READINESS.md; 10.0.x patches still come.
-      - dependency-name: "Microsoft.Data.Sqlite"
-        update-types: ["version-update:semver-major"]
+      interval: daily
+    open-pull-requests-limit: 10
     groups:
-      nuget-minor-and-patch:
-        applies-to: version-updates
-        update-types: [minor, patch]
-      nuget-security:
-        applies-to: security-updates
+      nuget:
+        patterns: ["*"]
+  - package-ecosystem: dotnet-sdk
+    directories:
+      - "/apps/launcher"
+      - "/apps/launcher/shaders"
+    schedule:
+      interval: daily
+  - package-ecosystem: cargo
+    directory: "/apps/launcher/native-ui"
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 10
+    ignore:
+      # Rune, wgpu and the launcher pass these types to each other: they move with the Rune fork's own windows version.
+      - dependency-name: "windows"
+      - dependency-name: "windows-core"
+      - dependency-name: "windows-future"
+    groups:
+      cargo:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: "/.github/security"
+    schedule:
+      interval: daily
+    groups:
+      semgrep:
         patterns: ["*"]
