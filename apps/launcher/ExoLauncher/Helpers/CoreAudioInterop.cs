@@ -168,4 +168,17 @@ internal static class CoreAudioInterop
         [PreserveSig]
         int GetMute(out bool isMuted);
     }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")]
+    internal interface IAudioMeterInformation
+    {
+        [PreserveSig]
+        int GetPeakValue(out float peak);
+        [PreserveSig]
+        int GetMeteringChannelCount(out uint channelCount);
+        [PreserveSig]
+        int GetChannelsPeakValues(uint channelCount, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] float[] peakValues);
+        [PreserveSig]
+        int QueryHardwareSupport(out uint hardwareSupportMask);
+    }
 }

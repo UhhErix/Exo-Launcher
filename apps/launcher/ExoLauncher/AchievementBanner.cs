@@ -21,14 +21,90 @@ internal static class AchievementBanner
     /// <summary>The window, in the page's pixels: the card (banner.html) and the room above it for its entrance.</summary>
     private const int Width = 480, Height = 176;
     private static Overlay? _overlay;
+    private static Task<Overlay>? _creating;
     private static Timer? _close, _wait;
     private static DateTimeOffset _closeAt;
     private static readonly Queue<Unlock> Waiting = new();
+    private static Microsoft.UI.Dispatching.DispatcherQueue? _queue;
 
-    internal static void Start() => AchievementWatch.Unlocked += unlock =>
+    private static Microsoft.UI.Dispatching.DispatcherQueue? Queue => _queue ?? App.MainAppWindow?.DispatcherQueue;
+
+    internal static void PlayTierSound(string tier, int volume)
     {
-        if (App.MainAppWindow?.DispatcherQueue.Enqueue(() => Arrive(unlock)) != true) AppLog.Warn("Achievements: no window thread for the banner.");
-    };
+        if (volume > 0 && tier is "common" or "rare" or "epic" or "legendary" or "completion")
+            _ = Task.Run(() => Overlay.Play(tier, volume));
+    }
+
+    internal static bool ShouldPrewarm(bool bannersEnabled, bool gameRunning, bool hasOverlay) =>
+        bannersEnabled && gameRunning && !hasOverlay;
+
+    internal static bool ShouldDisposeOnIdle(bool gameRunning) => !gameRunning;
+
+    private static bool IsGameRunning() =>
+        Services.GameRunningSignal.Running || Services.LeanSignal.Active || App.Services.Launcher.AnyGameRunning;
+
+    internal static void Start(Microsoft.UI.Dispatching.DispatcherQueue? queue = null)
+    {
+        if (queue is not null) _queue = queue;
+        AchievementWatch.Unlocked += unlock =>
+        {
+            if (Queue?.Enqueue(() => Arrive(unlock)) != true) AppLog.Warn("Achievements: no window thread for the banner.");
+        };
+        Services.LeanSignal.Changed += OnGameStateChanged;
+    }
+
+    private static void OnGameStateChanged()
+    {
+        Queue?.Enqueue(() =>
+        {
+            var running = IsGameRunning();
+            if (ShouldPrewarm(App.Services.Settings.Current.AchievementBanners, running, _overlay is not null || _creating is not null))
+            {
+                _ = PrewarmAsync();
+                return;
+            }
+            if (!running && _overlay is not null && DateTimeOffset.UtcNow >= _closeAt)
+                Close();
+        });
+    }
+
+    private static async Task PrewarmAsync()
+    {
+        try
+        {
+            var overlay = await EnsureOverlayAsync(startHidden: true).ConfigureAwait(true);
+            if (overlay is null) return;
+            if (DateTimeOffset.UtcNow >= _closeAt)
+            {
+                if (ShouldDisposeOnIdle(IsGameRunning())) Close();
+                else overlay.HideAndSuspend();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug($"Achievements: pre-warm skipped ({ex.GetType().Name}).");
+            _overlay?.Dispose();
+            _overlay = null;
+        }
+    }
+
+    private static async Task<Overlay?> EnsureOverlayAsync(bool startHidden)
+    {
+        if (_overlay is not null) return _overlay;
+        var pending = _creating;
+        if (pending is not null) return await pending.ConfigureAwait(true);
+        var create = Overlay.CreateAsync(Width, Height, startHidden);
+        _creating = create;
+        try
+        {
+            _overlay = await create.ConfigureAwait(true);
+            return _overlay;
+        }
+        finally
+        {
+            if (ReferenceEquals(_creating, create)) _creating = null;
+        }
+    }
 
     /// <summary>On the window thread: shown now, or held while a game is in exclusive full screen.</summary>
     private static void Arrive(Unlock unlock)
@@ -39,7 +115,7 @@ internal static class AchievementBanner
         {
             Waiting.Enqueue(unlock);
             AppLog.Info($"Achievements: {unlock.Name} waits, the game is in exclusive full screen ({Waiting.Count} waiting).");
-            (_wait ??= new Timer(_ => App.MainAppWindow?.DispatcherQueue.Enqueue(Release))).Change(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+            (_wait ??= new Timer(_ => Queue?.Enqueue(Release))).Change(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
             return;
         }
         _ = ShowAsync([unlock]);
@@ -58,25 +134,25 @@ internal static class AchievementBanner
     /// <summary>A game holds the screen in exclusive full screen, and Exo isn't in front.</summary>
     private static bool CannotShow() =>
         SHQueryUserNotificationState(out var state) == 0 && state == 3 // QUNS_RUNNING_D3D_FULL_SCREEN
-        && !(App.MainAppWindow is { } main && GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(main));
+        && !(Services.HostWindow.OwnerHwnd is var owner && owner != 0 && GetForegroundWindow() == owner);
 
     private static async Task ShowAsync(IReadOnlyList<Unlock> unlocks)
     {
         try
         {
             var settings = App.Services.Settings.Current;
-            _overlay ??= await Overlay.CreateAsync(Width, Height).ConfigureAwait(true);
-            _overlay.Place();
+            var overlay = await EnsureOverlayAsync(startHidden: false).ConfigureAwait(true);
+            if (overlay is null) return;
+            overlay.ResumeAndPlace();
             foreach (var unlock in unlocks)
             {
                 AppLog.Info($"Achievements: banner for {unlock.Name} ({unlock.Rarity}).");
-                _overlay.Post(AchievementWatch.Card(unlock, settings.AchievementVolume, settings.ReduceMotion));
+                overlay.Post(AchievementWatch.Card(unlock, settings.AchievementVolume, settings.ReduceMotion));
             }
-            // The page shows them one after another, each up to 11.5 s; the window outlasts the last one queued by a margin.
             var closeAt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(4 + 12 * unlocks.Count);
             if (closeAt < _closeAt) closeAt = _closeAt.AddSeconds(12 * unlocks.Count);
             _closeAt = closeAt;
-            (_close ??= new Timer(_ => App.MainAppWindow?.DispatcherQueue.Enqueue(Close))).Change(closeAt - DateTimeOffset.UtcNow, Timeout.InfiniteTimeSpan);
+            (_close ??= new Timer(_ => Queue?.Enqueue(OnIdle))).Change(closeAt - DateTimeOffset.UtcNow, Timeout.InfiniteTimeSpan);
         }
         catch (Exception ex)
         {
@@ -87,6 +163,13 @@ internal static class AchievementBanner
         }
     }
 
+    private static void OnIdle()
+    {
+        if (DateTimeOffset.UtcNow < _closeAt) return;
+        if (ShouldDisposeOnIdle(IsGameRunning())) Close();
+        else _overlay?.HideAndSuspend();
+    }
+
     private static void Close()
     {
         _overlay?.Dispose();
@@ -95,6 +178,7 @@ internal static class AchievementBanner
 
     internal static void Shutdown()
     {
+        Services.LeanSignal.Changed -= OnGameStateChanged;
         _wait?.Dispose();
         _wait = null;
         _close?.Dispose();
@@ -127,49 +211,86 @@ internal static class AchievementBanner
         private Windows.UI.Composition.Desktop.DesktopWindowTarget? _target;
         private Windows.UI.Composition.ContainerVisual? _root;
         private CoreWebView2CompositionController? _controller;
+        private WebViewEnvironmentRefPool<CoreWebView2Environment>.Lease? _environmentLease;
         private static WndProc? _proc;
         private static bool _registered;
         private readonly int _width, _height;
         private bool _loaded;
+        private bool _suspendWhenReady;
         private Timer? _readyFallback;
         private readonly Queue<string> _pending = new();
 
         private Overlay(int width, int height) { _width = width; _height = height; }
 
-        internal static async Task<Overlay> CreateAsync(int width, int height)
+        internal static async Task<Overlay> CreateAsync(int width, int height, bool startHidden = false)
         {
             var overlay = new Overlay(width, height);
-            overlay.MakeWindow();
-            EnsureSystemDispatcher();
-            overlay._compositor = new Windows.UI.Composition.Compositor();
-            var interop = (ICompositorDesktopInterop)Marshal.GetObjectForIUnknown(((IWinRTObject)overlay._compositor).NativeObject.ThisPtr);
-            interop.CreateDesktopWindowTarget(overlay._hwnd, true, out var target);
-            overlay._target = Windows.UI.Composition.Desktop.DesktopWindowTarget.FromAbi(target);
-            overlay._root = overlay._compositor.CreateContainerVisual();
-            overlay._target.Root = overlay._root;
+            overlay._suspendWhenReady = startHidden;
+            try
+            {
+                overlay.MakeWindow();
+                EnsureSystemDispatcher();
+                overlay._compositor = new Windows.UI.Composition.Compositor();
+                var interop = (ICompositorDesktopInterop)Marshal.GetObjectForIUnknown(((IWinRTObject)overlay._compositor).NativeObject.ThisPtr);
+                interop.CreateDesktopWindowTarget(overlay._hwnd, true, out var target);
+                overlay._target = Windows.UI.Composition.Desktop.DesktopWindowTarget.FromAbi(target);
+                overlay._root = overlay._compositor.CreateContainerVisual();
+                overlay._target.Root = overlay._root;
 
-            var environment = await WebViewEnvironmentFactory.GetAsync().ConfigureAwait(true);
-            overlay._controller = await environment.CreateCoreWebView2CompositionControllerAsync(CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)overlay._hwnd)).AsTask().ConfigureAwait(true);
-            overlay._controller.DefaultBackgroundColor = new Windows.UI.Color { A = 0, R = 0, G = 0, B = 0 };
-            overlay._controller.ShouldDetectMonitorScaleChanges = false;
-            overlay._controller.RootVisualTarget = overlay._root;
-            var core = overlay._controller.CoreWebView2;
-            core.Settings.IsWebMessageEnabled = true;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.IsZoomControlEnabled = false;
-            core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "Assets", "Overlay"), CoreWebView2HostResourceAccessKind.DenyCors);
-            core.NavigationStarting += (_, e) => UiGuard.Run(() => { if (!e.Uri.StartsWith($"https://{Host}/", StringComparison.Ordinal)) e.Cancel = true; });
-            // Size the visual and WebView2 bounds before navigating so the first frame lays out at full dimensions.
-            overlay._root.Size = new System.Numerics.Vector2(width, height);
-            overlay._controller.Bounds = new Windows.Foundation.Rect(0, 0, width, height);
-            overlay._controller.IsVisible = true;
-            // The page says when its listener is attached (banner.ready) and when a banner sound is due.
-            core.WebMessageReceived += (_, e) => UiGuard.Run(() => overlay.OnWebMessage(e.WebMessageAsJson));
-            core.NavigationCompleted += (_, e) => UiGuard.Run(() => overlay.OnNavigationCompleted(e.IsSuccess));
-            core.Navigate($"https://{Host}/banner.html");
-            return overlay;
+                overlay._environmentLease = await WebViewEnvironmentFactory.AcquireAsync().ConfigureAwait(true);
+                var environment = overlay._environmentLease.Environment;
+                overlay._controller = await environment.CreateCoreWebView2CompositionControllerAsync(CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)overlay._hwnd)).AsTask().ConfigureAwait(true);
+                overlay._controller.DefaultBackgroundColor = new Windows.UI.Color { A = 0, R = 0, G = 0, B = 0 };
+                overlay._controller.ShouldDetectMonitorScaleChanges = false;
+                overlay._controller.RootVisualTarget = overlay._root;
+                var core = overlay._controller.CoreWebView2;
+                WebViewEnvironmentLifetime.ApplyLowMemoryTarget(core);
+                core.Settings.IsWebMessageEnabled = true;
+                core.Settings.AreDevToolsEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.IsZoomControlEnabled = false;
+                core.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "Assets", "Overlay"), CoreWebView2HostResourceAccessKind.DenyCors);
+                core.NavigationStarting += (_, e) => UiGuard.Run(() => { if (!e.Uri.StartsWith($"https://{Host}/", StringComparison.Ordinal)) e.Cancel = true; });
+                overlay._root.Size = new System.Numerics.Vector2(width, height);
+                overlay._controller.Bounds = new Windows.Foundation.Rect(0, 0, width, height);
+                overlay._controller.IsVisible = !startHidden;
+                core.WebMessageReceived += (_, e) => UiGuard.Run(() => overlay.OnWebMessage(e.WebMessageAsJson));
+                core.NavigationCompleted += (_, e) => UiGuard.Run(() => overlay.OnNavigationCompleted(e.IsSuccess));
+                core.Navigate($"https://{Host}/banner.html");
+                return overlay;
+            }
+            catch
+            {
+                overlay.Dispose();
+                throw;
+            }
+        }
+
+        internal void ResumeAndPlace()
+        {
+            _suspendWhenReady = false;
+            if (_controller is not null)
+            {
+                try { if (_controller.CoreWebView2 is { IsSuspended: true } core) core.Resume(); } catch { }
+                _controller.IsVisible = true;
+            }
+            Place();
+        }
+
+        internal void HideAndSuspend()
+        {
+            if (_hwnd != IntPtr.Zero) ShowWindow(_hwnd, 0);
+            if (_controller is null) return;
+            _controller.IsVisible = false;
+            if (!_loaded)
+            {
+                _suspendWhenReady = true;
+                return;
+            }
+            var core = _controller.CoreWebView2;
+            if (core is null || core.IsSuspended) return;
+            _ = core.TrySuspendAsync().AsTask().ContinueWith(_ => { }, TaskScheduler.Default);
         }
 
         /// <summary>
@@ -217,7 +338,7 @@ internal static class AchievementBanner
                 return;
             }
             if (_loaded) return;
-            _readyFallback ??= new Timer(_ => App.MainAppWindow?.DispatcherQueue.Enqueue(MarkReady), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+            _readyFallback ??= new Timer(_ => Queue?.Enqueue(MarkReady), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         }
 
         internal void OnNavigationCompleted(bool isSuccess) => OnNavigated(isSuccess);
@@ -230,6 +351,7 @@ internal static class AchievementBanner
             _readyFallback = null;
             if (_controller?.CoreWebView2 is not { } core) return;
             while (_pending.Count > 0) core.PostWebMessageAsJson(_pending.Dequeue());
+            if (_suspendWhenReady && _pending.Count == 0) HideAndSuspend();
         }
 
         /// <summary>Plays the sound the page asked for ({"sound":"epic"}, by tier) on Windows' default output, at the volume in Settings.</summary>
@@ -245,7 +367,7 @@ internal static class AchievementBanner
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { AppLog.Debug("Achievements: no sound: " + ex.Message); }
         }
 
-        private static void Play(string name, int volume)
+        internal static void Play(string name, int volume)
         {
             try
             {
@@ -279,7 +401,11 @@ internal static class AchievementBanner
             var instance = GetModuleHandle(null);
             if (!_registered)
             {
-                _proc = (hwnd, msg, w, l) => msg == 0x0084 ? new IntPtr(-1) : DefWindowProc(hwnd, msg, w, l); // WM_NCHITTEST: HTTRANSPARENT
+                _proc = (hwnd, msg, w, l) =>
+                {
+                    try { return msg == 0x0084 ? new IntPtr(-1) : DefWindowProc(hwnd, msg, w, l); } // WM_NCHITTEST: HTTRANSPARENT
+                    catch { return IntPtr.Zero; }
+                };
                 var cls = new WndClassEx { Size = Marshal.SizeOf<WndClassEx>(), Proc = Marshal.GetFunctionPointerForDelegate(_proc), Instance = instance, ClassName = "ExoAchievementBanner" };
                 if (RegisterClassEx(ref cls) == 0) throw new InvalidOperationException("The banner window class wasn't registered.");
                 _registered = true;
@@ -300,7 +426,7 @@ internal static class AchievementBanner
         {
             _readyFallback?.Dispose();
             _readyFallback = null;
-            try { _controller?.Close(); } catch (COMException) { }
+            WebViewEnvironmentLifetime.CloseAndRelease(_controller);
             _controller = null;
             _target?.Dispose();
             _target = null;
@@ -312,6 +438,7 @@ internal static class AchievementBanner
             _hwnd = IntPtr.Zero;
             if (_ownerHwnd != IntPtr.Zero) DestroyWindow(_ownerHwnd);
             _ownerHwnd = IntPtr.Zero;
+            Interlocked.Exchange(ref _environmentLease, null)?.Dispose();
         }
 
         /// <summary>Windows.UI.Composition needs a Windows.System dispatcher queue on its thread; WinUI's own isn't one.</summary>
@@ -349,6 +476,7 @@ internal static class AchievementBanner
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateWindowEx(uint ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);

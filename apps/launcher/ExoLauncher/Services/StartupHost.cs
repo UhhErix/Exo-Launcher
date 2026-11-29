@@ -57,7 +57,7 @@ internal sealed record ApplyResult(bool Declined, string? Error)
 
 internal sealed record TaskInfo(string Path, bool Enabled, string? Program, string? Arguments, string Stamp);
 internal sealed record FolderFile(string Name, string? Target);
-internal sealed record PackageTaskDecl(string Family, string TaskId, string Name, string Publisher, string? Exe, bool ManifestEnabled);
+internal sealed record PackageTaskDecl(string Family, string TaskId, string Name, string Publisher, string? Exe, bool ManifestEnabled, string? Logo = null);
 internal sealed record ProgramInfo(bool Exists, string? Company, string? Description);
 internal sealed record RunningProgram(string? Path, DateTime? Started);
 
@@ -316,21 +316,36 @@ internal sealed class RealStartupHost : IStartupHost
             foreach (var package in new Windows.Management.Deployment.PackageManager().FindPackagesForUser(""))
             {
                 if (package.IsFramework || package.IsResourcePackage) continue;
+                string installPath;
                 string manifest;
-                try { manifest = Path.Combine(package.InstalledLocation.Path, "AppxManifest.xml"); }
+                try
+                {
+                    installPath = package.InstalledLocation.Path;
+                    manifest = Path.Combine(installPath, "AppxManifest.xml");
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException) { continue; }
                 if (!File.Exists(manifest)) continue;
                 var text = File.ReadAllText(manifest);
                 if (!text.Contains("windows.startupTask", StringComparison.OrdinalIgnoreCase)) continue;
                 var family = package.Id.FamilyName;
+                string? packageLogo = null;
+                try { packageLogo = package.Logo?.LocalPath; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or InvalidOperationException) { }
                 foreach (var task in XDocument.Parse(text).Descendants().Where(element => element.Name.LocalName == "StartupTask"))
                 {
                     if ((string?)task.Attribute("TaskId") is not { Length: > 0 } id) continue;
                     string name, publisher;
                     try { name = package.DisplayName; publisher = package.PublisherDisplayName; }
                     catch (COMException) { name = family; publisher = ""; }
-                    found.Add(new PackageTaskDecl(family, id, name, publisher, (string?)task.Parent?.Attribute("Executable"),
-                        string.Equals((string?)task.Attribute("Enabled"), "true", StringComparison.OrdinalIgnoreCase)));
+                    var exe = (string?)task.Parent?.Attribute("Executable");
+                    var logo = packageLogo;
+                    if (string.IsNullOrWhiteSpace(logo) && !string.IsNullOrWhiteSpace(exe))
+                    {
+                        var candidate = Path.IsPathFullyQualified(exe) ? exe : Path.Combine(installPath, exe);
+                        if (File.Exists(candidate)) logo = candidate;
+                    }
+                    found.Add(new PackageTaskDecl(family, id, name, publisher, exe,
+                        string.Equals((string?)task.Attribute("Enabled"), "true", StringComparison.OrdinalIgnoreCase), logo));
                 }
             }
         }

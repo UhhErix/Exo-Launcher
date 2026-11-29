@@ -423,6 +423,45 @@ public sealed class PcHealthTests
     }
 
     [Fact]
+    public void GpuPcieIdleGen1ReportsMaxCapabilityAndDoesNotWarn()
+    {
+        var idleGen4 = new PcHealth.PcieLink(
+            "NVIDIA GeForce RTX 3070",
+            CurrentWidth: 16,
+            MaxWidth: 16,
+            CardMaxGen: 4,
+            SlotMaxGen: 4,
+            CurrentGen: 1,
+            SlotMaxWidth: 16);
+
+        var verdict = PcHealth.EvaluatePcieLink(idleGen4);
+        Assert.False(verdict.Reduced);
+        Assert.Equal(4u, verdict.EffectiveGen);
+        Assert.Equal(16u, verdict.EffectiveWidth);
+        Assert.DoesNotContain(PcHealth.Decide(ThisPc() with { GpuPcie = idleGen4, Laptop = false }), i => i.Key == "pcie");
+    }
+
+    [Fact]
+    public void GpuPcieSlotGenBelowCardCapabilityWarnsOnDesktop()
+    {
+        var slotLimited = new PcHealth.PcieLink(
+            "NVIDIA GeForce RTX 4080",
+            CurrentWidth: 16,
+            MaxWidth: 16,
+            CardMaxGen: 4,
+            SlotMaxGen: 3,
+            CurrentGen: 1,
+            SlotMaxWidth: 16);
+
+        var verdict = PcHealth.EvaluatePcieLink(slotLimited);
+        Assert.True(verdict.Reduced);
+        Assert.Equal(3u, verdict.EffectiveGen);
+        var flagged = Assert.Single(PcHealth.Decide(ThisPc() with { GpuPcie = slotLimited, Laptop = false }), i => i.Key == "pcie");
+        Assert.Contains("PCIe 3.0 instead of PCIe 4.0", flagged.Detail);
+        Assert.DoesNotContain(PcHealth.Decide(ThisPc() with { GpuPcie = slotLimited, Laptop = true }), i => i.Key == "pcie");
+    }
+
+    [Fact]
     public void PrimaryDisplayOnIntegratedGpuWarnsOnlyOnDesktopHybrid()
     {
         var hybrid = new PcHealth.HybridGpu("AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 4080");

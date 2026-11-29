@@ -31,7 +31,15 @@ internal sealed class VoiceChain : IDisposable
     private readonly LowCut _lowCut = new();
     private readonly KnockDetector _knock = new();
     private WebRtcNoise? _standard;
+    private WebRtcAgc2? _agc2;
+    private bool _agc2Failed;
     private NoiseSuppressor? _suppressor;
+    private NeuralNoiseSuppressor? _neural;
+    private Task<NeuralNoiseSuppressor?>? _neuralLoading;
+    private VoiceModelTier _neuralTier = VoiceModelTier.FallbackDfn3;
+    private int _neuralRetryIn;
+    private bool _hqOverBudget;
+    private string? _lastVoiceTierPref;
     private readonly VoiceShape _shape = new();
     /// <summary>The level the leveler brings a voice to (dBFS, its frames' mean), and a kept tuning's gain toward.</summary>
     internal const float SpeakingDb = -22f;
@@ -45,8 +53,69 @@ internal sealed class VoiceChain : IDisposable
     private Task<(int Teach, float[]? Print)>? _relearning;
     private int _myVoiceRetryIn, _myVoiceTeach;
     private VoiceFocus? _focus;
-    // The kept tuning for the microphone open now, read again only when the mic or the kept tunings change.
     private (string? Mic, Dictionary<string, string>? Tunes, VoiceTuning? Tuning) _kept;
+    private readonly float[] _preSuppress = new float[VoiceAudio.FrameFloats];
+    private string? _fallbackMic;
+    private int _fallbackTier;
+    private int _collapseFrames;
+
+    internal const int CollapseFrameLimit = 100;
+    internal int FallbackTier => _fallbackTier;
+
+    internal static bool HasNonFinite(ReadOnlySpan<float> samples)
+    {
+        for (var i = 0; i < samples.Length; i++)
+            if (!float.IsFinite(samples[i])) return true;
+        return false;
+    }
+
+    internal static float FrameDb(ReadOnlySpan<float> stereo)
+    {
+        if (stereo.IsEmpty) return -120f;
+        double sum = 0;
+        for (var i = 0; i < stereo.Length; i++)
+        {
+            double s = stereo[i];
+            sum += s * s;
+        }
+        return 10f * MathF.Log10((float)(sum / stereo.Length) + 1e-12f);
+    }
+
+    internal bool CheckSuppressionHealth(ReadOnlySpan<float> before, float[] after, bool failed, string stageName)
+    {
+        if (failed || HasNonFinite(after))
+        {
+            before.CopyTo(after);
+            _collapseFrames = 0;
+            AdvanceFallback(stageName, failed ? "processing error" : "non-finite audio");
+            return false;
+        }
+        var beforeDb = FrameDb(before);
+        var afterDb = FrameDb(after);
+        if (beforeDb > -38f && afterDb < -78f && (beforeDb - afterDb) > 45f)
+        {
+            if (++_collapseFrames >= CollapseFrameLimit)
+            {
+                before.CopyTo(after);
+                _collapseFrames = 0;
+                AdvanceFallback(stageName, "audio collapsed to silence");
+                return false;
+            }
+        }
+        else if (afterDb >= -60f)
+        {
+            _collapseFrames = 0;
+        }
+        return true;
+    }
+
+    private void AdvanceFallback(string stageName, string reason)
+    {
+        var next = Math.Min(_fallbackTier + 1, 3);
+        if (next == _fallbackTier) return;
+        _fallbackTier = next;
+        AppLog.Warn($"Discord voice: {stageName} failed ({reason}); switching to fallback tier {next}.");
+    }
 
     /// <summary>A tuning to use instead of the microphone's kept one (Voice Tune's take, before it is kept).</summary>
     internal VoiceTuning? Tuning { get; init; }
@@ -171,34 +240,75 @@ internal sealed class VoiceChain : IDisposable
         // Exo Voice's own AI runs DeepFilterNet's default thresholds and its post-filter: that chain won the
         // voice-chain evaluation (a WebRTC pass first, and low thresholds, each distorted more than they caught).
         var limit = Math.Min(tuning?.SuppressionLimitDb ?? _liveLimit ?? NoiseSuppressor.MostDb, NoiseSuppressor.MostDb);
+        if (!string.Equals(_fallbackMic, micId, StringComparison.Ordinal))
+        {
+            _fallbackMic = micId;
+            _fallbackTier = 0;
+            _collapseFrames = 0;
+        }
         var suppression = "off";
         float? heard = null, speech = null;
         DelaySamples = 0;
-        // A mic that cleans itself (NVIDIA Broadcast, AMD Noise Suppression and the like): Exo's steps aside, so nothing runs twice.
         if (processing.NoiseSuppression && StepsAside == true) suppression = "mic";
-        else if (processing.NoiseSuppression && processing.Suppressor == "standard")
+        else if (processing.NoiseSuppression && _fallbackTier >= 3) suppression = "bypass";
+        else if (processing.NoiseSuppression && (_fallbackTier == 2 || processing.Suppressor == "standard"))
         {
             if ((_standard ??= WebRtcNoise.Create()) is { } standard)
             {
+                frame.CopyTo(_preSuppress, 0);
                 standard.Process(frame);
-                heard = standard.InputDb;
-                suppression = "standard";
+                if (CheckSuppressionHealth(_preSuppress, frame, false, "standard suppressor"))
+                {
+                    heard = standard.InputDb;
+                    suppression = "standard";
+                }
+                else suppression = "bypass";
             }
             else suppression = "missing";
         }
-        // Exo Voice and Custom's AI run Exo's own chain: DeepFilterNet plus Exo's stages.
-        else if (processing.NoiseSuppression && Suppressor() is { } suppressor)
+        else if (processing.NoiseSuppression && _fallbackTier == 0 && NeuralSuppressor(processing) is { Failed: false } neural)
         {
-            suppressor.Process(frame, limit);
-            heard = suppressor.InputDb;
-            speech = suppressor.SpeechDb;
-            suppression = suppressor.Load.Light ? "light" : "on";
-            DelaySamples = suppressor.DelaySamples;
+            frame.CopyTo(_preSuppress, 0);
+            neural.Process(frame, limit);
+            if (CheckSuppressionHealth(_preSuppress, frame, neural.Failed, "Exo neural suppressor"))
+            {
+                heard = neural.InputDb;
+                speech = neural.SpeechDb;
+                suppression = neural.Tier switch
+                {
+                    VoiceModelTier.VoxLockTse => "voxlock",
+                    VoiceModelTier.DpdfNet48kHr => "exo-hq",
+                    _ => neural.Load.Light ? "light" : "exo-v2",
+                };
+                DelaySamples = neural.DelaySamples;
+            }
+            else
+            {
+                _neural?.Dispose();
+                _neural = null;
+                _neuralTier = VoiceModelTier.FallbackDfn3;
+                suppression = "fallback";
+            }
         }
-        // Exo's own isn't here, but Windows' cleans the stream (VoiceAudio turned it on): suppression runs, and the gate
-        // isn't held shut as it is while Exo's loads.
+        else if (processing.NoiseSuppression && _fallbackTier <= 1 && Suppressor() is { Failed: false } suppressor)
+        {
+            frame.CopyTo(_preSuppress, 0);
+            suppressor.Process(frame, limit);
+            if (CheckSuppressionHealth(_preSuppress, frame, suppressor.Failed, "DeepFilterNet suppressor"))
+            {
+                heard = suppressor.InputDb;
+                speech = suppressor.SpeechDb;
+                suppression = suppressor.Load.Light ? "light" : "on";
+                DelaySamples = suppressor.DelaySamples;
+            }
+            else
+            {
+                suppression = "fallback";
+            }
+        }
         else if (processing.NoiseSuppression) suppression = VoiceAudio.WindowsSuppresses ? "windows" : _missing ? "missing" : "loading";
-        Stages = new VoiceStages(suppression, limit, processing.Focus, systemGain ? "windows" : exo ? "exo" : "off", tuning is not null);
+        var agc2 = processing.MicAutoGain && !processing.Focus ? Agc2() : null;
+        Stages = new VoiceStages(suppression, limit, processing.Focus, agc2 is not null ? "agc2" : systemGain ? "windows" : exo ? "exo" : "off", tuning is not null);
         var focus = processing.Focus && !Recording;
         var cleaned = Cleaned;
         var open = false;
@@ -246,8 +356,9 @@ internal sealed class VoiceChain : IDisposable
             // speaking level, stood down where Windows' own gain control already rides it (Voice Focus has its own).
             // None and a custom chain send the voice as the gate left it.
             _shape.Process(frame);
-            if (!systemGain) _leveler.Process(frame, open && !held);
+            if (agc2 is null && !systemGain) _leveler.Process(frame, open && !held);
         }
+        if (!focus && agc2 is not null) agc2.Process(frame);
         if (focus)
         {
             _focus ??= new VoiceFocus();
@@ -397,6 +508,78 @@ internal sealed class VoiceChain : IDisposable
 
     private uint _knocks;
 
+    private NeuralNoiseSuppressor? NeuralSuppressor(VoiceProcessing processing)
+    {
+        if (Offline || !ExoVoiceMl.EnsureLoaded()) return null;
+        if (!string.Equals(_lastVoiceTierPref, processing.VoiceTier, StringComparison.Ordinal))
+        {
+            _lastVoiceTierPref = processing.VoiceTier;
+            _hqOverBudget = false;
+        }
+        var gameInForeground = GameRunningNow();
+        var want = VoiceTierPolicy.SelectTier(
+            processing.Suppressor,
+            processing.VoiceTier,
+            VoiceModels.BaselineReady(),
+            VoiceModels.HighQualityReady(),
+            VoiceModels.VoxLockReady(),
+            processing.OnlyMyVoice && processing.VoiceIsolation,
+            gameInForeground,
+            gpuHeadroomMs: gameInForeground ? 0.0 : 1.0,
+            cpuLogicalCores: Environment.ProcessorCount);
+        if (_hqOverBudget && want == VoiceModelTier.DpdfNet48kHr && VoiceModels.BaselineReady())
+            want = VoiceModelTier.DpdfNetBaseline;
+        if (want == VoiceModelTier.FallbackDfn3)
+        {
+            if (_neural is not null)
+            {
+                _neural.Dispose();
+                _neural = null;
+                _neuralTier = VoiceModelTier.FallbackDfn3;
+            }
+            return null;
+        }
+        if (_neural is not null)
+        {
+            if (_neuralTier == want)
+            {
+                if (_neuralTier == VoiceModelTier.DpdfNet48kHr && _neural.MeasuredMsPer10Ms > 0 && !VoiceTierPolicy.MeetsCpuBudget(_neural.MeasuredMsPer10Ms) && VoiceModels.BaselineReady())
+                {
+                    _hqOverBudget = true;
+                    _neural.Dispose();
+                    _neural = null;
+                    _neuralTier = VoiceModelTier.FallbackDfn3;
+                    _neuralRetryIn = 0;
+                    _neuralLoading = Task.Run(() => NeuralNoiseSuppressor.Create(VoiceModelTier.DpdfNetBaseline));
+                    return null;
+                }
+                return _neural;
+            }
+            _neural.Dispose();
+            _neural = null;
+            _neuralTier = VoiceModelTier.FallbackDfn3;
+        }
+        if (_neuralLoading is { IsCompleted: true } done)
+        {
+            _neuralLoading = null;
+            _neural = done.IsCompletedSuccessfully ? done.Result : null;
+            if (_neural is not null)
+                _neuralTier = _neural.Tier;
+            else
+                _neuralRetryIn = 100;
+            return _neural;
+        }
+        if (_neuralLoading is null && --_neuralRetryIn <= 0)
+            _neuralLoading = Task.Run(() => NeuralNoiseSuppressor.Create(want));
+        return null;
+    }
+
+    private static bool GameRunningNow()
+    {
+        try { return Adapters.SteamLoginUsers.IsGameRunning(); }
+        catch { return false; }
+    }
+
     // DeepFilterNet's model takes a moment to load (and its plugin a hash check the first time): never on the audio
     // thread. Until it is in, frames pass as they are; while the plugin isn't here (still downloading), it is looked
     // for again each second.
@@ -431,12 +614,26 @@ internal sealed class VoiceChain : IDisposable
     }
 
 
+    private WebRtcAgc2? Agc2()
+    {
+        if (_agc2 is not null || _agc2Failed) return _agc2;
+        _agc2 = WebRtcAgc2.Create();
+        if (_agc2 is null) _agc2Failed = true;
+        return _agc2;
+    }
+
     public void Dispose()
     {
         _standard?.Dispose();
         _standard = null;
+        _agc2?.Dispose();
+        _agc2 = null;
         _suppressor?.Dispose();
         _suppressor = null;
+        _neural?.Dispose();
+        _neural = null;
+        _neuralLoading?.ContinueWith(t => t.Result?.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        _neuralLoading = null;
         // One still loading is let go of when it is in.
         _loading?.ContinueWith(t => t.Result?.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _loading = null;

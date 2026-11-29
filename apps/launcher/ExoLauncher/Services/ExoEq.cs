@@ -125,15 +125,37 @@ internal static class ExoEq
         else { _night?.Dispose(); _night = null; }
     }
 
-    /// <summary>Whether Night Shift plays now: on, and inside its hours (Windows' Night light schedule when it follows it).</summary>
-    internal static bool NightNow(EqStore store, DateTime now)
+    internal static readonly TimeSpan DefaultNightStart = new(21, 0, 0);
+    internal static readonly TimeSpan DefaultNightEnd = new(7, 0, 0);
+
+    internal static NightSchedule ResolveNightSchedule(DateTime now) =>
+        ResolveNightSchedule(now, WindowsNightLightOn(), WindowsNightLight(), null);
+
+    internal static NightSchedule ResolveNightSchedule(
+        DateTime now,
+        bool windowsNightLightOn,
+        (TimeSpan Start, TimeSpan End)? windowsNightLightSchedule,
+        (TimeSpan Sunset, TimeSpan Sunrise)? sun)
     {
-        if (!store.Night.On) return false;
-        var hours = store.Night.Sync ? WindowsNightLight() : null;
-        var start = hours?.Start ?? ExoEqSounds.Clock(store.Night.Start) ?? new TimeSpan(21, 0, 0);
-        var end = hours?.End ?? ExoEqSounds.Clock(store.Night.End) ?? new TimeSpan(6, 0, 0);
-        return ExoEqSounds.InHours(now.TimeOfDay, start, end);
+        if (windowsNightLightOn)
+            return new NightSchedule(NightScheduleSource.WindowsNightLight, true, windowsNightLightSchedule?.Start, windowsNightLightSchedule?.End);
+        if (windowsNightLightSchedule is { } schedule)
+            return new NightSchedule(NightScheduleSource.WindowsNightLight, ExoEqSounds.InHours(now.TimeOfDay, schedule.Start, schedule.End), schedule.Start, schedule.End);
+        if (sun is { } solar)
+            return new NightSchedule(NightScheduleSource.Sun, ExoEqSounds.InHours(now.TimeOfDay, solar.Sunset, solar.Sunrise), solar.Sunset, solar.Sunrise);
+        return new NightSchedule(NightScheduleSource.Fixed, ExoEqSounds.InHours(now.TimeOfDay, DefaultNightStart, DefaultNightEnd), DefaultNightStart, DefaultNightEnd);
     }
+
+    internal static bool NightNow(EqStore store, DateTime now) =>
+        store.Night.On && ResolveNightSchedule(now).Active;
+
+    internal static bool NightNow(
+        EqStore store,
+        DateTime now,
+        bool windowsNightLightOn,
+        (TimeSpan Start, TimeSpan End)? windowsNightLightSchedule,
+        (TimeSpan Sunset, TimeSpan Sunrise)? sun) =>
+        store.Night.On && ResolveNightSchedule(now, windowsNightLightOn, windowsNightLightSchedule, sun).Active;
 
     /// <summary>What exo.txt says for <paramref name="store"/> now (legacy overload for explicit test chains).</summary>
     internal static string TextFor(EqStore store, (string Id, string Title)? game, bool night, bool compare)
@@ -262,7 +284,22 @@ internal static class ExoEq
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("Uninstall: Exo EQ's file stayed: " + ex.GetType().Name); }
     }
 
-    /// <summary>Windows' Night light schedule read from CloudStore protobuf tags (<c>CA 14 0E</c> start, <c>CA 1E 0E</c> end); null when it has none.</summary>
+    internal static bool WindowsNightLightOn()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate");
+            return key?.GetValue("Data") is byte[] data && NightLightActive(data);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+    }
+
+    internal static bool NightLightActive(byte[] data)
+    {
+        var from = FindLastMarker(data, [0x43, 0x42, 0x01, 0x00]);
+        return from >= 0 && from + 5 < data.Length && data[from + 4] == 0x10 && data[from + 5] == 0x00;
+    }
+
     internal static (TimeSpan Start, TimeSpan End)? WindowsNightLight()
     {
         try
@@ -307,3 +344,16 @@ internal static class ExoEq
         return false;
     }
 }
+
+internal enum NightScheduleSource
+{
+    WindowsNightLight,
+    Sun,
+    Fixed,
+}
+
+internal readonly record struct NightSchedule(
+    NightScheduleSource Source,
+    bool Active,
+    TimeSpan? Start,
+    TimeSpan? End);

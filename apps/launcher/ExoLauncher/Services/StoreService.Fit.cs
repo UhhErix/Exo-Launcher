@@ -37,6 +37,7 @@ internal sealed partial class StoreService
         var hasRecommended = rows.Any(s => s.Recommended is not null);
         var judged = new List<int>();
         var cardUnknown = false;
+        var coreUnjudged = false;
         var outRows = new List<SpecRow>();
         foreach (var s in rows.OrderBy(s => Array.IndexOf(Shown, s.Label) is var i and >= 0 ? i : Shown.Length))
         {
@@ -45,18 +46,23 @@ internal sealed partial class StoreService
             var (recShort, recNeed) = Read(s.Label, recommended, notes?.Recommended ?? notes?.Minimum, pc);
             var (mine, own) = Mine(s.Label, pc);
             var level = Level(own, minNeed, recNeed, s.Label is "Processor" or "Graphics" ? 0.95 : 1);
-            // A card asked for only by its memory ("1 GB VRAM"): this PC's card's memory against it.
             if (level is null && s.Label == "Graphics" && minNeed is null && pc?.VramGb is { } vram && Gpus(s.Minimum ?? "").Count == 0)
                 level = Level(vram, Size(s.Minimum), recNeed is null && Gpus(recommended ?? "").Count == 0 ? Size(recommended) : null, 1);
             if (level is { } l && s.Label is "OS" or "Processor" or "Graphics" or "Memory") judged.Add(l);
+            if (level is null && s.Label is "OS" or "Processor" or "Graphics" or "Memory" && (!string.IsNullOrWhiteSpace(s.Minimum) || !string.IsNullOrWhiteSpace(s.Recommended)))
+                coreUnjudged = true;
             if (level is null && s.Label == "Graphics" && (minNeed is not null || recNeed is not null)) cardUnknown = true;
             outRows.Add(new SpecRow(s.Label, minShort, s.Recommended is null ? null : recShort, mine, level switch { 2 => "recommended", 1 => "minimum", 0 => "below", _ => null }));
         }
-        // A verdict only when the processor or the graphics card could be judged: memory and Windows alone say little. Never
-        // when the game names cards and this PC's can't be placed among them (a handheld's plain "Radeon Graphics", a laptop's
-        // RX 7600S): the processor alone would read as enough.
         var verdict = !cardUnknown && outRows.Any(r => r.Meets is not null && r.Label is "Processor" or "Graphics") && judged.Count > 0
-            ? judged.Min() switch { 2 => "recommended", 1 => "minimum", _ => "below" }
+            ? judged.Min() switch
+            {
+                0 => "below",
+                _ when coreUnjudged => null,
+                2 => "recommended",
+                1 => "minimum",
+                _ => "below",
+            }
             : null;
         return new SpecFit(outRows, verdict);
     }

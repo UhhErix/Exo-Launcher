@@ -512,7 +512,9 @@ public sealed partial class WebHostBridge
                 if (CantChange(card, launching: true) is not null) continue;
                 using var pad = ControllerLab.Pad.Open(card);
                 if (pad is null) continue;
-                var settings = ControllerLab.Merge(ControllerLab.Load(card).Settings, profile.Settings);
+                var usual = ControllerLab.Load(card).Settings;
+                var settings = ControllerLab.Merge(usual, profile.Settings);
+                if (settings.Light is null && usual?.Light is not null) settings = settings with { Light = "on" };
                 if (!pad.Output(ControllerLab.SettingsReport(settings, pad.OutputLength))) continue;
                 lock (_gameOverridden) _gameOverridden.Add(card.Source!);
                 AppLog.Info($"Controller: game profile \"{profile.Name}\" sent for {game.Title}.");

@@ -130,21 +130,26 @@ public sealed partial class WebHostBridge
                 break;
             case "night":
                 var nightOn = ReadBool(p, hasParams, "on");
-                var sync = ReadBool(p, hasParams, "sync");
-                var start = ReadString(p, hasParams, "start");
-                var end = ReadString(p, hasParams, "end");
-                if (start is not null && ExoEqSounds.Clock(start) is null || end is not null && ExoEqSounds.Clock(end) is null) { message = "Pick a time."; break; }
                 message = ExoEq.Change(store =>
                 {
                     if (nightOn is { } night) store.Night.On = night;
-                    if (sync is { } follow) store.Night.Sync = follow;
-                    if (start is not null) store.Night.Start = start;
-                    if (end is not null) store.Night.End = end;
                     if (guid is not null) Output(store);
                 });
                 break;
             case "lucid-off":
                 message = ExoEq.LucidOff();
+                break;
+            case "enable-system-eq":
+                message = await ExoNativeApo.EnableSystemEqAsync(
+                    guid,
+                    drmDisclosureAccepted: ReadBool(p, hasParams, "drmDisclosureAccepted") == true,
+                    signedMode: ReadBool(p, hasParams, "signed") == true).ConfigureAwait(false);
+                break;
+            case "reenable-system-eq":
+                message = await ExoNativeApo.ReenableSystemEqAsync(guid).ConfigureAwait(false);
+                break;
+            case "disable-system-eq":
+                message = await ExoNativeApo.DisableSystemEqAsync().ConfigureAwait(false);
                 break;
         }
         return EqState(guid, message);
@@ -155,25 +160,31 @@ public sealed partial class WebHostBridge
         var store = ExoEq.Current;
         var folder = EqualizerApo.InstallFolder();
         var output = guid is null ? null : EqualizerApo.Read(guid);
+        var nativeApo = ExoNativeApo.InspectHealth(guid);
         var own = guid is not null && store.Outputs.TryGetValue(guid, out var saved) ? saved : null;
         var chain = guid is null ? null : ExoEq.ChainFor(guid);
         var library = _services.Library.PeekCachedLibrary();
-        var night = store.Night.Sync ? ExoEq.WindowsNightLight() : null;
-        string Clock(TimeSpan time) => time.ToString(@"hh\:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var nightSchedule = ExoEq.ResolveNightSchedule(DateTime.Now);
         return new
         {
             ok = message is null,
             message = message ?? ExoEq.Problem,
             apo = new
             {
-                installed = folder is not null,
+                installed = folder is not null || nativeApo.SystemEqEnabled,
                 installing = Volatile.Read(ref _apoInstalling) == 1,
                 version = EqualizerApo.Version(),
-                onOutput = output?.Apo == true,
+                onOutput = output?.Apo == true || (nativeApo.SystemEqEnabled && nativeApo.EndpointRegistered && !nativeApo.NeedsReenable),
                 restart = output?.Restart == true,
                 effectsOff = output?.EffectsOff == true,
-                outputs = folder is null ? 0 : EqualizerApo.OutputsWithApo(),
+                outputs = folder is null ? (nativeApo.SystemEqEnabled ? 1 : 0) : EqualizerApo.OutputsWithApo(),
                 installerVersion = EqualizerApo.Installer.Version,
+                nativeAvailable = nativeApo.NativeAvailable,
+                systemEqEnabled = nativeApo.SystemEqEnabled,
+                drmDisclosureAccepted = nativeApo.DrmDisclosureAccepted,
+                needsReenable = nativeApo.NeedsReenable,
+                reenableReason = nativeApo.ReenableReason,
+                protectedAudioDgDisabled = nativeApo.ProtectedAudioDgDisabled,
             },
             on = true,
             comparing = ExoEq.Comparing,
@@ -192,10 +203,13 @@ public sealed partial class WebHostBridge
             night = new
             {
                 on = store.Night.On,
-                start = night is { } schedule ? Clock(schedule.Start) : store.Night.Start,
-                end = night is { } until ? Clock(until.End) : store.Night.End,
-                sync = store.Night.Sync,
-                now = ExoEq.NightNow(store, DateTime.Now),
+                now = store.Night.On && nightSchedule.Active,
+                source = nightSchedule.Source switch
+                {
+                    NightScheduleSource.WindowsNightLight => "windows_night_light",
+                    NightScheduleSource.Sun => "sunset_to_sunrise",
+                    _ => "fixed",
+                },
             },
             others = store.Outputs.Where(o => !string.Equals(o.Key, guid, StringComparison.OrdinalIgnoreCase) && (o.Value.Headphone is not null || o.Value.Sound != ExoEqSounds.Flat))
                 .Select(o => new { name = o.Value.Name.Length > 0 ? o.Value.Name : "An output", headphone = o.Value.Headphone?.Name, sound = o.Value.Sound }).ToArray(),

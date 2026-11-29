@@ -62,7 +62,8 @@ internal sealed partial class DiscordSession
             // The stream starts at most at 8 Mbit/s (Discord's server takes 9 at most) and then follows what the server says
             // it takes, up to the plan's rate (VoiceConnection.FollowServer).
             var start = plan with { Bitrate = Math.Min(plan.Bitrate, StreamStart) };
-            var wantHevc = existingLive is not null && oldCapture?.Hevc == true;
+            var hevcAllowed = App.Services.Settings.Current.DiscordGoLiveHevc;
+            var wantHevc = hevcAllowed && existingLive is not null && oldCapture?.Hevc == true;
 
             // Hot-swap path: start and validate new capture BEFORE tearing down old capture or touching the live connection.
             if (existingLive is not null && oldCapture is not null)
@@ -96,7 +97,7 @@ internal sealed partial class DiscordSession
                 existingLive.ReplaceSoundshare(newSound);
                 existingLive.FollowServer(nextCapture.Bitrate, Math.Max(nextCapture.Bitrate, _liveMost));
                 _ = existingLive.SetVideoAsync(nextCapture.Width, nextCapture.Height, nextCapture.Fps, Math.Max(nextCapture.Bitrate, _liveMost));
-                if (!nextCapture.Hevc) existingLive.EncodesH265 = nextCapture.HevcSupported;
+                if (!nextCapture.Hevc) existingLive.EncodesH265 = hevcAllowed && nextCapture.HevcSupported;
                 nextCapture.Keyframe();
                 Event?.Invoke("discord.golive", new { state = "live", title = source.Title });
                 AppLog.Info($"Discord video: changed shared source to {source.Title} ({nextCapture.Width}x{nextCapture.Height}, {nextCapture.Fps} fps).");
@@ -211,7 +212,7 @@ internal sealed partial class DiscordSession
             {
                 if (!ReferenceEquals(_live, live)) return;
                 (old, start) = (_liveCapture, _liveStart);
-                if (old is null || start is not { } || old.Hevc == hevc || (hevc && !old.HevcSupported)) return;
+                if (old is null || start is not { } || old.Hevc == hevc || (hevc && (!App.Services.Settings.Current.DiscordGoLiveHevc || !old.HevcSupported))) return;
                 old.Retiring = true;
                 _liveCapture = null;
             }
@@ -297,7 +298,7 @@ internal sealed partial class DiscordSession
             AppLog.Info("Discord video: connecting your stream.");
             live = new VoiceConnection(_liveEndpoint, _liveServer, channel, Cache.Me.Id, _voiceSession, _liveToken, listening: true, screen: true)
             {
-                EncodesH265 = _liveCapture?.HevcSupported == true,
+                EncodesH265 = App.Services.Settings.Current.DiscordGoLiveHevc && _liveCapture?.HevcSupported == true,
             };
             _live = live;
             (title, sound) = (_liveTitle, _liveSound);

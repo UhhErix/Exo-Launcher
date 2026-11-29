@@ -10,7 +10,8 @@ namespace ExoLauncher.Services.DiscordClient.Voice;
 /// are Exo Voice now.
 /// </summary>
 internal readonly record struct VoiceProcessing(string Profile, bool NoiseSuppression, bool EchoCancellation,
-    bool PushToTalk, bool AutoSensitivity, int Threshold, int PttDelay, bool Focus, bool OnlyMyVoice = false, string Suppressor = "ai")
+    bool PushToTalk, bool AutoSensitivity, int Threshold, int PttDelay, bool Focus, bool OnlyMyVoice = false, string Suppressor = "ai", bool MicAutoGain = false,
+    string VoiceTier = "auto", bool VoiceIsolation = false, bool LoopbackEcho = false)
 {
     internal static VoiceProcessing Current => From(App.Services.Settings.Shared);
 
@@ -20,30 +21,16 @@ internal readonly record struct VoiceProcessing(string Profile, bool NoiseSuppre
     /// </summary>
     internal static readonly VoiceProcessing ExoVoice = new("exo", true, true, false, true, -60, 0, false);
 
-    /// <summary>Exo Voice is on: true only when noise suppression is on AND kind is not Standard (WebRTC).</summary>
-    internal static bool ExoOn(Models.AppSettings s) =>
-        s.DiscordNoiseSuppression && !string.Equals(s.DiscordNoiseSuppressionKind, "standard", StringComparison.OrdinalIgnoreCase);
+    internal static bool ExoOn(Models.AppSettings s) => true;
 
-    // Exo Voice, the whole smart preset: Exo's own AI (the tuned DeepFilterNet chain), Exo's echo
-    // cancellation (on speakers only: Windows' smeared voices), the automatic gate read by DeepFilterNet's own VAD, and
-    // the voice's shape and leveler; everyone else in the call is cleaned and evened out too (see ExoOn, where inbound
-    // features read it). Standard is the plainer choice, run plain: no Exo stages. With suppression off, one set of
-    // switches: echo cancellation, the noise gate (Input Sensitivity) and gain control (Exo's own). No Voice Focus.
-    internal static VoiceProcessing From(Models.AppSettings s) => !s.DiscordNoiseSuppression
-        ? new("custom", false, s.DiscordEchoCancellation,
-            s.DiscordPushToTalk, s.DiscordAutoSensitivity, s.DiscordSensitivity, s.DiscordPttDelay, Focus: false,
-            OnlyMyVoice: s.DiscordOnlyMyVoice && Voiceprint.Learned,
-            Suppressor: s.DiscordNoiseSuppressionKind)
-        : s.DiscordNoiseSuppressionKind is "standard"
-        ? new("custom", true, s.DiscordEchoCancellation,
-            s.DiscordPushToTalk, s.DiscordAutoSensitivity, s.DiscordSensitivity, s.DiscordPttDelay, Focus: false,
-            OnlyMyVoice: s.DiscordOnlyMyVoice && Voiceprint.Learned,
-            Suppressor: s.DiscordNoiseSuppressionKind)
-        : new("exo", true, true, s.DiscordPushToTalk, true, s.DiscordSensitivity, s.DiscordPttDelay, Focus: false,
-            // Exo Voice's Only My Voice is the learned voiceprint. "ai" (Custom's AI) reads as itself; any other kind,
-            // an earlier build's included, is Exo Voice.
-            OnlyMyVoice: s.DiscordOnlyMyVoice && Voiceprint.Learned,
-            Suppressor: s.DiscordNoiseSuppressionKind is "ai" ? "ai" : "exo");
+    internal static VoiceProcessing From(Models.AppSettings s) =>
+        new("exo", true, true, s.DiscordPushToTalk, true, -60, s.DiscordPttDelay, Focus: false,
+            OnlyMyVoice: Voiceprint.Learned,
+            Suppressor: "exo",
+            MicAutoGain: false,
+            VoiceTier: "auto",
+            VoiceIsolation: false,
+            LoopbackEcho: false);
 }
 
 /// <summary>

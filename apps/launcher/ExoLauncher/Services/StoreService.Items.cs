@@ -55,7 +55,7 @@ internal sealed partial class StoreService
     private readonly object _itemsSave = new();
     private TagFile? _tags;
 
-    private static string ItemsFile => Path.Combine(Dir, "items-v3.json");
+    internal static string ItemsFile => Path.Combine(Dir, "items-v3.json");
 
     private static string TagsFile => Path.Combine(Dir, "tags-v1.json");
 

@@ -231,7 +231,7 @@ public sealed partial class WebHostBridge
         var product = await rest.CollectiblesProductAsync(skuId, ct).ConfigureAwait(false);
         var item = product.Body is { ValueKind: JsonValueKind.Object } pb && Text(pb, "name") is { Length: > 0 } name ? name : "this item";
         var charge = $"Buy {(item.Length > 80 ? item[..80] : item)} on Discord for {DiscordRest.PriceText(amount, currency)}, charged to {card.Label}?";
-        if (App.MainAppWindow is not { } window || !await window.ConfirmNativeAsync("Buy on Discord?", charge, "Buy").ConfigureAwait(false))
+        if (!await HostWindow.ConfirmNativeAsync("Buy on Discord?", charge, "Buy").ConfigureAwait(false))
             return new { ok = false, confirm = false, declined = true, message = (string?)"Nothing was charged.", paymentId = (string?)null };
         var bought = await rest.PurchaseAsync(skuId, sourceId, amount, currency, ct).ConfigureAwait(false);
         Helpers.AppLog.Info($"Discord client: Shop purchase {(bought.Error is null ? "completed" : "not completed")}.");
@@ -443,24 +443,34 @@ public sealed partial class WebHostBridge
         var settings = App.Services.Settings.Current;
         if (keybinds is not null) DiscordSession.Current?.KeybindsChanged();
         if (settings.DiscordUnreadBadge != badgeBefore) App.MainAppWindow?.RefreshTaskbarBadge();
-        if (VoiceProcessing.From(settings).NoiseSuppression || settings.DiscordOthersNoiseSuppression) _ = NoiseSuppressorDownload.EnsureAsync(CancellationToken.None);
+        if (VoiceProcessing.From(settings).NoiseSuppression || settings.DiscordOthersNoiseSuppression)
+            _ = NoiseSuppressorDownload.EnsureAsync(CancellationToken.None);
         var (captureMode, serviceDisabled) = CaptureServiceHealth.CurrentStatus();
         return new
         {
-            inputProfile = VoiceProcessing.From(settings).Profile,
-            noiseSuppression = settings.DiscordNoiseSuppression,
-            noiseSuppressionKind = settings.DiscordNoiseSuppressionKind,
-            othersNoiseSuppression = settings.DiscordOthersNoiseSuppression,
-            onlyMyVoice = settings.DiscordOnlyMyVoice,
+            inputProfile = "exo",
+            noiseSuppression = true,
+            noiseSuppressionKind = "exo",
+            voiceTier = "auto",
+            voiceIsolation = false,
+            loopbackEchoCancellation = false,
+            voiceModelReady = VoiceModels.BaselineReady(),
+            voiceHqModelReady = VoiceModels.HighQualityReady(),
+            voiceIsolationReady = VoiceModels.VoxLockReady(),
+            myVoiceModelReady = SpeakerModel.Ready(),
+            othersNoiseSuppression = true,
+            onlyMyVoice = Voiceprint.Learned,
             myVoiceLearned = Voiceprint.Learned,
             myVoiceSeconds = Voiceprint.Learned ? Voiceprint.Seconds : 0,
-            evenVoices = settings.DiscordEvenVoices,
-            echoCancellation = settings.DiscordEchoCancellation,
-            voiceFocus = settings.DiscordVoiceFocus,
+            evenVoices = true,
+            voiceTargetLufs = (int)VoiceLeveling.DefaultTargetLufs,
+            micAutoGain = false,
+            echoCancellation = true,
+            voiceFocus = false,
             pushToTalk = settings.DiscordPushToTalk,
             pttDelay = settings.DiscordPttDelay,
-            autoSensitivity = settings.DiscordAutoSensitivity,
-            sensitivity = settings.DiscordSensitivity,
+            autoSensitivity = true,
+            sensitivity = -60,
             attenuation = settings.DiscordAttenuation,
             attenuateSelf = settings.DiscordAttenuateSelf,
             attenuateOthers = settings.DiscordAttenuateOthers,
@@ -480,20 +490,10 @@ public sealed partial class WebHostBridge
         };
     }
 
-    private static void ApplyClientSettings(AppSettings s, JsonElement p, bool hasParams, string? profile, List<DiscordKeybind>? keybinds)
+    internal static void ApplyClientSettings(AppSettings s, JsonElement p, bool hasParams, string? profile, List<DiscordKeybind>? keybinds)
     {
-        if (profile is not null) s.DiscordInputProfile = profile;
-        if (ReadBool(p, hasParams, "noiseSuppression") is { } ns) s.DiscordNoiseSuppression = ns;
-        if (ReadString(p, hasParams, "noiseSuppressionKind") is { } kind && kind is "exo" or "krisp" or "ai" or "standard") s.DiscordNoiseSuppressionKind = kind == "krisp" ? "exo" : kind;
-        if (ReadBool(p, hasParams, "othersNoiseSuppression") is { } forOthers) s.DiscordOthersNoiseSuppression = forOthers;
-        if (ReadBool(p, hasParams, "onlyMyVoice") is { } onlyMine) s.DiscordOnlyMyVoice = onlyMine;
-        if (ReadBool(p, hasParams, "evenVoices") is { } even) s.DiscordEvenVoices = even;
-        if (ReadBool(p, hasParams, "echoCancellation") is { } ec) s.DiscordEchoCancellation = ec;
-        if (ReadBool(p, hasParams, "voiceFocus") is { } vf) s.DiscordVoiceFocus = vf;
         if (ReadBool(p, hasParams, "pushToTalk") is { } ptt) s.DiscordPushToTalk = ptt;
         if (ReadDouble(p, hasParams, "pttDelay") is { } delay) s.DiscordPttDelay = (int)Math.Clamp(delay, 0, 2000);
-        if (ReadBool(p, hasParams, "autoSensitivity") is { } auto) s.DiscordAutoSensitivity = auto;
-        if (ReadDouble(p, hasParams, "sensitivity") is { } db) s.DiscordSensitivity = (int)Math.Clamp(db, -100, 0);
         if (ReadDouble(p, hasParams, "attenuation") is { } att) s.DiscordAttenuation = (int)Math.Clamp(att, 0, 100);
         if (ReadBool(p, hasParams, "attenuateSelf") is { } self) s.DiscordAttenuateSelf = self;
         if (ReadBool(p, hasParams, "attenuateOthers") is { } others) s.DiscordAttenuateOthers = others;

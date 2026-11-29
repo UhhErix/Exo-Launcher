@@ -17,7 +17,12 @@ internal static partial class DiscordImages
     /// <summary>Discord's own pictures only: its CDN and its media proxies (attachments, embeds, emoji, avatars).</summary>
     internal static bool IsImageUrl(Uri url) =>
         url.Scheme == Uri.UriSchemeHttps && url.IsDefaultPort
-        && (url.Host == "cdn.discordapp.com" || url.Host.EndsWith(".discordapp.net", StringComparison.OrdinalIgnoreCase));
+        && (url.Host == "cdn.discordapp.com"
+            || url.Host.EndsWith(".discordapp.net", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".tenor.com", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".tenor.co", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".giphy.com", StringComparison.OrdinalIgnoreCase)
+            || url.Host.EndsWith(".klipy.com", StringComparison.OrdinalIgnoreCase));
 
     private const long MaxBytes = 100L * 1024 * 1024;
 

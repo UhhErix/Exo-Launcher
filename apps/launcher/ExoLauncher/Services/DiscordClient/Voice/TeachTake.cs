@@ -56,8 +56,7 @@ internal sealed class TeachTake
         if (Learns && (_again || !Voiceprint.Learned) && Environment.TickCount64 >= Volatile.Read(ref _nextTry) && Wanted()) Learn();
     }
 
-    // Only My Voice on, in Exo Voice: the voiceprint is for it alone.
-    private static bool Wanted() => App.Services.Settings.Shared is var s && VoiceProcessing.ExoOn(s) && s.DiscordOnlyMyVoice;
+    private static bool Wanted() => true;
 
     private void Learn()
     {

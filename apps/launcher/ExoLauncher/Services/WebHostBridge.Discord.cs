@@ -181,11 +181,12 @@ public sealed partial class WebHostBridge
         return new { ok = false, message = reply.Error };
     }
 
-    private static async Task<object> DiscordTypingAsync(JsonElement p, bool hasParams, CancellationToken ct)
+    private static Task<object> DiscordTypingAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
-        if (Channel(p, hasParams) is not { } c || !c.Session.Cache.CanSend(c.Id)) return new { ok = false };
-        var reply = await c.Session.Rest.TypingAsync(c.Id, ct).ConfigureAwait(false);
-        return new { ok = reply.Error is null };
+        if (Channel(p, hasParams) is not { } c || !c.Session.Cache.CanSend(c.Id))
+            return Task.FromResult<object>(new { ok = false });
+        _ = Task.Run(() => c.Session.Rest.TypingAsync(c.Id, CancellationToken.None));
+        return Task.FromResult<object>(new { ok = true });
     }
 
     private static object DiscordEmojis(JsonElement p, bool hasParams) =>
@@ -199,7 +200,7 @@ public sealed partial class WebHostBridge
         // A conversation shown from what the room kept (or a hover's read) asks no messages: it subscribes here.
         if (Channel(p, hasParams) is { } c) SubscribeOpen(c);
         // Opened on screen: its notifications go, as Discord's CHANNEL_SELECT takes them.
-        if (App.MainAppWindow?.WindowIsActive == true && DiscordSession.Viewing is { } open) DiscordSession.ClearNotices(open);
+        if (HostWindow.IsActive && DiscordSession.Viewing is { } open) DiscordSession.ClearNotices(open);
         return new { ok = true };
     }
 
@@ -355,7 +356,7 @@ public sealed partial class WebHostBridge
                 if (soundboardVolume is { } sv) s.DiscordSoundboardVolume = (int)Math.Clamp(sv, 0, 100);
                 if (soundboardMuted is { } sm) s.DiscordSoundboardMuted = sm;
             });
-            if (input is not null) { DiscordSession.Current?.ReopenAudio(capture: true); ExoLauncher.Services.DiscordClient.Voice.MicTest.Reopen(); App.MainAppWindow?.CaptureMicChanged(); }
+            if (input is not null) { DiscordSession.Current?.ReopenAudio(capture: true); ExoLauncher.Services.DiscordClient.Voice.MicTest.Reopen(); App.MainAppWindow?.CaptureMicChanged(); App.Services.HeadlessCapture.MicChanged(); }
             if (output is not null) { DiscordSession.Current?.ReopenAudio(capture: false); ExoLauncher.Services.DiscordClient.Voice.MicTest.OutputChanged(); }
         }
         var settings = App.Services.Settings.Current;
@@ -542,9 +543,15 @@ public sealed partial class WebHostBridge
 
     private static async Task<object> DiscordGifsAsync(JsonElement p, bool hasParams, CancellationToken ct)
     {
-        if (DiscordSession.Current is not { } session) return new { ok = false };
+        if (DiscordSession.Current is not { } session) return new { ok = false, message = "Discord isn't connected." };
         var reply = await session.Rest.GifsAsync(ReadString(p, hasParams, "query"), ct).ConfigureAwait(false);
-        return new { ok = reply.Error is null, gifs = reply.Body };
+        JsonElement? gifs = reply.Body switch
+        {
+            { ValueKind: JsonValueKind.Array } arr => arr,
+            { ValueKind: JsonValueKind.Object } obj when obj.TryGetProperty("gifs", out var nested) && nested.ValueKind == JsonValueKind.Array => nested,
+            _ => null,
+        };
+        return new { ok = reply.Error is null, message = reply.Error, gifs };
     }
 
     /// <summary>The camera from this client: start (size and frame rate), one encoded frame, or stop.</summary>
@@ -811,7 +818,7 @@ public sealed partial class WebHostBridge
         switch (ReadString(p, hasParams, "action"))
         {
             case "join" when InviteCode(ReadString(p, hasParams, "invite")) is { } code:
-                reply = await session.Rest.JoinInviteAsync(code, ct).ConfigureAwait(false);
+                reply = await session.Rest.JoinInviteAsync(code, ct, session.SessionId).ConfigureAwait(false);
                 // The invite's server and channel (a group DM's invite has no server), which the room opens as Discord's app does.
                 var accepted = reply.Body is { ValueKind: JsonValueKind.Object } body ? body : default;
                 var guild = accepted.ValueKind == JsonValueKind.Object && accepted.TryGetProperty("guild", out var g) && g.TryGetProperty("id", out var gid) ? gid.GetString() : null;

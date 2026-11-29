@@ -5,6 +5,14 @@
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <DebugType>pdbonly</DebugType>
+    <StripSymbols>true</StripSymbols>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -16,6 +24,13 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <AssemblyName>ExoLauncher.SteamIpc</AssemblyName>
     <RootNamespace>ExoLauncher.SteamIpc</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('..\ExoLauncher\Assets\ExoLauncher.ico')">..\ExoLauncher\Assets\ExoLauncher.ico</ApplicationIcon>
+    <Product>Exo Launcher</Product>
+    <AssemblyTitle>Exo Launcher Steam helper</AssemblyTitle>
+    <Company>Exo</Company>
+    <Copyright>Copyright (c) 2026 Erix (UhhErix)</Copyright>
+    <Description>Steam client IPC helper for Exo Launcher.</Description>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>

@@ -1,9 +1,34 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/exo-auth",
+    "crates/exo-policy",
+    "crates/exo-host",
+    "crates/exo-wire",
     "crates/exo-rpc",
     "crates/exo-kit",
+    "crates/exo-controller",
+    "crates/exo-hid-devices",
+    "crates/exo-power-guard",
+    "crates/exo-sensors",
+    "crates/exo-gpu",
+    "crates/exo-present",
+    "crates/exo-stores",
     "crates/exo-ui",
+    "crates/exo-shaders",
+    "crates/exo-thermal",
+    "crates/exo-display",
+    "crates/exo-light",
+    "crates/exo-net-latency",
+    "crates/exo-flow",
+    "crates/exo-autopilot",
+    "crates/exo-upscale",
+    "crates/exo-voice-ml",
+    "crates/exo-fg-bridge",
+    "crates/exo-audio-apo",
+    "crates/exo-capture",
+    "crates/exo-delta",
+    "crates/exo-installer",
 ]
 
 [workspace.package]
@@ -12,21 +37,114 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-rune = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-rune-media = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786", default-features = false }
+rune = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d", default-features = false, features = ["accessibility"] }
+rune-kit = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d", default-features = false }
+rune-media = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d", default-features = false }
+rune-ui = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-winit = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-sctk-adwaita = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-parley_engine = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-accesskit_windows = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
-accesskit_macos = { git = "https://github.com/UhhErix/rune", rev = "7cd3b22061b616a397333113376cbcab83afc786" }
+wgpu-hal = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+winit = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+sctk-adwaita = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+parley_engine = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+accesskit_windows = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+accesskit_macos = { git = "https://github.com/UhhErix/rune", rev = "3126667fefda00b4dd41e8351cffb04dc1cf7f9d" }
+
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
-strip = true
+debug = "line-tables-only"
+strip = false
 panic = "abort"
+
+[profile.release.package.rune]
+opt-level = 3
+[profile.release.package.rune-core]
+opt-level = 3
+[profile.release.package.rune-edit]
+opt-level = 3
+[profile.release.package.rune-fx]
+opt-level = 3
+[profile.release.package.rune-gpu]
+opt-level = 3
+[profile.release.package.rune-image]
+opt-level = 3
+[profile.release.package.rune-kit]
+opt-level = 3
+[profile.release.package.rune-media]
+opt-level = 3
+[profile.release.package.rune-motion]
+opt-level = 3
+[profile.release.package.rune-spell]
+opt-level = 3
+[profile.release.package.rune-staging]
+opt-level = 3
+[profile.release.package.rune-taffy]
+opt-level = 3
+[profile.release.package.rune-text]
+opt-level = 3
+[profile.release.package.rune-tiny-skia-path]
+opt-level = 3
+[profile.release.package.rune-ui]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.parley]
+opt-level = 3
+[profile.release.package.parley_data]
+opt-level = 3
+[profile.release.package.parley_emoji]
+opt-level = 3
+[profile.release.package.parley_engine]
+opt-level = 3
+[profile.release.package.fontique]
+opt-level = 3
+[profile.release.package.harfrust]
+opt-level = 3
+[profile.release.package.read-fonts]
+opt-level = 3
+[profile.release.package.skrifa]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.zeno]
+opt-level = 3
+[profile.release.package.yazi]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.zune-core]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.tiff]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release-cdylib]
+inherits = "release"
+panic = "unwind"
+

@@ -65,8 +65,13 @@ internal static class GpuProfileService
         {
             lock (Gate)
             {
-                if (!File.Exists(BackupPath) || !WasGsync(File.ReadAllText(BackupPath)) || GraphicsService.Vendor() != "nvidia") return;
-                AppLog.Info($"GPU profile: the G-SYNC profile and its cap are gone: {Apply().Status}.");
+                if (!File.Exists(BackupPath) || GraphicsService.Vendor() != "nvidia") return;
+                var wasLegacyGsync = WasGsync(File.ReadAllText(BackupPath));
+                var liveGsyncOn = NvidiaProfiles.Available
+                    && NvidiaProfiles.Read([GpuProfile.GsyncFeature]) is { Ok: true } state
+                    && state.Values.GetValueOrDefault(GpuProfile.GsyncFeature) == 1u;
+                if (!wasLegacyGsync && !liveGsyncOn) return;
+                AppLog.Info($"GPU profile: G-SYNC turned off ({(wasLegacyGsync ? "legacy backup" : "live profile")}): {Apply().Status}.");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("GPU profile, leaving G-SYNC: " + ex.GetType().Name); }
@@ -101,8 +106,7 @@ internal static class GpuProfileService
             if (vendor != "nvidia") return ReadLocked() with { Ok = false, Message = "Exo changes only NVIDIA, AMD and Intel driver settings." };
             if (lowLatency is not null && GpuProfile.IsNvidiaLowLatencyChoice(lowLatency))
                 App.Services.Settings.UpdateProfile(s => s.NvidiaLowLatency = lowLatency);
-            if (vrr is { } chosenVrr)
-                App.Services.Settings.UpdateProfile(s => s.NvidiaGsync = chosenVrr);
+            App.Services.Settings.UpdateProfile(s => s.NvidiaGsync = false);
             var variant = NvidiaVariant(MainScreen("nvidia"));
             var (ok, message, writes, values, skipped, _) = Nvidia(variant);
             if (!ok) return ReadLocked() with { Ok = false, Message = message };
@@ -203,8 +207,7 @@ internal static class GpuProfileService
     {
         var s = App.Services.Settings.Current;
         var latency = GpuProfile.IsNvidiaLowLatencyChoice(s.NvidiaLowLatency) ? s.NvidiaLowLatency! : GpuProfile.LowLatencyOn;
-        var vrr = screen.Vrr && (s.NvidiaGsync ?? true);
-        return new GpuProfile.Variant(Series(), Vrr: vrr, LowLatency: latency);
+        return new GpuProfile.Variant(Series(), Vrr: false, LowLatency: latency);
     }
 
     /// <summary>
@@ -344,4 +347,31 @@ internal static class GpuProfileService
         try { DeletionGate.DeleteFile(BackupPath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AppLog.Warn("GPU profile backup not removed: " + ex.GetType().Name); }
     }
+
+    internal static uint? ReadGameFrameCap(Models.GameEntry game, string exe)
+    {
+        if (!NvidiaProfiles.GameProfilesUsable || string.IsNullOrWhiteSpace(exe)) return null;
+        var state = NvidiaProfiles.ForGameLive(GameProgramFor(game, exe), [GpuProfile.FrameRateLimit]);
+        return state.Ok ? state.After.GetValueOrDefault(GpuProfile.FrameRateLimit) : null;
+    }
+
+    internal static (bool Ok, string? Message, uint? Before, string? Profile) SetGameFrameCap(Models.GameEntry game, string exe, uint? fps)
+    {
+        if (!NvidiaProfiles.GameProfilesUsable) return (false, "NVIDIA driver DRS is not available on this PC.", null, null);
+        if (string.IsNullOrWhiteSpace(exe)) return (false, "No game executable path found for NVIDIA DRS profile.", null, null);
+        var state = NvidiaProfiles.ForGameLive(
+            GameProgramFor(game, exe),
+            [GpuProfile.FrameRateLimit],
+            new Dictionary<uint, uint?> { [GpuProfile.FrameRateLimit] = fps });
+        if (!state.Ok) return (false, state.Message ?? "NVIDIA driver refused the per-game frame cap.", null, null);
+        if (state.Skipped is { Count: > 0 } && state.Skipped.Contains(GpuProfile.FrameRateLimit))
+            return (false, "This NVIDIA driver does not support per-game Frame Rate Limiter (0x10835002).", null, state.Profile);
+        return (true, null, state.Before.GetValueOrDefault(GpuProfile.FrameRateLimit), state.Profile);
+    }
+
+    private static NvidiaProfiles.GameProgram GameProgramFor(Models.GameEntry game, string exe) =>
+        new(exe, game.Title, "", (name, _) =>
+            name.Contains(game.Title, StringComparison.OrdinalIgnoreCase)
+            || StoreService.TitleKey(name) == StoreService.TitleKey(game.Title)
+            || name.StartsWith("Exo:", StringComparison.OrdinalIgnoreCase));
 }

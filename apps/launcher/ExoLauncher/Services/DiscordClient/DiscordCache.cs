@@ -127,7 +127,7 @@ internal sealed partial class DiscordCache
     internal sealed record RoleStyle(int Color, int Position, string Name, bool Hoist, bool Managed = false, string? Icon = null, string? Emoji = null);
 
     internal sealed record VoiceMember(string ChannelId, string Name, string? Avatar, bool Mute, bool Deaf, bool Video = false, bool Stream = false,
-        bool ServerMute = false, bool ServerDeaf = false, bool Suppress = false, string? RequestToSpeak = null);
+        bool ServerMute = false, bool ServerDeaf = false, bool Suppress = false, string? RequestToSpeak = null, bool NameKnown = true);
 
     internal sealed record User(string Id, string Name, string? Avatar, string? Username = null, Look? Look = null, bool Bot = false);
 
@@ -136,6 +136,7 @@ internal sealed partial class DiscordCache
     private readonly Dictionary<string, Dictionary<string, VoiceMember>> _calls = [];
     private readonly Dictionary<string, Guild> _guilds = [];
     private readonly Dictionary<string, Channel> _private = [];
+    private readonly Dictionary<string, string> _dmByUser = [];
     private readonly Dictionary<string, User> _users = [];
     private const int NoteCap = 500;
     private readonly Dictionary<string, string?> _notes = [];
@@ -202,7 +203,7 @@ internal sealed partial class DiscordCache
     {
         lock (_gate)
         {
-            _guilds.Clear(); _private.Clear(); _users.Clear(); _read.Clear(); _muted.Clear(); _collapsed.Clear(); _flags.Clear(); _guildFlags.Clear(); _order = []; _unavailable.Clear();
+            _guilds.Clear(); _private.Clear(); _dmByUser.Clear(); _users.Clear(); _read.Clear(); _muted.Clear(); _collapsed.Clear(); _flags.Clear(); _guildFlags.Clear(); _order = []; _unavailable.Clear();
             _notify.Clear(); _suppressEveryone.Clear(); _suppressRoles.Clear(); _hideMuted.Clear(); _noHighlights.Clear(); _muteEvents.Clear(); _noPush.Clear();
             // A new session: DM calls that ended meanwhile are gone (Discord sends a CALL_CREATE for each one still on, as
             // Exo identifies with AUTO_CALL_CONNECT).
@@ -232,7 +233,7 @@ internal sealed partial class DiscordCache
             foreach (var c in Array(d, "private_channels"))
             {
                 var channel = ReadChannel(c, null);
-                _private[channel.Id] = channel;
+                PutPrivate(channel);
             }
             foreach (var entry in Entries(d, "read_state"))
             {
@@ -260,8 +261,18 @@ internal sealed partial class DiscordCache
             foreach (var p in Array(d, "presences")) ApplyPresence(p);
             // DEDUPE_USER_OBJECTS: presences arrive in READY's merged_presences, friends' and each server's.
             if (d.TryGetProperty("merged_presences", out var mergedPresences)) ApplyMergedPresences(mergedPresences);
-            if (d.TryGetProperty("user_settings", out var us) && Str(us, "status") is { } status) _myStatus = status;
-            SetRail(d.TryGetProperty("user_settings", out var settings) ? ReadRail(settings) : []);
+            byte[]? readySettingsProto = null;
+            if (Str(d, "user_settings_proto") is { Length: > 0 } rawProto)
+            {
+                try { readySettingsProto = Convert.FromBase64String(rawProto); }
+                catch (FormatException) { }
+            }
+            if (readySettingsProto is not null && DiscordUserSettings.DecodeStatus(readySettingsProto) is { } protoStatus)
+                _myStatus = protoStatus;
+            else if (d.TryGetProperty("user_settings", out var us) && Str(us, "status") is { } status)
+                _myStatus = status;
+            var protoRail = readySettingsProto is not null ? DiscordUserSettings.DecodeFolders(readySettingsProto) : null;
+            SetRail(protoRail ?? (d.TryGetProperty("user_settings", out var settings) ? ReadRail(settings) : []));
             _usersTrimAt = Math.Max(UserCap, _users.Count * 2);
         }
     }
@@ -375,8 +386,10 @@ internal sealed partial class DiscordCache
                 case "CHANNEL_RECIPIENT_ADD" or "CHANNEL_RECIPIENT_REMOVE" when Str(d, "channel_id") is { } gdm && _private.TryGetValue(gdm, out var gdmChannel)
                     && d.TryGetProperty("user", out var gdmUser) && Str(gdmUser, "id") is { } gdmUserId:
                     Remember(ReadUser(gdmUser));
+                    if (gdmChannel.Recipients.Count == 1) RemoveDmIndex(gdmChannel.Recipients[0], gdmChannel.Id);
                     gdmChannel.Recipients.Remove(gdmUserId);
                     if (type == "CHANNEL_RECIPIENT_ADD") gdmChannel.Recipients.Add(gdmUserId);
+                    if (gdmChannel.Recipients.Count == 1) _dmByUser[gdmChannel.Recipients[0]] = gdmChannel.Id;
                     events.Add(("discord.changed", new { guildId = (string?)null }));
                     break;
                 case "CHANNEL_CREATE":
@@ -455,20 +468,72 @@ internal sealed partial class DiscordCache
                     if (Str(d, "guild_id") is { } eg && _guilds.TryGetValue(eg, out var eguild))
                         eguild.Emojis = ReadEmojis(d);
                     break;
+                case "MESSAGE_REACTION_ADD_MANY":
+                    if (Str(d, "channel_id") is { } rmc && Visible(rmc))
+                    {
+                        var rmsg = Str(d, "message_id");
+                        foreach (var item in Array(d, "reactions"))
+                        {
+                            if (!item.TryGetProperty("emoji", out var remoji)) continue;
+                            foreach (var uidEl in Array(item, "users"))
+                            {
+                                if (uidEl.ValueKind != JsonValueKind.String || uidEl.GetString() is not { } ruid) continue;
+                                events.Add(("discord.reaction", new
+                                {
+                                    channelId = rmc,
+                                    messageId = rmsg,
+                                    add = true,
+                                    me = ruid == Me?.Id,
+                                    userId = ruid,
+                                    emoji = new { id = Str(remoji, "id"), name = Str(remoji, "name"), animated = Bool(remoji, "animated") },
+                                    burst = false,
+                                    burstColors = System.Array.Empty<string>(),
+                                }));
+                            }
+                        }
+                    }
+                    break;
+                case "PASSIVE_UPDATE_V2":
+                    if (Str(d, "guild_id") is { } pg && _guilds.TryGetValue(pg, out var pguild))
+                    {
+                        var voiceChanged = false;
+                        foreach (var uidEl in Array(d, "removed_voice_states"))
+                            if (uidEl.ValueKind == JsonValueKind.String && uidEl.GetString() is { } remId && pguild.Voice.Remove(remId)) voiceChanged = true;
+                        foreach (var vs in Array(d, "updated_voice_states"))
+                        {
+                            if (Str(vs, "user_id") is not { } vsUid) continue;
+                            if (ReadVoice(vs) is { } vm) { pguild.Voice[vsUid] = vm; voiceChanged = true; }
+                            else if (pguild.Voice.Remove(vsUid)) voiceChanged = true;
+                        }
+                        if (voiceChanged) events.Add(("discord.changed", new { guildId = pg, voice = true, inVoice = InVoice(pguild), voiceChannels = VoiceSummary(pguild) }));
+                    }
+                    break;
                 case "READY_SUPPLEMENTAL":
                     {
                         if (d.TryGetProperty("merged_presences", out var mp)) ApplyMergedPresences(mp);
                         foreach (var suppGuild in Array(d, "guilds"))
                         {
                             if (Str(suppGuild, "id") is not { } suppGuildId || !_guilds.TryGetValue(suppGuildId, out var suppGuildObj)) continue;
-                            if (!suppGuild.TryGetProperty("embedded_activities", out _)) continue;
-                            var suppPrev = suppGuildObj.VoiceActivities.Count > 0 ? new Dictionary<string, string>(suppGuildObj.VoiceActivities) : null;
-                            suppGuildObj.VoiceActivities.Clear();
-                            foreach (var suppAct in Array(suppGuild, "embedded_activities")) ApplyEmbeddedActivity(suppGuildObj, suppAct);
-                            var suppChanged = suppPrev is null
-                                ? suppGuildObj.VoiceActivities.Count > 0
-                                : suppPrev.Count != suppGuildObj.VoiceActivities.Count || suppPrev.Any(kv => !suppGuildObj.VoiceActivities.TryGetValue(kv.Key, out var cur) || cur != kv.Value);
-                            if (suppChanged) events.Add(("discord.changed", new { guildId = suppGuildId, voice = true }));
+                            var suppVoiceChanged = false;
+                            if (suppGuild.TryGetProperty("voice_states", out _))
+                            {
+                                suppGuildObj.Voice = Array(suppGuild, "voice_states")
+                                    .Select(v => (Id: Str(v, "user_id"), Member: ReadVoice(v)))
+                                    .Where(v => v.Id is not null && v.Member is not null)
+                                    .ToDictionary(v => v.Id!, v => v.Member!);
+                                suppVoiceChanged = suppGuildObj.Voice.Count > 0;
+                            }
+                            if (suppGuild.TryGetProperty("embedded_activities", out _))
+                            {
+                                var suppPrev = suppGuildObj.VoiceActivities.Count > 0 ? new Dictionary<string, string>(suppGuildObj.VoiceActivities) : null;
+                                suppGuildObj.VoiceActivities.Clear();
+                                foreach (var suppAct in Array(suppGuild, "embedded_activities")) ApplyEmbeddedActivity(suppGuildObj, suppAct);
+                                var actChanged = suppPrev is null
+                                    ? suppGuildObj.VoiceActivities.Count > 0
+                                    : suppPrev.Count != suppGuildObj.VoiceActivities.Count || suppPrev.Any(kv => !suppGuildObj.VoiceActivities.TryGetValue(kv.Key, out var cur) || cur != kv.Value);
+                                suppVoiceChanged |= actChanged;
+                            }
+                            if (suppVoiceChanged) events.Add(("discord.changed", new { guildId = suppGuildId, voice = true, inVoice = InVoice(suppGuildObj), voiceChannels = VoiceSummary(suppGuildObj) }));
                         }
                         events.Add(("discord.changed", new { guildId = (string?)null, friends = true }));
                         break;
@@ -524,6 +589,60 @@ internal sealed partial class DiscordCache
                     if (Str(d, "id") is { } noteUser)
                         StoreNote(noteUser, Str(d, "note") is { Length: > 0 } nv ? nv : null);
                     break;
+                case "CHANNEL_UNREAD_UPDATE":
+                    foreach (var cu in Array(d, "channel_unread_updates"))
+                    {
+                        if (Str(cu, "id") is not { } ucid || Find(ucid) is not { } uchan) continue;
+                        if (Str(cu, "last_message_id") is { } ulast) uchan.LastMessageId = ulast;
+                        events.Add(("discord.unread", UnreadNow(ucid)));
+                    }
+                    break;
+                case "CHANNEL_PINS_UPDATE":
+                    if (Str(d, "channel_id") is { } pinnedChan && Visible(pinnedChan))
+                        events.Add(("discord.changed", new { guildId = Str(d, "guild_id") }));
+                    break;
+                case "GUILD_MEMBER_ADD":
+                    if (Str(d, "guild_id") is { } addMg && _guilds.TryGetValue(addMg, out var addMguild))
+                    {
+                        RememberMember(addMguild, d);
+                        events.Add(("discord.colors", new GuildChanged(addMg)));
+                    }
+                    break;
+                case "GUILD_MEMBER_REMOVE":
+                case "GUILD_BAN_ADD":
+                case "GUILD_BAN_REMOVE":
+                    if (Str(d, "guild_id") is { } remMg && _guilds.TryGetValue(remMg, out var remMguild))
+                    {
+                        if (d.TryGetProperty("user", out var remUser) && Str(remUser, "id") is { } remUid)
+                        {
+                            remMguild.Members.Remove(remUid);
+                            remMguild.Voice.Remove(remUid);
+                        }
+                        events.Add(("discord.changed", new { guildId = remMg }));
+                    }
+                    break;
+                case "USER_SETTINGS_PROTO_UPDATE":
+                    if (d.TryGetProperty("settings", out var protoWrap) && protoWrap.ValueKind == JsonValueKind.Object
+                        && Int(protoWrap, "type") == 1 && Str(protoWrap, "proto") is { Length: > 0 } protoB64)
+                    {
+                        try
+                        {
+                            var protoBytes = Convert.FromBase64String(protoB64);
+                            if (DiscordUserSettings.DecodeFolders(protoBytes) is { } updatedRail)
+                            {
+                                SetRail(updatedRail);
+                                events.Add(("discord.changed", new { guildId = (string?)null }));
+                            }
+                            if (DiscordUserSettings.DecodeStatus(protoBytes) is { } updatedStatus && updatedStatus != _myStatus)
+                            {
+                                _myStatus = updatedStatus;
+                                _linkPeersChanged = true;
+                                events.Add(("discord.presence", new { userId = Me?.Id, status = updatedStatus, activity = (string?)null }));
+                            }
+                        }
+                        catch (FormatException) { }
+                    }
+                    break;
                 case "USER_SETTINGS_UPDATE":
                     // The server list changed here or in another Discord app.
                     if (d.TryGetProperty("guild_folders", out _))
@@ -557,7 +676,7 @@ internal sealed partial class DiscordCache
                         if (arrived > 0) events.Add(("discord.colors", new GuildChanged(cg)));
                         // Someone in voice among them: their nickname now shows in the voice list.
                         if (Array(d, "members").Any(m => m.TryGetProperty("user", out var mu) && Str(mu, "id") is { } mid && cguild.Voice.ContainsKey(mid)))
-                            events.Add(("discord.changed", new { guildId = cg, voice = true, inVoice = InVoice(cguild) }));
+                            events.Add(("discord.changed", new { guildId = cg, voice = true, inVoice = InVoice(cguild), voiceChannels = VoiceSummary(cguild) }));
                     }
                     break;
                 case "VOICE_STATE_UPDATE":
@@ -566,7 +685,7 @@ internal sealed partial class DiscordCache
                         if (d.TryGetProperty("member", out var voiceMember) && voiceMember.ValueKind == JsonValueKind.Object) RememberMember(vguild, voiceMember);
                         if (ReadVoice(d) is { } member) vguild.Voice[vu] = member;
                         else vguild.Voice.Remove(vu);
-                        events.Add(("discord.changed", new { guildId = vg, voice = true, inVoice = InVoice(vguild) }));
+                        events.Add(("discord.changed", new { guildId = vg, voice = true, inVoice = InVoice(vguild), voiceChannels = VoiceSummary(vguild) }));
                     }
                     else if (Str(d, "guild_id") is null && Str(d, "user_id") is { } cu)
                     {
@@ -683,8 +802,8 @@ internal sealed partial class DiscordCache
         var channel = ReadChannel(d, guildId);
         if (guildId is null)
         {
-            if (type == "CHANNEL_DELETE") _private.Remove(channel.Id);
-            else _private[channel.Id] = channel;
+            if (type == "CHANNEL_DELETE") RemovePrivate(channel.Id);
+            else PutPrivate(channel);
             foreach (var user in Array(d, "recipients")) Remember(ReadUser(user));
         }
         else if (_guilds.TryGetValue(guildId, out var guild))
@@ -787,7 +906,35 @@ internal sealed partial class DiscordCache
         {
             if (!_private.TryGetValue(channelId, out var c)) return;
             if (accepted) { c.MessageRequest = false; c.Spam = false; }
-            else _private.Remove(channelId);
+            else RemovePrivate(channelId);
+        }
+    }
+
+    private void PutPrivate(Channel channel)
+    {
+        if (_private.TryGetValue(channel.Id, out var prev) && prev.Recipients.Count == 1)
+            RemoveDmIndex(prev.Recipients[0], prev.Id);
+        _private[channel.Id] = channel;
+        if (channel.Recipients.Count == 1) _dmByUser[channel.Recipients[0]] = channel.Id;
+    }
+
+    private void RemovePrivate(string channelId)
+    {
+        if (_private.Remove(channelId, out var prev) && prev.Recipients.Count == 1)
+            RemoveDmIndex(prev.Recipients[0], prev.Id);
+    }
+
+    private void RemoveDmIndex(string userId, string channelId)
+    {
+        if (!_dmByUser.TryGetValue(userId, out var mapped) || mapped != channelId) return;
+        _dmByUser.Remove(userId);
+        foreach (var other in _private.Values)
+        {
+            if (other.Id != channelId && other.Recipients.Count == 1 && other.Recipients[0] == userId)
+            {
+                _dmByUser[userId] = other.Id;
+                return;
+            }
         }
     }
 
@@ -857,6 +1004,7 @@ internal sealed partial class DiscordCache
                     unread = !IsMuted(g.Id) && AnyUnread(g),
                     mentions = MentionsIn(g),
                     inVoice = InVoice(g),
+                    voiceChannels = VoiceSummary(g),
                 };
             }).ToList();
             // The server list as Discord shows it: servers that are here or unavailable (a folder of one server is still a folder).
@@ -866,9 +1014,73 @@ internal sealed partial class DiscordCache
         }
     }
 
-    /// <summary>How many people are in the server's voice channels the user can see (the rail's voice mark).</summary>
+    private const int VoiceSummaryChannelCap = 6;
+    private const int VoiceSummaryMemberCap = 8;
+
     private int InVoice(Guild guild) =>
         guild.Voice.Values.Count(v => guild.Channels.TryGetValue(v.ChannelId, out var c) && (Perms(c) & ViewChannel) != 0);
+
+    private object[] VoiceSummary(Guild guild)
+    {
+        if (guild.Voice.Count == 0) return System.Array.Empty<object>();
+        var byChannel = new Dictionary<string, List<KeyValuePair<string, VoiceMember>>>();
+        foreach (var entry in guild.Voice)
+        {
+            if (!guild.Channels.TryGetValue(entry.Value.ChannelId, out var ch) || !IsVoice(ch.Type) || (Perms(ch) & ViewChannel) == 0)
+                continue;
+            if (!byChannel.TryGetValue(ch.Id, out var list)) byChannel[ch.Id] = list = [];
+            list.Add(entry);
+        }
+        if (byChannel.Count == 0) return System.Array.Empty<object>();
+        var result = new List<object>(Math.Min(byChannel.Count, VoiceSummaryChannelCap));
+        foreach (var ch in byChannel.Keys
+            .Select(id => guild.Channels[id])
+            .OrderBy(c => c.Position)
+            .ThenBy(c => Snowflake(c.Id))
+            .Take(VoiceSummaryChannelCap))
+        {
+            var entries = byChannel[ch.Id];
+            var everyone = EveryonePerms(guild, ch);
+            var locked = (everyone & ViewChannel) == 0 || (everyone & Connect) == 0;
+            var named = new List<object>(Math.Min(entries.Count, VoiceSummaryMemberCap));
+            foreach (var v in entries)
+            {
+                if (named.Count >= VoiceSummaryMemberCap) break;
+                var resolvedName = guild.Members.TryGetValue(v.Key, out var known) && !string.IsNullOrWhiteSpace(known.Nick)
+                    ? known.Nick
+                    : (v.Value.NameKnown && !string.IsNullOrWhiteSpace(v.Value.Name)
+                        ? v.Value.Name
+                        : (_users.GetValueOrDefault(v.Key)?.Name is { Length: > 0 } cachedName ? cachedName : null));
+                if (resolvedName is null) continue;
+                var avatar = (_users.ContainsKey(v.Key) || v.Key == Me?.Id) ? Avatar(v.Key) : null;
+                named.Add(new
+                {
+                    id = v.Key,
+                    name = resolvedName,
+                    avatar,
+                    mute = v.Value.Mute,
+                    deaf = v.Value.Deaf,
+                    video = v.Value.Video,
+                    stream = v.Value.Stream,
+                    serverMute = v.Value.ServerMute,
+                    serverDeaf = v.Value.ServerDeaf,
+                    suppress = v.Value.Suppress,
+                    requestToSpeak = v.Value.RequestToSpeak,
+                });
+            }
+            result.Add(new
+            {
+                id = ch.Id,
+                name = ch.Name ?? "",
+                kind = ch.Type == 13 ? "stage" : "voice",
+                locked,
+                userLimit = ch.UserLimit > 0 ? ch.UserLimit : (int?)null,
+                memberCount = entries.Count,
+                members = named.ToArray(),
+            });
+        }
+        return result.ToArray();
+    }
 
     /// <summary>A server's channels the user can see, in Discord's order: loose channels, then each category with its own.</summary>
     internal object Channels(string guildId)
@@ -1275,7 +1487,7 @@ internal sealed partial class DiscordCache
         }
         return new VoiceMember(channel, name ?? "Someone", Avatar(user),
             Bool(v, "self_mute") || Bool(v, "mute"), Bool(v, "self_deaf") || Bool(v, "deaf"), Bool(v, "self_video"), Bool(v, "self_stream"), Bool(v, "mute"), Bool(v, "deaf"),
-            Bool(v, "suppress"), Str(v, "request_to_speak_timestamp"));
+            Bool(v, "suppress"), Str(v, "request_to_speak_timestamp"), name is not null);
     }
 
     /// <summary>Whether the user may set this voice channel's status (in it, with Set Voice Channel Status) or clear it (Manage Channels).</summary>
@@ -1407,7 +1619,7 @@ internal sealed partial class DiscordCache
                     activityType = presence?.Kind,
                     rich = presence?.Rich,
                     prep = r.Value == 1 ? _exoPrep.GetValueOrDefault(r.Key) : null,
-                    dmId = _private.Values.FirstOrDefault(c => c.Recipients.Count == 1 && c.Recipients[0] == r.Key)?.Id,
+                    dmId = _dmByUser.GetValueOrDefault(r.Key),
                 };
             }).OrderBy(f => f.name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -1442,7 +1654,7 @@ internal sealed partial class DiscordCache
         lock (_gate)
         {
             if (!_guilds.TryGetValue(guildId, out var guild)) return [];
-            var unread = guild.Channels.Values.Where(c => (Perms(c) & ViewChannel) != 0 && (Unread(c) || _read.GetValueOrDefault(c.Id).Mentions > 0) && c.LastMessageId is not null)
+            var unread = guild.Channels.Values.Where(c => c.LastMessageId is not null && (Unread(c) || _read.GetValueOrDefault(c.Id).Mentions > 0) && (Perms(c) & ViewChannel) != 0)
                 .Select(c => (c.Id, c.LastMessageId!)).ToList();
             foreach (var (channel, message) in unread) _read[channel] = (message, 0);
             return unread;
@@ -1457,7 +1669,7 @@ internal sealed partial class DiscordCache
     {
         lock (_gate)
             return [.. _guilds.Values.Where(g => !IsMuted(g.Id))
-                .SelectMany(g => g.Channels.Values.Where(c => (Perms(c) & ViewChannel) != 0 && Unread(c)).Select(c => (Guild: g, Channel: c)))
+                .SelectMany(g => g.Channels.Values.Where(c => Unread(c) && (Perms(c) & ViewChannel) != 0).Select(c => (Guild: g, Channel: c)))
                 .OrderByDescending(x => Snowflake(x.Channel.LastMessageId!))
                 .Take(limit)
                 .Select(x => (object)new
@@ -1488,7 +1700,7 @@ internal sealed partial class DiscordCache
 
     // Presence is kept only for friends, requests and the people in DMs, not every member of every server.
     private bool Watched(string? id) =>
-        id is not null && (_relationships.ContainsKey(id) || _private.Values.Any(c => c.Recipients.Count == 1 && c.Recipients[0] == id));
+        id is not null && (_relationships.ContainsKey(id) || _dmByUser.ContainsKey(id));
 
     // A friend's or DM person's presence; returns their id when it changed.
     private string? ApplyPresence(JsonElement p)
@@ -1519,7 +1731,7 @@ internal sealed partial class DiscordCache
         var rich = all.FirstOrDefault();
         // Discord's line: the custom status, else Spotify's artist, else the activity's name.
         var line = custom ?? (rich is null ? null : rich.Type == 2 && rich.State is { Length: > 0 } artist ? artist : rich.Name);
-        return new Presence(Str(p, "status") ?? "offline", line, custom is not null ? 4 : rich?.Type, rich, all, FriendKeyCarrier.Read(p));
+        return new Presence(Str(p, "status") ?? "offline", line, custom is not null ? 4 : rich?.Type, rich, all, null);
     }
 
     /// <summary>A game a friend's Exo said they play.</summary>
@@ -2139,6 +2351,7 @@ internal sealed partial class DiscordCache
 
     private ulong Perms(Channel channel)
     {
+        if ((channel.Flags & (1 << 17)) != 0) return 0;
         if (channel.GuildId is null || !_guilds.TryGetValue(channel.GuildId, out var guild) || Me is null) return All;
         if (guild.OwnerId == Me.Id) return All;
         var perms = guild.Roles.GetValueOrDefault(guild.Id);
