@@ -103,6 +103,7 @@ pub fn decode_click_mode_byte(b: u8) -> ClickMode {
 pub fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
     let clean = hex.trim().trim_start_matches('#');
     if clean.len() == 6
+        && clean.bytes().all(|b| b.is_ascii_hexdigit())
         && let (Ok(r), Ok(g), Ok(b)) = (
             u8::from_str_radix(&clean[0..2], 16),
             u8::from_str_radix(&clean[2..4], 16),

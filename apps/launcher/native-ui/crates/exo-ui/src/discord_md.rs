@@ -62,8 +62,8 @@ fn format_discord_timestamp(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(unix);
-        let diff = unix - now;
-        let abs = diff.abs();
+        let diff = unix.saturating_sub(now);
+        let abs = diff.unsigned_abs();
         let unit = if abs < 60 {
             format!("{abs}s")
         } else if abs < 3600 {

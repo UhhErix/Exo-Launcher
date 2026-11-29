@@ -31,6 +31,8 @@ mod gifts;
 #[cfg(test)]
 mod glass_proof;
 mod gpu_tuning;
+#[cfg(test)]
+mod historical_bug_proptests;
 mod hud_overlay;
 mod hw_sensors;
 mod image_cache;
