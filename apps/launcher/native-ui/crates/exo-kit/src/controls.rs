@@ -210,6 +210,7 @@ pub struct SearchField<'a> {
     clear_label: String,
     width: Option<f32>,
     ground: Ground,
+    autofocus: bool,
 }
 
 impl<'a> SearchField<'a> {
@@ -223,11 +224,17 @@ impl<'a> SearchField<'a> {
             clear_label: "Clear search".into(),
             width: None,
             ground: Ground::current(),
+            autofocus: false,
         }
     }
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
         self
     }
 
@@ -284,7 +291,7 @@ impl<'a> SearchField<'a> {
             .placeholder
             .clone()
             .unwrap_or_else(|| self.label.clone());
-        text_input(
+        let input = text_input(
             self.edit,
             rune::TextStyle {
                 weight: 500.0,
@@ -297,7 +304,12 @@ impl<'a> SearchField<'a> {
         .min_w(0.0)
         .single_line()
         .color(FG)
-        .placeholder(placeholder, self.ground.muted_ink())
+        .placeholder(placeholder, self.ground.muted_ink());
+        if self.autofocus {
+            input.autofocus()
+        } else {
+            input
+        }
     }
 
     fn clear_key_name(&self) -> String {

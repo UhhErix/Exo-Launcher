@@ -1629,7 +1629,7 @@ fn render_attachment(
                 .py(8.0)
                 .gap(8.0)
                 .center_y()
-                .child(icon_paperclip(14.0, fg_secondary()))
+                .child(icon_paperclip(16.0, fg_secondary()))
                 .child(
                     col()
                         .grow(1.0)
@@ -1651,7 +1651,7 @@ fn render_attachment(
                         format!("dc-att-dl-{}", att.id),
                         "Open file",
                         false,
-                        icon_download(14.0, fg_secondary()),
+                        icon_download(16.0, fg_secondary()),
                     )
                     .on_press(move |s: &mut AppState| s.open_external_url(&open_u)),
                 ),
@@ -1675,7 +1675,7 @@ fn render_attachment(
         .hit()
         .press_on_down()
         .on_press(move |s: &mut AppState| s.open_external_url(&open_u))
-        .child(icon_paperclip(14.0, fg_secondary()))
+        .child(icon_paperclip(16.0, fg_secondary()))
         .child(text(att.filename.clone()).font(type_detail()).color(FG))
         .child(
             text(format_bytes(att.size))
@@ -1867,9 +1867,9 @@ fn render_component_node(
                 .hit()
                 .child(text(placeholder).font(type_detail()).color(fg_secondary()))
                 .child(if is_open {
-                    icon_chevron_up(13.0, fg_tertiary())
+                    icon_chevron_up(16.0, fg_tertiary())
                 } else {
-                    icon_chevron_down(13.0, fg_tertiary())
+                    icon_chevron_down(16.0, fg_tertiary())
                 });
             if !inactive {
                 trigger = trigger
@@ -2269,7 +2269,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .py(row_py)
                     .gap(8.0)
                     .center_y()
-                    .child(icon_phone(14.0, if missed { bad() } else { good() }))
+                    .child(icon_phone(16.0, if missed { bad() } else { good() }))
                     .child(text(line).font(type_detail()).color(fg_secondary()))
                     .child(ts_el()),
             )
@@ -2289,7 +2289,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .py(row_py)
                 .gap(8.0)
                 .center_y()
-                .child(icon_hash(14.0, fg_secondary()))
+                .child(icon_hash(16.0, fg_secondary()))
                 .child(
                     text(format!("{name} started a thread: {thread_name}"))
                         .font(type_detail())
@@ -2359,7 +2359,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .py(row_py)
                     .gap(8.0)
                     .center_y()
-                    .child(icon_check(14.0, FG))
+                    .child(icon_check(16.0, FG))
                     .child(
                         text(summary)
                             .font(type_detail())
@@ -2378,7 +2378,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .py(row_py)
                 .gap(8.0)
                 .center_y()
-                .child(icon_pin(13.0, fg_secondary()))
+                .child(icon_pin(16.0, fg_secondary()))
                 .child(
                     text(format!("{name} pinned a message to this channel."))
                         .font(type_detail())
@@ -2395,7 +2395,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .py(row_py)
                 .gap(8.0)
                 .center_y()
-                .child(icon_check(14.0, FG))
+                .child(icon_check(16.0, FG))
                 .child(
                     text(format!("{name} accepted your friend request."))
                         .font(type_detail())
@@ -3672,7 +3672,7 @@ fn message_row(
                 .hit()
                 .press_on_down()
                 .on_press(move |s: &mut AppState| s.open_discord_channel(&tid))
-                .child(icon_hash(13.0, fg_secondary()))
+                .child(icon_hash(16.0, fg_secondary()))
                 .child(text(th.name.clone()).font(type_detail()).color(FG))
                 .child(
                     text(format!(
@@ -3946,7 +3946,7 @@ fn message_row(
             if msg.pinned {
                 author_prefix = author_prefix.child(
                     el().label_static("Pinned")
-                        .child(icon_pin(14.0, fg_tertiary())),
+                        .child(icon_pin(16.0, fg_tertiary())),
                 );
             }
             main_row = main_row.child(author_prefix);
@@ -4053,7 +4053,7 @@ fn message_row(
                     row()
                         .gap(4.0)
                         .center_y()
-                        .child(icon_pin(14.0, fg_tertiary()))
+                        .child(icon_pin(16.0, fg_tertiary()))
                         .child(text("Pinned").font(type_detail()).color(fg_tertiary())),
                 );
             }
@@ -4967,7 +4967,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             }
         });
 
-    let close_btn = IconBtn::quiet("dc-lightbox-close", "Close viewer", icon_close(14.0, FG))
+    let close_btn = IconBtn::quiet("dc-lightbox-close", "Close viewer", icon_close(16.0, FG))
         .compact()
         .on_press(|st: &mut AppState| {
             st.close_discord_lightbox();
@@ -5185,7 +5185,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .hit()
         .child(
             Btn::quiet("dc-lb-copy", "Copy image")
-                .icon(icon_copy(13.0, FG))
+                .icon(icon_copy(16.0, FG))
                 .compact()
                 .disabled(orig_copy.is_empty())
                 .on_press(move |st: &mut AppState| {
@@ -5194,7 +5194,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         )
         .child(
             Btn::quiet("dc-lb-save", "Save image")
-                .icon(icon_download(13.0, FG))
+                .icon(icon_download(16.0, FG))
                 .compact()
                 .disabled(orig_save.is_empty())
                 .on_press(move |st: &mut AppState| {
@@ -5203,7 +5203,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         )
         .child(
             Btn::quiet("dc-lb-open", "Open original")
-                .icon(icon_external(13.0, FG))
+                .icon(icon_external(16.0, FG))
                 .compact()
                 .disabled(orig_open.is_empty())
                 .on_press(move |st: &mut AppState| {
@@ -5362,7 +5362,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         )
         .raise()
         .child(
-            menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(14.0, FG)).on_press(
+            menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(16.0, FG)).on_press(
                 |s: &mut AppState| {
                     s.discord.chat.plus_menu_open = false;
                     s.notice = Some("Drop files onto the chat to upload.".into());
@@ -5374,13 +5374,13 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 menu_item_row(
                     "dc-pm-as-file",
                     "Upload message as file",
-                    icon_paperclip(14.0, FG),
+                    icon_paperclip(16.0, FG),
                 )
                 .on_press(|s: &mut AppState| s.upload_composer_text_as_file()),
             );
         }
         pmenu = pmenu.child(
-            menu_item_row("dc-pm-poll", "Create poll", icon_sparkles(14.0, FG))
+            menu_item_row("dc-pm-poll", "Create poll", icon_sparkles(16.0, FG))
                 .on_press(|s: &mut AppState| s.open_poll_creator()),
         );
         out.push(
@@ -5617,11 +5617,11 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         )
         .raise()
         .child(
-            menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(13.0, FG))
+            menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(16.0, FG))
                 .on_press(move |s: &mut AppState| s.discord_image_action("copy", &copy_src)),
         )
         .child(
-            menu_item_row("dc-image-menu-save", "Save image", icon_download(13.0, FG))
+            menu_item_row("dc-image-menu-save", "Save image", icon_download(16.0, FG))
                 .on_press(move |s: &mut AppState| s.discord_image_action("save", &save_src)),
         )
         .child(
@@ -5631,7 +5631,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .child(el().w_full().h(1.0).fill(hairline())),
         )
         .child(
-            menu_item_row("dc-image-menu-copy-link", "Copy link", icon_copy(13.0, FG)).on_press_tx(
+            menu_item_row("dc-image-menu-copy-link", "Copy link", icon_copy(16.0, FG)).on_press_tx(
                 move |s: &mut AppState, tx| {
                     tx.copy(copy_link.clone());
                     s.discord.chat.links.image_menu = None;
@@ -5643,7 +5643,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             menu_item_row(
                 "dc-image-menu-open-link",
                 "Open link",
-                icon_external(13.0, FG),
+                icon_external(16.0, FG),
             )
             .on_press(move |s: &mut AppState| {
                 s.discord.chat.links.image_menu = None;

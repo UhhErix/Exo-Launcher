@@ -5411,7 +5411,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(BG)
-                        .child(icon_search(13.0, fg_secondary()))
+                        .child(icon_search(16.0, fg_secondary()))
                         .child(
                             text_input(&ad.forum_query, type_body())
                                 .key("dc-forum-search")
@@ -5427,7 +5427,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 )
                 .children((ch.can_send != Some(false)).then(|| {
                     Btn::primary("dc-forum-new-btn", "New post")
-                        .icon(icon_plus(13.0, PRIMARY_FG))
+                        .icon(icon_plus(16.0, PRIMARY_FG))
                         .on_press(|s: &mut AppState| {
                             s.discord.admin.forum_new_post_open =
                                 !s.discord.admin.forum_new_post_open;
@@ -5881,7 +5881,7 @@ fn server_members_body(
                     .center_y()
                     .radius(RADIUS_PILL)
                     .fill(BG)
-                    .child(icon_search(13.0, fg_secondary()))
+                    .child(icon_search(16.0, fg_secondary()))
                     .child(
                         text_input(&ad.members_query, type_body())
                             .key("dc-srvmem-search")
@@ -6734,7 +6734,7 @@ fn guide_resource_modal(s: &AppState) -> Option<El> {
                     IconBtn::plain(
                         "dc-guide-res-close",
                         "Close resource",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
@@ -6880,7 +6880,7 @@ fn events_modal(s: &AppState) -> El {
         body = body.child(
             row().w_full().justify_end().child(
                 Btn::primary("dc-ev-new", "Create event")
-                    .icon(icon_plus(13.0, PRIMARY_FG))
+                    .icon(icon_plus(16.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| s.discord.admin.events_create_open = true),
             ),
         );
@@ -8416,7 +8416,7 @@ fn server_settings_modal(s: &AppState) -> El {
                     IconBtn::plain(
                         "dc-srvset-x",
                         "Close server settings",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| {
@@ -8506,9 +8506,9 @@ fn shop_product_modal(s: &AppState) -> El {
                 )
                 .compact()
                 .icon(if ad.shop_detail_playing {
-                    icon_pause(13.0, FG)
+                    icon_pause(16.0, FG)
                 } else {
-                    icon_play(13.0, FG)
+                    icon_play(16.0, FG)
                 })
                 .on_press(|st: &mut AppState| {
                     st.discord.admin.shop_detail_playing = !st.discord.admin.shop_detail_playing;
@@ -8615,13 +8615,13 @@ fn shop_product_modal(s: &AppState) -> El {
     if trying_this {
         footer_actions.push(
             Btn::quiet("dc-shop-try-on", "Stop preview")
-                .icon(icon_eye(14.0, FG))
+                .icon(icon_eye(16.0, FG))
                 .on_press(|st: &mut AppState| st.stop_shop_try_on()),
         );
     } else {
         footer_actions.push(
             Btn::quiet("dc-shop-try-on", "Try it on")
-                .icon(icon_sparkles(14.0, FG))
+                .icon(icon_sparkles(16.0, FG))
                 .on_press_tx(move |st: &mut AppState, tx| st.try_on_shop_product(&p_try, tx)),
         );
     }
@@ -8658,7 +8658,7 @@ fn shop_product_modal(s: &AppState) -> El {
                             },
                             format!("Use{suffix}"),
                         )
-                        .icon(icon_check(14.0, PRIMARY_FG))
+                        .icon(icon_check(16.0, PRIMARY_FG))
                         .on_press(move |st: &mut AppState| {
                             st.equip_shop_item(eq_kind, Some(sku_eq.clone()));
                         }),
@@ -8946,7 +8946,7 @@ fn report_modal(s: &AppState) -> El {
                         .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| s.report_advance(to, Some(lbl.clone())))
                         .child(text(label.clone()).font(type_body()).color(FG))
-                        .child(icon_chevron_right(14.0, fg_secondary())),
+                        .child(icon_chevron_right(16.0, fg_secondary())),
                 );
             }
             body = body.child(choices);

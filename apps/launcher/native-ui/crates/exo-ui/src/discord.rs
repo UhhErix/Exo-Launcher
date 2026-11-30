@@ -834,7 +834,7 @@ fn signed_out_view(s: &AppState) -> El {
                 quiet_button(
                     "dc-reconnect",
                     "Refresh status",
-                    Some(icon_refresh(14.0, FG)),
+                    Some(icon_refresh(16.0, FG)),
                     false,
                 )
                 .on_press(|s: &mut AppState| s.load_discord_room()),
@@ -858,7 +858,7 @@ fn signed_out_view(s: &AppState) -> El {
                 quiet_button(
                     "dc-connect-btn",
                     "Reconnect",
-                    Some(icon_refresh(14.0, FG)),
+                    Some(icon_refresh(16.0, FG)),
                     false,
                 )
                 .on_press(|s: &mut AppState| s.load_discord_room()),
@@ -1823,7 +1823,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                                 .color(fg_secondary())
                                 .truncate(),
                         )
-                        .child(icon_chevron_down(14.0, fg_secondary())),
+                        .child(icon_chevron_down(16.0, fg_secondary())),
                 ),
         );
 
@@ -2685,9 +2685,9 @@ fn guild_voice_member_row(
         mrow = mrow.child(live_tag());
     }
     if m.deaf || m.server_deaf {
-        mrow = mrow.child(icon_headphones_off(14.0, fg_tertiary()));
+        mrow = mrow.child(icon_headphones_off(16.0, fg_tertiary()));
     } else if m.mute || m.server_mute {
-        mrow = mrow.child(icon_mic_off(14.0, fg_tertiary()));
+        mrow = mrow.child(icon_mic_off(16.0, fg_tertiary()));
     }
     mrow
 }
@@ -2886,7 +2886,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-guide",
                                 "Server Guide",
-                                icon_bookmark(15.0, if active { FG } else { fg_secondary() }),
+                                icon_bookmark(16.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -2907,7 +2907,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-events",
                                 &ev_label,
-                                icon_sparkles(15.0, if active { FG } else { fg_secondary() }),
+                                icon_sparkles(16.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -2920,7 +2920,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-browse",
                                 "Browse channels",
-                                icon_grid(15.0, if active { FG } else { fg_secondary() }),
+                                icon_grid(16.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -2933,7 +2933,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-members",
                                 "Members",
-                                icon_users(15.0, if active { FG } else { fg_secondary() }),
+                                icon_users(16.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -2993,9 +2993,9 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                     }
                                 })
                                 .child(if collapsed {
-                                    icon_chevron_right(14.0, fg_secondary())
+                                    icon_chevron_right(16.0, fg_secondary())
                                 } else {
-                                    icon_chevron_down(14.0, fg_secondary())
+                                    icon_chevron_down(16.0, fg_secondary())
                                 })
                                 .child(
                                     text(ch.name.clone())
@@ -3028,7 +3028,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                                 false,
                                             );
                                         })
-                                        .child(icon_plus(13.0, fg_tertiary()))
+                                        .child(icon_plus(16.0, fg_tertiary()))
                                 }))
                         }
                         Some(ChannelRailRow::Channel(ci)) => {
@@ -4086,16 +4086,25 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
     )
     .width(FRIENDS_SEARCH_W)
     .on_edit(|s: &mut AppState| &mut s.discord.search_query);
-    let add = Btn::primary("dc-add-friend-toggle", "Add friend")
-        .icon(icon_user_plus(16.0, PRIMARY_FG))
-        .expanded(s.discord.add_friend_open)
-        .on_press_tx(|s: &mut AppState, tx| {
-            let open = !s.discord.add_friend_open;
-            s.discord.add_friend_open = open;
-            if open {
-                tx.focus_when_shown("dc-add-friend-input", false);
-            }
-        });
+    let add_open = s.discord.add_friend_open;
+    let add = Btn::new(
+        if add_open {
+            exo_kit::BtnKind::Quiet
+        } else {
+            exo_kit::BtnKind::Primary
+        },
+        "dc-add-friend-toggle",
+        "Add friend",
+    )
+    .icon(icon_user_plus(16.0, if add_open { FG } else { PRIMARY_FG }))
+    .expanded(s.discord.add_friend_open)
+    .on_press_tx(|s: &mut AppState, tx| {
+        let open = !s.discord.add_friend_open;
+        s.discord.add_friend_open = open;
+        if open {
+            tx.focus_when_shown("dc-add-friend-input", false);
+        }
+    });
     let header = row()
         .key("dc-friends-head")
         .w_full()
@@ -4786,7 +4795,7 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
         name_color,
     ));
     if m.bot {
-        name_row = name_row.child(icon_check(14.0, fg_secondary()));
+        name_row = name_row.child(icon_check(16.0, fg_secondary()));
     }
     if let Some(tag) = m.look.as_deref().and_then(|l| l.tag.as_ref())
         && !tag.tag.is_empty()
@@ -4803,7 +4812,7 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
             .get(gid)
             .and_then(|c| c.channels.iter().find(|ch| ch.id == *vc))
             .map(|ch| ch.name.clone());
-        sub = sub.child(icon_volume(14.0, fg_tertiary()));
+        sub = sub.child(icon_volume(16.0, fg_tertiary()));
         sub_words = Some(match vc_name {
             Some(n) => format!("In {n}"),
             None => "In voice".to_string(),
@@ -5330,7 +5339,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                         .truncate(),
                                 );
                             if acc.verified {
-                                crow = crow.child(icon_check(13.0, FG));
+                                crow = crow.child(icon_check(16.0, FG));
                             }
                             conns = conns.child(crow);
                         }
@@ -5733,9 +5742,9 @@ fn server_hover_voice_channel_block(
         total_count.to_string()
     };
     let icon = if ch.locked {
-        icon_lock(13.0, fg_secondary())
+        icon_lock(16.0, fg_secondary())
     } else {
-        icon_volume(14.0, good())
+        icon_volume(16.0, good())
     };
     let ch_row = row()
         .key(format!("dc-hover-vc-{}-{}", guild.id, ch.id))
@@ -5901,7 +5910,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                 .center_y()
                 .radius(RADIUS_PILL)
                 .fill(control_fill())
-                .child(icon_volume(14.0, good()))
+                .child(icon_volume(16.0, good()))
                 .child(
                     text(total_in_voice.to_string())
                         .font(tnum(type_label()))
@@ -5965,7 +5974,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                         .hit()
                         .press_on_down()
                         .on_press(move |s: &mut AppState| s.open_discord_guild(&gid_open))
-                        .child(icon_volume(14.0, good()))
+                        .child(icon_volume(16.0, good()))
                         .child(
                             text(summary)
                                 .font(type_detail())
@@ -6095,7 +6104,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                     .gap(6.0)
                     .center_y()
                     .child(el().size(6.0, 6.0).radius(3.0).fill(if is_mention {
-                        bad()
+                        FG
                     } else {
                         fg_secondary()
                     }))
@@ -6516,6 +6525,143 @@ mod tests {
                         .map(|(r, _)| r[2] > exo_kit::CONTROL_H + 0.5),
                     Some(!large),
                     "{tag}: named pills at normal text, icon circles at Large"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn active_now_shows_only_real_activities_and_a_compact_tile_without_art() {
+        let mut s = demo_discord_state(true);
+        s.games = AppState::with_demo_games().games;
+        let online: Vec<String> = s
+            .discord
+            .friends
+            .iter()
+            .filter(|f| f.kind == "friend" && f.status != "offline")
+            .map(|f| f.id.clone())
+            .collect();
+        assert!(online.len() >= 3);
+        let (custom, plain, spotify) = (online[0].clone(), online[1].clone(), online[2].clone());
+        for f in s.discord.friends.iter_mut() {
+            if f.id == custom {
+                f.activity = Some("-_-".into());
+                f.activity_type = Some(4);
+                f.rich = None;
+            } else if f.id == plain {
+                f.activity = Some("Quiet Little Game".into());
+                f.activity_type = Some(0);
+                f.rich = Some(DiscordRich {
+                    activity_type: 0,
+                    name: "Quiet Little Game".into(),
+                    ..Default::default()
+                });
+            } else if f.id == spotify {
+                f.activity = Some("Spotify".into());
+                f.activity_type = Some(2);
+                f.rich = Some(DiscordRich {
+                    activity_type: 2,
+                    name: "Spotify".into(),
+                    details: Some("Midnight City".into()),
+                    state: Some("M83".into()),
+                    image: Some("https://i.scdn.co/image/album-art".into()),
+                    ..Default::default()
+                });
+            }
+        }
+        let sp = s
+            .discord
+            .friends
+            .iter()
+            .find(|f| f.id == spotify)
+            .cloned()
+            .expect("spotify friend");
+        assert!(
+            super::friend_game(&s, &sp).is_none(),
+            "music is never matched to a game"
+        );
+        assert_eq!(
+            AppState::game_art_urls(
+                super::friend_game(&s, &sp),
+                super::real_activity(&sp).and_then(|r| r.image.as_deref()),
+                true
+            ),
+            vec!["https://i.scdn.co/image/album-art".to_string()],
+            "Spotify's tile uses the track's album art"
+        );
+        let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.presented(&format!("dc-active-{custom}")).is_none()
+                && rt.presented(&format!("dc-active-{custom}-tile")).is_none(),
+            "a custom status is not an activity"
+        );
+        let (compact, _) = rt
+            .presented(&format!("dc-active-{plain}-tile"))
+            .expect("an activity without art gets a compact tile");
+        assert!(
+            compact[3] <= super::ACTIVE_COMPACT_H + 0.5,
+            "the compact tile is one row high, not an empty stage: {compact:?}"
+        );
+        assert!(rt.presented(&format!("dc-active-title-{plain}")).is_some());
+    }
+
+    #[test]
+    fn camera_and_a_live_share_show_selected_in_the_call_dock() {
+        let mut s = demo_discord_state(true);
+        s.open_discord_guild("g-exo");
+        s.discord.voice.state = "connected".into();
+        s.discord.voice_ui.camera_on = true;
+        s.discord.voice_ui.golive_state = "live".into();
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let fill = |key: &str| {
+            rt.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .map(|e| e.fill)
+                .unwrap_or_else(|| panic!("{key}"))
+        };
+        assert_eq!(
+            fill("dc-dock-cam"),
+            exo_kit::FG,
+            "a live camera is selected"
+        );
+        assert_eq!(
+            fill("dc-dock-share"),
+            exo_kit::FG,
+            "a live share is selected"
+        );
+        assert_ne!(
+            fill("dc-dock-sb"),
+            exo_kit::FG,
+            "a closed soundboard is not"
+        );
+        let me = rt
+            .state
+            .discord
+            .home
+            .me
+            .as_ref()
+            .map(|m| m.id.clone())
+            .expect("me");
+        let ch = rt.state.discord.voice.channel_id.clone();
+        if let Some(ch) = ch {
+            let row = format!("dc-vc-mem-{ch}-{me}");
+            if rt.presented(&row).is_some() {
+                let label = rt
+                    .elements()
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(row.as_str()))
+                    .and_then(|e| e.label.clone())
+                    .unwrap_or_default();
+                assert!(
+                    label.contains("live"),
+                    "your own row says you are live: {label}"
                 );
             }
         }
@@ -7025,7 +7171,8 @@ mod tests {
             .expect("dc-add-friend-toggle");
         let (grid, _) = rt
             .presented("dc-friends-grid-active")
-            .expect("dc-friends-grid-active");
+            .or_else(|| rt.presented("dc-friends-active-compact"))
+            .expect("an Active now grid");
         assert!(
             ((add_btn[0] + add_btn[2]) - (grid[0] + grid[2])).abs() <= 1.0,
             "Add friend right={} missed grid right={}",
