@@ -1,10 +1,10 @@
 use crate::focus::focus_rings_at;
 use crate::tokens::{
     ART_RING_GAP, ART_RING_WIDTH, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT, COVER_LIFT_SCALE,
-    COVER_RATIO, FG, FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP,
-    SHELF_MAX_COVER_H, TRANSPARENT, art_ring, cover_veil, fg_on_art, fg_on_art_faint,
-    placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display,
-    type_row_title,
+    COVER_RATIO, FG, FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER,
+    SHELF_EDGE_FADE, SHELF_GAP, SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X,
+    TRANSPARENT, art_ring, cover_veil, fg_on_art, fg_on_art_faint, placeholder_fill,
+    shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display, type_row_title,
 };
 use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 
@@ -305,11 +305,69 @@ pub fn meta_spans(groups: &[Vec<(String, bool)>]) -> El {
     r
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeroStage {
+    pub block_h: f32,
+    pub art_h: f32,
+    pub logo_w: f32,
+    pub logo_h: f32,
+}
+
+impl HeroStage {
+    pub fn featured(window_w: f32, window_h: f32) -> Self {
+        Self {
+            block_h: (window_h * 0.47).clamp(380.0, 560.0),
+            art_h: (window_h * 0.58).clamp(500.0, 640.0),
+            logo_w: (window_w * 0.24).clamp(300.0, 440.0),
+            logo_h: (window_h * 0.14).clamp(104.0, 170.0),
+        }
+    }
+
+    pub fn item(window_w: f32, window_h: f32) -> Self {
+        Self {
+            block_h: (window_h * 0.52).clamp(410.0, 600.0),
+            art_h: (window_h * 0.64).clamp(500.0, 700.0),
+            logo_w: (window_w * 0.21).clamp(240.0, 400.0),
+            logo_h: (window_h * 0.14).clamp(92.0, 170.0),
+        }
+    }
+}
+
+pub fn cover_min_w(window_w: f32) -> f32 {
+    (window_w * 0.10).clamp(150.0, 210.0)
+}
+
+pub fn shot_min_w(window_w: f32) -> f32 {
+    (window_w * 0.15).clamp(200.0, 300.0)
+}
+
+pub fn track_room(track: El, strip: El) -> El {
+    track
+        .px(SHELF_ROOM_X)
+        .pt(SHELF_ROOM_TOP)
+        .pb(SHELF_ROOM_BOTTOM)
+        .mx(-SHELF_ROOM_X)
+        .mt(-SHELF_ROOM_TOP)
+        .mb(-SHELF_ROOM_BOTTOM)
+        .clip_fade_linear(SHELF_EDGE_FADE, 0.0, SHELF_EDGE_FADE, 0.0)
+        .child(strip)
+}
+
+pub fn fill_columns(width: f32, min_w: f32, gap: f32) -> (usize, f32) {
+    let width = width.max(1.0);
+    let count = (((width + gap) / (min_w + gap)).floor() as usize).max(1);
+    let each = (width - (count - 1) as f32 * gap) / count as f32;
+    (count, each.max(1.0))
+}
+
 pub struct AmbientHero {
     key: String,
     title: String,
+    kicker: Option<El>,
     logo: Option<El>,
     meta: Option<El>,
+    meta_gap: f32,
+    action_gap: f32,
     actions: Vec<El>,
 }
 
@@ -318,10 +376,24 @@ impl AmbientHero {
         Self {
             key: key.into(),
             title: title.into(),
+            kicker: None,
             logo: None,
             meta: None,
+            meta_gap: 20.0,
+            action_gap: 22.0,
             actions: Vec::new(),
         }
+    }
+
+    pub fn kicker(mut self, kicker: El) -> Self {
+        self.kicker = Some(kicker);
+        self
+    }
+
+    pub fn gaps(mut self, meta: f32, actions: f32) -> Self {
+        self.meta_gap = meta;
+        self.action_gap = actions;
+        self
     }
 
     pub fn logo(mut self, logo: El) -> Self {
@@ -358,15 +430,19 @@ impl AmbientHero {
                 .max_w(760.0)
                 .wrap(),
         };
+        let meta_gap = self.meta_gap;
+        let action_gap = self.action_gap;
         col()
             .key(self.key)
+            .children(self.kicker.map(|k| el().mb(14.0).child(k)))
             .child(head)
-            .children(self.meta.map(|m| el().mt(20.0).child(m)))
+            .children(self.meta.map(|m| col().mt(meta_gap).child(m)))
             .children((!self.actions.is_empty()).then(|| {
                 row()
-                    .mt(22.0)
+                    .mt(action_gap)
                     .gap(CONTROL_GAP)
                     .center_y()
+                    .flex_wrap()
                     .children(self.actions)
             }))
     }

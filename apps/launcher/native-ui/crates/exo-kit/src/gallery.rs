@@ -1,19 +1,20 @@
-use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, shelf};
+use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, meta_spans, shelf};
 use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row, discount_tag, was_price};
 use crate::chart::trace_chart;
-use crate::components::{bar_capsule, top_tab};
+use crate::components::{bar_capsule, info_chip, pager, top_tab};
 use crate::controls::{
     Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
 };
 use crate::icons::{
     ICON_FNS, icon_check, icon_chevron_right, icon_close, icon_download, icon_folder, icon_grid,
-    icon_minimize, icon_play, icon_plus, icon_refresh, icon_search, icon_settings, icon_sliders,
-    icon_sparkles, icon_star, icon_trash, icon_win_maximize,
+    icon_heart_outline, icon_minimize, icon_play, icon_plus, icon_refresh, icon_search,
+    icon_settings, icon_sliders, icon_sparkles, icon_star, icon_trash, icon_win_maximize,
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    empty_state, list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface,
-    section_head, section_head_status, section_status, status_text, toast_action,
+    back_pill, empty_state, fact_row, head_link, list_section, metric_row, panel, panel_row_ground,
+    popover_row, popover_surface, section_head, section_head_status, section_status, status_text,
+    toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -574,6 +575,61 @@ fn open_rows_column(s: &Gallery) -> El {
         )
 }
 
+fn store_pieces(s: &Gallery) -> El {
+    let ground = Ground::from_media(s.ground == GalleryGround::Art);
+    let names: Vec<String> = ["Hades II", "Stray", "Balatro"]
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    col()
+        .w(420.0)
+        .gap(12.0)
+        .child(label("Store pieces"))
+        .child(
+            row()
+                .gap(CONTROL_GAP)
+                .center_y()
+                .child(back_pill(
+                    "g-back",
+                    "Store",
+                    ground,
+                    |_: &mut Gallery, _| {},
+                ))
+                .child(info_chip("Adventure"))
+                .child(icon_heart_outline(16.0, FG))
+                .child(pager("g-pager", &names, 0, |_: &mut Gallery, _| {})),
+        )
+        .child(meta_spans(&[
+            vec![("Team Cherry".into(), false)],
+            vec![("97%".into(), true), (" positive reviews".into(), false)],
+        ]))
+        .child(section_head(
+            "Deals",
+            Some(head_link(
+                "g-see-all",
+                "See all",
+                Some("124".into()),
+                |_: &mut Gallery, _| {},
+            )),
+        ))
+        .child(fact_row(
+            "g-fact",
+            "Storage",
+            "10 GB",
+            Some(("483 GB free on this PC".into(), fg_tertiary())),
+            None,
+        ))
+        .child(
+            ListRow::new("A game with a name far too long for one line of a narrow column")
+                .key("g-row-truncated")
+                .detail(Some("On sale"))
+                .truncate()
+                .interactive(true)
+                .value(discount_tag(33))
+                .build(),
+        )
+}
+
 fn floating_column(s: &Gallery) -> El {
     let _ = s;
     let menu_entries = || {
@@ -800,7 +856,14 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                                 .child(icons_column()),
                         )
                         .child(floating_column(s))
-                        .child(open_rows_column(s)),
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(44.0)
+                                .items_start()
+                                .child(open_rows_column(s))
+                                .child(store_pieces(s)),
+                        ),
                 ),
         )
         .child(

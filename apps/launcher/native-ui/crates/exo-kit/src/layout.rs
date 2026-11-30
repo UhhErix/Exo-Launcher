@@ -1,21 +1,22 @@
 use crate::button::{Btn, BtnKind, IconBtn};
 use crate::components::{modal_card_transition, modal_scrim_transition};
 use crate::controls::value_field;
-use crate::icons::icon_close;
+use crate::icons::{icon_chevron_left, icon_close};
 use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    BG, CHANGED_DOT, CHANGED_DOT_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H, DIALOG_MAX_W, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP, LIST_ROW_PAD_X, METRIC_DETAIL_GAP,
-    METRIC_HIT_X, METRIC_HIT_Y, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
-    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
-    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
-    PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
-    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
-    TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong,
-    hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
-    type_dialog_title, type_label, type_metric, type_metric_unit, type_page_title,
-    type_page_title_compact, type_panel_title, type_row_title, type_section, type_title, warn,
+    BACK_PILL_H, BG, CHANGED_DOT, CHANGED_DOT_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H,
+    DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP, LIST_ROW_PAD_X,
+    METRIC_DETAIL_GAP, METRIC_HIT_X, METRIC_HIT_Y, METRIC_PAD_X, METRIC_PAD_X_DENSE,
+    METRIC_UNIT_GAP, METRIC_UNIT_W, MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, PAGE_BOTTOM,
+    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM,
+    PANEL_PAD_TOP, PANEL_PAD_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H,
+    ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN, ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS,
+    SECTION_STATUS_GAP, TOAST_H, TOP_BAR_H, bad, fg_quiet, fg_secondary, fg_tertiary,
+    focus_ring_color, good, hairline, hairline_strong, hover_fill, pressed_fill, scaled,
+    scrim_fill, selected_fill, type_body, type_control, type_dialog_title, type_label, type_metric,
+    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
+    type_section, type_title, warn,
 };
 use rune::{
     Align, Color, Cursor, El, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle, Tx,
@@ -139,6 +140,153 @@ pub fn section_aside(words: impl Into<String>) -> El {
     text(words.into()).font(type_section()).color(fg_tertiary())
 }
 
+pub fn head_link<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    count: Option<String>,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let label = label.into();
+    let name = match &count {
+        Some(count) => format!("{label} {count}"),
+        None => label.clone(),
+    };
+    let node = row()
+        .key(key)
+        .role("button")
+        .label(name)
+        .gap(5.0)
+        .mx(-8.0)
+        .my(-5.0)
+        .px(8.0)
+        .py(5.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .focusable(true)
+        .hit()
+        .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(crate::tokens::PRESS_SCALE)
+        .hover(hover_fill())
+        .press(pressed_fill())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press_tx(on_press)
+        .child(text(label).font(type_section()).color(fg_quiet()))
+        .children(count.map(|count| {
+            text(count)
+                .font(rune::TextStyle {
+                    weight: 500.0,
+                    ..type_section()
+                })
+                .color(fg_tertiary())
+        }));
+    crate::focus::focus_rings(node, RADIUS_PILL)
+}
+
+pub fn fact_row(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    value: impl Into<String>,
+    sub: Option<(String, Color)>,
+    control: Option<El>,
+) -> El {
+    let figures = col()
+        .shrink()
+        .min_w(0.0)
+        .items_end()
+        .child(
+            text(value.into())
+                .font(type_row_title())
+                .color(FG)
+                .align(Align::End)
+                .max_w(scaled(360.0))
+                .wrap(),
+        )
+        .children(sub.map(|(words, ink)| {
+            text(words)
+                .font(crate::tokens::type_detail())
+                .color(ink)
+                .align(Align::End)
+                .max_w(scaled(360.0))
+                .mt(3.0)
+                .wrap()
+        }));
+    let line = row().w_full().py(14.0).gap(ROW_GAP).justify_between();
+    let line = if control.is_some() {
+        line.center_y()
+    } else {
+        line.items_start()
+    };
+    col()
+        .key(key)
+        .w_full()
+        .child(
+            line.child(
+                text(label.into())
+                    .font(type_body())
+                    .color(fg_secondary())
+                    .grow(1.0)
+                    .min_w(scaled(92.0))
+                    .wrap(),
+            )
+            .child(figures)
+            .children(control),
+        )
+        .child(divider())
+}
+
+pub fn back_pill<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    ground: Ground,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let label = label.into();
+    let node = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .h(BACK_PILL_H)
+        .pl(10.0)
+        .pr(15.0)
+        .gap(5.0)
+        .center_y()
+        .radius(RADIUS_PILL)
+        .focusable(true)
+        .hit()
+        .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(crate::tokens::PRESS_SCALE)
+        .hover(ground.control_hover())
+        .press(ground.control_pressed())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
+        .on_press_tx(on_press)
+        .child(icon_chevron_left(16.0, FG))
+        .child(text(label).font(type_control()).color(FG));
+    crate::focus::focus_rings(material(node, Material::Control, ground), RADIUS_PILL)
+}
+
+pub fn scroll_backing(key: &str) -> El {
+    let glass = header_glass_live(key);
+    material(
+        el().key(format!("{key}-glass"))
+            .pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .h(TOP_BAR_H)
+            .inert()
+            .a11y_hidden(),
+        Material::Header,
+        Ground::Art,
+    )
+    .child(
+        el().pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .h(1.0)
+            .fill(hairline()),
+    )
+    .live_opacity(glass.smooth(MOTION_IN))
+}
+
 pub fn section(title: Option<&str>, action: Option<El>) -> El {
     let mut s = col().w_full();
     match (title, action) {
@@ -191,6 +339,8 @@ pub struct ListRow {
     compact: bool,
     open: bool,
     divider: bool,
+    truncate: bool,
+    passive: bool,
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
@@ -212,6 +362,8 @@ impl ListRow {
             compact: false,
             open: false,
             divider: true,
+            truncate: false,
+            passive: false,
             key: None,
             icon: None,
             control: None,
@@ -273,6 +425,17 @@ impl ListRow {
         self
     }
 
+    pub fn truncate(mut self) -> Self {
+        self.truncate = true;
+        self
+    }
+
+    pub fn value(mut self, value: El) -> Self {
+        self.control = Some(value);
+        self.passive = true;
+        self
+    }
+
     pub fn icon(mut self, icon: El) -> Self {
         self.icon = Some(icon);
         self
@@ -295,14 +458,16 @@ impl ListRow {
             ),
         };
         let gap = if self.open { 4.0 } else { 3.0 };
-        let mut left = col().grow(1.0).min_w(0.0).gap(gap).child(
-            text(self.label.clone())
-                .key(label_key)
-                .font(line(type_row_title()))
-                .color(FG)
-                .w_full()
-                .wrap(),
-        );
+        let name = text(self.label.clone())
+            .key(label_key)
+            .font(line(type_row_title()))
+            .color(FG)
+            .w_full();
+        let mut left = col().grow(1.0).min_w(0.0).gap(gap).child(if self.truncate {
+            name.truncate()
+        } else {
+            name.wrap()
+        });
         if let Some(ref from) = self.changed {
             left = left.child(
                 row()
@@ -322,14 +487,16 @@ impl ListRow {
                     ),
             );
         } else if let Some(ref sub) = self.detail {
-            left = left.child(
-                text(sub.clone())
-                    .key(sub_key)
-                    .font(line(crate::tokens::type_detail()))
-                    .color(fg_tertiary())
-                    .w_full()
-                    .wrap(),
-            );
+            let sub = text(sub.clone())
+                .key(sub_key)
+                .font(line(crate::tokens::type_detail()))
+                .color(fg_tertiary())
+                .w_full();
+            left = left.child(if self.truncate {
+                sub.truncate()
+            } else {
+                sub.wrap()
+            });
         }
         if let Some(ref words) = self.warning {
             let key = match self.key {
@@ -431,15 +598,20 @@ impl ListRow {
         };
         let trailing = self.control.take().map(|ctrl| {
             let wrap = row().gap(CONTROL_GAP).justify_end().center_y().child(ctrl);
-            if interactive {
+            if interactive && !self.passive {
                 wrap.hover_alone()
             } else {
                 wrap
             }
         });
+        let gap = if self.passive {
+            crate::tokens::PASSIVE_VALUE_GAP
+        } else {
+            ROW_GAP
+        };
         let content = row()
             .w_full()
-            .gap(ROW_GAP)
+            .gap(gap)
             .justify_between()
             .center_y()
             .child(left)

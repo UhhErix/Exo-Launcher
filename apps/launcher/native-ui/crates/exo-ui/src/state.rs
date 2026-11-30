@@ -47,6 +47,13 @@ pub enum RemoteImageStatus {
     Failed,
 }
 
+#[derive(Clone, Debug)]
+pub enum LogoArt {
+    Ready(Image),
+    Pending,
+    Missing,
+}
+
 #[cfg(test)]
 pub(crate) type TestRemoteFetcher =
     Arc<dyn Fn(&str, &std::path::Path) -> Option<PathBuf> + Send + Sync>;
@@ -2887,7 +2894,36 @@ impl AppState {
 
     pub fn logo_image(&self, game: &Game, scale: f32) -> Option<Image> {
         let url = game.steam_logo_url()?;
-        let logo = self.remote_image_in_room(&url, 640.0, scale, CacheRoom::Library)?;
+        self.toned_logo(url, scale, CacheRoom::Library)
+    }
+
+    pub fn store_logo(&self, app_id: &str, scale: f32) -> LogoArt {
+        let url = StoreArt::steam_url(app_id, "logo");
+        if self.image_cache.is_none() {
+            return LogoArt::Missing;
+        }
+        match self.remote_image_status_in_room(&url, 640.0, scale, CacheRoom::Store) {
+            RemoteImageStatus::Loaded(img) if img.error().is_some() => LogoArt::Missing,
+            RemoteImageStatus::Loaded(img)
+                if img.is_ready() && img.size().is_some_and(|[w, h]| w > 0 && h > 0) =>
+            {
+                LogoArt::Ready(self.toned_logo(url, scale, CacheRoom::Store).unwrap_or(img))
+            }
+            RemoteImageStatus::Loaded(_) => LogoArt::Pending,
+            RemoteImageStatus::Loading
+                if self
+                    .remote_inflight
+                    .borrow()
+                    .contains(&remote_art::canonical_cache_key(&url)) =>
+            {
+                LogoArt::Pending
+            }
+            _ => LogoArt::Missing,
+        }
+    }
+
+    fn toned_logo(&self, url: String, scale: f32, room: CacheRoom) -> Option<Image> {
+        let logo = self.remote_image_in_room(&url, 640.0, scale, room)?;
         let canonical = remote_art::canonical_cache_key(&url);
         let light_key = format!("logo-light:{canonical}");
         if let Some(Some(light)) = self
@@ -2903,12 +2939,12 @@ impl AppState {
             && logo.is_ready()
             && logo.error().is_none()
         {
-            self.check_logo_tone(url, canonical, scale);
+            self.check_logo_tone(url, canonical, scale, room);
         }
         Some(logo)
     }
 
-    fn check_logo_tone(&self, url: String, canonical: String, scale: f32) {
+    fn check_logo_tone(&self, url: String, canonical: String, scale: f32, room: CacheRoom) {
         let mut checked = self.logo_tone_checked.borrow_mut();
         if checked.len() >= LOGO_LIGHT_MAX {
             checked.clear();
@@ -2933,20 +2969,16 @@ impl AppState {
                             return false;
                         };
                         let light = cache.rgba(w, h, rgba);
-                        s.images.borrow_mut().insert(
-                            light_key,
-                            Some(light),
-                            CacheRoom::Library,
-                            640.0,
-                            scale,
-                        );
-                        s.room == Room::Library
+                        s.images
+                            .borrow_mut()
+                            .insert(light_key, Some(light), room, 640.0, scale);
+                        matches!(s.room, Room::Library | Room::Store)
                     });
                 })
                 .ok();
         }
         #[cfg(not(windows))]
-        let _ = (url, canonical, scale);
+        let _ = (url, canonical, scale, room);
     }
 
     pub fn device_image(&self, url: &str, scale: f32) -> Option<Image> {
@@ -4092,9 +4124,6 @@ impl AppState {
             self.sync_discord_gif_focus(focused);
             if !focused {
                 self.discord.admin.pause_shop_animations();
-            } else if self.room == Room::Store && !self.store_has_page_open() {
-                self.store_ext.hero_timer_start = self.clock_now();
-                self.store_wake();
             }
             self.notify_host_window_state();
         }
@@ -4571,6 +4600,9 @@ impl AppState {
         }
         if self.store_has_page_open() {
             self.close_store_game();
+            return true;
+        }
+        if self.room == Room::Store && self.store_back_one_level() {
             return true;
         }
         if self.room == Room::Devices && self.pc.mouse_panel_open {
@@ -6743,17 +6775,14 @@ mod library_sort_and_confirm_tests {
 
         let mut s_store = AppState::default();
         s_store.room = Room::Store;
-        s_store.store_home = Some(exo_rpc::StoreHome {
-            hero: vec![exo_rpc::StoreTile::default(), exo_rpc::StoreTile::default()],
-            ..Default::default()
-        });
+        s_store.store_ext.wishlist_checked_until = now + 3.0;
         assert!(
             check_wake(
                 s_store,
                 |st, t, tx| st.store_tick_with_tx(t, Some(tx)),
                 now + 1.0
             )
-            .is_some_and(|d| d > now + 1.0)
+            .is_some_and(|d| (d - (now + 3.0)).abs() < 0.01)
         );
 
         let mut s_wp4 = AppState::default();
@@ -6856,10 +6885,9 @@ mod library_sort_and_confirm_tests {
             rt_store.frame(0.1);
         }
         assert_eq!(rune::commit_generation() - before_store, 0);
-        assert!(rt_store.wake_deadline().is_some_and(|d| d > 3.0));
-        rt_store.frame(6.0);
-        assert_eq!(rt_store.state.store_hero_index, 1);
-        assert_eq!(rune::commit_generation() - before_store, 1);
+        rt_store.frame(30.0);
+        assert_eq!(rt_store.state.store_hero_index, 0);
+        assert_eq!(rune::commit_generation() - before_store, 0);
     }
 
     #[test]

@@ -329,6 +329,13 @@ pub enum HeroHeight {
     Points(f32),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbientLayer {
+    Whole,
+    Haze,
+    Stage,
+}
+
 pub struct Ambient<'a> {
     key: String,
     art: Option<&'a Pixels>,
@@ -339,6 +346,11 @@ pub struct Ambient<'a> {
     bottom_shade: f32,
     dim: f32,
     flight: Option<String>,
+    darken: f32,
+    left_mid: Option<(f32, f32)>,
+    left_end: f32,
+    top_shade: f32,
+    layer: AmbientLayer,
 }
 
 impl<'a> Ambient<'a> {
@@ -353,11 +365,38 @@ impl<'a> Ambient<'a> {
             bottom_shade: 0.0,
             dim: 0.0,
             flight: None,
+            darken: 0.64,
+            left_mid: None,
+            left_end: 0.55,
+            top_shade: 0.40,
+            layer: AmbientLayer::Whole,
         }
     }
 
     pub fn flight(mut self, matched: Option<String>) -> Self {
         self.flight = matched;
+        self
+    }
+
+    pub fn layer(mut self, layer: AmbientLayer) -> Self {
+        self.layer = layer;
+        self
+    }
+
+    pub fn darken(mut self, alpha: f32) -> Self {
+        self.darken = alpha.clamp(0.0, 1.0);
+        self
+    }
+
+    pub fn left_ramp(mut self, mid_at: f32, mid_alpha: f32, end_at: f32) -> Self {
+        let end = end_at.clamp(0.0, 1.0);
+        self.left_mid = Some((mid_at.clamp(0.0, end), mid_alpha.clamp(0.0, 1.0)));
+        self.left_end = end;
+        self
+    }
+
+    pub fn top_shade(mut self, alpha: f32) -> Self {
+        self.top_shade = alpha.clamp(0.0, 1.0);
         self
     }
 
@@ -393,56 +432,73 @@ impl<'a> Ambient<'a> {
 
     pub fn build(self, page_h: f32) -> El {
         let full = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-        let mut root = full()
-            .key("ambient")
-            .inert()
-            .a11y_hidden()
-            .fill(BG)
-            .dissolve();
-        let Some(art) = self.art else {
-            return root;
-        };
+        let layer = self.layer;
         let hero_h = match self.hero {
             HeroHeight::Fraction(f) => (page_h * f).max(1.0),
             HeroHeight::Points(p) => p,
         };
-        let haze = full().clip_rounded(0.0).cache().child(
-            el().pin(Some(-120.0), Some(-120.0), Some(-120.0), Some(-120.0))
-                .pixels_fit(art, SurfaceFit::Fill)
-                .saturate(1.35)
-                .blur(70.0),
-        );
-        let darken = full().fill(Color::BLACK.alpha(0.64));
-        let mut picture = el()
-            .key(format!("ambient-hero-{}", self.key))
-            .w_full()
-            .h_full()
-            .pixels_fit(art, SurfaceFit::Fill)
-            .surface_anchor_fraction(self.focus.0, self.focus.1);
-        if let Some(id) = self.flight {
-            picture = picture.matched(id).motion(MOTION_FLIGHT);
+        let stage_only = layer == AmbientLayer::Stage;
+        let mut root = if stage_only {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(hero_h)
+                .key("ambient-stage")
+        } else {
+            full().key("ambient").fill(BG)
         }
-        let sharp = el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), None)
-            .h(hero_h)
-            .clip_fade_linear(0.0, 0.0, 0.0, hero_h * (1.0 - self.fade_from))
-            .child(picture);
-        let shade_left = full().linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [(0.0, BG.alpha(self.left_shade)), (0.55, BG.alpha(0.0))],
-        );
+        .inert()
+        .a11y_hidden()
+        .dissolve();
+        let Some(art) = self.art else {
+            return root;
+        };
+        let mut stack = full()
+            .key(match layer {
+                AmbientLayer::Stage => format!("ambient-stage-{}", self.key),
+                _ => format!("ambient-{}", self.key),
+            })
+            .transition(
+                Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT)),
+            );
+        if !stage_only {
+            let haze = full().clip_rounded(0.0).cache().child(
+                el().pin(Some(-120.0), Some(-120.0), Some(-120.0), Some(-120.0))
+                    .pixels_fit(art, SurfaceFit::Fill)
+                    .saturate(1.35)
+                    .blur(70.0),
+            );
+            stack = stack.child(haze).child(full().fill(BG.alpha(self.darken)));
+        }
+        let mut ramp = vec![(0.0, BG.alpha(self.left_shade))];
+        ramp.extend(self.left_mid.map(|(at, alpha)| (at, BG.alpha(alpha))));
+        ramp.push((self.left_end, BG.alpha(0.0)));
+        let shade_left = full().linear_gradient(std::f32::consts::FRAC_PI_2, ramp);
         let shade_top = el()
             .pin(Some(0.0), Some(0.0), Some(0.0), None)
             .h((page_h * 0.18).max(60.0))
-            .gradient(BG.alpha(0.40), BG.alpha(0.0));
-        let mut stack = full()
-            .key(format!("ambient-{}", self.key))
-            .transition(Transition::opacity().springs(SpringPair::new(MOTION_ART_FADE, MOTION_OUT)))
-            .child(haze)
-            .child(darken)
-            .child(sharp)
-            .child(shade_left)
-            .child(shade_top);
+            .gradient(BG.alpha(self.top_shade), BG.alpha(0.0));
+        if layer == AmbientLayer::Haze {
+            stack = stack.child(shade_left).child(shade_top);
+        } else {
+            let mut picture = el()
+                .key(format!("ambient-hero-{}", self.key))
+                .w_full()
+                .h_full()
+                .pixels_fit(art, SurfaceFit::Fill)
+                .surface_anchor_fraction(self.focus.0, self.focus.1);
+            if let Some(id) = self.flight {
+                picture = picture.matched(id).motion(MOTION_FLIGHT);
+            }
+            let sharp = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(hero_h)
+                .clip_fade_linear(0.0, 0.0, 0.0, hero_h * (1.0 - self.fade_from))
+                .child(picture);
+            stack = if stage_only {
+                stack.child(sharp.child(shade_left).child(shade_top))
+            } else {
+                stack.child(sharp).child(shade_left).child(shade_top)
+            };
+        }
         if self.dim > 0.0 {
             stack = stack.child(full().fill(BG.alpha(self.dim)));
         }
