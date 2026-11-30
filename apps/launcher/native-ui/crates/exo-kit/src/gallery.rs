@@ -1,5 +1,5 @@
 use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, meta_spans, shelf};
-use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row, discount_tag, was_price};
+use crate::button::{Btn, Chip, IconBtn, ToolPill, back_pill, chip_row, discount_tag, was_price};
 use crate::chart::trace_chart;
 use crate::components::{bar_capsule, info_chip, pager, top_tab};
 use crate::controls::{
@@ -12,11 +12,11 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    back_pill, empty_state, fact_row, head_link, list_section, metric_row, panel, panel_row_ground,
+    empty_state, fact_row, head_link, list_section, metric_row, panel, panel_row_ground,
     popover_row, popover_surface, section_head, section_head_status, section_status, status_text,
     toast_action,
 };
-use crate::material::{Ambient, Ground, HeroHeight, help_look};
+use crate::material::{Ambient, Ground, GroundScope, HeroHeight, help_look};
 use crate::menu::{
     MenuEntry, MenuItem, menu_rows, menu_section_label, menu_surface, palette_frame, palette_row,
 };
@@ -589,12 +589,10 @@ fn store_pieces(s: &Gallery) -> El {
             row()
                 .gap(CONTROL_GAP)
                 .center_y()
-                .child(back_pill(
-                    "g-back",
-                    "Store",
-                    ground,
-                    |_: &mut Gallery, _| {},
-                ))
+                .child({
+                    let _ground = GroundScope::enter(ground);
+                    back_pill("g-back", "Store", |_: &mut Gallery| {})
+                })
                 .child(info_chip("Adventure"))
                 .child(icon_heart_outline(16.0, FG))
                 .child(pager("g-pager", &names, 0, |_: &mut Gallery, _| {})),

@@ -53,8 +53,7 @@ pub fn remote_image_status(s: &AppState, url: &str, max_dim: f32, scale: f32) ->
 }
 
 pub fn media_has_source(m: &StoreMedia) -> bool {
-    m.av1.as_deref().is_some_and(|u| !u.is_empty())
-        || m.hls.as_deref().is_some_and(|u| !u.is_empty())
+    preferred_trailer_url(m, false).is_some()
 }
 
 pub fn preferred_trailer_url(m: &StoreMedia, use_hls_fallback: bool) -> Option<(&str, bool)> {

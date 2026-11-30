@@ -1,11 +1,15 @@
+use crate::icons::icon_chevron_left;
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
     ACTIVITY_PERIOD, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO, CONTROL_ICON_GAP,
     CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG, MOTION_IN,
     MOTION_OUT, PRESS_SCALE, PRIMARY_FG, PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H,
-    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_tertiary, hover_fill, pressed_fill,
-    primary_hover_fill, primary_press_fill, tag_fill, type_control, type_control_hero, type_detail,
-    type_tag,
+    TRANSPARENT, bad, chip_on_glass, danger_hover_fill, fg_on_art, fg_tertiary, hover_fill,
+    pressed_fill, primary_hover_fill, primary_press_fill, tag_fill, type_control,
+    type_control_hero, type_detail, type_tag,
+};
+use crate::tokens::{
+    NAV_PILL_GAP, NAV_PILL_H, NAV_PILL_PAD_END, NAV_PILL_PAD_START, window_glyph_ink,
 };
 use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
@@ -328,6 +332,34 @@ impl Btn {
     }
 }
 
+pub fn back_pill<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    let label = label.into();
+    let node = row()
+        .key(key.into())
+        .role("button")
+        .label(label.clone())
+        .self_start()
+        .h(NAV_PILL_H)
+        .pl(NAV_PILL_PAD_START)
+        .pr(NAV_PILL_PAD_END)
+        .gap(NAV_PILL_GAP)
+        .center_y()
+        .radius(RADIUS_PILL);
+    surface(
+        interaction(node, true, false, false),
+        BtnKind::Quiet,
+        Ground::current(),
+        true,
+    )
+    .child(icon_chevron_left(16.0, window_glyph_ink()))
+    .child(text(label).font(type_control()).color(FG))
+    .on_press(on_press)
+}
+
 pub struct IconBtn {
     kind: BtnKind,
     size: f32,
@@ -470,6 +502,14 @@ impl IconBtn {
             node
         }
     }
+}
+
+pub fn back_pill_tx<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    back_pill(key, label, |_: &mut S| {}).on_press_tx(on_press)
 }
 
 pub struct ToolPill {
@@ -748,17 +788,25 @@ pub fn discount_tag(percent: i32) -> El {
         .fill(tag_fill())
         .label(format!("{percent}% off"))
         .child(
-            text(format!("-{}%", percent.abs()))
+            text(format!("\u{2212}{}%", percent.abs()))
                 .font(type_tag())
                 .color(FG),
         )
 }
 
 pub fn was_price(price: impl Into<String>) -> El {
+    struck(price, fg_tertiary())
+}
+
+pub fn was_price_on_art(price: impl Into<String>) -> El {
+    struck(price, fg_on_art())
+}
+
+fn struck(price: impl Into<String>, ink: Color) -> El {
     let price = price.into();
     let len = price.len();
     text(price)
         .font(type_detail())
-        .color(fg_tertiary())
-        .strike(0, len, Some(fg_tertiary()))
+        .color(ink)
+        .strike(0, len, Some(ink))
 }

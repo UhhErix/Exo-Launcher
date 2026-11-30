@@ -1,19 +1,20 @@
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone, Room};
 use crate::store::{
     Price, PriceSize, ShelfKind, ShelfMetrics, ShelfSection, ambient_stage, control_ground,
-    dedupe_tiles, hero_stage, hero_when, identity, shelf_section, wishlist_button,
+    cut_to_lines, dedupe_tiles, hero_art, hero_stage, hero_when, identity, on_art_notice,
+    shelf_section, text_lines, wishlist_button,
 };
 use crate::store_engine::ExternalUrlDecision;
 use crate::store_media::{
     RemoteImageStatus, ShownMedia, media_strip, media_wait, remote_image_status, trailer_stage,
 };
 use exo_kit::{
-    AmbientHero, BACK_PILL_H, BACK_PILL_TOP, Btn, COLUMN_GAP, CONTROL_GAP, FG, Ground,
-    MOTION_FLIGHT, MOTION_IN, MOTION_OUT, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_SMALL, RADIUS_TAG,
-    READ_MAX_W, SECTION_GAP, STRIP_GAP, Tone, back_pill, bad, divider, fact_row, fg_on_art,
-    fg_on_art_body, fg_secondary, fg_tertiary, good, icon_check, icon_close, icon_external,
-    info_chip, meta_spans, placeholder_fill, scaled, section, status_dot, type_body, type_control,
-    type_detail, type_hero_meta, type_read, type_section, type_title,
+    AmbientHero, BACK_PILL_TOP, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_PAD_X_COMPACT, FG, Ground,
+    GroundScope, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, NAV_PILL_H, PAGE_X, PRIMARY_STORE_PAD_X,
+    RADIUS_SMALL, RADIUS_TAG, READ_MAX_W, SECTION_GAP, STRIP_GAP, Tone, back_pill_tx, bad, divider,
+    fact_row, fg_on_art, fg_on_art_body, fg_secondary, fg_tertiary, good, icon_check, icon_close,
+    icon_external, info_chip, meta_spans, placeholder_fill, scaled, section, status_dot, type_body,
+    type_control, type_detail, type_hero_meta, type_read, type_section, type_title,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -122,6 +123,7 @@ pub struct StoreExtraState {
     pub search_error: Option<String>,
     pub search_pending: bool,
     pub see_all: Option<String>,
+    pub about_expanded: bool,
     pub media_scroll: Rc<Cell<ScrollPos>>,
     pub media_x: f32,
     pub offer_busy: HashSet<String>,
@@ -193,6 +195,7 @@ impl Default for StoreExtraState {
             search_error: None,
             search_pending: false,
             see_all: None,
+            about_expanded: false,
             media_scroll: Rc::new(Cell::new(ScrollPos::default())),
             media_x: 0.0,
             offer_busy: HashSet::new(),
@@ -1224,6 +1227,7 @@ impl AppState {
         self.store_ext.wishlist_seq = self.store_ext.wishlist_seq.wrapping_add(1);
         let mine = self.store_ext.wishlist_seq;
         let before = self.store_ext.wishlist.clone();
+        let was_loaded = self.store_ext.wishlist_loaded;
         if on {
             let mut next = Vec::with_capacity(before.len() + 1);
             let mut added = tile.clone();
@@ -1265,6 +1269,7 @@ impl AppState {
                                 let at = pos.min(s.store_ext.wishlist.len());
                                 s.store_ext.wishlist.insert(at, before[pos].clone());
                             }
+                            s.store_ext.wishlist_loaded = was_loaded;
                             s.store_ext.wishlist_error = Some(msg);
                         };
                         match res {
@@ -1380,6 +1385,7 @@ impl AppState {
         self.store_ext.game_error = None;
         self.store_ext.reviews_failed = false;
         self.store_ext.offers_failed = false;
+        self.store_ext.about_expanded = false;
         self.store_ext.shown_media = None;
         self.store_ext.lightbox_index = None;
         self.store_ext.lightbox_return_key = None;
@@ -2357,12 +2363,10 @@ fn offer_button(
     } else {
         (verb.clone(), format!("{verb} on {name}"))
     };
-    let disabled = url.is_empty();
     let button = Btn::quiet(format!("sg-offer-{store_key}"), label)
         .aria_label(spoken)
-        .busy(busy)
-        .disabled(disabled);
-    let press = (!busy && !disabled).then_some((store_key, name, url));
+        .busy(busy);
+    let press = (!busy).then_some((store_key, name, url));
     (button, press)
 }
 
@@ -2388,17 +2392,12 @@ fn primary_offer(s: &AppState, offer: &StoreOffer, free: bool, soon: bool) -> El
     } else {
         (verb.to_string(), format!("{verb} on {name}"))
     };
-    let disabled = url.is_empty();
     let button = Btn::primary(format!("sg-offer-{store_key}"), label)
         .hero()
         .pad_x(PRIMARY_STORE_PAD_X)
         .aria_label(spoken)
-        .busy(busy)
-        .disabled(disabled);
-    wire_offer(
-        button,
-        (!busy && !disabled).then_some((store_key, name, url)),
-    )
+        .busy(busy);
+    wire_offer(button, (!busy).then_some((store_key, name, url)))
 }
 
 fn wishlist_action(s: &AppState, facts: &PageFacts<'_>) -> El {
@@ -2463,7 +2462,9 @@ fn buy_row(s: &AppState, facts: &PageFacts<'_>, offers: &[StoreOffer]) -> Vec<El
         } else if let Some(price) = price.row(PriceSize::Page) {
             actions.push(el().key("sg-price").mr(16.0).child(price));
         }
-        actions.push(primary_offer(s, offer, free, soon));
+        if !offer.url.is_empty() {
+            actions.push(primary_offer(s, offer, free, soon));
+        }
     }
     actions.push(wishlist_action(s, facts));
     actions
@@ -2603,7 +2604,10 @@ fn fit_line(game: &StoreGame) -> Option<El> {
     )
 }
 
-fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
+const ABOUT_LINES: usize = 12;
+const ABOUT_SLACK: usize = 2;
+
+fn about_card(s: &AppState, game: Option<&StoreGame>, name: &str, width: f32, scale: f32) -> El {
     let mut card = section(Some("About"), None)
         .key("sg-about")
         .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
@@ -2671,13 +2675,37 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                         .wrap(),
                 );
             } else {
+                let measure = width.min(scaled(READ_MAX_W));
+                let heading_type = type_section().lh(scaled(18.0));
+                let total: usize = resolved
+                    .iter()
+                    .map(|item| match item {
+                        ResolvedAbout::Heading(_, h) => text_lines(h, heading_type, measure),
+                        ResolvedAbout::Text(t) => text_lines(t, type_read(), measure),
+                        ResolvedAbout::ImageReady(..) | ResolvedAbout::ImageLoading(_) => 0,
+                    })
+                    .sum();
+                let long = total > ABOUT_LINES + ABOUT_SLACK;
+                let expanded = s.store_ext.about_expanded;
+                let folded = long && !expanded;
+                let mut left = if folded { ABOUT_LINES } else { usize::MAX };
                 let mut body = col().w_full().max_w(scaled(READ_MAX_W)).gap(14.0);
                 for (pos, item) in resolved.into_iter().enumerate() {
+                    if left == 0 {
+                        break;
+                    }
                     match item {
                         ResolvedAbout::Heading(idx, h) => {
+                            if folded {
+                                let used = text_lines(&h, heading_type, measure);
+                                if used >= left {
+                                    break;
+                                }
+                                left -= used;
+                            }
                             let heading_el = text(h)
                                 .key(format!("sg-about-heading-{idx}"))
-                                .font(type_section().lh(scaled(18.0)))
+                                .font(heading_type)
                                 .color(FG)
                                 .w_full()
                                 .wrap();
@@ -2688,14 +2716,29 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                             });
                         }
                         ResolvedAbout::Text(t) => {
+                            let used = if folded {
+                                text_lines(&t, type_read(), measure)
+                            } else {
+                                0
+                            };
+                            let shown = if used > left {
+                                cut_to_lines(&t, type_read(), measure, left)
+                            } else {
+                                t
+                            };
+                            if folded {
+                                left = left.saturating_sub(used);
+                            }
                             body = body.child(
-                                text(t)
+                                text(shown)
                                     .font(type_read())
                                     .color(fg_on_art_body())
                                     .w_full()
-                                    .wrap(),
+                                    .max_lines(if folded { ABOUT_LINES } else { 0 }),
                             );
                         }
+                        ResolvedAbout::ImageReady(..) | ResolvedAbout::ImageLoading(_)
+                            if folded => {}
                         ResolvedAbout::ImageReady(idx, img) => {
                             let aspect = img
                                 .size()
@@ -2727,6 +2770,9 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                     }
                 }
                 card = card.child(body);
+                if long {
+                    card = card.child(about_toggle(name, expanded));
+                }
             }
             if !g.tags.is_empty() {
                 card = card.child(
@@ -2742,6 +2788,23 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
         }
     }
     card
+}
+
+fn about_toggle(name: &str, expanded: bool) -> El {
+    let words = if expanded { "Show less" } else { "Read more" };
+    Btn::plain("sg-about-more", words)
+        .compact()
+        .aria_label(format!("{words} about {name}"))
+        .on_press_tx(move |s: &mut AppState, tx| {
+            s.store_ext.about_expanded = !expanded;
+            if expanded {
+                tx.scroll_into_view("sg-about-more");
+            }
+        })
+        .expanded(expanded)
+        .self_start()
+        .ml(-CONTROL_PAD_X_COMPACT)
+        .mt(10.0)
 }
 
 fn languages_row(languages: &[String]) -> String {
@@ -2925,7 +2988,7 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
                 offer.display_name(),
                 value,
                 error,
-                Some(wire_offer(button.compact(), press)),
+                (!offer.url.is_empty()).then(|| wire_offer(button.compact(), press)),
             ));
         }
     }
@@ -2956,7 +3019,7 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
         .map_or(facts.seed.name.as_str(), |g| g.name.as_str());
     let gg_valid = !name.trim().is_empty() && !(facts.game.is_none() && name.trim() == app_id);
     let gg_url = gg_deals_url(name);
-    let gg_button = (!owned).then(|| {
+    let gg_button = (!owned && gg_valid).then(|| {
         let url = gg_url.clone();
         Btn::quiet(
             "sg-ggdeals",
@@ -2969,7 +3032,6 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
         .compact()
         .icon(icon_external(16.0, FG))
         .busy(s.store_ext.gg_opening)
-        .disabled(!gg_valid)
         .on_press(move |s: &mut AppState| s.store_open_external_url(url.clone()))
     });
     if lowest.is_some() || gg_button.is_some() {
@@ -2991,15 +3053,14 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
         error_line(
             "sg-ggdeals-error",
             msg.clone(),
-            Some(
+            gg_valid.then(|| {
                 Btn::quiet("sg-ggdeals-retry", "Try again")
                     .compact()
                     .busy(s.store_ext.gg_opening)
-                    .disabled(!gg_valid)
                     .on_press(move |s: &mut AppState| {
                         s.store_open_external_url(url.clone());
-                    }),
-            ),
+                    })
+            }),
         )
     });
     if rows.is_empty() {
@@ -3346,9 +3407,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let logo = identity(s, app_id, name, "sg", stage, scale)
         .matched(format!("store:hero:{app_id}"))
         .motion(MOTION_FLIGHT);
+    let art = hero_art(s, scale);
     let mut hero = AmbientHero::new("sg-hero", name.to_string())
         .logo(logo)
-        .gaps(18.0, 25.0);
+        .gaps(18.0, 25.0)
+        .over(art.as_ref().map(rune::Image::pixels));
     if let Some(meta) = hero_meta(&seed, game) {
         hero = hero.meta(meta);
     }
@@ -3383,6 +3446,21 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
                 )
         });
+    if !errors.is_empty() {
+        hero = hero.footer(
+            col()
+                .mt(14.0)
+                .gap(8.0)
+                .items_start()
+                .children(errors.into_iter().map(on_art_notice)),
+        );
+    }
+    if let Some(line) = game.and_then(fit_line) {
+        hero = hero.footer(line.mt(19.0));
+    }
+    if let Some(failure) = failure {
+        hero = hero.footer(failure);
+    }
     let hero_block = col()
         .key("sg-hero-block")
         .w_full()
@@ -3390,11 +3468,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .min_h(stage.block_h)
         .justify_end()
         .items_start()
-        .pt(BACK_PILL_TOP + BACK_PILL_H + 16.0)
-        .child(hero.build())
-        .children((!errors.is_empty()).then(|| col().w_full().mt(14.0).gap(8.0).children(errors)))
-        .children(game.and_then(fit_line).map(|line| line.mt(19.0)))
-        .children(failure);
+        .pt(BACK_PILL_TOP + NAV_PILL_H + 16.0)
+        .child(hero.build());
 
     let mut media = col().w_full().px(PAGE_X).mt(44.0).gap(STRIP_GAP);
     let mut has_media = false;
@@ -3426,7 +3501,9 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .mt(SECTION_GAP)
             .children(buying.map(|b| col().w(right_w).child(b)))
     } else {
-        let about = col().w(left_w).child(about_card(s, game, scale));
+        let about = col()
+            .w(left_w)
+            .child(about_card(s, game, name, left_w, scale));
         let right = col()
             .key("sg-side")
             .w(right_w)
@@ -3486,12 +3563,13 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .children(ambient_stage(s, scale))
         .child(
             el().pin(Some(PAGE_X), Some(BACK_PILL_TOP), None, None)
-                .child(back_pill(
-                    "sg-back",
-                    "Store",
-                    ground,
-                    |s: &mut AppState, tx| s.close_store_game_tx(tx),
-                )),
+                .paint_order(1)
+                .child({
+                    let _ground = GroundScope::enter(ground);
+                    back_pill_tx("sg-back", "Store", |s: &mut AppState, tx| {
+                        s.close_store_game_tx(tx);
+                    })
+                }),
         )
         .child(hero_block);
     if has_media {
@@ -4091,6 +4169,7 @@ mod tests {
         let mut s = AppState::with_demo_games();
         s.switch_room(Room::Store);
         s.open_store_game("555222");
+        s.store_ext.seed.as_mut().expect("seed").name = "Busy Test".into();
         s.store_game = None;
         s.store_ext.game_loading = false;
         s.store_ext.game_error = Some("This store page couldn’t load.".into());
