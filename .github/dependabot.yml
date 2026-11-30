@@ -14,6 +14,7 @@ updates:
       - "/apps/launcher/cloud/*"
       - "/apps/launcher/mouse"
       - "/apps/launcher/relay"
+      - "/apps/launcher/tools"
     schedule:
       interval: daily
     open-pull-requests-limit: 10

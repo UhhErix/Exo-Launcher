@@ -1,9 +1,7 @@
-// Generated from tools/gen-icons.mjs d94938a1f108ec7b
+// Generated from tools/gen-icons.mjs d2e49079524887c1
 
-#[cfg(test)]
-pub const GENERATED_FNV: u64 = 0x0ed807bf8f40ea25;
+pub const GENERATED_FNV: u64 = 0x4e922e972fee1f44;
 
-#[cfg(test)]
 pub static SOURCES: &[(&str, &str, u64)] = &[
     ("16/album-fill.svg", include_str!("../../assets/icons/16/album-fill.svg"), 0xbcace527364da2bd),
     ("16/album.svg", include_str!("../../assets/icons/16/album.svg"), 0x034047487cb3e55f),
@@ -471,7 +469,6 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("help.svg", include_str!("../../assets/icons/help.svg"), 0x1f82a4be772d4ead),
     ("home-fill.svg", include_str!("../../assets/icons/home-fill.svg"), 0x92000cb3733e64c8),
     ("home.svg", include_str!("../../assets/icons/home.svg"), 0x892d3f0576d79e64),
-    ("icons.yaml", include_str!("../../assets/icons/icons.yaml"), 0xb2ef4694149d1a9d),
     ("image-fill.svg", include_str!("../../assets/icons/image-fill.svg"), 0x8bd524326a466cc9),
     ("image-upload-fill.svg", include_str!("../../assets/icons/image-upload-fill.svg"), 0xdca7a2c0365ca0d1),
     ("image-upload.svg", include_str!("../../assets/icons/image-upload.svg"), 0xdca7a2c0365ca0d1),
@@ -520,7 +517,6 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("monitor.svg", include_str!("../../assets/icons/monitor.svg"), 0x8cc59c8bbfacca5f),
     ("more-fill.svg", include_str!("../../assets/icons/more-fill.svg"), 0x7137f43f588b36ef),
     ("more.svg", include_str!("../../assets/icons/more.svg"), 0x7137f43f588b36ef),
-    ("motion.yaml", include_str!("../../assets/icons/motion.yaml"), 0xdfc766ac2947fb4e),
     ("mouse-fill.svg", include_str!("../../assets/icons/mouse-fill.svg"), 0x98130c71cdbd67a3),
     ("mouse.svg", include_str!("../../assets/icons/mouse.svg"), 0xaf2f3d07b75bf015),
     ("music-fill.svg", include_str!("../../assets/icons/music-fill.svg"), 0x1b2d1d442a628f6a),

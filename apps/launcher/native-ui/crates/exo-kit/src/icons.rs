@@ -17,6 +17,10 @@ pub fn weighted(glyph: &'static Icon, size: f32) -> &'static Icon {
         return glyph;
     };
     let hundredths = (icon_stroke(size) * glyph.view / size.max(1.0) * 100.0).round() as u32;
+    let drawn = glyph.body[start..start + len].parse::<f32>();
+    if drawn.is_ok_and(|w| (w * 100.0).round() as u32 == hundredths) {
+        return glyph;
+    }
     WEIGHTED.with(|cell| {
         *cell
             .borrow_mut()
@@ -85,6 +89,7 @@ macro_rules! icon_fn {
 
 #[rustfmt::skip]
 mod generated;
+#[cfg(test)]
 #[rustfmt::skip]
 mod sources;
 
@@ -101,6 +106,35 @@ mod tests {
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
         h
+    }
+
+    #[test]
+    fn native_sizes_and_filled_glyphs_are_not_reweighted() {
+        for (name, small, large) in generated::GLYPHS {
+            assert!(std::ptr::eq(weighted(small, 16.0), *small), "{name} 16");
+            assert!(std::ptr::eq(weighted(large, 20.0), *large), "{name} 20");
+            if !small.body.contains("stroke-width=") {
+                assert!(std::ptr::eq(weighted(small, 12.0), *small), "{name} 12");
+            }
+        }
+    }
+
+    #[test]
+    fn every_svg_on_disk_is_part_of_the_generated_set() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/icons");
+        for folder in ["", "16/"] {
+            for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+                let file = entry.unwrap().file_name().into_string().unwrap();
+                if !file.ends_with(".svg") {
+                    continue;
+                }
+                let name = format!("{folder}{file}");
+                assert!(
+                    sources::SOURCES.iter().any(|(known, _, _)| *known == name),
+                    "{name} is not generated; run tools/gen-icons.mjs"
+                );
+            }
+        }
     }
 
     #[test]
