@@ -7,15 +7,16 @@ use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, CHANGED_DOT, CHANGED_DOT_GAP, COLUMN_GAP, CONTROL_GAP, CONTROL_H, DIALOG_MAX_W, FG,
     FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, LABEL_VALUE_GAP, LIST_ROW_PAD_X, METRIC_DETAIL_GAP,
-    METRIC_HIT_X, METRIC_HIT_Y, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_UNIT_GAP, METRIC_UNIT_W,
-    MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
-    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
-    PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN,
-    ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, SECTION_STATUS_GAP, TOAST_H,
-    TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong,
-    hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
-    type_dialog_title, type_label, type_metric, type_metric_unit, type_page_title,
-    type_page_title_compact, type_panel_title, type_row_title, type_section, type_title, warn,
+    METRIC_HIT_X, METRIC_HIT_Y, METRIC_PAD_X, METRIC_PAD_X_DENSE, METRIC_PAD_X_FIT,
+    METRIC_UNIT_GAP, METRIC_UNIT_W, MOTION_IN, MOTION_OUT, OPEN_LINE_HEIGHT, PAGE_BOTTOM,
+    PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM,
+    PANEL_PAD_TOP, PANEL_PAD_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H,
+    ROW_MIN_H_OPEN, ROW_PAD_Y_OPEN, ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS,
+    SECTION_STATUS_GAP, TOAST_H, TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color, good,
+    hairline, hairline_strong, hover_fill, pressed_fill, scaled, scrim_fill, selected_fill,
+    type_body, type_control, type_dialog_title, type_label, type_metric, type_metric_compact,
+    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
+    type_section, type_title, warn,
 };
 use rune::{
     Align, Color, Cursor, El, Live, LiveText, ScrollFade, ScrollPos, ScrollSpec, TextStyle, Tx,
@@ -1021,6 +1022,7 @@ pub struct Metric {
     value_color: Color,
     notes: Vec<El>,
     pressable: Option<(String, bool)>,
+    compact: bool,
 }
 
 impl Metric {
@@ -1035,7 +1037,13 @@ impl Metric {
             value_color: FG,
             notes: Vec::new(),
             pressable: None,
+            compact: false,
         }
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     pub fn live(label: impl Into<String>, live: &LiveMetric) -> Self {
@@ -1075,7 +1083,14 @@ impl Metric {
     }
 
     fn value_line(&self) -> El {
-        let drop = (baseline(type_metric()) - baseline(type_metric_unit())).max(0.0);
+        let figure = || {
+            if self.compact {
+                type_metric_compact()
+            } else {
+                type_metric()
+            }
+        };
+        let drop = (baseline(figure()) - baseline(type_metric_unit())).max(0.0);
         let keyed = |node: El, part: &str| match self.key {
             Some(ref k) => node.key(format!("{k}-{part}")),
             None => node,
@@ -1085,18 +1100,14 @@ impl Metric {
         } else {
             LABEL_VALUE_GAP
         };
-        let line = row()
-            .mt(top)
-            .w_full()
-            .h(type_metric().line_height)
-            .items_start();
+        let line = row().mt(top).w_full().h(figure().line_height).items_start();
         match self.live {
             Some(ref live) => {
                 live.place_unit();
                 line.child(keyed(
                     text("")
                         .live_text(&live.value)
-                        .font(type_metric())
+                        .font(figure())
                         .color(self.value_color)
                         .w_full()
                         .truncate_fade(),
@@ -1117,7 +1128,7 @@ impl Metric {
                 .gap(METRIC_UNIT_GAP)
                 .child(keyed(
                     text(self.value.clone())
-                        .font(type_metric())
+                        .font(figure())
                         .color(self.value_color),
                     "value",
                 ))
@@ -1206,6 +1217,27 @@ pub fn metric_row(metrics: Vec<El>) -> El {
 
 pub fn metric_row_dense(metrics: Vec<El>) -> El {
     metric_cells(metrics, METRIC_PAD_X_DENSE)
+}
+
+pub fn metric_row_fit(metrics: Vec<El>) -> El {
+    let mut r = row().w_full().items_stretch();
+    let last = metrics.len().saturating_sub(1);
+    for (i, m) in metrics.into_iter().enumerate() {
+        if i > 0 {
+            r = r.child(el().w(1.0).fill(hairline_strong()).a11y_hidden());
+        }
+        r = r
+            .child(
+                col()
+                    .pl(if i == 0 { 0.0 } else { METRIC_PAD_X_FIT })
+                    .pr(if i == last { 0.0 } else { METRIC_PAD_X_FIT })
+                    .pt(3.0)
+                    .pb(1.0)
+                    .child(m),
+            )
+            .child(el().grow(1.0));
+    }
+    r
 }
 
 fn metric_cells(metrics: Vec<El>, pad: f32) -> El {

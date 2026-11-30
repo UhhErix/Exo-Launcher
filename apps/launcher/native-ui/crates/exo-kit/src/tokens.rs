@@ -498,6 +498,7 @@ pub const ROW_VALUE_INSET: f32 = 6.0;
 
 pub const METRIC_PAD_X: f32 = 22.0;
 pub const METRIC_PAD_X_DENSE: f32 = 14.0;
+pub const METRIC_PAD_X_FIT: f32 = 12.0;
 pub const METRIC_HIT_X: f32 = 10.0;
 pub const METRIC_HIT_Y: f32 = 8.0;
 pub const METRIC_UNIT_GAP: f32 = 3.0;
@@ -561,7 +562,7 @@ pub const DEVICE_CAPTION_GAP: f32 = 4.0;
 pub const DEVICE_LEADING: f32 = 1.35;
 
 pub const DETAIL_TOP: f32 = 76.0;
-pub const DETAIL_ASIDE_MIN_W: f32 = 330.0;
+pub const DETAIL_ASIDE_MIN_W: f32 = 352.0;
 pub const DETAIL_ASIDE_SHARE: f32 = 0.8 / 2.3;
 pub const DETAIL_SHOT_MIN_H: f32 = 330.0;
 pub const DETAIL_SHOT_MAX_H: f32 = 600.0;
@@ -573,6 +574,7 @@ pub const DETAIL_SHOT_PAD_BOTTOM: f32 = 26.0;
 pub const DETAIL_BOTTOM: f32 = 40.0;
 pub const DETAIL_METRICS_GAP: f32 = 26.0;
 pub const DETAIL_METRICS_PAD: f32 = 18.0;
+pub const DETAIL_METRICS_FULL_W: f32 = 392.0;
 pub const DETAIL_SECTIONS_TOP: f32 = 28.0;
 pub const NOTE_PAD_Y: f32 = 14.0;
 pub const DEVICE_LINE_H: f32 = 17.0;

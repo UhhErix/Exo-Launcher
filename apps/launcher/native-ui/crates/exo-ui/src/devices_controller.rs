@@ -2981,25 +2981,21 @@ pub fn controller_page(
 
     let mut metrics = Vec::new();
     if let Some(pct) = charge {
-        metrics.push(
-            Metric::new("Battery", pct.to_string())
-                .unit("%")
-                .detail(if charging && pct < 100 {
-                    "Charging"
-                } else if charging {
-                    "Charged"
-                } else {
-                    "On battery"
-                })
-                .build(),
-        );
+        metrics.push(Metric::new("Battery", pct.to_string()).unit("%").detail(
+            if charging && pct < 100 {
+                "Charging"
+            } else if charging {
+                "Charged"
+            } else {
+                "On battery"
+            },
+        ));
     }
     if let Some(ref p) = ui.polling {
         metrics.push(
             Metric::new("Polling", format_thousands(p.rate.round() as usize))
                 .unit("Hz")
-                .detail(if p.changes { "At least" } else { "Measured" })
-                .build(),
+                .detail(if p.changes { "At least" } else { "Measured" }),
         );
     }
     let mut meta = vec![crate::pc_devices::connection_line(card)];

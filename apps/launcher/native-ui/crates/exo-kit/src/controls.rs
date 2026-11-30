@@ -764,7 +764,7 @@ mod tests {
     use super::*;
     use crate::button::back_pill;
     use crate::components::number_badge;
-    use crate::layout::{ListRow, PendingBar};
+    use crate::layout::{ListRow, Metric, PendingBar, metric_row_fit};
     use crate::tokens::NAV_PILL_H;
     use rune::{Cx, Env, Runtime, col};
 
@@ -856,6 +856,31 @@ mod tests {
         press(&mut rt, "value");
         assert_eq!(rt.state.picked, "");
         assert_eq!(rt.state.presses, 0);
+    }
+
+    #[test]
+    fn fitted_metrics_take_their_own_width_and_stay_inside_the_row() {
+        fn figures(_: &(), _: &mut Cx<()>) -> El {
+            let cell = |key: &'static str, value: &'static str| {
+                Metric::new("", value).unit("Hz").compact().key(key).build()
+            };
+            el().child(el().w(398.0).key("figures").child(metric_row_fit(vec![
+                cell("one", "4"),
+                cell("two", "8,000"),
+                cell("three", "8,000"),
+            ])))
+        }
+        let mut rt = Runtime::new((), figures, (600.0, 300.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+        let (row, one, two, three) = (rect("figures"), rect("one"), rect("two"), rect("three"));
+        assert!(one[2] < two[2], "{one:?} {two:?}");
+        assert!(one[0] + one[2] < two[0] && two[0] + two[2] < three[0]);
+        let unit = rect("three-unit");
+        assert!(
+            unit[0] + unit[2] <= row[0] + row[2] + 0.5,
+            "{unit:?} {row:?}"
+        );
     }
 
     #[test]

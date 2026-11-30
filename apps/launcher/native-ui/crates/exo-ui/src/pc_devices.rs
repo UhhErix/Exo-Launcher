@@ -1141,14 +1141,13 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
     out
 }
 
-fn wooting_metrics(kb: &KeyboardReadReply) -> Vec<El> {
+fn wooting_metrics(kb: &KeyboardReadReply) -> Vec<Metric> {
     let mut metrics = Vec::new();
     if let Some(a) = kb.actuation_mm {
         metrics.push(
             Metric::new("Actuation", format!("{a:.1}"))
                 .unit("mm")
-                .detail("Every key")
-                .build(),
+                .detail("Every key"),
         );
     }
     if kb.has_rapid_trigger
@@ -1161,7 +1160,7 @@ fn wooting_metrics(kb: &KeyboardReadReply) -> Vec<El> {
             (true, None) => Metric::new("Rapid Trigger", "On"),
             (false, _) => Metric::new("Rapid Trigger", "Off"),
         };
-        metrics.push(metric.build());
+        metrics.push(metric);
     }
     if let Some(hz) = kb.max_scan_hz
         && hz > 0
@@ -1170,7 +1169,7 @@ fn wooting_metrics(kb: &KeyboardReadReply) -> Vec<El> {
         if let Some(tach) = kb.tachyon {
             metric = metric.detail(if tach { "Tachyon on" } else { "Tachyon off" });
         }
-        metrics.push(metric.build());
+        metrics.push(metric);
     }
     metrics
 }
@@ -1278,18 +1277,10 @@ pub(crate) fn device_tone(dev: &PeripheralCard) -> Tone {
 fn generic_device_page(s: &AppState, dev: &PeripheralCard, display_name: String, scale: f32) -> El {
     let mut metrics = Vec::new();
     if let Some(b) = dev.battery {
-        metrics.push(
-            Metric::new("Battery", format_battery_pct(b).to_string())
-                .unit("%")
-                .build(),
-        );
+        metrics.push(Metric::new("Battery", format_battery_pct(b).to_string()).unit("%"));
     }
     if let Some(hz) = dev.polling_hz {
-        metrics.push(
-            Metric::new("Polling", format_thousands(hz.max(0) as usize))
-                .unit("Hz")
-                .build(),
-        );
+        metrics.push(Metric::new("Polling", format_thousands(hz.max(0) as usize)).unit("Hz"));
     }
 
     let mut detail_rows = vec![device_row(
@@ -2459,6 +2450,59 @@ mod tests {
             }
         }
         assert!(checked > 100, "checked {checked} controls");
+    }
+
+    #[test]
+    fn detail_metrics_stay_inside_the_aside() {
+        let mut checked = 0;
+        for (text_size, window) in [
+            (None, (1280.0, 800.0)),
+            (Some("large"), (1280.0, 800.0)),
+            (None, (1920.0, 1080.0)),
+            (Some("large"), (1920.0, 1080.0)),
+            (None, (1040.0, 660.0)),
+        ] {
+            for id in ["dev:mouse", "dev:wooting", "dev:out", "dev:pad"] {
+                let mut s = walked(id, |_| {});
+                s.settings.text_size = text_size.map(str::to_string);
+                let mut rt = rune::Runtime::with_text(
+                    s,
+                    crate::shell::view,
+                    window,
+                    rune::Env::new(true, 1.0),
+                    rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES),
+                );
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                let elements = rt.elements();
+                let Some(strip) = elements.iter().position(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("room-devices-") && k.ends_with("-metrics"))
+                }) else {
+                    continue;
+                };
+                let edge = elements[strip].rect[0] + elements[strip].rect[2];
+                for e in &elements {
+                    let mut up = e.parent;
+                    while up.is_some_and(|i| i != strip) {
+                        up = up.and_then(|i| elements[i].parent);
+                    }
+                    if up.is_none() || e.text.is_none() {
+                        continue;
+                    }
+                    checked += 1;
+                    assert!(
+                        e.rect[0] + e.rect[2] <= edge + 0.5,
+                        "{id} {text_size:?} {window:?} {:?} ends at {} past {edge}",
+                        e.text,
+                        e.rect[0] + e.rect[2]
+                    );
+                }
+            }
+        }
+        assert!(checked > 30, "checked {checked} metric words");
     }
 
     #[test]

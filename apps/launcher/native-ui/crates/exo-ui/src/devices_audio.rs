@@ -1740,7 +1740,7 @@ fn voice_section(s: &AppState) -> Option<El> {
     Some(detail_section("Exo Voice", None, rows))
 }
 
-fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<El> {
+fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<Metric> {
     let audio = s.pc.audio.as_ref();
     let out_ep = audio.and_then(|a| a.output.as_ref()).filter(|_| has_output);
     let mic_ep = audio.and_then(|a| a.mic.as_ref()).filter(|_| has_mic);
@@ -1750,8 +1750,7 @@ fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<El> {
         metrics.push(
             Metric::new("Volume", vol.to_string())
                 .unit("%")
-                .detail(if muted { "Muted" } else { "Output" })
-                .build(),
+                .detail(if muted { "Muted" } else { "Output" }),
         );
     }
     if let Some(fmt) = out_ep.and_then(|e| e.format.as_ref()) {
@@ -1765,8 +1764,7 @@ fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<El> {
         metrics.push(
             Metric::new("Format", value)
                 .unit(unit)
-                .detail(format!("{}-bit {channels}", fmt.bits))
-                .build(),
+                .detail(format!("{}-bit {channels}", fmt.bits)),
         );
     }
     if let Some(vol) = mic_ep.and_then(|e| e.volume) {
@@ -1774,8 +1772,7 @@ fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<El> {
         metrics.push(
             Metric::new("Microphone", vol.to_string())
                 .unit("%")
-                .detail(if muted { "Muted" } else { "Input level" })
-                .build(),
+                .detail(if muted { "Muted" } else { "Input level" }),
         );
     }
     metrics

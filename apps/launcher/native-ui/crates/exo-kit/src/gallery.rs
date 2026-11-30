@@ -14,8 +14,8 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    empty_state, list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface,
-    section_head, section_head_status, section_status, status_text, toast_action,
+    empty_state, list_section, metric_row, metric_row_fit, panel, panel_row_ground, popover_row,
+    popover_surface, section_head, section_head_status, section_status, status_text, toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -345,6 +345,10 @@ fn controls_column(s: &Gallery) -> El {
                     .build(),
             ),
         )
+        .child(metric_row_fit(vec![
+            Metric::new("", "0.4").unit("mm").compact().build(),
+            Metric::new("", "8,000").unit("Hz").compact().build(),
+        ]))
 }
 
 fn page_column(s: &Gallery) -> El {

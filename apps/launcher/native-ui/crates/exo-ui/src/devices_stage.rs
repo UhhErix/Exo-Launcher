@@ -2,15 +2,15 @@ use crate::image_cache::{CacheRoom, bucket_dim};
 use crate::state::AppState;
 use exo_kit::{
     BG, COLUMN_GAP, CONTROL_GAP, DETAIL_ASIDE_MIN_W, DETAIL_ASIDE_SHARE, DETAIL_BOTTOM,
-    DETAIL_METRICS_GAP, DETAIL_METRICS_PAD, DETAIL_SECTION_GAP, DETAIL_SECTIONS_TOP,
-    DETAIL_SHOT_FLOOR_H, DETAIL_SHOT_MAX_H, DETAIL_SHOT_MIN_H, DETAIL_SHOT_PAD_BOTTOM,
-    DETAIL_SHOT_PAD_TOP, DETAIL_SHOT_SHARE, DETAIL_SLIDER_MAX_W, DETAIL_SLIDER_MIN_W,
-    DETAIL_SLIDER_SHARE, DETAIL_TITLE_LINES, DETAIL_TOP, DEVICE_LEADING, ExoScrollBar, FG,
-    LABEL_VALUE_GAP, LIST_ROW_PAD_X, ListRow, NAV_PILL_H, NOTE_PAD_Y, PAGE_X, PENDING_BAR_H,
-    PRODUCT_MARKER, STATUS_DOT, STATUS_DOT_GAP, STATUS_ROW_H, Segmented, Switch, TOP_BAR_H, Tone,
-    back_pill, divider_strong, fg_secondary, fg_tertiary, metric_row, page_scroll_fade,
-    product_marker, scaled, section_aside, section_head, status_dot, type_control, type_detail,
-    type_label, type_metric, type_page_title,
+    DETAIL_METRICS_FULL_W, DETAIL_METRICS_GAP, DETAIL_METRICS_PAD, DETAIL_SECTION_GAP,
+    DETAIL_SECTIONS_TOP, DETAIL_SHOT_FLOOR_H, DETAIL_SHOT_MAX_H, DETAIL_SHOT_MIN_H,
+    DETAIL_SHOT_PAD_BOTTOM, DETAIL_SHOT_PAD_TOP, DETAIL_SHOT_SHARE, DETAIL_SLIDER_MAX_W,
+    DETAIL_SLIDER_MIN_W, DETAIL_SLIDER_SHARE, DETAIL_TITLE_LINES, DETAIL_TOP, DEVICE_LEADING,
+    ExoScrollBar, FG, LABEL_VALUE_GAP, LIST_ROW_PAD_X, ListRow, Metric, NAV_PILL_H, NOTE_PAD_Y,
+    PAGE_X, PENDING_BAR_H, PRODUCT_MARKER, STATUS_DOT, STATUS_DOT_GAP, STATUS_ROW_H, Segmented,
+    Switch, TOP_BAR_H, Tone, back_pill, divider_strong, fg_secondary, fg_tertiary, metric_row,
+    metric_row_fit, page_scroll_fade, product_marker, scaled, section_aside, section_head,
+    status_dot, type_control, type_detail, type_label, type_metric, type_page_title,
 };
 use exo_rpc::PeripheralPort;
 use rune::{El, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, row, text};
@@ -194,7 +194,7 @@ pub(crate) fn viewport(s: &AppState) -> (f32, f32) {
 }
 
 pub(crate) fn aside_width(window_w: f32) -> f32 {
-    ((window_w - 2.0 * PAGE_X - COLUMN_GAP) * DETAIL_ASIDE_SHARE).max(DETAIL_ASIDE_MIN_W)
+    ((window_w - 2.0 * PAGE_X - COLUMN_GAP) * DETAIL_ASIDE_SHARE).max(scaled(DETAIL_ASIDE_MIN_W))
 }
 
 fn title_height(name: &str, width: f32) -> f32 {
@@ -267,7 +267,7 @@ pub(crate) struct DetailPage {
     pub name: String,
     pub tone: Tone,
     pub meta: String,
-    pub metrics: Vec<El>,
+    pub metrics: Vec<Metric>,
     pub product: El,
     pub sections: Vec<El>,
     pub footnote: Option<El>,
@@ -333,17 +333,29 @@ pub(crate) fn detail_page(
                 .child(status_row(tone, meta).key(format!("{key}-meta"))),
         );
     if !metrics.is_empty() {
+        let crowded = metrics.len() > 2;
+        let narrow = left_w < scaled(DETAIL_METRICS_FULL_W);
+        let cells: Vec<El> = metrics
+            .into_iter()
+            .map(|metric| {
+                if crowded && narrow {
+                    metric.compact().build()
+                } else {
+                    metric.build()
+                }
+            })
+            .collect();
         left = left.child(
             col()
                 .key(format!("{key}-metrics"))
                 .w_full()
                 .mt(DETAIL_METRICS_GAP)
                 .child(divider_strong())
-                .child(
-                    el().w_full()
-                        .pt(DETAIL_METRICS_PAD)
-                        .child(metric_row(metrics)),
-                ),
+                .child(el().w_full().pt(DETAIL_METRICS_PAD).child(if crowded {
+                    metric_row_fit(cells)
+                } else {
+                    metric_row(cells)
+                })),
         );
     }
 

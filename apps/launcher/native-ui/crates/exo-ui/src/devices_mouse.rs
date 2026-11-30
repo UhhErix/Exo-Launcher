@@ -1254,20 +1254,14 @@ pub(crate) fn mouse_page(
         metrics.push(
             Metric::new("Battery", b.to_string())
                 .unit("%")
-                .detail(if b <= 20 { "Charge soon" } else { "Remaining" })
-                .build(),
+                .detail(if b <= 20 { "Charge soon" } else { "Remaining" }),
         );
     }
-    metrics.push(
-        Metric::new("DPI", format_thousands(active_dpi as usize))
-            .detail(stage_name)
-            .build(),
-    );
+    metrics.push(Metric::new("DPI", format_thousands(active_dpi as usize)).detail(stage_name));
     metrics.push(
         Metric::new("Polling", format_thousands(usize::from(cfg.polling_hz)))
             .unit("Hz")
-            .detail(format!("Lift-off {}", cfg.lod.label()))
-            .build(),
+            .detail(format!("Lift-off {}", cfg.lod.label())),
     );
 
     let connection = if active.is_mock {
