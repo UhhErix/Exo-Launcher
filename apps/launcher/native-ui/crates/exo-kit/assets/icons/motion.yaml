@@ -31,7 +31,7 @@ animations:
     note: "the static -off icon is the end state"
     parts:
       - { part: "slash M3.75 3.75L16.25 16.25", attr: "stroke-dashoffset (pathLength 1)", from: 1, to: 0 }
-      - { part: "knockout: same line, 5 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
+      - { part: "knockout: along the upper-right side of the slash only, 3.25 from its centre line, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
   - id: eye
     label: "Eye ↔ Eye off"
     icons: [eye, eye-off]
