@@ -1,13 +1,14 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, CONTROL_H, Chip, ExoScrollBar, FG,
-    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X,
-    PRESS_SCALE, RADIUS_FIELD, RADIUS_RAISED, ROW_PRESS_SCALE, SECTION_HEAD_PAD,
-    SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W,
-    SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, TOP_BAR_H, TRANSPARENT, fg_secondary, focus_ring_color,
-    hover_fill, icon_close, material, modal_card_transition, pressed_fill, scaled, scrim_fill,
-    section_head_keyed, selected_fill, slider_range, switch_pill_keyed, text_scale, type_body,
-    type_control, type_detail, type_page_title, type_title,
+    BG, Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, Chip, ExoScrollBar, FG, Ground, MOTION_IN,
+    MOTION_OUT, Material, PRESS_SCALE, RADIUS_FIELD, ROW_PRESS_SCALE, SETTINGS_COLUMN_MAX_W,
+    SETTINGS_CONTENT_PAD_END, SETTINGS_CONTENT_PAD_X, SETTINGS_NAV_H, SETTINGS_SEARCH_H,
+    SETTINGS_SHEET_BOTTOM, SETTINGS_SHEET_H, SETTINGS_SHEET_SIDE, SETTINGS_SHEET_TOP,
+    SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, TOP_BAR_H, TRANSPARENT, close_group,
+    fg_quiet, fg_secondary, focus_rings, hover_fill, material, modal_card_transition, pressed_fill,
+    scaled, scrim_fill, section_head_keyed, selected_fill, selected_fill_raised, slider_range,
+    switch_pill_keyed, text_scale, type_body, type_control, type_detail, type_menu,
+    type_page_title, type_title,
 };
 use rune::{
     Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
@@ -15,24 +16,21 @@ use rune::{
 use std::rc::Rc;
 
 pub(crate) use exo_kit::{
-    SetRow, controls, divider, row_block, row_extra, row_note, rows_of, set_row, slider_control,
-    text_field, value_row,
+    SetRow, controls, divider, row_block, row_note, rows_of, set_row, slider_control, text_field,
+    value_row,
 };
 
-const SIDEBAR_PAD_X: f32 = 12.0;
-const SIDEBAR_PAD_Y: f32 = 14.0;
-const SIDEBAR_GAP: f32 = 12.0;
-const HEADER_H: f32 = 34.0;
-const HEADER_BTN: f32 = CONTROL_H;
-const NAV_ITEM_H: f32 = 36.0;
-const NAV_ICON: f32 = 15.0;
-const SIDEBAR_RADIUS: f32 = RADIUS_FIELD;
+const SIDEBAR_PAD_LEFT: f32 = 18.0;
+const SIDEBAR_PAD_RIGHT: f32 = 14.0;
+const SIDEBAR_PAD_Y: f32 = 22.0;
+const SIDEBAR_GAP: f32 = 14.0;
+const NAV_ICON: f32 = 16.0;
 const NAV_ITEM_RADIUS: f32 = RADIUS_FIELD;
 const TITLE_H: f32 = 40.0;
-const CONTENT_PT: f32 = SIDEBAR_PAD_Y + (HEADER_H - TITLE_H) * 0.5;
-const CLOSE_PR: f32 = CONTENT_PT + (TITLE_H - HEADER_BTN) * 0.5;
+const CONTENT_PT: f32 = SIDEBAR_PAD_Y;
 const BODY_PT: f32 = 16.0;
-const BODY_PB: f32 = 48.0;
+const BODY_PB: f32 = 30.0;
+const SECTION_SPACE: f32 = 30.0;
 const FADE_TOP: f32 = 16.0;
 const FADE_BOTTOM: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
@@ -41,12 +39,12 @@ const CHAR_W: f32 = 7.2;
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        s.chrome.top_bar_width - 2.0 * PAGE_X
+        s.chrome.top_bar_width - 2.0 * SETTINGS_SHEET_SIDE
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X
+        s.chrome.window_height - SETTINGS_SHEET_TOP - SETTINGS_SHEET_BOTTOM
     } else {
         f32::MAX
     };
@@ -95,6 +93,7 @@ where
     exo_kit::search_field(format!("{prefix}-search"), edit, label)
         .clear_key(format!("{prefix}-search-clear"))
         .clear_label(clear_label)
+        .height(SETTINGS_SEARCH_H)
         .on_edit(access)
 }
 
@@ -128,33 +127,35 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
         .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)))
         .children(hits.into_iter().map(|hit| {
             let f = hit.on_press;
-            col()
-                .key(hit.key)
-                .role("option")
-                .label(hit.label)
-                .focusable(true)
-                .hit()
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .press_scale(ROW_PRESS_SCALE)
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(2.0)
-                .radius(NAV_ITEM_RADIUS)
-                .hover(hover_fill())
-                .press(pressed_fill())
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .focus_fill(selected_fill())
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .on_press(move |s: &mut AppState| f(s))
-                .child(text(hit.label).font(type_body()).color(FG).wrap())
-                .child(
-                    text(hit.page_label)
-                        .font(type_detail())
-                        .color(fg_secondary()),
-                )
+            focus_rings(
+                col()
+                    .key(hit.key)
+                    .role("option")
+                    .label(hit.label)
+                    .focusable(true)
+                    .hit()
+                    .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
+                    .w_full()
+                    .px(12.0)
+                    .py(8.0)
+                    .gap(2.0)
+                    .radius(NAV_ITEM_RADIUS)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
+                    .focus_fill(selected_fill())
+                    .on_press(move |s: &mut AppState| f(s))
+                    .child(text(hit.label).font(type_body()).color(FG).wrap())
+                    .child(
+                        text(hit.page_label)
+                            .font(type_detail())
+                            .color(fg_secondary()),
+                    ),
+                NAV_ITEM_RADIUS,
+            )
         }))
         .exo_scroll_bar()
 }
@@ -167,7 +168,8 @@ pub(crate) fn nav_item(
     active: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let ink = if active { FG } else { fg_secondary() };
+    let ink = if active { FG } else { fg_quiet() };
+    let icon_ink = if active { FG } else { fg_secondary() };
     let mut item = el()
         .key(key)
         .role("tab")
@@ -175,13 +177,12 @@ pub(crate) fn nav_item(
         .checked(active)
         .focus_selected(active)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .w_full()
-        .h(NAV_ITEM_H)
+        .min_h(scaled(SETTINGS_NAV_H))
         .radius(NAV_ITEM_RADIUS)
         .fill(TRANSPARENT)
         .hover(if active { TRANSPARENT } else { hover_fill() })
@@ -196,21 +197,33 @@ pub(crate) fn nav_item(
                 .motion(MOTION_IN)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(NAV_ITEM_RADIUS)
-                .fill(selected_fill())
+                .fill(selected_fill_raised())
                 .inert(),
         );
     }
-    item.child(
+    let item = item.child(
         row()
             .key(format!("{key}-row"))
             .w_full()
-            .h_full()
+            .min_h(scaled(SETTINGS_NAV_H))
             .px(12.0)
-            .gap(10.0)
+            .py(6.0)
+            .gap(12.0)
             .center_y()
-            .child(icon(NAV_ICON, ink))
-            .child(text(label).font(type_control()).color(ink).truncate()),
-    )
+            .child(icon(NAV_ICON, icon_ink))
+            .child(
+                text(label)
+                    .font(rune::TextStyle {
+                        weight: 600.0,
+                        ..type_menu()
+                    })
+                    .color(ink)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .wrap(),
+            ),
+    );
+    focus_rings(item, NAV_ITEM_RADIUS)
 }
 
 pub(crate) fn nav_list(items: Vec<El>) -> El {
@@ -229,14 +242,13 @@ fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El
         .w(scaled(SETTINGS_SIDEBAR_W))
         .h_full()
         .min_h(0.0)
-        .radius(SIDEBAR_RADIUS)
-        .continuous_corners()
-        .clip_rounded(SIDEBAR_RADIUS)
-        .py(SIDEBAR_PAD_Y)
-        .px(SIDEBAR_PAD_X)
+        .pt(SIDEBAR_PAD_Y)
+        .pb(SIDEBAR_PAD_Y)
+        .pl(SIDEBAR_PAD_LEFT)
+        .pr(SIDEBAR_PAD_RIGHT)
         .gap(SIDEBAR_GAP)
         .child(
-            row().w_full().h(HEADER_H).px(4.0).center_y().child(
+            row().w_full().h(scaled(TITLE_H)).px(12.0).center_y().child(
                 text(title)
                     .key(format!("{prefix}-sidebar-title"))
                     .font(type_title())
@@ -245,7 +257,7 @@ fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El
             ),
         )
         .child(search)
-        .child(nav)
+        .child(col().w_full().grow(1.0).min_h(0.0).child(nav))
 }
 
 pub(crate) struct Page {
@@ -272,7 +284,7 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
         .w_full()
         .h(scaled(TITLE_H))
         .pl(SETTINGS_CONTENT_PAD_X)
-        .pr(CLOSE_PR)
+        .pr(SETTINGS_CONTENT_PAD_END)
         .gap(12.0)
         .center_y()
         .child(
@@ -302,7 +314,8 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
         .child(
             col()
                 .w_full()
-                .px(SETTINGS_CONTENT_PAD_X)
+                .pl(SETTINGS_CONTENT_PAD_X)
+                .pr(SETTINGS_CONTENT_PAD_END)
                 .pt(BODY_PT)
                 .pb(BODY_PB)
                 .child(
@@ -343,12 +356,7 @@ pub(crate) fn sheet_with_escape(
     escape: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let prefix = spec.prefix;
-    let close_btn = header_button(
-        spec.close_key,
-        spec.close_label,
-        icon_close(16.0, fg_secondary()),
-        close.clone(),
-    );
+    let close_btn = close_group(spec.close_key, spec.close_label, close.clone());
     let (w, h) = sheet_size(s);
     let body = row()
         .key(spec.key)
@@ -356,11 +364,7 @@ pub(crate) fn sheet_with_escape(
         .label(spec.title)
         .w(w)
         .h(h)
-        .padding(GAP)
-        .gap(GAP)
         .items_start()
-        .radius(RADIUS_RAISED)
-        .continuous_corners()
         .transition(modal_card_transition())
         .hit()
         .on_press(|_: &mut AppState| {})
@@ -370,6 +374,8 @@ pub(crate) fn sheet_with_escape(
     let catcher = close;
     el().key(format!("{prefix}-layer"))
         .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .pt(SETTINGS_SHEET_TOP - TOP_BAR_H)
+        .pb(SETTINGS_SHEET_BOTTOM)
         .center()
         .modal(false, escape)
         .modal_live(["top-bar"])
@@ -386,11 +392,11 @@ pub(crate) fn sheet_with_escape(
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
-    section_head_keyed(format!("set-sec-head-{title}"), title, action).px(2.0)
+    section_head_keyed(format!("set-sec-head-{title}"), title, action)
 }
 
 pub(crate) fn settings_card() -> El {
-    col().w_full().clip_rounded(RADIUS_RAISED)
+    col().w_full()
 }
 
 pub(crate) fn toggle_row(
@@ -634,11 +640,14 @@ impl Group {
         Self {
             el: col()
                 .w_full()
-                .gap(SECTION_HEAD_PAD)
                 .child(section_head(title, action))
                 .child(card),
             title: title.to_string(),
         }
+    }
+
+    pub fn into_el(self) -> El {
+        self.el
     }
 
     pub fn head_key(&self) -> String {
@@ -653,7 +662,7 @@ pub(crate) fn group(title: &str, rows: Vec<El>) -> Group {
 pub(crate) fn stack(groups: Vec<Group>) -> El {
     col()
         .w_full()
-        .gap(PAGE_X)
+        .gap(SECTION_SPACE)
         .children(groups.into_iter().map(|g| g.el))
 }
 
@@ -770,9 +779,12 @@ pub(crate) mod tests {
             let d_nav = rel(rect(&dc, "dc-set-nav-voice"), d_sheet);
             same(a_nav, d_nav, "first nav item");
             let close = rel(rect(&app, "settings-back"), a_sheet);
+            let title = rel(rect(&app, "settings-page-title"), a_sheet);
             assert!(
-                (a_sheet[2] - (close[0] + close[2]) - close[1]).abs() <= 1.0,
-                "close sits in the top-right corner: {close:?}"
+                (a_sheet[2] - (close[0] + close[2]) - exo_kit::SETTINGS_CONTENT_PAD_END).abs()
+                    <= 1.0
+                    && (close[1] + close[3] * 0.5 - (title[1] + title[3] * 0.5)).abs() <= 1.0,
+                "close sits in the top-right corner, on the title's line: {close:?} {title:?}"
             );
             let column = rect(&app, "settings-column");
             assert!(

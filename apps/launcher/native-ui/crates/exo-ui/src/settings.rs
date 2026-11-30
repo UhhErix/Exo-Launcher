@@ -2,27 +2,29 @@ use crate::pc_state::SettingsSection;
 use crate::settings_account::account_section;
 use crate::settings_privacy::{backup_section, privacy_section};
 use crate::settings_shell::{
-    Choice, Group, Page, SearchHit, SetRow, Sheet, chips, choice_row, divider, group, nav_item,
-    nav_list, row_extra, search_field, search_hits, sheet_with_escape, slider_control, stack,
-    toggle_row as shell_toggle_row,
+    Choice, Group, Page, SetRow, Sheet, chips, group, nav_item, nav_list, search_field,
+    sheet_with_escape, slider_control, stack, toggle_row as shell_toggle_row,
 };
 use crate::settings_state::{
-    DOWNLOAD_HOURS, OBS_OVERLAY_URL, PRIVACY_URL, SUPPORT_URL, SettingsSearchHit,
-    download_hours_label, search_all_settings,
+    BackupOp, DOWNLOAD_HOURS, OBS_OVERLAY_URL, SUPPORT_URL, SettingsSearchHit,
+    account_session_label, download_hours_label, search_all_settings,
 };
 use crate::settings_stores::{shaders_section, stores_section};
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SLIDER_W, SelectTrigger, good, icon_info,
-    icon_library, icon_sliders, icon_trophy, icon_user, progress_bar, scaled, select_trigger,
+    Btn, ConfirmDialog, Ground, SETTINGS_SLIDER_W, SelectMenuSpec, SelectOption, SelectTrigger,
+    fg_secondary, fg_tertiary, icon_camera, icon_camera_filled, icon_chevron_right, icon_download,
+    icon_download_filled, icon_info, icon_info_filled, icon_sliders, icon_sliders_filled,
+    icon_user, icon_user_filled, progress_bar_fill, scaled, select_menu_layers, select_trigger,
     slider_drag_fraction, slider_range, slider_track, type_detail,
 };
-use rune::{Color, El, Phase, col, el, row, text};
+use rune::{Align, Color, El, Phase, Tx, col, el, row, text};
 use std::rc::Rc;
 
-pub(crate) use crate::settings_shell::{set_btn, set_row, settings_card};
+pub(crate) use crate::settings_shell::{set_btn, set_row};
 
 const REVEAL_AT: f32 = 16.0;
+const LICENCES_URL: &str = "https://getexo.app/source";
 
 pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     match sec.tab() {
@@ -34,13 +36,18 @@ pub(crate) fn nav_label(sec: SettingsSection) -> &'static str {
     }
 }
 
-fn nav_icon(sec: SettingsSection) -> fn(f32, Color) -> El {
-    match sec.tab() {
-        SettingsSection::Library => icon_library,
-        SettingsSection::InGame => icon_trophy,
-        SettingsSection::Account => icon_user,
-        SettingsSection::About => icon_info,
-        _ => icon_sliders,
+fn nav_icon(sec: SettingsSection, active: bool) -> fn(f32, Color) -> El {
+    match (sec.tab(), active) {
+        (SettingsSection::Library, false) => icon_download,
+        (SettingsSection::Library, true) => icon_download_filled,
+        (SettingsSection::InGame, false) => icon_camera,
+        (SettingsSection::InGame, true) => icon_camera_filled,
+        (SettingsSection::Account, false) => icon_user,
+        (SettingsSection::Account, true) => icon_user_filled,
+        (SettingsSection::About, false) => icon_info,
+        (SettingsSection::About, true) => icon_info_filled,
+        (_, false) => icon_sliders,
+        (_, true) => icon_sliders_filled,
     }
 }
 
@@ -76,10 +83,11 @@ fn is_highlighted(s: &AppState, id: &str) -> bool {
     s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id)
 }
 
-fn general_groups(s: &AppState) -> Vec<Group> {
+fn exo_rows(s: &AppState) -> Vec<El> {
     let set = &s.settings;
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
-    let exo_rows = vec![
+    let size_label = text_size_label(set.text_size.as_deref().unwrap_or("normal"));
+    let mut rows = vec![
         set_row(
             "Text size",
             None,
@@ -88,8 +96,8 @@ fn general_groups(s: &AppState) -> Vec<Group> {
             select_trigger(
                 SelectTrigger::new(
                     "set-text-size-select",
-                    "Text size",
-                    text_size_label(set.text_size.as_deref().unwrap_or("normal")),
+                    format!("{size_label}, text size"),
+                    size_label,
                 )
                 .open(s.open_dropdown == Some(OpenDropdown::TextSize))
                 .gamepad_focus(gamepad_focus),
@@ -99,17 +107,18 @@ fn general_groups(s: &AppState) -> Vec<Group> {
         toggle_row(
             "set-start-win",
             "Open Exo when Windows starts",
-            None,
+            Some("Starts quietly when you sign in to Windows"),
             "startWithWindows",
             set.start_with_windows,
             is_highlighted(s, "general-startup"),
         ),
     ];
-    vec![
-        group("Exo", exo_rows),
-        group("Music", music_rows(s)),
-        backup_section(s),
-    ]
+    rows.extend(music_rows(s));
+    rows
+}
+
+fn general_groups(s: &AppState) -> Vec<Group> {
+    vec![group("Exo", exo_rows(s)), backup_section(s)]
 }
 
 fn library_groups(s: &AppState) -> Vec<Group> {
@@ -117,11 +126,11 @@ fn library_groups(s: &AppState) -> Vec<Group> {
     let mut groups = vec![
         stores_section(s),
         group(
-            "Display",
+            "Library",
             vec![toggle_row(
                 "set-lib-tools",
                 "Show tools and soundtracks",
-                None,
+                Some("Lists SDKs, servers and soundtracks beside your games"),
                 "showLibraryTools",
                 set.show_library_tools,
                 is_highlighted(s, "library-tools"),
@@ -145,6 +154,7 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
     if root.is_some() {
         folder_btns.push(
             Btn::quiet("set-install-root-reset", "Reset")
+                .aria_label("Reset install folder")
                 .disabled(picking)
                 .on_press(|s: &mut AppState| s.wp4_reset_install_folder()),
         );
@@ -154,52 +164,43 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
             "set-install-root-change",
             if picking { "Choosing…" } else { "Change" },
         )
+        .aria_label(if picking {
+            "Choosing install folder"
+        } else {
+            "Change install folder"
+        })
         .disabled(picking)
         .on_press(|s: &mut AppState| s.wp4_pick_install_folder()),
     );
 
     let hours_label = download_hours_label(set.download_hours_start, set.download_hours_end);
-    let hours_open = s.wp4.download_hours_open;
     let hours_trigger = select_trigger(
-        SelectTrigger::new("set-download-hours-select", "Download hours", hours_label)
-            .open(hours_open),
+        SelectTrigger::new(
+            "set-download-hours-select",
+            format!("{hours_label}, download hours"),
+            hours_label,
+        )
+        .open(s.wp4.download_hours_open)
+        .gamepad_focus(s.input_mode == InputMode::Gamepad),
         |s: &mut AppState, _| s.wp4.download_hours_open = !s.wp4.download_hours_open,
     );
 
-    let mut install_card = settings_card()
-        .child(set_row(
+    let installs = vec![
+        set_row(
             "Install folder",
             Some(root.unwrap_or("Exo’s Games folder")),
             s.wp4.folder_error.as_deref(),
             is_highlighted(s, "downloads-folder"),
             crate::settings_shell::controls(folder_btns),
-        ))
-        .child(divider())
-        .child(set_row(
+        ),
+        set_row(
             "Download hours",
-            None,
+            Some("Downloads run inside these hours"),
             None,
             is_highlighted(s, "downloads-hours"),
             hours_trigger,
-        ));
-
-    if hours_open {
-        let presets = DOWNLOAD_HOURS
-            .iter()
-            .map(|preset| {
-                let active = set.download_hours_start == preset.start
-                    && set.download_hours_end == preset.end;
-                Choice::new(
-                    format!("set-dl-hours-{}", preset.value),
-                    preset.label,
-                    active,
-                    move |s: &mut AppState| s.wp4_set_download_hours(preset.start, preset.end),
-                )
-                .role("button")
-            })
-            .collect();
-        install_card = install_card.child(row_extra(chips(presets)));
-    }
+        ),
+    ];
 
     let upscaler_ac = set.upscaler_anti_cheat_everywhere;
     let updates = vec![
@@ -221,10 +222,7 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
         ),
     ];
 
-    vec![
-        Group::card("Installs", None, install_card),
-        group("Updates", updates),
-    ]
+    vec![group("Installs", installs), group("Updates", updates)]
 }
 
 fn in_game_groups(s: &AppState) -> Vec<Group> {
@@ -305,20 +303,25 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
             None,
             s.wp4.achievement_preview_error.as_deref(),
             is_highlighted(s, "ingame-test"),
-            set_btn("set-ach-preview", "Show", None)
+            Btn::quiet("set-ach-preview", "Show")
+                .aria_label("Show test pop-up")
                 .on_press(|s: &mut AppState| s.wp4_preview_achievement()),
         ),
         set_row(
             "OBS overlay URL",
-            None,
+            Some(OBS_OVERLAY_URL),
             None,
             is_highlighted(s, "ingame-obs"),
-            set_btn("set-obs-copy", if copied { "Copied" } else { "Copy" }, None).on_press_tx(
-                |s: &mut AppState, tx| {
+            Btn::quiet("set-obs-copy", if copied { "Copied" } else { "Copy" })
+                .aria_label(if copied {
+                    "Copied OBS overlay URL"
+                } else {
+                    "Copy OBS overlay URL"
+                })
+                .on_press_tx(|s: &mut AppState, tx| {
                     tx.copy(OBS_OVERLAY_URL);
                     s.wp4.obs_copied_until = Some(s.wp4_now_secs() + 2.0);
-                },
-            ),
+                }),
         ),
     ];
 
@@ -345,9 +348,13 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
             None,
             is_highlighted(s, "ingame-fps-position"),
             select_trigger(
-                SelectTrigger::new("set-fps-position", "Position", pos_label)
-                    .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
-                    .gamepad_focus(gamepad_focus),
+                SelectTrigger::new(
+                    "set-fps-position",
+                    format!("{pos_label}, position"),
+                    pos_label,
+                )
+                .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
+                .gamepad_focus(gamepad_focus),
                 |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::FpsPosition),
             ),
         ));
@@ -374,21 +381,18 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
                 .checked()
             })
             .collect();
-        fps_rows.push(choice_row("Also show", None, items));
+        fps_rows.push(
+            SetRow::new("Also show")
+                .detail(Some("Shown beside frames per second"))
+                .highlight(is_highlighted(s, "ingame-fps-items"))
+                .build_stacked(chips(items)),
+        );
     }
 
     vec![
         group("Achievements", ach_rows),
         group("FPS counter", fps_rows),
     ]
-}
-
-fn yt_notification_label(raw: &str) -> &'static str {
-    if raw == "allow" { "Allow" } else { "Block" }
-}
-
-fn next_yt_notification(raw: &str) -> &'static str {
-    if raw == "allow" { "block" } else { "allow" }
 }
 
 fn music_rows(s: &AppState) -> Vec<El> {
@@ -406,59 +410,51 @@ fn music_rows(s: &AppState) -> Vec<El> {
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let mut rows = vec![set_row(
         "Music service",
-        None,
+        Some("The Music room plays through it"),
         s.wp4.web_prefs_error.as_deref(),
         is_highlighted(s, "music-service"),
         select_trigger(
-            SelectTrigger::new("set-music-service-select", "Music service", current)
-                .open(s.open_dropdown == Some(OpenDropdown::MusicService))
-                .gamepad_focus(gamepad_focus),
+            SelectTrigger::new(
+                "set-music-service-select",
+                format!("{current}, music service"),
+                current,
+            )
+            .open(s.open_dropdown == Some(OpenDropdown::MusicService))
+            .gamepad_focus(gamepad_focus),
             |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::MusicService),
         ),
     )];
     if is_youtube {
-        let notif = web_prefs
-            .map(|p| p.notifications.as_str())
-            .filter(|v| !v.is_empty())
-            .unwrap_or("ask");
-        let next = next_yt_notification(notif);
-        rows.push(set_row(
-            "YouTube Music notifications",
-            None,
-            None,
-            is_highlighted(s, "music-yt-notifications"),
-            Btn::quiet("set-yt-notifications", yt_notification_label(notif))
-                .disabled(s.wp4.web_prefs_saving)
-                .on_press(move |s: &mut AppState| s.wp4_set_web_notifications(next)),
-        ));
+        let allowed = web_prefs.is_some_and(|p| p.notifications == "allow");
+        let saving = s.wp4.web_prefs_saving;
+        let next = if allowed { "block" } else { "allow" };
+        rows.push(
+            SetRow::new("YouTube Music notifications")
+                .detail(Some(if saving {
+                    "Saving…"
+                } else if allowed {
+                    "Allowed"
+                } else {
+                    "Blocked"
+                }))
+                .highlight(is_highlighted(s, "music-yt-notifications"))
+                .control(
+                    exo_kit::Switch::new(
+                        "set-yt-notifications",
+                        "YouTube Music notifications",
+                        allowed,
+                    )
+                    .disabled(saving)
+                    .on_press(move |s: &mut AppState| s.wp4_set_web_notifications(next)),
+                )
+                .build(),
+        );
     }
     rows
 }
 
-fn about_link(
-    key: &'static str,
-    label: &'static str,
-    on_press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    Btn::plain(key, label).on_press(on_press)
-}
-
 pub(crate) fn about_details_text(s: &AppState) -> String {
-    let raw_ver = s
-        .settings
-        .app_version
-        .as_deref()
-        .or_else(|| {
-            s.pc.system_about
-                .as_ref()
-                .and_then(|a| a.version.as_deref())
-        })
-        .or_else(|| {
-            s.pc.update_check
-                .as_ref()
-                .and_then(|u| u.current.as_deref())
-        })
-        .filter(|v| !v.is_empty());
+    let raw_ver = app_version(s);
     let mut lines = Vec::new();
     match raw_ver {
         Some(v) => lines.push(format!(
@@ -487,9 +483,8 @@ pub(crate) fn about_details_text(s: &AppState) -> String {
     lines.join("\n")
 }
 
-fn about_groups(s: &AppState) -> Vec<Group> {
-    let ver = s
-        .settings
+fn app_version(s: &AppState) -> Option<&str> {
+    s.settings
         .app_version
         .as_deref()
         .or_else(|| {
@@ -501,23 +496,65 @@ fn about_groups(s: &AppState) -> Vec<Group> {
             s.pc.update_check
                 .as_ref()
                 .and_then(|u| u.current.as_deref())
-        });
+        })
+        .filter(|v| !v.is_empty())
+}
+
+fn update_status(s: &AppState) -> Option<&'static str> {
+    if s.pc.checking_update {
+        return Some("Checking for updates");
+    }
+    let check = s.pc.update_check.as_ref()?;
+    if check.update_available {
+        Some("Update available")
+    } else if check.already_latest {
+        Some("Up to date")
+    } else {
+        None
+    }
+}
+
+fn version_footer(s: &AppState) -> Option<El> {
+    let version = app_version(s)?;
+    let mut words = format!("Exo {}", crate::whats_new::version_label(version));
+    if let Some(status) = update_status(s) {
+        words = format!("{words} · {status}");
+    }
+    Some(
+        el().key("settings-version").w_full().px(12.0).child(
+            text(words)
+                .font(type_detail())
+                .color(fg_tertiary())
+                .w_full()
+                .wrap(),
+        ),
+    )
+}
+
+fn about_row(s: &AppState, id: &str, label: &str, detail: Option<&str>, control: El) -> El {
+    SetRow::new(label)
+        .detail(detail)
+        .highlight(is_highlighted(s, id))
+        .control(control)
+        .build()
+}
+
+fn about_groups(s: &AppState) -> Vec<Group> {
     let upd_avail =
         s.pc.update_check
             .as_ref()
             .is_some_and(|u| u.update_available);
-    let upd_title = match ver {
-        Some(v) if !v.is_empty() => {
-            format!("Exo Launcher {}", crate::whats_new::version_label(v))
-        }
-        _ => "Exo Launcher".to_string(),
+    let upd_title = match app_version(s) {
+        Some(v) => format!("Exo Launcher {}", crate::whats_new::version_label(v)),
+        None => "Exo Launcher".to_string(),
     };
-    let upd_status_note = s
+    let upd_note = s
         .wp4
         .update_note
         .as_ref()
         .filter(|n| !n.error)
-        .map(|n| n.text.clone());
+        .map(|n| n.text.clone())
+        .or_else(|| update_status(s).map(str::to_string));
     let upd_err = s
         .wp4
         .update_note
@@ -525,122 +562,135 @@ fn about_groups(s: &AppState) -> Vec<Group> {
         .filter(|n| n.error)
         .map(|n| n.text.as_str());
 
-    let mut card = settings_card().child(
+    let mut rows = vec![
         SetRow::new(&upd_title)
             .key("about-updates")
-            .detail(upd_status_note.as_deref())
+            .detail(upd_note.as_deref())
             .error(upd_err)
             .highlight(is_highlighted(s, "about-updates"))
-            .control(
-                row()
-                    .gap(10.0)
-                    .center_y()
-                    .children((!upd_avail).then(|| {
-                        Btn::quiet(
-                            "set-check-upd",
-                            if s.pc.checking_update {
-                                "Checking…"
-                            } else {
-                                "Check for updates"
-                            },
-                        )
-                        .disabled(s.pc.checking_update)
-                        .on_press(|s: &mut AppState| s.check_app_update())
-                    }))
-                    .children(upd_avail.then(|| {
-                        Btn::primary("set-install-upd", "Install update")
-                            .on_press(|s: &mut AppState| s.install_app_update())
-                    })),
-            )
+            .below(s.pc.update_progress.as_ref().map(|prog| {
+                let pct = (prog.percent.unwrap_or(0.0) / 100.0).clamp(0.0, 1.0) as f32;
+                col()
+                    .key("about-update-progress")
+                    .w_full()
+                    .pt(10.0)
+                    .gap(6.0)
+                    .child(
+                        text(prog.status.clone())
+                            .font(type_detail())
+                            .color(fg_secondary()),
+                    )
+                    .child(progress_bar_fill(pct))
+            }))
+            .control(if upd_avail {
+                Btn::primary("set-install-upd", "Install update")
+                    .on_press(|s: &mut AppState| s.install_app_update())
+            } else {
+                Btn::quiet(
+                    "set-check-upd",
+                    if s.pc.checking_update {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    },
+                )
+                .disabled(s.pc.checking_update)
+                .on_press(|s: &mut AppState| s.check_app_update())
+            })
             .build(),
-    );
+    ];
 
-    if let Some(ref prog) = s.pc.update_progress {
-        let pct = (prog.percent.unwrap_or(0.0) / 100.0).clamp(0.0, 1.0) as f32;
-        card = card.child(row_extra(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(text(prog.status.clone()).font(type_detail()).color(good()))
-                .child(progress_bar(320.0, pct)),
-        ));
-    }
+    rows.push(about_row(
+        s,
+        "about-changelog",
+        "Changelog",
+        Some("What changed in each version"),
+        Btn::quiet("set-about-changelog", "Open")
+            .aria_label("Open changelog")
+            .on_press(|s: &mut AppState| s.open_whats_new_all()),
+    ));
+    rows.push(about_row(
+        s,
+        "about-tour",
+        "Guided tour",
+        Some("A short walk through every room"),
+        Btn::quiet("set-about-tour", "Take the tour").on_press(|s: &mut AppState| s.start_tour()),
+    ));
+    rows.push(about_row(
+        s,
+        "about-report",
+        "Report a problem",
+        Some("Send a bug report or feedback to the Exo team"),
+        Btn::quiet("set-about-report", "Report a problem")
+            .on_press(|s: &mut AppState| s.wp4_open_report()),
+    ));
 
-    let caches_busy = s.wp4.caches_busy;
     let details_copied = s
         .wp4
         .about_details_copied_until
         .is_some_and(|until| s.wp4_now_secs() < until);
     let details_payload = about_details_text(s);
-    card = card
-        .child(divider())
-        .child(set_row(
-            "Clear caches",
-            s.wp4.caches_done.then_some("Caches cleared."),
-            s.wp4.caches_error.as_deref(),
-            is_highlighted(s, "about-caches"),
-            Btn::quiet(
-                "set-clear-caches",
-                if caches_busy { "Clearing…" } else { "Clear" },
-            )
-            .disabled(caches_busy)
-            .on_press(|s: &mut AppState| s.wp4_clear_caches()),
-        ))
-        .child(divider())
-        .child(set_row(
-            "Report a problem",
-            Some("Send a bug report or feedback to the Exo team."),
-            None,
-            is_highlighted(s, "about-report"),
-            Btn::quiet("set-about-report", "Report a problem")
-                .on_press(|s: &mut AppState| s.wp4_open_report()),
-        ))
-        .child(divider())
-        .child(
-            row()
-                .w_full()
-                .px(SETTINGS_ROW_PAD_X - 4.0)
-                .py(SETTINGS_ROW_PAD_Y)
-                .gap(8.0)
-                .center_y()
-                .flex_wrap()
-                .child(
-                    Btn::plain(
-                        "set-about-copy-details",
-                        if details_copied {
-                            "Copied details"
-                        } else {
-                            "Copy details"
-                        },
-                    )
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        tx.copy(details_payload.clone());
-                        s.wp4.about_details_copied_until = Some(s.wp4_now_secs() + 2.0);
-                    }),
-                )
-                .child(about_link(
-                    "set-about-tour",
-                    "Take the tour",
-                    |s: &mut AppState| s.start_tour(),
-                ))
-                .child(about_link(
-                    "set-about-changelog",
-                    "Changelog",
-                    |s: &mut AppState| s.open_whats_new_all(),
-                ))
-                .child(about_link(
-                    "set-about-privacy",
-                    "Privacy",
-                    |s: &mut AppState| s.wp4_open_url(PRIVACY_URL),
-                ))
-                .child(about_link(
-                    "set-about-support",
-                    "Support Exo",
-                    |s: &mut AppState| s.wp4_open_url(SUPPORT_URL),
-                )),
-        );
+    rows.push(about_row(
+        s,
+        "about-details",
+        "Version details",
+        Some("Exo, Windows and graphics versions for a report"),
+        Btn::quiet(
+            "set-about-copy-details",
+            if details_copied {
+                "Copied details"
+            } else {
+                "Copy details"
+            },
+        )
+        .on_press_tx(move |s: &mut AppState, tx| {
+            tx.copy(details_payload.clone());
+            s.wp4.about_details_copied_until = Some(s.wp4_now_secs() + 2.0);
+        }),
+    ));
 
-    vec![Group::card("App", None, card), privacy_section(s)]
+    let caches_busy = s.wp4.caches_busy;
+    rows.push(
+        SetRow::new("Clear caches")
+            .detail(s.wp4.caches_done.then_some("Caches cleared."))
+            .error(s.wp4.caches_error.clone())
+            .highlight(is_highlighted(s, "about-caches"))
+            .control(
+                Btn::quiet(
+                    "set-clear-caches",
+                    if caches_busy { "Clearing…" } else { "Clear" },
+                )
+                .aria_label(if caches_busy {
+                    "Clearing caches"
+                } else {
+                    "Clear caches"
+                })
+                .disabled(caches_busy)
+                .on_press(|s: &mut AppState| s.wp4_clear_caches()),
+            )
+            .build(),
+    );
+
+    rows.push(about_row(
+        s,
+        "about-licences",
+        "Licences and source",
+        Some("The open-source parts Exo ships and where their code is"),
+        Btn::quiet("set-about-licences", "View")
+            .aria_label("View licences and source")
+            .on_press(|s: &mut AppState| s.wp4_open_url(LICENCES_URL)),
+    ));
+    rows.push(about_row(
+        s,
+        "about-support",
+        "Support Exo",
+        None,
+        Btn::quiet("set-about-support", "Open")
+            .aria_label("Open Support Exo")
+            .on_press(|s: &mut AppState| s.wp4_open_url(SUPPORT_URL)),
+    ));
+
+    vec![group("Exo", rows), privacy_section(s)]
 }
 
 fn tab_groups(s: &AppState, at: SettingsSection) -> (Vec<Group>, Option<String>) {
@@ -668,69 +718,126 @@ fn reveal_marker(target: String) -> El {
         })
 }
 
+fn result_row(
+    key: String,
+    label: &'static str,
+    place: String,
+    on_press: impl Fn(&mut AppState) + 'static,
+) -> El {
+    SetRow::new(label)
+        .key(key)
+        .detail(Some(place))
+        .control(
+            row()
+                .size(16.0, 16.0)
+                .center()
+                .child(icon_chevron_right(16.0, fg_secondary())),
+        )
+        .on_press(on_press)
+}
+
+fn search_results(query: &str) -> El {
+    let hits = search_all_settings(query);
+    if hits.is_empty() {
+        return col()
+            .key("settings-search-empty")
+            .w_full()
+            .py(18.0)
+            .gap(4.0)
+            .child(
+                text(format!("No settings match “{query}”"))
+                    .font(exo_kit::type_row_title())
+                    .color(exo_kit::FG)
+                    .w_full()
+                    .wrap(),
+            )
+            .child(
+                text("Try another word, or pick a section on the left.")
+                    .font(type_detail())
+                    .color(fg_tertiary())
+                    .w_full()
+                    .wrap(),
+            );
+    }
+    let count = hits.len();
+    let rows: Vec<El> = hits
+        .into_iter()
+        .map(|hit| match hit {
+            SettingsSearchHit::Exo(entry) => result_row(
+                format!("set-hit-{}", entry.id),
+                entry.label,
+                entry.page_label.to_string(),
+                move |s: &mut AppState| s.wp4_jump_to_setting(entry),
+            ),
+            SettingsSearchHit::Discord {
+                idx,
+                label,
+                page,
+                page_label,
+            } => result_row(
+                format!("set-hit-discord-{idx}"),
+                label,
+                page_label.to_string(),
+                move |s: &mut AppState| s.open_discord_settings_at(page, Some(label)),
+            ),
+        })
+        .collect();
+    let title = if count == 1 {
+        "1 result".to_string()
+    } else {
+        format!("{count} results")
+    };
+    group(&title, rows).into_el().key("settings-search-hits")
+}
+
 pub fn view(s: &AppState) -> El {
-    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
+    let _ground = exo_kit::GroundScope::enter(Ground::Raised);
     let at = s.pc.settings_section;
     let tab = at.tab();
     let q = s.pc.settings_query.text.trim().to_string();
-    let nav = if q.is_empty() {
-        nav_list(
-            SettingsSection::TABS
-                .into_iter()
-                .map(|sec| {
-                    let active = tab == sec;
-                    let item = nav_item(
-                        "settings",
-                        sec.key(),
-                        nav_label(sec),
-                        nav_icon(sec),
-                        active,
-                        move |s: &mut AppState| {
-                            s.pc.settings_section = sec;
-                            s.wp4.reveal = None;
-                            s.pc.settings_query.text.clear();
-                            s.pc.settings_query.sync_invariants();
-                        },
-                    );
-                    if active { item.autofocus() } else { item }
-                })
-                .collect(),
-        )
+    let tabs = nav_list(
+        SettingsSection::TABS
+            .into_iter()
+            .map(|sec| {
+                let active = tab == sec && q.is_empty();
+                let item = nav_item(
+                    "settings",
+                    sec.key(),
+                    nav_label(sec),
+                    nav_icon(sec, active),
+                    active,
+                    move |s: &mut AppState| {
+                        s.pc.settings_section = sec;
+                        s.wp4.reveal = None;
+                        s.pc.settings_query.text.clear();
+                        s.pc.settings_query.sync_invariants();
+                    },
+                );
+                if active { item.autofocus() } else { item }
+            })
+            .collect(),
+    );
+    let nav = col()
+        .w_full()
+        .h_full()
+        .justify_between()
+        .child(tabs)
+        .children(version_footer(s));
+
+    let (pane, title, body) = if q.is_empty() {
+        let (groups, anchor) = tab_groups(s, at);
+        let body = col()
+            .w_full()
+            .children(s.wp4.reveal.clone().or(anchor).map(reveal_marker))
+            .child(stack(groups));
+        (format!("{tab:?}"), nav_label(tab).to_string(), body)
     } else {
-        search_hits(
-            "settings",
-            search_all_settings(&q)
-                .into_iter()
-                .map(|hit| match hit {
-                    SettingsSearchHit::Exo(entry) => SearchHit {
-                        key: format!("set-hit-{}", entry.id),
-                        label: entry.label,
-                        page_label: entry.page_label,
-                        on_press: Rc::new(move |s: &mut AppState| s.wp4_jump_to_setting(entry)),
-                    },
-                    SettingsSearchHit::Discord {
-                        idx,
-                        label,
-                        page,
-                        page_label,
-                    } => SearchHit {
-                        key: format!("set-hit-discord-{idx}"),
-                        label,
-                        page_label,
-                        on_press: Rc::new(move |s: &mut AppState| {
-                            s.open_discord_settings_at(page, Some(label));
-                        }),
-                    },
-                })
-                .collect(),
+        (
+            "Search".to_string(),
+            "Search".to_string(),
+            search_results(&q),
         )
     };
-
-    let (groups, anchor) = tab_groups(s, at);
-    let body = col()
-        .w_full()
-        .children(s.wp4.reveal.clone().or(anchor).map(reveal_marker))
-        .child(stack(groups));
 
     sheet_with_escape(
         s,
@@ -747,8 +854,8 @@ pub fn view(s: &AppState) -> El {
             ),
             nav,
             page: Page {
-                pane: format!("{tab:?}"),
-                title: nav_label(tab).to_string(),
+                pane,
+                title,
                 action: None,
                 body,
             },
@@ -758,6 +865,168 @@ pub fn view(s: &AppState) -> El {
         |s: &mut AppState| s.close_settings(),
         |s: &mut AppState| s.dismiss_settings_escape(),
     )
+}
+
+fn confirm(
+    key: &str,
+    title: impl Into<String>,
+    action: &str,
+    body: &str,
+    destructive: bool,
+    on_cancel: impl Fn(&mut AppState) + 'static,
+    on_confirm: impl Fn(&mut AppState) + 'static,
+) -> ConfirmDialog<AppState> {
+    ConfirmDialog::new(
+        key,
+        title,
+        action,
+        move |s: &mut AppState, _: &mut Tx| on_cancel(s),
+        move |s: &mut AppState, _: &mut Tx| on_confirm(s),
+    )
+    .body(body)
+    .destructive(destructive)
+}
+
+fn confirm_dialog(s: &AppState) -> Option<El> {
+    match s.pc.settings_section.tab() {
+        SettingsSection::General if s.wp4.backup_confirm_import => Some(
+            confirm(
+                "set-import",
+                "Replace data and restart?",
+                "Replace and restart",
+                "Exo replaces its settings, folders, covers and playtime with the backup you choose, then restarts.",
+                true,
+                |s| s.wp4.backup_confirm_import = false,
+                |s| s.wp4_run_backup(BackupOp::Import),
+            )
+            .build(),
+        ),
+        SettingsSection::About if s.wp4.privacy_confirming => Some(
+            confirm(
+                "set-privacy",
+                "Delete your app data?",
+                "Delete data",
+                "Exo asks its server to delete the anonymous app data sent from this PC.",
+                true,
+                |s| s.wp4.privacy_confirming = false,
+                |s| s.wp4_delete_telemetry_data(),
+            )
+            .build(),
+        ),
+        SettingsSection::Library => {
+            let key = s.wp4.epic_confirm_remove.clone()?;
+            let name = s
+                .wp4
+                .store_accounts
+                .as_ref()?
+                .epic
+                .added
+                .iter()
+                .find(|a| a.key == key)
+                .map(|a| a.name.clone())?;
+            Some(
+                confirm(
+                    "epic-rem",
+                    format!("Remove {name}?"),
+                    "Remove account",
+                    "Exo signs this Epic account out and forgets it on this PC.",
+                    true,
+                    |s| s.wp4.epic_confirm_remove = None,
+                    move |s| s.wp4_epic_remove_added(key.clone()),
+                )
+                .build(),
+            )
+        }
+        SettingsSection::Account if s.wp4.account_sign_out_confirm => Some(
+            confirm(
+                "set-signout",
+                "Sign out of this PC?",
+                "Sign out",
+                "Your games and settings stay on this PC. Syncing stops until you sign in again.",
+                false,
+                |s| s.wp4.account_sign_out_confirm = false,
+                |s| s.wp4_account_sign_out(),
+            )
+            .cancel_label("Keep this PC signed in")
+            .build(),
+        ),
+        SettingsSection::Account => {
+            let device = s.wp4.account_session_confirm_remove.clone()?;
+            let label = s
+                .wp4
+                .account_sessions
+                .as_ref()?
+                .iter()
+                .find(|p| p.device == device)
+                .map(account_session_label)?;
+            Some(
+                confirm(
+                    "set-acct-rev",
+                    format!("Sign out {label}?"),
+                    "Sign out PC",
+                    "That PC stops syncing until you sign in on it again.",
+                    true,
+                    |s| s.wp4.account_session_confirm_remove = None,
+                    move |s| s.wp4_revoke_account_session(device.clone()),
+                )
+                .build(),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn download_hours_menu(s: &AppState) -> Vec<El> {
+    if !s.wp4.download_hours_open || s.pc.settings_section.tab() != SettingsSection::Library {
+        return Vec::new();
+    }
+    let set = &s.settings;
+    let selected = DOWNLOAD_HOURS
+        .iter()
+        .find(|p| p.start == set.download_hours_start && p.end == set.download_hours_end)
+        .map_or("", |p| p.value);
+    select_menu_layers(SelectMenuSpec {
+        id: "set-dl-hours".into(),
+        trigger_key: "set-download-hours-select".into(),
+        selected: selected.into(),
+        options: DOWNLOAD_HOURS
+            .iter()
+            .map(|p| SelectOption::new(p.value, p.label))
+            .collect(),
+        width: 220.0,
+        align: Align::End,
+        gamepad_focus: s.input_mode == InputMode::Gamepad,
+        on_select: Rc::new(|s: &mut AppState, value: &str, _: &mut Tx| {
+            if let Some(preset) = DOWNLOAD_HOURS.iter().find(|p| p.value == value) {
+                s.wp4_set_download_hours(preset.start, preset.end);
+            }
+        }),
+        on_dismiss: Rc::new(|s: &mut AppState, _: &mut Tx| s.wp4.download_hours_open = false),
+    })
+}
+
+impl AppState {
+    pub fn dismiss_settings_dialog(&mut self) -> bool {
+        let wp4 = &mut self.wp4;
+        std::mem::take(&mut wp4.backup_confirm_import)
+            || std::mem::take(&mut wp4.privacy_confirming)
+            || std::mem::take(&mut wp4.account_sign_out_confirm)
+            || wp4.epic_confirm_remove.take().is_some()
+            || wp4.account_session_confirm_remove.take().is_some()
+    }
+}
+
+pub fn layers(s: &AppState) -> Vec<El> {
+    if !s.settings_open {
+        return Vec::new();
+    }
+    let _ground = exo_kit::GroundScope::enter(Ground::Raised);
+    let mut out = download_hours_menu(s);
+    if s.pc.settings_query.text.trim().is_empty() {
+        out.extend(crate::captures::settings_menu_layers(s));
+        out.extend(confirm_dialog(s));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -849,7 +1118,7 @@ mod tests {
         let side = rect(&rt, "settings-sidebar");
         let scroll = rect(&rt, "settings-scroll");
         assert!(
-            scroll[0] > side[0] + side[2],
+            scroll[0] >= side[0] + side[2] - 0.5,
             "column sits right of the sidebar"
         );
         assert!(rt.find("set-discord-layout-exo").is_none());
@@ -1336,7 +1605,19 @@ mod tests {
             ),
             (
                 SettingsSection::About,
-                &["Exo Launcher", "Clear caches", "What's sent", "Delete data"],
+                &[
+                    "Exo Launcher",
+                    "Changelog",
+                    "Guided tour",
+                    "Report a problem",
+                    "Version details",
+                    "Clear caches",
+                    "Licences and source",
+                    "Support Exo",
+                    "What's sent",
+                    "Delete my data",
+                    "Privacy policy",
+                ],
             ),
         ];
 
@@ -1398,7 +1679,6 @@ mod tests {
     #[test]
     fn closing_settings_clears_search_and_disabled_buttons_ignore_clicks() {
         let mut s = app_settings(SettingsSection::About);
-        s.pc.settings_query = rune::TextEdit::new("cache");
         s.wp4.caches_busy = true;
         s.pc.system_about = Some(exo_rpc::SystemAbout {
             version: Some("v4.0.0+16da8f0b".into()),
@@ -1431,12 +1711,17 @@ mod tests {
             "What's sent payload overflowed settings scroll: payload={payload:?} scroll={scroll:?}"
         );
 
+        rt.update(|_, tx| tx.scroll_key_to("set-clear-caches", 120.0));
+        rt.frame(0.1);
+        rt.settle_all();
+        rt.frame(0.15);
         tap(&mut rt, "set-clear-caches", 0.2);
         assert!(
             !rt.state.wp4.caches_done,
             "busy Clear caches button must not fire"
         );
 
+        rt.update(|s, _| s.pc.settings_query = rune::TextEdit::new("cache"));
         rt.update(|s, _| s.close_settings());
         assert!(
             rt.state.pc.settings_query.text.is_empty(),
@@ -1484,7 +1769,7 @@ mod tests {
         });
         s2.wp4.account_passkey_busy = true;
         let mut rt2 = settled(s2, (1280.0, 800.0));
-        tap(&mut rt2, "set-acct-passkey-remove", 0.2);
+        tap(&mut rt2, "set-acct-passkey-remove-pk-1", 0.2);
         assert!(
             rt2.state.wp4.account_passkey_error.is_none(),
             "busy passkey remove button must not fire"

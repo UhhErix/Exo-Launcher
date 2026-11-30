@@ -1,17 +1,16 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
-    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT, Material,
-    RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, activity_bar, bad, fg_secondary,
-    focus_ring_color, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close, material,
-    pressed_fill, scaled, selected_fill, type_body, type_detail, type_section,
+    Btn, CONTROL_GAP, FG, Ground, IconBtn, MOTION_IN, MOTION_OUT, NOTICE_AVATAR, NOTICE_W,
+    RADIUS_MENU_ROW, RADIUS_PILL, ROW_PRESS_SCALE, Toast, activity_bar, bad, fg_secondary,
+    fg_tertiary, focus_rings, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close,
+    icon_download, pressed_fill, scaled, selected_fill, toast_action, type_section,
 };
 use exo_rpc::HostEvent;
-use rune::{Cursor, El, Phase, Spring, SpringPair, SurfaceFit, Transition, col, el, row, text};
+use rune::{Cursor, El, Phase, Spring, SpringPair, SurfaceFit, Transition, col, el, text};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-pub const TOAST_WIDTH: f32 = 340.0;
 pub const SWIPE_DISMISS_DX: f32 = 106.0;
 pub const SWIPE_DISMISS_VX: f32 = 420.0;
 const SWIPE_MIN_DX: f32 = -24.0;
@@ -878,110 +877,79 @@ fn toast_transition() -> Transition {
     Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_IN))
 }
 
+fn toast_leading(s: &AppState, item: &NoticeItem, scale: f32) -> El {
+    if item.avatar_url.is_some() || item.avatar_initial.is_some() {
+        if let Some(ref url) = item.avatar_url
+            && let Some(img) = s.discord_remote_image_sized(url, NOTICE_AVATAR, scale)
+        {
+            return el()
+                .size(NOTICE_AVATAR, NOTICE_AVATAR)
+                .radius(RADIUS_PILL)
+                .clip_rounded(RADIUS_PILL)
+                .pixels_fit(img.pixels(), SurfaceFit::Fill);
+        }
+        let init = item.avatar_initial.clone().unwrap_or_else(|| "?".into());
+        return el()
+            .size(NOTICE_AVATAR, NOTICE_AVATAR)
+            .radius(RADIUS_PILL)
+            .fill(selected_fill())
+            .center()
+            .child(text(init).font(type_section()).color(FG));
+    }
+    let icon = match item.tone {
+        NoticeTone::Good => icon_check(16.0, good()),
+        NoticeTone::Bad => icon_alert(16.0, bad()),
+        NoticeTone::Neutral if item.progress.is_some() => icon_download(16.0, fg_tertiary()),
+        NoticeTone::Neutral => icon_bell(16.0, fg_tertiary()),
+    };
+    el().size(16.0, 16.0).center().child(icon)
+}
+
 fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
     let id = item.id;
     let drag_x = item.drag_x;
     let drag_opacity = (1.0 - drag_x.max(0.0) / 220.0).clamp(0.15, 1.0);
 
-    let leading = if item.avatar_url.is_some() || item.avatar_initial.is_some() {
-        if let Some(ref url) = item.avatar_url
-            && let Some(img) = s.discord_remote_image_sized(url, 36.0, scale)
-        {
-            el().size(36.0, 36.0)
-                .radius(RADIUS_PILL)
-                .clip_rounded(RADIUS_PILL)
-                .pixels_fit(img.pixels(), SurfaceFit::Fill)
-        } else {
-            let init = item.avatar_initial.clone().unwrap_or_else(|| "?".into());
-            el().size(36.0, 36.0)
-                .radius(RADIUS_PILL)
-                .fill(selected_fill())
-                .center()
-                .child(text(init).font(type_section()).color(FG))
-        }
-    } else {
-        let icon = match item.tone {
-            NoticeTone::Good => icon_check(17.0, good()),
-            NoticeTone::Bad => icon_alert(17.0, bad()),
-            NoticeTone::Neutral => icon_bell(17.0, fg_secondary()),
-        };
-        el().size(20.0, 20.0).center().child(icon)
-    };
-
-    let mut text_col = col().grow(1.0).min_w(0.0).gap(2.0);
-    if let Some(ref title) = item.title {
-        let mut head = row().w_full().gap(6.0).center_y().child(
-            text(title.clone())
-                .font(type_section())
-                .color(FG)
-                .truncate(),
-        );
+    let mut toast = Toast::new(
+        format!("notice-{id}"),
+        item.title.clone().unwrap_or_else(|| item.text.clone()),
+    )
+    .wrapping()
+    .icon(toast_leading(s, item, scale));
+    if item.title.is_some() {
+        toast = toast.body(item.text.clone());
+        let mut note = Vec::new();
         if item.count > 1 {
-            head = head.child(
-                text(format!("{} new", item.count))
-                    .font(type_detail().features("'tnum' 1"))
-                    .color(fg_secondary()),
-            );
+            note.push(format!("{} new", item.count));
         }
-        if let Some(ref wh) = item.where_label {
-            head = head.child(
-                text(wh.clone())
-                    .font(type_detail())
-                    .color(fg_secondary())
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
-            );
-        }
-        text_col = text_col.child(head);
+        note.extend(item.where_label.clone());
+        toast = toast.note(note.join(" · "));
     }
-
-    let body_color = if item.tone == NoticeTone::Bad {
-        bad()
-    } else if item.title.is_some() {
-        fg_secondary()
-    } else {
-        FG
-    };
-    text_col = text_col.child(
-        text(item.text.clone())
-            .font(type_body())
-            .color(body_color)
-            .w_full()
-            .wrap(),
-    );
-
-    let mut main_area = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(10.0)
-        .center_y()
-        .child(leading)
-        .child(text_col);
 
     if let Some(ref open_kind) = item.on_open {
         let okind = open_kind.clone();
-        main_area = main_area
-            .key(format!("notice-open-{id}"))
-            .role("button")
-            .label(item.title.clone().unwrap_or_else(|| item.text.clone()))
-            .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hit()
-            .cursor(Cursor::Pointer)
-            .press_on_down()
-            .press_scale(ROW_PRESS_SCALE)
-            .px(6.0)
-            .py(4.0)
-            .radius(RADIUS_SMALL)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .motion(MOTION_OUT)
-            .on_press(move |s: &mut AppState| s.execute_notice_open(id, okind.clone()));
+        let label = item.title.clone().unwrap_or_else(|| item.text.clone());
+        toast = toast.main(move |main| {
+            focus_rings(
+                main.key(format!("notice-open-{id}"))
+                    .role("button")
+                    .label(label)
+                    .focusable(true)
+                    .hit()
+                    .cursor(Cursor::Pointer)
+                    .press_on_down()
+                    .press_scale(ROW_PRESS_SCALE)
+                    .radius(RADIUS_MENU_ROW)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
+                    .on_press(move |s: &mut AppState| s.execute_notice_open(id, okind.clone())),
+                RADIUS_MENU_ROW,
+            )
+        });
     }
 
-    let mut end_col = row().gap(6.0).center_y();
     if let Some(ref action) = item.action {
         let confirm_key = format!("notice-act-{id}");
         let armed = action.confirm.is_some() && s.is_confirm_armed(&confirm_key);
@@ -992,14 +960,11 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         };
         let act_kind = action.kind.clone();
         let has_confirm = action.confirm.is_some();
-        let act_btn = if action.danger {
-            Btn::destructive(confirm_key.clone(), label)
-        } else if action.primary || armed {
-            Btn::primary(confirm_key.clone(), label)
+        let button = if armed && !action.danger {
+            Btn::primary(confirm_key.clone(), label).compact()
         } else {
-            Btn::quiet(confirm_key.clone(), label)
+            toast_action(confirm_key.clone(), label, action.danger)
         }
-        .compact()
         .busy(action.busy)
         .on_press_tx(move |s: &mut AppState, tx| {
             if has_confirm && !s.is_confirm_armed(&confirm_key) {
@@ -1011,81 +976,66 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
                 s.execute_notice_action(act_kind.clone());
             }
         });
-        end_col = end_col.child(act_btn);
+        toast = toast.action(button);
     }
 
     if !item.lasting {
-        let close_btn = IconBtn::plain(
-            format!("notice-close-{id}"),
-            "Dismiss notice",
-            icon_close(13.0, fg_secondary()),
-        )
-        .compact()
-        .on_press_tx(move |s: &mut AppState, tx| {
-            tx.animated();
-            s.dismiss_notice(id);
-        });
-        end_col = end_col.child(close_btn);
+        toast = toast.trailing(
+            IconBtn::plain(
+                format!("notice-close-{id}"),
+                "Dismiss notice",
+                icon_close(16.0, fg_secondary()),
+            )
+            .ground(Ground::Glass)
+            .compact()
+            .on_press_tx(move |s: &mut AppState, tx| {
+                tx.animated();
+                s.dismiss_notice(id);
+            }),
+        );
     }
 
-    let content_row = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .pl(if item.on_open.is_some() { 6.0 } else { 12.0 })
-        .pr(12.0)
-        .py(if item.on_open.is_some() { 6.0 } else { 10.0 })
-        .child(main_area)
-        .child(end_col);
-
-    let mut card_col = col().w_full().max_h(scaled(220.0)).child(content_row);
     if let Some(prog) = item.progress {
-        card_col = card_col.child(
+        toast = toast.below(
             el().key(format!("notice-progress-{id}"))
                 .w_full()
-                .px(12.0)
-                .pb(10.0)
                 .child(activity_bar(prog)),
         );
     }
 
-    let mut card = material(
-        col()
-            .key(format!("notice-{id}"))
-            .w(TOAST_WIDTH)
-            .continuous_corners()
-            .hit(),
-        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
-        crate::shell::top_bar_backdrop(s),
-    )
-    .role(if item.tone == NoticeTone::Bad {
-        "alert"
-    } else {
-        "status"
-    })
-    .label(item.text.clone())
-    .cursor(if item.dragging {
-        Cursor::Grabbing
-    } else {
-        Cursor::Grab
-    })
-    .offset(drag_x, 0.0)
-    .offset_motion(if item.dragging {
-        Spring::NONE
-    } else {
-        MOTION_IN
-    })
-    .opacity(drag_opacity)
-    .opacity_motion(if item.dragging {
-        Spring::NONE
-    } else {
-        MOTION_IN
-    })
-    .transition(toast_transition())
-    .on_hover_change(move |s: &mut AppState, hovering, tx| {
-        s.set_notice_hovered(id, hovering, tx);
-    })
-    .child(card_col);
+    let mut card = toast
+        .build()
+        .w(NOTICE_W)
+        .max_h(scaled(220.0))
+        .continuous_corners()
+        .hit()
+        .role(if item.tone == NoticeTone::Bad {
+            "alert"
+        } else {
+            "status"
+        })
+        .label(item.text.clone())
+        .cursor(if item.dragging {
+            Cursor::Grabbing
+        } else {
+            Cursor::Grab
+        })
+        .offset(drag_x, 0.0)
+        .offset_motion(if item.dragging {
+            Spring::NONE
+        } else {
+            MOTION_IN
+        })
+        .opacity(drag_opacity)
+        .opacity_motion(if item.dragging {
+            Spring::NONE
+        } else {
+            MOTION_IN
+        })
+        .transition(toast_transition())
+        .on_hover_change(move |s: &mut AppState, hovering, tx| {
+            s.set_notice_hovered(id, hovering, tx);
+        });
 
     if !item.lasting {
         card = card
@@ -1121,8 +1071,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
     col()
         .key("notice-stack")
         .pin(None, None, Some(20.0), Some(bottom_inset))
-        .w(TOAST_WIDTH)
-        .gap(8.0)
+        .w(NOTICE_W)
+        .gap(CONTROL_GAP)
         .motion(MOTION_IN)
         .children(s.notices.iter().map(|item| toast_card(s, item, scale)))
 }

@@ -4698,6 +4698,9 @@ impl AppState {
     }
 
     pub fn dismiss_settings_escape(&mut self) {
+        if self.dismiss_settings_dialog() {
+            return;
+        }
         if self.open_dropdown.is_some() {
             self.close_dropdown();
             return;

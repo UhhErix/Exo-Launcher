@@ -3,7 +3,7 @@ use crate::button::{
     Btn, Chip, IconBtn, ToolPill, back_icon, back_pill, chip_row, discount_tag, was_price,
 };
 use crate::chart::trace_chart;
-use crate::components::{bar_capsule, info_chip, pager, top_tab};
+use crate::components::{bar_capsule, info_chip, pager, progress_bar, top_tab};
 use crate::controls::{
     Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
 };
@@ -14,20 +14,21 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    empty_state, fact_row, head_link, list_section, metric_row, metric_row_hug, open_list,
-    open_row, panel, panel_row_ground, popover_row, popover_surface, section_head,
-    section_head_status, section_status, status_text, toast_action,
+    close_group, empty_state, fact_row, head_link, list_section, metric_row, metric_row_hug,
+    open_list, open_row, panel, panel_row_ground, popover_row, popover_surface, section_head,
+    section_head_status, section_status, sheet_header, status_text, toast_action,
 };
 use crate::material::{Ambient, Ground, GroundScope, HeroHeight, help_look};
 use crate::menu::{
-    MenuEntry, MenuItem, menu_rows, menu_section_label, menu_surface, palette_frame, palette_row,
+    MenuEntry, MenuItem, menu_rows, menu_section_label, menu_surface, palette_art, palette_frame,
+    palette_row, palette_sheet, palette_tile,
 };
 use crate::slider::Slider;
 use crate::tokens::window_glyph_ink;
 use crate::tokens::{
     BG, CONTROL_GAP, DEVICE_CHEVRON, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, OPEN_ROW_BLEED,
-    PAGE_X, PRIMARY_FG, TOOLTIP_H, TOP_BAR_H, TOP_BAR_X, bad, fg_secondary, fg_tertiary,
-    focus_ring_color, good, type_control, type_menu, type_section,
+    PAGE_X, PRIMARY_FG, RADIUS_FLOAT, TOOLTIP_H, TOP_BAR_H, TOP_BAR_X, bad, fg_secondary,
+    fg_tertiary, focus_ring_color, good, raised, type_control, type_menu, type_section,
 };
 use rune::{Cx, El, Pixels, ScrollSpec, TextEdit, Vec2, col, el, row, text, text_input};
 
@@ -786,7 +787,6 @@ fn store_pieces(s: &Gallery) -> El {
 }
 
 fn floating_column(s: &Gallery) -> El {
-    let _ = s;
     let menu_entries = || {
         vec![
             MenuEntry::item(
@@ -863,7 +863,10 @@ fn floating_column(s: &Gallery) -> El {
             .child(menu_section_label("Recent"))
             .child(palette_row(
                 "g-pal-elden",
-                icon_play(14.0, FG),
+                match s.covers.first().and_then(Option::as_ref) {
+                    Some(art) => palette_art(art),
+                    None => palette_tile(icon_play(16.0, FG)),
+                },
                 "Elden Ring",
                 Some("Enter".into()),
                 true,
@@ -871,7 +874,7 @@ fn floating_column(s: &Gallery) -> El {
             .child(menu_section_label("Actions"))
             .child(palette_row(
                 "g-pal-tune",
-                icon_sparkles(16.0, crate::tokens::fg_quiet()),
+                palette_tile(icon_sparkles(16.0, crate::tokens::fg_quiet())),
                 "Run auto tune",
                 Some("Exo AI".into()),
                 false,
@@ -896,6 +899,51 @@ fn floating_column(s: &Gallery) -> El {
                 .action(toast_action("g-toast-retry", "Retry", false).build())
                 .build(),
         );
+    let rich_toast = Toast::new("g-toast-rich", "Updating Control")
+        .note("2 min left")
+        .body("Exo restarts the download if the connection drops.")
+        .icon(icon_download(16.0, fg_tertiary()))
+        .trailing(
+            IconBtn::plain("g-toast-close", "Dismiss", icon_close(16.0, fg_secondary())).build(),
+        )
+        .below(progress_bar(248.0, 0.62))
+        .build();
+    let sheet = col()
+        .key("g-sheet")
+        .w_full()
+        .radius(RADIUS_FLOAT)
+        .fill(raised())
+        .child(sheet_header(
+            "Downloads",
+            Some(text("2 waiting").font(type_menu()).color(fg_tertiary())),
+            vec![close_group(
+                "g-sheet-close",
+                "Close downloads",
+                |_: &mut Gallery| {},
+            )],
+        ));
+    let palette_card = palette_sheet(
+        "g-palette-sheet",
+        300.0,
+        row()
+            .grow(1.0)
+            .gap(12.0)
+            .center_y()
+            .child(icon_search(20.0, fg_secondary()))
+            .child(
+                text("Search")
+                    .font(type_menu())
+                    .color(fg_tertiary())
+                    .grow(1.0),
+            ),
+        col().w_full().child(palette_row(
+            "g-pal-sheet-row",
+            palette_tile(icon_settings(16.0, fg_secondary())),
+            "Open settings",
+            None,
+            false,
+        )),
+    );
     let dialog = ConfirmDialog::new(
         "g-dialog",
         "Uninstall Hades II?",
@@ -933,9 +981,16 @@ fn floating_column(s: &Gallery) -> El {
                 .child(menu.absolute(0.0, 0.0))
                 .children(submenu),
         )
-        .child(el().w(300.0).child(palette))
+        .child(col().gap(16.0).w(300.0).child(palette).child(palette_card))
         .child(col().gap(16.0).w(300.0).child(toasts).child(pending))
-        .child(el().w(340.0).child(dialog))
+        .child(
+            col()
+                .gap(16.0)
+                .w(340.0)
+                .child(dialog)
+                .child(rich_toast)
+                .child(sheet),
+        )
         .child(col().gap(16.0).w(216.0).child(popover).child(menu_surface(
             "g-select-list".into(),
             184.0,

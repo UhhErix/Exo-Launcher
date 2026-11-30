@@ -9,8 +9,9 @@ use crate::{
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
     CAPTION_TRAILING_INSET, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground,
-    MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, TOP_BAR_CAPSULE_H,
-    TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H, TRANSPARENT, bad, bar_capsule, exo_titlebar,
+    MOTION_IN, MOTION_OUT, Material, POPOVER_PAD, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL,
+    TOOLS_RECORDING_W, TOOLS_W, TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H,
+    TRANSPARENT, VOLUME_POPOVER_SLIDER_W, VOLUME_POPOVER_W, bad, bar_capsule, exo_titlebar,
     fg_secondary, focus_ring_color, good, header_scroll_tracker, hover_fill, icon_camera,
     icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library,
     icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
@@ -22,8 +23,8 @@ use exo_kit::{
     type_control, type_detail, type_label, window_glyph_ink,
 };
 use rune::{
-    Align, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el,
-    row, text,
+    Align, Color, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col,
+    el, row, text,
 };
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -807,6 +808,14 @@ pub(crate) fn top_bar_backdrop(s: &AppState) -> Ground {
     Ground::from_media(top_bar_over_media(s))
 }
 
+pub(crate) fn tools_ink(ground: Ground) -> Color {
+    if ground.is_art() {
+        FG
+    } else {
+        window_glyph_ink()
+    }
+}
+
 pub fn room_icon(room: Room, active: bool) -> El {
     let color = if active { PRIMARY_FG } else { FG };
     match (room, active) {
@@ -898,7 +907,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     }
     let muted = s.media.music_muted || s.media.music_volume <= 0.001;
     let vol_pct = (s.media.music_volume.clamp(0.0, 1.0) * 100.0).round() as i32;
-    let slider = mini_volume_slider(s, "mini-vol-pop-slider", 124.0);
+    let slider = mini_volume_slider(s, "mini-vol-pop-slider", VOLUME_POPOVER_SLIDER_W);
 
     let mute_icon_btn = exo_kit::IconBtn::plain(
         "mini-vol-pop-mute",
@@ -924,7 +933,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             .key("mini-volume-popover")
             .role("dialog")
             .label("Music volume")
-            .w(216.0)
+            .w(VOLUME_POPOVER_W)
             .continuous_corners()
             .hit()
             .cursor(Cursor::Default),
@@ -937,8 +946,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
     .focus_return("mini-mute")
     .modal(true, |s: &mut AppState| s.chrome.mini_volume_open = false)
     .modal_live(["top-bar", "mini-mute"])
-    .px(10.0)
-    .py(8.0)
+    .padding(POPOVER_PAD)
     .transition(popover_transition_for(Side::Bottom, Align::End))
     .child(
         row()
@@ -1042,7 +1050,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut search_row = row()
         .key("search-capsule")
         .role("button")
-        .label("Open search")
+        .label("Search")
+        .expanded(s.palette_open)
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
@@ -1188,7 +1197,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         row()
             .key("top-capture-rec")
             .role("button")
-            .label("Stop recording")
+            .label("Recording, stop recording")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
@@ -1251,7 +1260,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 if s.capture_menu_open || s.media.captures_open {
                     FG
                 } else {
-                    top_bar_backdrop(s).muted_ink()
+                    tools_ink(top_bar_backdrop(s))
                 },
             ))
             .children(replay_on.then(|| {
@@ -1278,7 +1287,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         row()
             .key("top-downloads-btn")
             .role("button")
-            .label("Open downloads")
+            .label(pct.map_or_else(
+                || "Open downloads".to_string(),
+                |p| format!("{p}%, open downloads"),
+            ))
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(exo_kit::focus_contrast(RADIUS_PILL, FOCUS_RING_OFFSET))
@@ -1310,7 +1322,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 s.capture_menu_open = false;
                 s.open_downloads();
             })
-            .child(exo_kit::icon_download(15.0, FG))
+            .child(exo_kit::icon_download(16.0, tools_ink(top_bar_backdrop(s))))
             .children(pct.map(|p| {
                 text(format!("{p}%"))
                     .font(type_detail().features("'tnum' 1"))
@@ -1353,7 +1365,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(if settings_active {
             icon_settings_filled(16.0, PRIMARY_FG)
         } else {
-            icon_settings(16.0, window_glyph_ink())
+            icon_settings(16.0, tools_ink(top_backdrop))
         });
 
     let mut tools = material(
@@ -1397,7 +1409,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .hover_motion(MOTION_IN, MOTION_OUT)
             .motion(MOTION_OUT)
             .on_press_tx(|_s: &mut AppState, tx| tx.minimize())
-            .child(icon_minimize(16.0, window_glyph_ink()));
+            .child(icon_minimize(16.0, tools_ink(top_backdrop)));
 
         let win_max = el()
             .key("win-max")
@@ -1427,9 +1439,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 tx.toggle_maximized();
             })
             .child(if maximized {
-                icon_win_restore(16.0, window_glyph_ink())
+                icon_win_restore(16.0, tools_ink(top_backdrop))
             } else {
-                icon_win_maximize(16.0, window_glyph_ink())
+                icon_win_maximize(16.0, tools_ink(top_backdrop))
             });
 
         let win_close = el()
@@ -1457,7 +1469,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .center()
                     .group_opacity(1.0, 0.0)
-                    .child(icon_close(16.0, window_glyph_ink())),
+                    .child(icon_close(16.0, tools_ink(top_backdrop))),
             )
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1473,13 +1485,19 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mini_right_gap = GAP;
     let right_pin = TOP_BAR_X;
     let tools_rect = cx.layout("titlebar-tools");
-    let min_tools_w = if is_recording { 299.0 } else { 186.0 };
+    let min_tools_w = if is_recording {
+        TOOLS_RECORDING_W
+    } else {
+        TOOLS_W
+    };
     let tools_w = tools_rect
         .map(|r| r[2].max(min_tools_w))
         .unwrap_or(min_tools_w);
     let mini_right_pin = right_pin + tools_w + mini_right_gap;
     let mini_available_w = match (nav_rect, tools_rect) {
-        (Some(nr), Some(tr)) => (tr[0] - (nr[0] + nr[2]) - mini_left_gap - mini_right_gap).max(0.0),
+        (Some(nr), Some(tr)) => {
+            (tr[0] + tr[2] - tools_w - (nr[0] + nr[2]) - mini_left_gap - mini_right_gap).max(0.0)
+        }
         _ => music::mini_fallback_width(s.chrome.top_bar_width, s.mini_bar_slot),
     };
     let mini = music::mini_player(s, scale, mini_available_w)
@@ -1689,6 +1707,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         if s.wp4.account_menu_store.is_some() {
             root = root.children(settings_stores::account_menu_layers(s));
         }
+        root = root.children(settings::layers(s));
     }
     if s.capture_menu_open {
         root = root.children(captures::popover_layers(s));
@@ -1741,7 +1760,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         root = root.child(setup::return_bar(s));
     }
     if s.downloads.open {
-        root = root.children(downloads::layers(s));
+        root = root.children(downloads::layers(s, scale));
     }
     if s.store_ext.lightbox_index.is_some() {
         root = root.children(store_media::lightbox_layers(s, scale));
@@ -1803,6 +1822,184 @@ pub(crate) mod tests {
     use super::*;
     use exo_rpc::HostEvent;
     use rune::{Env, Runtime};
+
+    fn settled_shell(s: AppState) -> Runtime<AppState> {
+        let mut rt = Runtime::new(s, super::view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    #[test]
+    fn five_resting_tool_inks_are_one_over_void_and_over_art() {
+        const TOOLS: [&str; 5] = [
+            "top-capture-btn",
+            "nav-settings",
+            "win-min",
+            "win-max",
+            "win-close",
+        ];
+        for over_art in [false, true] {
+            let mut s = AppState::with_demo_games();
+            s.library_all_games = !over_art;
+            assert_eq!(top_bar_over_media(&s), over_art);
+            let rt = settled_shell(s);
+            let want = tools_ink(Ground::from_media(over_art));
+            let inks: Vec<[f32; 4]> = TOOLS
+                .iter()
+                .map(|key| {
+                    let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+                    let centre = [r[0] + r[2] * 0.5, r[1] + r[3] * 0.5];
+                    rt.instances
+                        .iter()
+                        .find(|i| {
+                            i.rect[2] == 16.0
+                                && i.rect[3] == 16.0
+                                && (i.rect[0] + 8.0 - centre[0]).abs() <= 1.0
+                                && (i.rect[1] + 8.0 - centre[1]).abs() <= 1.0
+                        })
+                        .unwrap_or_else(|| panic!("{key} has no 16 px glyph"))
+                        .fill
+                })
+                .collect();
+            assert!(
+                inks.iter().all(|ink| *ink == inks[0]),
+                "art={over_art}: {inks:?}"
+            );
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            assert!(
+                (inks[0][0] - linear(want.r)).abs() < 0.01 || (inks[0][0] - want.r).abs() < 0.01,
+                "art={over_art}: {inks:?} is not {want:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn top_bar_names_start_with_what_they_show_and_menus_say_if_open() {
+        let mut s = AppState::with_demo_games();
+        s.media.music_room_state = crate::media_state::MusicRoomState::Running;
+        s.media.playback = Some(exo_rpc::MusicPlayback {
+            title: "One More Time".into(),
+            artist: "Daft Punk".into(),
+            status: "playing".into(),
+            can_play: true,
+            can_pause: true,
+            ..Default::default()
+        });
+        s.install_progress = Some(
+            serde_json::from_value(serde_json::json!({
+                "gameId": "steam:730", "title": "Counter-Strike 2", "percent": 42.0, "isActive": true
+            }))
+            .expect("install progress"),
+        );
+        let mut rt = settled_shell(s);
+        let element = |rt: &Runtime<AppState>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .unwrap_or_else(|| panic!("{key}"))
+        };
+        for (key, name) in [
+            ("search-capsule", "Search"),
+            ("top-capture-btn", "Open capture menu"),
+            ("nav-settings", "Open settings"),
+            ("top-downloads-btn", "42%, open downloads"),
+        ] {
+            assert_eq!(element(&rt, key).label.as_deref(), Some(name), "{key}");
+        }
+        assert!(
+            rt.elements().into_iter().any(|e| e.role == "button"
+                && e.label.as_deref() == Some("One More Time by Daft Punk, open Music")),
+            "the mini player is named after the song it shows"
+        );
+        assert_eq!(element(&rt, "search-capsule").expanded, Some(false));
+        assert_eq!(element(&rt, "top-capture-btn").expanded, Some(false));
+        rt.update(|s, _| s.capture_menu_open = true);
+        rt.frame(2.0 / 60.0);
+        rt.settle_all();
+        assert_eq!(element(&rt, "top-capture-btn").expanded, Some(true));
+        rt.update(|s, _| {
+            s.capture_menu_open = false;
+            s.palette_open = true;
+        });
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        assert_eq!(element(&rt, "search-capsule").expanded, Some(true));
+    }
+
+    #[test]
+    fn top_bar_menus_open_under_the_bar_and_inside_the_window() {
+        use crate::state::ContextMenuTarget;
+        for (target, x) in [
+            (ContextMenuTarget::SearchCapsule, 40.0),
+            (ContextMenuTarget::NavTab(Room::Library), 760.0),
+            (ContextMenuTarget::CaptureButton, 1740.0),
+            (ContextMenuTarget::SettingsButton, 1780.0),
+        ] {
+            let mut s = AppState::with_demo_games();
+            s.open_context_menu(target.clone(), x, 30.0);
+            let rt = settled_shell(s);
+            let (menu, _) = rt
+                .presented("exo-ctx-menu")
+                .unwrap_or_else(|| panic!("{target:?}: no menu"));
+            assert!(
+                menu[1] >= TOP_BAR_CAPSULE_Y + TOP_BAR_CAPSULE_H
+                    && menu[0] >= 0.0
+                    && menu[0] + menu[2] <= 1920.0,
+                "{target:?}: {menu:?} covers the bar or leaves the window"
+            );
+        }
+    }
+
+    #[test]
+    fn recording_keeps_the_mini_player_between_the_rooms_and_the_tools() {
+        for width in [1280.0_f32, 1440.0, 1920.0] {
+            let mut s = AppState::with_demo_games();
+            s.media.music_room_state = crate::media_state::MusicRoomState::Running;
+            s.media.playback = Some(exo_rpc::MusicPlayback {
+                title: "One More Time".into(),
+                artist: "Daft Punk".into(),
+                status: "playing".into(),
+                can_play: true,
+                can_pause: true,
+                ..Default::default()
+            });
+            s.media.capture_status = Some(
+                serde_json::from_value(serde_json::json!({
+                    "ok": true, "present": true,
+                    "state": {"present": true, "running": true, "recording": true}
+                }))
+                .expect("capture status"),
+            );
+            let mut rt = Runtime::new(s, super::view, (width, 800.0), Env::new(true, 1.0));
+            for frame in 0..6 {
+                rt.frame(f64::from(frame) / 60.0);
+                rt.settle_all();
+            }
+            let at = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+            let (nav, tools, slot) = (
+                at("nav-capsule"),
+                at("titlebar-tools"),
+                at("mini-player-slot"),
+            );
+            assert!(rt.presented("top-capture-rec").is_some());
+            assert!(
+                slot[0] >= nav[0] + nav[2] + 12.0 - 0.5,
+                "{width}: mini player {slot:?} covers the rooms {nav:?}"
+            );
+            assert!(
+                (tools[0] - GAP - (slot[0] + slot[2])).abs() <= 1.0,
+                "{width}: mini player {slot:?} should sit against the tools {tools:?}"
+            );
+        }
+    }
 
     #[test]
     fn titlebar_tools_capsule_matches_stage_geometry() {

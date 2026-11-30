@@ -2,21 +2,21 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
-    Btn, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, RADIUS_PILL, TOP_BAR_H,
-    activity_bar, bad, fg_secondary, icon_app_window, icon_bell, icon_bell_off, icon_camera,
-    icon_chat, icon_cpu, icon_download, icon_film, icon_folder, icon_folder_plus, icon_gamepad,
-    icon_gift, icon_grid, icon_hard_drive, icon_hash, icon_headphones, icon_home, icon_info,
-    icon_key, icon_library, icon_link, icon_lock, icon_maximize, icon_megaphone, icon_mic,
-    icon_monitor, icon_mouse, icon_music, icon_notes, icon_pause, icon_refresh, icon_scissors,
-    icon_screen_share, icon_search, icon_send, icon_server, icon_settings, icon_shield,
-    icon_sliders, icon_smile, icon_sparkles, icon_star, icon_store, icon_trash, icon_users,
-    icon_volume, icon_volume_low, icon_wrench, icon_zap, material, modal_card_transition, scaled,
-    scrim_fill, selected_fill, type_body, type_detail, type_section, type_title,
+    Btn, CONTROL_GAP, DIALOG_MAX_W, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X,
+    SHEET_BODY_PAD_Y, SHEET_HEAD_BOTTOM, SHEET_HEAD_X, SHEET_SECTION_GAP, SHEET_W, TOP_BAR_H,
+    activity_bar, bad, close_group, divider, fg_secondary, icon_app_window, icon_bell,
+    icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download, icon_film, icon_folder,
+    icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive, icon_hash,
+    icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
+    icon_maximize, icon_megaphone, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes,
+    icon_pause, icon_refresh, icon_scissors, icon_screen_share, icon_search, icon_send,
+    icon_server, icon_settings, icon_shield, icon_sliders, icon_smile, icon_sparkles, icon_star,
+    icon_store, icon_trash, icon_users, icon_volume, icon_volume_low, icon_wrench, icon_zap,
+    material, modal_card_transition, modal_host, scaled, scrim_fill, section_head, sheet_header,
+    type_body, type_detail, type_dialog_title, type_panel_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
-use rune::{
-    Cursor, El, GrowthSpec, ScrollFade, ScrollSpec, SpringPair, Transition, col, el, row, text,
-};
+use rune::{Cursor, El, GrowthSpec, SpringPair, Transition, col, el, row, text};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -566,9 +566,6 @@ fn merge_changelog(version: &str, older: &[WhatsNewRelease]) -> Vec<WhatsNewRele
         .filter(|r| compare_versions(&r.version, version) != std::cmp::Ordering::Greater)
         .cloned()
         .collect();
-    if told.is_empty() {
-        told = bundled_releases().to_vec();
-    }
     let known: std::collections::HashSet<&str> = told.iter().map(|r| r.version.as_str()).collect();
     let extra: Vec<WhatsNewRelease> = older
         .iter()
@@ -1022,8 +1019,7 @@ impl AppState {
             .whats_new
             .current_version
             .as_deref()
-            .or_else(|| bundled_releases().first().map(|r| r.version.as_str()))
-            .unwrap_or("3.29.0");
+            .or_else(|| bundled_releases().first().map(|r| r.version.as_str()))?;
         Some(match mode {
             WhatsNewMode::Missed => {
                 Arc::new(missed_releases(ver, self.whats_new.seen_version.as_deref()))
@@ -1168,45 +1164,42 @@ enum WhatsNewRow {
 }
 
 fn render_whats_new_row(entry: &WhatsNewRow) -> El {
-    let line_h = scaled(13.0) * 1.35;
     match entry {
-        WhatsNewRow::Heading { label, first } => el()
+        WhatsNewRow::Heading { label, first } => col()
             .w_full()
-            .pt(if *first { 0.0 } else { 14.0 })
-            .pb(4.0)
-            .child(
-                text(label.clone())
-                    .font(type_section().lh(line_h))
-                    .color(fg_secondary()),
-            ),
+            .pt(if *first { 0.0 } else { SHEET_SECTION_GAP })
+            .child(section_head(label.clone(), None)),
         WhatsNewRow::Item(item) => {
-            let icon_circle = el()
-                .size(40.0, 40.0)
-                .radius(RADIUS_PILL)
-                .fill(selected_fill())
-                .center()
-                .child(whats_new_icon(&item.icon));
-            let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(
+            let mut words = col().grow(1.0).min_w(0.0).gap(4.0).child(
                 text(item.title.clone())
-                    .font(type_section().lh(line_h))
+                    .font(type_panel_title())
                     .color(FG)
                     .wrap(),
             );
             if !item.detail.is_empty() {
                 words = words.child(
                     text(item.detail.clone())
-                        .font(type_body().lh(line_h))
+                        .font(type_body())
                         .color(fg_secondary())
                         .wrap(),
                 );
             }
-            row()
+            col()
                 .w_full()
-                .py(6.0)
-                .gap(14.0)
-                .center_y()
-                .child(icon_circle)
-                .child(words)
+                .child(
+                    row()
+                        .w_full()
+                        .py(16.0)
+                        .gap(16.0)
+                        .items_start()
+                        .child(
+                            el().size(20.0, 20.0)
+                                .center()
+                                .child(whats_new_icon(&item.icon)),
+                        )
+                        .child(words),
+                )
+                .child(divider())
         }
     }
 }
@@ -1225,37 +1218,53 @@ fn overlay_room(s: &AppState) -> (f32, f32) {
     (w_room, h_room)
 }
 
+fn told_items(release: &WhatsNewRelease) -> impl Iterator<Item = &WhatsNewItemWire> {
+    release
+        .items
+        .iter()
+        .filter(|item| !item.title.trim().is_empty())
+}
+
+fn offered_release(s: &AppState) -> Option<&WhatsNewRelease> {
+    if !(s.whats_new.available() || s.whats_new.busy()) {
+        return None;
+    }
+    let up = s.whats_new.upcoming.as_ref()?;
+    let stale = s
+        .whats_new
+        .current_version
+        .as_deref()
+        .is_some_and(|now| compare_versions(&up.version, now) != std::cmp::Ordering::Greater);
+    (!stale && told_items(up).next().is_some()).then_some(up)
+}
+
 pub fn whats_new_layers(s: &AppState) -> Vec<El> {
     let Some(releases) = s.whats_new_releases_shared() else {
         return Vec::new();
     };
-    let upcoming = if s.whats_new.available() || s.whats_new.busy() {
-        s.whats_new.upcoming.as_ref()
-    } else {
-        None
-    };
+    let upcoming = offered_release(s);
     if releases.is_empty() && upcoming.is_none() {
         return Vec::new();
     }
+    let _ground = exo_kit::GroundScope::enter(Ground::Raised);
 
     let heading = match upcoming {
         Some(up) => format!("Coming in Exo {}", version_label(&up.version)),
-        None => "Changelog".into(),
+        None => "What’s new".into(),
     };
 
     let mut flat_rows: Vec<WhatsNewRow> = Vec::new();
-    let mut section_idx = 0usize;
     let mut push_release = |rel: &WhatsNewRelease| {
-        if section_idx > 0 || upcoming.is_none() {
+        if told_items(rel).next().is_none() {
+            return;
+        }
+        if !flat_rows.is_empty() || upcoming.is_none() {
             flat_rows.push(WhatsNewRow::Heading {
-                label: version_label(&rel.version),
+                label: format!("Exo {}", version_label(&rel.version)),
                 first: flat_rows.is_empty(),
             });
         }
-        for item in &rel.items {
-            flat_rows.push(WhatsNewRow::Item(item.clone()));
-        }
-        section_idx += 1;
+        flat_rows.extend(told_items(rel).cloned().map(WhatsNewRow::Item));
     };
     if let Some(up) = upcoming {
         push_release(up);
@@ -1271,12 +1280,10 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
         col()
             .key("whats-new-rows")
             .w_full()
-            .px(4.0)
-            .gap(4.0)
             .growth(GrowthSpec::default())
             .virtual_rows(
                 row_count,
-                scaled(58.0),
+                scaled(76.0),
                 |_s: &AppState, i| Cow::Owned(format!("wn-row-{i}")),
                 move |_s: &AppState, i| {
                     rows_build
@@ -1286,111 +1293,79 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                 },
             )
     } else {
-        let mut c = col().key("whats-new-rows").w_full().px(4.0).gap(4.0);
+        let mut c = col().key("whats-new-rows").w_full();
         for (i, entry) in rows_arc.iter().enumerate() {
             c = c.child(render_whats_new_row(entry).key(format!("wn-row-{i}")));
         }
         c
     };
 
-    let mut foot = row().w_full().gap(10.0);
+    let mut buttons = Vec::new();
     if upcoming.is_some() {
         let busy = s.whats_new.busy();
-        let cont = Btn::quiet("whats-new-continue", "Continue")
-            .on_press(|s: &mut AppState| s.close_whats_new())
-            .grow(1.0)
-            .autofocus();
         let install_label = if busy {
             s.whats_new.status.clone()
         } else {
             "Install update".into()
         };
-        let install = Btn::primary("whats-new-install", install_label)
-            .busy(busy)
-            .on_press(|s: &mut AppState| s.start_app_update_install())
-            .grow(1.0);
-        foot = foot.child(cont).child(install);
+        buttons.push(
+            Btn::quiet("whats-new-continue", "Continue")
+                .on_press(|s: &mut AppState| s.close_whats_new())
+                .autofocus(),
+        );
+        buttons.push(
+            Btn::primary("whats-new-install", install_label)
+                .busy(busy)
+                .on_press(|s: &mut AppState| s.start_app_update_install()),
+        );
     } else {
-        foot = foot.child(
+        buttons.push(
             Btn::primary("whats-new-continue", "Continue")
                 .on_press(|s: &mut AppState| s.close_whats_new())
-                .grow(1.0)
                 .autofocus(),
         );
     }
+    let error = upcoming
+        .is_some()
+        .then(|| s.whats_new.error_text())
+        .flatten();
+    let footer = row()
+        .w_full()
+        .px(SHEET_HEAD_X)
+        .py(SHEET_HEAD_BOTTOM)
+        .gap(CONTROL_GAP)
+        .center_y()
+        .justify_end()
+        .children(error.map(|err| {
+            text(err)
+                .font(type_detail())
+                .color(bad())
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap()
+        }))
+        .children(buttons);
 
     let (w_room, h_room) = overlay_room(s);
-    let sheet_w = scaled(540.0).min(w_room);
-    let sheet_max_h = scaled(760.0).min(h_room);
-    let list_max_h = (sheet_max_h - scaled(184.0)).clamp(scaled(140.0), scaled(588.0));
-
-    let mut card_inner = col()
-        .w_full()
-        .px(36.0)
-        .pt(32.0)
-        .pb(28.0)
-        .gap(20.0)
-        .child(
-            row()
-                .w_full()
-                .justify_center()
-                .child(text(heading).font(type_title()).color(FG)),
-        )
-        .child(
-            col()
-                .key("whats-new-list")
-                .w_full()
-                .max_h(list_max_h)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(24.0)))
-                .child(list_col)
-                .exo_scroll_bar(),
-        );
-
-    if upcoming.is_some()
-        && let Some(err) = s.whats_new.error_text()
-    {
-        card_inner = card_inner.child(
-            row()
-                .w_full()
-                .justify_center()
-                .child(text(err).font(type_body()).color(bad()).wrap()),
-        );
-    }
-
-    card_inner = card_inner.child(foot);
-
-    let card = material(
-        col()
-            .key("whats-new-sheet")
-            .w(sheet_w)
-            .max_h(sheet_max_h)
-            .role("dialog")
+    vec![
+        modal_host("whats-new-sheet", |s: &mut AppState| s.close_whats_new())
             .label("Changelog")
-            .continuous_corners()
-            .hit()
-            .cursor(Cursor::Default),
-        Material::Raised,
-        Ground::Void,
-    )
-    .motion(MOTION_IN)
-    .transition(modal_card_transition())
-    .modal(true, |s: &mut AppState| s.close_whats_new())
-    .modal_live(["top-bar"])
-    .modal_scrim(scrim_fill())
-    .child(card_inner);
-
-    let host = col()
-        .key("whats-new-host")
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .padding(PAGE_X)
-        .center()
-        .transition(Transition::none())
-        .child(card);
-
-    vec![host]
+            .width(scaled(SHEET_W).min(w_room))
+            .max_h(scaled(760.0).min(h_room))
+            .header(sheet_header(
+                heading,
+                None,
+                vec![close_group(
+                    "whats-new-close",
+                    "Close changelog",
+                    |s: &mut AppState| s.close_whats_new(),
+                )],
+            ))
+            .footer(footer)
+            .body_padding(SHEET_HEAD_X, SHEET_BODY_PAD_Y)
+            .child(col().key("whats-new-list").w_full().child(list_col))
+            .build(),
+    ]
 }
 
 pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
@@ -1398,7 +1373,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         return Vec::new();
     }
     let (w_room, h_room) = overlay_room(s);
-    let card_w = scaled(420.0).min(w_room);
+    let card_w = scaled(DIALOG_MAX_W).min(w_room);
     let version = s
         .whats_new
         .latest
@@ -1409,27 +1384,28 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
     let dismissible = s.whats_new.not_now && !busy;
     let failed_err = (!busy).then(|| s.whats_new.error_text()).flatten();
 
-    let head = col()
-        .w_full()
-        .items_center()
-        .gap(6.0)
-        .child(text("Update available").font(type_title()).color(FG))
-        .child(text(version).font(type_body()).color(fg_secondary()));
-
     let mut inner = col()
         .w_full()
-        .px(36.0)
-        .pt(32.0)
-        .pb(28.0)
-        .gap(20.0)
-        .child(head);
+        .pl(22.0)
+        .pr(20.0)
+        .pt(20.0)
+        .pb(16.0)
+        .child(text("Update available").font(type_dialog_title()).color(FG))
+        .child(
+            text(version)
+                .font(type_body())
+                .color(fg_secondary())
+                .mt(7.0),
+        );
 
     if let Some(ref err) = failed_err {
         inner = inner.child(
-            row()
+            text(err.clone())
+                .font(type_body())
+                .color(bad())
                 .w_full()
-                .justify_center()
-                .child(text(err.clone()).font(type_body()).color(bad()).wrap()),
+                .mt(10.0)
+                .wrap(),
         );
     }
 
@@ -1439,8 +1415,8 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
             col()
                 .key("update-sheet-progress")
                 .w_full()
+                .mt(18.0)
                 .gap(8.0)
-                .items_center()
                 .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
                 .child(
                     text(words)
@@ -1453,13 +1429,15 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         let mut foot = row()
             .key("update-sheet-actions")
             .w_full()
-            .gap(10.0)
+            .mt(18.0)
+            .gap(CONTROL_GAP)
+            .justify_end()
             .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
         if s.whats_new.not_now {
             foot = foot.child(
                 Btn::quiet("update-not-now", "Not now")
-                    .on_press(|s: &mut AppState| s.set_aside_update_sheet())
-                    .grow(1.0),
+                    .ground(Ground::Glass)
+                    .on_press(|s: &mut AppState| s.set_aside_update_sheet()),
             );
         }
         foot = foot.child(
@@ -1472,7 +1450,6 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
                 },
             )
             .on_press(|s: &mut AppState| s.start_app_update_install())
-            .grow(1.0)
             .autofocus(),
         );
         inner = inner.child(foot);
@@ -1491,7 +1468,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
             .motion(MOTION_IN)
             .transition(modal_card_transition())
             .child(inner),
-        Material::Raised,
+        Material::Dialog,
         Ground::Void,
     );
 

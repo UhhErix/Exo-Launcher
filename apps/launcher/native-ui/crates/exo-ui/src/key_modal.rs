@@ -1,13 +1,12 @@
 use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, CONTROL_H, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN,
-    Material, PAGE_X, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H, bad, chip_row, control_fill, divider,
-    fg_secondary, focus_ring_color, good, icon_close, material, modal_card_transition, scaled,
-    scrim_fill, store_logo, type_detail, type_mono, type_title,
+    Btn, CONTROL_GAP, FG, KEY_SHEET_W, ListRow, PAGE_X, SHEET_BODY_PAD_Y, SHEET_HEAD_BOTTOM,
+    SHEET_HEAD_X, STATUS_DOT, Segmented, Tone, bad, close_group, fg_secondary, modal_host, scaled,
+    sheet_header, status_dot, store_logo, text_field, type_detail, type_mono,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
-use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
+use rune::{El, Key, Tx, col, edit_access, row, text, text_input};
 use serde_json::json;
 
 const KEY_STORES: [(&str, &str); 3] = [("steam", "Steam"), ("epic", "Epic"), ("gog", "GOG")];
@@ -207,7 +206,7 @@ fn key_modal_width(s: &AppState) -> f32 {
     } else {
         f32::MAX
     };
-    scaled(420.0).min(w_room)
+    scaled(KEY_SHEET_W).min(w_room)
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
@@ -265,76 +264,56 @@ pub fn layers(s: &AppState) -> Vec<El> {
         })
         .on_submit(|s: &mut AppState, tx| s.activate_key_with_store(tx));
 
-    let input_box = row()
-        .w_full()
-        .h(CONTROL_H)
-        .px(12.0)
-        .center_y()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_SMALL)
-        .continuous_corners()
-        .fill(control_fill())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(input);
-
     let disabled = s.key_submitting;
-    let chips = chip_row(KEY_STORES.into_iter().map(|(id, label)| {
-        let active = s.key_modal.store == id;
-        Chip::new(format!("key-store-{id}"), label, active)
-            .role("button")
-            .disabled(disabled)
-            .on_press(move |s: &mut AppState| {
-                s.key_modal.edited = true;
-                s.key_modal.store = id.to_string();
-            })
-    }));
+    let mut stores = Segmented::new(
+        "key-store",
+        "Store",
+        s.key_modal.store.clone(),
+        |s: &mut AppState, id: &str, _: &mut Tx| {
+            s.key_modal.edited = true;
+            s.key_modal.store = id.to_string();
+        },
+    )
+    .disabled(disabled);
+    for (id, label) in KEY_STORES {
+        stores = stores.option(id, label);
+    }
 
-    let header = row()
-        .w_full()
-        .justify_between()
-        .center_y()
-        .gap(12.0)
-        .child(text("Activate key").font(type_title()).color(FG))
-        .child(
-            IconBtn::plain(
-                "key-close",
-                "Close key dialog",
-                icon_close(15.0, fg_secondary()),
-            )
-            .compact()
-            .on_press(|s: &mut AppState| s.close_key_modal()),
-        );
-
-    let mut content = col()
-        .w_full()
-        .padding(20.0)
-        .gap(14.0)
-        .child(header)
-        .child(divider())
-        .child(input_box)
-        .child(chips);
-
-    if let Some((store_id, note)) = preview_note {
+    let note: El = if let Some((store_id, note)) = preview_note {
         let mut badge = row().key("key-detected-note").gap(8.0).center_y();
         if let Some(logo) = store_id.and_then(|id| store_logo(id, 16.0)) {
             badge = badge.child(logo);
         } else {
-            badge = badge.child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
+            badge = badge.child(status_dot(Tone::Good, STATUS_DOT, None));
         }
-        content = content.child(badge.child(text(note).font(type_detail()).color(FG)));
-    } else if !trimmed_nonempty {
-        content = content.child(
-            text("Enter or paste a product key to redeem it.")
-                .key("key-empty-hint")
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .wrap(),
-        );
-    }
+        badge.child(text(note).font(type_detail()).color(FG))
+    } else {
+        text(if trimmed_nonempty {
+            "Check the key, or pick its store"
+        } else {
+            "Enter or paste a product key to redeem it."
+        })
+        .key("key-empty-hint")
+        .font(type_detail())
+        .color(fg_secondary())
+        .w_full()
+        .wrap()
+    };
+
+    let mut body = vec![
+        col()
+            .w_full()
+            .gap(10.0)
+            .child(text_field(input))
+            .child(note),
+        ListRow::new("Store")
+            .control(stores.build())
+            .divider(false)
+            .build(),
+    ];
 
     if let Some(ref err_note) = s.key_modal.note {
-        content = content.child(
+        body.push(
             text(err_note.clone())
                 .font(type_detail())
                 .color(bad())
@@ -369,42 +348,32 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let footer = row()
         .w_full()
+        .px(SHEET_HEAD_X)
+        .py(SHEET_HEAD_BOTTOM)
         .justify_end()
-        .gap(8.0)
+        .gap(CONTROL_GAP)
         .child(copy_btn)
         .child(Btn::quiet("key-cancel", "Cancel").on_press(|s: &mut AppState| s.close_key_modal()))
         .child(submit_btn);
 
-    content = content.child(footer);
-
-    let card = material(
-        col()
-            .key("activate-key-modal")
-            .w(key_modal_width(s))
-            .role("dialog")
+    vec![
+        modal_host("activate-key-modal", |s: &mut AppState| s.close_key_modal())
             .label("Activate key")
-            .continuous_corners()
-            .hit()
-            .cursor(Cursor::Default),
-        Material::Raised,
-        Ground::Void,
-    )
-    .motion(MOTION_IN)
-    .transition(modal_card_transition())
-    .modal(true, |s: &mut AppState| s.close_key_modal())
-    .modal_live(["top-bar"])
-    .modal_scrim(scrim_fill())
-    .child(content);
-
-    let host = col()
-        .key("key-modal-host")
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-        .padding(PAGE_X)
-        .center()
-        .transition(Transition::none())
-        .child(card);
-
-    vec![host]
+            .width(key_modal_width(s))
+            .header(sheet_header(
+                "Activate key",
+                None,
+                vec![close_group(
+                    "key-close",
+                    "Close key dialog",
+                    |s: &mut AppState| s.close_key_modal(),
+                )],
+            ))
+            .footer(footer)
+            .body_padding(SHEET_HEAD_X, SHEET_BODY_PAD_Y)
+            .children(body)
+            .build(),
+    ]
 }
 
 #[cfg(test)]
