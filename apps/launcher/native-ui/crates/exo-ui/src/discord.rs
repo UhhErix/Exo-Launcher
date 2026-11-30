@@ -4433,6 +4433,35 @@ fn stage_head(title: El, middle: El, tools: El) -> El {
         .child(tools)
 }
 
+fn channel_topic_fits(s: &AppState, name: &str, topic: &str) -> bool {
+    let main = s.discord.main_width;
+    if main <= 1.0 {
+        return true;
+    }
+    let measure = |t: &str, font: TextStyle| rune::text::measure(t, &[], font, None).0;
+    let title_w = 30.0 + measure(name, type_page_title()).min(STAGE_TITLE_MAX_W);
+    let pinned_w = 16.0
+        + exo_kit::CONTROL_ICON_GAP
+        + measure("Pinned", type_control())
+        + 2.0 * exo_kit::CONTROL_PAD_X;
+    let search_w = if main < NARROW_HEAD_W {
+        exo_kit::CONTROL_H
+    } else {
+        discord_chat::HEADER_SEARCH_W
+    };
+    let room = main
+        - discord_chat::CHAT_PAD_L
+        - discord_chat::CHAT_PAD_R
+        - title_w
+        - pinned_w
+        - search_w
+        - CONTROL_GAP
+        - 2.0 * 14.0
+        - 8.0;
+    let sample: String = topic.chars().take(12).collect();
+    room >= measure(&sample, type_control())
+}
+
 fn dm_head_room(s: &AppState) -> bool {
     s.discord.main_width <= 1.0 || s.discord.main_width >= NARROW_HEAD_W
 }
@@ -4571,12 +4600,16 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                 .active_guild()
                 .map(|g| g.name.clone())
                 .unwrap_or_default();
-            let raw_topic = ch.topic.as_deref().map(str::trim).filter(|t| !t.is_empty());
+            let raw_topic = ch
+                .topic
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty() && channel_topic_fits(s, &ch.name, t));
             let raw_status = ch
                 .status
                 .as_deref()
                 .map(str::trim)
-                .filter(|t| !t.is_empty());
+                .filter(|t| !t.is_empty() && channel_topic_fits(s, &ch.name, t));
             let topic_expanded = raw_topic.is_some()
                 && s.discord.topic_expanded_channel.as_deref() == Some(ch.id.as_str());
             let topic_el = if let Some(full_topic) = raw_topic {
@@ -7479,6 +7512,30 @@ mod tests {
                 g.cover_url = cover.is_some().then(|| cover_url.clone());
             }
         }
+        {
+            let (w, h) = (300u32, 300u32);
+            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let t = (x + y) as f32 / (w + h) as f32;
+                    rgba.extend_from_slice(&[
+                        (40.0 + 180.0 * t) as u8,
+                        (30.0 + 40.0 * (1.0 - t)) as u8,
+                        (120.0 + 100.0 * (1.0 - t)) as u8,
+                        255,
+                    ]);
+                }
+            }
+            let album = cache.rgba(w, h, rgba);
+            let _ = album.wait();
+            let url = "https://i.scdn.co/image/proof-album";
+            put(s, url, &album, &[640.0, 64.0]);
+            if let Some(f) = s.discord.friends.iter_mut().find(|f| f.id == "200004")
+                && let Some(ref mut rich) = f.rich
+            {
+                rich.image = Some(url.into());
+            }
+        }
         let extra = [("balatro", "200011")];
         for (name, friend) in extra {
             if let Some(img) = load(&format!("{name}-library_hero.jpg"), 1280) {
@@ -7541,15 +7598,17 @@ mod tests {
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
+        let dpi = std::cell::Cell::new(1.0_f32);
         let mut capture_with =
             |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
                 let text_sys =
                     rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
+                let d = dpi.get();
                 let mut rt = Runtime::with_text(
                     s,
                     shell::view,
-                    (w as f32, h as f32),
-                    Env::new(true, 1.0),
+                    (w as f32 / d, h as f32 / d),
+                    Env::new(true, d),
                     text_sys,
                 );
                 exo_kit::proof::as_window(&mut rt);
@@ -7665,8 +7724,115 @@ mod tests {
             s
         };
         let none = |_: &mut Runtime<AppState>| {};
+        let mix_state = || {
+            let mut s = home_state();
+            for f in s.discord.friends.iter_mut() {
+                match f.name.as_str() {
+                    "Tess" => {
+                        f.activity = Some("-_-".into());
+                        f.activity_type = Some(4);
+                        f.rich = None;
+                    }
+                    "Juno" => {
+                        f.activity = Some("Quiet Little Game".into());
+                        f.activity_type = Some(0);
+                        f.rich = Some(DiscordRich {
+                            activity_type: 0,
+                            name: "Quiet Little Game".into(),
+                            details: Some("Chapter 2".into()),
+                            ..Default::default()
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            s
+        };
+        let dock_state = || {
+            let mut s = channel_state();
+            s.discord.voice_ui.camera_on = true;
+            s.discord.voice_ui.golive_state = "live".into();
+            s
+        };
+        let large_state = || {
+            let mut s = channel_state();
+            s.settings.text_size = Some("large".into());
+            s
+        };
+        let picker_state = || {
+            let mut s = channel_state();
+            s.discord.chat.picker.open_for_composer = true;
+            s
+        };
 
         for (tag, dims) in [("1920x1080", (1920, 1080)), ("1280x800", (1280, 800))] {
+            capture_with(
+                &format!("discord-friends-mix-{tag}.png"),
+                dims,
+                mix_state(),
+                &none,
+            );
+            capture_with(
+                &format!("discord-dock-live-{tag}.png"),
+                dims,
+                dock_state(),
+                &none,
+            );
+            dpi.set(1.25);
+            capture_with(
+                &format!("discord-large-125-{tag}.png"),
+                dims,
+                large_state(),
+                &none,
+            );
+            dpi.set(1.0);
+            capture_with(
+                &format!("discord-emoji-picker-{tag}.png"),
+                dims,
+                picker_state(),
+                &none,
+            );
+            let (fw, fh) = (dims.0 as f32, dims.1 as f32);
+            for (corner, x, y) in [
+                ("tl", 6.0, 12.0),
+                ("tr", fw - 6.0, 60.0),
+                ("bl", 6.0, fh - 6.0),
+                ("br", fw - 6.0, fh - 6.0),
+            ] {
+                capture_with(
+                    &format!("discord-menu-edge-{corner}-{tag}.png"),
+                    dims,
+                    channel_state(),
+                    &move |rt| {
+                        rt.update(move |s, _| {
+                            let Some(msg) = s
+                                .discord
+                                .chat
+                                .messages_by_channel
+                                .get("ch-general")
+                                .and_then(|l| l.first())
+                                .cloned()
+                            else {
+                                return;
+                            };
+                            s.open_context_menu(
+                                crate::state::ContextMenuTarget::DiscordMessage {
+                                    channel_id: "ch-general".into(),
+                                    guild_id: Some("g-exo".into()),
+                                    message_id: msg.id.clone(),
+                                    author_id: msg.author.id.clone(),
+                                    author_name: msg.display_name().to_string(),
+                                    content: msg.content.clone(),
+                                    mine: false,
+                                    pinned: msg.pinned,
+                                },
+                                x,
+                                y,
+                            );
+                        });
+                    },
+                );
+            }
             capture_with(
                 &format!("discord-home-{tag}.png"),
                 dims,
