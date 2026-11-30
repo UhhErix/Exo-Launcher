@@ -31,8 +31,19 @@ const HOME_EDGE: f32 = 32.0;
 const DECK_CARD_W: f32 = 224.0;
 const DECK_CARD_H: f32 = 336.0;
 pub const ALL_CARD_W: f32 = 163.63;
-pub const ALL_CARD_H: f32 = 245.45;
 const ALL_GRID_GAP: f32 = 14.0;
+const COVER_OVERSCAN: f32 = 0.0175;
+
+pub(crate) fn whole_px_tile(w: f32, scale: f32) -> (f32, f32) {
+    let w = (w * scale).floor() / scale;
+    (w, (w * 1.5 * scale).round() / scale)
+}
+
+pub(crate) fn cover_picture(pixels: &rune::Pixels, w: f32, h: f32) -> El {
+    let (ox, oy) = (w * COVER_OVERSCAN, h * COVER_OVERSCAN);
+    el().pin(Some(-ox), Some(-oy), Some(-ox), Some(-oy))
+        .pixels_fit(pixels, SurfaceFit::Fill)
+}
 
 pub fn all_grid_metrics(viewport_w: f32) -> (usize, f32, f32) {
     let usable = if viewport_w > 0.0 {
@@ -138,8 +149,7 @@ fn cover_surface_inner(
         .size(w, h)
         .radius(RADIUS_CARD)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .fill(surface_card());
+        .clip_rounded(RADIUS_CARD);
 
     let cover = if load_cover {
         s.cover_image_sized(game, w.max(h), scale)
@@ -147,18 +157,20 @@ fn cover_surface_inner(
         None
     };
 
+    if dim {
+        art = art.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(surface_card()),
+        );
+    }
+
     let has_cover_img = cover.as_ref().is_some_and(|img| img.is_ready());
     if let Some(img) = cover.filter(|img| img.is_ready()) {
+        let mut picture = cover_picture(img.pixels(), w, h);
         if dim {
-            art = art.child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                    .saturate(0.65)
-                    .opacity(0.62),
-            );
-        } else {
-            art = art.pixels_fit(img.pixels(), SurfaceFit::Fill);
+            picture = picture.saturate(0.65).opacity(0.62);
         }
+        art = art.child(picture);
     } else {
         let mut grad = el()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -302,6 +314,21 @@ fn badge_pill(label: &str, fill: rune::Color, fg: rune::Color, max_w: f32) -> El
                 .color(fg)
                 .truncate(),
         )
+}
+
+fn hover_veil(ring: bool) -> El {
+    let veil = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(RADIUS_CARD)
+        .continuous_corners()
+        .fill(hover_fill())
+        .group_opacity(0.0, 1.0)
+        .inert();
+    if ring {
+        veil.outline(1.0, 2.0, FG.alpha(0.18))
+    } else {
+        veil
+    }
 }
 
 fn tile_plate(game: &Game) -> El {
@@ -457,15 +484,7 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
             }
         })
         .child(art)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_CARD)
-                .continuous_corners()
-                .fill(hover_fill())
-                .border(1.0, FG.alpha(0.18))
-                .group_opacity(0.0, 1.0)
-                .inert(),
-        );
+        .child(hover_veil(!active && !game.is_running));
 
     if active {
         card = card.outline(1.0, 2.0, FG.alpha(0.35));
@@ -650,15 +669,7 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
         })
         .child(art)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_CARD)
-                .continuous_corners()
-                .fill(hover_fill())
-                .border(1.0, FG.alpha(0.18))
-                .group_opacity(0.0, 1.0)
-                .inert(),
-        );
+        .child(hover_veil(selecting || !game.is_running));
 
     if !selecting && !s.library_show_hidden && !s.settings.library_folders.is_empty() {
         tile = tile
@@ -1642,7 +1653,8 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         } else {
             1440.0
         };
-        let (grid_cols, card_w, card_h) = all_grid_metrics(grid_vp);
+        let (grid_cols, card_w, _) = all_grid_metrics(grid_vp);
+        let (card_w, card_h) = whole_px_tile(card_w, scale);
         let row_count = visible_len.div_ceil(grid_cols);
         let snap_k = Rc::clone(&snap);
         let snap_b = Rc::clone(&snap);
@@ -1980,6 +1992,164 @@ mod tests {
         rt.settle_all();
         rt.frame(6.0 / 60.0);
         assert!(rt.presented("library-error-state").is_some());
+    }
+
+    fn continuous_corner_coverage(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
+        let e = 1.528_664_8 * r;
+        let q = [half[0] - p[0].abs(), half[1] - p[1].abs()];
+        let v = [e - q[0], e - q[1]];
+        let d = if v[0] <= 0.0 || v[1] <= 0.0 {
+            (-q[0]).max(-q[1])
+        } else {
+            let u = v[1].atan2(v[0]) * (4.0 / std::f32::consts::PI) - 1.0;
+            let u2 = u * u;
+            v[0].hypot(v[1])
+                - e * (1.146_023 + u2 * (-0.375_731_6 + u2 * (0.307_966 - 0.077_243_54 * u2)))
+        };
+        (0.5 - d).clamp(0.0, 1.0)
+    }
+
+    fn painted_cover_corner(scale: f32) -> (Vec<u8>, u32) {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use exo_rpc::{Game, remote_art};
+        use rune::render::cpu_boot::{Scene, Target, paint};
+        use rune::{ImageCache, el};
+
+        let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
+        let mut rgba = vec![255u8; 300 * 450 * 4];
+        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % 300, i / 300);
+            if !(4..296).contains(&x) || !(4..446).contains(&y) {
+                px[..3].fill(0);
+            }
+        }
+        let cover = cache.rgba(300, 450, rgba);
+        let _ = cover.wait();
+        let url = "https://images.gog-statics.com/corner_probe.jpg";
+        let mut s = AppState::with_demo_games();
+        s.games = vec![Game {
+            id: "probe".into(),
+            title: "Probe".into(),
+            cover_url: Some(url.into()),
+            installed: true,
+            ..Default::default()
+        }];
+        let dim = bucket_dim(480.0);
+        s.images.borrow_mut().insert(
+            format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(url)),
+            Some(cover),
+            CacheRoom::Library,
+            dim,
+            1.0,
+        );
+        s.image_cache = Some(cache);
+
+        let (w, h) = ((260.0 * scale) as u32, (370.0 * scale) as u32);
+        let mut rt = Runtime::new(
+            s,
+            |s: &AppState, _| {
+                el().size(260.0, 370.0)
+                    .child(el().absolute(8.0, 8.0).child(super::cover_surface(
+                        &s.games[0],
+                        s,
+                        1.0,
+                        [super::DECK_CARD_W, super::DECK_CARD_H],
+                        false,
+                        true,
+                        false,
+                    )))
+            },
+            (260.0, 370.0),
+            Env::new(true, scale),
+        );
+        rt.set_srgb_blend(true);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        let scene = Scene::new(
+            &rt.instances,
+            &rt.text.atlas,
+            &rt.images,
+            (w, h),
+            [0.0, 0.0, 0.0, 1.0],
+        )
+        .srgb_blend(true);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        paint(&scene, &mut Target::new(&mut buf, w, h), 1).expect("CPU paints the cover");
+        (buf, w)
+    }
+
+    #[test]
+    fn cover_art_corner_is_one_antialiased_mask() {
+        for scale in [1.0_f32, 1.25, 2.0] {
+            let (buf, w) = painted_cover_corner(scale);
+            let (x0, y0) = (8.0 * scale, 8.0 * scale);
+            let half = [
+                super::DECK_CARD_W * scale / 2.0,
+                super::DECK_CARD_H * scale / 2.0,
+            ];
+            let r = exo_kit::RADIUS_CARD * scale;
+            let reach = (r * 1.6).ceil() as u32 + 2;
+            let (mut partial, mut worst) = (0, 0.0_f32);
+            for y in (y0 as u32)..(y0 as u32 + reach) {
+                for x in (x0 as u32)..(x0 as u32 + reach) {
+                    let p = [
+                        x as f32 + 0.5 - (x0 + half[0]),
+                        y as f32 + 0.5 - (y0 + half[1]),
+                    ];
+                    let want = continuous_corner_coverage(p, half, r);
+                    let got = f32::from(buf[((y * w + x) * 4 + 1) as usize]) / 255.0;
+                    if want > 0.0 && want < 1.0 {
+                        partial += 1;
+                    }
+                    worst = worst.max((got - want).abs());
+                }
+            }
+            assert!(partial >= 8, "scale {scale}: only {partial} edge pixels");
+            assert!(
+                worst < 0.08,
+                "scale {scale}: cover corner coverage is off the continuous curve by {worst:.3} \
+                 (a corner masked twice squares its coverage; a dark margin in the art shows)"
+            );
+            let (cw, ch) = (
+                (super::DECK_CARD_W * scale) as u32,
+                (super::DECK_CARD_H * scale) as u32,
+            );
+            let (x0, y0) = (x0 as u32, y0 as u32);
+            let edge = (y0 + reach..y0 + ch - reach)
+                .map(|y| (x0, y))
+                .chain((x0 + reach..x0 + cw - reach).map(|x| (x, y0)));
+            for (x, y) in edge {
+                let v = buf[((y * w + x) * 4 + 1) as usize];
+                assert!(
+                    v >= 250,
+                    "scale {scale}: the cover's own dark margin shows at {x},{y} ({v})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn library_tiles_are_whole_device_pixels() {
+        for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            for vp in [1280.0, 1440.0, 1920.0, 2560.0] {
+                let (_, w, _) = super::all_grid_metrics(vp);
+                for base in [w, super::ALL_CARD_W] {
+                    let (tw, th) = super::whole_px_tile(base, scale);
+                    let (pw, ph) = (tw * scale, th * scale);
+                    assert!(
+                        (pw - pw.round()).abs() < 1e-3,
+                        "{base}@{scale}: width {pw} px"
+                    );
+                    assert!(
+                        (ph - ph.round()).abs() < 1e-3,
+                        "{base}@{scale}: height {ph} px"
+                    );
+                    assert!(tw <= base && base - tw < 1.0 / scale + 1e-3);
+                    assert!((th - tw * 1.5).abs() <= 0.5 / scale + 1e-3);
+                }
+            }
+        }
     }
 
     #[test]

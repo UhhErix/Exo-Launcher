@@ -1,4 +1,4 @@
-use crate::library::{ALL_CARD_H, ALL_CARD_W, cover_surface};
+use crate::library::{ALL_CARD_W, cover_surface, whole_px_tile};
 use crate::library_state::{
     CROP_ASPECT, CROP_MAX_ZOOM, FolderView, LibraryDragPayload, add_to_folder, crop_size, fit_crop,
     folder_tile_id, move_folder, reorder_folder_games, sort_folder,
@@ -391,7 +391,8 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         return Vec::new();
     };
     let cols = folder.games.len().clamp(3, 5);
-    let panel_w = (cols as f32 * ALL_CARD_W) + ((cols.saturating_sub(1)) as f32 * 12.0) + 64.0;
+    let (card_w, card_h) = whole_px_tile(ALL_CARD_W, scale);
+    let panel_w = (cols as f32 * card_w) + ((cols.saturating_sub(1)) as f32 * 12.0) + 64.0;
     let max_panel_w = if s.chrome.top_bar_width > 0.0 {
         (s.chrome.top_bar_width - PAGE_GUTTER * 2.0).max(320.0)
     } else {
@@ -516,7 +517,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     let row_count = folder.games.len().div_ceil(cols).max(1);
     let max_grid_h = (clamped_panel_h - 140.0).clamp(200.0, 560.0);
-    let grid_h = (row_count as f32 * ALL_CARD_H + row_count.saturating_sub(1) as f32 * 12.0 + 16.0)
+    let grid_h = (row_count as f32 * card_h + row_count.saturating_sub(1) as f32 * 12.0 + 16.0)
         .min(max_grid_h);
     let grid = exo_kit::ExoScrollBar::amoled_scroll_bar(
         col()
@@ -606,7 +607,8 @@ fn folder_panel_game_tile(
     let fid_check = folder_id.to_string();
     let gid_check = game.id.clone();
     let flight_id = format!("folder-game:{}", game.id);
-    let art = cover_surface(game, s, scale, [ALL_CARD_W, ALL_CARD_H], false, true, false)
+    let (card_w, card_h) = whole_px_tile(ALL_CARD_W, scale);
+    let art = cover_surface(game, s, scale, [card_w, card_h], false, true, false)
         .matched(flight_id.clone())
         .motion(SPRING_FLIGHT);
     let preview_title = game.title.clone();
@@ -624,7 +626,7 @@ fn folder_panel_game_tile(
         .hover(hover_fill())
         .press(pressed_fill())
         .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .size(ALL_CARD_W, ALL_CARD_H)
+        .size(card_w, card_h)
         .radius(RADIUS_CARD)
         .continuous_corners()
         .motion(SPRING_MOVE)
@@ -647,7 +649,7 @@ fn folder_panel_game_tile(
                 })
             })
             .drag_preview(move |_: &AppState| {
-                el().size(ALL_CARD_W * 0.72, ALL_CARD_H * 0.72)
+                el().size(card_w * 0.72, card_h * 0.72)
                     .radius(RADIUS_CARD)
                     .fill(glass_panel_fill())
                     .border(1.0, glass_rim())
@@ -681,14 +683,14 @@ fn folder_panel_game_tile(
             .on_drop_target_move(move |s: &mut AppState, _: &LibraryDragPayload, ev, _| {
                 s.lib
                     .panel_game_reorder
-                    .hover_point(index, ev, [ALL_CARD_W, ALL_CARD_H], false);
+                    .hover_point(index, ev, [card_w, card_h], false);
             })
             .on_drop(move |s: &mut AppState, payload: &LibraryDragPayload, tx| {
                 s.lib.panel_game_reorder.cancel();
                 if let LibraryDragPayload::FolderGame { folder_id, game_id } = payload
                     && folder_id == &fid_drop
                 {
-                    let after = tx.drop_point().is_some_and(|p| p.x >= ALL_CARD_W * 0.5);
+                    let after = tx.drop_point().is_some_and(|p| p.x >= card_w * 0.5);
                     let next = reorder_folder_games(
                         &s.settings.library_folders,
                         &fid_drop,
