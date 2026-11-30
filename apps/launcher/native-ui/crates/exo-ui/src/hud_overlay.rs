@@ -1,6 +1,6 @@
 use exo_kit::{
-    EXO_GLASS_POLICY, ExoGlass, FG, RADIUS_PILL, TRANSPARENT, apply_glass_opt, fg_muted, glass_rim,
-    type_section, type_small, warn,
+    EXO_GLASS_POLICY, FG, Material, RADIUS_PILL, TRANSPARENT, fg_secondary, material, type_detail,
+    type_section, warn,
 };
 use exo_present::{
     HUD_HEIGHT_PT, HUD_MARGIN_PT, HUD_PADDING_X_PT, HudLine, HudPosition, HudState,
@@ -107,7 +107,11 @@ pub fn view(state: &HudState, cx: &mut Cx<HudState>) -> El {
         .child(text(fps_label).font(type_section()).color(FG));
 
     if let Some(ref extra) = state.line.items_text {
-        content = content.child(text(extra.clone()).font(type_small()).color(fg_muted()));
+        content = content.child(
+            text(extra.clone())
+                .font(type_detail())
+                .color(fg_secondary()),
+        );
     }
 
     if state.line.stutter_alert {
@@ -128,10 +132,13 @@ pub fn view(state: &HudState, cx: &mut Cx<HudState>) -> El {
         .h(HUD_HEIGHT_PT)
         .px(HUD_PADDING_X_PT)
         .radius(RADIUS_PILL)
-        .border(1.0, glass_rim())
         .center()
         .child(content);
-    let styled_pill = apply_glass_opt(pill, ExoGlass::Control, allow_glass);
+    let styled_pill = material(
+        pill,
+        Material::Control,
+        exo_kit::Ground::from_media(allow_glass),
+    );
 
     el().w_full()
         .h_full()

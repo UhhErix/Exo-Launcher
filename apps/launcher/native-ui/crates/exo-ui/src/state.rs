@@ -14,7 +14,7 @@ use crate::setup::SetupFlow;
 use crate::shell::ShellChromeState;
 use crate::video_decoder::VideoFrameRouter;
 use crate::whats_new::WhatsNewState;
-use exo_kit::SPRING_MOVE;
+use exo_kit::MOTION_IN;
 use exo_rpc::types::COVER_CACHE_ORIGIN;
 use exo_rpc::{
     ActionResult, AppUpdateStateEvent, ArtBase, AutopilotLive, AutopilotReportEvent,
@@ -3985,7 +3985,7 @@ impl AppState {
         if self.settings.reduce_motion {
             tx.scroll_to_instant("home-deck-track", target, 0.0);
         } else {
-            tx.scroll_to_with("home-deck-track", target, 0.0, SPRING_MOVE);
+            tx.scroll_to_with("home-deck-track", target, 0.0, MOTION_IN);
         }
     }
 

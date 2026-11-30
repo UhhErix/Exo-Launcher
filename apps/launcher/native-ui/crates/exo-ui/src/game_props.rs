@@ -5,12 +5,11 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
 use exo_kit::{
-    BadgeTone, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PRIMARY_FG, RADIUS_PANEL, RADIUS_PILL,
-    SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SelectDismissCb, SelectMenuSpec, SelectOption,
-    SelectTrigger, Switch, TRANSPARENT, bad, control_border, fg_muted, float_line,
-    focus_ring_color, glass_still_control_fill, hover_fill, icon_refresh, icon_rotate_ccw,
-    icon_upload, pressed_fill, progress_bar, select_menu_layers, select_trigger, status_badge,
-    type_body, type_control, type_small, type_title,
+    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRIMARY_FG, RADIUS_PILL,
+    RADIUS_RAISED, SelectDismissCb, SelectMenuSpec, SelectOption, SelectTrigger, Switch,
+    TRANSPARENT, Tone, bad, control_fill, fg_secondary, focus_ring_color, hairline, hover_fill,
+    icon_refresh, icon_rotate_ccw, icon_upload, pressed_fill, progress_bar, select_menu_layers,
+    select_trigger, status_text, type_body, type_control, type_detail, type_title,
 };
 use exo_rpc::{Game, GameProperties};
 use rune::{Align, Cursor, El, Tx, col, edit_access, el, row, text, text_input};
@@ -44,8 +43,8 @@ fn props_row(
     if let Some(d) = detail.filter(|s| !s.is_empty()) {
         left = left.child(
             text(d.to_string())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -74,8 +73,8 @@ fn props_row(
         box_col = box_col.child(
             col().w_full().pt(4.0).pb(2.0).child(
                 text(n.text.clone())
-                    .font(type_small())
-                    .color(if n.bad { bad() } else { fg_muted() })
+                    .font(type_detail())
+                    .color(if n.bad { bad() } else { fg_secondary() })
                     .w_full()
                     .wrap(),
             ),
@@ -84,7 +83,7 @@ fn props_row(
     el().w_full()
         .py(12.0)
         .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .child(box_col)
 }
 
@@ -98,9 +97,9 @@ fn props_btn(
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     let builder = if danger_armed {
-        Btn::danger(key, label).armed(true)
+        Btn::destructive(key, label)
     } else {
-        Btn::secondary(key, label)
+        Btn::quiet(key, label)
     };
     builder
         .compact()
@@ -108,24 +107,23 @@ fn props_btn(
         .disabled(disabled)
         .on_press_tx(on_press)
         .hold_landing_width()
-        .motion(SPRING_BASE)
+        .motion(MOTION_IN)
 }
 
 fn props_danger_btn(
     key: &str,
     label: &str,
     disabled: bool,
-    danger_armed: bool,
+    _danger_armed: bool,
     _gamepad_focus: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    Btn::danger(key, label)
+    Btn::destructive(key, label)
         .compact()
-        .armed(danger_armed)
         .disabled(disabled)
         .on_press_tx(on_press)
         .hold_landing_width()
-        .motion(SPRING_BASE)
+        .motion(MOTION_IN)
 }
 
 fn pending_confirm_pill(pending: &PendingChoice, gid: String, gamepad_focus: bool) -> El {
@@ -222,8 +220,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             .px(12.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, control_border())
+            .fill(control_fill())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
@@ -233,7 +230,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("No extra arguments", fg_muted())
+                    .placeholder("No extra arguments", fg_secondary())
                     .on_edit(edit_access(|st: &mut AppState| &mut st.props_launch_opts))
                     .on_submit(move |st: &mut AppState, _| {
                         let val = st.props_launch_opts.text.clone();
@@ -250,7 +247,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             );
         let mut right = row().gap(8.0).center_y();
         if busy == Some("launchOptions") {
-            right = right.child(text("Saving…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
         }
         right = right.child(launch_input);
         rows.push(props_row(
@@ -280,13 +277,12 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             SelectTrigger::new("gp-language-select", "Language", label)
                 .open(s.open_dropdown == Some(OpenDropdown::GameLanguage))
                 .disabled(locked || busy.is_some())
-                .flat(true)
                 .gamepad_focus(gamepad_focus),
             |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameLanguage),
         );
         let mut right = row().gap(8.0).center_y();
         if busy == Some("language") {
-            right = right.child(text("Switching…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Switching…").font(type_detail()).color(fg_secondary()));
         }
         if let Some(ref p) = s.game_page.pending_choice
             && p.row == "language"
@@ -342,7 +338,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             });
         let mut right = row().gap(8.0).center_y();
         if busy == Some("throughSteam") {
-            right = right.child(text("Saving…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
         }
         right = right.child(sw);
         rows.push(props_row(
@@ -365,16 +361,16 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             Some(props.steam_overlay_note.as_deref().unwrap_or(note)),
             s.game_page.props_notes.get("steamOverlay"),
             None,
-            row().child(exo_kit::status_badge(
+            row().child(exo_kit::status_text(
                 if overlay_on {
                     "On".into()
                 } else {
                     "Off".into()
                 },
                 if overlay_on {
-                    exo_kit::BadgeTone::Good
+                    exo_kit::Tone::Good
                 } else {
-                    exo_kit::BadgeTone::Neutral
+                    exo_kit::Tone::Neutral
                 },
             )),
         ));
@@ -390,13 +386,12 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             SelectTrigger::new("gp-anticheat-select", "Anti-cheat", label)
                 .open(s.open_dropdown == Some(OpenDropdown::GameAntiCheat))
                 .disabled(locked || busy.is_some())
-                .flat(true)
                 .gamepad_focus(gamepad_focus),
             |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameAntiCheat),
         );
         let mut right = row().gap(8.0).center_y();
         if busy == Some("antiCheatLaunch") {
-            right = right.child(text("Saving…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
         }
         if let Some(ref p) = s.game_page.pending_choice
             && p.row == "antiCheatLaunch"
@@ -664,8 +659,8 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
 
     let mut size_right = row().gap(8.0).center_y().child(
         text(size_text.clone().unwrap_or_else(|| "Unknown".into()))
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
     );
     if props.can_browse {
         let gid_folder = game.id.clone();
@@ -737,9 +732,9 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let mut right = row()
             .gap(8.0)
             .center_y()
-            .child(text(state_txt).font(type_small()).color(fg_muted()));
+            .child(text(state_txt).font(type_detail()).color(fg_secondary()));
         if busy == Some("shaders") {
-            right = right.child(text("Clearing…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Clearing…").font(type_detail()).color(fg_secondary()));
         }
         let rebuild_label = if armed {
             format!(
@@ -781,7 +776,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             row()
                 .gap(8.0)
                 .center_y()
-                .child(text(label).font(type_small()).color(fg_muted()))
+                .child(text(label).font(type_detail()).color(fg_secondary()))
                 .child(
                     el().w(84.0)
                         .child(progress_bar(84.0, share.unwrap_or(0.0) as f32)),
@@ -807,7 +802,6 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
                 SelectTrigger::new("gp-folder-select", "Library folder", display)
                     .open(s.open_dropdown == Some(OpenDropdown::GameFolder))
                     .disabled(locked || busy.is_some())
-                    .flat(true)
                     .gamepad_focus(gamepad_focus),
                 |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameFolder),
             ))
@@ -832,12 +826,12 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let gid_c = game.id.clone();
         let mut right = row().gap(8.0).center_y();
         if busy == Some("consent") {
-            right = right.child(text("Saving…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
         }
         right = right.child(
             text(if given { "Allowed" } else { "Not allowed" })
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
         if given {
             right = right.child(props_btn(
@@ -885,7 +879,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let gid_r = game.id.clone();
         let mut right = row().gap(8.0).center_y();
         if busy == Some("restore") {
-            right = right.child(text("Restoring…").font(type_small()).color(fg_muted()));
+            right = right.child(text("Restoring…").font(type_detail()).color(fg_secondary()));
         }
         right = right.child(props_btn(
             "gp-upscaler-restore",
@@ -925,7 +919,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         .unwrap_or("Set elsewhere");
     let mut beta_right = row().gap(8.0).center_y();
     if busy == Some("beta") {
-        beta_right = beta_right.child(text("Switching…").font(type_small()).color(fg_muted()));
+        beta_right = beta_right.child(text("Switching…").font(type_detail()).color(fg_secondary()));
     }
     if let Some(ref p) = s.game_page.pending_choice
         && p.row == "beta"
@@ -936,7 +930,6 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         SelectTrigger::new("gp-beta-select", "Beta", label)
             .open(s.open_dropdown == Some(OpenDropdown::GameBeta))
             .disabled(locked || busy.is_some())
-            .flat(true)
             .gamepad_focus(gamepad_focus),
         |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameBeta),
     ));
@@ -960,8 +953,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             .px(12.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, control_border())
+            .fill(control_fill())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Text)
             .child(
@@ -972,7 +964,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
                     .single_line()
                     .secure()
                     .color(FG)
-                    .placeholder("Enter an access code", fg_muted())
+                    .placeholder("Enter an access code", fg_secondary())
                     .on_edit(edit_access(|st: &mut AppState| &mut st.game_page.beta_code))
                     .on_submit(move |st: &mut AppState, _| {
                         let code = st.game_page.beta_code.text.trim().to_string();
@@ -1046,7 +1038,7 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             };
             let mut r = row().gap(8.0).center_y();
             if busy == Some(row_key.as_str()) {
-                r = r.child(text("Changing…").font(type_small()).color(fg_muted()));
+                r = r.child(text("Changing…").font(type_detail()).color(fg_secondary()));
             }
             if let Some(p) = pending_this {
                 r = r.child(pending_confirm_pill(p, game.id.clone(), gamepad_focus));
@@ -1085,7 +1077,9 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
         } else if let Some(ref state_txt) = item.state
             && !state_txt.is_empty()
         {
-            text(state_txt.clone()).font(type_small()).color(fg_muted())
+            text(state_txt.clone())
+                .font(type_detail())
+                .color(fg_secondary())
         } else {
             el()
         };
@@ -1115,15 +1109,15 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
         .center_y()
         .child(text("Properties").font(type_title()).color(FG));
     if props.is_some_and(|p| p.running) {
-        head = head.child(status_badge("Playing".to_string(), BadgeTone::Good));
+        head = head.child(status_text("Playing".to_string(), Tone::Good));
     }
 
-    let mut card = exo_kit::amoled_card(RADIUS_PANEL)
+    let mut card = col()
         .key("gp-props-card")
         .w(0.0)
         .grow(1.0)
         .min_w(340.0)
-        .clip_rounded(RADIUS_PANEL)
+        .clip_rounded(RADIUS_RAISED)
         .child(head);
 
     let Some(props) = props else {
@@ -1135,8 +1129,8 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
                 .gap(12.0)
                 .justify_between()
                 .center_y()
-                .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
-                .child(text(err.clone()).font(type_small()).color(bad()))
+                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+                .child(text(err.clone()).font(type_detail()).color(bad()))
                 .child(props_btn(
                     "gp-props-retry",
                     "Try again",
@@ -1150,11 +1144,11 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
             el().w_full()
                 .py(18.0)
                 .px(20.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
                 .child(
                     text("Reading properties…")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
         };
         return card.child(body);
@@ -1188,11 +1182,11 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
             } else {
                 format!("gp-prop-tab-{i}")
             };
-            let base = row()
-                .py(6.0)
-                .px(12.0)
-                .center()
-                .child(text(label.clone()).font(type_small()).color(fg_muted()));
+            let base = row().py(6.0).px(12.0).center().child(
+                text(label.clone())
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            );
             let mut btn = el()
                 .key(key)
                 .role("tab")
@@ -1205,37 +1199,30 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
                 .hit()
                 .press_on_down()
                 .radius(RADIUS_PILL)
-                .fill(if active {
-                    TRANSPARENT
-                } else {
-                    glass_still_control_fill()
-                })
+                .fill(if active { TRANSPARENT } else { control_fill() })
                 .hover(if active { TRANSPARENT } else { hover_fill() })
                 .press(if active { TRANSPARENT } else { pressed_fill() })
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .on_press(move |st: &mut AppState| {
                     st.input_mode = InputMode::Pointer;
                     st.select_props_section(sec_copy, i);
                 })
                 .child(base);
-            if !active {
-                btn = btn.border(1.0, control_border());
-            }
             if active {
                 btn = btn.child(
                     row()
                         .key("gp-props-pill")
                         .matched("gp-props-pill")
                         .matched_crop()
-                        .motion(SPRING_MOVE)
+                        .motion(MOTION_IN)
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                         .py(6.0)
                         .px(12.0)
                         .center()
                         .radius(RADIUS_PILL)
                         .fill(FG)
-                        .child(text(label.clone()).font(type_small()).color(PRIMARY_FG)),
+                        .child(text(label.clone()).font(type_detail()).color(PRIMARY_FG)),
                 );
             }
             btn

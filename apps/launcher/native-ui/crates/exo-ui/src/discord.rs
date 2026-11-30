@@ -9,20 +9,19 @@ use crate::discord_threads::parse_hex_color;
 use crate::discord_voice;
 use crate::state::{AppState, ContextMenuTarget};
 use exo_kit::{
-    BG, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, GlassBackdrop,
-    IconBtn, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, avatar_palette_fill, bad,
-    card_border, control_border, fg_faint, fg_muted, focus_ring_color, glass_button_opt, glass_rim,
-    glass_rim_bottom, glass_rim_top, good, hairline, hex, hover_fill, icon_bookmark, icon_chat,
-    icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_close, icon_folder,
-    icon_gamepad, icon_grid, icon_hash, icon_headphones, icon_headphones_off, icon_home, icon_lock,
-    icon_mic, icon_mic_off, icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus,
-    icon_refresh, icon_screen_share, icon_search, icon_settings, icon_sparkles, icon_trophy,
-    icon_user_plus, icon_users, icon_video, icon_volume, popover_transition_for,
+    BG, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground, IconBtn, MENU_PAD,
+    MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H,
+    TRANSPARENT, avatar_fill, bad, fg_secondary, fg_tertiary, focus_ring_color, good, hairline,
+    hex, hover_fill, icon_bookmark, icon_chat, icon_check, icon_chevron_down, icon_chevron_left,
+    icon_chevron_right, icon_close, icon_folder, icon_gamepad, icon_grid, icon_hash,
+    icon_headphones, icon_headphones_off, icon_home, icon_lock, icon_mic, icon_mic_off,
+    icon_more_horiz, icon_music, icon_phone, icon_phone_off, icon_plus, icon_refresh,
+    icon_screen_share, icon_search, icon_settings, icon_sparkles, icon_trophy, icon_user_plus,
+    icon_users, icon_video, icon_volume, material, placeholder_fill, popover_transition_for,
     popover_transition_from, pressed_fill, primary_button, primary_hover_fill, primary_press_fill,
-    qr_code_view, selected_fill, srgb, status_offline, subtle_fill, type_body, type_control,
-    type_label, type_page, type_section, type_small, type_title, warn,
+    qr_code_view, quiet_button, selected_fill, srgb, status_offline, type_body, type_control,
+    type_detail, type_label, type_page_title, type_section, type_title, warn,
 };
 use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate, DiscordRestricted};
 use exo_rpc::local_time::to_local_date;
@@ -58,11 +57,15 @@ fn apply_sidebar_row(node: El, active: bool) -> El {
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(if active { selected_fill() } else { TRANSPARENT })
-        .hover(if active { subtle_fill() } else { hover_fill() })
+        .hover(if active {
+            placeholder_fill()
+        } else {
+            hover_fill()
+        })
         .press(pressed_fill())
         .press_scale(ROW_PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -86,21 +89,19 @@ fn thread_elbow() -> El {
             [13.0, 12.0],
         ],
         1.5,
-        fg_faint(),
+        fg_tertiary(),
     );
     canvas(shape).size(14.0, 18.0)
 }
 
 fn glassy_ring(node: El) -> El {
-    node.border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+    node
 }
 
 fn panel_frame(node: El) -> El {
-    node.radius(RADIUS_PANEL)
+    node.radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .fill(exo_kit::surface_card())
-        .border(1.0, exo_kit::card_border())
+        .clip_rounded(RADIUS_RAISED)
 }
 
 pub(crate) fn status_color(status: &str) -> Color {
@@ -133,7 +134,7 @@ fn initials(name: &str) -> String {
 }
 
 fn monogram_fill(seed: &str) -> Color {
-    avatar_palette_fill(seed)
+    avatar_fill(seed)
 }
 
 fn lift_rgb_f32(v: u32) -> [f32; 3] {
@@ -173,7 +174,7 @@ fn tint_toward_white([r, g, b]: [f32; 3], amount: f32) -> Color {
 
 fn lift_role_color(raw: Option<&str>, offline: bool) -> Color {
     if offline {
-        return fg_faint();
+        return fg_tertiary();
     }
     let Some(h) = raw.and_then(|s| s.strip_prefix('#')) else {
         return FG;
@@ -561,7 +562,7 @@ fn avatar_with_look_motion(
         let style = if size >= 40.0 {
             type_section()
         } else if size >= 28.0 {
-            type_small()
+            type_detail()
         } else {
             type_label()
         };
@@ -637,7 +638,7 @@ fn mention_badge(count: i32, border_color: Option<Color>, _sc: f32) -> El {
 fn unread_dot_band(border_color: Color) -> El {
     el().size(12.0, 12.0)
         .radius(6.0)
-        .fill(fg_muted())
+        .fill(fg_secondary())
         .border(2.0, border_color)
 }
 
@@ -671,10 +672,10 @@ fn icon_btn(key: String, label: impl Into<String>, active: bool, danger: bool, i
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .child(icon);
     if active {
         btn = btn.description("Active");
@@ -683,7 +684,7 @@ fn icon_btn(key: String, label: impl Into<String>, active: bool, danger: bool, i
 }
 
 fn card_surface() -> Color {
-    exo_kit::surface_elevated_hi()
+    exo_kit::raised()
 }
 
 fn signed_out_view(s: &AppState) -> El {
@@ -699,17 +700,16 @@ fn signed_out_view(s: &AppState) -> El {
     )
     .child(
         el().size(48.0, 48.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .fill(BG)
-            .border(1.0, card_border())
             .center()
             .child(icon_chat(22.0, FG)),
     )
-    .child(text("Discord in Exo").font(type_page()).color(FG))
+    .child(text("Discord in Exo").font(type_page_title()).color(FG))
     .child(
         text("Friends, voice rooms, direct messages, and servers right inside Exo.")
             .font(type_body())
-            .color(fg_muted())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
     );
@@ -731,11 +731,11 @@ fn signed_out_view(s: &AppState) -> El {
                                 .unwrap_or_else(|| "Generating sign-in code…".into()),
                         )
                         .font(type_body())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                     );
                 }
                 card = card.child(
-                    glass_button_opt("dc-signin-cancel", "Cancel", None, false)
+                    quiet_button("dc-signin-cancel", "Cancel", None, false)
                         .on_press(|s: &mut AppState| s.cancel_discord_signin()),
                 );
             }
@@ -747,9 +747,8 @@ fn signed_out_view(s: &AppState) -> El {
                             .px(14.0)
                             .py(10.0)
                             .gap(8.0)
-                            .radius(RADIUS_CARD)
+                            .radius(RADIUS_COVER)
                             .fill(good().alpha(0.14))
-                            .border(1.0, good().alpha(0.35))
                             .center_y()
                             .child(el().size(8.0, 8.0).radius(4.0).fill(good()))
                             .child(
@@ -760,7 +759,7 @@ fn signed_out_view(s: &AppState) -> El {
                             ),
                     )
                     .child(
-                        glass_button_opt("dc-signin-cancel", "Cancel", None, false)
+                        quiet_button("dc-signin-cancel", "Cancel", None, false)
                             .on_press(|s: &mut AppState| s.cancel_discord_signin()),
                     );
             }
@@ -786,7 +785,6 @@ fn signed_out_view(s: &AppState) -> El {
                     .gap(8.0)
                     .radius(RADIUS_PILL)
                     .fill(BG)
-                    .border(1.0, card_border())
                     .center_y()
                     .child(el().size(8.0, 8.0).radius(4.0).fill(warn()))
                     .child(
@@ -796,7 +794,7 @@ fn signed_out_view(s: &AppState) -> El {
                     ),
             )
             .child(
-                glass_button_opt(
+                quiet_button(
                     "dc-reconnect",
                     "Refresh status",
                     Some(icon_refresh(14.0, FG)),
@@ -808,7 +806,7 @@ fn signed_out_view(s: &AppState) -> El {
         if let Some(ref err) = s.discord.status.message {
             card = card.child(
                 text(err.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(bad())
                     .w_full()
                     .wrap(),
@@ -820,7 +818,7 @@ fn signed_out_view(s: &AppState) -> El {
         );
         if state == "error" || state == "off" {
             actions = actions.child(
-                glass_button_opt(
+                quiet_button(
                     "dc-connect-btn",
                     "Reconnect",
                     Some(icon_refresh(14.0, FG)),
@@ -832,11 +830,11 @@ fn signed_out_view(s: &AppState) -> El {
         card = card.child(actions);
 
         if !s.discord.accounts.is_empty() {
-            let mut acc_list = col()
-                .w_full()
-                .gap(6.0)
-                .pt(6.0)
-                .child(text("Saved accounts").font(type_small()).color(fg_muted()));
+            let mut acc_list = col().w_full().gap(6.0).pt(6.0).child(
+                text("Saved accounts")
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            );
             for acc in &s.discord.accounts {
                 let aid = acc.id.clone();
                 acc_list = acc_list.child(
@@ -852,11 +850,10 @@ fn signed_out_view(s: &AppState) -> El {
                         .center_y()
                         .radius(RADIUS_SMALL)
                         .fill(BG)
-                        .border(1.0, card_border())
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
                         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .hit()
                         .press_on_down()
@@ -868,7 +865,7 @@ fn signed_out_view(s: &AppState) -> El {
                                 .color(FG)
                                 .grow(1.0),
                         )
-                        .child(text("Switch").font(type_small()).color(fg_muted())),
+                        .child(text("Switch").font(type_detail()).color(fg_secondary())),
                 );
             }
             card = card.child(acc_list);
@@ -1075,8 +1072,8 @@ fn band_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) ->
     let gid = guild.id.clone();
     let gid_ctx = guild.id.clone();
     let tile_key = format!("dc-guild-tile-{}", guild.id);
-    let face_r = if active { RADIUS_CARD } else { face_sz * 0.5 };
-    let slot_r = if active { RADIUS_CARD } else { RADIUS_PILL };
+    let face_r = if active { RADIUS_COVER } else { face_sz * 0.5 };
+    let slot_r = if active { RADIUS_COVER } else { RADIUS_PILL };
 
     let mut btn = el()
         .key(tile_key.clone())
@@ -1091,11 +1088,14 @@ fn band_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) ->
         .radius(slot_r)
         .continuous_corners()
         .fill(if active { selected_fill() } else { TRANSPARENT })
-        .border(1.0, if active { FG.alpha(0.24) } else { TRANSPARENT })
-        .hover(if active { subtle_fill() } else { hover_fill() })
+        .hover(if active {
+            placeholder_fill()
+        } else {
+            hover_fill()
+        })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(move |s: &mut AppState| s.open_discord_guild(&gid))
@@ -1195,12 +1195,12 @@ fn band_folder_tile(
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .on_press(move |s: &mut AppState| s.toggle_discord_folder(&fk))
-                .child(icon_folder(16.0, fg_muted())),
+                .child(icon_folder(16.0, fg_secondary())),
             DiscordServerHoverTarget::Folder(folder_key.clone()),
             toggle_key,
             false,
@@ -1211,9 +1211,8 @@ fn band_folder_tile(
             .center_y()
             .pl(2.0)
             .pr(4.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .fill(BG)
-            .border(1.0, hairline())
             .child(toggle_btn);
         for g in guilds {
             group = group.child(band_guild_button(s, g, sc, scale));
@@ -1271,8 +1270,8 @@ fn band_folder_tile(
         .fill(TRANSPARENT)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(move |s: &mut AppState| s.toggle_discord_folder(&fk))
@@ -1686,7 +1685,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .press_scale(PRESS_SCALE)
         .size(slot_sz, slot_sz)
         .radius(if home_active {
-            RADIUS_CARD
+            RADIUS_COVER
         } else {
             RADIUS_PILL
         })
@@ -1696,22 +1695,14 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         } else {
             TRANSPARENT
         })
-        .border(
-            1.0,
-            if home_active {
-                FG.alpha(0.24)
-            } else {
-                TRANSPARENT
-            },
-        )
         .hover(if home_active {
-            subtle_fill()
+            placeholder_fill()
         } else {
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(|s: &mut AppState| s.open_discord_place(DiscordPlace::Home))
@@ -1719,7 +1710,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
             glassy_ring(
                 el().size(face_sz, face_sz)
                     .radius(if home_active {
-                        RADIUS_CARD
+                        RADIUS_COVER
                     } else {
                         face_sz * 0.5
                     })
@@ -1759,7 +1750,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         .press_scale(PRESS_SCALE)
         .size(slot_sz, slot_sz)
         .radius(if shop_active {
-            RADIUS_CARD
+            RADIUS_COVER
         } else {
             RADIUS_PILL
         })
@@ -1769,22 +1760,14 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         } else {
             TRANSPARENT
         })
-        .border(
-            1.0,
-            if shop_active {
-                FG.alpha(0.24)
-            } else {
-                TRANSPARENT
-            },
-        )
         .hover(if shop_active {
-            subtle_fill()
+            placeholder_fill()
         } else {
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(|s: &mut AppState| {
@@ -1801,7 +1784,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
             glassy_ring(
                 el().size(face_sz, face_sz)
                     .radius(if shop_active {
-                        RADIUS_CARD
+                        RADIUS_COVER
                     } else {
                         face_sz * 0.5
                     })
@@ -1809,7 +1792,10 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
                     .fill(BG)
                     .center(),
             )
-            .child(icon_shop(20.0, if shop_active { FG } else { fg_muted() })),
+            .child(icon_shop(
+                20.0,
+                if shop_active { FG } else { fg_secondary() },
+            )),
         );
     if shop_active {
         shop_btn = shop_btn
@@ -1825,7 +1811,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
     let strip_h = slot_sz + 12.0;
     let tile_stride = slot_sz + 8.0;
     let arrow_fade = Transition::asymmetric(Transition::opacity(), Transition::opacity())
-        .springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK));
+        .springs(SpringPair::new(MOTION_OUT, MOTION_OUT));
 
     let strip = row()
         .key("dc-band-strip")
@@ -1926,8 +1912,8 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
                             .fill(TRANSPARENT)
                             .hover(hover_fill())
                             .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
-                            .motion(SPRING_QUICK)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
+                            .motion(MOTION_OUT)
                             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                             .center()
                             .on_press(|s: &mut AppState| {
@@ -1968,7 +1954,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
 
     if s.discord.band_can_left {
         strip_wrap = strip_wrap.child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "dc-band-scroll-left",
                 "Show earlier servers",
                 icon_chevron_left(14.0, FG),
@@ -1986,7 +1972,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
 
     if s.discord.band_can_right {
         strip_wrap = strip_wrap.child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "dc-band-scroll-right",
                 "Show more servers",
                 icon_chevron_right(14.0, FG),
@@ -2005,7 +1991,14 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         "Open inbox",
         s.discord.inbox_open,
         false,
-        icon_inbox(18.0, if s.discord.inbox_open { FG } else { fg_muted() }),
+        icon_inbox(
+            18.0,
+            if s.discord.inbox_open {
+                FG
+            } else {
+                fg_secondary()
+            },
+        ),
     )
     .on_press(|s: &mut AppState| {
         if s.discord.inbox_open {
@@ -2088,7 +2081,7 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
     let gid_ctx = guild.id.clone();
     let tile_key = format!("dc-guild-tile-{}", guild.id);
 
-    let radius = if active { RADIUS_CARD } else { face_sz * 0.5 };
+    let radius = if active { RADIUS_COVER } else { face_sz * 0.5 };
     let mut face = el()
         .size(face_sz, face_sz)
         .radius(radius)
@@ -2099,14 +2092,6 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
         } else {
             monogram_fill(&guild.name)
         })
-        .border(
-            1.0,
-            if active {
-                FG.alpha(0.28)
-            } else {
-                exo_kit::card_border()
-            },
-        )
         .center();
     if let Some(img) = guild
         .icon
@@ -2131,8 +2116,8 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
         .size(face_sz, face_sz)
         .radius(radius)
         .continuous_corners()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .on_press(move |s: &mut AppState| s.open_discord_guild(&gid))
         .on_secondary_press(move |s: &mut AppState, p, _| {
@@ -2160,7 +2145,6 @@ fn classic_guild_button(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32)
                 .radius(radius)
                 .continuous_corners()
                 .fill(hover_fill())
-                .border(1.0, FG.alpha(0.18))
                 .group_opacity(0.0, 1.0)
                 .inert(),
         );
@@ -2238,12 +2222,12 @@ fn classic_folder_tile(
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .on_press(move |s: &mut AppState| s.toggle_discord_folder(&fk))
-                .child(icon_folder(16.0, fg_muted())),
+                .child(icon_folder(16.0, fg_secondary())),
             DiscordServerHoverTarget::Folder(folder_key.clone()),
             toggle_key,
             true,
@@ -2254,9 +2238,8 @@ fn classic_folder_tile(
             .py(4.0)
             .gap(4.0)
             .items_center()
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .fill(BG)
-            .border(1.0, hairline())
             .child(toggle_btn);
         for g in guilds {
             group = group.child(classic_guild_button(s, g, sc, scale));
@@ -2302,13 +2285,12 @@ fn classic_folder_tile(
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .size(face_sz, face_sz)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .fill(BG)
-        .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(move |s: &mut AppState| s.toggle_discord_folder(&fk))
@@ -2359,7 +2341,7 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
     let dm_unread = s.discord.unread_dm_count() > 0;
 
     let home_r = if home_active {
-        RADIUS_CARD
+        RADIUS_COVER
     } else {
         face_sz * 0.5
     };
@@ -2378,22 +2360,14 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .fill(if home_active {
             selected_fill()
         } else {
-            subtle_fill()
+            placeholder_fill()
         })
-        .border(
-            1.0,
-            if home_active {
-                FG.alpha(0.28)
-            } else {
-                exo_kit::card_border()
-            },
-        )
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.open_discord_place(DiscordPlace::Home))
         .child(icon_home(20.0, FG));
     if home_active {
@@ -2413,7 +2387,7 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .child(home_btn);
 
     let shop_r = if shop_active {
-        RADIUS_CARD
+        RADIUS_COVER
     } else {
         face_sz * 0.5
     };
@@ -2434,20 +2408,12 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         } else {
             TRANSPARENT
         })
-        .border(
-            1.0,
-            if shop_active {
-                FG.alpha(0.28)
-            } else {
-                exo_kit::card_border()
-            },
-        )
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| {
             s.discord.shop_open = !s.discord.shop_open;
             if s.discord.shop_open {
@@ -2458,7 +2424,10 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
                 s.discord.admin.pause_shop_animations();
             }
         })
-        .child(icon_shop(19.0, if shop_active { FG } else { fg_muted() }));
+        .child(icon_shop(
+            19.0,
+            if shop_active { FG } else { fg_secondary() },
+        ));
     if shop_active {
         classic_shop_btn = classic_shop_btn.description("Selected");
     }
@@ -2570,24 +2539,30 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
         .size(40.0, 40.0)
         .radius(20.0)
         .fill(BG)
-        .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| {
             s.notice = Some("Join or create a server in Discord.".into());
         })
-        .child(icon_plus(18.0, fg_muted()));
+        .child(icon_plus(18.0, fg_secondary()));
 
     let inbox_btn = icon_btn(
         "dc-band-inbox".into(),
         "Open inbox",
         s.discord.inbox_open,
         false,
-        icon_inbox(18.0, if s.discord.inbox_open { FG } else { fg_muted() }),
+        icon_inbox(
+            18.0,
+            if s.discord.inbox_open {
+                FG
+            } else {
+                fg_secondary()
+            },
+        ),
     )
     .on_press(|s: &mut AppState| {
         if s.discord.inbox_open {
@@ -2658,12 +2633,11 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .radius(RADIUS_PILL)
         .clip_rounded(RADIUS_PILL)
         .fill(BG)
-        .border(1.0, exo_kit::card_border())
         .hover(hover_fill())
         .press(pressed_fill())
         .press_scale(ROW_PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .press_on_down()
@@ -2698,8 +2672,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 ))
                 .child(
                     text(subtitle)
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .truncate(),
                 ),
         );
@@ -2717,8 +2691,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .radius(RADIUS_PILL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(|s: &mut AppState| {
@@ -2729,7 +2703,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 0.0,
             );
         })
-        .child(icon_chevron_down(11.0, fg_muted()));
+        .child(icon_chevron_down(11.0, fg_secondary()));
 
     let deaf_caret = el()
         .key("dc-me-deaf-caret")
@@ -2744,8 +2718,8 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .radius(RADIUS_PILL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .on_press(|s: &mut AppState| {
@@ -2756,7 +2730,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 0.0,
             );
         })
-        .child(icon_chevron_down(11.0, fg_muted()));
+        .child(icon_chevron_down(11.0, fg_secondary()));
 
     let mute_btn = el()
         .key("dc-me-mute")
@@ -2785,10 +2759,10 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.toggle_discord_mute())
         .on_secondary_press(|s: &mut AppState, _x, _y| {
             s.load_discord_audio();
@@ -2801,7 +2775,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .child(if muted {
             icon_mic_off(17.0, bad())
         } else {
-            icon_mic(17.0, fg_muted())
+            icon_mic(17.0, fg_secondary())
         });
 
     let deaf_btn = el()
@@ -2823,10 +2797,10 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.toggle_discord_deafen())
         .on_secondary_press(|s: &mut AppState, _x, _y| {
             s.load_discord_audio();
@@ -2839,7 +2813,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .child(if deaf {
             icon_headphones_off(17.0, bad())
         } else {
-            icon_headphones(17.0, fg_muted())
+            icon_headphones(17.0, fg_secondary())
         });
 
     let settings_btn = icon_btn(
@@ -2852,7 +2826,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             if s.discord.settings_open {
                 FG
             } else {
-                fg_muted()
+                fg_secondary()
             },
         ),
     )
@@ -2934,12 +2908,20 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
     let name_color = if active {
         FG
     } else if dm.muted {
-        fg_muted()
+        fg_secondary()
     } else {
         FG
     };
-    let sub_color = if active || is_unread { FG } else { fg_muted() };
-    let time_color = if active { fg_muted() } else { fg_faint() };
+    let sub_color = if active || is_unread {
+        FG
+    } else {
+        fg_secondary()
+    };
+    let time_color = if active {
+        fg_secondary()
+    } else {
+        fg_tertiary()
+    };
 
     let mut body = col().grow(1.0).min_w(0.0).gap(1.0).child(
         text(dm.name.clone())
@@ -2952,7 +2934,7 @@ fn dm_row(s: &AppState, dm: &DiscordDm, active: bool, sc: f32, scale: f32) -> El
             .truncate(),
     );
     if let Some(sub) = dm_subtitle(s, dm) {
-        body = body.child(text(sub).font(type_small()).color(sub_color).truncate());
+        body = body.child(text(sub).font(type_detail()).color(sub_color).truncate());
     }
 
     let mut meta = col().items_end().gap(4.0);
@@ -3075,7 +3057,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Find a conversation", fg_muted())
+                    .placeholder("Find a conversation", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.dm_search_query
                     }))
@@ -3095,7 +3077,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                     "Close search",
                     false,
                     false,
-                    icon_close(14.0, fg_muted()),
+                    icon_close(14.0, fg_secondary()),
                 )
                 .on_press_tx(|s: &mut AppState, tx| {
                     s.discord.dm_search_open = false;
@@ -3120,8 +3102,8 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         if unread_count > 0 {
             h = h.child(
                 text(format!("{unread_count} unread"))
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .pr(4.0),
             );
         }
@@ -3131,7 +3113,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                 "Find a conversation",
                 false,
                 false,
-                icon_search(16.0, fg_muted()),
+                icon_search(16.0, fg_secondary()),
             )
             .on_press_tx(|s: &mut AppState, tx| {
                 s.discord.dm_search_open = true;
@@ -3144,7 +3126,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                 "Start a conversation",
                 false,
                 false,
-                icon_plus(16.0, fg_muted()),
+                icon_plus(16.0, fg_secondary()),
             )
             .on_press(|s: &mut AppState| s.open_create_dm_dialog()),
         )
@@ -3166,7 +3148,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                 .mt(6.0)
                 .mb(2.0)
                 .px(8.0)
-                .child(text("Pinned").font(type_section()).color(fg_muted())),
+                .child(text("Pinned").font(type_section()).color(fg_secondary())),
         );
         for dm in &pinned {
             let active = active_dm_id == Some(dm.id.as_str());
@@ -3184,7 +3166,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                     .child(
                         text("Direct messages")
                             .font(type_section())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
             );
         }
@@ -3221,7 +3203,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         list = list.child(
             text("No direct messages yet. Start one from Friends.")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .px(8.0)
                 .py(12.0),
         );
@@ -3239,7 +3221,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
                     stick_bottom: false,
                 })
                 .child(list)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         )
         .child(me_panel(s, sc, scale))
 }
@@ -3267,11 +3249,11 @@ fn guild_channel_head_row(
     } else if in_this_voice {
         good()
     } else if ch.muted {
-        fg_muted()
+        fg_secondary()
     } else if is_unread {
         FG
     } else {
-        fg_muted()
+        fg_secondary()
     };
 
     let icon_color = if active {
@@ -3281,7 +3263,7 @@ fn guild_channel_head_row(
     } else if is_unread {
         FG
     } else {
-        fg_faint()
+        fg_tertiary()
     };
     let icon = if is_voice {
         if ch.locked {
@@ -3294,7 +3276,7 @@ fn guild_channel_head_row(
                 } else if active {
                     FG
                 } else {
-                    fg_muted()
+                    fg_secondary()
                 },
             )
         }
@@ -3305,7 +3287,7 @@ fn guild_channel_head_row(
     } else if ch.channel_type == 5 {
         exo_kit::icon_megaphone(15.0, icon_color)
     } else if ch.locked {
-        icon_lock(14.0, if active { FG } else { fg_muted() })
+        icon_lock(14.0, if active { FG } else { fg_secondary() })
     } else {
         icon_hash(15.0, icon_color)
     };
@@ -3372,7 +3354,11 @@ fn guild_channel_head_row(
             head = head.child(
                 text(format!("{count}/{lim}"))
                     .font(tnum(type_label()))
-                    .color(if active { fg_muted() } else { fg_faint() }),
+                    .color(if active {
+                        fg_secondary()
+                    } else {
+                        fg_tertiary()
+                    }),
             );
         } else if count > 0 {
             head = head.child(
@@ -3457,8 +3443,8 @@ fn guild_voice_member_row(
     ))
     .child(
         text(m.name.clone())
-            .font(type_small())
-            .color(if speaking { FG } else { fg_muted() })
+            .font(type_detail())
+            .color(if speaking { FG } else { fg_secondary() })
             .grow(1.0)
             .truncate(),
     );
@@ -3472,9 +3458,9 @@ fn guild_voice_member_row(
         );
     }
     if m.deaf || m.server_deaf {
-        mrow = mrow.child(icon_headphones_off(11.0, fg_faint()));
+        mrow = mrow.child(icon_headphones_off(11.0, fg_tertiary()));
     } else if m.mute || m.server_mute {
-        mrow = mrow.child(icon_mic_off(11.0, fg_faint()));
+        mrow = mrow.child(icon_mic_off(11.0, fg_tertiary()));
     }
     mrow
 }
@@ -3507,7 +3493,7 @@ fn guild_nav_row(
             } else {
                 type_control()
             })
-            .color(if active { FG } else { fg_muted() })
+            .color(if active { FG } else { fg_secondary() })
             .grow(1.0)
             .truncate(),
     )
@@ -3690,8 +3676,8 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                 el().w_full()
                                     .h(banner_h)
                                     .mb(6.0)
-                                    .radius(RADIUS_CARD)
-                                    .clip_rounded(RADIUS_CARD)
+                                    .radius(RADIUS_COVER)
+                                    .clip_rounded(RADIUS_COVER)
                                     .pixels_fit(img.pixels(), SurfaceFit::Fill)
                             } else {
                                 el()
@@ -3704,7 +3690,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-guide",
                                 "Server Guide",
-                                icon_bookmark(15.0, if active { FG } else { fg_muted() }),
+                                icon_bookmark(15.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -3725,7 +3711,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-events",
                                 &ev_label,
-                                icon_sparkles(15.0, if active { FG } else { fg_muted() }),
+                                icon_sparkles(15.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -3738,7 +3724,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-browse",
                                 "Browse channels",
-                                icon_grid(15.0, if active { FG } else { fg_muted() }),
+                                icon_grid(15.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -3751,7 +3737,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                             guild_nav_row(
                                 "dc-guild-members",
                                 "Members",
-                                icon_users(15.0, if active { FG } else { fg_muted() }),
+                                icon_users(15.0, if active { FG } else { fg_secondary() }),
                                 active,
                                 sc,
                             )
@@ -3788,8 +3774,8 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                 .hover(hover_fill())
                                 .press(pressed_fill())
                                 .press_scale(ROW_PRESS_SCALE)
-                                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                .motion(SPRING_QUICK)
+                                .hover_motion(MOTION_IN, MOTION_OUT)
+                                .motion(MOTION_OUT)
                                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .hit()
                                 .press_on_down()
@@ -3812,14 +3798,14 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                     }
                                 })
                                 .child(if collapsed {
-                                    icon_chevron_right(11.0, fg_faint())
+                                    icon_chevron_right(11.0, fg_tertiary())
                                 } else {
-                                    icon_chevron_down(11.0, fg_faint())
+                                    icon_chevron_down(11.0, fg_tertiary())
                                 })
                                 .child(
                                     text(ch.name.clone())
                                         .font(type_label())
-                                        .color(fg_faint())
+                                        .color(fg_tertiary())
                                         .grow(1.0)
                                         .truncate(),
                                 )
@@ -3836,8 +3822,8 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                         .radius(RADIUS_SMALL)
                                         .hover(hover_fill())
                                         .press(pressed_fill())
-                                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                        .motion(SPRING_QUICK)
+                                        .hover_motion(MOTION_IN, MOTION_OUT)
+                                        .motion(MOTION_OUT)
                                         .focus_ring(
                                             FOCUS_RING_WIDTH,
                                             FOCUS_RING_OFFSET,
@@ -3851,7 +3837,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                                 false,
                                             );
                                         })
-                                        .child(icon_plus(13.0, fg_faint()))
+                                        .child(icon_plus(13.0, fg_tertiary()))
                                 }))
                         }
                         Some(ChannelRailRow::Channel(ci)) => {
@@ -3903,12 +3889,12 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                                     .font(if t_active || th.unread {
                                         type_control()
                                     } else {
-                                        type_small()
+                                        type_detail()
                                     })
                                     .color(if t_active || th.unread {
                                         FG
                                     } else {
-                                        fg_muted()
+                                        fg_secondary()
                                     })
                                     .grow(1.0)
                                     .truncate(),
@@ -3921,8 +3907,8 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
     } else {
         col().w_full().pt(4.0).px(8.0).pb(8.0).child(
             text("Loading channels…")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .px(12.0)
                 .py(12.0),
         )
@@ -3965,7 +3951,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .press_on_down()
@@ -3983,14 +3969,14 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                 .grow(1.0)
                 .truncate(),
         )
-        .child(icon_chevron_down(13.0, fg_muted()))
+        .child(icon_chevron_down(13.0, fg_secondary()))
         .child(
             icon_btn(
                 "dc-server-invite".into(),
                 "Invite people",
                 false,
                 false,
-                icon_user_plus(15.0, fg_muted()),
+                icon_user_plus(15.0, fg_secondary()),
             )
             .on_press(move |s: &mut AppState| {
                 if let Some(ch) = s
@@ -4027,7 +4013,7 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
                     stick_bottom: false,
                 })
                 .child(tree_body)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         )
         .child(me_panel(s, sc, scale))
 }
@@ -4039,8 +4025,7 @@ fn clan_tag_chip(s: &AppState, tag: &DiscordGuildTag, _sc: f32, scale: f32) -> E
         .gap(3.0)
         .center_y()
         .radius(4.0)
-        .fill(subtle_fill())
-        .border(1.0, glass_rim());
+        .fill(placeholder_fill());
     if let Some(url) = clan_badge_url(tag)
         && let Some(img) = s.discord_remote_image_sized(&url, 64.0, scale)
     {
@@ -4105,7 +4090,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
         .child(styled_name_text(
             text(friend.name.clone()).font(type_section()).truncate(),
             if offline { None } else { look },
-            if offline { fg_muted() } else { FG },
+            if offline { fg_secondary() } else { FG },
         ));
     if let Some(tag) = look.and_then(|l| l.tag.as_ref())
         && !tag.tag.is_empty()
@@ -4121,7 +4106,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
     } else {
         if !offline
             && friend.activity.is_some()
-            && let Some(ic) = activity_icon(friend.activity_type, 13.0, fg_muted())
+            && let Some(ic) = activity_icon(friend.activity_type, 13.0, fg_secondary())
         {
             sub_row = sub_row.child(ic);
         }
@@ -4129,8 +4114,8 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
     };
     sub_row = sub_row.child(
         text(sub_text)
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .grow(1.0)
             .truncate(),
     );
@@ -4175,8 +4160,8 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
             .fill(card_surface())
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hover_group(),
     );
@@ -4226,8 +4211,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .gap(4.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(exo_kit::surface_elevated_hi().alpha(0.95))
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                .fill(exo_kit::raised().alpha(0.95))
                 .group_opacity(0.0, 1.0)
                 .child(
                     icon_btn(
@@ -4358,8 +4342,8 @@ fn blocked_card(s: &AppState, person: &DiscordRestricted, _sc: f32, scale: f32) 
                         .map(|u| format!("@{u}"))
                         .unwrap_or_else(|| "Blocked".into()),
                 )
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
             ),
     )
@@ -4381,9 +4365,9 @@ fn blocked_card(s: &AppState, person: &DiscordRestricted, _sc: f32, scale: f32) 
                 .fill(TRANSPARENT)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .motion(SPRING_QUICK)
+                .motion(MOTION_OUT)
                 .on_press(move |s: &mut AppState| s.remove_discord_friend(&uid)),
         )
         .child(text("Unblock").font(type_control()).color(FG)),
@@ -4504,9 +4488,9 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             } else {
                 pressed_fill()
             })
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .motion(SPRING_QUICK)
+            .motion(MOTION_OUT)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                 if tx.by_keys() {
                     tx.instant();
@@ -4516,7 +4500,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .child(text(t.label()).font(type_control()).color(if active {
                 PRIMARY_FG
             } else {
-                fg_muted()
+                fg_secondary()
             }));
         if t == DiscordFriendsTab::Pending && incoming > 0 {
             pill = pill.child(mention_badge(incoming, None, sc));
@@ -4534,7 +4518,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .radius(RADIUS_PILL)
             .fill(TRANSPARENT),
     )
-    .child(icon_search(15.0, fg_muted()))
+    .child(icon_search(15.0, fg_secondary()))
     .child(
         text_input(&s.discord.search_query, type_body())
             .key("dc-friends-search")
@@ -4543,7 +4527,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             .grow(1.0)
             .single_line()
             .color(FG)
-            .placeholder("Search friends", fg_muted())
+            .placeholder("Search friends", fg_secondary())
             .on_edit(edit_access(|s: &mut AppState| &mut s.discord.search_query)),
     );
 
@@ -4579,9 +4563,9 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 } else {
                     pressed_fill()
                 })
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .motion(SPRING_QUICK)
+                .motion(MOTION_OUT)
                 .on_press_tx(|s: &mut AppState, tx| {
                     let open = !s.discord.add_friend_open;
                     s.discord.add_friend_open = open;
@@ -4636,7 +4620,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .transition(
             Transition::offset(0.0, 8.0)
                 .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
         );
 
     if tab == DiscordFriendsTab::Blocked {
@@ -4661,7 +4645,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         .child(
                             text(format!("Blocked · {}", blocked_ids.len()))
                                 .font(type_section())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         ),
                 )
                 .child(virtual_blocked_grid(
@@ -4680,7 +4664,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             pane = pane.child(
                 text(empty_msg)
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .px(8.0)
                     .py(12.0),
             );
@@ -4741,7 +4725,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                             text("Active now")
                                 .key("dc-friends-sec-active")
                                 .font(type_section())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         ),
                 )
                 .child(virtual_friend_grid(
@@ -4768,7 +4752,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                             text(tab.section_label())
                                 .key("dc-friends-sec-rest")
                                 .font(type_section())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         ),
                 )
                 .child(virtual_friend_grid(
@@ -4810,7 +4794,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
             pane = pane.child(
                 text(empty_msg)
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .px(8.0)
                     .py(12.0),
             );
@@ -4837,7 +4821,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 stick_bottom: false,
             })
             .child(pane)
-            .amoled_scroll_bar(),
+            .exo_scroll_bar(),
     )
 }
 
@@ -4850,7 +4834,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     col().grow(1.0).h_full().center().child(
                         text("Select a conversation")
                             .font(type_section())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
                 );
             };
@@ -4919,8 +4903,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                                                 .into()
                                             })
                                     })
-                                    .font(type_small())
-                                    .color(fg_muted())
+                                    .font(type_detail())
+                                    .color(fg_secondary())
                                     .grow(1.0)
                                     .min_w(0.0)
                                     .truncate(),
@@ -4949,7 +4933,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                                 if in_call {
                                     icon_phone_off(16.0, bad())
                                 } else {
-                                    icon_phone(16.0, fg_muted())
+                                    icon_phone(16.0, fg_secondary())
                                 },
                             )
                             .on_press(move |s: &mut AppState| {
@@ -4966,7 +4950,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                                 "Start a video call",
                                 false,
                                 false,
-                                exo_kit::icon_camera(16.0, fg_muted()),
+                                exo_kit::icon_camera(16.0, fg_secondary()),
                             )
                             .on_press(move |s: &mut AppState| {
                                 if !in_call {
@@ -5009,7 +4993,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     col().grow(1.0).h_full().center().child(
                         text("Pick a channel")
                             .font(type_section())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
                 );
             };
@@ -5051,7 +5035,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     .clip_rounded(RADIUS_SMALL)
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .focusable(true)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
@@ -5066,8 +5050,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     })
                     .child(
                         text(format!("{guild_prefix}{single_line}"))
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .w_full()
                             .min_w(0.0)
                             .truncate(),
@@ -5075,8 +5059,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
             } else if let Some(st) = raw_status {
                 let single_line = st.split_whitespace().collect::<Vec<_>>().join(" ");
                 text(format!("{guild_prefix}{single_line}"))
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .grow(1.0)
                     .min_w(0.0)
                     .truncate()
@@ -5104,7 +5088,7 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                                 .min_w(0.0)
                                 .gap(8.0)
                                 .center_y()
-                                .child(icon_hash(16.0, fg_muted()))
+                                .child(icon_hash(16.0, fg_secondary()))
                                 .child(text(ch.name.clone()).font(type_section()).color(FG))
                                 .child(topic_el),
                         )
@@ -5120,17 +5104,17 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                         .gap(8.0)
                         .child(
                             text(full_topic.to_string())
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .wrap(),
                         )
                         .child(
-                            IconBtn::quiet(
+                            IconBtn::plain(
                                 "dc-channel-topic-close",
                                 "Collapse channel topic",
-                                icon_close(12.0, fg_muted()),
+                                icon_close(12.0, fg_secondary()),
                             )
                             .compact()
                             .on_press(|s: &mut AppState| {
@@ -5167,7 +5151,7 @@ fn member_skeleton_row(sc: f32) -> El {
         .px(8.0)
         .gap(10.0)
         .center_y()
-        .child(el().size(32.0, 32.0).radius(16.0).fill(subtle_fill()))
+        .child(el().size(32.0, 32.0).radius(16.0).fill(placeholder_fill()))
         .child(
             col()
                 .grow(1.0)
@@ -5177,9 +5161,14 @@ fn member_skeleton_row(sc: f32) -> El {
                     el().w(120.0)
                         .h(10.0)
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill()),
+                        .fill(placeholder_fill()),
                 )
-                .child(el().w(76.0).h(8.0).radius(RADIUS_SMALL).fill(subtle_fill())),
+                .child(
+                    el().w(76.0)
+                        .h(8.0)
+                        .radius(RADIUS_SMALL)
+                        .fill(placeholder_fill()),
+                ),
         )
 }
 
@@ -5244,7 +5233,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                     "{group} ({count})"
                                 ))
                                 .font(type_section())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .pt(if idx == 0 { 6.0 } else { 12.0 })
                                 .px(8.0)
                                 .pb(4.0),
@@ -5259,7 +5248,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                     });
                                     let role_style = s.discord.settings_ext.role_style.as_str();
                                     let name_color = if offline {
-                                        fg_muted()
+                                        fg_secondary()
                                     } else if role_style == "username" {
                                         lift_role_color(role_hex, false)
                                     } else {
@@ -5281,7 +5270,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                         name_color,
                                     ));
                                     if m.bot {
-                                        name_row = name_row.child(icon_check(12.0, fg_muted()));
+                                        name_row = name_row.child(icon_check(12.0, fg_secondary()));
                                     }
                                     if let Some(tag) =
                                         m.look.as_deref().and_then(|l| l.tag.as_ref())
@@ -5391,7 +5380,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                                     .color(if m.in_voice.is_some() {
                                                         good()
                                                     } else {
-                                                        fg_faint()
+                                                        fg_tertiary()
                                                     })
                                                     .truncate()
                                             } else {
@@ -5410,8 +5399,8 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
             } else {
                 col().w_full().pt(4.0).px(8.0).child(
                     text("Loading members…")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .px(10.0)
                         .py(10.0),
                 )
@@ -5437,7 +5426,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                 stick_bottom: false,
                             })
                             .child(body)
-                            .amoled_scroll_bar(),
+                            .exo_scroll_bar(),
                     ),
             )
         }
@@ -5513,7 +5502,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                         .child(
                             text(m.name.clone())
                                 .font(type_control())
-                                .color(if offline { fg_muted() } else { FG })
+                                .color(if offline { fg_secondary() } else { FG })
                                 .truncate(),
                         ),
                     );
@@ -5570,7 +5559,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                 } else {
                     el().w_full()
                         .h(105.0)
-                        .fill(accent_color.unwrap_or_else(subtle_fill))
+                        .fill(accent_color.unwrap_or_else(placeholder_fill))
                 };
 
                 let avatar_wrap = el().w_full().h(46.0).child(
@@ -5615,29 +5604,29 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                     .and_then(|pr| pr.activity.as_deref())
                     .filter(|t| !t.is_empty());
 
-                let mut body = col().w_full().px(16.0).pb(18.0).gap(12.0).child(
-                    col()
-                        .gap(2.0)
-                        .child(styled_name_text(
-                            text(dm.name.clone()).font(type_title()),
-                            dm.look.as_ref(),
-                            accent_color
-                                .map(discord_md::lift_accent_color)
-                                .unwrap_or(FG),
-                        ))
-                        .children(
-                            (!sub_handle.is_empty())
-                                .then(|| text(sub_handle).font(type_small()).color(fg_muted())),
-                        )
-                        .children(custom_st.map(|ct| {
-                            text(ct.to_string())
-                                .font(type_small())
-                                .color(FG)
-                                .pt(4.0)
-                                .w_full()
-                                .wrap()
-                        })),
-                );
+                let mut body =
+                    col().w_full().px(16.0).pb(18.0).gap(12.0).child(
+                        col()
+                            .gap(2.0)
+                            .child(styled_name_text(
+                                text(dm.name.clone()).font(type_title()),
+                                dm.look.as_ref(),
+                                accent_color
+                                    .map(discord_md::lift_accent_color)
+                                    .unwrap_or(FG),
+                            ))
+                            .children((!sub_handle.is_empty()).then(|| {
+                                text(sub_handle).font(type_detail()).color(fg_secondary())
+                            }))
+                            .children(custom_st.map(|ct| {
+                                text(ct.to_string())
+                                    .font(type_detail())
+                                    .color(FG)
+                                    .pt(4.0)
+                                    .w_full()
+                                    .wrap()
+                            })),
+                    );
 
                 if let Some(p) = prof {
                     if !p.badges.is_empty() {
@@ -5692,8 +5681,12 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                         body = body.child(el().w_full().h(1.0).fill(hairline())).child(
                             col()
                                 .gap(4.0)
-                                .child(text("Member since").font(type_label()).color(fg_muted()))
-                                .child(text(since).font(type_small()).color(FG)),
+                                .child(
+                                    text("Member since")
+                                        .font(type_label())
+                                        .color(fg_secondary()),
+                                )
+                                .child(text(since).font(type_detail()).color(FG)),
                         );
                     }
 
@@ -5701,7 +5694,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                         let mut conns = col()
                             .w_full()
                             .gap(6.0)
-                            .child(text("Connections").font(type_label()).color(fg_muted()));
+                            .child(text("Connections").font(type_label()).color(fg_secondary()));
                         for acc in &p.connected_accounts {
                             let mut crow = row()
                                 .w_full()
@@ -5710,11 +5703,10 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                 .gap(8.0)
                                 .center_y()
                                 .radius(RADIUS_SMALL)
-                                .fill(subtle_fill())
-                                .border(1.0, hairline())
+                                .fill(placeholder_fill())
                                 .child(
                                     text(acc.name.clone())
-                                        .font(type_small())
+                                        .font(type_detail())
                                         .color(FG)
                                         .grow(1.0)
                                         .truncate(),
@@ -5732,10 +5724,10 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                     body = body.child(
                         col()
                             .gap(4.0)
-                            .child(text("Activity").font(type_label()).color(fg_muted()))
+                            .child(text("Activity").font(type_label()).color(fg_secondary()))
                             .child(
                                 text(sub.clone())
-                                    .font(type_small())
+                                    .font(type_detail())
                                     .color(FG)
                                     .w_full()
                                     .wrap(),
@@ -5749,18 +5741,18 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                         col()
                             .w_full()
                             .gap(4.0)
-                            .child(text("Note").font(type_label()).color(fg_muted()))
+                            .child(text("Note").font(type_label()).color(fg_secondary()))
                             .child(
-                                text_input(&s.discord.profile_note_input, type_small())
+                                text_input(&s.discord.profile_note_input, type_detail())
                                     .key("dc-dm-profile-note")
                                     .label("Note")
-                                    .placeholder("Add a note", fg_faint())
+                                    .placeholder("Add a note", fg_tertiary())
                                     .w_full()
                                     .min_h(32.0)
                                     .px(8.0)
                                     .py(6.0)
                                     .radius(RADIUS_SMALL)
-                                    .fill(subtle_fill())
+                                    .fill(placeholder_fill())
                                     .color(FG)
                                     .single_line()
                                     .on_edit(edit_access(|s: &mut AppState| {
@@ -5791,7 +5783,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                 }
                             ))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                         );
                         for g in mutual_g.into_iter().take(6) {
                             let gid_open = g.id.clone();
@@ -5822,7 +5814,10 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                     scale,
                                 ))
                                 .child(
-                                    text(g.name.clone()).font(type_small()).color(FG).truncate(),
+                                    text(g.name.clone())
+                                        .font(type_detail())
+                                        .color(FG)
+                                        .truncate(),
                                 ),
                             );
                         }
@@ -5846,7 +5841,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                 }
                             ))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                         );
                         if let Some(friends) = mf_list {
                             for f in friends.iter().take(6) {
@@ -5890,14 +5885,14 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                                             .min_w(0.0)
                                             .child(
                                                 text(fname.to_string())
-                                                    .font(type_small())
+                                                    .font(type_detail())
                                                     .color(FG)
                                                     .truncate(),
                                             )
                                             .children(show_handle.then(|| {
                                                 text(f.username.clone())
                                                     .font(type_label())
-                                                    .color(fg_muted())
+                                                    .color(fg_secondary())
                                                     .truncate()
                                             })),
                                     ),
@@ -5916,7 +5911,7 @@ fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
                             .key("dc-dm-info")
                             .w(people_w)
                             .h_full()
-                            .clip_rounded(RADIUS_PANEL),
+                            .clip_rounded(RADIUS_RAISED),
                     )
                     .child(
                         col()
@@ -6055,17 +6050,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .px(14.0)
                 .justify_between()
                 .center_y()
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(warn().alpha(0.14))
-                .border(1.0, warn().alpha(0.40))
                 .child(
                     text("Streamer Mode is enabled — personal info, invite links, sounds, and notifications are hidden.")
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG)
                         .truncate(),
                 )
                 .child(
-                    glass_button_opt("dc-streamer-off", "Disable", None, false)
+                    quiet_button("dc-streamer-off", "Disable", None, false)
                         .on_press(|s: &mut AppState| s.set_discord_streamer_mode(false)),
                 ),
         );
@@ -6096,7 +6090,7 @@ fn server_hover_voice_channel_block(
         total_count.to_string()
     };
     let icon = if ch.locked {
-        icon_lock(13.0, fg_muted())
+        icon_lock(13.0, fg_secondary())
     } else {
         icon_volume(14.0, good())
     };
@@ -6108,7 +6102,7 @@ fn server_hover_voice_channel_block(
             ch.name, guild.name, total_count
         ))
         .w_full()
-        .min_h(MENU_ROW_MIN_H * sc)
+        .min_h(MENU_ROW_H * sc)
         .px(MENU_ROW_PAD_X)
         .py(4.0)
         .gap(8.0)
@@ -6119,8 +6113,8 @@ fn server_hover_voice_channel_block(
         .hover(hover_fill())
         .press(pressed_fill())
         .press_scale(ROW_PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -6137,7 +6131,11 @@ fn server_hover_voice_channel_block(
                 .grow(1.0)
                 .truncate(),
         )
-        .child(text(count_text).font(tnum(type_label())).color(fg_faint()));
+        .child(
+            text(count_text)
+                .font(tnum(type_label()))
+                .color(fg_tertiary()),
+        );
 
     let mut block = col().w_full().gap(2.0).child(ch_row);
     let shown = members.len().min(SERVER_HOVER_MAX_MEMBERS);
@@ -6163,8 +6161,8 @@ fn server_hover_voice_channel_block(
             ))
             .child(
                 text(m.name.clone())
-                    .font(type_small())
-                    .color(if speaking { FG } else { fg_muted() })
+                    .font(type_detail())
+                    .color(if speaking { FG } else { fg_secondary() })
                     .grow(1.0)
                     .truncate(),
             );
@@ -6186,9 +6184,9 @@ fn server_hover_voice_channel_block(
             mrow = mrow.child(icon_video(11.0, good()));
         }
         if m.deaf || m.server_deaf {
-            mrow = mrow.child(icon_headphones_off(11.0, fg_faint()));
+            mrow = mrow.child(icon_headphones_off(11.0, fg_tertiary()));
         } else if m.mute || m.server_mute {
-            mrow = mrow.child(icon_mic_off(11.0, fg_faint()));
+            mrow = mrow.child(icon_mic_off(11.0, fg_tertiary()));
         }
         block = block.child(mrow);
     }
@@ -6204,7 +6202,7 @@ fn server_hover_voice_channel_block(
                 .child(
                     text(format!("+{extra}"))
                         .font(tnum(type_label()))
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 ),
         );
     }
@@ -6294,7 +6292,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                     row().w_full().px(MENU_ROW_PAD_X).pt(4.0).pb(2.0).child(
                         text(g.name.clone())
                             .font(type_label())
-                            .color(fg_faint())
+                            .color(fg_tertiary())
                             .truncate(),
                     ),
                 );
@@ -6317,7 +6315,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                         .role("button")
                         .label(format!("Open {}, {summary}", g.name))
                         .w_full()
-                        .min_h(MENU_ROW_MIN_H * sc)
+                        .min_h(MENU_ROW_H * sc)
                         .px(MENU_ROW_PAD_X)
                         .py(4.0)
                         .gap(8.0)
@@ -6328,7 +6326,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                         .hover(hover_fill())
                         .press(pressed_fill())
                         .press_scale(ROW_PRESS_SCALE)
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
                         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .focusable(true)
@@ -6338,8 +6336,8 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                         .child(icon_volume(14.0, good()))
                         .child(
                             text(summary)
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                                 .grow(1.0)
                                 .truncate(),
                         ),
@@ -6355,7 +6353,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
     };
     let transition = if s.discord_reduce_motion() {
         Transition::asymmetric(Transition::opacity(), Transition::opacity())
-            .springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+            .springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
     } else {
         popover_transition_for(side, align)
     };
@@ -6371,11 +6369,10 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
         })
         .anchored_fit(card.anchor_key.clone(), side, align, 8.0)
         .anchored_round()
-        .padding(MENU_SURFACE_PAD)
-        .gap(MENU_SURFACE_GAP)
-        .radius(RADIUS_CARD)
+        .padding(MENU_PAD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
+        .clip_rounded(RADIUS_COVER)
         .hit()
         .cursor(Cursor::Default)
         .transition(transition)
@@ -6444,7 +6441,7 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                     })
                     .scroll_edge_fade(16.0)
                     .child(list)
-                    .amoled_scroll_bar(),
+                    .exo_scroll_bar(),
             );
         } else {
             body = body.child(list);
@@ -6471,18 +6468,18 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
                     .child(el().size(6.0, 6.0).radius(3.0).fill(if is_mention {
                         bad()
                     } else {
-                        fg_muted()
+                        fg_secondary()
                     }))
-                    .child(text(meta_text).font(type_small()).color(if is_mention {
+                    .child(text(meta_text).font(type_detail()).color(if is_mention {
                         FG
                     } else {
-                        fg_muted()
+                        fg_secondary()
                     })),
             );
         }
     }
 
-    Some(apply_glass_over(body, ExoGlass::Popover, GlassBackdrop::Black).raise())
+    Some(material(body, Material::Smoke, Ground::Void).raise())
 }
 
 pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
@@ -6493,7 +6490,7 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         out.push(card);
     }
     if s.discord.add_friend_open && s.discord.place == DiscordPlace::Home && !s.discord.shop_open {
-        let bar = apply_glass_over(
+        let bar = material(
             row()
                 .key("dc-add-friend-bar")
                 .role("dialog")
@@ -6509,13 +6506,11 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .py(10.0)
                 .gap(8.0)
                 .center_y()
-                .radius(RADIUS_CARD)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 0.0))),
-            ExoGlass::Menu,
-            GlassBackdrop::Black,
+            Material::Smoke,
+            Ground::Void,
         )
         .raise()
         .child(
@@ -6526,7 +6521,6 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, control_border())
                 .child(
                     text_input(&s.discord.add_friend_input, type_body())
                         .key("dc-add-friend-input")
@@ -6535,7 +6529,7 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                         .grow(1.0)
                         .single_line()
                         .color(FG)
-                        .placeholder("Enter a Discord username", fg_muted())
+                        .placeholder("Enter a Discord username", fg_secondary())
                         .on_edit(edit_access(|s: &mut AppState| {
                             &mut s.discord.add_friend_input
                         }))
@@ -6556,7 +6550,7 @@ pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         );
         out.push(
             el().key("dc-add-friend-modal")
-                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
                 .modal(true, |s: &mut AppState| s.discord.add_friend_open = false)
                 .modal_live(["top-bar", "dc-add-friend-toggle"])
                 .focus_return("dc-add-friend-toggle")
@@ -7005,14 +6999,14 @@ mod tests {
     }
 
     fn render_discord_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture_with =
             |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
                 let text_sys =
@@ -7024,8 +7018,7 @@ mod tests {
                     Env::new(true, 1.0),
                     text_sys,
                 );
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
@@ -7545,14 +7538,14 @@ mod tests {
     }
 
     fn render_discord_strip_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture =
             |name: &str, (w, h): (u32, u32), prep: &dyn Fn(&mut Runtime<AppState>, &mut f64)| {
                 let text_sys =
@@ -7566,8 +7559,7 @@ mod tests {
                     Env::new(true, 1.0),
                     text_sys,
                 );
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 let mut t = 0.0;
                 rt.frame(t);
                 settle_frames(&mut rt, &mut t, 5);
@@ -8309,14 +8301,14 @@ mod tests {
 
     fn render_discord_hover_card_proof_inner() {
         use crate::discord_state::DiscordServerHoverTarget;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture =
             |name: &str,
              (w, h): (u32, u32),
@@ -8334,8 +8326,7 @@ mod tests {
                     Env::new(true, 1.0),
                     text_sys,
                 );
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 let mut t = 0.0;
                 rt.frame(t);
                 settle_frames(&mut rt, &mut t, 4);

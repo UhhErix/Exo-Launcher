@@ -6,14 +6,13 @@ use crate::devices_audio::{
 use crate::shell::release_slider;
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, Btn, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, Chip, EmptyTone, FG, FOCUS_RING_OFFSET,
-    FOCUS_RING_WIDTH, ListRow, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
-    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, amoled_card, card_border, chip_row, empty_state,
-    fg_faint, fg_muted, focus_ring_color, good, hover_fill, icon_chevron_left, icon_external,
-    icon_gamepad, icon_headphones, icon_keyboard, icon_mic, icon_mouse, icon_refresh, list_card,
-    page_card, page_frame, pressed_fill, scaled, selected_fill, status_badge, subtle_fill,
-    surface_card, track_fill, type_body, type_label, type_small, type_title,
+    BG, Btn, CONTROL_GAP, Chip, EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INSET_GAP,
+    INSET_X, INSET_Y, ListRow, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, PRESS_SCALE, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PAD_Y, ROW_PRESS_SCALE, Tone, chip_row,
+    empty_state, fg_secondary, fg_tertiary, focus_ring_color, good, hover_fill, icon_chevron_left,
+    icon_external, icon_gamepad, icon_headphones, icon_keyboard, icon_mic, icon_mouse,
+    icon_refresh, list_section, page_frame, placeholder_fill, pressed_fill, scaled, section,
+    selected_fill, status_text, track_fill, type_body, type_detail, type_label, type_title,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
@@ -54,10 +53,9 @@ fn device_fallback_icon(kind: &str, role: Option<&str>) -> El {
         _ => icon_headphones(44.0, FG),
     };
     el().size(104.0, 104.0)
-        .radius(RADIUS_SHEET)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
         .fill(BG)
-        .border(1.0, card_border())
         .center()
         .child(icon_el)
 }
@@ -291,14 +289,14 @@ fn device_showcase_card_sized(
                 .h_full()
                 .max_h(max_h)
                 .matched(flight_id)
-                .motion(SPRING_FLIGHT)
-                .radius(exo_kit::nested_radius(RADIUS_PANEL, 1.0, 0.0))
+                .motion(MOTION_FLIGHT)
+                .radius(RADIUS_RAISED)
                 .pixels_fit(photo.pixels(), SurfaceFit::Fit),
         )
     } else {
         col().w_full().grow(1.0).min_h(0.0).center().child(
             el().matched(flight_id)
-                .motion(SPRING_FLIGHT)
+                .motion(MOTION_FLIGHT)
                 .child(device_fallback_icon(&dev.kind, dev.role.as_deref())),
         )
     };
@@ -335,15 +333,14 @@ fn device_showcase_card_sized(
         .center_y()
         .radius(RADIUS_PILL)
         .fill(BG)
-        .border(1.0, card_border())
         .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(good()))
-        .child(text(sub).font(type_small().features("'tnum' 1")).color(FG));
+        .child(text(sub).font(type_detail().features("'tnum' 1")).color(FG));
 
     let top_bar = row()
         .w_full()
         .justify_between()
         .center_y()
-        .child(text(kind_label).font(type_label()).color(fg_muted()))
+        .child(text(kind_label).font(type_label()).color(fg_secondary()))
         .child(status_pill);
 
     let dev_id = dev.id.clone();
@@ -351,7 +348,7 @@ fn device_showcase_card_sized(
     let is_kb = dev.kind == "keyboard" && dev.lab;
     let is_audio = dev.kind == "audio";
     let is_controller = dev.kind == "controller";
-    amoled_card(RADIUS_PANEL)
+    col()
         .key(format!("dev-card-{}", dev.id))
         .role("button")
         .label(display_name.clone())
@@ -362,14 +359,14 @@ fn device_showcase_card_sized(
         .press_scale(ROW_PRESS_SCALE)
         .w_full()
         .h_full()
-        .px(CARD_PAD_X)
-        .py(CARD_PAD_Y)
+        .px(INSET_X)
+        .py(INSET_Y)
         .gap(14.0)
-        .clip_rounded(RADIUS_PANEL)
+        .clip_rounded(RADIUS_RAISED)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_MOVE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
         .on_press(move |s: &mut AppState| {
             if is_mouse {
                 s.open_mouse_page(dev_id.clone());
@@ -406,12 +403,12 @@ fn device_showcase_card_sized(
                         .child(
                             col().grow(1.0).min_w(0.0).child(
                                 text(status_line)
-                                    .font(type_small())
-                                    .color(fg_muted())
+                                    .font(type_detail())
+                                    .color(fg_secondary())
                                     .truncate(),
                             ),
                         )
-                        .children(port_warn.map(|w| status_badge(w.into(), BadgeTone::Warn))),
+                        .children(port_warn.map(|w| status_text(w.into(), Tone::Warn))),
                 ),
         )
 }
@@ -457,13 +454,12 @@ fn render_key_section(
                     .fill(if is_selected {
                         selected_fill()
                     } else {
-                        subtle_fill()
+                        placeholder_fill()
                     })
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .border(1.0, if is_selected { FG } else { card_border() })
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press(move |s: &mut AppState| s.toggle_keyboard_key(key_id.clone()));
                 for idx in 0..10 {
                     let seg_c = if rt_on || idx < 6 {
@@ -480,25 +476,18 @@ fn render_key_section(
             let is_wasd = cap.kind == KeyKind::Wasd;
             let is_mod = matches!(cap.kind, KeyKind::Mod | KeyKind::Space);
             let fill = if is_selected {
-                selected_fill()
+                FG
             } else if is_wasd && rt_on {
                 good().alpha(0.18)
-            } else if is_mod {
-                surface_card()
             } else {
-                subtle_fill()
+                placeholder_fill()
             };
-            let border_c = if is_selected {
-                FG
-            } else if is_wasd && rt_on {
-                good()
-            } else {
-                card_border()
-            };
-            let txt_c = if is_selected || !is_mod {
+            let txt_c = if is_selected {
+                exo_kit::PRIMARY_FG
+            } else if !is_mod {
                 FG
             } else {
-                fg_muted()
+                fg_secondary()
             };
             krow = krow.child(
                 col()
@@ -521,9 +510,8 @@ fn render_key_section(
                     .fill(fill)
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .border(1.0, border_c)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press(move |s: &mut AppState| s.toggle_keyboard_key(key_id.clone()))
                     .child(
                         text(cap.label.clone())
@@ -542,8 +530,8 @@ fn format_backup_time(iso: &str) -> String {
     format_local_datetime(iso)
 }
 
-fn kb_tag(label: String, tone: BadgeTone) -> El {
-    status_badge(label, tone)
+fn kb_tag(label: String, tone: Tone) -> El {
+    status_text(label, tone)
 }
 
 fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -> El {
@@ -582,10 +570,10 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
     let max_act = kb.max_actuation_mm.unwrap_or(4.0);
     let mut tags = row().w_full().flex_wrap().gap(6.0);
     if let Some(ref pname) = active_prof {
-        tags = tags.child(kb_tag(pname.clone(), BadgeTone::Neutral));
+        tags = tags.child(kb_tag(pname.clone(), Tone::Neutral));
     }
     if let Some(a) = kb.actuation_mm {
-        tags = tags.child(kb_tag(format!("Actuation {a:.1} mm"), BadgeTone::Neutral));
+        tags = tags.child(kb_tag(format!("Actuation {a:.1} mm"), Tone::Neutral));
     }
     if kb.has_rapid_trigger
         && let Some(rt) = kb.rapid_trigger
@@ -598,14 +586,7 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
         } else {
             "Rapid Trigger Off".into()
         };
-        tags = tags.child(kb_tag(
-            lbl,
-            if rt {
-                BadgeTone::Good
-            } else {
-                BadgeTone::Neutral
-            },
-        ));
+        tags = tags.child(kb_tag(lbl, if rt { Tone::Good } else { Tone::Neutral }));
     }
     if let Some(tach) = kb.tachyon {
         let lbl = if tach {
@@ -616,12 +597,12 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
         } else {
             "Tachyon Off".into()
         };
-        tags = tags.child(kb_tag(lbl, BadgeTone::Neutral));
+        tags = tags.child(kb_tag(lbl, Tone::Neutral));
     }
     if kb.has_rgb
         && let Some(rgb) = kb.rgb_brightness
     {
-        tags = tags.child(kb_tag(format!("Brightness {rgb}%"), BadgeTone::Neutral));
+        tags = tags.child(kb_tag(format!("Brightness {rgb}%"), Tone::Neutral));
     }
 
     let travel_bar = kb.actuation_mm.map(|a| {
@@ -646,18 +627,14 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
                         el().grow(ratio.max(0.005))
                             .h(6.0)
                             .fill(FG)
-                            .motion(SPRING_MOVE),
+                            .motion(MOTION_IN),
                     )
-                    .child(
-                        el().grow((1.0 - ratio).max(0.005))
-                            .h(6.0)
-                            .motion(SPRING_MOVE),
-                    ),
+                    .child(el().grow((1.0 - ratio).max(0.005)).h(6.0).motion(MOTION_IN)),
             )
             .child(
                 text(format!("{min_act:.1}–{max_act:.1} mm"))
                     .font(type_label())
-                    .color(fg_faint()),
+                    .color(fg_tertiary()),
             )
     });
 
@@ -691,8 +668,8 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
 
     let mut note_el = col().w_full().min_w(0.0).min_h(scaled(34.0)).child(
         text(note_copy)
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
     );
@@ -700,25 +677,21 @@ fn wooting_key_map_panel(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadRe
         note_el = note_el.key("kb-key-inspect");
     }
 
-    page_card(Some("Keyboard map"), None)
-        .key("kb-matrix")
-        .child(
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    col()
-                        .w_full()
-                        .padding(12.0)
-                        .radius(RADIUS_CARD)
-                        .fill(surface_card())
-                        .border(1.0, card_border())
-                        .child(sections),
-                )
-                .child(tags)
-                .children(travel_bar)
-                .child(note_el),
-        )
+    section(Some("Keyboard map"), None).key("kb-matrix").child(
+        col()
+            .w_full()
+            .gap(12.0)
+            .child(
+                col()
+                    .w_full()
+                    .padding(12.0)
+                    .radius(RADIUS_COVER)
+                    .child(sections),
+            )
+            .child(tags)
+            .children(travel_bar)
+            .child(note_el),
+    )
 }
 
 fn wooting_keyboard_page(
@@ -735,7 +708,7 @@ fn wooting_keyboard_page(
             .and_then(|u| s.device_image(u, scale));
     let media = device_hero_media(
         hero_img,
-        icon_keyboard(56.0, fg_faint()),
+        icon_keyboard(56.0, fg_tertiary()),
         Some(format!("device-media-{}", dev.id)),
     );
 
@@ -790,7 +763,7 @@ fn wooting_keyboard_page(
 
         if s.pc.keyboard_error.is_some() {
             col_a.push(
-                list_card(
+                list_section(
                     None,
                     None,
                     vec![device_row(
@@ -798,7 +771,7 @@ fn wooting_keyboard_page(
                         None,
                         Some("Close Wootility if it’s open, then re-read the keyboard.".into()),
                         Some(
-                            Btn::secondary("kb-reread", "Re-read")
+                            Btn::quiet("kb-reread", "Re-read")
                                 .on_press(|s: &mut AppState| s.reload_keyboard()),
                         ),
                     )],
@@ -809,14 +782,14 @@ fn wooting_keyboard_page(
 
         if !can_write {
             col_a.push(
-                page_card(None, None).key("kb-readonly-banner").child(
+                section(None, None).key("kb-readonly-banner").child(
                     text(
                         kb.message
                             .clone()
                             .unwrap_or_else(|| "Read-only mode — close Wootility to edit.".into()),
                     )
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
                 ),
@@ -888,7 +861,7 @@ fn wooting_keyboard_page(
                     s.update_keyboard_settings(Some(stepped), None, None, None, None);
                 },
             );
-            let act_readout = Btn::quiet("kb-act-up", format!("{act:.1} mm"))
+            let act_readout = Btn::plain("kb-act-up", format!("{act:.1} mm"))
                 .compact()
                 .aria_label(format!("Increase actuation point, currently {act:.1} mm"))
                 .disabled(!can_write)
@@ -935,7 +908,7 @@ fn wooting_keyboard_page(
                         None,
                         Some(
                             row()
-                                .gap(ROW_CONTROL_GAP)
+                                .gap(CONTROL_GAP)
                                 .center_y()
                                 .child(act_slider)
                                 .child(act_readout),
@@ -996,7 +969,7 @@ fn wooting_keyboard_page(
                         s.update_keyboard_settings(None, None, Some(stepped), None, None);
                     },
                 );
-                let rt_readout = Btn::quiet("kb-rt-up", format!("{rt_mm:.2} mm"))
+                let rt_readout = Btn::plain("kb-rt-up", format!("{rt_mm:.2} mm"))
                     .compact()
                     .aria_label(format!(
                         "Increase Rapid Trigger sensitivity, currently {rt_mm:.2} mm"
@@ -1017,7 +990,7 @@ fn wooting_keyboard_page(
                     None,
                     Some(
                         row()
-                            .gap(ROW_CONTROL_GAP)
+                            .gap(CONTROL_GAP)
                             .center_y()
                             .child(rt_slider)
                             .child(rt_readout),
@@ -1052,14 +1025,14 @@ fn wooting_keyboard_page(
                     s.update_keyboard_settings(None, None, None, None, Some(stepped));
                 },
             );
-            let rgb_down = Btn::quiet("kb-rgb-down", "−")
+            let rgb_down = Btn::plain("kb-rgb-down", "−")
                 .compact()
                 .aria_label("Decrease RGB brightness")
                 .disabled(!can_write)
                 .on_press(move |s: &mut AppState| {
                     s.update_keyboard_settings(None, None, None, None, Some((rgb - 5).max(0)));
                 });
-            let rgb_up = Btn::quiet("kb-rgb-up", format!("{rgb}%"))
+            let rgb_up = Btn::plain("kb-rgb-up", format!("{rgb}%"))
                 .compact()
                 .aria_label(format!("Increase RGB brightness, currently {rgb}%"))
                 .disabled(!can_write)
@@ -1074,7 +1047,7 @@ fn wooting_keyboard_page(
                     None,
                     Some(
                         row()
-                            .gap(ROW_CONTROL_GAP)
+                            .gap(CONTROL_GAP)
                             .center_y()
                             .child(rgb_down)
                             .child(rgb_slider)
@@ -1114,7 +1087,7 @@ fn wooting_keyboard_page(
                 "USB port",
                 Some(port_words(port)),
                 None,
-                Some(status_badge(badge, BadgeTone::Neutral)),
+                Some(status_text(badge, Tone::Neutral)),
             ));
         }
         let woot_detail = if kb.background_service_running {
@@ -1127,7 +1100,7 @@ fn wooting_keyboard_page(
             Some(woot_detail.into()),
             None,
             Some(
-                Btn::secondary(
+                Btn::quiet(
                     "kb-open-wootility",
                     if kb.wootility_installed {
                         "Open Wootility"
@@ -1153,10 +1126,10 @@ fn wooting_keyboard_page(
         )];
         if s.pc.keyboard_backups.is_empty() {
             backup_rows.push(
-                col().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(
+                col().w_full().px(INSET_X).py(ROW_PAD_Y).child(
                     text("No backups saved yet. A safety backup is created automatically before Exo writes settings.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 ),
@@ -1181,13 +1154,11 @@ fn wooting_keyboard_page(
                             "{} · {} {prof_word}",
                             bk.model, bk.profile_count
                         )))
-                        .control(
-                            Btn::secondary(key, "Restore")
-                                .disabled(!can_write)
-                                .on_press(move |s: &mut AppState| {
-                                    s.restore_keyboard_backup(fname.clone());
-                                }),
-                        )
+                        .control(Btn::quiet(key, "Restore").disabled(!can_write).on_press(
+                            move |s: &mut AppState| {
+                                s.restore_keyboard_backup(fname.clone());
+                            },
+                        ))
                         .build(),
                 );
             }
@@ -1202,7 +1173,7 @@ fn wooting_keyboard_page(
                     None,
                     Some("Check that your Wooting keyboard is connected, then try again.".into()),
                     Some(
-                        Btn::secondary("kb-retry", "Try again")
+                        Btn::quiet("kb-retry", "Try again")
                             .on_press(|s: &mut AppState| s.reload_keyboard()),
                     ),
                 )],
@@ -1211,10 +1182,10 @@ fn wooting_keyboard_page(
         );
     } else {
         col_a.push(
-            page_card(None, None).child(
+            section(None, None).child(
                 text("Reading keyboard…")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             ),
         );
     }
@@ -1252,7 +1223,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 None,
                 EmptyTone::Error,
                 vec![
-                    Btn::secondary("mouse-panel-retry", "Try again")
+                    Btn::quiet("mouse-panel-retry", "Try again")
                         .on_press(|s: &mut AppState| s.retry_mouse_panel()),
                 ],
             ));
@@ -1260,7 +1231,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             slot = slot.child(
                 text("Looking for your mouse…")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
         }
 
@@ -1268,7 +1239,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             .key("room-devices-mouse")
             .scrollable(false)
             .leading(
-                Btn::quiet("dev-back", "Devices")
+                Btn::plain("dev-back", "Devices")
                     .icon(icon_chevron_left(14.0, FG))
                     .on_press(|s: &mut AppState| s.close_mouse_panel()),
             )
@@ -1359,9 +1330,9 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             "Connection",
             None,
             None,
-            Some(status_badge(
+            Some(status_text(
                 connection_label(dev.connection.as_deref()).into(),
-                BadgeTone::Neutral,
+                Tone::Neutral,
             )),
         )];
         if let Some(b) = dev.battery {
@@ -1370,13 +1341,9 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 "Battery",
                 None,
                 None,
-                Some(status_badge(
+                Some(status_text(
                     format!("{pct}%"),
-                    if pct <= 20 {
-                        BadgeTone::Warn
-                    } else {
-                        BadgeTone::Good
-                    },
+                    if pct <= 20 { Tone::Warn } else { Tone::Good },
                 )),
             ));
         }
@@ -1385,7 +1352,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 "Polling rate",
                 None,
                 None,
-                Some(status_badge(format!("{hz} Hz"), BadgeTone::Neutral)),
+                Some(status_text(format!("{hz} Hz"), Tone::Neutral)),
             ));
         }
         if let Some(ref port) = dev.port {
@@ -1394,13 +1361,9 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 "USB port",
                 None,
                 None,
-                Some(status_badge(
+                Some(status_text(
                     port_words(port),
-                    if good_port {
-                        BadgeTone::Good
-                    } else {
-                        BadgeTone::Neutral
-                    },
+                    if good_port { Tone::Good } else { Tone::Neutral },
                 )),
             ));
         }
@@ -1463,13 +1426,13 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
 
     let cols = 2;
     let row_h = scaled(DEVICE_CARD_H);
-    let mut grid = col().key("dev-grid").w_full().gap(CARD_GAP);
+    let mut grid = col().key("dev-grid").w_full().gap(INSET_GAP);
     for (row_idx, chunk) in ordered.chunks(cols).enumerate() {
         let mut r = row()
             .key(format!("dev-grid-row-{row_idx}"))
             .w_full()
             .h(row_h)
-            .gap(CARD_GAP);
+            .gap(INSET_GAP);
         for dev in chunk {
             r = r.child(
                 el().key(format!("dev-grid-slot-{}", dev.id))
@@ -1501,7 +1464,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
     let mut body = Vec::new();
     if s.pc.devices_error.is_some() && !s.pc.devices_loading && !devices.is_empty() {
         body.push(
-            list_card(
+            list_section(
                 None,
                 None,
                 vec![
@@ -1509,7 +1472,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                         .detail(Some("Showing the last devices Exo found."))
                         .error(Some("Check your connections and try again."))
                         .control(
-                            Btn::secondary("devices-retry", "Try again")
+                            Btn::quiet("devices-retry", "Try again")
                                 .on_press(|s: &mut AppState| s.load_pc_devices()),
                         )
                         .build(),
@@ -1535,7 +1498,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 None,
                 EmptyTone::Error,
                 vec![
-                    Btn::secondary("devices-retry", "Try again")
+                    Btn::quiet("devices-retry", "Try again")
                         .on_press(|s: &mut AppState| s.load_pc_devices()),
                 ],
             )
@@ -1546,18 +1509,12 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
                 None,
                 EmptyTone::Neutral,
                 vec![
-                    Btn::secondary("devices-retry", "Scan again")
+                    Btn::quiet("devices-retry", "Scan again")
                         .on_press(|s: &mut AppState| s.load_pc_devices()),
                 ],
             )
         };
-        body.push(
-            amoled_card(RADIUS_PANEL)
-                .w_full()
-                .grow(1.0)
-                .center()
-                .child(empty_body),
-        );
+        body.push(col().w_full().grow(1.0).center().child(empty_body));
     } else {
         body.push(grid);
     }
@@ -1565,7 +1522,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
     page_frame("Devices")
         .key("room-devices")
         .action(
-            Btn::secondary("dev-rescan", "Rescan")
+            Btn::quiet("dev-rescan", "Rescan")
                 .aria_label("Rescan devices")
                 .icon(icon_refresh(14.0, FG))
                 .busy(s.pc.devices_loading)
@@ -1683,7 +1640,7 @@ mod tests {
         use crate::devices_controller::ControllerLabState;
         use crate::shell;
         use crate::state::Room;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use rune::{Env, Runtime};
 
         let out_dir = std::path::PathBuf::from(
@@ -1692,12 +1649,11 @@ mod tests {
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
             let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

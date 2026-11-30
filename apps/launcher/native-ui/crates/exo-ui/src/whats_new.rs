@@ -2,17 +2,16 @@ use crate::events::{EventRegistry, HostEventKind};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, NoticeTone, Room};
 use exo_kit::{
-    Btn, ExoGlass, ExoScrollBar, FG, GlassBackdrop, PAGE_GUTTER, RADIUS_PILL, RADIUS_SHEET,
-    SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, activity_bar, apply_glass_over, bad, fg_muted,
-    icon_app_window, icon_bell, icon_bell_off, icon_camera, icon_chat, icon_cpu, icon_download,
-    icon_film, icon_folder, icon_folder_plus, icon_gamepad, icon_gift, icon_grid, icon_hard_drive,
-    icon_hash, icon_headphones, icon_home, icon_info, icon_key, icon_library, icon_link, icon_lock,
-    icon_maximize, icon_megaphone, icon_mic, icon_monitor, icon_mouse, icon_music, icon_notes,
-    icon_pause, icon_refresh, icon_scissors, icon_screen_share, icon_search, icon_send,
-    icon_server, icon_settings, icon_shield, icon_sliders, icon_smile, icon_sparkles, icon_star,
-    icon_store, icon_trash, icon_users, icon_volume, icon_volume_low, icon_wrench, icon_zap,
-    modal_card_transition, scaled, scrim_fill, selected_fill, type_body, type_section, type_small,
-    type_title,
+    Btn, ExoScrollBar, FG, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X, RADIUS_PILL, TOP_BAR_H,
+    activity_bar, bad, fg_secondary, icon_app_window, icon_bell, icon_bell_off, icon_camera,
+    icon_chat, icon_cpu, icon_download, icon_film, icon_folder, icon_folder_plus, icon_gamepad,
+    icon_gift, icon_grid, icon_hard_drive, icon_hash, icon_headphones, icon_home, icon_info,
+    icon_key, icon_library, icon_link, icon_lock, icon_maximize, icon_megaphone, icon_mic,
+    icon_monitor, icon_mouse, icon_music, icon_notes, icon_pause, icon_refresh, icon_scissors,
+    icon_screen_share, icon_search, icon_send, icon_server, icon_settings, icon_shield,
+    icon_sliders, icon_smile, icon_sparkles, icon_star, icon_store, icon_trash, icon_users,
+    icon_volume, icon_volume_low, icon_wrench, icon_zap, material, modal_card_transition, scaled,
+    scrim_fill, selected_fill, type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::{HostEvent, UpdateProgress};
 use rune::{
@@ -1178,7 +1177,7 @@ fn render_whats_new_row(entry: &WhatsNewRow) -> El {
             .child(
                 text(label.clone())
                     .font(type_section().lh(line_h))
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             ),
         WhatsNewRow::Item(item) => {
             let icon_circle = el()
@@ -1197,7 +1196,7 @@ fn render_whats_new_row(entry: &WhatsNewRow) -> El {
                 words = words.child(
                     text(item.detail.clone())
                         .font(type_body().lh(line_h))
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .wrap(),
                 );
             }
@@ -1214,12 +1213,12 @@ fn render_whats_new_row(entry: &WhatsNewRow) -> El {
 
 fn overlay_room(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+        (s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0)
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(260.0)
+        (s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X).max(260.0)
     } else {
         f32::MAX
     };
@@ -1297,7 +1296,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
     let mut foot = row().w_full().gap(10.0);
     if upcoming.is_some() {
         let busy = s.whats_new.busy();
-        let cont = Btn::secondary("whats-new-continue", "Continue")
+        let cont = Btn::quiet("whats-new-continue", "Continue")
             .on_press(|s: &mut AppState| s.close_whats_new())
             .grow(1.0)
             .autofocus();
@@ -1347,7 +1346,7 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(24.0)))
                 .child(list_col)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         );
 
     if upcoming.is_some()
@@ -1363,22 +1362,20 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
 
     card_inner = card_inner.child(foot);
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("whats-new-sheet")
             .w(sheet_w)
             .max_h(sheet_max_h)
             .role("dialog")
             .label("Changelog")
-            .radius(RADIUS_SHEET)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     )
-    .motion(SPRING_BASE)
+    .motion(MOTION_IN)
     .transition(modal_card_transition())
     .modal(true, |s: &mut AppState| s.close_whats_new())
     .modal_live(["top-bar"])
@@ -1387,8 +1384,8 @@ pub fn whats_new_layers(s: &AppState) -> Vec<El> {
 
     let host = col()
         .key("whats-new-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .padding(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(PAGE_X)
         .center()
         .transition(Transition::none())
         .child(card);
@@ -1417,7 +1414,7 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         .items_center()
         .gap(6.0)
         .child(text("Update available").font(type_title()).color(FG))
-        .child(text(version).font(type_body()).color(fg_muted()));
+        .child(text(version).font(type_body()).color(fg_secondary()));
 
     let mut inner = col()
         .w_full()
@@ -1444,13 +1441,11 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
                 .w_full()
                 .gap(8.0)
                 .items_center()
-                .transition(
-                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
-                )
+                .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
                 .child(
                     text(words)
-                        .font(type_small().features("'tnum' 1"))
-                        .color(fg_muted()),
+                        .font(type_detail().features("'tnum' 1"))
+                        .color(fg_secondary()),
                 )
                 .child(activity_bar(share)),
         );
@@ -1459,10 +1454,10 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
             .key("update-sheet-actions")
             .w_full()
             .gap(10.0)
-            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+            .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
         if s.whats_new.not_now {
             foot = foot.child(
-                Btn::secondary("update-not-now", "Not now")
+                Btn::quiet("update-not-now", "Not now")
                     .on_press(|s: &mut AppState| s.set_aside_update_sheet())
                     .grow(1.0),
             );
@@ -1483,23 +1478,21 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
         inner = inner.child(foot);
     }
 
-    let base_card = apply_glass_over(
+    let base_card = material(
         col()
             .key("update-sheet")
             .w(card_w)
             .max_h(h_room)
             .role("alertdialog")
             .label("Update available")
-            .radius(RADIUS_SHEET)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
             .hit()
             .cursor(Cursor::Default)
-            .motion(SPRING_BASE)
+            .motion(MOTION_IN)
             .transition(modal_card_transition())
             .child(inner),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     );
 
     let card = if dismissible {
@@ -1517,8 +1510,8 @@ pub fn update_sheet_layers(s: &AppState) -> Vec<El> {
 
     let host = col()
         .key("update-sheet-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .padding(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(PAGE_X)
         .center()
         .transition(Transition::none())
         .child(card);

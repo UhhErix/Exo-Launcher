@@ -2,10 +2,10 @@ use crate::pc_ai::short_drive_model;
 use crate::pc_state::{compress_words, format_bytes};
 use crate::state::AppState;
 use exo_kit::{
-    BadgeTone, Btn, FG, ListRow, PAGE_GAP, PROGRESS_H, PROGRESS_RADIUS, ROW_CONTROL_GAP,
-    SPRING_MOVE, Switch, bad, fg_muted, icon_chevron_left, icon_hard_drive, icon_refresh,
-    list_card, page_card, page_frame, progress_bar, section_head, status_badge, track_fill,
-    type_body, type_section, type_small, warn,
+    Btn, CONTROL_GAP, FG, ListRow, MOTION_IN, PROGRESS_H, PROGRESS_RADIUS, STACK_GAP, Switch, Tone,
+    bad, fg_secondary, icon_chevron_left, icon_hard_drive, icon_refresh, list_section, page_frame,
+    progress_bar, section, section_head, status_text, track_fill, type_body, type_detail,
+    type_section, warn,
 };
 use exo_rpc::{CompressListGame, DriveInfo, DrivesReply};
 use rune::{El, Key, col, el, row, text};
@@ -156,7 +156,7 @@ fn drive_card(d: &DriveInfo) -> El {
         .collect::<Vec<_>>()
         .join(" · ");
 
-    let mut card = page_card(None, None)
+    let mut card = section(None, None)
         .key(format!("storage-drive-{}", d.id))
         .child(
             row()
@@ -183,20 +183,16 @@ fn drive_card(d: &DriveInfo) -> El {
                                 format_capacity_bytes(free),
                                 format_capacity_bytes(total)
                             ))
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                         }))
-                        .child(status_badge(
+                        .child(status_text(
                             if is_bad {
                                 "Check".into()
                             } else {
                                 "Healthy".into()
                             },
-                            if is_bad {
-                                BadgeTone::Bad
-                            } else {
-                                BadgeTone::Good
-                            },
+                            if is_bad { Tone::Bad } else { Tone::Good },
                         )),
                 ),
         );
@@ -223,15 +219,15 @@ fn drive_card(d: &DriveInfo) -> El {
                         .h_full()
                         .radius(PROGRESS_RADIUS)
                         .fill(bar_color)
-                        .motion(SPRING_MOVE),
+                        .motion(MOTION_IN),
                 ),
         );
     }
     if !specs.is_empty() {
         card = card.child(
             text(specs)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -239,8 +235,8 @@ fn drive_card(d: &DriveInfo) -> El {
     if let Some(bd) = breakdown {
         card = card.child(
             text(bd)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -248,8 +244,8 @@ fn drive_card(d: &DriveInfo) -> El {
     if !top_games.is_empty() {
         card = card.child(
             text(format!("Largest: {top_games}"))
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -259,7 +255,7 @@ fn drive_card(d: &DriveInfo) -> El {
         for v in verdicts {
             vc = vc.child(
                 text(v.text.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(if v.bad { bad() } else { warn() })
                     .w_full()
                     .wrap(),
@@ -272,7 +268,7 @@ fn drive_card(d: &DriveInfo) -> El {
             let url = vendor.url.clone();
             let tool = vendor.tool.clone();
             vc = vc.child(
-                Btn::secondary(format!("storage-vendor-{}", d.id), format!("Open {tool}"))
+                Btn::quiet(format!("storage-vendor-{}", d.id), format!("Open {tool}"))
                     .compact()
                     .on_press(move |s: &mut AppState| s.open_external_url(&url)),
             );
@@ -291,7 +287,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         .as_deref()
         .filter(|_| !matches!(c.state.as_str(), "refused" | "needsConsent"));
 
-    let mut actions = row().gap(ROW_CONTROL_GAP).center_y();
+    let mut actions = row().gap(CONTROL_GAP).center_y();
     if working && let Some(pct) = c.percent {
         actions = actions.child(progress_bar(96.0, pct as f32));
     }
@@ -314,7 +310,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         let btn = if is_armed {
             Btn::primary(format!("comp-uncomp-{s_id}"), label)
         } else {
-            Btn::secondary(format!("comp-uncomp-{s_id}"), label)
+            Btn::quiet(format!("comp-uncomp-{s_id}"), label)
         };
         btn.compact().on_press(move |s: &mut AppState| {
             if s.pc.armed_confirm.as_deref() == Some(ck.as_str()) {
@@ -331,12 +327,12 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_c = id.clone();
             actions = actions
                 .child(
-                    Btn::secondary(format!("comp-pause-{id}"), "Pause")
+                    Btn::quiet(format!("comp-pause-{id}"), "Pause")
                         .compact()
                         .on_press(move |s: &mut AppState| s.run_compress_act(&id_p, "pause", None)),
                 )
                 .child(
-                    Btn::secondary(format!("comp-stop-{id}"), "Stop")
+                    Btn::quiet(format!("comp-stop-{id}"), "Stop")
                         .compact()
                         .on_press(move |s: &mut AppState| {
                             s.run_compress_act(&id_c, "cancel", None)
@@ -346,7 +342,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         "uncompressing" => {
             let id_c = id.clone();
             actions = actions.child(
-                Btn::secondary(format!("comp-stop-{id}"), "Stop")
+                Btn::quiet(format!("comp-stop-{id}"), "Stop")
                     .compact()
                     .on_press(move |s: &mut AppState| s.run_compress_act(&id_c, "cancel", None)),
             );
@@ -354,7 +350,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
         "queued" => {
             let id_c = id.clone();
             actions = actions.child(
-                Btn::secondary(format!("comp-cancel-{id}"), "Cancel")
+                Btn::quiet(format!("comp-cancel-{id}"), "Cancel")
                     .compact()
                     .on_press(move |s: &mut AppState| s.run_compress_act(&id_c, "cancel", None)),
             );
@@ -363,7 +359,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_r = id.clone();
             actions = actions
                 .child(
-                    Btn::secondary(format!("comp-resume-{id}"), "Resume")
+                    Btn::quiet(format!("comp-resume-{id}"), "Resume")
                         .compact()
                         .on_press(move |s: &mut AppState| {
                             s.run_compress_act(&id_r, "resume", None)
@@ -378,7 +374,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let id_a = id.clone();
             actions = actions
                 .child(
-                    Btn::secondary(format!("comp-again-{id}"), "Compress again")
+                    Btn::quiet(format!("comp-again-{id}"), "Compress again")
                         .compact()
                         .on_press(move |s: &mut AppState| {
                             s.run_compress_act(&id_a, "compress", None)
@@ -400,7 +396,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
                 let btn = if is_armed {
                     Btn::primary(format!("comp-allow-{id}"), lbl)
                 } else {
-                    Btn::secondary(format!("comp-allow-{id}"), lbl)
+                    Btn::quiet(format!("comp-allow-{id}"), lbl)
                 };
                 actions = actions.child(btn.compact().on_press(move |s: &mut AppState| {
                     if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
@@ -426,7 +422,7 @@ fn compress_game_row(game: &CompressListGame, armed: Option<&str>) -> El {
             let btn = if is_armed {
                 Btn::primary(format!("comp-go-{id}"), lbl)
             } else {
-                Btn::secondary(format!("comp-go-{id}"), lbl)
+                Btn::quiet(format!("comp-go-{id}"), lbl)
             };
             actions = actions.child(btn.compact().on_press(move |s: &mut AppState| {
                 if s.pc.armed_confirm.as_deref() == Some(confirm_key.as_str()) {
@@ -460,13 +456,16 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
         .key("storage-drives-panel")
         .grow(1.05)
         .min_w(0.0)
-        .gap(PAGE_GAP)
+        .gap(STACK_GAP)
         .child(section_head("Drives", None));
 
     if drives.is_empty() {
         drives_panel = drives_panel.child(
-            page_card(None, None)
-                .child(text("Reading drives…").font(type_body()).color(fg_muted())),
+            section(None, None).child(
+                text("Reading drives…")
+                    .font(type_body())
+                    .color(fg_secondary()),
+            ),
         );
     } else {
         for d in drives {
@@ -481,16 +480,16 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
                 let key_s = fix.key.clone();
                 let busy = s.pc.drive_fix_busy.as_deref() == Some(fix.key.as_str());
                 let ctrl = if fix.applied {
-                    status_badge(
+                    status_text(
                         if fix.restart {
                             "After restart".into()
                         } else {
                             "Optimal".into()
                         },
-                        BadgeTone::Good,
+                        Tone::Good,
                     )
                 } else {
-                    Btn::secondary(
+                    Btn::quiet(
                         format!("storage-fix-{}", fix.key),
                         if busy { "Applying…" } else { "Apply" },
                     )
@@ -504,25 +503,25 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
                     .build()
             })
             .collect();
-        drives_panel = drives_panel.child(list_card(Some("Drive settings"), None, fix_rows));
+        drives_panel = drives_panel.child(list_section(Some("Drive settings"), None, fix_rows));
     }
 
     let mut compress_panel = col()
         .key("storage-compress-panel")
         .grow(1.0)
         .min_w(0.0)
-        .gap(PAGE_GAP)
+        .gap(STACK_GAP)
         .child(section_head("Compress games", None));
 
     if let Some(list) = compress {
         let eligible_count = list.games.iter().filter(|g| g.eligible).count();
         let all_armed = armed == Some("compress-all");
-        let mut saved_right = row().gap(ROW_CONTROL_GAP).center_y().child(status_badge(
+        let mut saved_right = row().gap(CONTROL_GAP).center_y().child(status_text(
             format_bytes(list.saved),
             if list.saved > 0 {
-                BadgeTone::Good
+                Tone::Good
             } else {
-                BadgeTone::Neutral
+                Tone::Neutral
             },
         ));
         if list.potential > 0 {
@@ -537,7 +536,7 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
             let btn = if all_armed {
                 Btn::primary("storage-compress-all", lbl)
             } else {
-                Btn::secondary("storage-compress-all", lbl)
+                Btn::quiet("storage-compress-all", lbl)
             };
             saved_right = saved_right.child(btn.compact().on_press(|s: &mut AppState| {
                 if s.pc.armed_confirm.as_deref() == Some("compress-all") {
@@ -588,13 +587,13 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
             compress_rows.push(compress_game_row(game, armed));
         }
 
-        compress_panel = compress_panel.child(list_card(None, None, compress_rows));
+        compress_panel = compress_panel.child(list_section(None, None, compress_rows));
     } else {
         compress_panel = compress_panel.child(
-            page_card(None, None).child(
+            section(None, None).child(
                 text("Reading your games…")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             ),
         );
     }
@@ -602,7 +601,7 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
     let mut frame = page_frame("Storage")
         .key("storage-room")
         .leading(
-            Btn::quiet("storage-back", "Exo AI")
+            Btn::plain("storage-back", "Exo AI")
                 .icon(icon_chevron_left(14.0, FG))
                 .on_press(|s: &mut AppState| {
                     s.pc.exo_ai_storage_open = false;
@@ -610,7 +609,7 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
                 }),
         )
         .action(
-            Btn::secondary(
+            Btn::quiet(
                 "storage-scan",
                 if s.pc.storage_scanning {
                     "Scanning…"
@@ -631,13 +630,18 @@ pub(crate) fn exo_ai_storage_view(s: &AppState) -> El {
             row()
                 .w_full()
                 .items_start()
-                .gap(PAGE_GAP)
+                .gap(STACK_GAP)
                 .child(drives_panel)
                 .child(compress_panel),
         );
 
     if let Some(line) = sub {
-        frame = frame.status(text(line).font(type_small()).color(fg_muted()).truncate());
+        frame = frame.status(
+            text(line)
+                .font(type_detail())
+                .color(fg_secondary())
+                .truncate(),
+        );
     }
 
     frame.build().on_key(|s: &mut AppState, ev, _| {

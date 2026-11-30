@@ -8,13 +8,13 @@ use crate::discord_threads::{
 };
 use crate::state::{AppState, HostStatus, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, Chip, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    GlassBackdrop, IconBtn, PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, chip_row,
-    fg_muted, focus_ring_color, glass_control_fill, glass_rim, good, hairline, hex, hover_fill,
-    icon_close, icon_hash, icon_plus, icon_search, icon_star, icon_star_filled, icon_trash,
-    modal_host, pressed_fill, scaled, selected_fill, subtle_fill, switch_pill_keyed, type_body,
-    type_control, type_label, type_section, type_small,
+    BG, Btn, Chip, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
+    IconBtn, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT, bad, chip_row, fg_secondary, focus_ring_color,
+    good, hairline, hex, hover_fill, icon_close, icon_hash, icon_plus, icon_search, icon_star,
+    icon_star_filled, icon_trash, material, modal_host, on_art_fill, placeholder_fill,
+    pressed_fill, scaled, selected_fill, switch_pill_keyed, type_body, type_control, type_detail,
+    type_label, type_section,
 };
 use exo_rpc::{DiscordGif, DiscordMessage, DiscordReaction};
 use rune::{
@@ -29,7 +29,7 @@ use std::sync::LazyLock;
 fn picker_pop_transition() -> Transition {
     let enter = Transition::offset(0.0, 6.0).combined(Transition::opacity());
     let exit = Transition::offset(0.0, 4.0).combined(Transition::opacity());
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 pub const UNICODE_EMOJI_GROUPS: &[(&str, &[(&str, &str)])] = &[
@@ -887,7 +887,7 @@ pub fn discord_emoji_el(
                     .pixels_fit(img.pixels(), SurfaceFit::Fit);
             }
             RemoteImageStatus::Loading => {
-                return el().size(size, size).radius(4.0).fill(subtle_fill());
+                return el().size(size, size).radius(4.0).fill(placeholder_fill());
             }
             RemoteImageStatus::Failed => {
                 let fallback = emoji
@@ -897,7 +897,7 @@ pub fn discord_emoji_el(
                     .unwrap_or("emoji");
                 return text(format!(":{fallback}:"))
                     .font(type_label())
-                    .color(fg_muted());
+                    .color(fg_secondary());
             }
         }
     }
@@ -905,7 +905,7 @@ pub fn discord_emoji_el(
         if is_custom_emoji_shortcode_name(name) {
             return text(format!(":{name}:"))
                 .font(type_label())
-                .color(fg_muted());
+                .color(fg_secondary());
         }
         if let Some(ri) = parse_regional_indicator(name) {
             return match ri {
@@ -926,7 +926,6 @@ pub fn discord_emoji_el(
                         .size(badge_w, size)
                         .radius((size * 0.22).round().max(3.0))
                         .fill(hex(0x2B4C7E, 1.0))
-                        .border(1.0, FG.alpha(0.20))
                         .center()
                         .child(
                             text(format!("{a}{b}"))
@@ -942,7 +941,7 @@ pub fn discord_emoji_el(
                 .color(FG),
         );
     }
-    text(":emoji:").font(type_label()).color(fg_muted())
+    text(":emoji:").font(type_label()).color(fg_secondary())
 }
 
 pub fn reaction_emoji_el(s: &AppState, emoji: &exo_rpc::DiscordReactionEmoji, scale: f32) -> El {
@@ -1077,7 +1076,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         "Expression picker"
     };
 
-    let mut box_el = apply_glass_over(
+    let mut box_el = material(
         col()
             .key("dc-expr-picker")
             .role("dialog")
@@ -1087,14 +1086,12 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .h(picker_h)
             .padding(12.0)
             .gap(10.0)
-            .radius(RADIUS_PANEL)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
             .hit()
             .cursor(Cursor::Default)
             .transition(picker_pop_transition()),
-        ExoGlass::Menu,
-        GlassBackdrop::Black,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
+        Ground::Void,
     )
     .raise()
     .modal(true, close_expression_picker)
@@ -1125,9 +1122,13 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 .center_y()
                 .child(chip_row(tabs))
                 .child(
-                    IconBtn::quiet("dc-exp-close", "Close picker", icon_close(13.0, fg_muted()))
-                        .compact()
-                        .on_press(close_expression_picker),
+                    IconBtn::plain(
+                        "dc-exp-close",
+                        "Close picker",
+                        icon_close(13.0, fg_secondary()),
+                    )
+                    .compact()
+                    .on_press(close_expression_picker),
                 ),
         );
     } else {
@@ -1138,9 +1139,13 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 .center_y()
                 .child(text("Add reaction").font(type_section()).color(FG))
                 .child(
-                    IconBtn::quiet("dc-exp-close", "Close picker", icon_close(13.0, fg_muted()))
-                        .compact()
-                        .on_press(close_expression_picker),
+                    IconBtn::plain(
+                        "dc-exp-close",
+                        "Close picker",
+                        icon_close(13.0, fg_secondary()),
+                    )
+                    .compact()
+                    .on_press(close_expression_picker),
                 ),
         );
     }
@@ -1159,18 +1164,17 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
             .gap(8.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
-            .child(icon_search(13.0, fg_muted()))
+            .fill(on_art_fill())
+            .child(icon_search(13.0, fg_secondary()))
             .child(
-                text_input(&s.discord.chat.picker.query, type_small())
+                text_input(&s.discord.chat.picker.query, type_detail())
                     .key("dc-exp-search")
                     .label(search_placeholder)
                     .autofocus()
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder(search_placeholder, fg_muted())
+                    .placeholder(search_placeholder, fg_secondary())
                     .on_edit(edit_access(move |s: &mut AppState| {
                         if tab == ExpressionTab::Gif {
                             s.schedule_gif_search();
@@ -1311,7 +1315,7 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
     }
     left = left.child(
         text(format!(":{display_name}:"))
-            .font(type_small())
+            .font(type_detail())
             .color(FG)
             .truncate(),
     );
@@ -1328,10 +1332,10 @@ fn emoji_footer_bar(s: &AppState, scale: f32) -> El {
         .child(
             text("Press F to favorite")
                 .font(type_label())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         )
         .child(
-            IconBtn::quiet(
+            IconBtn::plain(
                 "dc-exp-fav-toggle",
                 star_label,
                 if is_fav {
@@ -1459,7 +1463,7 @@ fn render_emoji_virtual_row(
             .h(24.0)
             .pt(6.0)
             .center_y()
-            .child(text(title.clone()).font(type_label()).color(fg_muted())),
+            .child(text(title.clone()).font(type_label()).color(fg_secondary())),
         EmojiVirtualRow::Unicode {
             key,
             is_fav_section,
@@ -1554,7 +1558,7 @@ fn custom_emoji_tile(
         })
         .center()
         .hit()
-        .motion(SPRING_QUICK);
+        .motion(MOTION_OUT);
 
     match emoji_image_status(s, &em.id, em.animated, is_hovered, 26.0, 48, scale) {
         RemoteImageStatus::Loaded(img) => {
@@ -1564,13 +1568,13 @@ fn custom_emoji_tile(
             );
         }
         RemoteImageStatus::Loading => {
-            btn = btn.child(el().size(24.0, 24.0).radius(6.0).fill(subtle_fill()));
+            btn = btn.child(el().size(24.0, 24.0).radius(6.0).fill(placeholder_fill()));
         }
         RemoteImageStatus::Failed => {
             btn = btn.child(
                 text(format!(":{}:", em.name))
                     .font(type_label())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .w_full()
                     .truncate(),
             );
@@ -1584,7 +1588,7 @@ fn custom_emoji_tile(
         btn = btn
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -1631,7 +1635,7 @@ fn custom_emoji_tile(
         btn = btn.child(
             text(format!(":{}", em.name.chars().take(3).collect::<String>()))
                 .font(type_label())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     }
 
@@ -1649,7 +1653,11 @@ fn emoji_tab_body(s: &AppState, reacting_msg_id: Option<&str>, inner_w: f32, sca
             .min_h(0.0)
             .py(24.0)
             .center()
-            .child(text("No emoji match.").font(type_small()).color(fg_muted()));
+            .child(
+                text("No emoji match.")
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            );
     }
 
     let count = rows.len();
@@ -1715,8 +1723,8 @@ fn unicode_emoji_tile(
         .radius(8.0)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .cursor(Cursor::Pointer)
         .center()
         .hit()
@@ -1805,12 +1813,11 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         .h(124.0)
         .radius(RADIUS_SMALL)
         .clip_rounded(RADIUS_SMALL)
-        .fill(subtle_fill())
-        .border(1.0, hairline())
+        .fill(placeholder_fill())
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
@@ -1872,11 +1879,11 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
                     .child(
                         text(item.title.clone())
                             .font(type_label())
-                            .color(fg_muted())
+                            .color(fg_secondary())
                             .truncate(),
                     )
                     .child(
-                        Btn::secondary(format!("dc-gif-retry-{}", item.idx), "Retry").on_press(
+                        Btn::quiet(format!("dc-gif-retry-{}", item.idx), "Retry").on_press(
                             move |s: &mut AppState| {
                                 if let Some(ref p) = retry_poster {
                                     s.retry_remote_image(p, 190.0);
@@ -1896,7 +1903,7 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
                     item.title.clone()
                 })
                 .font(type_label())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .px(8.0)
                 .truncate(),
             );
@@ -1920,8 +1927,8 @@ fn render_gif_card(s: &AppState, item: &GifRowItem, starred: bool, scale: f32) -
         .fill(BG.alpha(0.86))
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .center()
         .cursor(Cursor::Pointer)
         .hit()
@@ -2044,11 +2051,11 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
 
     if s.discord.chat.picker.gifs_loading && items.is_empty() {
         return root.child(
-            el().grow(1.0)
-                .w_full()
-                .py(24.0)
-                .center()
-                .child(text("Loading GIFs…").font(type_small()).color(fg_muted())),
+            el().grow(1.0).w_full().py(24.0).center().child(
+                text("Loading GIFs…")
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            ),
         );
     }
 
@@ -2061,13 +2068,13 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
                     .py(24.0)
                     .gap(10.0)
                     .center()
-                    .child(text(err.clone()).font(type_small()).color(bad()))
-                    .child(Btn::secondary("dc-gif-reload", "Retry").on_press(
-                        |s: &mut AppState| {
+                    .child(text(err.clone()).font(type_detail()).color(bad()))
+                    .child(
+                        Btn::quiet("dc-gif-reload", "Retry").on_press(|s: &mut AppState| {
                             let q = s.discord.chat.picker.query.text.trim().to_string();
                             s.search_discord_gifs(if q.is_empty() { None } else { Some(&q) });
-                        },
-                    )),
+                        }),
+                    ),
             );
         }
         let empty = if on_favorites {
@@ -2082,7 +2089,7 @@ fn gif_tab_body(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .py(24.0)
                 .center()
-                .child(text(empty).font(type_small()).color(fg_muted())),
+                .child(text(empty).font(type_detail()).color(fg_secondary())),
         );
     }
 
@@ -2318,7 +2325,7 @@ fn render_sticker_tile(
         .gap(4.0)
         .center()
         .radius(RADIUS_SMALL)
-        .fill(subtle_fill())
+        .fill(placeholder_fill())
         .opacity(if locked { DISABLED_ALPHA } else { 1.0 })
         .cursor(if locked {
             Cursor::NotAllowed
@@ -2326,7 +2333,7 @@ fn render_sticker_tile(
             Cursor::Pointer
         })
         .hit()
-        .motion(SPRING_QUICK);
+        .motion(MOTION_OUT);
 
     if st.format == 3 {
         s.queue_lottie_sticker_fetch(&st.id);
@@ -2337,9 +2344,8 @@ fn render_sticker_tile(
                 el().size(64.0, 64.0)
                     .radius(8.0)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .center()
-                    .child(text("Sticker").font(type_label()).color(fg_muted())),
+                    .child(text("Sticker").font(type_label()).color(fg_secondary())),
             );
         }
     } else {
@@ -2365,9 +2371,8 @@ fn render_sticker_tile(
                 el().size(64.0, 64.0)
                     .radius(8.0)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .center()
-                    .child(text("Sticker").font(type_label()).color(fg_muted())),
+                    .child(text("Sticker").font(type_label()).color(fg_secondary())),
             );
         }
     }
@@ -2375,7 +2380,7 @@ fn render_sticker_tile(
     tile = tile.child(
         text(st.name.clone())
             .font(type_label())
-            .color(fg_muted())
+            .color(fg_secondary())
             .w_full()
             .truncate(),
     );
@@ -2384,7 +2389,7 @@ fn render_sticker_tile(
         tile = tile
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .press_on_down()
             .press_scale(PRESS_SCALE)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -2431,8 +2436,8 @@ fn render_sticker_tile(
                 .fill(BG.alpha(0.86))
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .center()
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -2469,7 +2474,7 @@ fn sticker_tab_body(s: &AppState, inner_w: f32, scale: f32) -> El {
             .min_h(0.0)
             .py(24.0)
             .center()
-            .child(text(msg).font(type_small()).color(fg_muted()));
+            .child(text(msg).font(type_detail()).color(fg_secondary()));
     }
 
     let count = rows.len();
@@ -2501,7 +2506,7 @@ fn sticker_tab_body(s: &AppState, inner_w: f32, scale: f32) -> El {
                             .h(24.0)
                             .pt(6.0)
                             .center_y()
-                            .child(text(title.clone()).font(type_label()).color(fg_muted())),
+                            .child(text(title.clone()).font(type_label()).color(fg_secondary())),
                         StickerVirtualRow::Row {
                             key,
                             is_fav_section,
@@ -2546,8 +2551,8 @@ fn ac_option_row(key: impl Into<String>, label: impl Into<String>, height: f32) 
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
@@ -2616,11 +2621,11 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                             false,
                             scale,
                         ))
-                        .child(text(display).font(type_small()).color(FG))
+                        .child(text(display).font(type_detail()).color(FG))
                         .child(
                             text(u.username)
                                 .font(type_label())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .grow(1.0)
                                 .truncate(),
                         ),
@@ -2642,8 +2647,8 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                         .on_press(move |s: &mut AppState| {
                             s.apply_autocomplete_selection(&insert, Some(&raw));
                         })
-                        .child(text("@").font(type_small()).color(fg_muted()))
-                        .child(text(role.name.clone()).font(type_small()).color(FG)),
+                        .child(text("@").font(type_detail()).color(fg_secondary()))
+                        .child(text(role.name.clone()).font(type_detail()).color(FG)),
                 );
             }
             if s.discord.active_guild_id.is_some() {
@@ -2658,11 +2663,11 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                                 .on_press(move |s: &mut AppState| {
                                     s.apply_autocomplete_selection(&ins, None);
                                 })
-                                .child(text(format!("@{name}")).font(type_small()).color(FG))
+                                .child(text(format!("@{name}")).font(type_detail()).color(FG))
                                 .child(
                                     text(desc)
                                         .font(type_label())
-                                        .color(fg_muted())
+                                        .color(fg_secondary())
                                         .grow(1.0)
                                         .truncate(),
                                 ),
@@ -2688,12 +2693,12 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                         .on_press(move |s: &mut AppState| {
                             s.apply_autocomplete_selection(&insert, Some(&raw));
                         })
-                        .child(icon_hash(13.0, fg_muted()))
-                        .child(text(ch.name.clone()).font(type_small()).color(FG))
+                        .child(icon_hash(13.0, fg_secondary()))
+                        .child(text(ch.name.clone()).font(type_detail()).color(FG))
                         .child(
                             text(ch.category.clone().unwrap_or_default())
                                 .font(type_label())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .grow(1.0)
                                 .truncate(),
                         ),
@@ -2727,8 +2732,12 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                             .on_press(move |s: &mut AppState| {
                                 s.apply_autocomplete_selection(&insert, None);
                             })
-                            .child(text(format!(":{}:", em.name)).font(type_small()).color(FG))
-                            .child(text(g.name.clone()).font(type_label()).color(fg_muted())),
+                            .child(text(format!(":{}:", em.name)).font(type_detail()).color(FG))
+                            .child(
+                                text(g.name.clone())
+                                    .font(type_label())
+                                    .color(fg_secondary()),
+                            ),
                         );
                     }
                 }
@@ -2746,7 +2755,7 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                                     s.apply_autocomplete_selection(&ins, None);
                                 })
                                 .child(text(ch).font(type_body()).color(FG))
-                                .child(text(format!(":{name}:")).font(type_small()).color(FG)),
+                                .child(text(format!(":{name}:")).font(type_detail()).color(FG)),
                         );
                     }
                 }
@@ -2759,7 +2768,7 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
         return None;
     }
 
-    let mut panel = apply_glass_over(
+    let mut panel = material(
         col()
             .key("dc-mention-ac")
             .role("listbox")
@@ -2767,7 +2776,6 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
             .w_full()
             .padding(6.0)
             .gap(2.0)
-            .radius(RADIUS_CARD)
             .transition(picker_pop_transition())
             .on_key(|s: &mut AppState, ev, tx| {
                 if ev.key == Key::Escape {
@@ -2779,8 +2787,8 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
                     false
                 }
             }),
-        ExoGlass::Menu,
-        GlassBackdrop::Black,
+        Material::Smoke,
+        Ground::Void,
     )
     .raise();
     for r in rows {
@@ -2826,7 +2834,7 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
         .take(12)
         .collect();
 
-    let mut panel = apply_glass_over(
+    let mut panel = material(
         col()
             .key("dc-slash-list")
             .role("listbox")
@@ -2834,7 +2842,6 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
             .w_full()
             .padding(6.0)
             .gap(2.0)
-            .radius(RADIUS_CARD)
             .transition(picker_pop_transition())
             .on_key(|s: &mut AppState, ev, tx| {
                 if ev.key == Key::Escape {
@@ -2846,8 +2853,8 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
                     false
                 }
             }),
-        ExoGlass::Menu,
-        GlassBackdrop::Black,
+        Material::Smoke,
+        Ground::Void,
     )
     .raise();
 
@@ -2855,16 +2862,16 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
         panel = panel.child(
             el().px(10.0).py(8.0).child(
                 text("Loading commands…")
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             ),
         );
     } else if entries.is_empty() {
         panel = panel.child(
             el().px(10.0).py(8.0).child(
                 text("No commands match.")
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             ),
         );
     } else {
@@ -2886,12 +2893,12 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
                     .child(text(format!("/{full_name}")).font(type_control()).color(FG))
                     .child(
                         text(desc)
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .grow(1.0)
                             .truncate(),
                     )
-                    .child(text(app_name).font(type_label()).color(fg_muted())),
+                    .child(text(app_name).font(type_label()).color(fg_secondary())),
             );
         }
     }
@@ -2911,8 +2918,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
             .py(4.0)
             .radius(RADIUS_PILL)
             .fill(good().alpha(0.18))
-            .border(1.0, good().alpha(0.4))
-            .child(text(format!("/{full_name}")).font(type_small()).color(FG)),
+            .child(text(format!("/{full_name}")).font(type_detail()).color(FG)),
     );
 
     for opt in &cmd.entry.options {
@@ -2933,12 +2939,11 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
                     .gap(4.0)
                     .center_y()
                     .radius(RADIUS_SMALL)
-                    .fill(subtle_fill())
-                    .border(1.0, hairline())
+                    .fill(placeholder_fill())
                     .child(
                         text(format!("{}:", opt.name))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     )
                     .child(
                         tab_pill(
@@ -2983,21 +2988,20 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
                     .gap(6.0)
                     .center_y()
                     .radius(RADIUS_SMALL)
-                    .fill(subtle_fill())
-                    .border(1.0, hairline())
+                    .fill(placeholder_fill())
                     .child(
                         text(format!("{}:", opt.name))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     )
                     .child(
-                        text_input(edit_ref, type_small())
+                        text_input(edit_ref, type_detail())
                             .key(format!("dc-cmd-opt-{}", opt.name))
                             .label(opt.name.clone())
                             .w(140.0)
                             .single_line()
                             .color(FG)
-                            .placeholder(placeholder, fg_muted())
+                            .placeholder(placeholder, fg_secondary())
                             .on_edit(edit_access(move |s: &mut AppState| {
                                 match s.discord.chat.apps.active_command.as_mut() {
                                     Some(cmd) => cmd.values.entry(opt_k.clone()).or_default(),
@@ -3016,7 +3020,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
         }
         let name_c = opt.name.clone();
         form_row = form_row.child(
-            Btn::secondary(format!("dc-cmd-add-{}", opt.name), opt.name.clone())
+            Btn::quiet(format!("dc-cmd-add-{}", opt.name), opt.name.clone())
                 .aria_label(format!("Add {}", opt.name))
                 .compact()
                 .icon(icon_plus(10.0, FG))
@@ -3036,7 +3040,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
             .center_y()
             .child(col().grow(1.0).min_w(0.0).child(form_row))
             .child(
-                Btn::secondary("dc-cmd-cancel", "Cancel").on_press(|s: &mut AppState| {
+                Btn::quiet("dc-cmd-cancel", "Cancel").on_press(|s: &mut AppState| {
                     s.discord.chat.apps.active_command = None;
                 }),
             )
@@ -3053,6 +3057,7 @@ pub fn slash_command_form(s: &AppState) -> Option<El> {
 }
 
 pub fn app_modal_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let active = s.discord.chat.apps.active_modal.as_ref()?;
     let mut fields_col = col().w_full().gap(10.0);
     let mut first_input = true;
@@ -3063,7 +3068,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                 fields_col = fields_col.child(
                     text(body.clone())
                         .font(type_body())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 );
@@ -3098,7 +3103,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .child(text(label_str.clone()).font(type_small()).color(FG))
+                        .child(text(label_str.clone()).font(type_detail()).color(FG))
                         .child(
                             switch_pill_keyed(format!("dc-am-chk-{cid}"), label_str, checked)
                                 .on_press(move |s: &mut AppState| {
@@ -3121,7 +3126,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                     .label(label_str.clone())
                     .w_full()
                     .color(FG)
-                    .placeholder(placeholder, fg_muted())
+                    .placeholder(placeholder, fg_secondary())
                     .on_edit(edit_access(move |s: &mut AppState| {
                         match s.discord.chat.apps.active_modal.as_mut() {
                             Some(modal) => modal.text_values.entry(cid_e.clone()).or_default(),
@@ -3141,14 +3146,13 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
                     col()
                         .w_full()
                         .gap(4.0)
-                        .child(text(label_str).font(type_small()).color(fg_muted()))
+                        .child(text(label_str).font(type_detail()).color(fg_secondary()))
                         .child(
                             el().w_full()
                                 .px(10.0)
                                 .py(8.0)
                                 .radius(RADIUS_SMALL)
-                                .fill(glass_control_fill())
-                                .border(1.0, glass_rim())
+                                .fill(on_art_fill())
                                 .child(input),
                         ),
                 );
@@ -3159,7 +3163,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
     if let Some(ref err) = active.error {
         fields_col = fields_col.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -3168,7 +3172,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
 
     let (w, max_h) = dc_modal_size(s, 460.0, 560.0);
     let footer = dc_modal_footer([
-        Btn::secondary("dc-am-cancel", "Cancel")
+        Btn::quiet("dc-am-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.chat.apps.active_modal = None),
         Btn::primary(
             "dc-am-submit",
@@ -3187,7 +3191,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
             s.discord.chat.apps.active_modal = None
         })
         .label(active.modal.title.clone())
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar(
@@ -3202,6 +3206,7 @@ pub fn app_modal_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.reactors_dialog.as_ref()?;
     let msg: Option<&DiscordMessage> = s
         .discord
@@ -3252,18 +3257,21 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .center_y()
             .radius(RADIUS_SMALL)
             .fill(if active { selected_fill() } else { TRANSPARENT })
-            .border(1.0, if active { glass_rim() } else { TRANSPARENT })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .on_press(move |s: &mut AppState| s.select_reactors_tab(&k_click, burst))
             .child(reaction_emoji_el(s, &r.emoji, scale))
-            .child(text(count.to_string()).font(type_label()).color(fg_muted()));
+            .child(
+                text(count.to_string())
+                    .font(type_label())
+                    .color(fg_secondary()),
+            );
         if burst {
             tab = tab.child(icon_star_filled(10.0, good()));
         }
@@ -3277,7 +3285,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref err) = dlg.error {
         users_list = users_list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -3286,14 +3294,14 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if dlg.loading && dlg.users.is_empty() {
         users_list = users_list.child(
             text("Loading reactions…")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else if dlg.users.is_empty() {
         users_list = users_list.child(
             text("No reactions found.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else {
         for user in &dlg.users {
@@ -3326,17 +3334,17 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(text(name).font(type_small()).color(FG).truncate())
+                        .child(text(name).font(type_detail()).color(FG).truncate())
                         .child(
                             text(user.username.clone())
                                 .font(type_label())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .truncate(),
                         ),
                 );
             if dlg.can_remove {
                 urow = urow.child(
-                    IconBtn::danger(
+                    IconBtn::destructive(
                         format!("dc-reactor-rm-{}", user.id),
                         "Remove reaction",
                         icon_trash(13.0, bad()),
@@ -3351,7 +3359,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             && let Some(last_id) = dlg.users.last().map(|u| u.id.clone())
         {
             users_list = users_list.child(
-                Btn::secondary("dc-reactors-more", "Load more")
+                Btn::quiet("dc-reactors-more", "Load more")
                     .compact()
                     .busy(dlg.loading)
                     .on_press(move |s: &mut AppState| s.load_reactors_page(Some(&last_id))),
@@ -3373,7 +3381,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 })
                 .scroll_fade(dc_scroll_fade())
                 .child(left_tabs)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         )
         .child(el().w(1.0).h_full().fill(hairline()))
         .child(
@@ -3387,7 +3395,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 })
                 .scroll_fade(dc_scroll_fade())
                 .child(users_list)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         );
 
     Some(dc_finish_modal(
@@ -3395,7 +3403,7 @@ pub fn reactions_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             s.discord.chat.reactors_dialog = None
         })
         .label("Reactions")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Reactions", "dc-reactors-close", |s| {
@@ -3655,7 +3663,7 @@ mod tests {
         use exo_rpc::{
             DiscordAttachment, DiscordEmbed, DiscordEmbedMedia, DiscordStickerItem, DiscordUser,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::sync::Arc;
 
         let Ok(out_dir) = std::env::var("EXO_PROOF_DIR") else {
@@ -3665,7 +3673,7 @@ mod tests {
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let make_grad = |cache: &rune::ImageCache,
                          w: u32,
@@ -3884,8 +3892,7 @@ mod tests {
                 rune::Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

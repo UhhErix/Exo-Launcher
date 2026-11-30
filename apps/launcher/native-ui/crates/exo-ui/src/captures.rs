@@ -2,19 +2,18 @@ use crate::media_state::CaptureFilter;
 use crate::snip_editor;
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
-    BG, BadgeTone, Btn, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    GlassBackdrop, IconBtn, ListRow, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, art_surface_fill,
-    bad, card_border, chip_row, fg_muted, focus_ring_color, glass_panel_fill, glass_plate_fill,
-    glass_rim, glass_still_control_fill, good, hairline, hover_fill, icon_back, icon_camera,
-    icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_external, icon_film,
-    icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot, icon_replay,
-    icon_scissors, icon_settings, icon_star, icon_star_filled, icon_trash, icon_volume,
-    icon_volume_off, list_card, modal_card_transition, popover_transition_for, pressed_fill,
-    progress_bar_fill, scaled, scrim_fill, selected_fill, slider_range, spinner, status_badge,
-    subtle_fill, switch_pill, type_body, type_control, type_label, type_page, type_section,
-    type_small, type_title, warn,
+    BG, Btn, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn,
+    ListRow, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, Tone, bad, chip_row,
+    control_fill, fg_secondary, focus_ring_color, good, hairline, hover_fill, icon_back,
+    icon_camera, icon_check, icon_chevron_down, icon_chevron_up, icon_close, icon_external,
+    icon_film, icon_gallery, icon_info, icon_more_horiz, icon_pause, icon_play, icon_record_dot,
+    icon_replay, icon_scissors, icon_settings, icon_star, icon_star_filled, icon_trash,
+    icon_volume, icon_volume_off, list_section, material, modal_card_transition, on_art_fill,
+    on_art_hover, placeholder_fill, popover_transition_for, pressed_fill, progress_bar_fill,
+    scaled, scrim_fill, selected_fill, slider_range, smoke_still, spinner, status_text,
+    switch_pill, type_body, type_control, type_detail, type_label, type_page_title, type_section,
+    type_title, warn,
 };
 use exo_rpc::local_time::{LocalDate, iso_to_epoch_secs, to_local_date};
 use exo_rpc::{
@@ -1251,7 +1250,7 @@ fn popover_row(
         .continuous_corners()
         .center_y()
         .fill(TRANSPARENT)
-        .motion(SPRING_QUICK);
+        .motion(MOTION_OUT);
     if !disabled {
         r = r
             .press_on_down()
@@ -1259,7 +1258,7 @@ fn popover_row(
             .hover(hover_fill())
             .focus_fill(selected_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .focus_ring(
                 if gamepad_focus { 2.0 } else { FOCUS_RING_WIDTH },
                 if gamepad_focus {
@@ -1289,8 +1288,8 @@ fn popover_row(
     {
         r = r.child(
             text(h)
-                .font(type_small().features("'tnum' 1"))
-                .color(fg_muted()),
+                .font(type_detail().features("'tnum' 1"))
+                .color(fg_secondary()),
         );
     }
     r
@@ -1324,16 +1323,14 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         "top-capture-btn"
     };
 
-    let mut menu = apply_glass_over(
+    let mut menu = material(
         col()
             .key("capture-popover-menu")
             .min_w(scaled(264.0))
-            .radius(RADIUS_CARD)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Menu,
+        Material::Smoke,
         crate::shell::top_bar_backdrop(s),
     )
     .raise()
@@ -1455,12 +1452,12 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
     let placeholder = el()
         .key(format!("cap-card-placeholder-{}", item.id))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(subtle_fill())
+        .fill(placeholder_fill())
         .center()
         .child(if item.kind == "video" {
-            icon_film(24.0, fg_muted())
+            icon_film(24.0, fg_secondary())
         } else {
-            icon_camera(24.0, fg_muted())
+            icon_camera(24.0, fg_secondary())
         });
 
     let mut preview = el()
@@ -1468,8 +1465,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
         .aspect_ratio(16.0 / 9.0)
         .radius(RADIUS_SMALL)
         .clip_rounded(RADIUS_SMALL)
-        .fill(art_surface_fill())
-        .border(1.0, card_border());
+        .fill(placeholder_fill());
     if let Some(img) = thumb {
         preview = preview.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1486,7 +1482,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(8.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(glass_plate_fill())
+                .fill(on_art_fill())
                 .child(text(b).font(type_label()).color(FG)),
         );
     }
@@ -1495,8 +1491,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
             el().pin(Some(6.0), None, None, Some(6.0))
                 .size(22.0, 22.0)
                 .radius(RADIUS_PILL)
-                .fill(if is_selected { FG } else { glass_plate_fill() })
-                .border(1.0, glass_rim())
+                .fill(if is_selected { FG } else { on_art_fill() })
                 .center()
                 .children(is_selected.then(|| icon_check(12.0, PRIMARY_FG))),
         );
@@ -1515,12 +1510,12 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                     .press_scale(PRESS_SCALE)
                     .size(24.0, 24.0)
                     .radius(RADIUS_PILL)
-                    .fill(glass_plate_fill())
-                    .hover(glass_panel_fill())
+                    .fill(on_art_fill())
+                    .hover(on_art_hover())
                     .hover_alone()
                     .press(BG)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .center()
                     .on_press(move |s: &mut AppState| {
                         s.capture_viewer_action(&id_fav, "unfavourite");
@@ -1535,7 +1530,7 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
                 .px(6.0)
                 .py(2.0)
                 .radius(RADIUS_PILL)
-                .fill(glass_plate_fill())
+                .fill(on_art_fill())
                 .child(text(format_duration_ms(dur)).font(type_label()).color(FG)),
         );
     }
@@ -1557,8 +1552,8 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(TRANSPARENT)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_MOVE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
         .on_press(move |s: &mut AppState| {
             if let Some(ref mut set) = s.media.captures_ui.selection {
                 if !set.remove(&id) {
@@ -1582,24 +1577,24 @@ fn clip_card(item: &CaptureItem, s: &AppState, scale: f32, badge: Option<String>
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .fill(hover_fill())
-        .border(1.0, FG.alpha(0.18))
         .group_opacity(0.0, 1.0)
         .inert();
     card.child(preview.child(hover_sheen).child(overlay))
 }
 
 fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = &s.media.captures_ui.send_dialog;
     if !dlg.open {
         return None;
     }
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(300.0)
+        (s.chrome.top_bar_width - 2.0 * PAGE_X).max(300.0)
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(260.0)
+        (s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X).max(260.0)
     } else {
         f32::MAX
     };
@@ -1641,25 +1636,25 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                 .py(12.0)
                 .gap(8.0)
                 .center_y()
-                .child(spinner("cap-send-spinner", 14.0, fg_muted()))
+                .child(spinner("cap-send-spinner", 14.0, fg_secondary()))
                 .child(
                     text("Loading conversations…")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
         );
     } else if targets.is_some_and(|t| t.is_empty()) {
         list = list.child(
             text("Nowhere to send to. Sign in to Discord in Exo first.")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap(),
         );
     } else if shown.is_empty() {
         list = list.child(
             text("No matching conversations")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap(),
         );
     } else {
@@ -1695,8 +1690,8 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                     .fill(if on { selected_fill() } else { TRANSPARENT })
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .justify_between()
                     .center_y()
                     .on_press(move |s: &mut AppState| {
@@ -1714,20 +1709,15 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                             .child(text(title_text).font(type_body()).color(FG).truncate())
                             .children(t.place.as_ref().map(|p| {
                                 text(p.clone())
-                                    .font(type_small())
-                                    .color(fg_muted())
+                                    .font(type_detail())
+                                    .color(fg_secondary())
                                     .truncate()
                             })),
                     )
                     .child(
                         el().size(18.0, 18.0)
                             .radius(4.0)
-                            .fill(if on {
-                                good()
-                            } else {
-                                glass_still_control_fill()
-                            })
-                            .border(1.0, card_border())
+                            .fill(if on { good() } else { control_fill() })
                             .center()
                             .children(on.then(|| icon_check(11.0, PRIMARY_FG))),
                     ),
@@ -1741,7 +1731,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
         "Send".into()
     };
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("cap-send-modal")
             .role("dialog")
@@ -1750,13 +1740,11 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
             .max_h(h_room)
             .padding(20.0)
             .gap(12.0)
-            .radius(RADIUS_SHEET)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     )
     .transition(modal_card_transition())
     .focus_return("cap-viewer-share")
@@ -1768,8 +1756,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
             .px(10.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, card_border())
+            .fill(control_fill())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(
                 text_input(&dlg.query, type_body())
@@ -1779,13 +1766,13 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                     .single_line()
                     .grow(1.0)
                     .color(FG)
-                    .placeholder("Search", fg_muted())
+                    .placeholder("Search", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.media.captures_ui.send_dialog.query
                     })),
             ),
     )
-    .child(exo_kit::ExoScrollBar::amoled_scroll_bar(list))
+    .child(exo_kit::ExoScrollBar::exo_scroll_bar(list))
     .child(
         row()
             .w_full()
@@ -1793,8 +1780,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
             .px(10.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, card_border())
+            .fill(control_fill())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(
                 text_input(&dlg.note, type_body())
@@ -1803,7 +1789,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
                     .single_line()
                     .grow(1.0)
                     .color(FG)
-                    .placeholder("Add an optional message", fg_muted())
+                    .placeholder("Add an optional message", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.media.captures_ui.send_dialog.note
                     }))
@@ -1812,7 +1798,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
     )
     .children(dlg.error.as_ref().map(|err| {
         text(err.clone())
-            .font(type_small())
+            .font(type_detail())
             .color(bad())
             .w_full()
             .wrap()
@@ -1823,7 +1809,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
             .justify_end()
             .gap(8.0)
             .child(
-                Btn::secondary("cap-send-cancel", "Cancel")
+                Btn::quiet("cap-send-cancel", "Cancel")
                     .disabled(dlg.busy)
                     .on_press(|s: &mut AppState| {
                         s.media.captures_ui.send_dialog.open = false;
@@ -1852,7 +1838,7 @@ fn send_to_dialog_overlay(s: &AppState) -> Option<El> {
     Some(
         el().key("cap-send-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .padding(PAGE_GUTTER)
+            .padding(PAGE_X)
             .center()
             .transition(Transition::none())
             .child(card),
@@ -1884,7 +1870,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            Btn::secondary("clip-ed-revert", "Revert")
+            Btn::quiet("clip-ed-revert", "Revert")
                 .disabled(!trimmed || busy)
                 .on_press(|s: &mut AppState| {
                     s.media.trim_start_pct = 0.0;
@@ -1895,7 +1881,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            Btn::secondary("clip-ed-cancel", "Cancel")
+            Btn::quiet("clip-ed-cancel", "Cancel")
                 .disabled(busy)
                 .on_press(|s: &mut AppState| {
                     s.media.clip_editor_open = false;
@@ -1928,10 +1914,9 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .radius(RADIUS_PANEL)
-            .clip_rounded(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
+            .clip_rounded(RADIUS_RAISED)
             .fill(BG)
-            .border(1.0, card_border())
             .video(player, SurfaceFit::Fit)
     } else {
         el().key("clip-ed-video")
@@ -1940,11 +1925,10 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .radius(RADIUS_PANEL)
-            .fill(art_surface_fill())
-            .border(1.0, card_border())
+            .radius(RADIUS_RAISED)
+            .fill(placeholder_fill())
             .center()
-            .child(icon_film(40.0, fg_muted()))
+            .child(icon_film(40.0, fg_secondary()))
     };
 
     let kept_frac = (end_pct - start_pct).max(0.03);
@@ -2001,8 +1985,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .h(36.0)
         .radius(RADIUS_SMALL)
         .clip_rounded(RADIUS_SMALL)
-        .fill(glass_still_control_fill())
-        .border(1.0, card_border())
+        .fill(control_fill())
         .cursor(Cursor::Grab)
         .hit()
         .on_drag(move |s: &mut AppState, d, _| {
@@ -2030,7 +2013,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 .min_w(24.0)
                 .h_full()
                 .radius(4.0)
-                .border(2.0, FG)
+                .fill(selected_fill())
                 .justify_between()
                 .center_y()
                 .child(start_handle)
@@ -2042,7 +2025,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
         .gap(8.0)
         .center_y()
         .child(
-            Btn::secondary(
+            Btn::quiet(
                 "clip-ed-play",
                 if s.media.clip_playing {
                     "Pause clip"
@@ -2058,7 +2041,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             .on_press(|s: &mut AppState| s.toggle_clip_play()),
         )
         .child(
-            Btn::secondary(
+            Btn::quiet(
                 "clip-ed-mute",
                 if s.media.clip_muted {
                     "Unmute clip"
@@ -2081,8 +2064,8 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 format_duration_ms(end_ms),
                 format_duration_ms(dur_ms)
             ))
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
         );
 
     let left_col = col()
@@ -2123,7 +2106,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 row()
                     .w_full()
                     .justify_between()
-                    .child(text("Kept").font(type_small()).color(fg_muted()))
+                    .child(text("Kept").font(type_detail()).color(fg_secondary()))
                     .child(
                         text(format!(
                             "{} of {}",
@@ -2138,8 +2121,8 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 text(
                     "Drag the ends of the strip, or focus a handle and use the arrow keys. Save keeps the trim as a new clip; the original stays.",
                 )
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
             )
@@ -2147,7 +2130,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 col()
                     .w_full()
                     .gap(6.0)
-                    .child(text("Preview speed").font(type_small()).color(fg_muted()))
+                    .child(text("Preview speed").font(type_detail()).color(fg_secondary()))
                     .child(speeds),
             )
             .child(
@@ -2161,8 +2144,8 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             )
             .child(
                 text("Speed and loop are for preview only.")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -2179,7 +2162,7 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
             ListRow::new(label)
                 .detail(Some(detail))
                 .control(
-                    Btn::secondary(
+                    Btn::quiet(
                         format!("clip-exp-{preset}"),
                         if this_busy { "Saving…" } else { "Save copy" },
                     )
@@ -2191,14 +2174,14 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
                 .build()
         })
         .collect();
-        panel = panel.child(list_card(None, None, preset_rows)).child(
+        panel = panel.child(list_section(None, None, preset_rows)).child(
             text(if trimmed {
                 format!("A copy of the {} you kept.", format_duration_ms(kept_ms))
             } else {
                 "A copy of the whole clip; trim it first to keep less.".into()
             })
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
         );
@@ -2207,14 +2190,14 @@ fn clip_editor_view(s: &AppState, item: &CaptureItem) -> El {
     if let Some((ref msg, is_bad)) = ui.clip_note {
         panel = panel.child(
             text(msg.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(if is_bad { bad() } else { good() })
                 .w_full()
                 .wrap(),
         );
     }
 
-    let inspector = exo_kit::ExoScrollBar::amoled_scroll_bar(
+    let inspector = exo_kit::ExoScrollBar::exo_scroll_bar(
         col()
             .key("clip-ed-inspector")
             .w(scaled(300.0).min(340.0))
@@ -2265,7 +2248,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
     let info_btn = if ui.viewer_info_open {
         IconBtn::primary("cap-viewer-info", "Info", icon_info(14.0, PRIMARY_FG))
     } else {
-        IconBtn::secondary("cap-viewer-info", "Info", icon_info(14.0, FG))
+        IconBtn::quiet("cap-viewer-info", "Info", icon_info(14.0, FG))
     }
     .checked(ui.viewer_info_open)
     .on_press(|s: &mut AppState| {
@@ -2280,7 +2263,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            Btn::secondary("cap-viewer-back", "Back to captures")
+            Btn::quiet("cap-viewer-back", "Back to captures")
                 .icon(icon_back(14.0, FG))
                 .on_press(|s: &mut AppState| s.close_capture_item()),
         )
@@ -2296,8 +2279,8 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 )
                 .child(
                     text(format_capture_taken(&item.created))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
         )
         .child(el().grow(1.0))
@@ -2322,7 +2305,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
             }),
         )
         .child(
-            Btn::secondary("cap-viewer-share", "Share")
+            Btn::quiet("cap-viewer-share", "Share")
                 .icon(icon_external(14.0, FG))
                 .disabled(busy)
                 .expanded(ui.viewer_share_open)
@@ -2332,7 +2315,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 }),
         )
         .child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "cap-viewer-fav",
                 if is_fav {
                     "Remove from favorites"
@@ -2352,11 +2335,11 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         )
         .child(info_btn)
         .child(
-            IconBtn::danger("cap-viewer-del", "Delete capture", icon_trash(14.0, bad()))
+            IconBtn::destructive("cap-viewer-del", "Delete capture", icon_trash(14.0, bad()))
                 .on_press(move |s: &mut AppState| s.capture_viewer_action(&id_del, "delete")),
         )
         .child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "cap-viewer-more",
                 "Open capture options",
                 icon_more_horiz(16.0, FG),
@@ -2390,10 +2373,9 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                         .w_full()
                         .grow(1.0)
                         .min_h(0.0)
-                        .radius(RADIUS_PANEL)
-                        .clip_rounded(RADIUS_PANEL)
+                        .radius(RADIUS_RAISED)
+                        .clip_rounded(RADIUS_RAISED)
                         .fill(BG)
-                        .border(1.0, card_border())
                         .video(player, SurfaceFit::Fit),
                 )
                 .child(
@@ -2401,7 +2383,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(
-                            Btn::secondary(
+                            Btn::quiet(
                                 "cap-play-toggle",
                                 if s.media.clip_playing {
                                     "Pause clip"
@@ -2417,7 +2399,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                             .on_press(|s: &mut AppState| s.toggle_clip_play()),
                         )
                         .child(
-                            Btn::secondary(
+                            Btn::quiet(
                                 "cap-mute-toggle",
                                 if s.media.clip_muted {
                                     "Unmute clip"
@@ -2441,11 +2423,10 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                     .cursor(video_cursor)
                     .w_full()
                     .h_full()
-                    .radius(RADIUS_PANEL)
-                    .fill(art_surface_fill())
-                    .border(1.0, card_border())
+                    .radius(RADIUS_RAISED)
+                    .fill(placeholder_fill())
                     .center()
-                    .child(icon_film(36.0, fg_muted())),
+                    .child(icon_film(36.0, fg_secondary())),
             )
         }
     } else if let Some(img) = s.capture_full_image(&item.url, scale) {
@@ -2465,8 +2446,8 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 .fill(BG)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .pixels_fit(img.pixels(), SurfaceFit::Fit)
                 .on_press(move |s: &mut AppState| {
                     let urls: Vec<String> = s
@@ -2489,11 +2470,10 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
         el().grow(1.0).min_w(0.0).h_full().padding(16.0).child(
             el().w_full()
                 .h_full()
-                .radius(RADIUS_PANEL)
-                .fill(art_surface_fill())
-                .border(1.0, card_border())
+                .radius(RADIUS_RAISED)
+                .fill(placeholder_fill())
                 .center()
-                .child(icon_camera(40.0, fg_muted())),
+                .child(icon_camera(40.0, fg_secondary())),
         )
     };
 
@@ -2522,7 +2502,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
             Transition::offset(16.0, 0.0).combined(Transition::opacity()),
             Transition::offset(12.0, 0.0).combined(Transition::opacity()),
         )
-        .springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK));
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
 
         col()
             .key("cap-viewer-info-pane")
@@ -2542,7 +2522,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
                 col()
                     .w_full()
                     .gap(2.0)
-                    .child(text(k).font(type_small()).color(fg_muted()))
+                    .child(text(k).font(type_detail()).color(fg_secondary()))
                     .child(text(v).font(type_body()).color(FG).w_full().wrap())
             }))
     });
@@ -2563,7 +2543,7 @@ fn viewer_view(s: &AppState, item: &CaptureItem, scale: f32) -> El {
             .children(s.media.viewer_note.as_ref().map(|(msg, is_bad)| {
                 el().w_full().px(20.0).py(10.0).child(
                     text(msg.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(if *is_bad { bad() } else { good() })
                         .w_full()
                         .wrap(),
@@ -2581,11 +2561,11 @@ fn loading_state() -> El {
             row()
                 .gap(10.0)
                 .center_y()
-                .child(spinner("cap-loading-spinner", 16.0, fg_muted()))
+                .child(spinner("cap-loading-spinner", 16.0, fg_secondary()))
                 .child(
                     text("Loading captures…")
                         .font(type_body())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         )
 }
@@ -2625,12 +2605,11 @@ fn empty_state(s: &AppState) -> El {
             .gap(10.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, card_border())
+            .fill(control_fill())
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| {
                 s.media.captures_ui.empty_note = None;
                 let st = s.media.capture_status.as_ref();
@@ -2654,7 +2633,7 @@ fn empty_state(s: &AppState) -> El {
             })
             .child(icon)
             .child(text(label).font(type_control()).color(FG))
-            .children(hint.map(|h| status_badge(h, BadgeTone::Neutral)))
+            .children(hint.map(|h| status_text(h, Tone::Neutral)))
     };
 
     let mode_off = cfg.is_some_and(|c| c.replay_mode == "off");
@@ -2671,11 +2650,11 @@ fn empty_state(s: &AppState) -> El {
                 .captures_ui
                 .empty_note
                 .as_ref()
-                .map(|m| text(m.clone()).font(type_small()).color(bad()).wrap()),
+                .map(|m| text(m.clone()).font(type_detail()).color(bad()).wrap()),
         )
         .children(
             (s.media.captures_ui.empty_note.is_some() && mode_off).then(|| {
-                Btn::secondary("cap-empty-settings", "Capture settings")
+                Btn::quiet("cap-empty-settings", "Capture settings")
                     .icon(icon_settings(14.0, FG))
                     .on_press(|s: &mut AppState| s.open_capture_settings())
             }),
@@ -2757,11 +2736,11 @@ fn settings_choice_rows(
         spec.detail.as_deref(),
         err.as_deref(),
         is_capture_setting_highlighted(s, spec.highlight_id),
-        Btn::secondary(format!("cap-set-ch-{row_key}"), cur_lbl)
+        Btn::quiet(format!("cap-set-ch-{row_key}"), cur_lbl)
             .icon(if is_open {
-                icon_chevron_up(12.0, fg_muted())
+                icon_chevron_up(12.0, fg_secondary())
             } else {
-                icon_chevron_down(12.0, fg_muted())
+                icon_chevron_down(12.0, fg_secondary())
             })
             .expanded(is_open)
             .disabled(spec.disabled)
@@ -2783,7 +2762,7 @@ fn settings_choice_rows(
             .disabled(spec.disabled)
             .on_press(move |s: &mut AppState| f(s, v))
         });
-        out.push(crate::settings_shell::card_block(chip_row(pills)));
+        out.push(crate::settings_shell::row_block(chip_row(pills)));
     }
     out
 }
@@ -2942,7 +2921,7 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
             None,
             err.as_deref(),
             is_capture_setting_highlighted(s, highlight_id),
-            Btn::secondary(format!("cap-hk-{field}"), btn_lbl)
+            Btn::quiet(format!("cap-hk-{field}"), btn_lbl)
                 .disabled(disabled)
                 .on_press(move |s: &mut AppState| {
                     s.media.captures_ui.listening_hotkey =
@@ -3001,12 +2980,12 @@ pub(crate) fn settings_body(s: &AppState) -> Vec<crate::settings_shell::Group> {
             .gap(8.0)
             .center_y()
             .child(
-                Btn::secondary("cap-set-folder-open", "Open")
+                Btn::quiet("cap-set-folder-open", "Open")
                     .disabled(disabled)
                     .on_press(|s: &mut AppState| s.capture_open_folder()),
             )
             .child(
-                Btn::secondary("cap-set-folder-change", "Change")
+                Btn::quiet("cap-set-folder-change", "Change")
                     .disabled(disabled)
                     .busy(s.media.captures_ui.picking_folder)
                     .on_press(|s: &mut AppState| s.capture_pick_folder()),
@@ -3073,9 +3052,8 @@ fn reel_banner(s: &AppState) -> Option<El> {
                 .padding(12.0)
                 .gap(12.0)
                 .center_y()
-                .radius(RADIUS_PANEL)
-                .fill(glass_still_control_fill())
-                .border(1.0, card_border())
+                .radius(RADIUS_RAISED)
+                .fill(control_fill())
                 .child(
                     col()
                         .grow(1.0)
@@ -3091,7 +3069,7 @@ fn reel_banner(s: &AppState) -> Option<El> {
                         ),
                 )
                 .child(
-                    Btn::secondary("cap-reel-cancel", "Cancel")
+                    Btn::quiet("cap-reel-cancel", "Cancel")
                         .on_press(|s: &mut AppState| s.capture_cancel_reel()),
                 ),
         ),
@@ -3102,9 +3080,8 @@ fn reel_banner(s: &AppState) -> Option<El> {
                 .gap(12.0)
                 .justify_between()
                 .center_y()
-                .radius(RADIUS_PANEL)
-                .fill(glass_still_control_fill())
-                .border(1.0, card_border())
+                .radius(RADIUS_RAISED)
+                .fill(control_fill())
                 .child(
                     text("Waiting for your game to end")
                         .font(type_body())
@@ -3114,7 +3091,7 @@ fn reel_banner(s: &AppState) -> Option<El> {
                         .wrap(),
                 )
                 .child(
-                    Btn::secondary("cap-reel-cancel", "Cancel")
+                    Btn::quiet("cap-reel-cancel", "Cancel")
                         .on_press(|s: &mut AppState| s.capture_cancel_reel()),
                 ),
         ),
@@ -3129,18 +3106,17 @@ fn reel_banner(s: &AppState) -> Option<El> {
                         .gap(12.0)
                         .justify_between()
                         .center_y()
-                        .radius(RADIUS_PANEL)
-                        .fill(glass_still_control_fill())
-                        .border(1.0, card_border())
+                        .radius(RADIUS_RAISED)
+                        .fill(control_fill())
                         .child(
                             text(msg.clone())
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(FG)
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .wrap(),
                         )
-                        .child(Btn::secondary("cap-reel-wait", "Wait").on_press(
+                        .child(Btn::quiet("cap-reel-wait", "Wait").on_press(
                             move |s: &mut AppState| s.capture_make_reel(ids.clone(), true),
                         )),
                 )
@@ -3148,7 +3124,7 @@ fn reel_banner(s: &AppState) -> Option<El> {
                 Some(
                     el().w_full().py(6.0).child(
                         text(msg.clone())
-                            .font(type_small())
+                            .font(type_detail())
                             .color(bad())
                             .w_full()
                             .wrap(),
@@ -3275,6 +3251,7 @@ fn viewer_menu_layers(s: &AppState) -> Vec<El> {
 }
 
 pub fn view(s: &AppState, scale: f32) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let viewer_open = s.media.open_capture_id.is_some();
     let sheet_inner = if let Some(item) = s
         .media
@@ -3309,7 +3286,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             let sel_ids: Vec<String> = sel.iter().cloned().collect();
             head_actions = head_actions
                 .child(
-                    Btn::secondary(
+                    Btn::quiet(
                         "cap-sel-reel",
                         if reel_n > 1 {
                             format!("Make reel {reel_n}")
@@ -3323,7 +3300,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     }),
                 )
                 .child(
-                    Btn::danger(
+                    Btn::destructive(
                         "cap-sel-delete",
                         if del_n > 0 {
                             format!("Delete {del_n}")
@@ -3337,7 +3314,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     .on_press(move |s: &mut AppState| s.capture_bulk_delete(sel_ids.clone())),
                 )
                 .child(
-                    Btn::secondary("cap-sel-cancel", "Cancel")
+                    Btn::quiet("cap-sel-cancel", "Cancel")
                         .disabled(ui.bulk_deleting)
                         .on_press(|s: &mut AppState| {
                             s.media.captures_ui.selection = None;
@@ -3346,17 +3323,15 @@ pub fn view(s: &AppState, scale: f32) -> El {
         } else {
             if any_items {
                 head_actions = head_actions.child(
-                    Btn::secondary("cap-select-btn", "Select captures").on_press(
-                        |s: &mut AppState| {
-                            s.media.captures_ui.selection = Some(HashSet::new());
-                            s.media.captures_ui.sheet_note = None;
-                        },
-                    ),
+                    Btn::quiet("cap-select-btn", "Select captures").on_press(|s: &mut AppState| {
+                        s.media.captures_ui.selection = Some(HashSet::new());
+                        s.media.captures_ui.sheet_note = None;
+                    }),
                 );
             }
             if present {
                 head_actions = head_actions.child(
-                    Btn::secondary("cap-open-settings", "Open capture settings")
+                    Btn::quiet("cap-open-settings", "Open capture settings")
                         .icon(icon_settings(14.0, FG))
                         .on_press(|s: &mut AppState| s.open_capture_settings()),
                 );
@@ -3373,7 +3348,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             }
         }
         head_actions = head_actions.child(
-            IconBtn::quiet("cap-close", "Close captures", icon_close(16.0, FG))
+            IconBtn::plain("cap-close", "Close captures", icon_close(16.0, FG))
                 .on_press(|s: &mut AppState| s.close_captures())
                 .autofocus(),
         );
@@ -3390,10 +3365,10 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 row()
                     .gap(10.0)
                     .center_y()
-                    .child(text("Captures").font(type_page()).color(FG))
+                    .child(text("Captures").font(type_page_title()).color(FG))
                     .children(
                         any_items
-                            .then(|| top_month.map(|m| status_badge(m, BadgeTone::Neutral)))
+                            .then(|| top_month.map(|m| status_text(m, Tone::Neutral)))
                             .flatten(),
                     ),
             )
@@ -3528,7 +3503,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 let n = game_reel_ids.len();
                 let busy = ui.reel.phase != ReelPhase::Idle;
                 chips_bar = chips_bar.child(
-                    Btn::secondary("cap-game-reel", format!("Make reel {n}"))
+                    Btn::quiet("cap-game-reel", format!("Make reel {n}"))
                         .compact()
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {
@@ -3575,7 +3550,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             if let Some(ref note) = ui.sheet_note {
                 scroll_col = scroll_col.child(
                     text(note.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(bad())
                         .w_full()
                         .wrap(),
@@ -3588,11 +3563,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .center_y()
                         .child(
                             text("Exo couldn’t read the captures folder.")
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(bad()),
                         )
                         .child(
-                            Btn::secondary("cap-retry-list", "Try again")
+                            Btn::quiet("cap-retry-list", "Try again")
                                 .on_press(|s: &mut AppState| s.load_captures()),
                         ),
                 );
@@ -3631,14 +3606,14 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 scroll_col = scroll_col.child(
                     text("Nothing here with those filters")
                         .font(type_body())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 );
             } else {
                 for (day, list) in days {
                     let mut day_col = col().w_full().gap(8.0).child(
                         text(format_capture_day(&day))
                             .font(type_section())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     );
                     for chunk in list.chunks(5) {
                         let mut r = row().w_full().gap(6.0);
@@ -3653,7 +3628,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     scroll_col = scroll_col.child(day_col);
                 }
             }
-            exo_kit::ExoScrollBar::amoled_scroll_bar(scroll_col)
+            exo_kit::ExoScrollBar::exo_scroll_bar(scroll_col)
         };
 
         col().w_full().h_full().child(header).child(body)
@@ -3677,9 +3652,9 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 |s: &mut AppState| &mut s.media.lightbox,
             )
             .backdrop_color(BG.alpha(0.92))
-            .surface_color(glass_panel_fill())
+            .surface_color(smoke_still())
             .text_color(FG)
-            .border_color(glass_rim())
+            .border_color(exo_kit::TRANSPARENT)
             .on_index_change(|s: &mut AppState, _, _| s.wake_top_bar_from_input())
             .on_close(|s: &mut AppState, _| s.wake_top_bar_from_input())
             .build(s)
@@ -3706,7 +3681,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let send_ov = viewer_open.then(|| send_to_dialog_overlay(s)).flatten();
 
     el().key("captures-sheet-backdrop")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
         .modal(false, |s: &mut AppState| {
             s.dismiss_captures_layer();
         })
@@ -3736,10 +3711,10 @@ pub fn view(s: &AppState, scale: f32) -> El {
         )
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .padding(PAGE_GUTTER)
+                .padding(PAGE_X)
                 .center()
                 .child(
-                    apply_glass_over(
+                    material(
                         el().key("captures-sheet")
                             .role("dialog")
                             .label("Captures")
@@ -3747,14 +3722,12 @@ pub fn view(s: &AppState, scale: f32) -> El {
                             .max_w(1280.0)
                             .h_full()
                             .max_h(900.0)
-                            .radius(RADIUS_SHEET)
                             .continuous_corners()
-                            .clip_rounded(RADIUS_SHEET)
                             .hit()
                             .on_press(|_: &mut AppState| {})
                             .cursor(Cursor::Default),
-                        ExoGlass::Sheet,
-                        GlassBackdrop::Black,
+                        Material::Raised,
+                        Ground::Void,
                     )
                     .transition(modal_card_transition())
                     .child(sheet_inner),
@@ -4089,16 +4062,16 @@ mod tests {
             .presented("captures-sheet-backdrop")
             .expect("captures backdrop");
         assert!(
-            backdrop[1] >= TITLEBAR_HEIGHT - 0.5,
+            backdrop[1] >= TOP_BAR_H - 0.5,
             "captures backdrop must sit below titlebar: {backdrop:?}"
         );
         let (sheet, _) = rt.presented("captures-sheet").expect("captures sheet");
-        assert!(sheet[1] >= TITLEBAR_HEIGHT, "sheet={sheet:?}");
+        assert!(sheet[1] >= TOP_BAR_H, "sheet={sheet:?}");
         assert!(sheet[0] + sheet[2] <= 1280.0, "sheet={sheet:?}");
         assert!(sheet[1] + sheet[3] <= 800.0, "sheet={sheet:?}");
 
-        rt.pointer_down(4.0, TITLEBAR_HEIGHT + 4.0);
-        rt.pointer_up(4.0, TITLEBAR_HEIGHT + 4.0);
+        rt.pointer_down(4.0, TOP_BAR_H + 4.0);
+        rt.pointer_up(4.0, TOP_BAR_H + 4.0);
         rt.frame(2.0 / 60.0);
         assert!(
             !rt.state.media.captures_open,
@@ -4141,8 +4114,8 @@ mod tests {
         use crate::snip_editor::SnipEditorState;
         use crate::state::NoticeTone;
         use crate::whats_new::{WhatsNewItemWire, WhatsNewMode, WhatsNewRelease};
-        use exo_kit::{EXO_GLASS_POLICY, EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS};
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use exo_kit::{FONT_FAMILIES, FONTS};
+        use rune::render::{Gpu, Offscreen};
         use rune::{Env, Pixels, Runtime};
 
         let out_dir = std::path::PathBuf::from(
@@ -4171,7 +4144,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: String, configure: &dyn Fn(&mut AppState), (w, h): (u32, u32)| {
             let mut state = AppState::with_demo_games();
@@ -4186,8 +4159,7 @@ mod tests {
                 Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

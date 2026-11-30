@@ -2,13 +2,12 @@ use crate::pc_state::SettingsSection;
 use crate::shell::room_icon;
 use crate::state::{AppState, PaletteItem, PaletteTarget, Room};
 use exo_kit::{
-    ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
-    PAGE_GUTTER, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, fg_muted, focus_ring_color, glass_enter,
-    hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad, icon_key,
-    icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search, icon_server,
-    icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, pressed_fill, scaled,
-    scrim_fill, type_body, type_control, type_small,
+    ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN, MOTION_OUT,
+    Material, PAGE_X, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, TRANSPARENT, fg_secondary,
+    focus_ring_color, hairline, hover_fill, icon_chat, icon_close, icon_download, icon_gamepad,
+    icon_key, icon_minimize, icon_music, icon_pause, icon_play, icon_refresh, icon_search,
+    icon_server, icon_settings, icon_skip_back, icon_skip_forward, icon_sparkles, material,
+    pressed_fill, scale_enter, scaled, scrim_fill, type_body, type_control, type_detail,
 };
 use exo_rpc::{DiscordChannels, DiscordHome};
 use rune::{
@@ -428,31 +427,31 @@ impl AppState {
 fn palette_icon(target: &PaletteTarget) -> El {
     match target {
         PaletteTarget::Room(room) => room_icon(*room, false),
-        PaletteTarget::SettingsSection(_) => icon_settings(16.0, fg_muted()),
-        PaletteTarget::PcSection(_) => icon_sparkles(16.0, fg_muted()),
-        PaletteTarget::OpenGame(_) | PaletteTarget::AddGame => icon_gamepad(16.0, fg_muted()),
+        PaletteTarget::SettingsSection(_) => icon_settings(16.0, fg_secondary()),
+        PaletteTarget::PcSection(_) => icon_sparkles(16.0, fg_secondary()),
+        PaletteTarget::OpenGame(_) | PaletteTarget::AddGame => icon_gamepad(16.0, fg_secondary()),
         PaletteTarget::RefreshLibrary | PaletteTarget::CheckUpdates => {
-            icon_refresh(16.0, fg_muted())
+            icon_refresh(16.0, fg_secondary())
         }
-        PaletteTarget::ActivateKey => icon_key(16.0, fg_muted()),
+        PaletteTarget::ActivateKey => icon_key(16.0, fg_secondary()),
         PaletteTarget::StartTour | PaletteTarget::ResumeSetup | PaletteTarget::OpenWhatsNew => {
-            icon_sparkles(16.0, fg_muted())
+            icon_sparkles(16.0, fg_secondary())
         }
-        PaletteTarget::MinimizeWindow => icon_minimize(16.0, fg_muted()),
-        PaletteTarget::CloseWindow => icon_close(16.0, fg_muted()),
-        PaletteTarget::ReportProblem => icon_settings(16.0, fg_muted()),
-        PaletteTarget::PlaySelected(_) => icon_play(16.0, fg_muted()),
+        PaletteTarget::MinimizeWindow => icon_minimize(16.0, fg_secondary()),
+        PaletteTarget::CloseWindow => icon_close(16.0, fg_secondary()),
+        PaletteTarget::ReportProblem => icon_settings(16.0, fg_secondary()),
+        PaletteTarget::PlaySelected(_) => icon_play(16.0, fg_secondary()),
         PaletteTarget::InstallSelected(_) | PaletteTarget::OpenDownloads => {
-            icon_download(16.0, fg_muted())
+            icon_download(16.0, fg_secondary())
         }
         PaletteTarget::DiscordDm(_) | PaletteTarget::DiscordChannel { .. } => {
-            icon_chat(16.0, fg_muted())
+            icon_chat(16.0, fg_secondary())
         }
-        PaletteTarget::DiscordServer(_) => icon_server(16.0, fg_muted()),
-        PaletteTarget::MusicToggle => icon_pause(16.0, fg_muted()),
-        PaletteTarget::MusicNext => icon_skip_forward(16.0, fg_muted()),
-        PaletteTarget::MusicPrevious => icon_skip_back(16.0, fg_muted()),
-        PaletteTarget::MusicOpen => icon_music(16.0, fg_muted()),
+        PaletteTarget::DiscordServer(_) => icon_server(16.0, fg_secondary()),
+        PaletteTarget::MusicToggle => icon_pause(16.0, fg_secondary()),
+        PaletteTarget::MusicNext => icon_skip_forward(16.0, fg_secondary()),
+        PaletteTarget::MusicPrevious => icon_skip_back(16.0, fg_secondary()),
+        PaletteTarget::MusicOpen => icon_music(16.0, fg_secondary()),
     }
 }
 
@@ -493,8 +492,8 @@ fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El
     if let Some(detail) = item.detail {
         text_col = text_col.child(
             text(detail)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate(),
         );
@@ -525,8 +524,8 @@ fn palette_row(item: PaletteItem, index: usize, selected: bool, cover: Option<El
         })
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.palette_index = index;
             s.execute_palette_target(target.clone(), tx);
@@ -628,6 +627,7 @@ pub fn handle_palette_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool 
 }
 
 pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let items = s.palette_results();
     let clamped = if items.is_empty() {
         0
@@ -641,7 +641,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         .grow(1.0)
         .single_line()
         .color(FG)
-        .placeholder("Search", fg_muted())
+        .placeholder("Search", fg_secondary())
         .on_edit(edit_access(|s: &mut AppState| &mut s.palette_query))
         .on_input_change(|s: &mut AppState, _| s.palette_index = 0)
         .on_input_key(handle_palette_key)
@@ -654,10 +654,10 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         });
 
     let clear_btn = (!s.palette_query.text.trim().is_empty()).then(|| {
-        IconBtn::quiet(
+        IconBtn::plain(
             "palette-input-clear",
             "Clear search",
-            icon_close(12.0, fg_muted()),
+            icon_close(12.0, fg_secondary()),
         )
         .compact()
         .on_press_tx(|s: &mut AppState, tx| {
@@ -680,7 +680,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
         .gap(scaled(12.0))
         .center_y()
         .cursor(Cursor::Text)
-        .child(icon_search(16.0, fg_muted()))
+        .child(icon_search(16.0, fg_secondary()))
         .child(input)
         .children(clear_btn);
 
@@ -688,8 +688,8 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
     let body = if items.is_empty() {
         el().w_full().h(72.0).center().child(
             text("No matches. Try another search.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
     } else {
         let mut rows: Vec<El> = Vec::new();
@@ -706,7 +706,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                             scaled(10.0)
                         })
                         .pb(scaled(6.0))
-                        .child(text(item.group).font(type_small()).color(fg_muted())),
+                        .child(text(item.group).font(type_detail()).color(fg_secondary())),
                 );
                 last_group = Some(item.group);
             }
@@ -736,36 +736,34 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
                     .reveal_selected(true)
                     .children(rows),
             )
-            .amoled_scroll_bar()
+            .exo_scroll_bar()
     };
 
     let pal_transition = Transition::asymmetric(
-        glass_enter(0.98, Vec2::new(0.5, 0.5)),
+        scale_enter(0.98, Vec2::new(0.5, 0.5)),
         Transition::scale(0.98),
     )
-    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+    .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
 
     let pal_w = if s.chrome.top_bar_width > 0.0 {
-        scaled(576.0).min((s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0))
+        scaled(576.0).min((s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0))
     } else {
         scaled(576.0)
     };
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("command-palette")
             .role("dialog")
             .label("Search")
             .w(pal_w)
             .max_h(max_palette_h)
-            .radius(RADIUS_SHEET)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     )
-    .motion(SPRING_BASE)
+    .motion(MOTION_IN)
     .transition(pal_transition)
     .focus_return("search-capsule")
     .modal_tx(true, |s: &mut AppState, tx| {
@@ -780,7 +778,7 @@ pub fn layers(s: &AppState, scale: f32) -> Vec<El> {
 
     let host = col()
         .key("palette-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
         .pt(36.0)
         .items_center()
         .transition(Transition::none())
@@ -922,7 +920,7 @@ mod tests {
             "command-palette over black scrim must shut off liquid glass passes, got {} shapes",
             shapes.len()
         );
-        let sheet = exo_kit::glass_still_panel_fill();
+        let sheet = exo_kit::raised();
         let sheet_fills: Vec<[f32; 4]> = rt
             .instances
             .iter()

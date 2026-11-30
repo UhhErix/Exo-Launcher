@@ -4,19 +4,19 @@ use crate::discord_threads::{
     dc_finish_modal, dc_modal_footer, dc_modal_header_bar, dc_modal_size,
 };
 use crate::settings_shell::{
-    Choice, Group, Level, Page, SearchHit, SetRow, Sheet, card_block, card_note, card_of, chips,
-    choice_row, choice_values, controls, group, header_button, level_row, nav_item, nav_list,
+    Choice, Group, Level, Page, SearchHit, SetRow, Sheet, chips, choice_row, choice_values,
+    controls, group, header_button, level_row, nav_item, nav_list, row_block, row_note, rows_of,
     search_field, search_hits, set_btn, set_danger_btn, set_primary_btn, settings_card,
     sheet_with_escape, stack, step_row, text_field, toggle_row, value_row,
 };
 use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    BG, Btn, Chip, ExoGlass, FG, PAGE_GUTTER, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL,
-    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SPRING_QUICK, SelectMenuSpec, SelectOption,
-    SelectTrigger, bad, control_border, fg_muted, good, icon_bell, icon_chat, icon_check,
-    icon_close, icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host,
-    scaled, select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body,
-    type_control, type_label, type_small, warn,
+    BG, Btn, Chip, FG, MOTION_OUT, Material, PAGE_X, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_SMALL, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SelectMenuSpec, SelectOption,
+    SelectTrigger, bad, fg_secondary, good, icon_bell, icon_chat, icon_check, icon_close,
+    icon_edit, icon_keyboard, icon_link, icon_mic, icon_shield, icon_user, modal_host, scaled,
+    select_menu_layers, select_trigger, selected_fill, switch_pill_keyed, type_body, type_control,
+    type_detail, type_label, warn,
 };
 use exo_rpc::{
     ActionResult, DiscordAccount, DiscordAccountConnection, DiscordAccountReply,
@@ -293,7 +293,7 @@ impl DiscordSettingsState {
             mic_test_renewed_at: None,
             mic_meter_width: 0.0,
             mic_meter_rect: Live::new([0.0, 0.0, 0.0, 6.0]),
-            mic_meter_fill: Live::new(fg_muted()),
+            mic_meter_fill: Live::new(fg_secondary()),
             mic_monitor_on: false,
             mic_monitor_speakers_warn: false,
             recording_keybind: None,
@@ -762,7 +762,7 @@ impl AppState {
                 .settings_ext
                 .mic_meter_rect
                 .set([0.0, 0.0, 0.0, 6.0]);
-            self.discord.settings_ext.mic_meter_fill.set(fg_muted());
+            self.discord.settings_ext.mic_meter_fill.set(fg_secondary());
         }
         if self.status != HostStatus::Connected {
             return;
@@ -939,7 +939,7 @@ impl AppState {
         self.discord
             .settings_ext
             .mic_meter_fill
-            .set(if level.voiced { good() } else { fg_muted() });
+            .set(if level.voiced { good() } else { fg_secondary() });
         let prev_text = self.discord.settings_ext.mic_level.as_ref().map(|p| {
             (
                 p.after.clamp(-100.0, 0.0).round() as i32,
@@ -1201,7 +1201,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
     let mut groups = Vec::new();
 
     if let Some(me) = me_home {
-        let card = settings_card().child(card_block(
+        let card = settings_card().child(row_block(
             row()
                 .w_full()
                 .gap(14.0)
@@ -1227,11 +1227,15 @@ fn account_page(s: &AppState) -> Vec<Group> {
                                 .color(FG)
                                 .truncate(),
                         )
-                        .child(text(username.clone()).font(type_small()).color(fg_muted()))
+                        .child(
+                            text(username.clone())
+                                .font(type_detail())
+                                .color(fg_secondary()),
+                        )
                         .children(crate::discord::format_snowflake_date(&me.id).map(|since| {
                             text(format!("Member since {since}"))
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                         })),
                 ),
         ));
@@ -1247,7 +1251,7 @@ fn account_page(s: &AppState) -> Vec<Group> {
 
     let mut account_rows = Vec::new();
     if let Some(ref err) = ext.account_error {
-        account_rows.push(card_note(err.clone(), bad()));
+        account_rows.push(row_note(err.clone(), bad()));
     }
     account_rows.extend([
         value_row(
@@ -1420,7 +1424,7 @@ fn devices_subpage(s: &AppState) -> Vec<Group> {
     if ext.sessions_loading && ext.sessions.is_empty() {
         return vec![group(
             "Devices",
-            vec![card_note("Loading devices…", fg_muted())],
+            vec![row_note("Loading devices…", fg_secondary())],
         )];
     }
 
@@ -1460,14 +1464,14 @@ fn devices_subpage(s: &AppState) -> Vec<Group> {
         rows.push(r.build());
     }
     if rows.is_empty() {
-        rows.push(card_note("No devices.", fg_muted()));
+        rows.push(row_note("No devices.", fg_secondary()));
     }
 
     let action = (!others.is_empty()).then(|| {
         set_btn("dc-dev-out-all", "Log out all other devices", None)
             .on_press(move |s: &mut AppState| s.logout_discord_sessions(others.clone()))
     });
-    vec![Group::card("Devices", action, card_of(rows))]
+    vec![Group::card("Devices", action, rows_of(rows))]
 }
 
 fn profile_input(input: El) -> El {
@@ -1482,7 +1486,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             text_input(&ext.profile_name_input, type_body())
                 .key("dc-prof-dname")
                 .label("Display name")
-                .placeholder("Display name", fg_muted())
+                .placeholder("Display name", fg_secondary())
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
                     &mut s.discord.settings_ext.profile_name_input
@@ -1492,7 +1496,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
             text_input(&ext.profile_pronouns_input, type_body())
                 .key("dc-prof-pronouns")
                 .label("Pronouns")
-                .placeholder("Add your pronouns", fg_muted())
+                .placeholder("Add your pronouns", fg_secondary())
                 .on_edit(edit_access(|s: &mut AppState| {
                     s.discord.settings_ext.profile_dirty = true;
                     &mut s.discord.settings_ext.profile_pronouns_input
@@ -1503,7 +1507,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
                 text_input(&ext.profile_bio_input, type_body())
                     .key("dc-prof-bio")
                     .label("About me")
-                    .placeholder("Write a short bio", fg_muted())
+                    .placeholder("Write a short bio", fg_secondary())
                     .min_h(56.0)
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
@@ -1534,7 +1538,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
         rows.push(SetRow::new("Server tag").build_stacked(chips(tags)));
     }
 
-    rows.push(card_block(
+    rows.push(row_block(
         row().w_full().justify_end().child(
             set_primary_btn("dc-prof-save", "Save changes", None)
                 .on_press(|s: &mut AppState| s.save_discord_profile()),
@@ -1542,7 +1546,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
     ));
 
     vec![
-        Group::card("User profile", None, card_of(rows)),
+        Group::card("User profile", None, rows_of(rows)),
         group(
             "Server profiles",
             vec![
@@ -1623,7 +1627,6 @@ fn device_row(
                 label,
                 clipped(name, DEVICE_LABEL_CHARS),
             )
-            .flat(true)
             .open(open)
             .gamepad_focus(s.input_mode == InputMode::Gamepad),
             move |s: &mut AppState, _| {
@@ -1770,13 +1773,13 @@ fn voice_page(s: &AppState) -> Vec<Group> {
     } else {
         "Listening".into()
     })
-    .font(type_small())
+    .font(type_detail())
     .color(if advice.is_some() {
         warn()
     } else if meter_voiced {
         good()
     } else {
-        fg_muted()
+        fg_secondary()
     });
     let meter = SetRow::new("Input level")
         .key("dc-mic-meter")
@@ -1785,7 +1788,7 @@ fn voice_page(s: &AppState) -> Vec<Group> {
             row()
                 .w(scaled(72.0))
                 .justify_end()
-                .child(text(meter_db).font(type_small()).color(fg_muted())),
+                .child(text(meter_db).font(type_detail()).color(fg_secondary())),
         ]))
         .build()
         .child(
@@ -1817,8 +1820,8 @@ fn voice_page(s: &AppState) -> Vec<Group> {
                     el().w(0.0)
                         .h(6.0)
                         .radius(RADIUS_PILL)
-                        .fill(if meter_voiced { good() } else { fg_muted() })
-                        .live_rect(ext.mic_meter_rect.smooth(SPRING_QUICK))
+                        .fill(if meter_voiced { good() } else { fg_secondary() })
+                        .live_rect(ext.mic_meter_rect.smooth(MOTION_OUT))
                         .live_fill(&ext.mic_meter_fill),
                 ),
         );
@@ -2613,9 +2616,9 @@ fn keybinds_page(s: &AppState) -> Vec<Group> {
     let mut rows = Vec::new();
 
     if binds.is_empty() && ext.new_keybind_action.is_none() {
-        rows.push(card_note(
+        rows.push(row_note(
             "Set a key to mute, deafen or push to talk from any game.",
-            fg_muted(),
+            fg_secondary(),
         ));
     }
 
@@ -2670,7 +2673,7 @@ fn keybinds_page(s: &AppState) -> Vec<Group> {
     let n = rows.len();
     let mut groups = Vec::new();
     if n > 0 {
-        groups.push(Group::card("Keybinds", add_btn, card_of(rows)));
+        groups.push(Group::card("Keybinds", add_btn, rows_of(rows)));
     }
 
     if let Some(ref cur_act) = ext.new_keybind_action {
@@ -2725,7 +2728,7 @@ fn connected_apps_page(s: &AppState) -> Vec<Group> {
 
     let mut conn_rows = Vec::new();
     if ext.connections.is_empty() {
-        conn_rows.push(card_note("No connected accounts.", fg_muted()));
+        conn_rows.push(row_note("No connected accounts.", fg_secondary()));
     } else {
         for (i, c) in ext.connections.iter().enumerate() {
             let kind = c.r#type.clone().unwrap_or_else(|| "Account".into());
@@ -2748,7 +2751,7 @@ fn connected_apps_page(s: &AppState) -> Vec<Group> {
 
     let mut app_rows = Vec::new();
     if ext.apps.is_empty() {
-        app_rows.push(card_note("No authorized apps.", fg_muted()));
+        app_rows.push(row_note("No authorized apps.", fg_secondary()));
     } else {
         for app in &ext.apps {
             let id = app.id.clone();
@@ -2923,6 +2926,7 @@ pub fn settings_layers(s: &AppState) -> Vec<El> {
 }
 
 fn settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let page = s.discord.settings_page;
     let ext = &s.discord.settings_ext;
     let q = ext.search.text.trim().to_string();
@@ -2990,7 +2994,7 @@ fn settings_modal(s: &AppState) -> El {
 
     let mut body = col()
         .w_full()
-        .gap(PAGE_GUTTER)
+        .gap(PAGE_X)
         .children(ext.reveal.clone().map(|target| {
             el().key(format!("dc-set-reveal-{target}"))
                 .size(0.0, 0.0)
@@ -3006,14 +3010,13 @@ fn settings_modal(s: &AppState) -> El {
                 .px(SETTINGS_ROW_PAD_X)
                 .py(SETTINGS_ROW_PAD_Y)
                 .gap(12.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(bad().alpha(0.14))
-                .border(1.0, bad().alpha(0.35))
                 .justify_between()
                 .center_y()
                 .child(
                     text(err.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG)
                         .wrap()
                         .grow(1.0)
@@ -3062,6 +3065,7 @@ fn settings_modal(s: &AppState) -> El {
 }
 
 pub fn custom_status_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let cur_clear = s.discord.settings_ext.custom_status_clear_ms;
     let clear_pills = row()
         .role("radiogroup")
@@ -3090,13 +3094,12 @@ pub fn custom_status_modal(s: &AppState) -> El {
                 .key("dc-cstatus-input")
                 .label("Custom status")
                 .autofocus()
-                .placeholder("What’s going on?", fg_muted())
+                .placeholder("What’s going on?", fg_secondary())
                 .w_full()
                 .h(38.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, control_border())
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
@@ -3108,19 +3111,19 @@ pub fn custom_status_modal(s: &AppState) -> El {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Clear after").font(type_label()).color(fg_muted()))
+                .child(text("Clear after").font(type_label()).color(fg_secondary()))
                 .child(clear_pills),
         );
 
     let mut actions = Vec::new();
     if s.discord.custom_status.is_some() {
         actions.push(
-            Btn::secondary("dc-cstatus-clear", "Clear")
+            Btn::quiet("dc-cstatus-clear", "Clear")
                 .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(true)),
         );
     }
     actions.push(
-        Btn::secondary("dc-cstatus-cancel", "Cancel")
+        Btn::quiet("dc-cstatus-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.custom_status_open = false),
     );
     actions.push(
@@ -3135,7 +3138,7 @@ pub fn custom_status_modal(s: &AppState) -> El {
             s.discord.custom_status_open = false;
         })
         .label("Set status")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Set status", "dc-cstatus-x", |s| {
@@ -3561,7 +3564,24 @@ mod tests {
         assert_eq!(rt.state.settings.discord_layout.as_deref(), Some("classic"));
         assert!(!rt.state.discord.chat_compact);
 
-        let (dx, dy) = rt.find("dc-set-density-1").expect("compact display chip");
+        let (scroll, _) = rt.presented("dc-set-scroll").expect("settings scroll");
+        let (sx, sy) = (scroll[0] + scroll[2] * 0.5, scroll[1] + scroll[3] * 0.5);
+        let mut density = None;
+        for _ in 0..16 {
+            let (r, _) = rt
+                .presented("dc-set-density-1")
+                .expect("compact display chip");
+            let (cx, cy) = (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+            if rt.contains("dc-set-density-1", cx, cy) {
+                density = Some((cx, cy));
+                break;
+            }
+            rt.wheel_xy(sx, sy, 0.0, if cy > sy { -240.0 } else { 240.0 });
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+        }
+        let (dx, dy) = density.expect("compact display chip scrolls into the sheet");
         rt.pointer_down(dx, dy);
         rt.pointer_up(dx, dy);
         rt.frame(3.0 / 60.0);

@@ -2501,7 +2501,7 @@ impl AppState {
     pub(crate) fn sync_discord_band_scroll(&mut self, tx: &mut Tx) {
         let pos = self.discord.band_scroll.get();
         let max_x = pos.max[0].max(0.0);
-        let arrow_slot = exo_kit::ICON_BTN_SIZE_COMPACT + 6.0;
+        let arrow_slot = exo_kit::CONTROL_H_COMPACT + 6.0;
         let arrow_reserve = (if self.discord.band_can_left {
             arrow_slot
         } else {
@@ -2562,7 +2562,7 @@ impl AppState {
             self.discord.band_can_right = false;
             return;
         }
-        let arrow_slot = exo_kit::ICON_BTN_SIZE_COMPACT + 6.0;
+        let arrow_slot = exo_kit::CONTROL_H_COMPACT + 6.0;
         let arrow_reserve = (if self.discord.band_can_left {
             arrow_slot
         } else {
@@ -2603,7 +2603,7 @@ impl AppState {
             tx.scroll_to_instant("dc-band-strip", target, 0.0);
         } else {
             self.discord.band_scroll_target = Some(target);
-            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::SPRING_MOVE);
+            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::MOTION_IN);
         }
         if !arrows_changed && !hover_closed {
             tx.live_only();
@@ -2663,7 +2663,7 @@ impl AppState {
             tx.scroll_to_x("dc-band-strip", target);
         } else {
             self.discord.band_scroll_target = Some(target);
-            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::SPRING_QUICK);
+            tx.scroll_to_with("dc-band-strip", target, 0.0, exo_kit::MOTION_OUT);
         }
         if arrows_changed {
             self.discord.band_can_left = next_left;

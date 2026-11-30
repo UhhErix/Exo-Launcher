@@ -1,11 +1,10 @@
 use crate::events::EventRegistry;
 use crate::state::{AppState, NoticeTone};
 use exo_kit::{
-    Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
-    PAGE_GUTTER, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SEARCH_FIELD_H, SPRING_BASE,
-    TITLEBAR_HEIGHT, apply_glass_over, bad, chip_row, control_border, divider, fg_muted,
-    focus_ring_color, glass_still_control_fill, good, icon_close, modal_card_transition, scaled,
-    scrim_fill, store_logo, type_mono, type_small, type_title,
+    Btn, CONTROL_H, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_IN,
+    Material, PAGE_X, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H, bad, chip_row, control_fill, divider,
+    fg_secondary, focus_ring_color, good, icon_close, material, modal_card_transition, scaled,
+    scrim_fill, store_logo, type_detail, type_mono, type_title,
 };
 use exo_rpc::{ActionResult, KeyPreview, METHOD_KEYS_ACTIVATE, METHOD_KEYS_PREVIEW};
 use rune::{Cursor, El, Key, Transition, Tx, col, edit_access, el, row, text, text_input};
@@ -204,7 +203,7 @@ impl AppState {
 
 fn key_modal_width(s: &AppState) -> f32 {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+        (s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0)
     } else {
         f32::MAX
     };
@@ -212,6 +211,7 @@ fn key_modal_width(s: &AppState) -> f32 {
 }
 
 pub fn layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let trimmed = s.key_input.text.trim();
     let trimmed_nonempty = !trimmed.is_empty();
     let preview_note = if !trimmed_nonempty {
@@ -248,7 +248,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .w_full()
         .single_line()
         .color(FG)
-        .placeholder("XXXXX-XXXXX-XXXXX", fg_muted())
+        .placeholder("XXXXX-XXXXX-XXXXX", fg_secondary())
         .on_edit(edit_access(|s: &mut AppState| &mut s.key_input))
         .on_input_change(|s: &mut AppState, _| {
             s.key_modal.edited = true;
@@ -267,14 +267,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let input_box = row()
         .w_full()
-        .h(SEARCH_FIELD_H)
+        .h(CONTROL_H)
         .px(12.0)
         .center_y()
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
         .continuous_corners()
-        .fill(glass_still_control_fill())
-        .border(1.0, control_border())
+        .fill(control_fill())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(input);
 
@@ -297,10 +296,10 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .gap(12.0)
         .child(text("Activate key").font(type_title()).color(FG))
         .child(
-            IconBtn::quiet(
+            IconBtn::plain(
                 "key-close",
                 "Close key dialog",
-                icon_close(15.0, fg_muted()),
+                icon_close(15.0, fg_secondary()),
             )
             .compact()
             .on_press(|s: &mut AppState| s.close_key_modal()),
@@ -322,13 +321,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
         } else {
             badge = badge.child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()));
         }
-        content = content.child(badge.child(text(note).font(type_small()).color(FG)));
+        content = content.child(badge.child(text(note).font(type_detail()).color(FG)));
     } else if !trimmed_nonempty {
         content = content.child(
             text("Enter or paste a product key to redeem it.")
                 .key("key-empty-hint")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -337,7 +336,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
     if let Some(ref err_note) = s.key_modal.note {
         content = content.child(
             text(err_note.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -349,7 +348,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .key_modal
         .copied_until
         .is_some_and(|until| s.clock_secs() < until);
-    let copy_btn = Btn::secondary(
+    let copy_btn = Btn::quiet(
         "key-copy",
         if copied_active { "Copied" } else { "Copy key" },
     )
@@ -373,28 +372,24 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .justify_end()
         .gap(8.0)
         .child(copy_btn)
-        .child(
-            Btn::secondary("key-cancel", "Cancel").on_press(|s: &mut AppState| s.close_key_modal()),
-        )
+        .child(Btn::quiet("key-cancel", "Cancel").on_press(|s: &mut AppState| s.close_key_modal()))
         .child(submit_btn);
 
     content = content.child(footer);
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("activate-key-modal")
             .w(key_modal_width(s))
             .role("dialog")
             .label("Activate key")
-            .radius(RADIUS_PANEL)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Panel,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     )
-    .motion(SPRING_BASE)
+    .motion(MOTION_IN)
     .transition(modal_card_transition())
     .modal(true, |s: &mut AppState| s.close_key_modal())
     .modal_live(["top-bar"])
@@ -403,8 +398,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let host = col()
         .key("key-modal-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .padding(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(PAGE_X)
         .center()
         .transition(Transition::none())
         .child(card);

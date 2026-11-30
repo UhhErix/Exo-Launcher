@@ -8,7 +8,7 @@ use crate::shell::room_icon;
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort, OpenDropdown, Room};
 use exo_kit::{
     ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, SelectMenuSpec, SelectOption, bad,
-    context_menu_layers_live_over, fg_faint, fg_muted, icon_bell_off, icon_camera, icon_chat,
+    context_menu_layers_live, fg_secondary, fg_tertiary, icon_bell_off, icon_camera, icon_chat,
     icon_chevron_left, icon_chevron_right, icon_copy, icon_download, icon_edit, icon_eye,
     icon_eye_off, icon_flag, icon_folder, icon_folder_plus, icon_forward, icon_gamepad, icon_key,
     icon_link, icon_pin, icon_play, icon_record_dot, icon_refresh, icon_replay, icon_reply,
@@ -287,7 +287,7 @@ fn discord_status_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
         MenuEntry::Separator,
         MenuEntry::item(
             MenuItem::new("dc-copy-my-id", "Copy user ID")
-                .trailing_icon(icon_copy(14.0, fg_muted()))
+                .trailing_icon(icon_copy(14.0, fg_secondary()))
                 .disabled(me_id.is_empty())
                 .on_select(move |s: &mut AppState, tx| {
                     tx.copy(me_id.clone());
@@ -584,7 +584,10 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             vec![
                 MenuEntry::item(
                     MenuItem::new("ctx-cap-replay", "Save replay")
-                        .icon(icon_replay(15.0, if buffering { FG } else { fg_faint() }))
+                        .icon(icon_replay(
+                            15.0,
+                            if buffering { FG } else { fg_tertiary() },
+                        ))
                         .hint("Ctrl+Alt+F10")
                         .disabled(!buffering)
                         .on_select(|s: &mut AppState, _| s.capture_act("saveReplay")),
@@ -865,7 +868,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                 ),
                 MenuEntry::item(
                     MenuItem::new("dc-dm-pin", if pinned { "Unpin DM" } else { "Pin DM" })
-                        .trailing_icon(icon_pin(14.0, fg_muted()))
+                        .trailing_icon(icon_pin(14.0, fg_secondary()))
                         .on_select({
                             let cid = dm_id.clone();
                             move |s: &mut AppState, _| s.toggle_pin_dm(&cid)
@@ -1016,7 +1019,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
                     if s.discord.developer_mode {
                         items.push(MenuEntry::item(
                             MenuItem::new("dc-dm-copy-uid", "Copy user ID")
-                                .trailing_icon(icon_copy(14.0, fg_muted()))
+                                .trailing_icon(icon_copy(14.0, fg_secondary()))
                                 .on_select(move |s: &mut AppState, tx| {
                                     tx.copy(uid.clone());
                                     s.notice = Some("Copied user ID".into());
@@ -1065,7 +1068,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             if s.discord.developer_mode {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-dm-copy-cid", "Copy channel ID")
-                        .trailing_icon(icon_copy(14.0, fg_muted()))
+                        .trailing_icon(icon_copy(14.0, fg_secondary()))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(dm_id.clone());
                             s.notice = Some("Copied channel ID".into());
@@ -1192,7 +1195,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             if s.discord.developer_mode {
                 items.push(MenuEntry::item(
                     MenuItem::new("dc-ch-copy-id", "Copy channel ID")
-                        .trailing_icon(icon_copy(14.0, fg_muted()))
+                        .trailing_icon(icon_copy(14.0, fg_secondary()))
                         .on_select(move |s: &mut AppState, tx| {
                             tx.copy(channel_id.clone());
                             s.notice = Some("Copied channel ID".into());
@@ -2137,7 +2140,7 @@ pub fn context_menu_overlay(s: &AppState) -> Vec<El> {
             }
         }),
     };
-    context_menu_layers_live_over(spec, &live_refs, crate::shell::top_bar_backdrop(s))
+    context_menu_layers_live(spec, &live_refs)
 }
 
 pub fn library_more_overlay(s: &AppState) -> Vec<El> {
@@ -2185,7 +2188,7 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
         ("home-more-btn", Side::Bottom)
     };
 
-    context_menu_layers_live_over(
+    context_menu_layers_live(
         ContextMenuSpec {
             id: "library-more".into(),
             anchor: MenuAnchor::Element {
@@ -2203,7 +2206,6 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
-        crate::shell::top_bar_backdrop(s),
     )
 }
 
@@ -2236,7 +2238,7 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
         ("home-add-btn", Side::Bottom)
     };
 
-    context_menu_layers_live_over(
+    context_menu_layers_live(
         ContextMenuSpec {
             id: "library-add".into(),
             anchor: MenuAnchor::Element {
@@ -2254,7 +2256,6 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
             on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
         },
         &["top-bar", anchor_key],
-        crate::shell::top_bar_backdrop(s),
     )
 }
 
@@ -2370,7 +2371,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                         s.lib.picked.clear();
                     }),
             ));
-            context_menu_layers_live_over(
+            context_menu_layers_live(
                 ContextMenuSpec {
                     id: "dd-library-sort".into(),
                     anchor: MenuAnchor::Element {
@@ -2388,7 +2389,6 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
                     on_submenu: Rc::new(|_: &mut AppState, _: Option<usize>, _: &mut Tx| {}),
                 },
                 &["top-bar", "sort-cycle"],
-                crate::shell::top_bar_backdrop(s),
             )
         }
         OpenDropdown::GameDisplayMode
@@ -2406,7 +2406,7 @@ pub fn dropdown_overlay(s: &AppState) -> Vec<El> {
 mod tests {
     use crate::shell;
     use crate::state::{AppState, ContextMenuTarget, Room};
-    use exo_kit::TITLEBAR_HEIGHT;
+    use exo_kit::{TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y};
     use rune::{Env, Runtime};
 
     #[test]
@@ -2429,9 +2429,10 @@ mod tests {
         rt.frame(3.0 / 60.0);
 
         let (menu_rect, _) = rt.presented("exo-ctx-menu").expect("exo-ctx-menu");
+        let bar_bottom = TOP_BAR_CAPSULE_Y + TOP_BAR_CAPSULE_H;
         assert!(
-            menu_rect[1] >= TITLEBAR_HEIGHT - 2.0,
-            "NavTab right-click menu must open below the top bar (TITLEBAR_HEIGHT={TITLEBAR_HEIGHT}), got y={} (tab at {tx},{ty})",
+            menu_rect[1] >= bar_bottom + 4.0,
+            "NavTab right-click menu must open below the bar capsules (bottom {bar_bottom}), got y={} (tab at {tx},{ty})",
             menu_rect[1]
         );
     }

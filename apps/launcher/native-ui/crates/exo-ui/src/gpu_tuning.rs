@@ -2,10 +2,10 @@ use crate::events::HostEventKind;
 use crate::pc_menus::menu_row;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, BadgeTone, Btn, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_CARD,
-    ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, Switch, bad, card_border, chip_row, fg_muted,
-    focus_ring_color, good, hairline, progress_bar_fill, slider_drag_fraction, slider_range,
-    slider_track, status_badge, subtle_fill, type_control, type_small, warn,
+    BG, Btn, CONTROL_GAP, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN,
+    MOTION_OUT, RADIUS_COVER, Switch, Tone, bad, chip_row, fg_secondary, focus_ring_color, good,
+    hairline, placeholder_fill, progress_bar_fill, slider_drag_fraction, slider_range,
+    slider_track, status_text, type_control, type_detail, warn,
 };
 use exo_rpc::{
     GpuFanChannelCurve, GpuFanPoint, GpuManualProfile, GpuManualTuningState, GpuStabilityProgress,
@@ -283,7 +283,7 @@ pub fn status_color(state: &GpuManualTuningState) -> Color {
     } else if state.mode == "manual" {
         good()
     } else {
-        fg_muted()
+        fg_secondary()
     }
 }
 
@@ -945,7 +945,7 @@ fn range_slider_row(
         None,
         row().gap(10.0).center_y().child(slider).child(
             el().w(74.0)
-                .child(text(val_text).font(type_small()).color(FG)),
+                .child(text(val_text).font(type_detail()).color(FG)),
         ),
     ))
 }
@@ -991,22 +991,22 @@ fn status_header(state: &GpuManualTuningState) -> El {
     if let Some(t) = live.temp_c {
         telemetry = telemetry.child(
             text(format!("{} °C", t.round() as i32))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     if let Some(clk) = live.clock_mhz {
         telemetry = telemetry.child(
             text(format!("{clk} MHz"))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     if let Some(w) = live.watts {
         telemetry = telemetry.child(
             text(format!("{} W", w.round() as i32))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     row()
@@ -1020,7 +1020,7 @@ fn status_header(state: &GpuManualTuningState) -> El {
         .child(
             col().grow(1.0).min_w(0.0).child(
                 text(plain_status_line(&state.status_line))
-                    .font(type_small())
+                    .font(type_detail())
                     .color(status_color(state))
                     .w_full()
                     .wrap(),
@@ -1096,7 +1096,7 @@ fn vf_curve_view(
         })
         .collect();
 
-    shape = add_dashed_polyline(shape, &base_pts, 1.5, fg_muted().alpha(0.65));
+    shape = add_dashed_polyline(shape, &base_pts, 1.5, fg_secondary().alpha(0.65));
     shape = shape.stroke(active_pts.clone(), 2.0, FG);
 
     for (idx, [cx, cy]) in active_pts.iter().enumerate() {
@@ -1136,10 +1136,9 @@ fn vf_curve_view(
         })
         .w_full()
         .h(VF_HEIGHT)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .fill(BG)
-        .border(1.0, card_border())
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .child(canvas(shape).w_full().h(VF_HEIGHT));
 
     if disabled {
@@ -1147,9 +1146,9 @@ fn vf_curve_view(
     } else {
         plot_overlay = plot_overlay
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hover(subtle_fill())
-            .press(subtle_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover(placeholder_fill())
+            .press(placeholder_fill())
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .on_drag(move |s: &mut AppState, d, _| {
                 if pts_for_drag.is_empty() {
                     return;
@@ -1314,7 +1313,11 @@ fn vf_curve_view(
         plot_overlay = plot_overlay.child(
             el().key(format!("gpu-vf-y-{frac_idx}"))
                 .absolute(6.0, top.max(2.0))
-                .child(text(format!("{freq}")).font(type_small()).color(fg_muted())),
+                .child(
+                    text(format!("{freq}"))
+                        .font(type_detail())
+                        .color(fg_secondary()),
+                ),
         );
     }
 
@@ -1324,18 +1327,18 @@ fn vf_curve_view(
         .justify_between()
         .child(
             text(format!("{} mV", points[0].voltage_mv))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
         .child(
             text(format!("{} mV", points[points.len() / 2].voltage_mv))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
         .child(
             text(format!("{} mV", points[points.len() - 1].voltage_mv))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
 
     let off_txt = if active.offset_mhz >= 0 {
@@ -1351,12 +1354,12 @@ fn vf_curve_view(
     );
 
     let mut meta_row = row()
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .center_y()
-        .child(text(meta_txt).font(type_small()).color(fg_muted()));
+        .child(text(meta_txt).font(type_detail()).color(fg_secondary()));
     if !is_amd {
         meta_row = meta_row.child(
-            Btn::secondary("gpu-vf-flatten", "Flatten right")
+            Btn::quiet("gpu-vf-flatten", "Flatten right")
                 .compact()
                 .disabled(disabled)
                 .on_press(move |s: &mut AppState| {
@@ -1505,10 +1508,9 @@ fn fan_curve_view(
         })
         .w_full()
         .h(FAN_HEIGHT)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .fill(BG)
-        .border(1.0, card_border())
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .child(canvas(shape).w_full().h(FAN_HEIGHT));
 
     if disabled {
@@ -1516,9 +1518,9 @@ fn fan_curve_view(
     } else {
         plot_overlay = plot_overlay
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hover(subtle_fill())
-            .press(subtle_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover(placeholder_fill())
+            .press(placeholder_fill())
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .on_drag(move |s: &mut AppState, d, _| {
                 if pts_drag.is_empty() {
                     return;
@@ -1634,7 +1636,11 @@ fn fan_curve_view(
         plot_overlay = plot_overlay.child(
             el().key(format!("gpu-fan-y-{i}"))
                 .absolute(6.0, top.max(2.0))
-                .child(text(format!("{pct}%")).font(type_small()).color(fg_muted())),
+                .child(
+                    text(format!("{pct}%"))
+                        .font(type_detail())
+                        .color(fg_secondary()),
+                ),
         );
     }
 
@@ -1642,15 +1648,15 @@ fn fan_curve_view(
     for pt in points {
         x_labels = x_labels.child(
             text(format!("{}°", pt.temp_c))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
 
-    let mut meta = row().gap(ROW_CONTROL_GAP).center_y().flex_wrap().child(
+    let mut meta = row().gap(CONTROL_GAP).center_y().flex_wrap().child(
         text(format!("{} °C → {}%", active.temp_c, active.speed_percent))
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
     );
     if fan_count > 1 {
         let channels = (0..(fan_count as usize)).map(|idx| {
@@ -1672,7 +1678,7 @@ fn fan_curve_view(
             row()
                 .gap(6.0)
                 .center_y()
-                .child(text("Zero RPM").font(type_small()).color(fg_muted()))
+                .child(text("Zero RPM").font(type_detail()).color(fg_secondary()))
                 .child(
                     Switch::new("gpu-fan-zero-rpm", "Zero RPM", zero_rpm)
                         .compact()
@@ -1708,8 +1714,8 @@ fn fan_curve_view(
     if needs_resident {
         box_el = box_el.child(
             text("Software fan curves stay active while Exo is open; automatic fan control restores when Exo closes.")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -1725,7 +1731,7 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
     let summary_col = match test.passed {
         Some(true) => good(),
         Some(false) => bad(),
-        None => fg_muted(),
+        None => fg_secondary(),
     };
     let ratio = if test.total_sec > 0 {
         (test.elapsed_sec as f32 / test.total_sec as f32).clamp(0.0, 1.0)
@@ -1738,9 +1744,8 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
         .px(12.0)
         .py(10.0)
         .gap(8.0)
-        .radius(RADIUS_CARD)
-        .fill(subtle_fill())
-        .border(1.0, card_border());
+        .radius(RADIUS_COVER)
+        .fill(placeholder_fill());
     if test.running {
         let step_lbl = test
             .current_step
@@ -1751,11 +1756,11 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
                 row()
                     .w_full()
                     .justify_between()
-                    .child(text(step_lbl).font(type_small()).color(FG))
+                    .child(text(step_lbl).font(type_detail()).color(FG))
                     .child(
                         text(format!("{}/{} s", test.elapsed_sec, test.total_sec))
-                            .font(type_small())
-                            .color(fg_muted()),
+                            .font(type_detail())
+                            .color(fg_secondary()),
                     ),
             )
             .child(progress_bar_fill(ratio));
@@ -1765,7 +1770,7 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
     {
         box_el = box_el.child(
             text(summary.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(summary_col)
                 .w_full()
                 .wrap(),
@@ -1802,7 +1807,7 @@ pub(crate) fn view(s: &AppState) -> El {
             "Tuning mode",
             Some(lock_detail(caps)),
             None,
-            status_badge("Locked".into(), BadgeTone::Neutral),
+            status_text("Locked".into(), Tone::Neutral),
         ));
     } else {
         let mode_detail = caps
@@ -1846,13 +1851,12 @@ pub(crate) fn view(s: &AppState) -> El {
                     .px(14.0)
                     .py(12.0)
                     .gap(10.0)
-                    .radius(RADIUS_CARD)
-                    .fill(subtle_fill())
-                    .border(1.0, card_border())
+                    .radius(RADIUS_COVER)
+                    .fill(placeholder_fill())
                     .child(
                         text(waiver_copy)
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .w_full()
                             .wrap(),
                     )
@@ -2135,7 +2139,7 @@ pub(crate) fn view(s: &AppState) -> El {
             || (testing && state.test.kind != "stability");
 
         let mut left_actions = row()
-            .gap(ROW_CONTROL_GAP)
+            .gap(CONTROL_GAP)
             .center_y()
             .flex_wrap()
             .child(chip_row([
@@ -2151,7 +2155,7 @@ pub(crate) fn view(s: &AppState) -> El {
                     }),
             ]))
             .child(
-                Btn::secondary("gpu-tune-test", test_label)
+                Btn::quiet("gpu-tune-test", test_label)
                     .compact()
                     .disabled(test_disabled)
                     .on_press(|s: &mut AppState| s.gpu_tuning_toggle_test()),
@@ -2163,14 +2167,14 @@ pub(crate) fn view(s: &AppState) -> El {
                 || ui.waiver_busy
                 || (testing && state.test.kind != "undervolt");
             left_actions = left_actions.child(
-                Btn::secondary("gpu-tune-undervolt", uv_label)
+                Btn::quiet("gpu-tune-undervolt", uv_label)
                     .compact()
                     .disabled(uv_disabled)
                     .on_press(|s: &mut AppState| s.gpu_tuning_toggle_undervolt()),
             );
         }
 
-        let mut right_actions = row().gap(ROW_CONTROL_GAP).center_y().flex_wrap();
+        let mut right_actions = row().gap(CONTROL_GAP).center_y().flex_wrap();
         if state.paused_after_crash && state.can_reapply {
             let reapply_disabled = waiver_needed || testing || ui.busy || ui.waiver_busy;
             right_actions = right_actions.child(
@@ -2188,9 +2192,8 @@ pub(crate) fn view(s: &AppState) -> El {
         let reset_disabled = waiver_needed || testing || ui.busy || ui.waiver_busy;
         right_actions = right_actions
             .child(
-                Btn::danger("gpu-tune-reset", reset_label)
+                Btn::destructive("gpu-tune-reset", reset_label)
                     .compact()
-                    .armed(ui.armed_reset)
                     .disabled(reset_disabled)
                     .on_press(|s: &mut AppState| {
                         if s.pc.gpu_tuning_ui.armed_reset {
@@ -2217,7 +2220,7 @@ pub(crate) fn view(s: &AppState) -> El {
                 .center_y()
                 .flex_wrap()
                 .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-                .motion(SPRING_QUICK)
+                .motion(MOTION_OUT)
                 .child(left_actions)
                 .child(right_actions),
         );
@@ -2229,7 +2232,7 @@ pub(crate) fn view(s: &AppState) -> El {
         root = root.child(
             text(err.clone())
                 .key("gpu-tune-error")
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),

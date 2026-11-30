@@ -1,13 +1,13 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, Room};
 use exo_kit::{
-    ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_MIN_H, PRESS_SCALE,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
-    SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, fg_muted, focus_ring_color, glass_enter,
-    good, hairline, hover_fill, icon_headphones, icon_headphones_off, icon_mic, icon_mic_off,
-    icon_phone, icon_phone_off, popover_transition_from, pressed_fill, scaled, selected_fill,
-    slider_drag_fraction, slider_range, slider_track, type_body, type_label, type_section,
-    type_small, voice_speaking,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MENU_ROW_H, MOTION_IN, MOTION_OUT, Material,
+    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TRANSPARENT,
+    bad, fg_secondary, focus_ring_color, good, hairline, hover_fill, icon_headphones,
+    icon_headphones_off, icon_mic, icon_mic_off, icon_phone, icon_phone_off, material,
+    popover_transition_from, pressed_fill, scale_enter, scaled, selected_fill,
+    slider_drag_fraction, slider_range, slider_track, type_body, type_detail, type_label,
+    type_section, voice_speaking,
 };
 use exo_rpc::{DiscordChannels, DiscordHome, DiscordVoiceMember, HostEvent};
 use rune::{Cursor, El, Phase, SpringPair, SurfaceFit, Transition, Vec2, col, el, row, text};
@@ -305,9 +305,9 @@ impl AppState {
 use serde_json::Value;
 
 fn island_transition() -> Transition {
-    let enter = Transition::offset(0.0, -8.0).combined(glass_enter(0.96, Vec2::new(0.5, 0.5)));
+    let enter = Transition::offset(0.0, -8.0).combined(scale_enter(0.96, Vec2::new(0.5, 0.5)));
     let exit = Transition::offset(0.0, -6.0).combined(Transition::scale(0.98));
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn island_btn(
@@ -320,9 +320,9 @@ fn island_btn(
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let mut btn = if is_leave || is_off {
-        IconBtn::danger(key, label, icon).compact()
+        IconBtn::destructive(key, label, icon).compact()
     } else {
-        IconBtn::quiet(key, label, icon).compact()
+        IconBtn::plain(key, label, icon).compact()
     };
     if let Some(on) = checked {
         btn = btn.checked(on);
@@ -346,7 +346,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(good()))
             .child(
                 text(caller.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG)
                     .max_w(if available_w > 0.0 && available_w < 240.0 {
                         scaled(68.0)
@@ -376,7 +376,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         if available_w > 0.0 {
             ring = ring.max_w(available_w).clip_rounded(RADIUS_PILL);
         }
-        ring = apply_glass_over(ring, ExoGlass::Bar, crate::shell::top_bar_backdrop(s));
+        ring = material(ring, Material::Bar, crate::shell::top_bar_backdrop(s));
         return Some(ring);
     }
 
@@ -407,7 +407,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 .radius(RADIUS_PILL)
                 .fill(voice_speaking())
                 .opacity(if speaking { 0.32 } else { 0.0 })
-                .opacity_motion(SPRING_QUICK)
+                .opacity_motion(MOTION_OUT)
                 .inert(),
         )
         .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(if speaking {
@@ -448,7 +448,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     let mut label_col = col().gap(0.0).min_w(0.0).child(
         text(channel_label)
-            .font(type_small())
+            .font(type_detail())
             .color(FG)
             .max_w(label_max_w)
             .truncate(),
@@ -457,7 +457,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         label_col = label_col.child(
             text(server.clone())
                 .font(type_label())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .max_w(label_max_w)
                 .truncate(),
         );
@@ -482,8 +482,8 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .fill(TRANSPARENT)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.island_open_call())
         .child(leading)
         .child(label_col);
@@ -543,7 +543,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 .radius(RADIUS_PILL)
                 .border(2.0, voice_speaking())
                 .opacity(if is_speaking { 1.0 } else { 0.0 })
-                .opacity_motion(SPRING_QUICK)
+                .opacity_motion(MOTION_OUT)
                 .inert();
             let face = el()
                 .key(face_key)
@@ -560,8 +560,8 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 .fill(TRANSPARENT)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .center()
                 .on_press(move |s: &mut AppState| {
                     s.island_open_person_menu_anchored(
@@ -590,7 +590,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                     .child(
                         text(format!("+{extra}"))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
             );
         }
@@ -603,7 +603,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
                 .py(2.0)
                 .radius(RADIUS_PILL)
                 .fill(bad())
-                .child(text("Live").font(type_small()).color(PRIMARY_FG)),
+                .child(text("Live").font(type_detail()).color(PRIMARY_FG)),
         );
     }
 
@@ -612,8 +612,8 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         cap = cap.child(
             el().px(4.0).child(
                 text(format_call_duration(elapsed))
-                    .font(type_small().features("'tnum' 1"))
-                    .color(fg_muted()),
+                    .font(type_detail().features("'tnum' 1"))
+                    .color(fg_secondary()),
             ),
         );
     }
@@ -629,7 +629,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             if voice.muted {
                 icon_mic_off(15.0, bad())
             } else {
-                icon_mic(15.0, fg_muted())
+                icon_mic(15.0, fg_secondary())
             },
             voice.muted,
             false,
@@ -642,7 +642,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             if voice.deafened {
                 icon_headphones_off(15.0, bad())
             } else {
-                icon_headphones(15.0, fg_muted())
+                icon_headphones(15.0, fg_secondary())
             },
             voice.deafened,
             false,
@@ -662,7 +662,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     if available_w > 0.0 {
         cap = cap.max_w(available_w).clip_rounded(RADIUS_PILL);
     }
-    cap = apply_glass_over(cap, ExoGlass::Bar, crate::shell::top_bar_backdrop(s));
+    cap = material(cap, Material::Bar, crate::shell::top_bar_backdrop(s));
     Some(cap)
 }
 
@@ -709,7 +709,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .w_full()
-            .min_h(MENU_ROW_MIN_H)
+            .min_h(MENU_ROW_H)
             .px(8.0)
             .center_y()
             .justify_between()
@@ -717,8 +717,8 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
             .fill(TRANSPARENT)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| {
                 s.set_discord_user_mix(&uid_mute, None, Some(next_muted), None);
             })
@@ -776,11 +776,15 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
                         row()
                             .w_full()
                             .justify_between()
-                            .child(text("User volume").font(type_small()).color(fg_muted()))
+                            .child(
+                                text("User volume")
+                                    .font(type_detail())
+                                    .color(fg_secondary()),
+                            )
                             .child(
                                 text(format!("{vol_pct}%"))
-                                    .font(type_small().features("'tnum' 1"))
-                                    .color(fg_muted()),
+                                    .font(type_detail().features("'tnum' 1"))
+                                    .color(fg_secondary()),
                             ),
                     )
                     .child(vol_slider),
@@ -804,16 +808,14 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         (pt_key, Some(pt))
     };
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("island-person-menu")
             .w(scaled(204.0))
-            .radius(RADIUS_CARD)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Menu,
+        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
         crate::shell::top_bar_backdrop(s),
     )
     .raise()

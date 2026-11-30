@@ -15,7 +15,7 @@ use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
     Btn, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SLIDER_W, SelectTrigger, good, icon_info,
     icon_library, icon_sliders, icon_trophy, icon_user, progress_bar, scaled, select_trigger,
-    slider_drag_fraction, slider_range, slider_track, type_small,
+    slider_drag_fraction, slider_range, slider_track, type_detail,
 };
 use rune::{Color, El, Phase, col, el, row, text};
 use std::rc::Rc;
@@ -91,7 +91,6 @@ fn general_groups(s: &AppState) -> Vec<Group> {
                     "Text size",
                     text_size_label(set.text_size.as_deref().unwrap_or("normal")),
                 )
-                .flat(true)
                 .open(s.open_dropdown == Some(OpenDropdown::TextSize))
                 .gamepad_focus(gamepad_focus),
                 |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::TextSize),
@@ -145,13 +144,13 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
     let mut folder_btns = Vec::new();
     if root.is_some() {
         folder_btns.push(
-            Btn::secondary("set-install-root-reset", "Reset")
+            Btn::quiet("set-install-root-reset", "Reset")
                 .disabled(picking)
                 .on_press(|s: &mut AppState| s.wp4_reset_install_folder()),
         );
     }
     folder_btns.push(
-        Btn::secondary(
+        Btn::quiet(
             "set-install-root-change",
             if picking { "Choosing…" } else { "Change" },
         )
@@ -163,7 +162,6 @@ fn downloads_groups(s: &AppState) -> Vec<Group> {
     let hours_open = s.wp4.download_hours_open;
     let hours_trigger = select_trigger(
         SelectTrigger::new("set-download-hours-select", "Download hours", hours_label)
-            .flat(true)
             .open(hours_open),
         |s: &mut AppState, _| s.wp4.download_hours_open = !s.wp4.download_hours_open,
     );
@@ -348,7 +346,6 @@ fn in_game_groups(s: &AppState) -> Vec<Group> {
             is_highlighted(s, "ingame-fps-position"),
             select_trigger(
                 SelectTrigger::new("set-fps-position", "Position", pos_label)
-                    .flat(true)
                     .open(s.open_dropdown == Some(OpenDropdown::FpsPosition))
                     .gamepad_focus(gamepad_focus),
                 |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::FpsPosition),
@@ -414,7 +411,6 @@ fn music_rows(s: &AppState) -> Vec<El> {
         is_highlighted(s, "music-service"),
         select_trigger(
             SelectTrigger::new("set-music-service-select", "Music service", current)
-                .flat(true)
                 .open(s.open_dropdown == Some(OpenDropdown::MusicService))
                 .gamepad_focus(gamepad_focus),
             |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::MusicService),
@@ -431,7 +427,7 @@ fn music_rows(s: &AppState) -> Vec<El> {
             None,
             None,
             is_highlighted(s, "music-yt-notifications"),
-            Btn::secondary("set-yt-notifications", yt_notification_label(notif))
+            Btn::quiet("set-yt-notifications", yt_notification_label(notif))
                 .disabled(s.wp4.web_prefs_saving)
                 .on_press(move |s: &mut AppState| s.wp4_set_web_notifications(next)),
         ));
@@ -444,7 +440,7 @@ fn about_link(
     label: &'static str,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    Btn::quiet(key, label).on_press(on_press)
+    Btn::plain(key, label).on_press(on_press)
 }
 
 pub(crate) fn about_details_text(s: &AppState) -> String {
@@ -540,7 +536,7 @@ fn about_groups(s: &AppState) -> Vec<Group> {
                     .gap(10.0)
                     .center_y()
                     .children((!upd_avail).then(|| {
-                        Btn::secondary(
+                        Btn::quiet(
                             "set-check-upd",
                             if s.pc.checking_update {
                                 "Checking…"
@@ -565,7 +561,7 @@ fn about_groups(s: &AppState) -> Vec<Group> {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text(prog.status.clone()).font(type_small()).color(good()))
+                .child(text(prog.status.clone()).font(type_detail()).color(good()))
                 .child(progress_bar(320.0, pct)),
         ));
     }
@@ -583,7 +579,7 @@ fn about_groups(s: &AppState) -> Vec<Group> {
             s.wp4.caches_done.then_some("Caches cleared."),
             s.wp4.caches_error.as_deref(),
             is_highlighted(s, "about-caches"),
-            Btn::secondary(
+            Btn::quiet(
                 "set-clear-caches",
                 if caches_busy { "Clearing…" } else { "Clear" },
             )
@@ -596,7 +592,7 @@ fn about_groups(s: &AppState) -> Vec<Group> {
             Some("Send a bug report or feedback to the Exo team."),
             None,
             is_highlighted(s, "about-report"),
-            Btn::secondary("set-about-report", "Report a problem")
+            Btn::quiet("set-about-report", "Report a problem")
                 .on_press(|s: &mut AppState| s.wp4_open_report()),
         ))
         .child(divider())
@@ -609,7 +605,7 @@ fn about_groups(s: &AppState) -> Vec<Group> {
                 .center_y()
                 .flex_wrap()
                 .child(
-                    Btn::quiet(
+                    Btn::plain(
                         "set-about-copy-details",
                         if details_copied {
                             "Copied details"
@@ -673,6 +669,7 @@ fn reveal_marker(target: String) -> El {
 }
 
 pub fn view(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let at = s.pc.settings_section;
     let tab = at.tab();
     let q = s.pc.settings_query.text.trim().to_string();
@@ -871,7 +868,7 @@ mod tests {
         let small = settled(app_settings(SettingsSection::General), (1280.0, 720.0));
         let sheet = rect(&small, "settings-modal");
         assert!(
-            sheet[1] >= exo_kit::TITLEBAR_HEIGHT && sheet[1] + sheet[3] <= 720.0,
+            sheet[1] >= exo_kit::TOP_BAR_H && sheet[1] + sheet[3] <= 720.0,
             "{sheet:?}"
         );
         let title = rect(&small, "settings-page-title-text");
@@ -1507,7 +1504,7 @@ mod tests {
     }
 
     fn render_phase_b_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
 
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
@@ -1515,14 +1512,13 @@ mod tests {
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture =
             |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
                 let mut rt =
                     Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+                exo_kit::proof::as_window(&mut rt);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();

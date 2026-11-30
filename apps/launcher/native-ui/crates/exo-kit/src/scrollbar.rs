@@ -1,12 +1,12 @@
 use crate::tokens::{
-    SCROLLBAR_HOVER_W, SCROLLBAR_MIN_THUMB, SCROLLBAR_W, TITLEBAR_HEIGHT, scrollbar_thumb_fill,
+    SCROLLBAR_HOVER_W, SCROLLBAR_MIN_THUMB, SCROLLBAR_W, TOP_BAR_H, scrollbar_thumb_fill,
     scrollbar_thumb_hover_fill,
 };
 use crate::ui_theme::exo_rune_kit;
 use rune::El;
 use rune_kit::{ScrollBar, ScrollBarStyle};
 
-pub fn amoled_scroll_bar_style() -> ScrollBarStyle {
+pub fn exo_scroll_bar_style() -> ScrollBarStyle {
     ScrollBarStyle::scroll_view(&exo_rune_kit())
         .thumb(scrollbar_thumb_fill())
         .thumb_hover(scrollbar_thumb_hover_fill())
@@ -15,39 +15,39 @@ pub fn amoled_scroll_bar_style() -> ScrollBarStyle {
         .min_thumb(SCROLLBAR_MIN_THUMB)
 }
 
-pub fn amoled_page_scroll_bar_style() -> ScrollBarStyle {
-    amoled_scroll_bar_style().track_offset(TITLEBAR_HEIGHT, 2.0)
+pub fn exo_page_scroll_bar_style() -> ScrollBarStyle {
+    exo_scroll_bar_style().track_offset(TOP_BAR_H, 2.0)
 }
 
-pub fn amoled_horizontal_scroll_bar_style() -> ScrollBarStyle {
-    amoled_scroll_bar_style().horizontal()
+pub fn exo_horizontal_scroll_bar_style() -> ScrollBarStyle {
+    exo_scroll_bar_style().horizontal()
 }
 
 pub trait ExoScrollBar {
     #[track_caller]
-    fn amoled_scroll_bar(self) -> El;
+    fn exo_scroll_bar(self) -> El;
 
     #[track_caller]
-    fn amoled_page_scroll_bar(self) -> El;
+    fn exo_page_scroll_bar(self) -> El;
 
     #[track_caller]
-    fn amoled_scroll_bar_horizontal(self) -> El;
+    fn exo_scroll_bar_horizontal(self) -> El;
 }
 
 impl ExoScrollBar for El {
     #[track_caller]
-    fn amoled_scroll_bar(self) -> El {
-        self.scroll_bar_styled(amoled_scroll_bar_style())
+    fn exo_scroll_bar(self) -> El {
+        self.scroll_bar_styled(exo_scroll_bar_style())
     }
 
     #[track_caller]
-    fn amoled_page_scroll_bar(self) -> El {
-        self.scroll_bar_styled(amoled_page_scroll_bar_style())
+    fn exo_page_scroll_bar(self) -> El {
+        self.scroll_bar_styled(exo_page_scroll_bar_style())
     }
 
     #[track_caller]
-    fn amoled_scroll_bar_horizontal(self) -> El {
-        self.scroll_bar_styled(amoled_horizontal_scroll_bar_style())
+    fn exo_scroll_bar_horizontal(self) -> El {
+        self.scroll_bar_styled(exo_horizontal_scroll_bar_style())
     }
 }
 
@@ -70,12 +70,12 @@ mod tests {
                     stick_bottom: false,
                 })
                 .children(rows)
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         )
     }
 
     #[test]
-    fn custom_amoled_scrollbar_is_hidden_when_content_fits_and_visible_when_overflowing() {
+    fn custom_exo_scrollbar_is_hidden_when_content_fits_and_visible_when_overflowing() {
         let mut rt = Runtime::new(
             3usize,
             scroll_probe_view,
@@ -110,7 +110,7 @@ mod tests {
             .expect("overflowing thumb must be presented");
         assert!(
             overflow_thumb[2] >= SCROLLBAR_W - 0.5 && overflow_thumb[2] <= SCROLLBAR_HOVER_W + 0.5,
-            "scrollbar thumb width should match 4px..6px AMOLED hairline: {overflow_thumb:?}"
+            "scrollbar thumb width should match 4px..6px thumb: {overflow_thumb:?}"
         );
         assert!(
             overflow_thumb[3] >= SCROLLBAR_MIN_THUMB - 0.5,

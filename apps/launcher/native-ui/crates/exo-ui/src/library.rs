@@ -8,16 +8,15 @@ use crate::state::{
     friends_playing_indices, title_hue,
 };
 use exo_kit::{
-    BG, Btn, Chip, EmptyTone, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    SEARCH_FIELD_H, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH,
-    SelectTrigger, amoled_card, apply_glass, empty_state, exo_play_button, fg_muted,
-    focus_ring_color, glass_icon_circle_opt, glass_panel_fill, glass_plate_fill, glass_rim,
-    glass_rim_bottom, glass_rim_top, glass_still_control_fill, good, hover_fill, icon_check,
-    icon_chevron_left, icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid,
-    icon_more_horiz, icon_play, icon_plus, icon_search, popover_transition_for, pressed_fill,
-    primary_hover_fill, primary_press_fill, search_field, select_trigger, spinner, surface_card,
-    type_body, type_control, type_first_run, type_section, type_small, type_title, warn,
+    BG, Btn, CONTROL_H, Chip, EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
+    MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
+    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, SelectTrigger, control_fill, empty_state,
+    fg_secondary, focus_ring_color, good, hover_fill, icon_check, icon_chevron_left,
+    icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid, icon_more_horiz,
+    icon_play, icon_plus, icon_search, material, on_art_fill, popover_transition_for, pressed_fill,
+    primary_hover_fill, primary_press_fill, quiet_icon_button, search_field, select_trigger,
+    smoke_still, spinner, type_body, type_control, type_detail, type_page_title, type_section,
+    type_title, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
@@ -47,7 +46,7 @@ pub(crate) fn cover_picture(pixels: &rune::Pixels, w: f32, h: f32) -> El {
 
 pub fn all_grid_metrics(viewport_w: f32) -> (usize, f32, f32) {
     let usable = if viewport_w > 0.0 {
-        (viewport_w - PAGE_GUTTER * 2.0).max(160.0)
+        (viewport_w - PAGE_X * 2.0).max(160.0)
     } else {
         1900.0
     };
@@ -147,9 +146,9 @@ fn cover_surface_inner(
     let queued = is_queued_game(s, game);
     let mut art = el()
         .size(w, h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD);
+        .clip_rounded(RADIUS_COVER);
 
     let cover = if load_cover {
         s.cover_image_sized(game, w.max(h), scale)
@@ -158,10 +157,7 @@ fn cover_surface_inner(
     };
 
     if dim {
-        art = art.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(surface_card()),
-        );
+        art = art.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     }
 
     let has_cover_img = cover.as_ref().is_some_and(|img| img.is_ready());
@@ -224,7 +220,7 @@ fn cover_surface_inner(
             .inert()
             .child(
                 text(game.title.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG)
                     .w_full()
                     .truncate(),
@@ -272,19 +268,9 @@ fn cover_surface_inner(
     } else if game.update_available && game.installed {
         art = art.child(badge_pill("Update", warn(), PRIMARY_FG, badge_max_w));
     } else if queued {
-        art = art.child(badge_pill(
-            "Queued",
-            glass_still_control_fill(),
-            FG,
-            badge_max_w,
-        ));
+        art = art.child(badge_pill("Queued", control_fill(), FG, badge_max_w));
     } else if preloaded {
-        art = art.child(badge_pill(
-            "Preloaded",
-            glass_still_control_fill(),
-            FG,
-            badge_max_w,
-        ));
+        art = art.child(badge_pill("Preloaded", control_fill(), FG, badge_max_w));
     }
 
     if let Some(tr) = transfer {
@@ -293,7 +279,7 @@ fn cover_surface_inner(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
                 .h(4.0)
                 .fill(BG.alpha(0.5))
-                .child(el().w(w * share).h(4.0).fill(FG).motion(SPRING_QUICK)),
+                .child(el().w(w * share).h(4.0).fill(FG).motion(MOTION_OUT)),
         );
     }
 
@@ -310,7 +296,7 @@ fn badge_pill(label: &str, fill: rune::Color, fg: rune::Color, max_w: f32) -> El
         .fill(fill)
         .child(
             text(label.to_string())
-                .font(type_small())
+                .font(type_detail())
                 .color(fg)
                 .truncate(),
         )
@@ -319,16 +305,12 @@ fn badge_pill(label: &str, fill: rune::Color, fg: rune::Color, max_w: f32) -> El
 fn hover_veil(ring: bool) -> El {
     let veil = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
         .fill(hover_fill())
         .group_opacity(0.0, 1.0)
         .inert();
-    if ring {
-        veil.outline(1.0, 2.0, FG.alpha(0.18))
-    } else {
-        veil
-    }
+    exo_kit::art_selection(veil, ring)
 }
 
 fn tile_plate(game: &Game) -> El {
@@ -357,8 +339,7 @@ fn tile_plate(game: &Game) -> El {
         .py(8.0)
         .gap(2.0)
         .radius(RADIUS_SMALL)
-        .fill(glass_plate_fill())
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+        .fill(on_art_fill())
         .inert()
         .child(
             text(game.title.clone())
@@ -369,7 +350,7 @@ fn tile_plate(game: &Game) -> El {
     if !facts.is_empty() {
         plate = plate.child(
             text(facts.join(" · "))
-                .font(type_small())
+                .font(type_detail())
                 .color(FG.alpha(0.84))
                 .truncate(),
         );
@@ -405,7 +386,7 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         false,
     )
     .matched(flight_id.clone())
-    .motion(SPRING_FLIGHT);
+    .motion(MOTION_FLIGHT);
 
     let mut card = el()
         .key(hover_key)
@@ -422,9 +403,9 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .size(DECK_CARD_W, DECK_CARD_H)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
         .offset(
             0.0,
@@ -436,9 +417,9 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
                 0.0
             },
         )
-        .live_offset(lift.smooth(SPRING_MOVE))
-        .offset_motion(SPRING_MOVE)
-        .motion(SPRING_MOVE)
+        .live_offset(lift.smooth(MOTION_IN))
+        .offset_motion(MOTION_IN)
+        .motion(MOTION_IN)
         .on_hover_change(move |s: &mut AppState, inside, tx| {
             let is_active = s.selected_game_id.as_deref() == Some(id_hover.as_str());
             lift_hover.set(if inside && !is_active {
@@ -487,11 +468,11 @@ fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, s
         .child(hover_veil(!active && !game.is_running));
 
     if active {
-        card = card.outline(1.0, 2.0, FG.alpha(0.35));
+        card = exo_kit::art_selection(card, true);
     } else if game.is_running {
-        card = card.outline(1.5, 2.0, good().alpha(0.82));
+        card = card.child(running_dot());
     }
-    card = card.focus_ring(2.5, 4.0, FG);
+    card = card.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
 
     card
 }
@@ -526,7 +507,7 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
                         .pt(if sections.is_empty() { 8.0 } else { 10.0 })
                         .px(2.0)
                         .pb(2.0)
-                        .child(text(section).font(type_small()).color(FG.alpha(0.84))),
+                        .child(text(section).font(type_detail()).color(FG.alpha(0.84))),
                 )
                 .child(row().flex_wrap().gap(4.0).children(pills)),
         );
@@ -534,7 +515,7 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
     if !s.filters.is_empty() {
         sections.push(
             el().pt(10.0).child(
-                Btn::secondary("library-filter-clear", "Clear filters")
+                Btn::quiet("library-filter-clear", "Clear filters")
                     .compact()
                     .on_press(|s: &mut AppState| {
                         s.filters.clear();
@@ -543,15 +524,13 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             ),
         );
     }
-    let panel = exo_kit::apply_glass_over(
+    let panel = exo_kit::material(
         col()
             .key("library-filter-pop")
             .role("dialog")
             .label("Filter games")
             .w(420.0)
-            .radius(RADIUS_CARD)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
             .hit()
             .cursor(Cursor::Default)
             .transition(popover_transition_for(Side::Bottom, Align::End))
@@ -563,8 +542,8 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             .pb(14.0)
             .gap(2.0)
             .children(sections),
-        ExoGlass::Popover,
-        exo_kit::GlassBackdrop::Black,
+        Material::Smoke,
+        exo_kit::Ground::Void,
     )
     .raise();
     vec![
@@ -627,7 +606,7 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
         show_plate,
     )
     .matched(flight_id.clone())
-    .motion(SPRING_FLIGHT);
+    .motion(MOTION_FLIGHT);
 
     let mut tile = el()
         .key(hover_key)
@@ -641,13 +620,13 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
         .press_on_down()
         .press_scale(PRESS_SCALE)
         .size(card_w, card_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
         .offset(0.0, if ctx_targeted { -3.0 } else { 0.0 })
-        .live_offset(lift.smooth(SPRING_MOVE))
-        .offset_motion(SPRING_MOVE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_MOVE)
+        .live_offset(lift.smooth(MOTION_IN))
+        .offset_motion(MOTION_IN)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
         .on_hover_change_any(move |inside, tx| {
             lift_hover.set(if inside { [0.0, -3.0] } else { [0.0, 0.0] });
             tx.live_only();
@@ -678,12 +657,11 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             })
             .drag_preview(move |_: &AppState| {
                 el().size(card_w * 0.72, card_h * 0.72)
-                    .radius(RADIUS_CARD)
-                    .fill(glass_panel_fill())
-                    .border(1.0, glass_rim())
+                    .radius(RADIUS_COVER)
+                    .fill(smoke_still())
                     .center()
                     .px(8.0)
-                    .child(text(preview_title.clone()).font(type_small()).color(FG))
+                    .child(text(preview_title.clone()).font(type_detail()).color(FG))
             });
     }
 
@@ -698,20 +676,15 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
             .size(24.0, 24.0)
             .radius(RADIUS_PILL)
             .center()
-            .border(1.0, FG)
-            .fill(if picked {
-                FG
-            } else {
-                glass_still_control_fill()
-            });
+            .fill(if picked { FG } else { on_art_fill() });
         if picked {
             badge = badge.child(icon_check(14.0, PRIMARY_FG));
         }
         tile = tile.child(badge);
     } else if game.is_running {
-        tile = tile.outline(1.0, 2.0, good());
+        tile = tile.child(running_dot());
     }
-    tile = tile.focus_ring(2.5, 4.0, FG);
+    tile = tile.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
     tile
 }
 
@@ -728,28 +701,28 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             .gap(12.0)
             .center_y()
             .justify_between()
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .child(
                 text(msg)
                     .font(type_body())
-                    .color(if over_art { FG } else { fg_muted() })
+                    .color(if over_art { FG } else { fg_secondary() })
                     .grow(1.0)
                     .min_w(0.0)
                     .wrap(),
             )
             .child(btn);
         if over_art && crate::shell::top_bar_over_media(s) {
-            apply_glass(base, ExoGlass::Control)
+            material(base, Material::Control, exo_kit::Ground::Art)
         } else {
-            amoled_card(RADIUS_PANEL).w_full().child(base)
+            col().w_full().child(base)
         }
     };
     if s.lib.library_error.is_some() {
         return Some(build_banner(
             "library-load-error-banner",
             "Showing saved games. Exo could not refresh them.",
-            Btn::secondary("library-retry-saved", "Try again")
-                .glass(over_art && crate::shell::top_bar_over_media(s))
+            Btn::quiet("library-retry-saved", "Try again")
+                .on_art(over_art && crate::shell::top_bar_over_media(s))
                 .on_press(|s: &mut AppState| s.retry_library_load()),
         ));
     }
@@ -757,8 +730,8 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
         return Some(build_banner(
             "library-refresh-error-banner",
             "Unable to refresh the library. Check your connection and try again.",
-            Btn::secondary("library-retry-refresh", "Try again")
-                .glass(over_art && crate::shell::top_bar_over_media(s))
+            Btn::quiet("library-retry-refresh", "Try again")
+                .on_art(over_art && crate::shell::top_bar_over_media(s))
                 .on_press(|s: &mut AppState| s.refresh_library_all()),
         ));
     }
@@ -795,7 +768,11 @@ fn library_empty_view(s: &AppState) -> El {
             .gap(12.0)
             .fill(BG)
             .child(spinner("library-loading-spinner", 20.0, FG))
-            .child(text("Loading games…").font(type_body()).color(fg_muted()));
+            .child(
+                text("Loading games…")
+                    .font(type_body())
+                    .color(fg_secondary()),
+            );
     }
     col()
         .key("library-empty-state")
@@ -810,11 +787,11 @@ fn library_empty_view(s: &AppState) -> El {
             None,
             EmptyTone::Neutral,
             vec![
-                Btn::secondary("empty-store-settings", "Open settings")
+                Btn::quiet("empty-store-settings", "Open settings")
                     .on_press(|s: &mut AppState| s.open_store_settings_from_empty()),
-                Btn::secondary("empty-add-game", "Add a game")
+                Btn::quiet("empty-add-game", "Add a game")
                     .on_press(|s: &mut AppState| s.add_portable_program()),
-                Btn::secondary("empty-activate-key", "Activate key")
+                Btn::quiet("empty-activate-key", "Activate key")
                     .on_press_tx(|s: &mut AppState, tx| s.open_key_modal(tx)),
             ],
         ))
@@ -835,9 +812,17 @@ fn attach_portable_file_drop(node: El, s: &AppState) -> El {
             }
         });
     if s.lib.library_file_hover {
-        out = out.outline(2.0, -8.0, FG.alpha(0.75));
+        out = out.fill(exo_kit::selected_fill());
     }
     out
+}
+
+fn running_dot() -> El {
+    el().pin(None, Some(8.0), Some(8.0), None)
+        .size(8.0, 8.0)
+        .radius(RADIUS_PILL)
+        .fill(good())
+        .inert()
 }
 
 fn view_home_deck(s: &AppState, scale: f32) -> El {
@@ -866,7 +851,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         ))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(BG)
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_BASE)));
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_IN)));
 
     if let Some(game) = active_game {
         if let Some(img) = s.hero_image(game, scale) {
@@ -948,7 +933,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         } else {
             row().h(112.0).items_end().child(
                 text(game.title.clone())
-                    .font(type_first_run())
+                    .font(type_page_title())
                     .color(FG)
                     .truncate(),
             )
@@ -1005,7 +990,10 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                         .color(PRIMARY_FG),
                 )
         } else {
-            exo_play_button("play-selected", primary_verb(game), play_icon)
+            Btn::primary("play-selected", primary_verb(game))
+                .hero()
+                .icon_opt(play_icon)
+                .build()
         };
         if !starting && !working {
             play_btn = play_btn.on_press(move |s: &mut AppState| {
@@ -1020,7 +1008,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         }
 
         let hero_glass = crate::shell::top_bar_over_media(s);
-        let more_btn = glass_icon_circle_opt(
+        let more_btn = quiet_icon_button(
             "home-game-details",
             "Open game details",
             40.0,
@@ -1051,7 +1039,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             .transition(
                 Transition::offset(0.0, 10.0)
                     .combined(Transition::opacity())
-                    .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+                    .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
             )
             .min_w(0.0)
             .gap(12.0)
@@ -1060,7 +1048,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         if !meta_parts.is_empty() {
             lockup = lockup.child(
                 text(meta_parts.join(" · "))
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG.alpha(0.86))
                     .truncate(),
             );
@@ -1072,7 +1060,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
 
     let hero_glass = crate::shell::top_bar_over_media(s);
     let inline_search = if s.library_search_open || !s.library_search.text.is_empty() {
-        exo_kit::apply_glass_over(
+        exo_kit::material(
             row()
                 .key("home-inline-search")
                 .role("textbox")
@@ -1080,12 +1068,11 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .w(280.0)
                 .min_w(180.0)
                 .max_w(280.0)
-                .h(SEARCH_FIELD_H)
+                .h(CONTROL_H)
                 .pl(12.0)
                 .pr(4.0)
                 .gap(8.0)
                 .center_y()
-                .radius(RADIUS_PILL)
                 .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .child(icon_search(14.0, FG.alpha(0.82)))
                 .child(
@@ -1114,7 +1101,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                         }),
                 )
                 .child(
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         "home-search-clear",
                         "Close search",
                         icon_close(12.0, FG.alpha(0.82)),
@@ -1126,11 +1113,11 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                         s.library_search_open = false;
                     }),
                 ),
-            ExoGlass::Control,
-            exo_kit::GlassBackdrop::from_media(hero_glass),
+            Material::Control,
+            exo_kit::Ground::from_media(hero_glass),
         )
     } else {
-        glass_icon_circle_opt(
+        quiet_icon_button(
             "home-search-btn",
             "Search library",
             34.0,
@@ -1149,7 +1136,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         .children(gifts_pill(s))
         .child(inline_search)
         .child(
-            glass_icon_circle_opt(
+            quiet_icon_button(
                 "home-all-games-btn",
                 "Show all games",
                 34.0,
@@ -1164,7 +1151,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             }),
         )
         .child(
-            glass_icon_circle_opt(
+            quiet_icon_button(
                 "home-more-btn",
                 "Open library options",
                 34.0,
@@ -1179,7 +1166,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             }),
         )
         .child(
-            glass_icon_circle_opt(
+            quiet_icon_button(
                 "home-add-btn",
                 "Add game or folder",
                 34.0,
@@ -1211,7 +1198,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             col()
                 .w_full()
                 .h_full()
-                .pt(exo_kit::TITLEBAR_HEIGHT + 16.0)
+                .pt(exo_kit::TOP_BAR_H + 16.0)
                 .justify_end()
                 .children(
                     library_refresh_notice(s, false, true)
@@ -1278,7 +1265,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         if can_prev {
             deck_rail = deck_rail.child(
                 el().pin(Some(10.0), Some(160.0), None, None).child(
-                    glass_icon_circle_opt(
+                    quiet_icon_button(
                         "deck-prev",
                         "Show previous games",
                         34.0,
@@ -1296,7 +1283,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         if can_next {
             deck_rail = deck_rail.child(
                 el().pin(None, Some(160.0), Some(10.0), None).child(
-                    glass_icon_circle_opt(
+                    quiet_icon_button(
                         "deck-next",
                         "Show next games",
                         34.0,
@@ -1327,7 +1314,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let mut actions = Vec::new();
         if !trimmed_query.is_empty() {
             actions.push(
-                Btn::secondary("home-empty-clear-search", "Clear search").on_press(
+                Btn::quiet("home-empty-clear-search", "Clear search").on_press(
                     |s: &mut AppState| {
                         s.library_search.text.clear();
                         s.library_search.sync_invariants();
@@ -1375,7 +1362,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let parsed = &snap.parsed_query;
     let total_tiles = snap.view_tiles.len();
 
-    let back_btn = Btn::secondary("all-games-back", "Back to Library")
+    let back_btn = Btn::quiet("all-games-back", "Back to Library")
         .icon(icon_chevron_left(16.0, FG))
         .on_press(|s: &mut AppState| s.close_all_games());
 
@@ -1387,17 +1374,11 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .child(back_btn);
     if let Some(found) = found_count {
         head_lead = head_lead.child(
-            el().h(26.0)
-                .px(10.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(surface_card())
-                .border(1.0, glass_rim())
-                .child(
-                    text(format!("{found} of {total_library}"))
-                        .font(type_small())
-                        .color(fg_muted()),
-                ),
+            el().h(26.0).px(10.0).center_y().radius(RADIUS_PILL).child(
+                text(format!("{found} of {total_library}"))
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            ),
         );
     }
 
@@ -1457,12 +1438,11 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .gap(6.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .fill(glass_still_control_fill())
+        .fill(control_fill())
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_hover_change(|s: &mut AppState, inside, tx| {
             if inside {
                 s.warm_library_friends();
@@ -1486,7 +1466,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                 .fill(FG)
                 .child(
                     text(filter_count.to_string())
-                        .font(type_small().features("'tnum' 1"))
+                        .font(type_detail().features("'tnum' 1"))
                         .color(PRIMARY_FG),
                 ),
         );
@@ -1495,12 +1475,11 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let sort_btn = select_trigger(
         SelectTrigger::new("sort-cycle", "Sort library", s.sort.label())
             .open(s.open_dropdown == Some(OpenDropdown::LibrarySort))
-            .gamepad_focus(s.input_mode == InputMode::Gamepad)
-            .flat(true),
+            .gamepad_focus(s.input_mode == InputMode::Gamepad),
         |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
     );
 
-    let more_btn = IconBtn::secondary(
+    let more_btn = IconBtn::quiet(
         "all-games-more-btn",
         "Open library options",
         icon_more_horiz(16.0, FG),
@@ -1518,7 +1497,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let head = row()
         .w_full()
         .pt(7.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(15.0)
         .gap(16.0)
         .center_y()
@@ -1548,10 +1527,8 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                         .gap(5.0)
                         .center_y()
                         .radius(RADIUS_PILL)
-                        .fill(surface_card())
-                        .border(1.0, glass_rim())
-                        .child(icon_search(11.0, fg_muted()))
-                        .child(text(word.clone()).font(type_small()).color(fg_muted())),
+                        .child(icon_search(11.0, fg_secondary()))
+                        .child(text(word.clone()).font(type_detail()).color(fg_secondary())),
                 );
             }
             for chip in &s.filters {
@@ -1576,19 +1553,19 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                         .fill(FG)
                         .hover(primary_hover_fill())
                         .press(primary_press_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| {
                             s.filters.retain(|c| *c != chip_rm);
                             s.bump_library_revision();
                         })
-                        .child(text(chip.label()).font(type_small()).color(PRIMARY_FG))
+                        .child(text(chip.label()).font(type_detail()).color(PRIMARY_FG))
                         .child(icon_close(11.0, PRIMARY_FG)),
                 );
             }
             if !s.filters.is_empty() {
                 items.push(
-                    Btn::secondary("active-chips-clear", "Clear search and filters")
+                    Btn::quiet("active-chips-clear", "Clear search and filters")
                         .compact()
                         .on_press(|s: &mut AppState| {
                             s.filters.clear();
@@ -1602,7 +1579,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                 row()
                     .w_full()
                     .mt(-8.0)
-                    .px(PAGE_GUTTER)
+                    .px(PAGE_X)
                     .pb(16.0)
                     .gap(6.0)
                     .flex_wrap()
@@ -1617,7 +1594,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .w_full()
         .h(37.0)
         .pt(5.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(5.0)
         .center_y()
         .child(text(heading).font(type_title()).color(FG).truncate());
@@ -1628,7 +1605,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         let note_text = shelf_note.unwrap_or("No games match").to_string();
         let mut actions = Vec::new();
         if found_count.is_some() {
-            actions.push(Btn::secondary("reset-filters", "Show all games").on_press(
+            actions.push(Btn::quiet("reset-filters", "Show all games").on_press(
                 |s: &mut AppState| {
                     s.filters.clear();
                     s.library_show_hidden = false;
@@ -1662,7 +1639,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             .key("all-games-virtual-grid")
             .w_full()
             .pt(8.0)
-            .px(PAGE_GUTTER)
+            .px(PAGE_X)
             .gap(ALL_GRID_GAP)
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
@@ -1718,7 +1695,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         .children(chips_bar)
         .children(
             library_refresh_notice(s, false, false)
-                .map(|n| el().w_full().px(PAGE_GUTTER).pb(10.0).child(n)),
+                .map(|n| el().w_full().px(PAGE_X).pb(10.0).child(n)),
         )
         .child(shelf_head)
         .child(grid);
@@ -1727,7 +1704,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         let remaining = total_tiles - s.visible_limit;
         page = page.child(
             row().w_full().justify_center().pt(16.0).child(
-                Btn::secondary(
+                Btn::quiet(
                     "load-more-games",
                     format!("Show more ({remaining} remaining)"),
                 )
@@ -1889,9 +1866,10 @@ mod tests {
         let (menu_rect, _) = rt
             .presented("capture-popover-menu")
             .expect("capture-popover-menu presented");
+        let want_y = btn_rect[1] + btn_rect[3] + 7.0;
         assert!(
-            (menu_rect[1] - 48.0).abs() <= 1.0,
-            "expected captures popover y=48.0, got {}",
+            (menu_rect[1] - want_y).abs() <= 1.0,
+            "expected captures popover 7 below its button (y={want_y}), got {}",
             menu_rect[1]
         );
         let btn_right = btn_rect[0] + btn_rect[2];
@@ -2088,7 +2066,7 @@ mod tests {
                 super::DECK_CARD_W * scale / 2.0,
                 super::DECK_CARD_H * scale / 2.0,
             ];
-            let r = exo_kit::RADIUS_CARD * scale;
+            let r = exo_kit::RADIUS_COVER * scale;
             let reach = (r * 1.6).ceil() as u32 + 2;
             let (mut partial, mut worst) = (0, 0.0_f32);
             for y in (y0 as u32)..(y0 as u32 + reach) {
@@ -2163,9 +2141,8 @@ mod tests {
         ] {
             let (cols, w, h) = super::all_grid_metrics(vp);
             assert!(cols >= min_cols && cols <= max_cols, "vp={vp} cols={cols}");
-            let row_w = cols as f32 * w
-                + (cols - 1) as f32 * super::ALL_GRID_GAP
-                + exo_kit::PAGE_GUTTER * 2.0;
+            let row_w =
+                cols as f32 * w + (cols - 1) as f32 * super::ALL_GRID_GAP + exo_kit::PAGE_X * 2.0;
             assert!(
                 row_w <= vp + 0.5,
                 "vp={vp} row_w={row_w} overflows viewport"
@@ -2192,7 +2169,7 @@ mod tests {
                 .iter()
                 .position(|inst| {
                     inst.rect[0] <= 1.0
-                        && inst.rect[1] <= exo_kit::TITLEBAR_HEIGHT + 1.0
+                        && inst.rect[1] <= exo_kit::TOP_BAR_H + 1.0
                         && inst.rect[2] >= 1919.0
                         && inst.rect[1] + inst.rect[3] >= 1079.0
                         && inst.fill[3] >= min_alpha
@@ -2604,13 +2581,25 @@ mod tests {
         );
     }
 
+    const LIBRARY_GAME_PROOF_STACK_BYTES: usize = 5 * 1024 * 1024;
+
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_library_game_proof() {
+        std::thread::Builder::new()
+            .name("library-game-proof".into())
+            .stack_size(LIBRARY_GAME_PROOF_STACK_BYTES)
+            .spawn(render_library_game_proof_inner)
+            .expect("spawn library game proof thread")
+            .join()
+            .expect("library game proof render");
+    }
+
+    fn render_library_game_proof_inner() {
         use crate::image_cache::{CacheRoom, bucket_dim};
         use exo_rpc::{GameVariant, LibraryFolder, StoreGift, remote_art};
         use rune::ImageCache;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
 
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
@@ -2730,7 +2719,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture = |name: String, mut state: AppState, (w, h): (u32, u32), scroll_y: f32| {
             state.chrome.top_bar_width = w as f32;
             state.chrome.window_height = h as f32;
@@ -2743,8 +2732,7 @@ mod tests {
                 Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -2902,17 +2890,16 @@ mod tests {
         use crate::state::Room;
         use exo_kit::{
             BG, Btn, Chip, ContextMenuSpec, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-            ListRow, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PANEL, SelectMenuSpec,
+            ListRow, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_RAISED, SelectMenuSpec,
             SelectOption, SelectTrigger, chip_row, context_menu_layers, focus_ring_color,
-            icon_check, icon_close, icon_play, icon_refresh, icon_settings, icon_sliders,
-            list_card, nav_tab, page_card, page_frame, select_menu_layers, select_trigger,
-            switch_pill_keyed,
+            icon_check, icon_close, icon_play, icon_refresh, list_section, page_frame, section,
+            select_menu_layers, select_trigger, switch_pill_keyed, top_tab,
         };
         use exo_rpc::{
             CaptureItem, LibraryFolder, MusicPlayback, PlayerAlbumRef, PlayerArtist, PlayerCard,
             PlayerSection, PlayerTrack, remote_art,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen, Renderer};
         use rune::{Align, Cx, El, ImageCache, Side, el, row};
         use std::path::PathBuf;
         use std::rc::Rc;
@@ -2959,7 +2946,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let save_rt = |gpu: &Gpu,
                        renderer: &mut Renderer,
@@ -3007,8 +2994,7 @@ mod tests {
                 Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -3048,13 +3034,13 @@ mod tests {
                 }
                 builder.build()
             };
-            let rows_card = list_card(
+            let rows_card = list_section(
                 Some("Kit list rows"),
-                Some(Btn::secondary("kh-list-act", "Rescan").compact().build()),
+                Some(Btn::quiet("kh-list-act", "Rescan").compact().build()),
                 vec![
                     clickable_row(
                         "kh-row-first",
-                        "First row in list_card",
+                        "First row in list_section",
                         "Check corner clipping and edge insets on hover",
                         Some(switch_pill_keyed("kh-sw-1", "First toggle", true)),
                     ),
@@ -3062,11 +3048,11 @@ mod tests {
                         "kh-row-mid",
                         "Middle row with control",
                         "Hovering the row should not collide with controls",
-                        Some(Btn::secondary("kh-mid-btn", "Configure").compact().build()),
+                        Some(Btn::quiet("kh-mid-btn", "Configure").compact().build()),
                     ),
                     clickable_row(
                         "kh-row-last",
-                        "Last row in list_card",
+                        "Last row in list_section",
                         "Bottom corners must never be clipped or touch border",
                         Some(switch_pill_keyed("kh-sw-3", "Last toggle", false)),
                     ),
@@ -3074,7 +3060,7 @@ mod tests {
             )
             .key("kh-list-card");
 
-            let chips_card = list_card(
+            let chips_card = list_section(
                 Some("Chips inside clipped card"),
                 None,
                 vec![
@@ -3090,12 +3076,12 @@ mod tests {
                 ],
             );
 
-            let actions_card = page_card(
+            let actions_card = section(
                 Some("Page card action & controls"),
                 Some(
                     row()
                         .gap(8.0)
-                        .child(Btn::secondary("kh-card-sec", "Secondary").compact().build())
+                        .child(Btn::quiet("kh-card-sec", "Secondary").compact().build())
                         .child(Btn::primary("kh-card-pri", "Primary").compact().build()),
                 ),
             )
@@ -3105,38 +3091,20 @@ mod tests {
                     .center_y()
                     .flex_wrap()
                     .child(Btn::primary("kh-btn-pri", "Primary action").build())
-                    .child(Btn::secondary("kh-btn-sec", "Secondary action").build())
-                    .child(Btn::danger("kh-btn-dng", "Danger action").build())
-                    .child(Btn::quiet("kh-btn-quiet", "Quiet action").build())
-                    .child(
-                        IconBtn::secondary("kh-icon-sec", "Refresh", icon_refresh(14.0, FG))
-                            .build(),
-                    )
-                    .child(IconBtn::quiet("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
+                    .child(Btn::quiet("kh-btn-sec", "Secondary action").build())
+                    .child(Btn::destructive("kh-btn-dng", "Danger action").build())
+                    .child(Btn::plain("kh-btn-quiet", "Quiet action").build())
+                    .child(IconBtn::quiet("kh-icon-sec", "Refresh", icon_refresh(14.0, FG)).build())
+                    .child(IconBtn::plain("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
                     .child(
                         IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG))
                             .build(),
                     )
-                    .child(nav_tab(
-                        "kh-tab-on",
-                        "Library",
-                        true,
-                        icon_settings(14.0, PRIMARY_FG),
-                    ))
-                    .child(nav_tab(
-                        "kh-tab-off",
-                        "Store",
-                        false,
-                        icon_sliders(14.0, FG),
-                    ))
-                    .child(
-                        Btn::secondary("kh-menu-trigger", "Open menu")
-                            .compact()
-                            .build(),
-                    )
+                    .child(top_tab("kh-tab-on", "Library", true))
+                    .child(top_tab("kh-tab-off", "Store", false))
+                    .child(Btn::quiet("kh-menu-trigger", "Open menu").compact().build())
                     .child(select_trigger(
                         SelectTrigger::new("kh-select-trigger", "Sort", "Recent")
-                            .flat(true)
                             .open(s.select_open),
                         |_: &mut KitHoverState, _| {},
                     )),
@@ -3216,8 +3184,7 @@ mod tests {
                 Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -3409,7 +3376,7 @@ mod tests {
 
         for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
             let tag = format!("{}x{}", size.0, size.1);
-            let _ = RADIUS_PANEL;
+            let _ = RADIUS_RAISED;
 
             hover_and_save_kit(
                 &gpu,

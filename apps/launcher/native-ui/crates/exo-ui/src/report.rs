@@ -4,10 +4,10 @@ use crate::settings_state::{
 use crate::state::AppState;
 use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    PAGE_GUTTER, PRIMARY_FG, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
-    card_border, control_border, fg_muted, focus_ring_color, glass_panel, glass_still_control_fill,
-    hairline, icon_check, icon_close, modal_card_transition, scaled, scrim_fill, switch_pill,
-    type_body, type_control, type_mono, type_small, type_title,
+    MOTION_IN, MOTION_OUT, PAGE_X, PRIMARY_FG, RADIUS_SMALL, TOP_BAR_H, bad, control_fill,
+    fg_secondary, floating_panel, focus_ring_color, hairline, icon_check, icon_close,
+    modal_card_transition, scaled, scrim_fill, switch_pill, type_body, type_control, type_detail,
+    type_mono, type_title,
 };
 use rune::{
     Cursor, El, Key, ScrollFade, ScrollSpec, SpringPair, Transition, col, edit_access, el, row,
@@ -16,12 +16,12 @@ use rune::{
 
 fn report_modal_bounds(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+        (s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0)
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(260.0)
+        (s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X).max(260.0)
     } else {
         f32::MAX
     };
@@ -58,7 +58,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .color(FG)
         .placeholder(
             "What you did, what you expected and what happened instead",
-            fg_muted(),
+            fg_secondary(),
         )
         .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.report_message))
         .on_input_change(|s: &mut AppState, _| {
@@ -87,8 +87,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .py(10.0)
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
-        .fill(glass_still_control_fill())
-        .border(1.0, control_border())
+        .fill(control_fill())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(msg_input);
 
@@ -104,7 +103,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             .key("report-toggle-preview")
             .role("button")
             .label(toggle_label)
-            .h(exo_kit::BTN_H_COMPACT)
+            .h(exo_kit::CONTROL_H_COMPACT)
             .pl(0.0)
             .pr(8.0)
             .center_y()
@@ -121,7 +120,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 text(toggle_label)
                     .key("report-toggle-preview-label")
                     .font(type_control())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
         if attach {
             base.hit()
@@ -129,8 +128,8 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .press_scale(exo_kit::PRESS_SCALE)
                 .hover(exo_kit::hover_fill())
                 .press(exo_kit::pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .on_press(|s: &mut AppState| {
                     if s.wp4.report_attach_logs {
                         s.wp4.report_showing_excerpt = !s.wp4.report_showing_excerpt;
@@ -195,7 +194,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .w_full()
         .single_line()
         .color(FG)
-        .placeholder("An email or a name, if you’d like a reply", fg_muted())
+        .placeholder("An email or a name, if you’d like a reply", fg_secondary())
         .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.report_contact))
         .on_input_change(|s: &mut AppState, _| {
             if s.wp4.report_contact.text.chars().count() > MAX_REPORT_CONTACT {
@@ -217,8 +216,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .center_y()
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
-        .fill(glass_still_control_fill())
-        .border(1.0, control_border())
+        .fill(control_fill())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(contact_input);
 
@@ -245,9 +243,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .gap(12.0)
                 .child(text("Report a problem").font(type_title()).color(FG))
                 .child(
-                    IconBtn::quiet("report-close", "Close dialog", icon_close(15.0, fg_muted()))
-                        .compact()
-                        .on_press(|s: &mut AppState| s.wp4_close_report()),
+                    IconBtn::plain(
+                        "report-close",
+                        "Close dialog",
+                        icon_close(15.0, fg_secondary()),
+                    )
+                    .compact()
+                    .on_press(|s: &mut AppState| s.wp4_close_report()),
                 ),
         )
         .child(
@@ -269,7 +271,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             Transition::offset(0.0, -4.0).combined(Transition::opacity()),
             Transition::opacity(),
         )
-        .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
         content = content.child(
             col()
                 .key("report-log-preview")
@@ -279,7 +281,6 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .radius(RADIUS_SMALL)
                 .continuous_corners()
                 .fill(BG)
-                .border(1.0, card_border())
                 .transition(preview_transition)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
@@ -288,7 +289,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .child(
                     text(preview_text.to_string())
                         .font(type_mono())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .wrap(),
                 ),
         );
@@ -306,20 +307,20 @@ pub fn layers(s: &AppState) -> Vec<El> {
             text(
                 "Send goes privately to Exo’s team. Open on GitHub posts in public, without logs.",
             )
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .wrap(),
         );
 
     if let Some(ref err) = s.wp4.report_error {
-        content = content.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        content = content.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
 
     let gh_url = bug_report_url(version, &s.wp4.report_message.text);
-    let github_btn = Btn::secondary("report-github", "Open on GitHub")
+    let github_btn = Btn::quiet("report-github", "Open on GitHub")
         .on_press(move |s: &mut AppState| s.wp4_open_url(&gh_url));
 
-    let cancel_btn = Btn::secondary(
+    let cancel_btn = Btn::quiet(
         "report-cancel",
         if sent { "Close report" } else { "Cancel" },
     )
@@ -346,23 +347,23 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .child(github_btn)
         .child(row().gap(8.0).center_y().child(cancel_btn).child(send_btn));
 
-    let card = glass_panel("report-problem-modal", card_w)
+    let card = floating_panel("report-problem-modal", card_w)
         .max_h(card_max_h)
         .role("dialog")
         .label("Report a problem")
-        .motion(SPRING_BASE)
+        .motion(MOTION_IN)
         .transition(modal_card_transition())
         .modal(true, |s: &mut AppState| s.wp4_close_report())
         .modal_live(["top-bar"])
         .modal_scrim(scrim_fill())
-        .child(content.amoled_scroll_bar())
+        .child(content.exo_scroll_bar())
         .child(el().w_full().h(1.0).fill(hairline()))
         .child(footer);
 
     let host = col()
         .key("report-modal-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .padding(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(PAGE_X)
         .center()
         .transition(Transition::none())
         .child(card);

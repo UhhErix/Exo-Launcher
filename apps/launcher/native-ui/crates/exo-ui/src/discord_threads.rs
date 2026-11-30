@@ -3,15 +3,13 @@ use crate::discord_chat_state::ProfileTab;
 use crate::discord_md;
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, CARD_PAD_X, CARD_PAD_Y, Chip, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET,
-    FOCUS_RING_WIDTH, IconBtn, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP,
-    PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT, TRANSPARENT, bad, chip_row, danger_hover_fill,
-    danger_press_fill, divider, fg_muted, focus_ring_color, glass_control_fill, glass_rim, good,
-    hairline, hex, hover_fill, icon_check, icon_close, icon_external, icon_hash, icon_plus,
-    icon_search, icon_trash, icon_user_plus, icon_users, modal_host, pressed_fill, scaled,
-    selected_fill, subtle_fill, switch_pill, type_body, type_label, type_section, type_small,
-    type_title,
+    BG, Btn, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INSET_X, INSET_Y,
+    IconBtn, MOTION_IN, MOTION_OUT, Material, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP,
+    PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H,
+    TRANSPARENT, bad, chip_row, divider, fg_secondary, focus_ring_color, good, hex, hover_fill,
+    icon_check, icon_close, icon_external, icon_hash, icon_plus, icon_search, icon_trash,
+    icon_user_plus, icon_users, modal_host, on_art_fill, placeholder_fill, pressed_fill, scaled,
+    selected_fill, switch_pill, type_body, type_detail, type_label, type_section, type_title,
 };
 use exo_rpc::{DiscordMessage, DiscordPoll};
 use rune::{
@@ -70,8 +68,8 @@ pub(crate) fn dc_window_bounds(s: &AppState) -> (f32, f32) {
     } else {
         800.0
     };
-    let avail_w = (win_w - 2.0 * PAGE_GUTTER).max(320.0);
-    let avail_h = (win_h - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(280.0);
+    let avail_w = (win_w - 2.0 * PAGE_X).max(320.0);
+    let avail_h = (win_h - TOP_BAR_H - 2.0 * PAGE_X).max(280.0);
     (avail_w, avail_h)
 }
 
@@ -88,7 +86,7 @@ pub(crate) fn dc_scroll_fade() -> ScrollFade {
 pub(crate) fn dc_drawer_transition() -> Transition {
     let enter = Transition::offset(20.0, 0.0).combined(Transition::opacity());
     let exit = Transition::offset(16.0, 0.0).combined(Transition::opacity());
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 pub(crate) fn dc_modal_header_bar(
@@ -101,8 +99,8 @@ pub(crate) fn dc_modal_header_bar(
         .child(
             row()
                 .w_full()
-                .px(CARD_PAD_X)
-                .py(CARD_PAD_Y)
+                .px(INSET_X)
+                .py(INSET_Y)
                 .gap(12.0)
                 .justify_between()
                 .center_y()
@@ -115,7 +113,7 @@ pub(crate) fn dc_modal_header_bar(
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet(close_key, "Close dialog", icon_close(14.0, fg_muted()))
+                    IconBtn::plain(close_key, "Close dialog", icon_close(14.0, fg_secondary()))
                         .compact()
                         .on_press(on_close),
                 ),
@@ -128,7 +126,7 @@ pub(crate) fn dc_finish_modal(el: El) -> El {
 }
 
 pub(crate) fn dc_modal_footer_row(content: El) -> El {
-    el().w_full().px(CARD_PAD_X).py(12.0).child(content)
+    el().w_full().px(INSET_X).py(12.0).child(content)
 }
 
 pub(crate) fn dc_modal_footer(actions: impl IntoIterator<Item = El>) -> El {
@@ -147,6 +145,7 @@ fn choice_pill(key: String, label: &str, active: bool) -> Chip {
 }
 
 pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.create_dm.as_ref()?;
     let q = dlg.query.text.trim().to_lowercase();
     let left = 9usize.saturating_sub(dlg.picked.len());
@@ -169,8 +168,8 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
     if friends.is_empty() {
         list = list.child(
             text("No matching friends.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else {
         for f in friends {
@@ -198,7 +197,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                     Cursor::Pointer
                 })
                 .hit()
-                .motion(SPRING_QUICK);
+                .motion(MOTION_OUT);
             if disabled {
                 frow = frow.opacity(DISABLED_ALPHA);
             } else {
@@ -207,7 +206,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .press_scale(ROW_PRESS_SCALE)
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .on_press(move |s: &mut AppState| s.toggle_create_dm_friend(&fid));
             }
@@ -224,7 +223,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                 ))
                 .child(
                     text(f.name.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
@@ -243,8 +242,8 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
         .child(
             col()
                 .w_full()
-                .px(CARD_PAD_X)
-                .pt(CARD_PAD_Y)
+                .px(INSET_X)
+                .pt(INSET_Y)
                 .pb(12.0)
                 .gap(10.0)
                 .child(
@@ -268,10 +267,10 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 ),
                         )
                         .child(
-                            IconBtn::quiet(
+                            IconBtn::plain(
                                 "dc-cdm-close",
                                 "Close new conversation",
-                                icon_close(14.0, fg_muted()),
+                                icon_close(14.0, fg_secondary()),
                             )
                             .compact()
                             .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
@@ -286,8 +285,8 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                             if left == 1 { "" } else { "s" }
                         )
                     })
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
                 )
                 .child(
                     row()
@@ -297,18 +296,17 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .gap(8.0)
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
-                        .child(icon_search(13.0, fg_muted()))
+                        .fill(on_art_fill())
+                        .child(icon_search(13.0, fg_secondary()))
                         .child(
-                            text_input(&dlg.query, type_small())
+                            text_input(&dlg.query, type_detail())
                                 .key("dc-cdm-find")
                                 .label("Find a friend")
                                 .autofocus()
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Find a friend", fg_muted())
+                                .placeholder("Find a friend", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.create_dm.as_mut() {
                                         Some(dlg) => &mut dlg.query,
@@ -323,7 +321,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref err) = dlg.error {
         list = list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -338,7 +336,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
         "Create DM"
     };
     let footer = dc_modal_footer([
-        Btn::secondary("dc-cdm-cancel", "Cancel")
+        Btn::quiet("dc-cdm-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
         Btn::primary("dc-cdm-submit", btn_label)
             .busy(dlg.busy)
@@ -351,11 +349,11 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
             s.discord.chat.create_dm = None
         })
         .label("Select friends")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(header)
-        .body_padding(CARD_PAD_X, 12.0)
+        .body_padding(INSET_X, 12.0)
         .child(list)
         .footer(footer)
         .build(),
@@ -363,6 +361,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
 }
 
 pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let pc = s.discord.chat.poll_creator.as_ref()?;
     let mut answers_col = col().w_full().gap(6.0);
     for (i, ans) in pc.answers.iter().enumerate() {
@@ -374,16 +373,15 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                 .px(10.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
-                .border(1.0, glass_rim())
+                .fill(on_art_fill())
                 .child(
-                    text_input(ans, type_small())
+                    text_input(ans, type_detail())
                         .key(format!("dc-poll-ans-{i}"))
                         .label(format!("Answer {}", i + 1))
                         .grow(1.0)
                         .single_line()
                         .color(FG)
-                        .placeholder(format!("Answer {}", i + 1), fg_muted())
+                        .placeholder(format!("Answer {}", i + 1), fg_secondary())
                         .on_edit(edit_access(move |s: &mut AppState| {
                             match s
                                 .discord
@@ -400,7 +398,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
         );
         if pc.answers.len() > 2 {
             arow = arow.child(
-                IconBtn::danger(
+                IconBtn::destructive(
                     format!("dc-poll-ans-rm-{i}"),
                     format!("Remove answer {}", i + 1),
                     icon_trash(13.0, bad()),
@@ -421,7 +419,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
 
     if pc.answers.len() < 10 {
         answers_col = answers_col.child(
-            Btn::secondary("dc-poll-add-ans", "Add another answer")
+            Btn::quiet("dc-poll-add-ans", "Add another answer")
                 .compact()
                 .icon(icon_plus(12.0, FG))
                 .on_press(|s: &mut AppState| {
@@ -458,7 +456,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
             col()
                 .w_full()
                 .gap(4.0)
-                .child(text("Question").font(type_small()).color(fg_muted()))
+                .child(text("Question").font(type_detail()).color(fg_secondary()))
                 .child(
                     row()
                         .w_full()
@@ -466,8 +464,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                         .px(10.0)
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
+                        .fill(on_art_fill())
                         .child(
                             text_input(&pc.question, type_body())
                                 .key("dc-poll-question")
@@ -476,7 +473,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Enter a question", fg_muted())
+                                .placeholder("Enter a question", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.poll_creator.as_mut() {
                                         Some(p) => &mut p.question,
@@ -490,14 +487,14 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Answers").font(type_small()).color(fg_muted()))
+                .child(text("Answers").font(type_detail()).color(fg_secondary()))
                 .child(answers_col),
         )
         .child(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Duration").font(type_small()).color(fg_muted()))
+                .child(text("Duration").font(type_detail()).color(fg_secondary()))
                 .child(dur_row),
         )
         .child(
@@ -505,7 +502,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                 .w_full()
                 .justify_between()
                 .center_y()
-                .child(text("Allow multiple answers").font(type_small()).color(FG))
+                .child(text("Allow multiple answers").font(type_detail()).color(FG))
                 .child(
                     switch_pill(
                         "dc-poll-multi",
@@ -523,7 +520,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
     if let Some(ref err) = pc.error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -531,7 +528,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
     }
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-poll-cancel", "Cancel")
+        Btn::quiet("dc-poll-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.chat.poll_creator = None),
         Btn::primary("dc-poll-post", if pc.busy { "Posting…" } else { "Post" })
             .busy(pc.busy)
@@ -543,7 +540,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
             s.discord.chat.poll_creator = None
         })
         .label("Create a poll")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Create a poll", "dc-poll-close", |s| {
@@ -580,9 +577,8 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
         .max_w(480.0)
         .padding(14.0)
         .gap(10.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .fill(BG)
-        .border(1.0, glass_rim())
         .child(
             text(poll.question.text.clone().unwrap_or_else(|| "Poll".into()))
                 .font(type_section())
@@ -595,7 +591,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
         card = card.child(
             text("Multiple answers")
                 .font(type_label())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     }
 
@@ -624,9 +620,8 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
             let fill_col = if mine {
                 good().alpha(0.18)
             } else {
-                subtle_fill()
+                placeholder_fill()
             };
-            let border_col = if mine { good().alpha(0.5) } else { hairline() };
             let mut r = row()
                 .w_full()
                 .h(36.0)
@@ -634,8 +629,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 .gap(8.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(fill_col)
-                .border(1.0, border_col);
+                .fill(fill_col);
             if let Some(ref em) = ans.poll_media.emoji {
                 r = r.child(crate::discord_pickers::discord_emoji_el(
                     s, em, 16.0, false, scale,
@@ -644,7 +638,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
             if !label.is_empty() {
                 r = r.child(
                     text(label.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
@@ -659,7 +653,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
             r = r.child(
                 text(format!("{cnt} · {pct}%"))
                     .font(type_label())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
             answers_col = answers_col.child(r);
         } else {
@@ -683,20 +677,12 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 .fill(if picked {
                     good().alpha(0.16)
                 } else {
-                    subtle_fill()
+                    placeholder_fill()
                 })
-                .border(
-                    1.0,
-                    if picked {
-                        good().alpha(0.55)
-                    } else {
-                        hairline()
-                    },
-                )
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
@@ -710,7 +696,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
             if !label.is_empty() {
                 btn = btn.child(
                     text(label.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG)
                         .grow(1.0)
                         .min_w(0.0)
@@ -732,7 +718,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
         let cid = msg.channel_id.clone();
         let mid = msg.id.clone();
         actions = actions.child(
-            Btn::secondary(format!("dc-poll-unvote-{}", msg.id), "Remove vote")
+            Btn::quiet(format!("dc-poll-unvote-{}", msg.id), "Remove vote")
                 .compact()
                 .on_press(move |s: &mut AppState| s.submit_poll_vote(&cid, &mid, Vec::new())),
         );
@@ -741,7 +727,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
         let cid = msg.channel_id.clone();
         let mid = msg.id.clone();
         actions = actions.child(
-            Btn::secondary(format!("dc-poll-end-{}", msg.id), "End poll")
+            Btn::quiet(format!("dc-poll-end-{}", msg.id), "End poll")
                 .compact()
                 .on_press(move |s: &mut AppState| s.end_discord_poll(&cid, &mid)),
         );
@@ -777,12 +763,13 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
             .w_full()
             .justify_between()
             .center_y()
-            .child(text(status).font(type_label()).color(fg_muted()))
+            .child(text(status).font(type_label()).color(fg_secondary()))
             .child(actions),
     )
 }
 
 pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.invite_dialog.as_ref()?;
     if dlg.editing {
         let exp_row = row()
@@ -823,7 +810,11 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 col()
                     .w_full()
                     .gap(6.0)
-                    .child(text("Expire after").font(type_small()).color(fg_muted()))
+                    .child(
+                        text("Expire after")
+                            .font(type_detail())
+                            .color(fg_secondary()),
+                    )
                     .child(exp_row),
             )
             .child(
@@ -832,8 +823,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .gap(6.0)
                     .child(
                         text("Max number of uses")
-                            .font(type_small())
-                            .color(fg_muted()),
+                            .font(type_detail())
+                            .color(fg_secondary()),
                     )
                     .child(uses_row),
             )
@@ -844,7 +835,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .center_y()
                     .child(
                         text("Grant temporary membership")
-                            .font(type_small())
+                            .font(type_detail())
                             .color(FG),
                     )
                     .child(
@@ -857,7 +848,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     ),
             );
         let edit_footer = dc_modal_footer([
-            Btn::secondary("dc-inv-edit-back", "Cancel").on_press(|s: &mut AppState| {
+            Btn::quiet("dc-inv-edit-back", "Cancel").on_press(|s: &mut AppState| {
                 if let Some(ref mut d) = s.discord.chat.invite_dialog {
                     d.editing = false;
                 }
@@ -873,7 +864,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 }
             })
             .label("Server invite link settings")
-            .surface(ExoGlass::Sheet)
+            .material(Material::Raised)
             .width(w)
             .max_h(max_h)
             .header(dc_modal_header_bar(
@@ -905,8 +896,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if friends.is_empty() {
         flist = flist.child(
             text("No friends to invite.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else {
         for f in friends {
@@ -934,14 +925,14 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     ))
                     .child(
                         text(f.name.clone())
-                            .font(type_small())
+                            .font(type_detail())
                             .color(FG)
                             .grow(1.0)
                             .min_w(0.0)
                             .truncate(),
                     )
                     .child(
-                        Btn::secondary(
+                        Btn::quiet(
                             format!("dc-inv-send-{}", f.id),
                             if sent { "Sent" } else { "Invite" },
                         )
@@ -964,8 +955,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     let (w, max_h) = dc_modal_size(s, 460.0, 540.0);
     let mut header_inner = col()
         .w_full()
-        .px(CARD_PAD_X)
-        .pt(CARD_PAD_Y)
+        .px(INSET_X)
+        .pt(INSET_Y)
         .pb(12.0)
         .gap(10.0)
         .child(
@@ -983,10 +974,10 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         "dc-inv-close",
                         "Close invite dialog",
-                        icon_close(14.0, fg_muted()),
+                        icon_close(14.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None),
@@ -996,8 +987,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref ch) = dlg.channel_name {
         header_inner = header_inner.child(
             text(format!("Recipients will join #{ch}"))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
 
@@ -1009,18 +1000,17 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .gap(8.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
-            .child(icon_search(13.0, fg_muted()))
+            .fill(on_art_fill())
+            .child(icon_search(13.0, fg_secondary()))
             .child(
-                text_input(&dlg.query, type_small())
+                text_input(&dlg.query, type_detail())
                     .key("dc-inv-search")
                     .label("Search for friends")
                     .autofocus()
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search for friends", fg_muted())
+                    .placeholder("Search for friends", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.invite_dialog.as_mut() {
                             Some(dlg) => &mut dlg.query,
@@ -1036,8 +1026,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .gap(8.0)
         .child(
             text("Or send a server invite link to a friend")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
         .child(
             row()
@@ -1052,9 +1042,8 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .px(10.0)
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill())
-                        .border(1.0, hairline())
-                        .child(text(link_text).font(type_small()).color(FG).truncate()),
+                        .fill(placeholder_fill())
+                        .child(text(link_text).font(type_detail()).color(FG).truncate()),
                 )
                 .child(
                     Btn::primary("dc-inv-copy", if dlg.copied { "Copied" } else { "Copy" })
@@ -1075,7 +1064,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref err) = dlg.error {
         footer_col = footer_col.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -1094,14 +1083,14 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 } else {
                     "This invite link expires after its set duration."
                 })
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .grow(1.0)
                 .min_w(0.0)
                 .wrap(),
             )
             .child(
-                Btn::quiet("dc-inv-edit-link", "Edit invite link")
+                Btn::plain("dc-inv-edit-link", "Edit invite link")
                     .compact()
                     .on_press(|s: &mut AppState| {
                         if let Some(ref mut d) = s.discord.chat.invite_dialog {
@@ -1116,11 +1105,11 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             s.discord.chat.invite_dialog = None
         })
         .label(heading)
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(header)
-        .body_padding(CARD_PAD_X, 12.0)
+        .body_padding(INSET_X, 12.0)
         .child(flist)
         .footer(dc_modal_footer_row(footer_col))
         .build(),
@@ -1136,6 +1125,7 @@ struct ForwardTarget {
 }
 
 pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.forward_dialog.as_ref()?;
     let q = dlg.query.text.trim().to_lowercase();
     let mut targets: Vec<ForwardTarget> = Vec::new();
@@ -1195,8 +1185,8 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .fill(if on { selected_fill() } else { TRANSPARENT })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .cursor(Cursor::Pointer)
             .hit()
             .press_on_down()
@@ -1214,12 +1204,12 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 scale,
             ));
         } else {
-            r = r.child(icon_hash(14.0, fg_muted()));
+            r = r.child(icon_hash(14.0, fg_secondary()));
         }
         r = r
             .child(
                 text(t.name)
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG)
                     .grow(1.0)
                     .min_w(0.0)
@@ -1227,8 +1217,8 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             )
             .child(
                 text(t.place.unwrap_or_default())
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             );
         if on {
             r = r.child(icon_check(14.0, good()));
@@ -1242,8 +1232,8 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .child(
             col()
                 .w_full()
-                .px(CARD_PAD_X)
-                .pt(CARD_PAD_Y)
+                .px(INSET_X)
+                .pt(INSET_Y)
                 .pb(12.0)
                 .gap(10.0)
                 .child(
@@ -1254,10 +1244,10 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .gap(10.0)
                         .child(text("Forward to").font(type_title()).color(FG))
                         .child(
-                            IconBtn::quiet(
+                            IconBtn::plain(
                                 "dc-fwd-close",
                                 "Close forward dialog",
-                                icon_close(14.0, fg_muted()),
+                                icon_close(14.0, fg_secondary()),
                             )
                             .compact()
                             .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
@@ -1271,18 +1261,17 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .gap(8.0)
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
-                        .child(icon_search(13.0, fg_muted()))
+                        .fill(on_art_fill())
+                        .child(icon_search(13.0, fg_secondary()))
                         .child(
-                            text_input(&dlg.query, type_small())
+                            text_input(&dlg.query, type_detail())
                                 .key("dc-fwd-search")
                                 .label("Search conversations")
                                 .autofocus()
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("Search", fg_muted())
+                                .placeholder("Search", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.forward_dialog.as_mut() {
                                         Some(dlg) => &mut dlg.query,
@@ -1302,16 +1291,15 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .px(10.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(on_art_fill())
             .child(
-                text_input(&dlg.note, type_small())
+                text_input(&dlg.note, type_detail())
                     .key("dc-fwd-note")
                     .label("Optional message")
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Add an optional message", fg_muted())
+                    .placeholder("Add an optional message", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.forward_dialog.as_mut() {
                             Some(dlg) => &mut dlg.note,
@@ -1324,7 +1312,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref err) = dlg.error {
         footer_col = footer_col.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -1336,7 +1324,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .justify_end()
             .gap(8.0)
             .child(
-                Btn::secondary("dc-fwd-cancel", "Cancel")
+                Btn::quiet("dc-fwd-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
             )
             .child(
@@ -1352,11 +1340,11 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             s.discord.chat.forward_dialog = None
         })
         .label("Forward to")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(header)
-        .body_padding(CARD_PAD_X, 12.0)
+        .body_padding(INSET_X, 12.0)
         .child(list)
         .footer(dc_modal_footer_row(footer_col))
         .build(),
@@ -1364,6 +1352,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
 }
 
 pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.new_thread_dialog.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 400.0, 320.0);
     let mut body = col().w_full().gap(10.0).child(
@@ -1373,8 +1362,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
             .px(10.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(on_art_fill())
             .child(
                 text_input(&dlg.name, type_body())
                     .key("dc-new-thread-name")
@@ -1383,7 +1371,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Thread name", fg_muted())
+                    .placeholder("Thread name", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         match s.discord.chat.new_thread_dialog.as_mut() {
                             Some(dlg) => &mut dlg.name,
@@ -1397,7 +1385,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
     if let Some(ref err) = dlg.error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -1405,7 +1393,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
     }
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-nt-cancel", "Cancel")
+        Btn::quiet("dc-nt-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.chat.new_thread_dialog = None),
         Btn::primary(
             "dc-nt-create",
@@ -1421,7 +1409,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
             s.discord.chat.new_thread_dialog = None
         })
         .label("Create thread")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Create thread", "dc-nt-close", |s| {
@@ -1434,6 +1422,7 @@ pub fn new_thread_dialog_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.report_dialog.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 440.0, 560.0);
     let mut body = col().w_full().gap(12.0).child(
@@ -1442,12 +1431,12 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
             .padding(10.0)
             .gap(4.0)
             .radius(RADIUS_SMALL)
-            .fill(subtle_fill())
-            .child(text(dlg.author_name.clone()).font(type_small()).color(FG))
+            .fill(placeholder_fill())
+            .child(text(dlg.author_name.clone()).font(type_detail()).color(FG))
             .child(
                 text(dlg.preview.clone())
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             ),
@@ -1485,11 +1474,10 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                     .center_y()
                     .radius(RADIUS_SMALL)
                     .fill(if active { selected_fill() } else { TRANSPARENT })
-                    .border(1.0, if active { glass_rim() } else { hairline() })
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -1499,7 +1487,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                             d.selected_reason = r_s.clone();
                         }
                     })
-                    .child(text(reason).font(type_small()).color(FG))
+                    .child(text(reason).font(type_detail()).color(FG))
                     .child(if active {
                         icon_check(13.0, good())
                     } else {
@@ -1511,7 +1499,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
         if let Some(ref err) = dlg.error {
             body = body.child(
                 text(err.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(bad())
                     .w_full()
                     .wrap(),
@@ -1522,11 +1510,11 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
             .justify_end()
             .gap(8.0)
             .child(
-                Btn::secondary("dc-rep-cancel", "Cancel")
+                Btn::quiet("dc-rep-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.discord.chat.report_dialog = None),
             )
             .child(
-                Btn::danger(
+                Btn::destructive(
                     "dc-rep-send",
                     if dlg.busy {
                         "Submitting…"
@@ -1545,7 +1533,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
             s.discord.chat.report_dialog = None
         })
         .label("Report message")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Report message", "dc-rep-close", |s| {
@@ -1558,13 +1546,14 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let draft = s.discord.chat.modifying_attachment.as_ref()?;
     let (w, max_h) = dc_modal_size(s, 420.0, 460.0);
     let mut body = col().w_full().gap(12.0).child(
         col()
             .w_full()
             .gap(4.0)
-            .child(text("Filename").font(type_small()).color(fg_muted()))
+            .child(text("Filename").font(type_detail()).color(fg_secondary()))
             .child(
                 row()
                     .w_full()
@@ -1572,10 +1561,9 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
                     .px(10.0)
                     .center_y()
                     .radius(RADIUS_SMALL)
-                    .fill(glass_control_fill())
-                    .border(1.0, glass_rim())
+                    .fill(on_art_fill())
                     .child(
-                        text_input(&draft.name, type_small())
+                        text_input(&draft.name, type_detail())
                             .key("dc-mod-att-name")
                             .label("Filename")
                             .autofocus()
@@ -1599,23 +1587,22 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
                 .gap(4.0)
                 .child(
                     text("Description (alt text)")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
                 .child(
                     el().w_full()
                         .px(10.0)
                         .py(8.0)
                         .radius(RADIUS_SMALL)
-                        .fill(glass_control_fill())
-                        .border(1.0, glass_rim())
+                        .fill(on_art_fill())
                         .child(rune::auto_grow(
-                            text_input(&draft.description, type_small())
+                            text_input(&draft.description, type_detail())
                                 .key("dc-mod-att-desc")
                                 .label("Description")
                                 .w_full()
                                 .color(FG)
-                                .placeholder("Add a description", fg_muted())
+                                .placeholder("Add a description", fg_secondary())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.modifying_attachment.as_mut() {
                                         Some(draft) => &mut draft.description,
@@ -1634,7 +1621,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
             .w_full()
             .justify_between()
             .center_y()
-            .child(text("Mark as spoiler").font(type_small()).color(FG))
+            .child(text("Mark as spoiler").font(type_detail()).color(FG))
             .child(
                 switch_pill("dc-mod-att-spoiler", "Mark as spoiler", draft.spoiler).on_press(
                     |s: &mut AppState| {
@@ -1647,7 +1634,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
     );
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-mod-att-cancel", "Cancel")
+        Btn::quiet("dc-mod-att-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.chat.modifying_attachment = None),
         Btn::primary("dc-mod-att-save", "Save")
             .on_press(|s: &mut AppState| s.save_modify_attachment()),
@@ -1658,7 +1645,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
             s.discord.chat.modifying_attachment = None
         })
         .label("Modify attachment")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar(
@@ -1673,6 +1660,7 @@ pub fn modify_attachment_overlay(s: &AppState) -> Option<El> {
 }
 
 pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let dlg = s.discord.chat.profile_dialog.as_ref()?;
     let me_id = s.discord.home.me.as_ref().map(|m| m.id.as_str());
     let is_me = me_id == Some(dlg.user_id.as_str());
@@ -1732,7 +1720,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 .or(p.user.accent_color)
         })
         .map(|c| hex(c, 1.0))
-        .unwrap_or_else(subtle_fill);
+        .unwrap_or_else(placeholder_fill);
 
     let status_dot = dlg
         .extras
@@ -1762,7 +1750,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     }
     banner = banner.child(
         el().pin(None, Some(10.0), Some(10.0), None).child(
-            IconBtn::secondary("dc-pf-close", "Close profile", icon_close(13.0, FG))
+            IconBtn::quiet("dc-pf-close", "Close profile", icon_close(13.0, FG))
                 .compact()
                 .on_press(|s: &mut AppState| s.discord.chat.profile_dialog = None),
         ),
@@ -1785,14 +1773,14 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         ));
         if rel == 0 {
             actions = actions.child(
-                Btn::secondary("dc-pf-add-btn", "Add friend")
+                Btn::quiet("dc-pf-add-btn", "Add friend")
                     .compact()
                     .icon(icon_user_plus(13.0, FG))
                     .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         } else if rel == 3 {
             actions = actions.child(
-                Btn::secondary("dc-pf-acc-btn", "Accept")
+                Btn::quiet("dc-pf-acc-btn", "Accept")
                     .compact()
                     .icon(icon_check(13.0, good()))
                     .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
@@ -1801,7 +1789,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     }
     if !dlg.full {
         actions = actions.child(
-            Btn::secondary("dc-pf-full-btn", "Full profile")
+            Btn::quiet("dc-pf-full-btn", "Full profile")
                 .compact()
                 .on_press(|s: &mut AppState| {
                     let uid = s
@@ -1850,7 +1838,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .w_full()
             .gap(2.0)
             .child(text(display_name.clone()).font(type_section()).color(FG))
-            .child(text(sub_line).font(type_small()).color(fg_muted())),
+            .child(text(sub_line).font(type_detail()).color(fg_secondary())),
     );
 
     if let Some(ref prof) = dlg.profile {
@@ -1865,8 +1853,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .gap(5.0)
                     .center_y()
                     .radius(RADIUS_PILL)
-                    .fill(subtle_fill())
-                    .border(1.0, hairline());
+                    .fill(placeholder_fill());
                 if let Some(img) = s.remote_image_sized(&icon_url, 16.0, scale) {
                     chip = chip.child(
                         el().size(16.0, 16.0)
@@ -1875,8 +1862,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 }
                 chip = chip.child(
                     text(b.description.clone())
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 );
                 brow = brow.child(chip);
             }
@@ -1940,7 +1927,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             );
             body = body.child(
                 row().gap(8.0).child(
-                    Btn::quiet("dc-pf-mutual-btn", mutual_label)
+                    Btn::plain("dc-pf-mutual-btn", mutual_label)
                         .aria_label("View mutual friends and servers")
                         .compact()
                         .on_press(|s: &mut AppState| {
@@ -1976,27 +1963,26 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .justify_between()
                         .center_y()
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill())
-                        .border(1.0, hairline())
+                        .fill(placeholder_fill())
                         .child(
                             col()
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .child(
                                     text(voice.channel.clone())
-                                        .font(type_small())
+                                        .font(type_detail())
                                         .color(FG)
                                         .truncate(),
                                 )
                                 .child(
                                     text(voice.guild.clone())
-                                        .font(type_small())
-                                        .color(fg_muted())
+                                        .font(type_detail())
+                                        .color(fg_secondary())
                                         .truncate(),
                                 ),
                         )
                         .child(
-                            Btn::secondary("dc-pf-join-vc", "Join voice")
+                            Btn::quiet("dc-pf-join-vc", "Join voice")
                                 .compact()
                                 .on_press(move |s: &mut AppState| {
                                     s.discord.chat.profile_dialog = None;
@@ -2017,7 +2003,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     col()
                         .w_full()
                         .gap(4.0)
-                        .child(text("About me").font(type_small()).color(fg_muted()))
+                        .child(text("About me").font(type_detail()).color(fg_secondary()))
                         .child(discord_md::render_markdown_full(
                             &bio_s,
                             &[],
@@ -2043,13 +2029,12 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .gap(6.0)
                             .center_y()
                             .radius(RADIUS_SMALL)
-                            .fill(subtle_fill())
-                            .border(1.0, hairline())
-                            .child(text(acc.name.clone()).font(type_small()).color(FG))
+                            .fill(placeholder_fill())
+                            .child(text(acc.name.clone()).font(type_detail()).color(FG))
                             .child(if acc.verified {
                                 icon_check(11.0, good())
                             } else {
-                                icon_external(11.0, fg_muted())
+                                icon_external(11.0, fg_secondary())
                             }),
                     );
                 }
@@ -2057,7 +2042,11 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     col()
                         .w_full()
                         .gap(4.0)
-                        .child(text("Connections").font(type_small()).color(fg_muted()))
+                        .child(
+                            text("Connections")
+                                .font(type_detail())
+                                .color(fg_secondary()),
+                        )
                         .child(conns),
                 );
             }
@@ -2066,7 +2055,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 let mut note_sec = col()
                     .w_full()
                     .gap(4.0)
-                    .child(text("Note").font(type_small()).color(fg_muted()))
+                    .child(text("Note").font(type_detail()).color(fg_secondary()))
                     .child(
                         row()
                             .w_full()
@@ -2080,16 +2069,15 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                     .px(10.0)
                                     .center_y()
                                     .radius(RADIUS_SMALL)
-                                    .fill(glass_control_fill())
-                                    .border(1.0, glass_rim())
+                                    .fill(on_art_fill())
                                     .child(
-                                        text_input(&dlg.note, type_small())
+                                        text_input(&dlg.note, type_detail())
                                             .key("dc-pf-note-in")
                                             .label("Note")
                                             .grow(1.0)
                                             .single_line()
                                             .color(FG)
-                                            .placeholder("Add a note", fg_muted())
+                                            .placeholder("Add a note", fg_secondary())
                                             .on_edit(edit_access(|s: &mut AppState| {
                                                 match s.discord.chat.profile_dialog.as_mut() {
                                                     Some(dlg) => &mut dlg.note,
@@ -2110,7 +2098,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 if let Some(ref ne) = dlg.note_error {
                     note_sec = note_sec.child(
                         text(ne.clone())
-                            .font(type_small())
+                            .font(type_detail())
                             .color(bad())
                             .w_full()
                             .wrap(),
@@ -2125,15 +2113,15 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 None => {
                     flist = flist.child(
                         text("Loading mutual friends…")
-                            .font(type_small())
-                            .color(fg_muted()),
+                            .font(type_detail())
+                            .color(fg_secondary()),
                     );
                 }
                 Some(list) if list.is_empty() => {
                     flist = flist.child(
                         text("No friends in common.")
-                            .font(type_small())
-                            .color(fg_muted()),
+                            .font(type_detail())
+                            .color(fg_secondary()),
                     );
                 }
                 Some(list) => {
@@ -2163,8 +2151,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 .radius(RADIUS_SMALL)
                                 .hover(hover_fill())
                                 .press(pressed_fill())
-                                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                .motion(SPRING_QUICK)
+                                .hover_motion(MOTION_IN, MOTION_OUT)
+                                .motion(MOTION_OUT)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
@@ -2192,7 +2180,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                     false,
                                     scale,
                                 ))
-                                .child(text(name).font(type_small()).color(FG)),
+                                .child(text(name).font(type_detail()).color(FG)),
                         );
                     }
                 }
@@ -2226,8 +2214,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             .radius(RADIUS_SMALL)
                             .hover(hover_fill())
                             .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
-                            .motion(SPRING_QUICK)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
+                            .motion(MOTION_OUT)
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
@@ -2252,14 +2240,14 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                     .min_w(0.0)
                                     .child(
                                         text(g.name.clone())
-                                            .font(type_small())
+                                            .font(type_detail())
                                             .color(FG)
                                             .truncate(),
                                     )
                                     .child(
                                         text(mg.nick.clone().unwrap_or_default())
-                                            .font(type_small())
-                                            .color(fg_muted())
+                                            .font(type_detail())
+                                            .color(fg_secondary())
                                             .truncate(),
                                     ),
                             ),
@@ -2269,8 +2257,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             if count == 0 {
                 slist = slist.child(
                     text("No servers in common.")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 );
             }
             body = body.child(slist);
@@ -2280,7 +2268,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     if let Some(ref err) = dlg.error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -2288,8 +2276,8 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     } else if dlg.loading && dlg.profile.is_none() {
         body = body.child(
             text("Loading profile…")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
 
@@ -2304,7 +2292,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             s.discord.chat.profile_dialog = None;
         })
         .label(format!("Profile: {display_name}"))
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(width)
         .max_h(height)
         .header(banner)
@@ -2355,7 +2343,7 @@ fn profile_roles_section(s: &AppState) -> El {
         let dot_color = color_hex
             .as_deref()
             .and_then(parse_hex_color)
-            .unwrap_or_else(fg_muted);
+            .unwrap_or_else(fg_secondary);
         let mut chip = row()
             .key(format!("dc-pf-role-{rid}"))
             .h(28.0)
@@ -2364,10 +2352,9 @@ fn profile_roles_section(s: &AppState) -> El {
             .gap(5.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(subtle_fill())
-            .border(1.0, hairline())
+            .fill(placeholder_fill())
             .child(el().size(8.0, 8.0).radius(4.0).fill(dot_color))
-            .child(text(name.clone()).font(type_small()).color(FG));
+            .child(text(name.clone()).font(type_detail()).color(FG));
         if removable {
             let rid_rm = rid.clone();
             let role_busy = dlg.role_busy;
@@ -2386,12 +2373,12 @@ fn profile_roles_section(s: &AppState) -> El {
                     Cursor::Pointer
                 })
                 .hit()
-                .motion(SPRING_QUICK);
+                .motion(MOTION_OUT);
             if !role_busy {
                 rm = rm
-                    .hover(danger_hover_fill())
-                    .press(danger_press_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover(hover_fill())
+                    .press(pressed_fill())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(PRESS_SCALE)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -2399,14 +2386,14 @@ fn profile_roles_section(s: &AppState) -> El {
             } else {
                 rm = rm.opacity(DISABLED_ALPHA);
             }
-            chip = chip.child(rm.child(icon_close(10.0, fg_muted())));
+            chip = chip.child(rm.child(icon_close(10.0, fg_secondary())));
         }
         chips = chips.child(chip);
     }
 
     if editable {
         chips = chips.child(
-            IconBtn::secondary("dc-pf-role-add", "Add role", icon_plus(12.0, FG))
+            IconBtn::quiet("dc-pf-role-add", "Add role", icon_plus(12.0, FG))
                 .compact()
                 .expanded(dlg.role_picker_open)
                 .on_press_tx(|s: &mut AppState, tx| {
@@ -2427,7 +2414,7 @@ fn profile_roles_section(s: &AppState) -> El {
     let mut sec = col()
         .w_full()
         .gap(6.0)
-        .child(text("Roles").font(type_small()).color(fg_muted()))
+        .child(text("Roles").font(type_detail()).color(fg_secondary()))
         .child(chips);
 
     if dlg.role_picker_open
@@ -2451,7 +2438,7 @@ fn profile_roles_section(s: &AppState) -> El {
                 .color
                 .as_deref()
                 .and_then(parse_hex_color)
-                .unwrap_or_else(fg_muted);
+                .unwrap_or_else(fg_secondary);
             let mut opt = row()
                 .key(format!("dc-pf-ropt-{}", choice.id))
                 .role("option")
@@ -2470,12 +2457,12 @@ fn profile_roles_section(s: &AppState) -> El {
                     Cursor::Pointer
                 })
                 .hit()
-                .motion(SPRING_QUICK);
+                .motion(MOTION_OUT);
             if !role_busy {
                 opt = opt
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(ROW_PRESS_SCALE)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -2485,7 +2472,7 @@ fn profile_roles_section(s: &AppState) -> El {
             }
             opts = opts.child(
                 opt.child(el().size(8.0, 8.0).radius(4.0).fill(dot))
-                    .child(text(choice.name.clone()).font(type_small()).color(FG)),
+                    .child(text(choice.name.clone()).font(type_detail()).color(FG)),
             );
         }
         sec = sec.child(
@@ -2495,17 +2482,16 @@ fn profile_roles_section(s: &AppState) -> El {
                 .padding(8.0)
                 .gap(6.0)
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, glass_rim())
+                .fill(placeholder_fill())
                 .child(
-                    text_input(&dlg.role_query, type_small())
+                    text_input(&dlg.role_query, type_detail())
                         .key("dc-pf-role-q")
                         .label("Find a role")
                         .autofocus()
                         .w_full()
                         .single_line()
                         .color(FG)
-                        .placeholder("Find a role", fg_muted())
+                        .placeholder("Find a role", fg_secondary())
                         .on_edit(edit_access(|s: &mut AppState| {
                             match s.discord.chat.profile_dialog.as_mut() {
                                 Some(dlg) => &mut dlg.role_query,
@@ -2520,7 +2506,7 @@ fn profile_roles_section(s: &AppState) -> El {
     if let Some(ref err) = dlg.role_error {
         sec = sec.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -2562,8 +2548,8 @@ mod tests {
         s.chrome.top_bar_width = 1280.0;
         s.chrome.window_height = 800.0;
         let (w, h) = dc_modal_size(&s, 1500.0, 1100.0);
-        assert!(w <= 1280.0 - 2.0 * PAGE_GUTTER + 0.5);
-        assert!(h <= 800.0 - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER + 0.5);
+        assert!(w <= 1280.0 - 2.0 * PAGE_X + 0.5);
+        assert!(h <= 800.0 - TOP_BAR_H - 2.0 * PAGE_X + 0.5);
     }
 
     #[test]
@@ -2833,14 +2819,14 @@ mod tests {
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_discord_phase_b_proof() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: String, (w, h): (u32, u32), setup: &dyn Fn(&mut AppState)| {
             let mut state = demo_discord_base();
@@ -2853,8 +2839,7 @@ mod tests {
                 (w as f32, h as f32),
                 rune::Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

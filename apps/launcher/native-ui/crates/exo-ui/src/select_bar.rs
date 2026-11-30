@@ -1,9 +1,9 @@
 use crate::library_state::format_bytes_short;
 use crate::state::{AppState, InputMode};
 use exo_kit::{
-    Btn, ExoGlass, FG, GlassBackdrop, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG, RADIUS_PILL,
-    SPRING_BASE, SPRING_QUICK, apply_glass_over, bad, context_menu_layers, float_line, icon_eye,
-    icon_eye_off, icon_folder, icon_folder_plus, icon_trash, type_control,
+    Btn, FG, Ground, MOTION_IN, MOTION_OUT, Material, MenuAnchor, MenuEntry, MenuItem, PRIMARY_FG,
+    bad, context_menu_layers, hairline, icon_eye, icon_eye_off, icon_folder, icon_folder_plus,
+    icon_trash, material, type_control,
 };
 use rune::{Align, El, Side, SpringPair, Transition, Tx, el, row, text};
 use std::rc::Rc;
@@ -55,7 +55,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     } else {
         icon_eye_off(15.0, FG)
     };
-    let hide_btn = Btn::secondary(
+    let hide_btn = Btn::quiet(
         "select-bar-hide",
         if hidden_view {
             "Unhide games"
@@ -67,7 +67,7 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
     .disabled(count == 0)
     .on_press(|s: &mut AppState| s.bulk_hide_picked());
 
-    let mut bar = apply_glass_over(
+    let mut bar = material(
         row()
             .key("library-select-bar")
             .role("toolbar")
@@ -77,12 +77,11 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
             .pr(10.0)
             .gap(6.0)
             .center_y()
-            .radius(RADIUS_PILL)
-            .motion(SPRING_BASE)
+            .motion(MOTION_IN)
             .transition(
                 Transition::offset(0.0, 8.0)
                     .combined(Transition::opacity())
-                    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                    .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
             )
             .child(
                 el().min_w(96.0)
@@ -90,12 +89,12 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
                     .child(text(count_label).font(type_control()).color(FG)),
             )
             .child(hide_btn),
-        ExoGlass::Bar,
-        GlassBackdrop::Black,
+        Material::Bar,
+        Ground::Void,
     );
 
     if !hidden_view {
-        let folder_btn = Btn::secondary("select-bar-folder", "Add to folder")
+        let folder_btn = Btn::quiet("select-bar-folder", "Add to folder")
             .icon(icon_folder(15.0, FG))
             .disabled(count == 0)
             .expanded(s.lib.select_folder_menu_open)
@@ -113,9 +112,8 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
         } else {
             action_label.to_string()
         };
-        let btn = Btn::danger("select-bar-uninstall", btn_label)
+        let btn = Btn::destructive("select-bar-uninstall", btn_label)
             .icon(icon_trash(15.0, if armed { PRIMARY_FG } else { bad() }))
-            .armed(armed)
             .on_press_tx(|s: &mut AppState, tx| {
                 if s.is_confirm_armed(CONFIRM_KEY) {
                     s.disarm_confirm();
@@ -127,12 +125,12 @@ pub fn select_bar_overlay(s: &AppState) -> Vec<El> {
         bar = bar.child(btn);
     }
 
-    let rule = el().w(1.0).h(20.0).mx(4.0).fill(float_line());
+    let rule = el().w(1.0).h(20.0).mx(4.0).fill(hairline());
     let all_or_clear = if count < total {
-        Btn::secondary("select-bar-all", "Select all games")
+        Btn::quiet("select-bar-all", "Select all games")
             .on_press(|s: &mut AppState| s.pick_all_visible())
     } else {
-        Btn::secondary("select-bar-clear", "Clear selection").on_press(|s: &mut AppState| {
+        Btn::quiet("select-bar-clear", "Clear selection").on_press(|s: &mut AppState| {
             s.lib.picked.clear();
             s.lib.pick_anchor = None;
         })

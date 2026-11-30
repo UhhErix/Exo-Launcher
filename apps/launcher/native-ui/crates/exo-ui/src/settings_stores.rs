@@ -1,5 +1,5 @@
 use crate::pc_state::SettingsSection;
-use crate::settings_shell::{Group, SetRow, card_note, controls, divider, settings_card};
+use crate::settings_shell::{Group, SetRow, controls, divider, row_note, settings_card};
 use crate::settings_state::{
     RIOT_PRIVACY_URL, SteamSignInMode, StoreActionKind, account_name, available_store_rows,
     baseline_summary_parts, can_connect_store, can_open_store_client, is_valid_riot_id,
@@ -8,10 +8,10 @@ use crate::settings_state::{
 };
 use crate::state::{AppState, InputMode};
 use exo_kit::{
-    BG, Btn, ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_PANEL, RADIUS_SMALL,
-    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, control_border,
-    fg_muted, glass_still_control_fill, good, icon_chevron_down, nested_radius, scaled,
-    store_logo_or_fallback, type_body, type_section, type_small,
+    BG, Btn, ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_FIELD, RADIUS_SMALL,
+    SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, control_fill,
+    fg_secondary, good, icon_chevron_down, scaled, store_logo_or_fallback, type_body, type_detail,
+    type_section,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -25,7 +25,7 @@ use rune::{
 use serde_json::{Value, json};
 use std::rc::Rc;
 
-const QR_TILE_RADIUS: f32 = nested_radius(RADIUS_PANEL, 1.0, SETTINGS_ROW_PAD_X);
+const QR_TILE_RADIUS: f32 = RADIUS_FIELD;
 
 fn field_box(input: El, w: Option<f32>) -> El {
     let mut r = row()
@@ -34,8 +34,7 @@ fn field_box(input: El, w: Option<f32>) -> El {
         .center_y()
         .cursor(Cursor::Text)
         .radius(RADIUS_SMALL)
-        .fill(glass_still_control_fill())
-        .border(1.0, control_border())
+        .fill(control_fill())
         .child(input);
     if let Some(width) = w {
         r = r.w(width);
@@ -441,15 +440,13 @@ fn steam_library_panel(s: &AppState) -> El {
                         .size(160.0, 160.0)
                         .radius(QR_TILE_RADIUS)
                         .fill(BG)
-                        .border(1.0, control_border())
                         .center()
-                        .child(text("Invalid QR").font(type_small()).color(fg_muted())),
+                        .child(text("Invalid QR").font(type_detail()).color(fg_secondary())),
                 }
             } else if ended {
                 el().size(160.0, 160.0)
                     .radius(QR_TILE_RADIUS)
                     .fill(BG)
-                    .border(1.0, control_border())
                     .center()
                     .child(
                         Btn::primary("steam-qr-new", "Get a new code")
@@ -460,9 +457,12 @@ fn steam_library_panel(s: &AppState) -> El {
                 el().size(160.0, 160.0)
                     .radius(QR_TILE_RADIUS)
                     .fill(BG)
-                    .border(1.0, control_border())
                     .center()
-                    .child(text("Getting code…").font(type_small()).color(fg_muted()))
+                    .child(
+                        text("Getting code…")
+                            .font(type_detail())
+                            .color(fg_secondary()),
+                    )
             };
 
             let mut steps = col()
@@ -477,27 +477,27 @@ fn steam_library_panel(s: &AppState) -> El {
                 )
                 .child(
                     text("1. Open the Steam app on your phone.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .wrap(),
                 )
                 .child(
                     text("2. Tap the scan button in the app.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .wrap(),
                 )
                 .child(
                     text("3. Point it at this code and approve the sign-in.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .wrap(),
                 );
             if ended {
                 let err = step
                     .and_then(|st| st.message.clone())
                     .unwrap_or_else(|| "Couldn’t start sign-in. Try again.".into());
-                steps = steps.child(text(err).font(type_small()).color(bad()).wrap());
+                steps = steps.child(text(err).font(type_detail()).color(bad()).wrap());
             }
 
             row()
@@ -529,8 +529,8 @@ fn steam_library_panel(s: &AppState) -> El {
                                     .box_size(40.0, 44.0)
                                     .gap(8.0)
                                     .radius(RADIUS_SMALL)
-                                    .fill(glass_still_control_fill())
-                                    .border(control_border(), FG)
+                                    .fill(control_fill())
+                                    .border(exo_kit::TRANSPARENT, FG)
                                     .color(FG)
                                     .text_style(TextStyle::new(scaled(16.0), 600.0))
                                     .disabled(busy)
@@ -563,7 +563,7 @@ fn steam_library_panel(s: &AppState) -> El {
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .gap(4.0)
-                                .child(text("Username").font(type_small()).color(fg_muted()))
+                                .child(text("Username").font(type_detail()).color(fg_secondary()))
                                 .child(field_box(
                                     text_input(&s.wp4.steam_user, type_body())
                                         .key("steam-user-input")
@@ -582,7 +582,7 @@ fn steam_library_panel(s: &AppState) -> El {
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .gap(4.0)
-                                .child(text("Password").font(type_small()).color(fg_muted()))
+                                .child(text("Password").font(type_detail()).color(fg_secondary()))
                                 .child(field_box(
                                     PasswordInput::new(&s.wp4.steam_pass, type_body())
                                         .key("steam-pass-input")
@@ -603,22 +603,22 @@ fn steam_library_panel(s: &AppState) -> El {
                     let err = step
                         .and_then(|st| st.message.clone())
                         .unwrap_or_else(|| "Couldn’t start sign-in. Try again.".into());
-                    form = form.child(text(err).font(type_small()).color(bad()).wrap());
+                    form = form.child(text(err).font(type_detail()).color(bad()).wrap());
                 }
                 form.child(row().child(btn))
             } else {
                 text("Signing in to Steam…")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
             }
         }
     };
 
     let mode_switch = if mode == SteamSignInMode::Qr {
-        Btn::secondary("steam-use-pass", "Use a password instead")
+        Btn::quiet("steam-use-pass", "Use a password instead")
             .on_press(|s: &mut AppState| s.wp4_steam_switch_mode(SteamSignInMode::Password))
     } else {
-        Btn::secondary("steam-use-qr", "Scan a code instead")
+        Btn::quiet("steam-use-qr", "Scan a code instead")
             .on_press(|s: &mut AppState| s.wp4_steam_switch_mode(SteamSignInMode::Qr))
     };
 
@@ -632,7 +632,7 @@ fn steam_library_panel(s: &AppState) -> El {
         .child(body)
         .child(
             row().gap(8.0).center_y().child(mode_switch).child(
-                Btn::secondary("steam-panel-cancel", "Cancel")
+                Btn::quiet("steam-panel-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.wp4_steam_close_panel()),
             ),
         )
@@ -666,7 +666,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
     let control = if editing {
         let next_save = draft.clone();
         let saved_cancel = saved_id.clone();
-        let save_btn = Btn::secondary("set-riot-save", "Save Riot ID")
+        let save_btn = Btn::quiet("set-riot-save", "Save Riot ID")
             .disabled(!ready || busy)
             .on_press(move |s: &mut AppState| {
                 s.wp4_save_riot_id(next_save.clone());
@@ -681,13 +681,13 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("Name#TAG", fg_muted())
+                    .placeholder("Name#TAG", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_draft)),
                 Some(180.0),
             ))
             .child(save_btn);
         if !saved_id.is_empty() {
-            r = r.child(Btn::secondary("set-riot-cancel", "Cancel").on_press(
+            r = r.child(Btn::quiet("set-riot-cancel", "Cancel").on_press(
                 move |s: &mut AppState| {
                     s.wp4.riot_draft = TextEdit::new(&saved_cancel);
                     s.wp4.riot_editing = false;
@@ -699,9 +699,9 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
         row()
             .gap(8.0)
             .center_y()
-            .child(text(saved_id.clone()).font(type_small()).color(good()))
+            .child(text(saved_id.clone()).font(type_detail()).color(good()))
             .child(
-                Btn::secondary("set-riot-replace", "Replace Riot ID")
+                Btn::quiet("set-riot-replace", "Replace Riot ID")
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
                         s.wp4.riot_draft = TextEdit::new(&saved_id);
@@ -709,7 +709,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
                     }),
             )
             .child(
-                Btn::secondary("set-riot-remove", "Remove Riot ID")
+                Btn::quiet("set-riot-remove", "Remove Riot ID")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_save_riot_id(String::new())),
             )
@@ -749,52 +749,52 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
         let t = parse_hours_input(&s.wp4.riot_tft_input.text);
         let ready =
             matches!((v, l, t), (Ok(a), Ok(b), Ok(c)) if a.is_some() || b.is_some() || c.is_some());
-        let save_btn = Btn::secondary("set-riot-base-save", "Save starting hours")
+        let save_btn = Btn::quiet("set-riot-base-save", "Save starting hours")
             .disabled(!ready || busy)
             .on_press(|s: &mut AppState| s.wp4_save_riot_baseline());
         row()
             .gap(6.0)
             .center_y()
             .child(field_box(
-                text_input(&s.wp4.riot_val_input, type_small())
+                text_input(&s.wp4.riot_val_input, type_detail())
                     .key("set-riot-val")
                     .label("VALORANT starting hours")
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("VALORANT (h)", fg_muted())
+                    .placeholder("VALORANT (h)", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_val_input)),
                 Some(96.0),
             ))
             .child(field_box(
-                text_input(&s.wp4.riot_lol_input, type_small())
+                text_input(&s.wp4.riot_lol_input, type_detail())
                     .key("set-riot-lol")
                     .label("League of Legends starting hours")
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("League (h)", fg_muted())
+                    .placeholder("League (h)", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_lol_input)),
                 Some(88.0),
             ))
             .child(field_box(
-                text_input(&s.wp4.riot_tft_input, type_small())
+                text_input(&s.wp4.riot_tft_input, type_detail())
                     .key("set-riot-tft")
                     .label("Teamfight Tactics starting hours")
                     .w_full()
                     .single_line()
                     .color(FG)
-                    .placeholder("TFT (h)", fg_muted())
+                    .placeholder("TFT (h)", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| &mut s.wp4.riot_tft_input)),
                 Some(76.0),
             ))
             .child(save_btn)
             .child(
-                Btn::secondary("set-riot-base-privacy", "Request export")
+                Btn::quiet("set-riot-base-privacy", "Request export")
                     .on_press(|s: &mut AppState| s.wp4_open_url(RIOT_PRIVACY_URL)),
             )
             .child(
-                Btn::secondary("set-riot-base-cancel", "Cancel")
+                Btn::quiet("set-riot-base-cancel", "Cancel")
                     .on_press(|s: &mut AppState| s.wp4.riot_hours_editing = false),
             )
     } else {
@@ -802,17 +802,17 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
             .gap(8.0)
             .center_y()
             .child(
-                Btn::secondary("set-riot-sync-hours", "Sync hours")
+                Btn::quiet("set-riot-sync-hours", "Sync hours")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_sync_riot_hours()),
             )
             .child(
-                Btn::secondary("set-riot-import-export", "Import export")
+                Btn::quiet("set-riot-import-export", "Import export")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_import_riot_export()),
             )
             .child(
-                Btn::secondary("set-riot-edit-hours", "Edit")
+                Btn::quiet("set-riot-edit-hours", "Edit")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4_begin_riot_hours_edit()),
             )
@@ -849,7 +849,7 @@ pub fn stores_section(s: &AppState) -> Group {
     let accounts = s.wp4.store_accounts.as_ref();
     let check_busy = s.wp4.store_check_busy;
 
-    let check_btn = Btn::secondary(
+    let check_btn = Btn::quiet(
         "set-stores-check",
         if check_busy {
             "Checking…"
@@ -889,7 +889,7 @@ pub fn stores_section(s: &AppState) -> Group {
     if !installed.is_empty()
         && let Some(ref copy) = s.wp4.store_check_copy
     {
-        card = card.child(divider()).child(card_note(copy.clone(), bad()));
+        card = card.child(divider()).child(row_note(copy.clone(), bad()));
     }
 
     let has_accounts = installed
@@ -909,15 +909,14 @@ pub fn stores_section(s: &AppState) -> Group {
                 .map(|(_, m)| m.clone());
             let ctrl = if confirming {
                 controls(vec![
-                    Btn::secondary(format!("epic-rem-cancel-{key}"), "Cancel")
+                    Btn::quiet(format!("epic-rem-cancel-{key}"), "Cancel")
                         .on_press(|s: &mut AppState| s.wp4.epic_confirm_remove = None),
-                    Btn::danger(format!("epic-rem-go-{key}"), "Remove account?")
-                        .armed(true)
+                    Btn::destructive(format!("epic-rem-go-{key}"), "Remove account?")
                         .disabled(removing)
                         .on_press(move |s: &mut AppState| s.wp4_epic_remove_added(key.clone())),
                 ])
             } else {
-                Btn::secondary(format!("epic-rem-{key}"), "Remove account")
+                Btn::quiet(format!("epic-rem-{key}"), "Remove account")
                     .disabled(removing)
                     .on_press(move |s: &mut AppState| s.wp4.epic_confirm_remove = Some(key.clone()))
             };
@@ -947,7 +946,7 @@ pub fn stores_section(s: &AppState) -> Group {
         for store in missing {
             if let Some(url) = store_client_download_url(&store.store) {
                 chips = chips.child(
-                    Btn::secondary(
+                    Btn::quiet(
                         format!("set-get-store-{}", store.store),
                         &store.display_name,
                     )
@@ -970,7 +969,7 @@ pub fn stores_section(s: &AppState) -> Group {
                 SetRow::new(provider.display_name.clone())
                     .key(format!("native-auth-{}", provider.provider))
                     .detail(Some(provider.note.clone()))
-                    .control(text("Ready").font(type_small()).color(good()))
+                    .control(text("Ready").font(type_detail()).color(good()))
                     .build(),
             );
         }
@@ -1029,15 +1028,15 @@ fn render_installed_store(
 
     let mut controls = row().gap(8.0).center_y().child(
         text(who.unwrap_or_else(|| state_label.to_string()))
-            .font(type_small())
-            .color(if state_on { good() } else { fg_muted() }),
+            .font(type_detail())
+            .color(if state_on { good() } else { fg_secondary() }),
     );
 
     if connect {
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            Btn::secondary(
+            Btn::quiet(
                 format!("set-store-connect-{id}"),
                 if busy == Some(StoreActionKind::Connect) {
                     "Signing in…"
@@ -1053,7 +1052,7 @@ fn render_installed_store(
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            Btn::secondary(
+            Btn::quiet(
                 format!("set-store-handoff-{id}"),
                 format!("Open {}", store.display_name),
             )
@@ -1065,7 +1064,7 @@ fn render_installed_store(
         let st_id = id.clone();
         let dn = store.display_name.clone();
         controls = controls.child(
-            Btn::secondary(
+            Btn::quiet(
                 format!("set-store-open-{id}"),
                 if busy == Some(StoreActionKind::Open) {
                     "Opening…"
@@ -1086,7 +1085,7 @@ fn render_installed_store(
                 .map(|entry| format!("acct-item-{id}-{}", entry.id))
         });
         controls = controls.child(
-            Btn::secondary(
+            Btn::quiet(
                 format!("set-store-acct-{id}"),
                 if acct_busy { "Switching…" } else { "Account" },
             )
@@ -1103,7 +1102,7 @@ fn render_installed_store(
                     }
                 }
             })
-            .child(icon_chevron_down(12.0, fg_muted())),
+            .child(icon_chevron_down(12.0, fg_secondary())),
         );
     }
 

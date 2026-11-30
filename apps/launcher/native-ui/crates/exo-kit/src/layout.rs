@@ -1,30 +1,36 @@
-use crate::button::IconBtn;
-use crate::components::{amoled_card, modal_card_transition, modal_scrim_transition};
-use crate::glass::{ExoGlass, GlassBackdrop, apply_glass, apply_glass_over};
-use crate::icons::{icon_close, icon_search};
+use crate::button::{Btn, BtnKind, IconBtn};
+use crate::components::{modal_card_transition, modal_scrim_transition};
+use crate::controls::value_field;
+use crate::icons::icon_close;
+use crate::material::{Ground, Material, Shape, material};
 use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
-    BG, BTN_H, CARD_GAP, CARD_PAD_X, CARD_PAD_Y, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    MODAL_DEFAULT_MAX_W, PAGE_BOTTOM, PAGE_GAP, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM,
-    PAGE_SCROLL_FADE_TOP, PAGE_TITLE_GAP, PAGE_TOP, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
-    RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE,
-    SEARCH_FIELD_H, SECTION_HEAD_MIN_H, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
-    control_border, fg_faint, fg_muted, focus_ring_color, glass_still_control_fill, hairline,
-    hover_fill, nested_radius, pressed_fill, scaled, scrim_fill, selected_fill, type_body,
-    type_control, type_page, type_section, type_small, type_title,
+    BG, COLUMN_GAP, CONTROL_GAP, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
+    LABEL_VALUE_GAP, LIST_ROW_PAD_X, MOTION_IN, MOTION_OUT, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
+    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP,
+    ROW_MIN_H, ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, TOAST_H, TOP_BAR_H, bad,
+    fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong, hover_fill,
+    pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control, type_dialog_title,
+    type_label, type_metric, type_metric_unit, type_page_title, type_page_title_compact,
+    type_row_title, type_section, type_title, warn,
 };
 use rune::{
-    Align, Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
+    Align, Color, Cursor, El, Live, ScrollFade, ScrollPos, ScrollSpec, Tx, col, el, row, text,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-const SLIDER_VALUE_W: f32 = 52.0;
-const FIELD_MIN_H: f32 = SEARCH_FIELD_H;
-pub const ROW_HIGHLIGHT_INSET: f32 = 6.0;
-pub const ROW_HIGHLIGHT_RADIUS: f32 = nested_radius(RADIUS_PANEL, 1.0, ROW_HIGHLIGHT_INSET);
-
 pub fn divider() -> El {
-    el().w_full().h(1.0).fill(hairline())
+    el().w_full().h(1.0).fill(hairline()).a11y_hidden()
+}
+
+pub fn divider_strong() -> El {
+    el().w_full().h(1.0).fill(hairline_strong()).a11y_hidden()
+}
+
+pub fn vdivider() -> El {
+    el().w(1.0).h_full().fill(hairline_strong()).a11y_hidden()
 }
 
 pub fn page_scroll_fade() -> ScrollFade {
@@ -36,22 +42,29 @@ pub fn compact_scroll_fade() -> ScrollFade {
     ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0))
 }
 
+fn section_label(title: String) -> El {
+    text(title)
+        .font(type_section())
+        .color(fg_secondary())
+        .grow(1.0)
+        .min_w(0.0)
+        .wrap()
+}
+
 pub fn section_head(title: impl Into<String>, action: Option<El>) -> El {
-    row()
+    col()
         .w_full()
-        .min_h(SECTION_HEAD_MIN_H)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
         .child(
-            text(title.into())
-                .font(type_section())
-                .color(FG)
-                .grow(1.0)
-                .min_w(0.0)
-                .wrap(),
+            row()
+                .w_full()
+                .pb(SECTION_HEAD_PAD)
+                .gap(12.0)
+                .center_y()
+                .justify_between()
+                .child(section_label(title.into()))
+                .children(action),
         )
-        .children(action)
+        .child(divider_strong())
 }
 
 pub fn section_head_keyed(
@@ -59,401 +72,74 @@ pub fn section_head_keyed(
     title: impl Into<String>,
     action: Option<El>,
 ) -> El {
-    row()
+    col()
         .w_full()
-        .min_h(SECTION_HEAD_MIN_H)
-        .gap(12.0)
-        .center_y()
-        .justify_between()
         .child(
-            text(title.into())
-                .key(key)
-                .font(type_section())
-                .color(FG)
-                .grow(1.0)
-                .min_w(0.0)
-                .wrap(),
-        )
-        .children(action)
-}
-
-pub fn page_card(title: Option<&str>, action: Option<El>) -> El {
-    let mut card = amoled_card(RADIUS_PANEL)
-        .w_full()
-        .px(CARD_PAD_X)
-        .py(CARD_PAD_Y)
-        .gap(CARD_GAP);
-    if let Some(heading) = title {
-        card = card.child(section_head(heading, action));
-    } else if let Some(act) = action {
-        card = card.child(row().w_full().justify_end().center_y().child(act));
-    }
-    card
-}
-
-pub fn list_card(title: Option<&str>, action: Option<El>, rows: Vec<El>) -> El {
-    let mut card = amoled_card(RADIUS_PANEL)
-        .w_full()
-        .clip_rounded(RADIUS_PANEL);
-    let has_head = title.is_some() || action.is_some();
-    if let Some(heading) = title {
-        card = card.child(
-            el().w_full()
-                .px(CARD_PAD_X)
-                .pt(CARD_PAD_Y)
-                .pb(CARD_GAP)
-                .child(section_head(heading, action)),
-        );
-    } else if let Some(act) = action {
-        card = card.child(
             row()
                 .w_full()
-                .px(CARD_PAD_X)
-                .pt(CARD_PAD_Y)
-                .pb(CARD_GAP)
-                .justify_end()
+                .pb(SECTION_HEAD_PAD)
+                .gap(12.0)
                 .center_y()
-                .child(act),
-        );
-    }
-    if has_head && !rows.is_empty() {
-        card = card.child(divider());
-    }
-    for (idx, r) in rows.into_iter().enumerate() {
-        if idx > 0 {
-            card = card.child(divider());
+                .justify_between()
+                .child(section_label(title.into()).key(key))
+                .children(action),
+        )
+        .child(divider_strong())
+}
+
+pub fn section_aside(words: impl Into<String>) -> El {
+    text(words.into()).font(type_section()).color(fg_tertiary())
+}
+
+pub fn section(title: Option<&str>, action: Option<El>) -> El {
+    let mut s = col().w_full();
+    match (title, action) {
+        (Some(t), a) => {
+            s = s
+                .child(section_head(t, a))
+                .child(el().h(SECTION_HEAD_TO_ROWS))
         }
-        card = card.child(r);
+        (None, Some(a)) => s = s.child(row().w_full().justify_end().center_y().child(a)),
+        (None, None) => {}
     }
-    card
+    s
 }
 
-pub fn card_of(rows: Vec<El>) -> El {
-    list_card(None, None, rows)
+pub fn list_section(title: Option<&str>, action: Option<El>, rows: Vec<El>) -> El {
+    section(title, action).children(rows)
 }
 
-pub fn card_note(words: impl Into<String>, ink: Color) -> El {
-    el().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(
+pub fn rows_of(rows: Vec<El>) -> El {
+    col().w_full().children(rows)
+}
+
+pub fn row_note(words: impl Into<String>, ink: Color) -> El {
+    el().w_full().py(10.0).child(
         text(words.into())
-            .font(type_small())
+            .font(crate::tokens::type_detail())
             .color(ink)
             .w_full()
             .wrap(),
     )
 }
 
-pub fn card_block(child: El) -> El {
-    el().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(child)
+pub fn row_block(child: El) -> El {
+    el().w_full().py(12.0).child(child)
 }
 
 pub fn row_extra(child: El) -> El {
-    col()
-        .w_full()
-        .px(ROW_PAD_X)
-        .pb(ROW_PAD_Y + 4.0)
-        .gap(10.0)
-        .child(child)
-}
-
-pub fn text_field(input: El) -> El {
-    row()
-        .role("textbox")
-        .w_full()
-        .min_h(FIELD_MIN_H)
-        .px(12.0)
-        .center_y()
-        .cursor(Cursor::Text)
-        .radius(RADIUS_SMALL)
-        .continuous_corners()
-        .fill(glass_still_control_fill())
-        .border(1.0, control_border())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(input.grow(1.0).color(FG))
-}
-
-pub struct SearchField<'a> {
-    key: String,
-    clear_key: Option<String>,
-    edit: &'a TextEdit,
-    label: String,
-    placeholder: Option<String>,
-    clear_label: String,
-    width: Option<f32>,
-    glass: bool,
-}
-
-impl<'a> SearchField<'a> {
-    pub fn new(key: impl Into<String>, edit: &'a TextEdit, label: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            clear_key: None,
-            edit,
-            label: label.into(),
-            placeholder: None,
-            clear_label: "Clear search".into(),
-            width: None,
-            glass: false,
-        }
-    }
-
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    pub fn clear_key(mut self, key: impl Into<String>) -> Self {
-        self.clear_key = Some(key.into());
-        self
-    }
-
-    pub fn clear_label(mut self, label: impl Into<String>) -> Self {
-        self.clear_label = label.into();
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
-        self
-    }
-
-    fn assemble(self, input: El, clear_btn: Option<El>) -> El {
-        let icon_ink = if self.glass {
-            FG.alpha(0.82)
-        } else {
-            fg_muted()
-        };
-        let has_clear = clear_btn.is_some();
-        let mut bar = row()
-            .role("textbox")
-            .h(SEARCH_FIELD_H)
-            .pl(12.0)
-            .pr(if has_clear { 4.0 } else { 12.0 })
-            .gap(8.0)
-            .center_y()
-            .hit()
-            .cursor(Cursor::Text)
-            .radius(RADIUS_PILL)
-            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
-        bar = match self.width {
-            Some(w) => bar.w(w),
-            None => bar.w_full(),
-        };
-        bar = if self.glass {
-            apply_glass(bar, ExoGlass::Control)
-        } else {
-            bar.fill(glass_still_control_fill())
-                .border(1.0, control_border())
-        };
-        bar = bar.child(icon_search(14.0, icon_ink)).child(input);
-        if let Some(btn) = clear_btn {
-            bar = bar.child(btn);
-        }
-        bar
-    }
-
-    fn base_input(&self) -> El {
-        let placeholder = self
-            .placeholder
-            .clone()
-            .unwrap_or_else(|| self.label.clone());
-        let ph_ink = if self.glass {
-            FG.alpha(0.75)
-        } else {
-            fg_muted()
-        };
-        text_input(self.edit, type_body())
-            .key(self.key.clone())
-            .label(self.label.clone())
-            .grow(1.0)
-            .min_w(0.0)
-            .single_line()
-            .color(FG)
-            .placeholder(placeholder, ph_ink)
-    }
-
-    fn clear_button_empty(&self) -> Option<El> {
-        (!self.edit.text.trim().is_empty()).then(|| {
-            let ck = self
-                .clear_key
-                .clone()
-                .unwrap_or_else(|| format!("{}-clear", self.key));
-            let ink = if self.glass {
-                FG.alpha(0.82)
-            } else {
-                fg_muted()
-            };
-            IconBtn::quiet(ck, self.clear_label.clone(), icon_close(12.0, ink))
-                .compact()
-                .build()
-        })
-    }
-
-    fn clear_button_with<S: 'static, C>(&self, on_clear: C) -> Option<El>
-    where
-        C: Fn(&mut S) + 'static,
-    {
-        (!self.edit.text.trim().is_empty()).then(|| {
-            let ck = self
-                .clear_key
-                .clone()
-                .unwrap_or_else(|| format!("{}-clear", self.key));
-            let ink = if self.glass {
-                FG.alpha(0.82)
-            } else {
-                fg_muted()
-            };
-            IconBtn::quiet(ck, self.clear_label.clone(), icon_close(12.0, ink))
-                .compact()
-                .on_press(on_clear)
-        })
-    }
-
-    pub fn on_submit<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> SearchFieldSubmit<'a, S> {
-        self.on_submit_tx(move |s: &mut S, _| f(s))
-    }
-
-    pub fn on_submit_tx<S: 'static>(
-        self,
-        f: impl Fn(&mut S, &mut Tx) + 'static,
-    ) -> SearchFieldSubmit<'a, S> {
-        SearchFieldSubmit {
-            field: self,
-            on_submit: Rc::new(f),
-        }
-    }
-
-    pub fn build(self) -> El {
-        let input = self.base_input();
-        let clear = self.clear_button_empty();
-        self.assemble(input, clear)
-    }
-
-    pub fn on_edit<S: 'static, F>(self, access: F) -> El
-    where
-        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
-    {
-        self.on_edit_with_clear(access, move |s: &mut S| {
-            let e = access(s);
-            e.text.clear();
-            e.sync_invariants();
-        })
-    }
-
-    pub fn on_edit_with_clear<S: 'static, F, C>(self, access: F, on_clear: C) -> El
-    where
-        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
-        C: Fn(&mut S) + 'static,
-    {
-        let input = self.base_input().on_edit(access);
-        let clear = self.clear_button_with(on_clear);
-        self.assemble(input, clear)
-    }
-
-    pub fn on_edit_with_key<S: 'static, F, K>(self, access: F, on_key: K) -> El
-    where
-        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
-        K: Fn(&mut S, &rune::KeyEvent, &mut Tx) -> bool + 'static,
-    {
-        let input = self.base_input().on_edit(access).on_input_key(on_key);
-        let clear = self.clear_button_with(move |s: &mut S| {
-            let e = access(s);
-            e.text.clear();
-            e.sync_invariants();
-        });
-        self.assemble(input, clear)
-    }
-}
-
-pub type SearchSubmitCb<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
-
-pub struct SearchFieldSubmit<'a, S: 'static> {
-    field: SearchField<'a>,
-    on_submit: SearchSubmitCb<S>,
-}
-
-impl<'a, S: 'static> SearchFieldSubmit<'a, S> {
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.field = self.field.placeholder(placeholder);
-        self
-    }
-
-    pub fn clear_key(mut self, key: impl Into<String>) -> Self {
-        self.field = self.field.clear_key(key);
-        self
-    }
-
-    pub fn clear_label(mut self, label: impl Into<String>) -> Self {
-        self.field = self.field.clear_label(label);
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.field = self.field.width(width);
-        self
-    }
-
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.field = self.field.glass(glass);
-        self
-    }
-
-    pub fn build(self) -> El {
-        let submit = self.on_submit;
-        let input = self
-            .field
-            .base_input()
-            .on_submit(move |s: &mut S, tx| submit(s, tx));
-        let clear = self.field.clear_button_empty();
-        self.field.assemble(input, clear)
-    }
-
-    pub fn on_edit<F>(self, access: F) -> El
-    where
-        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
-    {
-        self.on_edit_with_clear(access, move |s: &mut S| {
-            let e = access(s);
-            e.text.clear();
-            e.sync_invariants();
-        })
-    }
-
-    pub fn on_edit_with_clear<F, C>(self, access: F, on_clear: C) -> El
-    where
-        F: for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Copy + 'static,
-        C: Fn(&mut S) + 'static,
-    {
-        let submit = self.on_submit;
-        let input = self
-            .field
-            .base_input()
-            .on_edit(access)
-            .on_submit(move |s: &mut S, tx| submit(s, tx));
-        let clear = self.field.clear_button_with(on_clear);
-        self.field.assemble(input, clear)
-    }
-}
-
-pub fn search_field<'a>(
-    key: impl Into<String>,
-    edit: &'a TextEdit,
-    label: impl Into<String>,
-) -> SearchField<'a> {
-    SearchField::new(key, edit, label)
+    col().w_full().pb(14.0).gap(10.0).child(child)
 }
 
 pub struct ListRow {
     label: String,
     detail: Option<String>,
     error: Option<String>,
+    changed: Option<String>,
     highlight: bool,
     interactive: bool,
     compact: bool,
+    divider: bool,
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
@@ -467,9 +153,11 @@ impl ListRow {
             label: label.into(),
             detail: None,
             error: None,
+            changed: None,
             highlight: false,
             interactive: false,
             compact: false,
+            divider: true,
             key: None,
             icon: None,
             control: None,
@@ -491,6 +179,11 @@ impl ListRow {
         self
     }
 
+    pub fn changed(mut self, from: Option<impl Into<String>>) -> Self {
+        self.changed = from.map(Into::into).filter(|s| !s.is_empty());
+        self
+    }
+
     pub fn highlight(mut self, on: bool) -> Self {
         self.highlight = on;
         self
@@ -498,6 +191,11 @@ impl ListRow {
 
     pub fn interactive(mut self, on: bool) -> Self {
         self.interactive = on;
+        self
+    }
+
+    pub fn divider(mut self, on: bool) -> Self {
+        self.divider = on;
         self
     }
 
@@ -524,20 +222,34 @@ impl ListRow {
                 format!("set-sub-{}", self.label),
             ),
         };
-        let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(
+        let mut left = col().grow(1.0).min_w(0.0).gap(3.0).child(
             text(self.label.clone())
                 .key(label_key)
-                .font(type_control())
+                .font(type_row_title())
                 .color(FG)
                 .w_full()
                 .wrap(),
         );
-        if let Some(ref sub) = self.detail {
+        if let Some(ref from) = self.changed {
+            left = left.child(
+                row()
+                    .gap(7.0)
+                    .center_y()
+                    .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(FG))
+                    .child(
+                        text(from.clone())
+                            .key(sub_key.clone())
+                            .font(crate::tokens::type_detail())
+                            .color(FG)
+                            .wrap(),
+                    ),
+            );
+        } else if let Some(ref sub) = self.detail {
             left = left.child(
                 text(sub.clone())
                     .key(sub_key)
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(crate::tokens::type_detail())
+                    .color(fg_tertiary())
                     .w_full()
                     .wrap(),
             );
@@ -545,7 +257,7 @@ impl ListRow {
         if let Some(ref err) = self.error {
             left = left.child(
                 text(err.clone())
-                    .font(type_small())
+                    .font(crate::tokens::type_detail())
                     .color(bad())
                     .w_full()
                     .wrap(),
@@ -554,25 +266,19 @@ impl ListRow {
         left
     }
 
-    fn wrap_with(&self, surface: El) -> El {
-        let mut outer = col()
-            .w_full()
-            .px(ROW_HIGHLIGHT_INSET)
-            .py(ROW_HIGHLIGHT_INSET);
-        if let Some(ref k) = self.key {
-            outer = outer.key(k.clone());
-        }
-        outer.child(surface)
-    }
-
     fn surface(&self, interactive: bool) -> El {
-        let pad_y = if self.compact { 7.0 } else { ROW_PAD_Y };
+        let pad_y = if self.compact { 8.0 } else { 12.0 };
+        let inset = interactive || self.highlight;
         let mut surface = col()
-            .w_full()
-            .px(ROW_PAD_X - ROW_HIGHLIGHT_INSET)
-            .py(pad_y - ROW_HIGHLIGHT_INSET)
-            .radius(ROW_HIGHLIGHT_RADIUS)
-            .continuous_corners();
+            .min_h(if self.compact { 47.0 } else { ROW_MIN_H - 1.0 })
+            .py(pad_y)
+            .justify_center()
+            .radius(RADIUS_FIELD);
+        surface = if inset {
+            surface.mx(-LIST_ROW_PAD_X).px(LIST_ROW_PAD_X)
+        } else {
+            surface.w_full()
+        };
         if let Some(ref k) = self.key {
             surface = surface.key(format!("{k}-surface"));
         }
@@ -590,15 +296,31 @@ impl ListRow {
                 .press_scale(ROW_PRESS_SCALE)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_fill(selected_fill())
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .motion(SPRING_QUICK);
+                .child(crate::focus::focus_contrast(
+                    RADIUS_FIELD,
+                    FOCUS_RING_OFFSET,
+                ))
+                .motion(MOTION_OUT);
         }
         surface
     }
 
-    fn build_inner(mut self, interactive: bool) -> (El, El) {
+    fn outer(&self, surface: El) -> El {
+        let mut outer = col().w_full();
+        if let Some(ref k) = self.key {
+            outer = outer.key(k.clone());
+        }
+        outer = outer.child(surface);
+        if self.divider {
+            outer = outer.child(divider());
+        }
+        outer
+    }
+
+    fn build_inner(mut self, interactive: bool) -> (Self, El) {
         let text_col = self.text_col();
         let left = match self.icon.take() {
             Some(ic) => row()
@@ -611,60 +333,52 @@ impl ListRow {
             None => text_col,
         };
         let trailing = self.control.take().map(|ctrl| {
-            let wrap = row().justify_end().center_y().child(ctrl);
+            let wrap = row().gap(CONTROL_GAP).justify_end().center_y().child(ctrl);
             if interactive {
                 wrap.hover_alone()
             } else {
                 wrap
             }
         });
-        let inner_min_h = if self.compact { 32.0 } else { ROW_INNER_MIN_H };
         let content = row()
             .w_full()
-            .min_h(inner_min_h)
             .gap(ROW_GAP)
             .justify_between()
             .center_y()
             .child(left)
             .children(trailing);
         let surface = self.surface(interactive).child(content);
-        let mut outer = col()
-            .w_full()
-            .px(ROW_HIGHLIGHT_INSET)
-            .py(ROW_HIGHLIGHT_INSET);
-        if let Some(ref k) = self.key {
-            outer = outer.key(k.clone());
-        }
-        (outer, surface)
+        (self, surface)
     }
 
     pub fn build(self) -> El {
         let interactive = self.interactive;
-        let (outer, surface) = self.build_inner(interactive);
-        outer.child(surface)
+        let (me, surface) = self.build_inner(interactive);
+        me.outer(surface)
     }
 
     pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
-        let (outer, surface) = self.build_inner(true);
-        outer.child(surface.on_press(f))
+        let (me, surface) = self.build_inner(true);
+        me.outer(surface.on_press(f))
     }
 
     pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        let (outer, surface) = self.build_inner(true);
-        outer.child(surface.on_press_tx(f))
+        let (me, surface) = self.build_inner(true);
+        me.outer(surface.on_press_tx(f))
     }
 
     pub fn build_stacked(mut self, below: El) -> El {
         let text_col = self.text_col();
         let _ = self.control.take();
-        let surface = self.surface(self.interactive).child(
+        let interactive = self.interactive;
+        let surface = self.surface(interactive).child(
             col()
                 .w_full()
-                .gap(if self.compact { 6.0 } else { 10.0 })
-                .child(row().w_full().min_h(20.0).center_y().child(text_col))
+                .gap(if self.compact { 8.0 } else { 12.0 })
+                .child(row().w_full().center_y().child(text_col))
                 .child(below),
         );
-        self.wrap_with(surface)
+        self.outer(surface)
     }
 }
 
@@ -683,29 +397,165 @@ pub fn set_row(
         .build()
 }
 
-pub fn value_text(value: impl Into<String>) -> El {
-    text(value.into()).font(type_body()).color(fg_muted())
-}
-
-pub fn controls(items: Vec<El>) -> El {
-    row().gap(ROW_CONTROL_GAP).center_y().children(items)
-}
-
 pub fn value_row(label: &str, value: impl Into<String>, trailing: Option<El>) -> El {
-    let mut items = vec![value_text(value)];
+    let mut items = vec![crate::controls::value_text(value)];
     items.extend(trailing);
-    ListRow::new(label).control(controls(items)).build()
+    ListRow::new(label)
+        .control(crate::controls::controls(items))
+        .build()
 }
 
 pub fn slider_control(track: El, value: impl Into<String>) -> El {
-    row().gap(12.0).center_y().child(track).child(
-        row().w(scaled(SLIDER_VALUE_W)).justify_end().child(
-            text(value.into())
-                .font(type_small())
-                .color(fg_muted())
-                .truncate(),
-        ),
-    )
+    crate::controls::slider_with_value(track, value_field(value, None))
+}
+
+type HeaderLives = HashMap<String, (Live<f32>, Live<f32>)>;
+
+thread_local! {
+    static HEADER_SCROLL: RefCell<HeaderLives> = RefCell::new(HashMap::new());
+}
+
+const HEADER_REVEAL: f32 = 28.0;
+const HEADER_ROW_H: f32 = 64.0;
+
+fn header_lives(key: &str) -> (Live<f32>, Live<f32>) {
+    HEADER_SCROLL.with(|cell| {
+        let mut map = cell.borrow_mut();
+        if map.len() > 64 && !map.contains_key(key) {
+            map.clear();
+        }
+        map.entry(key.to_owned())
+            .or_insert_with(|| (Live::new(0.0), Live::new(1.0)))
+            .clone()
+    })
+}
+
+pub fn header_scroll_tracker(key: &str) -> impl Fn(ScrollPos) + 'static {
+    let (glass, scale) = header_lives(key);
+    let compact = type_page_title_compact().size / type_page_title().size;
+    move |at: ScrollPos| {
+        let t = (at.offset[1] / HEADER_REVEAL).clamp(0.0, 1.0);
+        glass.set(t);
+        scale.set(1.0 - t * (1.0 - compact));
+    }
+}
+
+pub struct PageHeader {
+    key: String,
+    title: String,
+    title_key: Option<String>,
+    leading: Option<El>,
+    status: Option<El>,
+    actions: Vec<El>,
+    sticky: bool,
+    scrolled: Option<bool>,
+}
+
+impl PageHeader {
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            title_key: None,
+            leading: None,
+            status: None,
+            actions: Vec::new(),
+            sticky: true,
+            scrolled: None,
+        }
+    }
+
+    pub fn scrolled(mut self, scrolled: bool) -> Self {
+        self.scrolled = Some(scrolled);
+        self
+    }
+
+    pub fn title_key(mut self, key: impl Into<String>) -> Self {
+        self.title_key = Some(key.into());
+        self
+    }
+
+    pub fn leading(mut self, leading: El) -> Self {
+        self.leading = Some(leading);
+        self
+    }
+
+    pub fn status(mut self, status: El) -> Self {
+        self.status = Some(status);
+        self
+    }
+
+    pub fn action(mut self, action: El) -> Self {
+        self.actions.push(action);
+        self
+    }
+
+    pub fn actions(mut self, actions: impl IntoIterator<Item = El>) -> Self {
+        self.actions.extend(actions);
+        self
+    }
+
+    pub fn sticky(mut self, sticky: bool) -> Self {
+        self.sticky = sticky;
+        self
+    }
+
+    pub fn build(self) -> El {
+        let (glass_live, scale_live) = header_lives(&self.key);
+        if let Some(on) = self.scrolled {
+            let compact = type_page_title_compact().size / type_page_title().size;
+            glass_live.snap(if on { 1.0 } else { 0.0 });
+            scale_live.snap(if on { compact } else { 1.0 });
+        }
+        let mut title = text(self.title)
+            .font(type_page_title())
+            .color(FG)
+            .truncate()
+            .origin(0.0, 0.5)
+            .live_scale(scale_live.smooth(MOTION_IN));
+        if let Some(k) = self.title_key {
+            title = title.key(k);
+        }
+        let glass = material(
+            el().key(format!("{}-glass", self.key))
+                .pin(Some(-PAGE_X), Some(-TOP_BAR_H), Some(-PAGE_X), Some(0.0))
+                .inert()
+                .a11y_hidden(),
+            Material::Header,
+            Ground::Art,
+        )
+        .child(
+            el().pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .h(1.0)
+                .fill(hairline()),
+        )
+        .live_opacity(glass_live.smooth(MOTION_IN));
+        let left = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(12.0)
+            .center_y()
+            .children(self.leading)
+            .child(title.shrink())
+            .children(self.status);
+        let mut header = row()
+            .key(self.key)
+            .w_full()
+            .h(HEADER_ROW_H)
+            .gap(16.0)
+            .justify_between()
+            .center_y();
+        if self.sticky {
+            header = header.sticky_top(TOP_BAR_H);
+        }
+        if self.sticky || self.scrolled == Some(true) {
+            header = header.child(glass);
+        }
+        header.child(left).children(
+            (!self.actions.is_empty())
+                .then(|| row().gap(CONTROL_GAP).center_y().children(self.actions)),
+        )
+    }
 }
 
 pub struct PageFrame {
@@ -731,7 +581,7 @@ impl PageFrame {
             status: None,
             actions: Vec::new(),
             max_w: None,
-            gap: PAGE_GAP,
+            gap: 34.0,
             scrollable: true,
             children: Vec::new(),
         }
@@ -793,54 +643,39 @@ impl PageFrame {
     }
 
     pub fn build(self) -> El {
-        let mut title_el = text(self.title).font(type_page()).color(FG).truncate();
-        if let Some(tk) = self.title_key {
-            title_el = title_el.key(tk);
+        let header_key = format!(
+            "{}-header",
+            self.key.clone().unwrap_or_else(|| self.title.clone())
+        );
+        let mut header = PageHeader::new(header_key.clone(), self.title)
+            .sticky(self.scrollable)
+            .actions(self.actions);
+        if let Some(k) = self.title_key {
+            header = header.title_key(k);
         }
-        let mut left = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(PAGE_TITLE_GAP)
-            .center_y()
-            .children(self.leading)
-            .child(title_el.shrink())
-            .children(self.status);
-
-        if self.actions.is_empty() {
-            left = left.w_full();
+        if let Some(l) = self.leading {
+            header = header.leading(l);
         }
-
-        let mut header = row()
-            .w_full()
-            .min_h(scaled(BTN_H))
-            .gap(PAGE_GAP)
-            .justify_between()
-            .center_y()
-            .child(left);
-        if !self.actions.is_empty() {
-            header = header.child(row().gap(ROW_CONTROL_GAP).center_y().children(self.actions));
+        if let Some(s) = self.status {
+            header = header.status(s);
         }
-
         let mut inner = col()
             .w_full()
             .gap(self.gap)
-            .child(header)
+            .child(header.build())
             .children(self.children);
-
         if let Some(mw) = self.max_w {
             inner = inner.max_w(mw);
         }
         if !self.scrollable {
             inner = inner.grow(1.0).min_h(0.0);
         }
-
         let content = col()
             .w_full()
-            .pt(PAGE_TOP)
-            .px(PAGE_GUTTER)
+            .pt(PAGE_TOP - (HEADER_ROW_H - scaled(38.0)) * 0.5)
+            .px(PAGE_X)
             .pb(PAGE_BOTTOM)
             .child(inner);
-
         let mut root = col().w_full().h_full().min_h(0.0).fill(BG);
         if let Some(k) = self.key {
             root = root.key(k);
@@ -849,12 +684,9 @@ impl PageFrame {
             root.scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .scroll_fade(
-                ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
-                    .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
-            )
+            .on_scroll_offset(header_scroll_tracker(&header_key))
             .child(content)
-            .amoled_page_scroll_bar()
+            .exo_page_scroll_bar()
         } else {
             root.child(content.grow(1.0).min_h(0.0))
         }
@@ -866,9 +698,9 @@ pub fn page_frame(title: impl Into<String>) -> PageFrame {
 }
 
 pub fn page_title(title: impl Into<String>, subtitle: Option<&str>, action: Option<El>) -> El {
-    let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(
+    let mut left = col().grow(1.0).min_w(0.0).gap(6.0).child(
         text(title.into())
-            .font(type_page())
+            .font(type_page_title())
             .color(FG)
             .w_full()
             .truncate(),
@@ -878,20 +710,160 @@ pub fn page_title(title: impl Into<String>, subtitle: Option<&str>, action: Opti
     {
         left = left.child(
             text(sub)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_control())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
     }
     row()
         .w_full()
-        .min_h(scaled(BTN_H))
-        .gap(PAGE_GAP)
+        .gap(16.0)
         .justify_between()
         .center_y()
         .child(left)
         .children(action)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Good,
+    Warn,
+    Bad,
+    Neutral,
+}
+
+impl Tone {
+    pub fn color(self) -> Color {
+        match self {
+            Self::Good => good(),
+            Self::Warn => warn(),
+            Self::Bad => bad(),
+            Self::Neutral => fg_tertiary(),
+        }
+    }
+}
+
+pub fn status_dot(tone: Tone, size: f32, ring: Option<(f32, Color)>) -> El {
+    status_dot_color(tone.color(), size, ring)
+}
+
+pub fn status_dot_color(color: Color, size: f32, ring: Option<(f32, Color)>) -> El {
+    let mut dot = el().size(size, size).radius(RADIUS_PILL).fill(color);
+    if let Some((ring_w, ring_color)) = ring
+        && ring_w > 0.0
+    {
+        dot = dot.outline(ring_w, 0.0, ring_color);
+    }
+    dot
+}
+
+pub fn status_text(label: String, tone: Tone) -> El {
+    if tone == Tone::Neutral {
+        return text(label).font(type_control()).color(fg_tertiary());
+    }
+    row()
+        .gap(9.0)
+        .center_y()
+        .child(status_dot(tone, 7.0, None))
+        .child(
+            text(label)
+                .font(rune::TextStyle {
+                    weight: 400.0,
+                    ..type_control()
+                })
+                .color(fg_secondary()),
+        )
+}
+
+pub fn status_line(label: impl Into<String>, tone: Tone) -> El {
+    text(label.into())
+        .font(crate::tokens::type_detail())
+        .color(match tone {
+            Tone::Neutral | Tone::Good => fg_tertiary(),
+            other => other.color(),
+        })
+}
+
+pub struct Metric {
+    key: Option<String>,
+    label: String,
+    value: String,
+    unit: Option<String>,
+    detail: Option<String>,
+}
+
+impl Metric {
+    pub fn new(label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            key: None,
+            label: label.into(),
+            value: value.into(),
+            unit: None,
+            detail: None,
+        }
+    }
+
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn build(self) -> El {
+        let mut m = col().min_w(0.0);
+        if let Some(k) = self.key {
+            m = m.key(k);
+        }
+        m.child(text(self.label).font(type_label()).color(fg_secondary()))
+            .child(
+                row()
+                    .mt(LABEL_VALUE_GAP)
+                    .gap(3.0)
+                    .items_end()
+                    .child(text(self.value).font(type_metric()).color(FG))
+                    .children(self.unit.map(|u| {
+                        text(u)
+                            .font(type_metric_unit())
+                            .color(fg_secondary())
+                            .pb(2.0)
+                    })),
+            )
+            .children(self.detail.map(|d| {
+                text(d)
+                    .font(crate::tokens::type_detail())
+                    .color(fg_tertiary())
+                    .mt(8.0)
+                    .truncate()
+            }))
+    }
+}
+
+pub fn metric_row(metrics: Vec<El>) -> El {
+    let mut r = row().w_full().items_stretch();
+    for (i, m) in metrics.into_iter().enumerate() {
+        if i > 0 {
+            r = r.child(el().w(1.0).fill(hairline_strong()).a11y_hidden());
+        }
+        r = r.child(
+            el().grow(1.0)
+                .min_w(0.0)
+                .pl(if i == 0 { 0.0 } else { 22.0 })
+                .pr(22.0)
+                .py(2.0)
+                .child(m),
+        );
+    }
+    r
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -907,28 +879,22 @@ pub fn empty_state(
     tone: EmptyTone,
     actions: Vec<El>,
 ) -> El {
-    let mut col_el = col()
-        .w_full()
-        .px(PAGE_GUTTER)
-        .py(PAGE_GUTTER)
-        .gap(CARD_GAP)
-        .center()
-        .child(
-            text(title.into())
-                .font(type_title())
-                .color(FG)
-                .align(Align::Center)
-                .w_full()
-                .max_w(scaled(460.0))
-                .wrap(),
-        );
+    let mut c = col().w_full().px(PAGE_X).py(48.0).gap(10.0).center().child(
+        text(title.into())
+            .font(type_title())
+            .color(FG)
+            .align(Align::Center)
+            .w_full()
+            .max_w(scaled(460.0))
+            .wrap(),
+    );
     if let Some(b) = body
         && !b.is_empty()
     {
-        col_el = col_el.child(
+        c = c.child(
             text(b)
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .align(Align::Center)
                 .w_full()
                 .max_w(scaled(460.0))
@@ -938,14 +904,13 @@ pub fn empty_state(
     if let Some(d) = detail
         && !d.is_empty()
     {
-        let detail_color = match tone {
-            EmptyTone::Neutral => fg_faint(),
-            EmptyTone::Error => bad(),
-        };
-        col_el = col_el.child(
+        c = c.child(
             text(d)
-                .font(type_small())
-                .color(detail_color)
+                .font(crate::tokens::type_detail())
+                .color(match tone {
+                    EmptyTone::Neutral => fg_tertiary(),
+                    EmptyTone::Error => bad(),
+                })
                 .align(Align::Center)
                 .w_full()
                 .max_w(scaled(460.0))
@@ -953,16 +918,16 @@ pub fn empty_state(
         );
     }
     if !actions.is_empty() {
-        col_el = col_el.child(
+        c = c.child(
             row()
-                .gap(ROW_CONTROL_GAP)
+                .gap(CONTROL_GAP)
                 .center()
                 .flex_wrap()
-                .mt(4.0)
+                .mt(10.0)
                 .children(actions),
         );
     }
-    col_el
+    c
 }
 
 pub type ModalCloseCb<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
@@ -973,8 +938,8 @@ pub struct ModalHost<S: 'static> {
     title: Option<String>,
     max_w: f32,
     max_h: Option<f32>,
-    surface: ExoGlass,
-    glass: bool,
+    material: Material,
+    ground: Ground,
     radius: Option<f32>,
     click_outside: bool,
     extra_live: Vec<String>,
@@ -998,19 +963,19 @@ impl<S: 'static> ModalHost<S> {
             key: key.into(),
             label: None,
             title: None,
-            max_w: scaled(MODAL_DEFAULT_MAX_W),
+            max_w: scaled(520.0),
             max_h: None,
-            surface: ExoGlass::Panel,
-            glass: false,
+            material: Material::Raised,
+            ground: Ground::Void,
             radius: None,
             click_outside: true,
             extra_live: Vec::new(),
             return_focus: None,
             header: None,
             footer: None,
-            pad_x: CARD_PAD_X,
-            pad_y: CARD_PAD_Y,
-            gap: CARD_GAP,
+            pad_x: 22.0,
+            pad_y: 18.0,
+            gap: 12.0,
             children: Vec::new(),
             close: Rc::new(close),
         }
@@ -1036,13 +1001,13 @@ impl<S: 'static> ModalHost<S> {
         self
     }
 
-    pub fn surface(mut self, surface: ExoGlass) -> Self {
-        self.surface = surface;
+    pub fn material(mut self, material: Material) -> Self {
+        self.material = material;
         self
     }
 
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
     }
 
@@ -1098,51 +1063,49 @@ impl<S: 'static> ModalHost<S> {
     }
 
     pub fn build(self) -> El {
-        let radius = self.radius.unwrap_or(match self.surface {
-            ExoGlass::Sheet => RADIUS_SHEET,
-            _ => RADIUS_PANEL,
-        });
+        let radius = self.radius.unwrap_or(self.material.radius());
         let aria_label = self
             .label
             .or_else(|| self.title.clone())
             .unwrap_or_else(|| self.key.clone());
-
+        let ground = if self.material.floats() {
+            Ground::Glass
+        } else {
+            Ground::Raised
+        };
         let header = match self.header {
             Some(h) => Some(h),
             None => self.title.map(|t| {
                 let on_close = Rc::clone(&self.close);
-                col()
+                row()
                     .w_full()
+                    .pl(self.pad_x)
+                    .pr(14.0)
+                    .pt(16.0)
+                    .gap(12.0)
+                    .center_y()
+                    .justify_between()
                     .child(
-                        row()
-                            .w_full()
-                            .px(CARD_PAD_X)
-                            .py(CARD_PAD_Y)
-                            .gap(12.0)
-                            .center_y()
-                            .justify_between()
-                            .child(
-                                text(t)
-                                    .font(type_title())
-                                    .color(FG)
-                                    .grow(1.0)
-                                    .min_w(0.0)
-                                    .truncate(),
-                            )
-                            .child(
-                                IconBtn::quiet(
-                                    format!("{}-close", self.key),
-                                    "Close dialog",
-                                    icon_close(14.0, fg_muted()),
-                                )
-                                .compact()
-                                .on_press_tx(move |s: &mut S, tx| on_close(s, tx)),
-                            ),
+                        text(t)
+                            .font(type_dialog_title())
+                            .color(FG)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
                     )
-                    .child(divider())
+                    .child(
+                        IconBtn::new(
+                            BtnKind::Plain,
+                            format!("{}-close", self.key),
+                            "Close dialog",
+                            icon_close(16.0, fg_secondary()),
+                        )
+                        .ground(ground)
+                        .compact()
+                        .on_press_tx(move |s: &mut S, tx| on_close(s, tx)),
+                    )
             }),
         };
-
         let scroll_body = col()
             .key(format!("{}-scroll", self.key))
             .w_full()
@@ -1151,10 +1114,7 @@ impl<S: 'static> ModalHost<S> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .scroll_fade(
-                ScrollFade::strength(PAGE_SCROLL_FADE_TOP)
-                    .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
-            )
+            .scroll_fade(page_scroll_fade())
             .child(
                 col()
                     .w_full()
@@ -1163,12 +1123,10 @@ impl<S: 'static> ModalHost<S> {
                     .gap(self.gap)
                     .children(self.children),
             )
-            .amoled_scroll_bar();
-
+            .exo_scroll_bar();
         let mut live_keys: Vec<String> = Vec::with_capacity(1 + self.extra_live.len());
         live_keys.push("top-bar".into());
         live_keys.extend(self.extra_live);
-
         let dismiss = Rc::clone(&self.close);
         let mut card = col()
             .key(self.key.clone())
@@ -1178,37 +1136,35 @@ impl<S: 'static> ModalHost<S> {
             .max_w(self.max_w)
             .shrink()
             .min_h(0.0)
-            .radius(radius)
-            .continuous_corners()
-            .clip_rounded(radius)
             .hit()
             .cursor(Cursor::Default)
-            .motion(SPRING_BASE)
+            .motion(MOTION_IN)
             .transition(modal_card_transition())
             .modal_tx(self.click_outside, move |s: &mut S, tx| dismiss(s, tx))
             .modal_live(live_keys)
             .modal_scrim(scrim_fill());
-
         if let Some(mh) = self.max_h {
             card = card.max_h(mh);
         }
         if let Some(rf) = self.return_focus {
             card = card.focus_return(rf);
         }
-
-        card = apply_glass_over(card, self.surface, GlassBackdrop::from_media(self.glass));
+        card = material(
+            card,
+            self.material.shaped(Shape::Radius(radius)),
+            self.ground,
+        );
         if let Some(h) = header {
             card = card.child(h);
         }
         card = card.child(scroll_body);
         if let Some(f) = self.footer {
-            card = card.child(divider()).child(f);
+            card = card.child(f);
         }
-
         col()
             .key(format!("{}-host", self.key))
-            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-            .padding(PAGE_GUTTER)
+            .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+            .padding(PAGE_X * 0.6)
             .center()
             .transition(modal_scrim_transition())
             .child(card)
@@ -1229,539 +1185,386 @@ pub fn modal_host_tx<S: 'static>(
     ModalHost::new_tx(key, close)
 }
 
-#[cfg(test)]
-mod hover_tests {
-    use super::*;
-    use crate::button::{Btn, Chip, IconBtn, chip_row};
-    use crate::components::{nav_tab, switch_pill_keyed};
-    use crate::glass::EXO_GLASS_POLICY;
-    use crate::icons::{
-        icon_check, icon_close, icon_play, icon_refresh, icon_settings, icon_sliders,
-    };
-    use crate::menu::{ContextMenuSpec, MenuAnchor, MenuEntry, MenuItem, context_menu_layers};
-    use crate::select::{
-        SelectMenuSpec, SelectOption, SelectTrigger, select_menu_layers, select_trigger,
-    };
-    use crate::tokens::{EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS, PRIMARY_FG, hex};
-    use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
-    use rune::{Cx, Env, Runtime, Side};
-    use std::path::PathBuf;
+pub fn dialog_footer(buttons: Vec<El>) -> El {
+    row()
+        .w_full()
+        .px(20.0)
+        .pt(4.0)
+        .pb(16.0)
+        .gap(CONTROL_GAP)
+        .justify_end()
+        .center_y()
+        .children(buttons)
+}
 
-    #[derive(Clone, Copy)]
-    struct KitHoverState {
-        menu_open: bool,
-        select_open: bool,
+pub struct ConfirmDialog<S: 'static> {
+    key: String,
+    title: String,
+    body: Option<String>,
+    cancel: String,
+    action: String,
+    destructive: bool,
+    ground: Ground,
+    on_cancel: ModalCloseCb<S>,
+    on_confirm: ModalCloseCb<S>,
+}
+
+impl<S: 'static> ConfirmDialog<S> {
+    pub fn new(
+        key: impl Into<String>,
+        title: impl Into<String>,
+        action: impl Into<String>,
+        on_cancel: impl Fn(&mut S, &mut Tx) + 'static,
+        on_confirm: impl Fn(&mut S, &mut Tx) + 'static,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            body: None,
+            cancel: "Cancel".into(),
+            action: action.into(),
+            destructive: false,
+            ground: Ground::Void,
+            on_cancel: Rc::new(on_cancel),
+            on_confirm: Rc::new(on_confirm),
+        }
     }
 
-    fn kit_hover_view(s: &KitHoverState, cx: &mut Cx<KitHoverState>) -> El {
-        cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
-        let clickable_row = |key: &str, title: &str, detail: &str, ctrl: Option<El>| {
-            let mut builder = ListRow::new(title)
-                .key(key)
-                .detail(Some(detail))
-                .interactive(true);
-            if let Some(c) = ctrl {
-                builder = builder.control(c);
-            }
-            builder.build()
+    pub fn body(mut self, body: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+
+    pub fn cancel_label(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+
+    pub fn destructive(mut self, on: bool) -> Self {
+        self.destructive = on;
+        self
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
+        self
+    }
+
+    pub fn build(self) -> El {
+        let key = self.key.clone();
+        let dismiss = Rc::clone(&self.on_cancel);
+        let card = self
+            .card()
+            .transition(modal_card_transition())
+            .modal_tx(true, move |s: &mut S, tx| dismiss(s, tx))
+            .modal_live(["top-bar"])
+            .modal_scrim(scrim_fill());
+        col()
+            .key(format!("{key}-host"))
+            .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+            .padding(PAGE_X)
+            .center()
+            .transition(modal_scrim_transition())
+            .child(card)
+    }
+
+    pub fn card(self) -> El {
+        let cancel = Rc::clone(&self.on_cancel);
+        let confirm = Rc::clone(&self.on_confirm);
+        let action_btn = if self.destructive {
+            Btn::destructive(format!("{}-confirm", self.key), self.action).ground(Ground::Glass)
+        } else {
+            Btn::primary(format!("{}-confirm", self.key), self.action)
         };
-        let rows_card = list_card(
-            Some("Kit list rows"),
-            Some(Btn::secondary("kh-list-act", "Rescan").compact().build()),
-            vec![
-                clickable_row(
-                    "kh-row-first",
-                    "First row in list_card",
-                    "Check corner clipping and edge insets on hover",
-                    Some(switch_pill_keyed("kh-sw-1", "First toggle", true)),
-                ),
-                clickable_row(
-                    "kh-row-mid",
-                    "Middle row with control",
-                    "Hovering the row should not collide with controls",
-                    Some(Btn::secondary("kh-mid-btn", "Configure").compact().build()),
-                ),
-                clickable_row(
-                    "kh-row-last",
-                    "Last row in list_card",
-                    "Bottom corners must never be clipped or touch border",
-                    Some(switch_pill_keyed("kh-sw-3", "Last toggle", false)),
-                ),
-            ],
-        )
-        .key("kh-list-card");
-
-        let no_head_card = list_card(
-            None,
-            None,
-            vec![
-                clickable_row(
-                    "kh-nohead-first",
-                    "First row without header",
-                    "Top corners meet rounded card corners",
-                    None,
-                ),
-                clickable_row(
-                    "kh-nohead-last",
-                    "Last row without header",
-                    "Bottom corners meet rounded card corners",
-                    None,
-                ),
-            ],
-        )
-        .key("kh-nohead-card");
-
-        let chips_card = list_card(
-            Some("Chips inside clipped card"),
-            None,
-            vec![
-                ListRow::new("Filter chips")
-                    .key("kh-chips-row")
-                    .build_stacked(chip_row([
-                        Chip::new("kh-chip-active", "Active chip", true).build(),
-                        Chip::new("kh-chip-idle", "Idle chip", false).build(),
-                        Chip::new("kh-chip-icon", "With icon", false)
-                            .icon(icon_check(13.0, FG))
-                            .build(),
-                    ])),
-                ListRow::new("Highlighted search row")
-                    .key("kh-highlight-row")
-                    .detail(Some("Static highlight inside list_card"))
-                    .highlight(true)
-                    .build(),
-            ],
+        let mut content = col().w_full().pl(22.0).pr(20.0).pt(20.0).child(
+            text(self.title.clone())
+                .font(type_dialog_title())
+                .color(FG)
+                .w_full()
+                .wrap(),
         );
+        if let Some(b) = self.body {
+            content = content.child(
+                text(b)
+                    .font(
+                        rune::TextStyle {
+                            size: scaled(13.0),
+                            ..type_body()
+                        }
+                        .lh(scaled(13.0) * 1.45),
+                    )
+                    .color(fg_secondary())
+                    .w_full()
+                    .wrap()
+                    .mt(7.0),
+            );
+        }
+        material(
+            col()
+                .key(self.key.clone())
+                .role("alertdialog")
+                .label(self.title)
+                .w_full()
+                .max_w(DIALOG_MAX_W)
+                .hit()
+                .cursor(Cursor::Default),
+            Material::Dialog,
+            self.ground,
+        )
+        .child(content)
+        .child(
+            row()
+                .w_full()
+                .px(20.0)
+                .pt(18.0)
+                .pb(16.0)
+                .gap(CONTROL_GAP)
+                .justify_end()
+                .center_y()
+                .child(
+                    Btn::quiet(format!("{}-cancel", self.key), self.cancel)
+                        .ground(Ground::Glass)
+                        .on_press_tx(move |s: &mut S, tx| cancel(s, tx)),
+                )
+                .child(action_btn.on_press_tx(move |s: &mut S, tx| confirm(s, tx))),
+        )
+    }
+}
 
-        let actions_card = page_card(
-            Some("Page card action & controls"),
-            Some(
-                row()
-                    .gap(8.0)
-                    .child(Btn::secondary("kh-card-sec", "Secondary").compact().build())
-                    .child(Btn::primary("kh-card-pri", "Primary").compact().build()),
-            ),
+pub struct PendingBar<S: 'static> {
+    key: String,
+    label: String,
+    on_discard: ModalCloseCb<S>,
+    on_apply: ModalCloseCb<S>,
+    busy: bool,
+}
+
+impl<S: 'static> PendingBar<S> {
+    pub fn new(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        on_discard: impl Fn(&mut S, &mut Tx) + 'static,
+        on_apply: impl Fn(&mut S, &mut Tx) + 'static,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            on_discard: Rc::new(on_discard),
+            on_apply: Rc::new(on_apply),
+            busy: false,
+        }
+    }
+
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    pub fn build(self) -> El {
+        let key = self.key.clone();
+        row()
+            .key(format!("{key}-dock"))
+            .pin(Some(0.0), None, Some(0.0), Some(24.0))
+            .justify_center()
+            .child(self.bar())
+    }
+
+    pub fn bar(self) -> El {
+        let discard = Rc::clone(&self.on_discard);
+        let apply = Rc::clone(&self.on_apply);
+        material(
+            row()
+                .key(self.key.clone())
+                .role("region")
+                .label(self.label.clone())
+                .h(PENDING_BAR_H)
+                .pl(20.0)
+                .pr(9.0)
+                .gap(CONTROL_GAP)
+                .center_y()
+                .transition(crate::components::popover_transition_for(
+                    rune::Side::Top,
+                    Align::Center,
+                )),
+            Material::Smoke,
+            Ground::Void,
         )
         .child(
             row()
-                .gap(10.0)
+                .mr(14.0)
+                .gap(8.0)
                 .center_y()
-                .flex_wrap()
-                .child(Btn::primary("kh-btn-pri", "Primary action").build())
-                .child(Btn::secondary("kh-btn-sec", "Secondary action").build())
-                .child(Btn::danger("kh-btn-dng", "Danger action").build())
-                .child(Btn::quiet("kh-btn-quiet", "Quiet action").build())
-                .child(IconBtn::secondary("kh-icon-sec", "Refresh", icon_refresh(14.0, FG)).build())
-                .child(IconBtn::quiet("kh-icon-quiet", "Close", icon_close(14.0, FG)).build())
-                .child(IconBtn::primary("kh-icon-pri", "Play", icon_play(14.0, PRIMARY_FG)).build())
-                .child(nav_tab(
-                    "kh-tab-on",
-                    "Library",
-                    true,
-                    icon_settings(14.0, PRIMARY_FG),
-                ))
-                .child(nav_tab(
-                    "kh-tab-off",
-                    "Store",
-                    false,
-                    icon_sliders(14.0, FG),
-                ))
+                .child(el().size(6.0, 6.0).radius(RADIUS_PILL).fill(FG))
+                .child(text(self.label).font(type_control()).color(FG)),
+        )
+        .child(
+            Btn::quiet(format!("{}-discard", self.key), "Discard")
+                .ground(Ground::Glass)
+                .disabled(self.busy)
+                .on_press_tx(move |s: &mut S, tx| discard(s, tx)),
+        )
+        .child(
+            Btn::primary(format!("{}-apply", self.key), "Apply")
+                .busy(self.busy)
+                .on_press_tx(move |s: &mut S, tx| apply(s, tx)),
+        )
+    }
+}
+
+pub struct Toast {
+    key: String,
+    title: String,
+    detail: Option<String>,
+    icon: Option<El>,
+    action: Option<El>,
+}
+
+impl Toast {
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            detail: None,
+            icon: None,
+            action: None,
+        }
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    pub fn icon(mut self, icon: El) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn action(mut self, action: El) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    pub fn build(self) -> El {
+        let mut words = row().grow(1.0).min_w(0.0).gap(0.0).center_y().child(
+            text(self.title.clone())
+                .font(type_control())
+                .color(FG)
+                .truncate(),
+        );
+        if let Some(d) = self.detail {
+            words = words.child(
+                text(format!(" · {d}"))
+                    .font(rune::TextStyle {
+                        weight: 500.0,
+                        ..type_control()
+                    })
+                    .color(fg_tertiary())
+                    .truncate(),
+            );
+        }
+        material(
+            row()
+                .key(self.key)
+                .role("status")
+                .label(self.title)
+                .min_h(TOAST_H)
+                .pl(14.0)
+                .pr(if self.action.is_some() { 8.0 } else { 16.0 })
+                .gap(11.0)
+                .center_y(),
+            Material::Smoke,
+            Ground::Void,
+        )
+        .children(self.icon)
+        .child(words)
+        .children(self.action)
+    }
+}
+
+pub fn toast_stack(toasts: Vec<El>) -> El {
+    col().gap(CONTROL_GAP).items_end().children(toasts)
+}
+
+pub fn toast_action(key: impl Into<String>, label: impl Into<String>, destructive: bool) -> Btn {
+    let b = if destructive {
+        Btn::destructive(key, label)
+    } else {
+        Btn::quiet(key, label)
+    };
+    b.compact().ground(Ground::Glass)
+}
+
+pub fn popover_surface(key: impl Into<String>, title: Option<&str>, rows: Vec<El>) -> El {
+    let mut body = col().w_full();
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            body = body.child(divider());
+        }
+        body = body.child(r);
+    }
+    material(
+        col()
+            .key(key)
+            .role("dialog")
+            .pt(if title.is_some() { 12.0 } else { 8.0 })
+            .px(14.0)
+            .pb(8.0)
+            .hit()
+            .cursor(Cursor::Default),
+        Material::Smoke,
+        Ground::Void,
+    )
+    .children(title.map(|t| {
+        text(t.to_string())
+            .font(rune::TextStyle {
+                weight: 600.0,
+                ..type_label()
+            })
+            .color(fg_tertiary())
+            .pb(6.0)
+    }))
+    .child(body)
+}
+
+pub fn popover_row(
+    label: impl Into<String>,
+    value: impl Into<String>,
+    aside: Option<String>,
+) -> El {
+    row()
+        .w_full()
+        .min_h(42.0)
+        .gap(8.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(label.into()).font(type_label()).color(fg_tertiary()))
                 .child(
-                    Btn::secondary("kh-menu-trigger", "Open menu")
-                        .compact()
-                        .build(),
-                )
-                .child(select_trigger(
-                    SelectTrigger::new("kh-select-trigger", "Sort", "Recent")
-                        .flat(true)
-                        .open(s.select_open),
-                    |_: &mut KitHoverState, _| {},
-                ))
-                .child(
-                    row()
-                        .px(10.0)
-                        .py(6.0)
-                        .gap(8.0)
-                        .center_y()
-                        .radius(RADIUS_SMALL)
-                        .linear_gradient(
-                            0.4,
-                            [(0.0, hex(0x3d5c9e, 1.0)), (1.0, hex(0x6b3375, 1.0))],
-                        )
-                        .child(
-                            Btn::secondary("kh-glass-btn", "Glass btn")
-                                .glass(true)
-                                .build(),
-                        )
-                        .child(
-                            IconBtn::secondary(
-                                "kh-glass-icon",
-                                "Glass icon",
-                                icon_refresh(14.0, FG),
-                            )
-                            .glass(true)
-                            .build(),
-                        ),
+                    text(value.into())
+                        .font(rune::TextStyle {
+                            weight: 600.0,
+                            ..type_control()
+                        })
+                        .color(FG)
+                        .truncate(),
                 ),
-        );
+        )
+        .children(aside.map(|a| {
+            text(a)
+                .font(crate::tokens::type_detail())
+                .color(fg_tertiary())
+        }))
+}
 
-        let mut root = el().w_full().h_full().fill(BG).child(
-            page_frame("Kit hover gallery")
-                .child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .items_start()
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(16.0)
-                                .child(rows_card)
-                                .child(no_head_card),
-                        )
-                        .child(el().grow(1.0).min_w(0.0).child(chips_card)),
-                )
-                .child(actions_card)
-                .build(),
-        );
-
-        if s.menu_open {
-            let entries = vec![
-                MenuEntry::item(MenuItem::new("kh-menu-first", "Play game")),
-                MenuEntry::item(MenuItem::new("kh-menu-mid", "Properties")),
-                MenuEntry::Separator,
-                MenuEntry::item(MenuItem::new("kh-menu-last", "Uninstall").danger()),
-            ];
-            root = root.children(context_menu_layers(ContextMenuSpec {
-                id: "kh-ctx".into(),
-                anchor: MenuAnchor::Element {
-                    key: "kh-menu-trigger".into(),
-                    side: Side::Bottom,
-                    align: Align::Start,
-                    gap: 4.0,
-                },
-                width: 220.0,
-                open_submenu: None,
-                return_focus: None,
-                gamepad_focus: false,
-                entries,
-                on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
-                on_submenu: Rc::new(|_: &mut KitHoverState, _, _| {}),
-            }));
-        }
-        if s.select_open {
-            root = root.children(select_menu_layers(SelectMenuSpec {
-                id: "kh-sel".into(),
-                trigger_key: "kh-select-trigger".into(),
-                selected: "recent".into(),
-                options: vec![
-                    SelectOption::new("recent", "Recent"),
-                    SelectOption::new("name", "Alphabetical"),
-                    SelectOption::new("size", "Install size"),
-                ],
-                width: 200.0,
-                align: Align::Start,
-                gamepad_focus: false,
-                on_select: Rc::new(|_: &mut KitHoverState, _, _| {}),
-                on_dismiss: Rc::new(|_: &mut KitHoverState, _| {}),
-            }));
-        }
-        root
-    }
-
-    #[test]
-    #[ignore = "writes kit hover gallery GPU proof PNGs to proof-hover-d"]
-    fn render_kit_hover_gallery() {
-        let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
-            r"C:\Users\Erix\AppData\Local\Temp\exo-ui-review\proof-hover-d".into()
-        }));
-        std::fs::create_dir_all(&out_dir).expect("create kit hover dir");
-        let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-
-        let mut shot =
-            |st: KitHoverState, (w, h): (u32, u32), hover_key: &str, x_frac: f32, name: String| {
-                let text_sys = rune::text::TextSystem::for_window(FONTS, FONT_FAMILIES);
-                let mut rt = Runtime::with_text(
-                    st,
-                    kit_hover_view,
-                    (w as f32, h as f32),
-                    Env::new(true, 1.0),
-                    text_sys,
-                );
-                rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(EXO_GLASS_POLICY);
-                rt.frame(0.0);
-                rt.frame(1.0 / 60.0);
-                rt.settle_all();
-                rt.frame(2.0 / 60.0);
-                rt.settle_all();
-                rt.frame(3.0 / 60.0);
-                if let Some((r, _)) = rt.presented(hover_key) {
-                    rt.pointer_move(r[0] + r[2] * x_frac, r[1] + r[3] * 0.5);
-                    rt.frame(4.0 / 60.0);
-                    rt.settle_all();
-                    rt.frame(5.0 / 60.0);
-                    rt.settle_all();
-                    rt.frame(6.0 / 60.0);
-                } else {
-                    panic!("missing kit hover key {hover_key}");
-                }
-                renderer.set_srgb_blend(rt.srgb_blend());
-                renderer.set_fade_stops(rt.fade_stops());
-                renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
-                renderer.set_liquid_glass(rt.liquid_glass_frame());
-                renderer.prepare(
-                    &gpu.device,
-                    &gpu.queue,
-                    &mut rt.text.atlas,
-                    &rt.instances,
-                    (w, h),
-                );
-                let target = Offscreen::with_format(&gpu.device, w, h, renderer.format());
-                let mut enc = gpu.device.create_command_encoder(&Default::default());
-                renderer.draw(&mut enc, &target.view, rt.clear_color());
-                target.copy(&mut enc);
-                gpu.queue.submit([enc.finish()]);
-                let pixels = target.read(&gpu.device);
-                write_png(&out_dir.join(name), w, h, &pixels).expect("save kit hover png");
-            };
-
-        let base = KitHoverState {
-            menu_open: false,
-            select_open: false,
-        };
-        for size in [(1280u32, 800u32), (1920u32, 1080u32)] {
-            let tag = format!("{}x{}", size.0, size.1);
-            shot(
-                base,
-                size,
-                "kh-row-first",
-                0.25,
-                format!("01-kit-list-first-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-row-mid",
-                0.25,
-                format!("02-kit-list-mid-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-row-last",
-                0.25,
-                format!("03-kit-list-last-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-nohead-first",
-                0.25,
-                format!("03b-kit-nohead-first-{tag}.png"),
-            );
-            shot(
-                KitHoverState {
-                    menu_open: true,
-                    select_open: false,
-                },
-                size,
-                "kh-menu-first",
-                0.5,
-                format!("04-kit-menu-first-{tag}.png"),
-            );
-            shot(
-                KitHoverState {
-                    menu_open: true,
-                    select_open: false,
-                },
-                size,
-                "kh-menu-last",
-                0.5,
-                format!("05-kit-menu-last-{tag}.png"),
-            );
-            shot(
-                KitHoverState {
-                    menu_open: false,
-                    select_open: true,
-                },
-                size,
-                "kh-sel-opt-name",
-                0.5,
-                format!("06-kit-select-opt-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-chip-idle",
-                0.5,
-                format!("07-kit-chips-card-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-btn-pri",
-                0.5,
-                format!("08-kit-btn-primary-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-icon-sec",
-                0.5,
-                format!("09-kit-icon-btn-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-tab-off",
-                0.5,
-                format!("10-kit-tab-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-card-sec",
-                0.5,
-                format!("11-kit-page-action-{tag}.png"),
-            );
-            shot(
-                base,
-                size,
-                "kh-glass-btn",
-                0.5,
-                format!("11b-kit-glass-btn-{tag}.png"),
-            );
-        }
-    }
-
-    #[test]
-    fn list_card_row_hover_highlights_stay_uniformly_inset_inside_card() {
-        let base = KitHoverState {
-            menu_open: false,
-            select_open: false,
-        };
-        let text_sys = rune::text::TextSystem::for_window(FONTS, FONT_FAMILIES);
-        let mut rt = Runtime::with_text(
-            base,
-            kit_hover_view,
-            (1280.0, 800.0),
-            Env::new(true, 1.0),
-            text_sys,
-        );
-        rt.set_max_backdrop_blurs(EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(EXO_GLASS_POLICY);
-        rt.frame(0.0);
-        rt.frame(1.0 / 60.0);
-        rt.settle_all();
-        rt.frame(2.0 / 60.0);
-
-        let check_card = |rt: &mut Runtime<KitHoverState>,
-                          card_key: &str,
-                          row_keys: &[&str],
-                          has_header: bool| {
-            let (card, _) = rt.presented(card_key).expect("card presented");
-            let inner_left = card[0] + 1.0;
-            let inner_top = card[1] + 1.0;
-            let inner_right = card[0] + card[2] - 1.0;
-            let inner_bottom = card[1] + card[3] - 1.0;
-            let inset_from_inner = ROW_HIGHLIGHT_INSET - 1.0;
-
-            for (idx, row_key) in row_keys.iter().enumerate() {
-                let surface_key = format!("{row_key}-surface");
-                let (outer, _) = rt.presented(row_key).expect("row outer presented");
-                let (surf, _) = rt.presented(&surface_key).expect("row surface presented");
-
-                rt.pointer_move(surf[0] + surf[2] * 0.25, surf[1] + surf[3] * 0.5);
-                rt.frame(3.0 / 60.0);
-                rt.settle_all();
-                rt.frame(4.0 / 60.0);
-
-                let (hovered_surf, _) = rt
-                    .presented(&surface_key)
-                    .expect("hovered surface presented");
-
-                assert!(
-                    (hovered_surf[0] - surf[0]).abs() < 0.25
-                        && (hovered_surf[1] - surf[1]).abs() < 0.25
-                        && (hovered_surf[2] - surf[2]).abs() < 0.25
-                        && (hovered_surf[3] - surf[3]).abs() < 0.25,
-                    "hovering {row_key} shifted or resized highlight: before={surf:?} after={hovered_surf:?}"
-                );
-
-                assert!(
-                    (hovered_surf[0] - outer[0] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
-                    "{row_key} left inset mismatch: outer={outer:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    ((outer[0] + outer[2])
-                        - (hovered_surf[0] + hovered_surf[2])
-                        - ROW_HIGHLIGHT_INSET)
-                        .abs()
-                        < 0.5,
-                    "{row_key} right inset mismatch: outer={outer:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    (hovered_surf[1] - outer[1] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
-                    "{row_key} top inset mismatch: outer={outer:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    ((outer[1] + outer[3])
-                        - (hovered_surf[1] + hovered_surf[3])
-                        - ROW_HIGHLIGHT_INSET)
-                        .abs()
-                        < 0.5,
-                    "{row_key} bottom inset mismatch: outer={outer:?} surf={hovered_surf:?}"
-                );
-
-                assert!(
-                    hovered_surf[0] >= inner_left + inset_from_inner - 0.5,
-                    "{row_key} highlight violates card left inner inset: card={card:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    hovered_surf[0] + hovered_surf[2] <= inner_right - inset_from_inner + 0.5,
-                    "{row_key} highlight violates card right inner inset: card={card:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    hovered_surf[1] >= inner_top + inset_from_inner - 0.5,
-                    "{row_key} highlight violates card top inner inset: card={card:?} surf={hovered_surf:?}"
-                );
-                assert!(
-                    hovered_surf[1] + hovered_surf[3] <= inner_bottom - inset_from_inner + 0.5,
-                    "{row_key} highlight violates card bottom inner inset: card={card:?} surf={hovered_surf:?}"
-                );
-
-                if !has_header && idx == 0 {
-                    assert!(
-                        (hovered_surf[1] - card[1] - ROW_HIGHLIGHT_INSET).abs() < 0.5,
-                        "first row without header top inset: card={card:?} surf={hovered_surf:?}"
-                    );
-                }
-                if idx + 1 == row_keys.len() {
-                    assert!(
-                        ((card[1] + card[3])
-                            - (hovered_surf[1] + hovered_surf[3])
-                            - ROW_HIGHLIGHT_INSET)
-                            .abs()
-                            < 0.5,
-                        "last row bottom inset: card={card:?} surf={hovered_surf:?}"
-                    );
-                }
-            }
-        };
-
-        check_card(
-            &mut rt,
-            "kh-list-card",
-            &["kh-row-first", "kh-row-mid", "kh-row-last"],
-            true,
-        );
-        check_card(
-            &mut rt,
-            "kh-nohead-card",
-            &["kh-nohead-first", "kh-nohead-last"],
-            false,
-        );
-    }
+pub fn columns(left: El, right: El) -> El {
+    row()
+        .w_full()
+        .gap(COLUMN_GAP)
+        .items_start()
+        .child(left.grow(1.25).min_w(0.0))
+        .child(right.grow(1.0).min_w(0.0))
 }

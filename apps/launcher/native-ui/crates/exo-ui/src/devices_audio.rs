@@ -1,14 +1,13 @@
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    BadgeTone, Btn, CARD_PAD_X, CARD_PAD_Y, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    IconBtn, ListRow, MENU_ROW_MIN_H, MENU_ROW_PAD_X, PAGE_GAP, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK,
-    Switch, TRANSPARENT, amoled_card, bad, card_border, controls, divider, fg_faint, fg_muted,
-    focus_ring_color, glass_still_control_fill, hairline, hover_fill, icon_check,
-    icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart, icon_search, list_card,
-    page_frame, pressed_fill, selected_fill, slider_drag_fraction, slider_range, slider_track,
-    status_badge, type_body, type_read, type_small,
+    Btn, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INSET_X, INSET_Y, IconBtn, ListRow,
+    MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PAD_Y, ROW_PRESS_SCALE, STACK_GAP, Switch, TRANSPARENT, Tone, bad,
+    control_fill, controls, divider, fg_secondary, fg_tertiary, focus_ring_color, hairline,
+    hover_fill, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart,
+    icon_search, list_section, page_frame, pressed_fill, selected_fill, slider_drag_fraction,
+    slider_range, slider_track, status_text, type_body, type_detail, type_read,
 };
 use exo_rpc::{
     ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
@@ -389,9 +388,9 @@ pub fn device_icon_btn(
     if lbl.is_empty()
         && let Some(ic) = icon
     {
-        return IconBtn::secondary(key, "", ic).disabled(disabled).build();
+        return IconBtn::quiet(key, "", ic).disabled(disabled).build();
     }
-    Btn::secondary(key, lbl)
+    Btn::quiet(key, lbl)
         .icon_opt(icon)
         .disabled(disabled)
         .build()
@@ -407,7 +406,7 @@ pub fn device_panel(title: impl Into<String>, rows: Vec<El>) -> El {
         return el();
     }
     let heading = title.into();
-    list_card(Some(&heading), None, rows)
+    list_section(Some(&heading), None, rows)
 }
 
 pub fn device_row(
@@ -446,7 +445,7 @@ pub(crate) fn device_hero_media(
     };
     let mut box_el = el().w_full().max_w(320.0).h(220.0).center().child(inner);
     if let Some(id) = flight_id {
-        box_el = box_el.matched(id).motion(SPRING_FLIGHT);
+        box_el = box_el.matched(id).motion(MOTION_FLIGHT);
     }
     box_el
 }
@@ -495,17 +494,17 @@ fn device_page_shell_inner(
         stats,
         credit,
     } = header;
-    let mut hero = amoled_card(RADIUS_PANEL)
+    let mut hero = col()
         .w_frac(0.26)
         .min_w(272.0)
         .max_w(360.0)
-        .clip_rounded(RADIUS_PANEL)
+        .clip_rounded(RADIUS_RAISED)
         .child(
             col()
                 .w_full()
                 .h(252.0)
-                .px(CARD_PAD_X)
-                .py(CARD_PAD_Y)
+                .px(INSET_X)
+                .py(INSET_Y)
                 .center()
                 .child(media),
         );
@@ -524,9 +523,9 @@ fn device_page_shell_inner(
                         .grow(1.0)
                         .min_w(0.0)
                         .py(14.0)
-                        .px(CARD_PAD_X)
+                        .px(INSET_X)
                         .gap(4.0)
-                        .child(text(*k).font(type_small()).color(fg_muted()))
+                        .child(text(*k).font(type_detail()).color(fg_secondary()))
                         .child(text(v.clone()).font(type_read()).color(FG).w_full().wrap()),
                 );
             }
@@ -545,14 +544,14 @@ fn device_page_shell_inner(
             row()
                 .w_full()
                 .py(10.0)
-                .px(CARD_PAD_X)
+                .px(INSET_X)
                 .gap(6.0)
                 .center_y()
                 .child(
                     col().grow(1.0).min_w(0.0).child(
                         text(cred)
-                            .font(type_small())
-                            .color(fg_faint())
+                            .font(type_detail())
+                            .color(fg_tertiary())
                             .w_full()
                             .wrap(),
                     ),
@@ -562,30 +561,30 @@ fn device_page_shell_inner(
     }
 
     let right = if col_b.is_empty() {
-        col().w_full().gap(PAGE_GAP).children(col_a)
+        col().w_full().gap(STACK_GAP).children(col_a)
     } else {
         row()
             .w_full()
-            .gap(PAGE_GAP)
+            .gap(STACK_GAP)
             .items_start()
-            .child(col().grow(1.0).min_w(0.0).gap(PAGE_GAP).children(col_a))
-            .child(col().grow(1.0).min_w(0.0).gap(PAGE_GAP).children(col_b))
+            .child(col().grow(1.0).min_w(0.0).gap(STACK_GAP).children(col_a))
+            .child(col().grow(1.0).min_w(0.0).gap(STACK_GAP).children(col_b))
     };
 
     let mut frame = page_frame(name).key(key).leading(
-        Btn::quiet("dev-back", "Devices")
+        Btn::plain("dev-back", "Devices")
             .icon(icon_chevron_left(14.0, FG))
             .on_press(on_back),
     );
     if !status.is_empty() {
-        frame = frame.status(status_badge(status, BadgeTone::Neutral));
+        frame = frame.status(status_text(status, Tone::Neutral));
     }
 
     frame
         .child(
             row()
                 .w_full()
-                .gap(PAGE_GAP)
+                .gap(STACK_GAP)
                 .items_start()
                 .child(hero)
                 .child(col().grow(1.0).min_w(0.0).child(right)),
@@ -1321,7 +1320,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             None,
             Some(err),
             Some(
-                Btn::secondary("eq-retry", "Try again")
+                Btn::quiet("eq-retry", "Try again")
                     .on_press(|s: &mut AppState| s.refresh_eq_state()),
             ),
         )]);
@@ -1348,7 +1347,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "reenable-system-eq", json!({}))
                         }),
-                    Btn::secondary("eq-disable", "Turn off system EQ")
+                    Btn::quiet("eq-disable", "Turn off system EQ")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "disable-system-eq", json!({}))
@@ -1363,8 +1362,8 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                 )),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
-                    status_badge("On".into(), BadgeTone::Good),
-                    Btn::secondary("eq-disable", "Turn off system EQ")
+                    status_text("On".into(), Tone::Good),
+                    Btn::quiet("eq-disable", "Turn off system EQ")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
                             s.eq_act("system-eq", "disable-system-eq", json!({}))
@@ -1377,7 +1376,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                 Some(SYSTEM_EQ_DRM_DISCLOSURE.into()),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
-                    Btn::secondary("eq-disclosure-cancel", "Cancel")
+                    Btn::quiet("eq-disclosure-cancel", "Cancel")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| s.cancel_system_eq_disclosure()),
                     Btn::primary("eq-disclosure-confirm", "Confirm and enable")
@@ -1414,9 +1413,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
         };
         let disabled = busy || apo.installing;
         let btn = if apo.installing {
-            Btn::secondary("eq-install", "Installing…")
-                .busy(true)
-                .build()
+            Btn::quiet("eq-install", "Installing…").busy(true).build()
         } else {
             Btn::primary(
                 "eq-install",
@@ -1442,7 +1439,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                 ),
                 eq_error_for(s, "devices"),
                 Some(
-                    Btn::secondary("eq-devices", "Choose outputs")
+                    Btn::quiet("eq-devices", "Choose outputs")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| s.eq_act("devices", "devices", json!({}))),
                 ),
@@ -1454,7 +1451,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                     "Equalizer APO was just turned on for {out_name}. It plays after the PC restarts."
                 )),
                 None,
-                Some(status_badge("Restart".into(), BadgeTone::Warn)),
+                Some(status_text("Restart".into(), Tone::Warn)),
             ));
         }
     }
@@ -1466,7 +1463,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             )),
             eq_error_for(s, "sound-settings"),
             Some(
-                Btn::secondary("eq-sound-settings", "Sound settings")
+                Btn::quiet("eq-sound-settings", "Sound settings")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| {
                         s.eq_act("sound-settings", "sound-settings", json!({}))
@@ -1482,7 +1479,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
             ),
             eq_error_for(s, "lucid-off"),
             Some(
-                Btn::secondary("eq-lucid-off", "Turn Lucid’s off")
+                Btn::quiet("eq-lucid-off", "Turn Lucid’s off")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.eq_act("lucid-off", "lucid-off", json!({}))),
             ),
@@ -1505,7 +1502,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
             None,
             None,
             Some(
-                Btn::secondary("eq-use-guess", "Use it")
+                Btn::quiet("eq-use-guess", "Use it")
                     .disabled(busy_all)
                     .on_press(move |s: &mut AppState| s.pick_eq_headphone(Some(g.clone()))),
             ),
@@ -1539,9 +1536,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
             .gap(6.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, card_border())
-            .child(icon_search(13.0, fg_muted()))
+            .fill(control_fill())
+            .child(icon_search(13.0, fg_secondary()))
             .child(
                 text_input(&s.pc.audio_ui.headphone_query, type_body())
                     .key("eq-hp-search")
@@ -1551,7 +1547,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                     .grow(1.0)
                     .min_w(0.0)
                     .color(FG)
-                    .placeholder("Search models", fg_faint())
+                    .placeholder("Search models", fg_tertiary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.pc.audio_ui.headphone_query
                     }))
@@ -1568,14 +1564,14 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         let mut btns = Vec::new();
         if picked.is_some() {
             btns.push(
-                Btn::secondary("eq-hp-none", "None")
+                Btn::quiet("eq-hp-none", "None")
                     .aria_label("Clear headphone profile")
                     .disabled(busy_hp)
                     .on_press(|s: &mut AppState| s.pick_eq_headphone(None)),
             );
         }
         btns.push(
-            Btn::secondary(
+            Btn::quiet(
                 "eq-hp-pick",
                 if picked.is_some() { "Change" } else { "Pick" },
             )
@@ -1596,7 +1592,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         let mut results = col()
             .key("eq-hp-results")
             .w_full()
-            .px(ROW_PAD_X)
+            .px(INSET_X)
             .py(ROW_PAD_Y)
             .gap(4.0)
             .on_key(|s: &mut AppState, ev, tx| {
@@ -1611,8 +1607,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         if s.pc.audio_ui.headphones_loading || s.pc.audio_ui.headphones_list.is_none() {
             results = results.child(
                 text("Reading AutoEq’s list…")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -1630,8 +1626,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                 };
                 results = results.child(
                     text(msg)
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 );
@@ -1640,8 +1636,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                 if hits.is_empty() {
                     results = results.child(
                         text("No match")
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .w_full()
                             .wrap(),
                     );
@@ -1661,7 +1657,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                                 .press_scale(ROW_PRESS_SCALE)
                                 .cursor(Cursor::Pointer)
                                 .w_full()
-                                .min_h(MENU_ROW_MIN_H)
+                                .min_h(MENU_ROW_H)
                                 .px(MENU_ROW_PAD_X)
                                 .py(6.0)
                                 .gap(12.0)
@@ -1671,8 +1667,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                                 .fill(TRANSPARENT)
                                 .hover(hover_fill())
                                 .press(pressed_fill())
-                                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                .motion(SPRING_QUICK)
+                                .hover_motion(MOTION_IN, MOTION_OUT)
+                                .motion(MOTION_OUT)
                                 .on_press_tx(move |s: &mut AppState, tx| {
                                     s.pick_eq_headphone(Some(hp_clone.clone()));
                                     tx.focus("eq-hp-pick", true);
@@ -1687,7 +1683,9 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                                     ),
                                 )
                                 .child(
-                                    text(hp.source.clone()).font(type_small()).color(fg_muted()),
+                                    text(hp.source.clone())
+                                        .font(type_detail())
+                                        .color(fg_secondary()),
                                 ),
                         );
                     }
@@ -1738,19 +1736,15 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
         Some(detail),
         eq_error_for(s, "compare"),
         Some(controls(vec![
-            status_badge(
+            status_text(
                 if comparing {
                     "Bypassed".into()
                 } else {
                     active_label.into()
                 },
-                if comparing {
-                    BadgeTone::Neutral
-                } else {
-                    BadgeTone::Good
-                },
+                if comparing { Tone::Neutral } else { Tone::Good },
             ),
-            Btn::secondary(
+            Btn::quiet(
                 "eq-compare",
                 if comparing { "Back to EQ" } else { "Compare" },
             )
@@ -1766,10 +1760,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             "Headroom",
             Some("Exo lowers the level this much, so the boosts never clip.".into()),
             None,
-            Some(status_badge(
-                format!("{:.1} dB", eq.preamp),
-                BadgeTone::Neutral,
-            )),
+            Some(status_text(format!("{:.1} dB", eq.preamp), Tone::Neutral)),
         ));
     }
 
@@ -1795,7 +1786,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             "Other outputs",
             Some(summary),
             None,
-            Some(status_badge("Saved".into(), BadgeTone::Neutral)),
+            Some(status_text("Saved".into(), Tone::Neutral)),
         ));
     }
 
@@ -1877,11 +1868,11 @@ fn endpoint_panel(
             .map(|f| format!("aud-fmt-opt-{prefix}-{}", f.key));
         let pk = picker_key.clone();
         let chevron = if picker_open {
-            icon_chevron_up(12.0, fg_muted())
+            icon_chevron_up(12.0, fg_secondary())
         } else {
-            icon_chevron_down(12.0, fg_muted())
+            icon_chevron_down(12.0, fg_secondary())
         };
-        let mut fmt_btn = Btn::secondary(trigger_key.clone(), current_label)
+        let mut fmt_btn = Btn::quiet(trigger_key.clone(), current_label)
             .icon(chevron)
             .expanded(picker_open)
             .on_press_tx(move |s: &mut AppState, tx| {
@@ -1932,7 +1923,7 @@ fn endpoint_panel(
                     .press_scale(ROW_PRESS_SCALE)
                     .cursor(Cursor::Pointer)
                     .w_full()
-                    .min_h(MENU_ROW_MIN_H)
+                    .min_h(MENU_ROW_H)
                     .px(MENU_ROW_PAD_X)
                     .gap(8.0)
                     .justify_between()
@@ -1945,13 +1936,13 @@ fn endpoint_panel(
                     })
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press_tx(move |s: &mut AppState, tx| {
                         s.set_audio_format(is_output, k.clone());
                         tx.focus(trig.clone(), true);
                     })
-                    .child(text(words).font(type_small()).color(FG));
+                    .child(text(words).font(type_detail()).color(FG));
                 if selected {
                     item = item.child(icon_check(13.0, FG));
                 }
@@ -1961,7 +1952,7 @@ fn endpoint_panel(
             rows.push(
                 col()
                     .w_full()
-                    .px(ROW_PAD_X)
+                    .px(INSET_X)
                     .py(ROW_PAD_Y)
                     .on_key(move |s: &mut AppState, ev, tx| {
                         if ev.key == Key::Escape {
@@ -1972,7 +1963,7 @@ fn endpoint_panel(
                             false
                         }
                     })
-                    .child(list.amoled_scroll_bar()),
+                    .child(list.exo_scroll_bar()),
             );
         }
     } else if let Some(ref fmt) = ep.format {
@@ -1980,7 +1971,7 @@ fn endpoint_panel(
             "Format",
             None,
             fmt_err,
-            Some(status_badge(fmt.display_words(), BadgeTone::Neutral)),
+            Some(status_text(fmt.display_words(), Tone::Neutral)),
         ));
     }
 
@@ -2040,8 +2031,8 @@ fn endpoint_panel(
             Some(
                 row().gap(10.0).center_y().child(slider).child(
                     text(format!("{shown}%"))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
             ),
         ));
@@ -2078,13 +2069,13 @@ fn voice_panel(s: &AppState) -> Option<El> {
             "Talks by",
             None,
             None,
-            Some(status_badge(
+            Some(status_text(
                 if voice.push_to_talk {
                     "Push to talk".into()
                 } else {
                     "Voice activity".into()
                 },
-                BadgeTone::Neutral,
+                Tone::Neutral,
             )),
         ),
     ];
@@ -2106,7 +2097,7 @@ pub fn audio_page(
     let flight_id = output.or(mic).map(|d| format!("device-media-{}", d.id));
     let media = device_hero_media(
         img_url.and_then(|u| s.device_image(u, scale)),
-        exo_kit::icon_volume(64.0, fg_muted()),
+        exo_kit::icon_volume(64.0, fg_secondary()),
         flight_id,
     );
 

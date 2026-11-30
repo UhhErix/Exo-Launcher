@@ -2,12 +2,11 @@ use crate::image_cache::bucket_dim;
 use crate::native_media::{NativeMediaSession, NativeMediaSource, NativeMediaState};
 use crate::state::{AppState, HostStatus, InputMode};
 use exo_kit::{
-    BG, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
-    PAGE_GUTTER, PRESS_SCALE, RADIUS_CARD, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT,
-    SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, fg_muted,
-    focus_ring_color, hover_fill, icon_chevron_left, icon_chevron_right, icon_close, icon_maximize,
-    icon_pause, icon_play, icon_volume, icon_volume_off, pressed_fill, spinner, subtle_fill,
-    track_fill, type_control, type_small,
+    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_FLIGHT, MOTION_IN,
+    MOTION_OUT, Material, PAGE_X, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H,
+    TRANSPARENT, fg_secondary, focus_ring_color, hover_fill, icon_chevron_left, icon_chevron_right,
+    icon_close, icon_maximize, icon_pause, icon_play, icon_volume, icon_volume_off, material,
+    placeholder_fill, pressed_fill, spinner, track_fill, type_control, type_detail,
 };
 use exo_rpc::{StoreArt, StoreGame, StoreMedia, remote_art};
 use rune::{
@@ -123,7 +122,7 @@ fn trailer_is_failed(s: &AppState) -> bool {
 fn lightbox_card_transition() -> Transition {
     let enter = Transition::scale(0.98).combined(Transition::opacity());
     let exit = Transition::scale(0.98).combined(Transition::opacity());
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn format_trailer_time_label(cur_time: f64, dur: f64, loading: bool) -> String {
@@ -682,7 +681,7 @@ fn trailer_control_strip(
         .trailer_progress_live
         .set([0.0, 0.0, frac * track_w, 4.0]);
 
-    let play_btn = IconBtn::quiet(
+    let play_btn = IconBtn::plain(
         "sg-trailer-play",
         if playing {
             "Pause trailer"
@@ -699,7 +698,7 @@ fn trailer_control_strip(
     .busy(loading && playing && cur_time <= 0.01 && dur <= 0.0)
     .on_press(|s: &mut AppState| s.store_toggle_trailer_play());
 
-    let mute_btn = IconBtn::quiet(
+    let mute_btn = IconBtn::plain(
         "sg-trailer-mute",
         if muted {
             "Unmute trailer"
@@ -780,7 +779,7 @@ fn trailer_control_strip(
     let time_el = if loading && dur <= 0.0 {
         text("Loading…")
             .key("sg-trailer-time")
-            .font(type_small())
+            .font(type_detail())
             .color(FG.alpha(0.88))
     } else {
         let reserve = if dur >= 3600.0 {
@@ -792,14 +791,14 @@ fn trailer_control_strip(
         };
         text(reserve)
             .key("sg-trailer-time")
-            .font(type_small().features("'tnum' 1"))
+            .font(type_detail().features("'tnum' 1"))
             .color(FG.alpha(0.88))
             .align(Align::End)
             .a11y_value(time_label)
             .live_text(&s.store_ext.trailer_time_live)
     };
 
-    apply_glass_over(
+    material(
         row()
             .key("sg-trailer-controls")
             .pin(Some(12.0), None, Some(12.0), Some(12.0))
@@ -807,13 +806,12 @@ fn trailer_control_strip(
             .px(10.0)
             .gap(10.0)
             .center_y()
-            .radius(RADIUS_PILL)
             .child(play_btn)
             .child(track)
             .child(time_el)
             .child(mute_btn),
-        ExoGlass::ClearMedia,
-        GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
+        Material::Control,
+        Ground::from_media(!crate::shell::modal_scrim_active(s)),
     )
 }
 
@@ -826,7 +824,7 @@ pub fn media_stage_max_height(window_height: f32, has_thumbs: bool) -> f32 {
         800.0
     };
     let strip_h = if has_thumbs { MEDIA_STRIP_RESERVE } else { 0.0 };
-    let top_pad = TITLEBAR_HEIGHT + 12.0;
+    let top_pad = TOP_BAR_H + 12.0;
     let bottom_pad = 24.0;
     (win_h - top_pad - strip_h - bottom_pad).clamp(220.0, 820.0)
 }
@@ -842,9 +840,9 @@ pub fn media_wait(window_height: f32) -> El {
         .max_w(max_stage_w)
         .aspect_ratio(16.0 / 9.0)
         .max_h(max_stage_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .fill(subtle_fill());
+        .fill(placeholder_fill());
     let strip = row().w_full().gap(8.0).children((0..8).map(|i| {
         el().key(format!("sg-thumb-wait-{i}"))
             .grow(1.0)
@@ -852,7 +850,7 @@ pub fn media_wait(window_height: f32) -> El {
             .h(81.0)
             .radius(RADIUS_SMALL)
             .continuous_corners()
-            .fill(subtle_fill())
+            .fill(placeholder_fill())
     }));
     col().w_full().gap(12.0).child(stage).child(strip)
 }
@@ -881,17 +879,17 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
         .max_w(max_stage_w)
         .aspect_ratio(16.0 / 9.0)
         .max_h(max_stage_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners();
 
     let mut art_surface = el()
         .key(format!("sg-banner-art-{}", game.app_id))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
+        .clip_rounded(RADIUS_COVER)
         .matched(flight_id)
-        .motion(SPRING_FLIGHT);
+        .motion(MOTION_FLIGHT);
 
     let mut stage_overlays: Vec<El> = Vec::new();
 
@@ -928,14 +926,14 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                         el().key("sg-trailer-standalone")
                             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                             .center()
-                            .child(apply_glass_over(
-                                el().px(14.0).py(8.0).radius(RADIUS_PILL).child(
+                            .child(material(
+                                el().px(14.0).py(8.0).child(
                                     text("Trailers aren’t available in offline preview.")
-                                        .font(type_small())
+                                        .font(type_detail())
                                         .color(FG),
                                 ),
-                                ExoGlass::ClearMedia,
-                                GlassBackdrop::from_media(
+                                Material::Control,
+                                Ground::from_media(
                                     poster_img.is_some() && !crate::shell::modal_scrim_active(s),
                                 ),
                             )),
@@ -1028,8 +1026,8 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                                     .color(FG),
                             )
                             .child(
-                                Btn::secondary("sg-trailer-retry", "Try again")
-                                    .glass(
+                                Btn::quiet("sg-trailer-retry", "Try again")
+                                    .on_art(
                                         poster_img.is_some()
                                             && !crate::shell::modal_scrim_active(s),
                                     )
@@ -1072,14 +1070,13 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                 match remote_image_status(s, url, 1440.0, scale) {
                     RemoteImageStatus::Ready(img) => {
                         art_surface = art_surface.pixels_fit(img.pixels(), SurfaceFit::Fill);
-                        let mut expand_badge = apply_glass_over(
+                        let mut expand_badge = material(
                             el().pin(None, None, Some(12.0), Some(12.0))
                                 .size(32.0, 32.0)
-                                .radius(RADIUS_PILL)
                                 .center()
                                 .child(icon_maximize(14.0, FG)),
-                            ExoGlass::ClearMedia,
-                            GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
+                            Material::Control,
+                            Ground::from_media(!crate::shell::modal_scrim_active(s)),
                         );
                         if !gamepad {
                             expand_badge = expand_badge.group_opacity(0.0, 1.0);
@@ -1096,7 +1093,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                             .hover_group()
                             .press_on_down()
                             .press_scale(PRESS_SCALE)
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
                             .on_press(move |s: &mut AppState| {
                                 s.store_open_lightbox_from(shot_idx, Some(opener_key.clone()));
                             });
@@ -1116,7 +1113,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                                         .color(FG),
                                 )
                                 .child(
-                                    Btn::secondary("sg-stage-shot-retry", "Try again")
+                                    Btn::quiet("sg-stage-shot-retry", "Try again")
                                         .on_press(|s: &mut AppState| s.store_retry_screenshot()),
                                 ),
                         );
@@ -1130,7 +1127,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                                 .label("Loading screenshot")
                                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                                 .center()
-                                .child(spinner("sg-stage-shot-spinner", 20.0, fg_muted())),
+                                .child(spinner("sg-stage-shot-spinner", 20.0, fg_secondary())),
                         );
                         stage = stage
                             .role("button")
@@ -1142,7 +1139,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
                             .hover_group()
                             .press_on_down()
                             .press_scale(PRESS_SCALE)
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
                             .on_press(move |s: &mut AppState| {
                                 s.store_open_lightbox_from(shot_idx, Some(opener_key.clone()));
                             });
@@ -1205,7 +1202,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
             .h(3.0)
             .radius(RADIUS_PILL)
             .fill(if selected { FG } else { TRANSPARENT })
-            .motion(SPRING_QUICK);
+            .motion(MOTION_OUT);
         let btn = col()
             .key(format!("sg-thumb-trailer-{i}"))
             .role("option")
@@ -1223,8 +1220,8 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
             .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| {
                 s.store_select_media(ShownMedia::Trailer(i));
             })
@@ -1259,7 +1256,7 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
             .h(3.0)
             .radius(RADIUS_PILL)
             .fill(if selected { FG } else { TRANSPARENT })
-            .motion(SPRING_QUICK);
+            .motion(MOTION_OUT);
         let btn = col()
             .key(format!("sg-thumb-shot-{i}"))
             .role("option")
@@ -1277,8 +1274,8 @@ pub fn media_viewer(s: &AppState, game: &StoreGame, scale: f32) -> El {
             .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| {
                 s.store_select_media(ShownMedia::Screenshot(i));
             })
@@ -1313,7 +1310,7 @@ pub fn lightbox_image_size(
     aspect: Option<f32>,
 ) -> (f32, f32) {
     let horiz_reserve = if has_nav { 168.0 } else { 48.0 };
-    let vert_reserve = TITLEBAR_HEIGHT + 108.0;
+    let vert_reserve = TOP_BAR_H + 108.0;
     let avail_w = (win_w - horiz_reserve).clamp(320.0, 1520.0);
     let avail_h = (win_h - vert_reserve).clamp(200.0, 855.0);
     let ratio = aspect.unwrap_or(16.0 / 9.0).clamp(0.5, 3.0);
@@ -1372,9 +1369,9 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         ))
         .w(box_w)
         .h(box_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
+        .clip_rounded(RADIUS_COVER)
         .hit()
         .transition(lightbox_card_transition());
 
@@ -1395,7 +1392,7 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
                             .color(FG),
                     )
                     .child(
-                        Btn::secondary("store-lightbox-retry", "Try again")
+                        Btn::quiet("store-lightbox-retry", "Try again")
                             .on_press(|s: &mut AppState| s.store_retry_screenshot()),
                     ),
             );
@@ -1407,41 +1404,40 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .label("Loading screenshot")
                     .center()
                     .gap(10.0)
-                    .child(spinner("store-lightbox-spinner", 22.0, fg_muted()))
+                    .child(spinner("store-lightbox-spinner", 22.0, fg_secondary()))
                     .child(
                         text("Loading screenshot…")
                             .font(type_control())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
             );
         }
     }
 
     let lb_glass = !crate::shell::modal_scrim_active(s);
-    let lb_backdrop = GlassBackdrop::from_media(lb_glass);
-    let counter = apply_glass_over(
+    let lb_backdrop = Ground::from_media(lb_glass);
+    let counter = material(
         el().key("store-lightbox-counter")
             .role("status")
             .live_region(LiveRegion::Polite)
             .h(34.0)
             .px(14.0)
             .center()
-            .radius(RADIUS_PILL)
             .child(
                 text(format!("{} / {}", idx + 1, total))
                     .font(type_control())
                     .color(FG),
             ),
-        ExoGlass::Control,
+        Material::Control,
         lb_backdrop,
     );
 
-    let close_btn = IconBtn::secondary(
+    let close_btn = IconBtn::quiet(
         "store-lightbox-close",
         "Close screenshot viewer",
         icon_close(16.0, FG),
     )
-    .glass(lb_glass)
+    .on_art(lb_glass)
     .on_press(|s: &mut AppState| s.store_close_lightbox())
     .autofocus();
 
@@ -1455,19 +1451,19 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
 
     let mut stage_row = row().center_y().gap(16.0);
     if total > 1 {
-        let prev = IconBtn::secondary(
+        let prev = IconBtn::quiet(
             "store-lightbox-prev",
             "Show previous screenshot",
             icon_chevron_left(18.0, FG),
         )
-        .glass(lb_glass)
+        .on_art(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(-1));
-        let next = IconBtn::secondary(
+        let next = IconBtn::quiet(
             "store-lightbox-next",
             "Show next screenshot",
             icon_chevron_right(18.0, FG),
         )
-        .glass(lb_glass)
+        .on_art(lb_glass)
         .on_press(|s: &mut AppState| s.store_step_lightbox(1));
         stage_row = stage_row.child(prev).child(image_box).child(next);
     } else {
@@ -1484,8 +1480,8 @@ pub fn lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .key("store-lightbox-stage")
         .role("dialog")
         .label("Screenshot viewer")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .px(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .px(PAGE_X)
         .py(16.0)
         .gap(12.0)
         .justify_between()
@@ -1617,7 +1613,7 @@ mod tests {
 
         let (w_small, h_small) = lightbox_image_size(1280.0, 800.0, true, None);
         assert!(w_small <= 1280.0 - 168.0);
-        assert!(h_small <= 800.0 - TITLEBAR_HEIGHT - 108.0);
+        assert!(h_small <= 800.0 - TOP_BAR_H - 108.0);
 
         let (w_hd, h_hd) = lightbox_image_size(1920.0, 1080.0, true, None);
         assert!(w_hd <= 1520.0);
@@ -2267,6 +2263,7 @@ mod tests {
         rt.frame(4.0 / 60.0);
         rt.settle_all();
         rt.frame(5.0 / 60.0);
+        rt.frame(0.2);
 
         let mf = rt
             .state

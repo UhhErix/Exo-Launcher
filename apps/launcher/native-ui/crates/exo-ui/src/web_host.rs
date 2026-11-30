@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, ExoGlass, FG, GlassBackdrop, RADIUS_CARD, apply_glass_over, fg_faint, fg_muted, float_line,
-    glass_button_opt, glass_icon_circle_opt, icon_close, icon_external, icon_refresh,
-    modal_card_transition, modal_scrim_transition, scrim_fill, type_body, type_section, type_small,
+    BG, FG, Ground, Material, RADIUS_COVER, fg_secondary, fg_tertiary, hairline, icon_close,
+    icon_external, icon_refresh, material, modal_card_transition, modal_scrim_transition,
+    quiet_button, quiet_icon_button, scrim_fill, type_body, type_detail, type_section,
 };
 #[cfg(not(windows))]
 use rune::NativeSurface;
@@ -613,6 +613,7 @@ impl AppState {
 }
 
 pub fn overlay_layers(s: &AppState) -> Vec<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(ref active) = s.web_host.active else {
         return Vec::new();
     };
@@ -648,10 +649,10 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
                 .min_w(0.0)
                 .gap(2.0)
                 .child(text(title).font(type_section()).color(FG))
-                .child(text(status).font(type_small()).color(fg_muted())),
+                .child(text(status).font(type_detail()).color(fg_secondary())),
         )
         .child(
-            glass_icon_circle_opt(
+            quiet_icon_button(
                 "web-host-reload",
                 "Reload page",
                 30.0,
@@ -661,7 +662,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             .on_press(|s: &mut AppState| s.web_host.reload()),
         )
         .child(
-            glass_button_opt(
+            quiet_button(
                 "web-host-external",
                 "Open in browser",
                 Some(icon_external(13.0, FG)),
@@ -670,7 +671,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             .on_press(move |s: &mut AppState| s.store_open_external_url(open_url.clone())),
         )
         .child(
-            glass_icon_circle_opt(
+            quiet_icon_button(
                 "web-host-close",
                 "Close page",
                 30.0,
@@ -711,19 +712,17 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             });
     }
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("web-host-card")
             .pin(Some(48.0), Some(68.0), Some(48.0), Some(32.0))
-            .radius(RADIUS_CARD)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
             .transition(modal_card_transition()),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised.shaped(exo_kit::Shape::Radius(RADIUS_COVER)),
+        Ground::Void,
     )
     .child(header)
-    .child(el().w_full().h(1.0).fill(float_line()))
+    .child(el().w_full().h(1.0).fill(hairline()))
     .child(viewport);
 
     if let Some(ref err) = s.web_host.error {
@@ -731,10 +730,10 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             .w_full()
             .px(16.0)
             .py(8.0)
-            .child(text(err.clone()).font(type_body()).color(fg_faint()));
+            .child(text(err.clone()).font(type_body()).color(fg_tertiary()));
         vec![
             scrim,
-            card.child(el().w_full().h(1.0).fill(float_line()))
+            card.child(el().w_full().h(1.0).fill(hairline()))
                 .child(banner),
         ]
     } else {

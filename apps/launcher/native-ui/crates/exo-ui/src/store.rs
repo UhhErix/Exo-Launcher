@@ -1,15 +1,14 @@
 use crate::state::{AppState, InputMode};
 use crate::store_page::{OwnedGameLookup, friendly_store_error};
 use exo_kit::{
-    BG, BadgeTone, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop, IconBtn,
-    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL,
-    SEARCH_FIELD_H, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, TITLEBAR_HEIGHT,
-    TRANSPARENT, apply_glass_over, bad, card_border, control_border, discount_badge, fg_faint,
-    fg_muted, focus_ring_color, glass_plate_fill, good, hover_fill, icon_arrow_right,
-    icon_bookmark_filled, icon_check, icon_chevron_left, icon_chevron_right, icon_close,
-    icon_refresh, icon_search, pressed_fill, scaled, selected_fill, spinner, status_badge,
-    subtle_fill, surface_card, type_body, type_control, type_first_run, type_label, type_read,
-    type_section, type_small, type_title,
+    BG, Btn, CONTROL_H, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, IconBtn, MOTION_FLIGHT,
+    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, TOP_BAR_H, TRANSPARENT, Tone, bad, discount_tag, fg_secondary,
+    fg_tertiary, focus_ring_color, good, hover_fill, icon_arrow_right, icon_bookmark_filled,
+    icon_check, icon_chevron_left, icon_chevron_right, icon_close, icon_refresh, icon_search,
+    material, on_art_fill, placeholder_fill, pressed_fill, scaled, selected_fill, spinner,
+    status_text, type_body, type_control, type_detail, type_label, type_page_title, type_read,
+    type_section, type_title,
 };
 use exo_rpc::{StoreArt, StoreTile, types::format_cents};
 use rune::{
@@ -180,7 +179,7 @@ pub fn render_price(
     } else if on_glass {
         FG.alpha(0.82)
     } else {
-        fg_faint()
+        fg_tertiary()
     };
     if free {
         return Some(
@@ -208,9 +207,9 @@ pub fn render_price(
     let mut r = row().gap(8.0).center_y();
     if discount > 0 {
         r = r.child(if on_primary {
-            discount_badge(discount)
+            discount_tag(discount)
         } else {
-            status_badge(format!("-{discount}%"), BadgeTone::Good)
+            status_text(format!("-{discount}%"), Tone::Good)
         });
     }
     if !now_str.is_empty() {
@@ -229,7 +228,7 @@ pub fn render_price(
             let len = w.len();
             r = r.child(
                 text(w)
-                    .font(type_small())
+                    .font(type_detail())
                     .color(was_fg)
                     .strike(0, len, None),
             );
@@ -242,12 +241,12 @@ fn tile_meta_row(tile: &StoreTile) -> Option<El> {
     if tile.soon {
         let label = hero_when(tile.when.as_deref());
         return Some(
-            row()
-                .w_full()
-                .h(scaled(22.0))
-                .gap(8.0)
-                .center_y()
-                .child(text(label).font(type_small()).color(fg_muted()).truncate()),
+            row().w_full().h(scaled(22.0)).gap(8.0).center_y().child(
+                text(label)
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .truncate(),
+            ),
         );
     }
     render_price(
@@ -265,7 +264,7 @@ fn tile_meta_row(tile: &StoreTile) -> Option<El> {
 }
 
 pub fn store_grid_card_width(viewport_w: f32) -> f32 {
-    let usable = (viewport_w - PAGE_GUTTER * 2.0).max(120.0);
+    let usable = (viewport_w - PAGE_X * 2.0).max(120.0);
     let gap = STORE_TILE_GAP;
     let cols = (((usable + gap) / (156.0 + gap)).floor() as usize).max(1);
     ((usable - (cols.saturating_sub(1) as f32) * gap) / cols as f32)
@@ -295,11 +294,11 @@ fn store_tile_card_with_owned(
         .key(format!("store-poster-{scope}-{}", tile.app_id))
         .size(card_w, card_h)
         .mb(4.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
+        .clip_rounded(RADIUS_COVER)
         .matched(flight_id.clone())
-        .motion(SPRING_FLIGHT);
+        .motion(MOTION_FLIGHT);
     if let Some(loaded) = img {
         let is_wide = loaded.size().is_some_and(|[iw, ih]| iw > ih);
         if is_wide {
@@ -311,7 +310,7 @@ fn store_tile_card_with_owned(
             poster = poster.pixels_fit(loaded.pixels(), SurfaceFit::Fill);
         }
     } else {
-        poster = poster.fill(BG).border(1.0, card_border());
+        poster = poster.fill(BG);
     }
 
     if wished {
@@ -320,16 +319,15 @@ fn store_tile_card_with_owned(
                 .size(28.0, 28.0)
                 .radius(RADIUS_PILL)
                 .center()
-                .fill(glass_plate_fill())
+                .fill(on_art_fill())
                 .child(icon_bookmark_filled(14.0, FG)),
         );
     }
     poster = poster.child(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
             .fill(hover_fill())
-            .border(1.0, FG.alpha(0.18))
             .group_opacity(0.0, 1.0)
             .inert(),
     );
@@ -352,9 +350,9 @@ fn store_tile_card_with_owned(
         .press_scale(PRESS_SCALE)
         .w(card_w)
         .gap(4.0)
-        .radius(RADIUS_CARD)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_MOVE)
+        .radius(RADIUS_COVER)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
         .on_hover_change(move |s: &mut AppState, inside, tx| {
             if inside {
                 s.store_hover_tile(Some(warm_app_id.clone()));
@@ -380,14 +378,19 @@ fn store_tile_card_with_owned(
         );
 
     if owned.is_none() {
-        card = card.children(tile_meta_row(tile)).children(
-            (!rev.is_empty()).then(|| text(rev).font(type_small()).color(fg_muted()).truncate()),
-        );
+        card = card
+            .children(tile_meta_row(tile))
+            .children((!rev.is_empty()).then(|| {
+                text(rev)
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .truncate()
+            }));
     }
 
     if let Some(lib_game) = owned {
         let gid = lib_game.id.clone();
-        let lib_btn = Btn::secondary(format!("store-tile-lib-{scope}-{}", tile.app_id), "Library")
+        let lib_btn = Btn::quiet(format!("store-tile-lib-{scope}-{}", tile.app_id), "Library")
             .compact()
             .aria_label(format!("Open {} in Library", tile.name))
             .icon(icon_arrow_right(14.0, FG))
@@ -432,7 +435,7 @@ pub fn store_shelf_row(
     let mut header = row()
         .w_full()
         .pt(8.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(6.0)
         .gap(12.0)
         .justify_between()
@@ -452,7 +455,7 @@ pub fn store_shelf_row(
         } else {
             format!("Show previous games in {title}")
         };
-        let prev_btn = IconBtn::secondary(prev_key, prev_label, icon_chevron_left(14.0, FG))
+        let prev_btn = IconBtn::quiet(prev_key, prev_label, icon_chevron_left(14.0, FG))
             .disabled(!can_prev)
             .on_press_tx(move |s: &mut AppState, tx| {
                 if let Some(i) = shelf_idx {
@@ -467,7 +470,7 @@ pub fn store_shelf_row(
         } else {
             format!("Show more games in {title}")
         };
-        let next_btn = IconBtn::secondary(next_key, next_label, icon_chevron_right(14.0, FG))
+        let next_btn = IconBtn::quiet(next_key, next_label, icon_chevron_right(14.0, FG))
             .disabled(!can_next)
             .on_press_tx(move |s: &mut AppState, tx| {
                 if let Some(i) = shelf_idx {
@@ -525,7 +528,7 @@ pub fn store_shelf_row(
         .key(track_key)
         .w_full()
         .pt(8.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(4.0)
         .scroll_x()
         .clip_fade_linear(
@@ -568,8 +571,8 @@ fn tab_pill(key: &'static str, label: &'static str, active: bool, gamepad: bool)
         .fill(TRANSPARENT)
         .hover(if active { TRANSPARENT } else { hover_fill() })
         .press(if active { TRANSPARENT } else { pressed_fill() })
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .child(base_label);
     if active {
         tab = tab.child(
@@ -577,7 +580,7 @@ fn tab_pill(key: &'static str, label: &'static str, active: bool, gamepad: bool)
                 .key("store-tab-pill")
                 .matched("store-tab-pill")
                 .matched_crop()
-                .motion(SPRING_MOVE)
+                .motion(MOTION_IN)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .px(12.0)
                 .center()
@@ -602,7 +605,7 @@ fn unreachable_view(
         .role("alert")
         .w_full()
         .min_h(260.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .py(32.0)
         .center()
         .gap(10.0)
@@ -610,12 +613,12 @@ fn unreachable_view(
         .child(
             text(safe_msg)
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .max_w(460.0)
                 .wrap(),
         )
         .child(
-            Btn::secondary(retry_key, "Try again")
+            Btn::quiet(retry_key, "Try again")
                 .busy(busy)
                 .on_press(on_retry),
         )
@@ -642,7 +645,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
     let mut body = col()
         .key("store-wishlist-body")
         .w_full()
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
 
     if !s.store_ext.wishlist_loaded {
         if let Some(ref err) = s.store_ext.wishlist_error {
@@ -662,11 +665,15 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
                 .h(220.0)
                 .center()
                 .gap(10.0)
-                .child(spinner("store-wishlist-loading-spinner", 18.0, fg_muted()))
+                .child(spinner(
+                    "store-wishlist-loading-spinner",
+                    18.0,
+                    fg_secondary(),
+                ))
                 .child(
                     text("Loading wishlist…")
                         .font(type_section())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         );
     }
@@ -681,7 +688,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
                 .gap(14.0)
                 .child(text("Wishlist is empty").font(type_control()).color(FG))
                 .child(
-                    Btn::secondary("store-wishlist-browse", "Browse the store").on_press(
+                    Btn::quiet("store-wishlist-browse", "Browse the store").on_press(
                         |s: &mut AppState| {
                             s.store_tab = 0;
                             s.store_clear_search();
@@ -714,7 +721,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
     } else {
         "Check prices"
     };
-    let check_btn = Btn::secondary("store-check-prices", check_label)
+    let check_btn = Btn::quiet("store-check-prices", check_label)
         .icon_opt(checked.then(|| icon_check(14.0, good())))
         .busy(checking)
         .on_press(|s: &mut AppState| s.store_check_wishlist_prices());
@@ -722,7 +729,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
     let mut head = row()
         .w_full()
         .pt(4.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(6.0)
         .justify_between()
         .center_y();
@@ -743,7 +750,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
         row()
             .w_full()
             .pt(8.0)
-            .px(PAGE_GUTTER)
+            .px(PAGE_X)
             .flex_wrap()
             .gap(STORE_TILE_GAP)
             .children(first_items.into_iter().map(|t| {
@@ -766,7 +773,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
                     .w_full()
                     .mt(32.0)
                     .pt(4.0)
-                    .px(PAGE_GUTTER)
+                    .px(PAGE_X)
                     .pb(6.0)
                     .child(text("Not on sale").font(type_title()).color(FG)),
             )
@@ -774,7 +781,7 @@ fn wishlist_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El
                 row()
                     .w_full()
                     .pt(8.0)
-                    .px(PAGE_GUTTER)
+                    .px(PAGE_X)
                     .flex_wrap()
                     .gap(STORE_TILE_GAP)
                     .children(rest.into_iter().map(|t| {
@@ -797,7 +804,7 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
     let body = col()
         .key("store-search-body")
         .w_full()
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
 
     if s.store_ext.search_pending {
         return body.child(
@@ -809,8 +816,12 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
                 .h(220.0)
                 .center()
                 .gap(10.0)
-                .child(spinner("store-search-spinner", 18.0, fg_muted()))
-                .child(text("Searching…").font(type_section()).color(fg_muted())),
+                .child(spinner("store-search-spinner", 18.0, fg_secondary()))
+                .child(
+                    text("Searching…")
+                        .font(type_section())
+                        .color(fg_secondary()),
+                ),
         );
     }
 
@@ -834,8 +845,12 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
                 .h(220.0)
                 .center()
                 .gap(10.0)
-                .child(spinner("store-search-spinner", 18.0, fg_muted()))
-                .child(text("Searching…").font(type_section()).color(fg_muted())),
+                .child(spinner("store-search-spinner", 18.0, fg_secondary()))
+                .child(
+                    text("Searching…")
+                        .font(type_section())
+                        .color(fg_secondary()),
+                ),
         );
     };
 
@@ -858,7 +873,7 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
                         .color(FG),
                 )
                 .child(
-                    Btn::secondary("store-clear-search", "Clear search")
+                    Btn::quiet("store-clear-search", "Clear search")
                         .on_press(|s: &mut AppState| s.store_clear_search()),
                 ),
         );
@@ -869,7 +884,7 @@ fn search_view(s: &AppState, owned_lookup: &OwnedGameLookup, scale: f32) -> El {
         row()
             .w_full()
             .pt(8.0)
-            .px(PAGE_GUTTER)
+            .px(PAGE_X)
             .flex_wrap()
             .gap(STORE_TILE_GAP)
             .children(results.iter().map(|t| {
@@ -925,14 +940,14 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
 
     let mut banner_art = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL);
+        .clip_rounded(RADIUS_RAISED);
     let has_hero_art = hero_img.is_some();
     if let Some(img) = hero_img {
         banner_art = banner_art.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
-        banner_art = banner_art.fill(BG).border(1.0, card_border());
+        banner_art = banner_art.fill(BG);
     }
     banner_art = banner_art
         .child(
@@ -966,32 +981,30 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .gap(12.0)
         .items_start();
 
-    let hero_backdrop =
-        GlassBackdrop::from_media(has_hero_art && !crate::shell::modal_scrim_active(s));
+    let hero_backdrop = Ground::from_media(has_hero_art && !crate::shell::modal_scrim_active(s));
     if hero.soon || hero_wished {
         let mut tags = row().gap(8.0).center_y().flex_wrap();
         if hero.soon {
-            tags = tags.child(apply_glass_over(
-                el().px(12.0).py(4.0).radius(RADIUS_PILL).child(
+            tags = tags.child(material(
+                el().px(12.0).py(4.0).child(
                     text(hero_when(hero.when.as_deref()))
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG),
                 ),
-                ExoGlass::ClearMedia,
+                Material::Control,
                 hero_backdrop,
             ));
         }
         if hero_wished {
-            tags = tags.child(apply_glass_over(
+            tags = tags.child(material(
                 row()
                     .px(12.0)
                     .py(4.0)
                     .gap(6.0)
                     .center_y()
-                    .radius(RADIUS_PILL)
                     .child(icon_bookmark_filled(12.0, FG))
-                    .child(text("On wishlist").font(type_small()).color(FG)),
-                ExoGlass::ClearMedia,
+                    .child(text("On wishlist").font(type_detail()).color(FG)),
+                Material::Control,
                 hero_backdrop,
             ));
         }
@@ -1001,7 +1014,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
     copy_col = copy_col.child(
         text(hero.name.clone())
             .key(format!("store-hero-title-{}", hero.app_id))
-            .font(type_first_run())
+            .font(type_page_title())
             .color(FG)
             .w_full()
             .max_w(560.0)
@@ -1019,15 +1032,9 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         false,
         true,
     ) {
-        copy_col = copy_col.child(apply_glass_over(
-            row()
-                .h(32.0)
-                .px(14.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .child(price_el),
-            ExoGlass::ClearMedia,
+        copy_col = copy_col.child(material(
+            row().h(32.0).px(14.0).gap(8.0).center_y().child(price_el),
+            Material::Control,
             hero_backdrop,
         ));
     }
@@ -1046,21 +1053,20 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h(hero_h)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .matched(hero_flight.clone())
-        .motion(SPRING_FLIGHT)
+        .motion(MOTION_FLIGHT)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.store_open_tile_from(hero_tile.clone(), None, Some(hero_flight.clone()), tx);
         })
         .child(banner_art)
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_PANEL)
+                .radius(RADIUS_RAISED)
                 .continuous_corners()
                 .fill(hover_fill())
-                .border(1.0, FG.alpha(0.16))
                 .group_opacity(0.0, 1.0)
                 .inert(),
         )
@@ -1090,14 +1096,14 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .radius(RADIUS_PILL)
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press(move |s: &mut AppState| s.store_select_hero(i))
                     .child(
                         el().size(if on { 18.0 } else { 8.0 }, 8.0)
                             .radius(RADIUS_PILL)
                             .fill(if on { FG } else { FG.alpha(0.38) })
-                            .motion(SPRING_QUICK),
+                            .motion(MOTION_OUT),
                     )
             }))
     });
@@ -1105,7 +1111,7 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
     let mut hero_row = row()
         .key("store-hero-section")
         .w_full()
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .gap(16.0)
         .items_start()
         .on_hover_change(|s: &mut AppState, inside, tx| {
@@ -1156,15 +1162,15 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                         } else {
                             type_control()
                         })
-                        .color(if is_on { FG } else { fg_muted() })
+                        .color(if is_on { FG } else { fg_secondary() })
                         .w_full()
                         .max_lines(2),
                 );
                 if item.soon {
                     meta_col = meta_col.child(
                         text(hero_when(item.when.as_deref()))
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .truncate(),
                     );
                 } else if let Some(price_el) = render_price(
@@ -1205,14 +1211,18 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .py(7.0)
                     .gap(12.0)
                     .center_y()
-                    .radius(RADIUS_CARD)
+                    .radius(RADIUS_COVER)
                     .continuous_corners()
-                    .clip_rounded(RADIUS_CARD)
+                    .clip_rounded(RADIUS_COVER)
                     .fill(if is_on { selected_fill() } else { TRANSPARENT })
-                    .hover(if is_on { subtle_fill() } else { hover_fill() })
+                    .hover(if is_on {
+                        placeholder_fill()
+                    } else {
+                        hover_fill()
+                    })
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press_tx(move |s: &mut AppState, tx| {
                         if is_on {
                             s.store_open_tile_from(
@@ -1257,11 +1267,9 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
             .h(hero_h)
             .padding(8.0)
             .gap(6.0)
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
-            .fill(surface_card())
-            .border(1.0, card_border())
+            .clip_rounded(RADIUS_RAISED)
             .child(
                 row()
                     .w_full()
@@ -1269,12 +1277,12 @@ fn hero_section(s: &AppState, hero_items: &[StoreTile], scale: f32) -> El {
                     .px(8.0)
                     .justify_between()
                     .center_y()
-                    .child(text("Featured").font(type_label()).color(fg_muted()))
+                    .child(text("Featured").font(type_label()).color(fg_secondary()))
                     .child(
                         text(format!("{}/{}", active_idx + 1, visible_count))
                             .key("store-hero-counter")
                             .font(type_label().features("'tnum' 1"))
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
             )
             .child(
@@ -1321,13 +1329,13 @@ pub fn view(s: &AppState, scale: f32) -> El {
             s.store_run_search_now(q);
         });
 
-    let mut search_bar = apply_glass_over(
+    let mut search_bar = material(
         row()
             .role("textbox")
             .grow(1.0)
             .min_w(140.0)
             .max_w(360.0)
-            .h(SEARCH_FIELD_H)
+            .h(CONTROL_H)
             .pl(12.0)
             .pr(if s.store_query.text.is_empty() {
                 12.0
@@ -1338,18 +1346,16 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .center_y()
             .hit()
             .cursor(Cursor::Text)
-            .radius(RADIUS_PILL)
-            .border(1.0, control_border())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(icon_search(14.0, FG.alpha(0.82)))
             .child(search_input),
-        ExoGlass::Control,
-        GlassBackdrop::Black,
+        Material::Control,
+        Ground::Void,
     );
 
     if !s.store_query.text.is_empty() {
         search_bar = search_bar.child(
-            IconBtn::quiet(
+            IconBtn::plain(
                 "store-search-clear-icon",
                 "Clear search",
                 icon_close(12.0, FG.alpha(0.82)),
@@ -1359,7 +1365,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         );
     }
 
-    let tab_group = apply_glass_over(
+    let tab_group = material(
         row()
             .role("tablist")
             .label("Store sections")
@@ -1368,8 +1374,6 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .px(2.0)
             .py(2.0)
             .center_y()
-            .radius(RADIUS_PILL)
-            .border(1.0, control_border())
             .child(
                 tab_pill("store-tab-discover", "Discover", active_home, gamepad).on_press(
                     |s: &mut AppState| {
@@ -1389,8 +1393,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     },
                 ),
             ),
-        ExoGlass::Control,
-        GlassBackdrop::Black,
+        Material::Control,
+        Ground::Void,
     );
 
     struct StatusError<'a> {
@@ -1432,7 +1436,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .center_y()
         .child(search_bar);
     if active_home {
-        let refresh_btn = IconBtn::secondary(
+        let refresh_btn = IconBtn::quiet(
             "store-refresh",
             if s.store_ext.home_refreshing {
                 "Refreshing the store"
@@ -1451,7 +1455,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let sub_bar = row()
         .w_full()
         .pt(12.0)
-        .px(PAGE_GUTTER)
+        .px(PAGE_X)
         .pb(16.0)
         .gap(12.0)
         .justify_between()
@@ -1463,7 +1467,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .key("store-browse-page")
         .w_full()
         .fill(BG)
-        .pt(TITLEBAR_HEIGHT)
+        .pt(TOP_BAR_H)
         .pb(56.0)
         .on_layout_tx(|s: &mut AppState, rect, tx| {
             if rect[2] > 1.0 && (s.store_ext.viewport_width - rect[2]).abs() > 0.5 {
@@ -1475,7 +1479,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .transition(
             Transition::offset(0.0, 10.0)
                 .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
         )
         .child(sub_bar);
 
@@ -1486,21 +1490,21 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .key("store-status-error")
                 .role("alert")
                 .w_full()
-                .px(PAGE_GUTTER)
+                .px(PAGE_X)
                 .pb(12.0)
                 .gap(12.0)
                 .center_y()
                 .child(
                     col().grow(1.0).min_w(0.0).child(
                         text(safe_msg)
-                            .font(type_small())
+                            .font(type_detail())
                             .color(bad())
                             .w_full()
                             .wrap(),
                     ),
                 )
                 .child(
-                    Btn::secondary(err.retry_key, "Try again")
+                    Btn::quiet(err.retry_key, "Try again")
                         .compact()
                         .busy(err.busy)
                         .on_press(err.on_retry),
@@ -1535,11 +1539,11 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .h(220.0)
                 .center()
                 .gap(10.0)
-                .child(spinner("store-home-loading-spinner", 18.0, fg_muted()))
+                .child(spinner("store-home-loading-spinner", 18.0, fg_secondary()))
                 .child(
                     text("Loading the store…")
                         .font(type_section())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         );
     };
@@ -1547,7 +1551,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let mut discover = col().key("store-discover-body").w_full().transition(
         Transition::offset(0.0, 8.0)
             .combined(Transition::opacity())
-            .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+            .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
     );
 
     let mut rendered_any = false;
@@ -1594,7 +1598,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                         .color(FG),
                 )
                 .child(
-                    Btn::secondary("store-empty-retry", "Try again")
+                    Btn::quiet("store-empty-retry", "Try again")
                         .busy(s.store_ext.home_refreshing)
                         .on_press(retry_home),
                 ),
@@ -1822,8 +1826,8 @@ mod tests {
         assert!(rt.presented("store-tile-lib-wish-rest-1145350").is_some());
         let (sale_rect, _) = rt.presented("store-tile-wish-sale-999001").unwrap();
         let (check_rect, _) = rt.presented("store-check-prices").unwrap();
-        assert!((sale_rect[0] - exo_kit::PAGE_GUTTER).abs() < 1.0);
-        assert!((1920.0 - check_rect[0] - check_rect[2] - exo_kit::PAGE_GUTTER).abs() < 1.0);
+        assert!((sale_rect[0] - exo_kit::PAGE_X).abs() < 1.0);
+        assert!((1920.0 - check_rect[0] - check_rect[2] - exo_kit::PAGE_X).abs() < 1.0);
     }
 
     #[test]
@@ -2103,7 +2107,7 @@ mod tests {
             StoreRecentReviews, StoreShelf, StoreSpec, remote_art,
         };
         use rune::ImageCache;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
 
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
@@ -2535,7 +2539,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture = |name: String, state: AppState, (w, h): (u32, u32), scroll_y: f32| {
             let mut rt = Runtime::new(
                 state,
@@ -2543,8 +2547,7 @@ mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

@@ -7,14 +7,14 @@ use crate::discord_threads::{
 use crate::image_cache::CacheRoom;
 use crate::state::{AppState, ContextMenuTarget, HostStatus, Room};
 use exo_kit::{
-    BG, BadgeTone, Btn, Chip, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn,
-    PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_QUICK, SearchField, TRANSPARENT, avatar_palette_fill, bad, card_border, chip_row,
-    discount_badge, fg_muted, focus_ring_color, glass_still_control_fill, good, hairline, hex,
-    hover_fill, icon_check, icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play,
-    icon_plus, icon_search, icon_settings, icon_sparkles, modal_host, pressed_fill, selected_fill,
-    status_badge, subtle_fill, surface_card, switch_pill_keyed, type_body, type_control,
-    type_label, type_section, type_small, type_title,
+    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, IconBtn, MOTION_IN, MOTION_OUT,
+    Material, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE,
+    SearchField, TRANSPARENT, Tone, avatar_fill, bad, chip_row, control_fill, discount_tag,
+    fg_secondary, focus_ring_color, good, hairline, hex, hover_fill, icon_check,
+    icon_chevron_right, icon_close, icon_eye, icon_pause, icon_play, icon_plus, icon_search,
+    icon_settings, icon_sparkles, modal_host, placeholder_fill, pressed_fill, selected_fill,
+    status_text, switch_pill_keyed, type_body, type_control, type_detail, type_label, type_section,
+    type_title,
 };
 use exo_rpc::discord_types::{DiscordDecoration, DiscordLook, DiscordNameplate};
 use exo_rpc::{
@@ -1767,7 +1767,7 @@ fn shop_product_stage_backdrop(
         let base = hex(rgb, 1.0);
         node = node.linear_gradient(
             std::f32::consts::FRAC_PI_2,
-            [(0.0, subtle_fill()), (1.0, base.alpha(0.26))],
+            [(0.0, placeholder_fill()), (1.0, base.alpha(0.26))],
         );
     }
     node
@@ -1778,7 +1778,7 @@ fn shop_status_dot_color(status: &str) -> Color {
         "online" => good(),
         "idle" => exo_kit::warn(),
         "dnd" => bad(),
-        _ => fg_muted(),
+        _ => fg_secondary(),
     }
 }
 
@@ -1794,7 +1794,7 @@ fn shop_owner_avatar_base(
         .size(size, size)
         .radius(radius)
         .clip_rounded(radius)
-        .fill(avatar_palette_fill(&owner.name))
+        .fill(avatar_fill(&owner.name))
         .center();
     let av_dim = if size <= 56.0 { 64.0 } else { 128.0 };
     if let Some(ref url) = owner.avatar_url
@@ -2117,7 +2117,6 @@ fn shop_avatar_with_decoration(
             el().pin(Some(off), Some(off), None, None)
                 .size(dec_sz, dec_sz)
                 .radius(dec_sz * 0.5)
-                .border(1.5, FG.alpha(0.28))
                 .inert(),
         );
     }
@@ -2139,7 +2138,7 @@ fn shop_decoration_stage(
     let mut stage = shop_product_stage_backdrop(
         prod,
         Some(dec_item),
-        el().w_full().h(stage_h).fill(subtle_fill()).center(),
+        el().w_full().h(stage_h).fill(placeholder_fill()).center(),
     );
     let dec_slot = format!("{slot_prefix}:dec");
     let (av, failed) = shop_avatar_with_decoration(
@@ -2161,11 +2160,10 @@ fn shop_decoration_stage(
                 .py(3.0)
                 .radius(RADIUS_PILL)
                 .fill(BG.alpha(0.72))
-                .border(1.0, hairline())
                 .child(
                     text("Preview unavailable")
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         );
     }
@@ -2192,11 +2190,9 @@ fn shop_nameplate_row(
         .py(4.0)
         .gap(if compact { 8.0 } else { 10.0 })
         .center_y()
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .fill(surface_card())
-        .border(1.0, card_border());
+        .clip_rounded(RADIUS_COVER);
 
     if let Some(rgb) = plate_item
         .palette
@@ -2309,7 +2305,7 @@ fn shop_nameplate_row(
                 .child(
                     text(sub)
                         .font(type_label())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .w_full()
                         .truncate(),
                 ),
@@ -2348,7 +2344,7 @@ fn shop_nameplate_stage(
             .px(14.0)
             .gap(8.0)
             .justify_center()
-            .fill(subtle_fill()),
+            .fill(placeholder_fill()),
     );
     if detail_context {
         let peer_row = |initial: &str, label: &str, dot: Color| {
@@ -2363,7 +2359,7 @@ fn shop_nameplate_stage(
                 .child(
                     el().size(28.0, 28.0)
                         .radius(14.0)
-                        .fill(avatar_palette_fill(label))
+                        .fill(avatar_fill(label))
                         .center()
                         .child(text(initial).font(type_label()).color(FG))
                         .child(
@@ -2374,13 +2370,13 @@ fn shop_nameplate_stage(
                                 .border(2.0, BG),
                         ),
                 )
-                .child(text(label).font(type_small()).color(fg_muted()))
+                .child(text(label).font(type_detail()).color(fg_secondary()))
         };
         stage
             .child(
                 text("Online — 3")
                     .font(type_label())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .px(4.0),
             )
             .child(peer_row("A", "Alex", good()))
@@ -2500,13 +2496,13 @@ fn shop_effect_profile_card(
             dec,
             &dec_slot,
             av_sz,
-            Some(surface_card()),
+            Some(placeholder_fill()),
             false,
             scale,
         )
         .0
     } else {
-        shop_owner_avatar_base(s, owner, av_sz, Some(surface_card()), scale)
+        shop_owner_avatar_base(s, owner, av_sz, Some(placeholder_fill()), scale)
     };
 
     let mut info = col()
@@ -2529,17 +2525,17 @@ fn shop_effect_profile_card(
         .child(
             text(owner.handle.clone())
                 .font(type_label())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .truncate(),
         );
 
     if detailed {
         info = info
             .child(el().w_full().h(1.0).my(6.0).fill(hairline()))
-            .child(text("About me").font(type_label()).color(fg_muted()))
+            .child(text("About me").font(type_label()).color(fg_secondary()))
             .child(
                 text(owner.bio.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG)
                     .w_full()
                     .wrap(),
@@ -2548,7 +2544,7 @@ fn shop_effect_profile_card(
         info = info.child(
             text(owner.bio.clone())
                 .font(type_label())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .truncate(),
         );
     }
@@ -2559,15 +2555,12 @@ fn shop_effect_profile_card(
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .clip_rounded(RADIUS_SMALL)
-        .fill(surface_card())
-        .border(1.0, card_border())
         .child(banner)
         .child(info)
         .child(
             el().pin(Some(14.0), Some(av_top), None, None)
                 .size(av_sz + 6.0, av_sz + 6.0)
                 .radius((av_sz + 6.0) * 0.5)
-                .fill(surface_card())
                 .center()
                 .child(av_node),
         );
@@ -2642,11 +2635,10 @@ fn shop_effect_profile_card(
                 .py(3.0)
                 .radius(RADIUS_PILL)
                 .fill(BG.alpha(0.74))
-                .border(1.0, hairline())
                 .child(
                     text("Effect preview unavailable")
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         );
     }
@@ -2674,7 +2666,7 @@ fn shop_effect_stage(
         el().w_full()
             .h(stage_h)
             .padding(pad)
-            .fill(subtle_fill())
+            .fill(placeholder_fill())
             .child(shop_effect_profile_card(
                 s,
                 owner,
@@ -2817,7 +2809,7 @@ fn shop_bundle_stage(
         el().w_full()
             .h(stage_h)
             .padding(pad)
-            .fill(subtle_fill())
+            .fill(placeholder_fill())
             .child(split),
     )
 }
@@ -2882,7 +2874,7 @@ fn shop_product_preview_stage(
             None,
             el().w_full()
                 .h(if detailed { 286.0 } else { 156.0 })
-                .fill(subtle_fill())
+                .fill(placeholder_fill())
                 .center()
                 .child(shop_owner_avatar_base(s, owner, 72.0, Some(BG), scale)),
         ),
@@ -5398,8 +5390,8 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         .map(|t| {
                             let single_line = t.split_whitespace().collect::<Vec<_>>().join(" ");
                             text(single_line)
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                                 .grow(1.0)
                                 .min_w(0.0)
                                 .truncate()
@@ -5420,13 +5412,12 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(BG)
-                        .border(1.0, hairline())
-                        .child(icon_search(13.0, fg_muted()))
+                        .child(icon_search(13.0, fg_secondary()))
                         .child(
                             text_input(&ad.forum_query, type_body())
                                 .key("dc-forum-search")
                                 .label("Search posts")
-                                .placeholder("Search posts", fg_muted())
+                                .placeholder("Search posts", fg_secondary())
                                 .grow(1.0)
                                 .color(FG)
                                 .single_line()
@@ -5474,7 +5465,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
     if let Some(ref err) = ad.forum_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -5489,7 +5480,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 "No posts yet."
             })
             .font(type_body())
-            .color(fg_muted())
+            .color(fg_secondary())
             .py(16.0),
         );
     } else {
@@ -5524,13 +5515,12 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                 .w_full()
                 .padding(14.0)
                 .gap(6.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(BG)
-                .border(1.0, hairline())
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .on_press(move |s: &mut AppState| s.open_discord_thread(&tid, &tname, locked))
                 .child(text(th.name.clone()).font(type_section()).color(FG));
             if !author.is_empty() || !preview.is_empty() {
@@ -5540,8 +5530,8 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                     } else {
                         format!("{author}: {preview}")
                     })
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .truncate(),
                 );
             }
@@ -5554,9 +5544,11 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
                             if count == 1 { "reply" } else { "replies" }
                         ))
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                     )
-                    .children(locked.then(|| text("Locked").font(type_label()).color(fg_muted()))),
+                    .children(
+                        locked.then(|| text("Locked").font(type_label()).color(fg_secondary())),
+                    ),
             );
             body = body.child(card);
         }
@@ -5565,7 +5557,7 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
     if ad.forum_has_more && !ad.forum_loading {
         let cid = ch.id.clone();
         body = body.child(
-            Btn::secondary("dc-forum-more", "Load older posts")
+            Btn::quiet("dc-forum-more", "Load older posts")
                 .on_press(move |s: &mut AppState| s.load_discord_forum(&cid, true)),
         );
     }
@@ -5577,9 +5569,8 @@ pub fn forum_view(s: &AppState, ch: &DiscordChannel, scale: f32) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, hairline())
         .child(header)
         .child(
             col()
@@ -5629,9 +5620,8 @@ pub fn server_page_view(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, hairline())
         .child(head)
         .child(content)
 }
@@ -5655,7 +5645,7 @@ fn server_guide_body(
         main_col = main_col.child(
             text("Loading Server Guide…")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     } else if let Some(ref err) = ad.guide_error {
         main_col = main_col.child(text(err.clone()).font(type_body()).color(bad()));
@@ -5677,7 +5667,7 @@ fn server_guide_body(
             .filter(|m| !m.is_empty())
         {
             let formatted = msg.replace("[@username]", &format!("@{me_name}"));
-            main_col = main_col.child(text(formatted).font(type_body()).color(fg_muted()));
+            main_col = main_col.child(text(formatted).font(type_body()).color(fg_secondary()));
         }
         if let Some(guide) = &rep.guide
             && !guide.new_member_actions.is_empty()
@@ -5699,13 +5689,12 @@ fn server_guide_body(
                         .w_full()
                         .padding(12.0)
                         .gap(4.0)
-                        .radius(RADIUS_CARD)
-                        .fill(glass_still_control_fill())
-                        .border(1.0, hairline())
+                        .radius(RADIUS_COVER)
+                        .fill(control_fill())
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| {
                             s.discord.admin.active_server_page = None;
                             s.open_discord_channel(&cid);
@@ -5715,7 +5704,7 @@ fn server_guide_body(
                             act.description
                                 .as_ref()
                                 .filter(|d| !d.is_empty())
-                                .map(|d| text(d.clone()).font(type_label()).color(fg_muted())),
+                                .map(|d| text(d.clone()).font(type_label()).color(fg_secondary())),
                         ),
                 );
             }
@@ -5730,37 +5719,38 @@ fn server_guide_body(
                     .clone()
                     .or_else(|| res.preview.as_ref().map(|p| p.content.clone()))
                     .unwrap_or_default();
-                main_col =
-                    main_col.child(
-                        col()
-                            .key(format!("dc-guide-res-{}", res.channel_id))
-                            .role("button")
-                            .label(title.clone())
-                            .focusable(true)
-                            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                            .cursor(Cursor::Pointer)
-                            .hit()
-                            .press_on_down()
-                            .press_scale(ROW_PRESS_SCALE)
-                            .w_full()
-                            .padding(12.0)
-                            .gap(4.0)
-                            .radius(RADIUS_CARD)
-                            .fill(glass_still_control_fill())
-                            .border(1.0, hairline())
-                            .hover(hover_fill())
-                            .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
-                            .motion(SPRING_QUICK)
-                            .on_press(move |s: &mut AppState| {
-                                s.discord.admin.guide_open_resource = Some(cid.clone());
-                                s.load_discord_messages(&cid, None);
-                            })
-                            .child(text(title).font(type_control()).color(FG))
-                            .children((!desc.is_empty()).then(|| {
-                                text(desc).font(type_label()).color(fg_muted()).truncate()
-                            })),
-                    );
+                main_col = main_col.child(
+                    col()
+                        .key(format!("dc-guide-res-{}", res.channel_id))
+                        .role("button")
+                        .label(title.clone())
+                        .focusable(true)
+                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+                        .cursor(Cursor::Pointer)
+                        .hit()
+                        .press_on_down()
+                        .press_scale(ROW_PRESS_SCALE)
+                        .w_full()
+                        .padding(12.0)
+                        .gap(4.0)
+                        .radius(RADIUS_COVER)
+                        .fill(control_fill())
+                        .hover(hover_fill())
+                        .press(pressed_fill())
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
+                        .on_press(move |s: &mut AppState| {
+                            s.discord.admin.guide_open_resource = Some(cid.clone());
+                            s.load_discord_messages(&cid, None);
+                        })
+                        .child(text(title).font(type_control()).color(FG))
+                        .children((!desc.is_empty()).then(|| {
+                            text(desc)
+                                .font(type_label())
+                                .color(fg_secondary())
+                                .truncate()
+                        })),
+                );
             }
         }
         let online = rep.online.unwrap_or(0);
@@ -5771,7 +5761,7 @@ fn server_guide_body(
                 .gap(16.0)
                 .child(
                     text(format!("{online} online"))
-                        .font(type_small())
+                        .font(type_detail())
                         .color(good()),
                 )
                 .child(
@@ -5779,8 +5769,8 @@ fn server_guide_body(
                         "{total} {}",
                         if total == 1 { "member" } else { "members" }
                     ))
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
                 ),
         );
     }
@@ -5803,7 +5793,7 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
         return list.child(
             text("No channels loaded.")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     };
     for ch in &chans.channels {
@@ -5811,7 +5801,7 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
             list = list.child(
                 text(ch.name.clone())
                     .font(type_label())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .pt(10.0)
                     .pb(2.0),
             );
@@ -5827,7 +5817,6 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
                 .py(8.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
-                .border(1.0, hairline())
                 .justify_between()
                 .center_y()
                 .child(
@@ -5837,7 +5826,7 @@ fn server_browse_body(guild_id: &str, chans: Option<&DiscordChannels>) -> El {
                         .children(ch.topic.as_ref().filter(|t| !t.is_empty()).map(|t| {
                             text(t.clone())
                                 .font(type_label())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .truncate()
                         })),
                 )
@@ -5893,13 +5882,12 @@ fn server_members_body(
                     .center_y()
                     .radius(RADIUS_PILL)
                     .fill(BG)
-                    .border(1.0, hairline())
-                    .child(icon_search(13.0, fg_muted()))
+                    .child(icon_search(13.0, fg_secondary()))
                     .child(
                         text_input(&ad.members_query, type_body())
                             .key("dc-srvmem-search")
                             .label("Search members")
-                            .placeholder("Search members", fg_muted())
+                            .placeholder("Search members", fg_secondary())
                             .grow(1.0)
                             .color(FG)
                             .single_line()
@@ -5920,15 +5908,15 @@ fn server_members_body(
                     .children(ad.prune_count.map(|n| {
                         text(format!("{n} inactive"))
                             .font(type_label())
-                            .color(fg_muted())
+                            .color(fg_secondary())
                     }))
                     .child(
-                        Btn::secondary("dc-srvmem-prune-chk", "Check prune")
+                        Btn::quiet("dc-srvmem-prune-chk", "Check prune")
                             .compact()
                             .on_press(move |s: &mut AppState| s.discord_prune_members(&g1, true)),
                     )
                     .child(
-                        Btn::danger("dc-srvmem-prune-go", "Prune")
+                        Btn::destructive("dc-srvmem-prune-go", "Prune")
                             .compact()
                             .on_press(move |s: &mut AppState| s.discord_prune_members(&g2, false)),
                     )
@@ -5936,7 +5924,11 @@ fn server_members_body(
     );
 
     if ad.members_loading && ad.members_reply.is_none() {
-        wrap = wrap.child(text("Loading members…").font(type_body()).color(fg_muted()));
+        wrap = wrap.child(
+            text("Loading members…")
+                .font(type_body())
+                .color(fg_secondary()),
+        );
     } else if let Some(ref rep) = ad.members_reply
         && let Some(ref search) = rep.members
     {
@@ -5978,11 +5970,10 @@ fn server_members_body(
                     .center_y()
                     .justify_between()
                     .radius(RADIUS_SMALL)
-                    .border(1.0, hairline())
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .hit()
                     .press_on_down()
                     .press_scale(ROW_PRESS_SCALE)
@@ -6014,14 +6005,14 @@ fn server_members_body(
                                     .child(
                                         text(format!("@{}", u.username))
                                             .font(type_label())
-                                            .color(fg_muted()),
+                                            .color(fg_secondary()),
                                     ),
                             ),
                     )
                     .child(
                         text(role_names.join(" · "))
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     ),
             );
         }
@@ -6049,7 +6040,7 @@ fn shop_skeleton_grid(cols: usize) -> El {
         el().w(160.0)
             .h(18.0)
             .radius(RADIUS_SMALL)
-            .fill(subtle_fill()),
+            .fill(placeholder_fill()),
     );
     for ri in 0..2usize {
         let mut r = row().w_full().gap(12.0);
@@ -6058,12 +6049,10 @@ fn shop_skeleton_grid(cols: usize) -> El {
                 .key(format!("dc-shop-skel-{ri}-{ci}"))
                 .grow(1.0)
                 .min_w(0.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
-                .fill(surface_card())
-                .border(1.0, card_border())
-                .child(el().w_full().h(156.0).fill(subtle_fill()))
+                .clip_rounded(RADIUS_COVER)
+                .child(el().w_full().h(156.0).fill(placeholder_fill()))
                 .child(
                     row()
                         .w_full()
@@ -6076,13 +6065,13 @@ fn shop_skeleton_grid(cols: usize) -> El {
                             el().w(112.0)
                                 .h(12.0)
                                 .radius(RADIUS_SMALL)
-                                .fill(subtle_fill()),
+                                .fill(placeholder_fill()),
                         )
                         .child(
                             el().w(44.0)
                                 .h(12.0)
                                 .radius(RADIUS_SMALL)
-                                .fill(subtle_fill()),
+                                .fill(placeholder_fill()),
                         ),
                 );
             r = r.child(card);
@@ -6126,13 +6115,13 @@ fn render_shop_product_card(
     let mut stage = shop_product_preview_stage(s, owner, prod, card_key, false, animate, scale);
 
     let badge = if is_worn {
-        Some(status_badge("Equipped".into(), BadgeTone::Good))
+        Some(status_text("Equipped".into(), Tone::Good))
     } else if is_owned {
-        Some(status_badge("Owned".into(), BadgeTone::Good))
+        Some(status_text("Owned".into(), Tone::Good))
     } else if let Some(pct) = pricing.discount_pct {
-        Some(discount_badge(pct))
+        Some(discount_tag(pct))
     } else if is_bundle_product(prod) {
-        Some(status_badge("Bundle".into(), BadgeTone::Neutral))
+        Some(status_text("Bundle".into(), Tone::Neutral))
     } else {
         None
     };
@@ -6175,7 +6164,7 @@ fn render_shop_product_card(
         footer = footer.child(
             text(summary)
                 .font(type_label())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .w_full()
                 .truncate(),
         );
@@ -6189,7 +6178,7 @@ fn render_shop_product_card(
     {
         let sku_eq = item.sku_id.clone();
         let btn = if shop_item_is_worn(s, item) {
-            Btn::secondary(format!("dc-shop-col-rm-{}", prod.sku_id), "Remove")
+            Btn::quiet(format!("dc-shop-col-rm-{}", prod.sku_id), "Remove")
                 .compact()
                 .on_press(move |st: &mut AppState| st.equip_shop_item(eq_kind, None))
         } else {
@@ -6214,7 +6203,7 @@ fn render_shop_product_card(
                         "Ready to use"
                     })
                     .font(type_label())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .truncate(),
                 )
                 .child(btn),
@@ -6226,11 +6215,6 @@ fn render_shop_product_card(
     let p_open = prod.clone();
     let p_hover = prod.clone();
     let key_hover = card_key.to_string();
-    let border_col = if is_focused {
-        focus_ring_color()
-    } else {
-        card_border()
-    };
 
     if let Some(action_strip) = col_action {
         let trigger = col()
@@ -6247,8 +6231,8 @@ fn render_shop_product_card(
             .w_full()
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |st: &mut AppState| {
                 st.open_shop_product(p_open.clone());
             })
@@ -6258,11 +6242,9 @@ fn render_shop_product_card(
         return col()
             .grow(1.0)
             .min_w(0.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
-            .fill(surface_card())
-            .border(1.0, border_col)
+            .clip_rounded(RADIUS_COVER)
             .on_hover_change(move |st: &mut AppState, on, _| {
                 st.set_shop_hovered_card(&key_hover, on, &p_hover);
             })
@@ -6283,15 +6265,13 @@ fn render_shop_product_card(
         .press_scale(ROW_PRESS_SCALE)
         .grow(1.0)
         .min_w(0.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
-        .fill(surface_card())
-        .border(1.0, border_col)
+        .clip_rounded(RADIUS_COVER)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_hover_change(move |st: &mut AppState, on, tx| {
             st.set_shop_hovered_card(&key_hover, on, &p_hover);
             if on {
@@ -6394,7 +6374,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 .center_y()
                 .child(text(err.clone()).font(type_body()).color(bad()))
                 .child(
-                    Btn::secondary("dc-shop-retry", "Try again")
+                    Btn::quiet("dc-shop-retry", "Try again")
                         .on_press(|st: &mut AppState| st.load_discord_shop(true)),
                 ),
         )
@@ -6417,16 +6397,14 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                             ad.shop_query.text.trim()
                         ))
                         .font(type_body())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                     )
-                    .child(
-                        Btn::secondary("dc-shop-clear-search", "Clear search").on_press(
-                            |st: &mut AppState| {
-                                st.discord.admin.shop_query.text.clear();
-                                st.discord.admin.shop_query.sync_invariants();
-                            },
-                        ),
-                    )
+                    .child(Btn::quiet("dc-shop-clear-search", "Clear search").on_press(
+                        |st: &mut AppState| {
+                            st.discord.admin.shop_query.text.clear();
+                            st.discord.admin.shop_query.sync_invariants();
+                        },
+                    ))
             } else {
                 let empty_msg = if tab == ShopTab::Collection {
                     "Owned collectibles show here."
@@ -6436,7 +6414,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                 col()
                     .w_full()
                     .padding(18.0)
-                    .child(text(empty_msg).font(type_body()).color(fg_muted()))
+                    .child(text(empty_msg).font(type_body()).color(fg_secondary()))
             }
         } else {
             let count = rows.len();
@@ -6479,8 +6457,8 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                             if let Some(sub) = subtitle {
                                 hdr = hdr.child(
                                     text(sub.clone())
-                                        .font(type_small())
-                                        .color(fg_muted())
+                                        .font(type_detail())
+                                        .color(fg_secondary())
                                         .truncate(),
                                 );
                             }
@@ -6515,7 +6493,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         col().w_full().padding(18.0).child(
             text("Shop previews aren’t available yet.")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         )
     };
 
@@ -6525,9 +6503,8 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, hairline())
         .on_visible(|st: &mut AppState, visible, _| {
             if !visible {
                 st.discord.admin.pause_shop_animations();
@@ -6612,6 +6589,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
 }
 
 fn forum_new_post_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let mut body = col()
         .w_full()
@@ -6621,13 +6599,12 @@ fn forum_new_post_modal(s: &AppState) -> El {
                 .key("dc-fnew-title")
                 .label("Post title")
                 .autofocus()
-                .placeholder("Post title", fg_muted())
+                .placeholder("Post title", fg_secondary())
                 .w_full()
                 .h(36.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
@@ -6638,14 +6615,13 @@ fn forum_new_post_modal(s: &AppState) -> El {
             text_input(&ad.forum_post_body, type_body())
                 .key("dc-fnew-body")
                 .label("First message")
-                .placeholder("Write the first message", fg_muted())
+                .placeholder("Write the first message", fg_secondary())
                 .w_full()
                 .min_h(88.0)
                 .px(12.0)
                 .py(8.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .color(FG)
                 .on_edit(edit_access(|s: &mut AppState| {
                     &mut s.discord.admin.forum_post_body
@@ -6671,7 +6647,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Tags").font(type_label()).color(fg_muted()))
+                .child(text("Tags").font(type_label()).color(fg_secondary()))
                 .child(post_tags),
         );
     }
@@ -6679,7 +6655,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
     if let Some(ref err) = ad.forum_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -6689,7 +6665,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
     let can_post =
         !ad.forum_post_title.text.trim().is_empty() && !ad.forum_post_body.text.trim().is_empty();
     let footer = dc_modal_footer([
-        Btn::secondary("dc-fnew-cancel", "Cancel")
+        Btn::quiet("dc-fnew-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.admin.forum_new_post_open = false),
         Btn::primary(
             "dc-fnew-submit",
@@ -6709,7 +6685,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
         s.discord.admin.forum_new_post_open = false;
     })
     .label("New forum post")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar("New post", "dc-fnew-close", |s| {
@@ -6721,6 +6697,7 @@ fn forum_new_post_modal(s: &AppState) -> El {
 }
 
 fn guide_resource_modal(s: &AppState) -> Option<El> {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let res_cid = ad.guide_open_resource.as_deref()?;
     let gid = ad
@@ -6755,10 +6732,10 @@ fn guide_resource_modal(s: &AppState) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         "dc-guide-res-close",
                         "Close resource",
-                        icon_close(14.0, fg_muted()),
+                        icon_close(14.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
@@ -6772,7 +6749,7 @@ fn guide_resource_modal(s: &AppState) -> Option<El> {
             s.discord.admin.guide_open_resource = None;
         })
         .label(format!("Resource: {}", ch.name))
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(header)
@@ -6806,6 +6783,7 @@ fn close_events_modal(s: &mut AppState) {
 }
 
 fn events_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let gid = ad.events_guild_id.clone().unwrap_or_default();
     let can_manage = s
@@ -6820,7 +6798,7 @@ fn events_modal(s: &AppState) -> El {
     if let Some(ref err) = ad.event_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -6834,13 +6812,12 @@ fn events_modal(s: &AppState) -> El {
                     .key("dc-ev-name")
                     .label("Event topic")
                     .autofocus()
-                    .placeholder("Event topic", fg_muted())
+                    .placeholder("Event topic", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -6851,13 +6828,12 @@ fn events_modal(s: &AppState) -> El {
                 text_input(&ad.event_location, type_body())
                     .key("dc-ev-loc")
                     .label("Location")
-                    .placeholder("Location", fg_muted())
+                    .placeholder("Location", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -6868,21 +6844,20 @@ fn events_modal(s: &AppState) -> El {
                 text_input(&ad.event_desc, type_body())
                     .key("dc-ev-desc")
                     .label("Description")
-                    .placeholder("Description (optional)", fg_muted())
+                    .placeholder("Description (optional)", fg_secondary())
                     .w_full()
                     .min_h(64.0)
                     .px(12.0)
                     .py(8.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.admin.event_desc
                     })),
             );
         let footer = dc_modal_footer([
-            Btn::secondary("dc-ev-cancel", "Back").on_press(|s: &mut AppState| {
+            Btn::quiet("dc-ev-cancel", "Back").on_press(|s: &mut AppState| {
                 s.discord.admin.events_create_open = false;
             }),
             Btn::primary("dc-ev-create-go", "Create event")
@@ -6891,7 +6866,7 @@ fn events_modal(s: &AppState) -> El {
         ]);
         return modal_host("dc-events-modal", close_events_modal)
             .label("Create event")
-            .surface(ExoGlass::Sheet)
+            .material(Material::Raised)
             .width(w)
             .max_h(max_h)
             .header(dc_modal_header_bar("Create event", "dc-events-x", |s| {
@@ -6913,12 +6888,16 @@ fn events_modal(s: &AppState) -> El {
     }
 
     if ad.events_loading && ad.events_list.is_empty() {
-        body = body.child(text("Loading events…").font(type_body()).color(fg_muted()));
+        body = body.child(
+            text("Loading events…")
+                .font(type_body())
+                .color(fg_secondary()),
+        );
     } else if ad.events_list.is_empty() {
         body = body.child(
             text("No upcoming events.")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     } else {
         for entry in &ad.events_list {
@@ -6934,9 +6913,8 @@ fn events_modal(s: &AppState) -> El {
                     .w_full()
                     .padding(12.0)
                     .gap(6.0)
-                    .radius(RADIUS_CARD)
+                    .radius(RADIUS_COVER)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .child(
                         row()
                             .w_full()
@@ -6946,14 +6924,14 @@ fn events_modal(s: &AppState) -> El {
                             .child(
                                 text(if live { "Live" } else { "Scheduled" })
                                     .font(type_label())
-                                    .color(if live { good() } else { fg_muted() }),
+                                    .color(if live { good() } else { fg_secondary() }),
                             ),
                     )
                     .children(
                         ev.description
                             .as_ref()
                             .filter(|d| !d.is_empty())
-                            .map(|d| text(d.clone()).font(type_small()).color(fg_muted())),
+                            .map(|d| text(d.clone()).font(type_detail()).color(fg_secondary())),
                     )
                     .child(
                         row()
@@ -6977,14 +6955,14 @@ fn events_modal(s: &AppState) -> El {
                                 ),
                             )
                             .children((can_manage && !live).then(|| {
-                                Btn::secondary(format!("dc-ev-start-{}", ev.id), "Start")
+                                Btn::quiet(format!("dc-ev-start-{}", ev.id), "Start")
                                     .compact()
                                     .on_press(move |s: &mut AppState| {
                                         s.set_discord_event_status(&eid_start, 2);
                                     })
                             }))
                             .children(can_manage.then(|| {
-                                Btn::danger(
+                                Btn::destructive(
                                     format!("dc-ev-end-{}", ev.id),
                                     if live { "End" } else { "Cancel" },
                                 )
@@ -7005,7 +6983,7 @@ fn events_modal(s: &AppState) -> El {
 
     modal_host("dc-events-modal", close_events_modal)
         .label("Events")
-        .surface(ExoGlass::Sheet)
+        .material(Material::Raised)
         .width(w)
         .max_h(max_h)
         .header(dc_modal_header_bar("Events", "dc-events-x", |s| {
@@ -7016,6 +6994,7 @@ fn events_modal(s: &AppState) -> El {
 }
 
 fn create_channel_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.create_channel.as_ref() else {
         return el();
     };
@@ -7069,14 +7048,13 @@ fn create_channel_modal(s: &AppState) -> El {
                     } else {
                         "New channel"
                     },
-                    fg_muted(),
+                    fg_secondary(),
                 )
                 .w_full()
                 .h(36.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
@@ -7086,14 +7064,14 @@ fn create_channel_modal(s: &AppState) -> El {
         )
         .children(dlg.error.as_ref().map(|e| {
             text(e.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap()
         }));
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-cch-cancel", "Cancel")
+        Btn::quiet("dc-cch-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.admin.create_channel = None),
         Btn::primary("dc-cch-go", "Create")
             .disabled(s.discord.admin.create_channel_name.text.trim().is_empty())
@@ -7105,7 +7083,7 @@ fn create_channel_modal(s: &AppState) -> El {
         s.discord.admin.create_channel = None;
     })
     .label(title)
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(title, "dc-create-ch-x", |s| {
@@ -7117,6 +7095,7 @@ fn create_channel_modal(s: &AppState) -> El {
 }
 
 fn invite_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.invite_dialog.as_ref() else {
         return el();
     };
@@ -7138,7 +7117,7 @@ fn invite_modal(s: &AppState) -> El {
         .child(
             text(format!("Channel: #{}", dlg.channel_name))
                 .font(type_label())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         )
         .child(
             row()
@@ -7147,7 +7126,6 @@ fn invite_modal(s: &AppState) -> El {
                 .gap(8.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .justify_between()
                 .center_y()
                 .child(
@@ -7171,7 +7149,7 @@ fn invite_modal(s: &AppState) -> El {
         )
         .children(dlg.error.as_ref().map(|e| {
             text(e.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap()
@@ -7183,12 +7161,12 @@ fn invite_modal(s: &AppState) -> El {
             .justify_between()
             .center_y()
             .child(
-                Btn::secondary("dc-invite-new", "New link")
+                Btn::quiet("dc-invite-new", "New link")
                     .busy(dlg.loading)
                     .on_press(|s: &mut AppState| s.generate_discord_invite()),
             )
             .child(
-                Btn::secondary("dc-invite-done", "Done")
+                Btn::quiet("dc-invite-done", "Done")
                     .on_press(|s: &mut AppState| s.discord.admin.invite_dialog = None),
             ),
     );
@@ -7198,7 +7176,7 @@ fn invite_modal(s: &AppState) -> El {
         s.discord.admin.invite_dialog = None;
     })
     .label(title.clone())
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(title, "dc-invite-x", |s| {
@@ -7210,6 +7188,7 @@ fn invite_modal(s: &AppState) -> El {
 }
 
 fn server_privacy_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(gid) = s.discord.admin.server_privacy_guild.clone() else {
         return el();
     };
@@ -7320,7 +7299,7 @@ fn server_privacy_modal(s: &AppState) -> El {
         s.discord.admin.server_privacy_guild = None;
     })
     .label("Privacy settings")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(
@@ -7354,6 +7333,7 @@ fn simple_switch_row(
 }
 
 fn voice_status_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.voice_status_dialog.as_ref() else {
         return el();
     };
@@ -7369,13 +7349,12 @@ fn voice_status_modal(s: &AppState) -> El {
                 .key("dc-vstatus-input")
                 .label("Channel status")
                 .autofocus()
-                .placeholder("What’s happening in this channel?", fg_muted())
+                .placeholder("What’s happening in this channel?", fg_secondary())
                 .w_full()
                 .h(36.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .color(FG)
                 .single_line()
                 .on_edit(edit_access(|s: &mut AppState| {
@@ -7388,14 +7367,14 @@ fn voice_status_modal(s: &AppState) -> El {
         )
         .children(dlg.error.as_ref().map(|e| {
             text(e.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap()
         }));
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-vstatus-clear", "Clear").on_press(move |s: &mut AppState| {
+        Btn::quiet("dc-vstatus-clear", "Clear").on_press(move |s: &mut AppState| {
             s.save_discord_voice_status(&cid_clear, "");
         }),
         Btn::primary("dc-vstatus-save", "Save").on_press(move |s: &mut AppState| {
@@ -7409,7 +7388,7 @@ fn voice_status_modal(s: &AppState) -> El {
         s.discord.admin.voice_status_dialog = None;
     })
     .label("Set channel status")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(
@@ -7425,6 +7404,7 @@ fn voice_status_modal(s: &AppState) -> El {
 }
 
 fn member_dialog_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(dlg) = s.discord.admin.member_dialog.as_ref() else {
         return el();
     };
@@ -7444,13 +7424,12 @@ fn member_dialog_modal(s: &AppState) -> El {
                     .key("dc-memdlg-nick")
                     .label("Nickname")
                     .autofocus()
-                    .placeholder("Nickname (leave blank to reset)", fg_muted())
+                    .placeholder("Nickname (leave blank to reset)", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7465,13 +7444,12 @@ fn member_dialog_modal(s: &AppState) -> El {
                     .key("dc-memdlg-reason")
                     .label("Reason")
                     .autofocus()
-                    .placeholder("Reason (optional)", fg_muted())
+                    .placeholder("Reason (optional)", fg_secondary())
                     .w_full()
                     .h(36.0)
                     .px(12.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7509,7 +7487,7 @@ fn member_dialog_modal(s: &AppState) -> El {
                     .child(
                         text("Delete message history")
                             .font(type_label())
-                            .color(fg_muted()),
+                            .color(fg_secondary()),
                     )
                     .child(del_row);
             }
@@ -7518,7 +7496,7 @@ fn member_dialog_modal(s: &AppState) -> El {
             body = body.child(
                 text("This transfers server ownership permanently.")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -7528,7 +7506,7 @@ fn member_dialog_modal(s: &AppState) -> El {
     if let Some(ref err) = ad.member_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -7545,13 +7523,13 @@ fn member_dialog_modal(s: &AppState) -> El {
         MemberDialogKind::Nick => Btn::primary("dc-memdlg-ok", action_label)
             .on_press(|s: &mut AppState| s.submit_member_admin_dialog()),
         MemberDialogKind::Kick | MemberDialogKind::Ban | MemberDialogKind::Transfer => {
-            Btn::danger("dc-memdlg-ok", action_label)
+            Btn::destructive("dc-memdlg-ok", action_label)
                 .on_press(|s: &mut AppState| s.submit_member_admin_dialog())
         }
     };
 
     let footer = dc_modal_footer([
-        Btn::secondary("dc-memdlg-cancel", "Cancel")
+        Btn::quiet("dc-memdlg-cancel", "Cancel")
             .on_press(|s: &mut AppState| s.discord.admin.member_dialog = None),
         ok_btn,
     ]);
@@ -7561,7 +7539,7 @@ fn member_dialog_modal(s: &AppState) -> El {
         s.discord.admin.member_dialog = None;
     })
     .label(title.clone())
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(title, "dc-memdlg-x", |s| {
@@ -7573,6 +7551,7 @@ fn member_dialog_modal(s: &AppState) -> El {
 }
 
 fn channel_settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let cid = ad.channel_settings_id.clone().unwrap_or_default();
     let data = ad.channel_settings_data.as_ref();
@@ -7619,8 +7598,8 @@ fn channel_settings_modal(s: &AppState) -> El {
             .fill(if active { selected_fill() } else { TRANSPARENT })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| {
                 s.discord.admin.channel_settings_tab = ChannelSettingsTab::Overview;
             })
@@ -7649,8 +7628,8 @@ fn channel_settings_modal(s: &AppState) -> El {
             .fill(if active { selected_fill() } else { TRANSPARENT })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| {
                 s.discord.admin.channel_settings_tab = ChannelSettingsTab::Permissions;
             })
@@ -7660,7 +7639,11 @@ fn channel_settings_modal(s: &AppState) -> El {
 
     let mut body = col().w_full().gap(10.0);
     if ad.channel_settings_loading && data.is_none() {
-        body = body.child(text("Loading channel…").font(type_body()).color(fg_muted()));
+        body = body.child(
+            text("Loading channel…")
+                .font(type_body())
+                .color(fg_secondary()),
+        );
     } else if ad.channel_settings_tab == ChannelSettingsTab::Overview {
         let name_label = if is_cat {
             "Category name"
@@ -7669,7 +7652,7 @@ fn channel_settings_modal(s: &AppState) -> El {
         };
         body = body
             .child(text("Overview").font(type_title()).color(FG))
-            .child(text(name_label).font(type_label()).color(fg_muted()))
+            .child(text(name_label).font(type_label()).color(fg_secondary()))
             .child(
                 text_input(&ad.ch_name, type_body())
                     .key("dc-chset-name")
@@ -7679,7 +7662,6 @@ fn channel_settings_modal(s: &AppState) -> El {
                     .px(12.0)
                     .radius(RADIUS_SMALL)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .color(FG)
                     .single_line()
                     .on_edit(edit_access(|s: &mut AppState| {
@@ -7690,7 +7672,11 @@ fn channel_settings_modal(s: &AppState) -> El {
         if !is_cat {
             if !is_voice {
                 body = body
-                    .child(text("Channel topic").font(type_label()).color(fg_muted()))
+                    .child(
+                        text("Channel topic")
+                            .font(type_label())
+                            .color(fg_secondary()),
+                    )
                     .child(
                         text_input(&ad.ch_topic, type_body())
                             .key("dc-chset-topic")
@@ -7701,7 +7687,6 @@ fn channel_settings_modal(s: &AppState) -> El {
                             .py(8.0)
                             .radius(RADIUS_SMALL)
                             .fill(BG)
-                            .border(1.0, hairline())
                             .color(FG)
                             .on_edit(edit_access(|s: &mut AppState| {
                                 s.discord.admin.ch_dirty = true;
@@ -7724,7 +7709,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                         })
                 }));
             body = body
-                .child(text("Slowmode").font(type_label()).color(fg_muted()))
+                .child(text("Slowmode").font(type_label()).color(fg_secondary()))
                 .child(slow_row)
                 .child(simple_switch_row(
                     "dc-ch-nsfw",
@@ -7756,7 +7741,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                                 row()
                                     .gap(6.0)
                                     .child(
-                                        Btn::secondary("dc-ch-br-dn", "−8k")
+                                        Btn::quiet("dc-ch-br-dn", "−8k")
                                             .compact()
                                             .disabled(ad.ch_bitrate <= 8000)
                                             .on_press(|s: &mut AppState| {
@@ -7766,7 +7751,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                                             }),
                                     )
                                     .child(
-                                        Btn::secondary("dc-ch-br-up", "+8k")
+                                        Btn::quiet("dc-ch-br-up", "+8k")
                                             .compact()
                                             .disabled(ad.ch_bitrate >= max_br)
                                             .on_press(move |s: &mut AppState| {
@@ -7795,7 +7780,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                                 row()
                                     .gap(6.0)
                                     .child(
-                                        Btn::secondary("dc-ch-ul-dn", "−1")
+                                        Btn::quiet("dc-ch-ul-dn", "−1")
                                             .compact()
                                             .disabled(ulim <= 0)
                                             .on_press(|s: &mut AppState| {
@@ -7805,7 +7790,7 @@ fn channel_settings_modal(s: &AppState) -> El {
                                             }),
                                     )
                                     .child(
-                                        Btn::secondary("dc-ch-ul-up", "+1")
+                                        Btn::quiet("dc-ch-ul-up", "+1")
                                             .compact()
                                             .disabled(ulim >= 99)
                                             .on_press(|s: &mut AppState| {
@@ -7838,21 +7823,23 @@ fn channel_settings_modal(s: &AppState) -> El {
                 .child(if ad.ch_delete_confirm {
                     row()
                         .gap(6.0)
-                        .child(Btn::secondary("dc-chdel-no", "Cancel").on_press(
-                            |s: &mut AppState| {
+                        .child(
+                            Btn::quiet("dc-chdel-no", "Cancel").on_press(|s: &mut AppState| {
                                 s.discord.admin.ch_delete_confirm = false;
-                            },
-                        ))
-                        .child(Btn::danger("dc-chdel-yes", "Confirm delete").on_press(
+                            }),
+                        )
+                        .child(Btn::destructive("dc-chdel-yes", "Confirm delete").on_press(
                             move |s: &mut AppState| {
                                 s.discord_channel_action(&cid_del, "delete");
                                 s.discord.admin.channel_settings_id = None;
                             },
                         ))
                 } else {
-                    Btn::danger("dc-chdel-ask", "Delete channel").on_press(|s: &mut AppState| {
-                        s.discord.admin.ch_delete_confirm = true;
-                    })
+                    Btn::destructive("dc-chdel-ask", "Delete channel").on_press(
+                        |s: &mut AppState| {
+                            s.discord.admin.ch_delete_confirm = true;
+                        },
+                    )
                 }),
         );
     } else if let Some(d) = data {
@@ -7987,7 +7974,7 @@ fn channel_settings_modal(s: &AppState) -> El {
     if let Some(ref err) = ad.channel_settings_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -8014,7 +8001,7 @@ fn channel_settings_modal(s: &AppState) -> El {
         s.discord.admin.channel_settings_id = None;
     })
     .label("Edit channel")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar("Edit channel", "dc-chset-x", |s| {
@@ -8027,6 +8014,7 @@ fn channel_settings_modal(s: &AppState) -> El {
 }
 
 fn server_settings_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let gid = ad.server_settings_guild_id.clone().unwrap_or_default();
     let chans = s.discord.channels_by_guild.get(&gid);
@@ -8076,13 +8064,13 @@ fn server_settings_modal(s: &AppState) -> El {
                 hover_fill()
             })
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| s.select_server_settings_section(sec))
             .child(text(sec.label()).font(type_control()).color(if active {
                 FG
             } else {
-                fg_muted()
+                fg_secondary()
             }));
         nav = nav.child(if active { tab.autofocus() } else { tab });
     }
@@ -8096,7 +8084,7 @@ fn server_settings_modal(s: &AppState) -> El {
     if let Some(ref err) = ad.server_settings_error {
         body = body.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -8106,7 +8094,7 @@ fn server_settings_modal(s: &AppState) -> El {
     match sec {
         ServerSection::Profile | ServerSection::Engagement | ServerSection::Safety => {
             body = body
-                .child(text("Server name").font(type_label()).color(fg_muted()))
+                .child(text("Server name").font(type_label()).color(fg_secondary()))
                 .child(
                     text_input(&ad.srv_name, type_body())
                         .key("dc-srv-name")
@@ -8116,7 +8104,6 @@ fn server_settings_modal(s: &AppState) -> El {
                         .px(12.0)
                         .radius(RADIUS_SMALL)
                         .fill(BG)
-                        .border(1.0, hairline())
                         .color(FG)
                         .single_line()
                         .on_edit(edit_access(|s: &mut AppState| {
@@ -8124,7 +8111,7 @@ fn server_settings_modal(s: &AppState) -> El {
                             &mut s.discord.admin.srv_name
                         })),
                 )
-                .child(text("Description").font(type_label()).color(fg_muted()))
+                .child(text("Description").font(type_label()).color(fg_secondary()))
                 .child(
                     text_input(&ad.srv_desc, type_body())
                         .key("dc-srv-desc")
@@ -8135,7 +8122,6 @@ fn server_settings_modal(s: &AppState) -> El {
                         .py(8.0)
                         .radius(RADIUS_SMALL)
                         .fill(BG)
-                        .border(1.0, hairline())
                         .color(FG)
                         .on_edit(edit_access(|s: &mut AppState| {
                             s.discord.admin.srv_dirty = true;
@@ -8145,7 +8131,7 @@ fn server_settings_modal(s: &AppState) -> El {
                 .child(
                     text("Verification level")
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 )
                 .child(
                     row()
@@ -8176,7 +8162,7 @@ fn server_settings_modal(s: &AppState) -> El {
                 .child(
                     text("Default notification settings")
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 )
                 .child(
                     row()
@@ -8220,19 +8206,21 @@ fn server_settings_modal(s: &AppState) -> El {
                         .child(if ad.srv_delete_confirm {
                             row()
                                 .gap(8.0)
-                                .child(Btn::secondary("dc-srv-del-no", "Cancel").on_press(
+                                .child(Btn::quiet("dc-srv-del-no", "Cancel").on_press(
                                     |s: &mut AppState| {
                                         s.discord.admin.srv_delete_confirm = false;
                                     },
                                 ))
-                                .child(Btn::danger("dc-srv-del-yes", "Confirm delete").on_press(
-                                    |s: &mut AppState| {
-                                        s.run_server_admin_action("deleteGuild", json!({}));
-                                        s.discord.admin.server_settings_guild_id = None;
-                                    },
-                                ))
+                                .child(
+                                    Btn::destructive("dc-srv-del-yes", "Confirm delete").on_press(
+                                        |s: &mut AppState| {
+                                            s.run_server_admin_action("deleteGuild", json!({}));
+                                            s.discord.admin.server_settings_guild_id = None;
+                                        },
+                                    ),
+                                )
                         } else {
-                            Btn::danger("dc-srv-del-ask", "Delete server").on_press(
+                            Btn::destructive("dc-srv-del-ask", "Delete server").on_press(
                                 |s: &mut AppState| {
                                     s.discord.admin.srv_delete_confirm = true;
                                 },
@@ -8249,13 +8237,12 @@ fn server_settings_modal(s: &AppState) -> El {
                         text_input(&ad.srv_new_role_name, type_body())
                             .key("dc-srv-new-role")
                             .label("New role name")
-                            .placeholder("New role name", fg_muted())
+                            .placeholder("New role name", fg_secondary())
                             .grow(1.0)
                             .h(34.0)
                             .px(10.0)
                             .radius(RADIUS_SMALL)
                             .fill(BG)
-                            .border(1.0, hairline())
                             .color(FG)
                             .single_line()
                             .on_edit(edit_access(|s: &mut AppState| {
@@ -8302,7 +8289,7 @@ fn server_settings_modal(s: &AppState) -> El {
                             .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
                             .child(text(rname).font(type_body()).color(FG))
                             .children((!is_ev).then(|| {
-                                Btn::danger(format!("dc-role-del-{rid}"), "Delete")
+                                Btn::destructive(format!("dc-role-del-{rid}"), "Delete")
                                     .compact()
                                     .on_press(move |s: &mut AppState| {
                                         s.run_server_admin_action(
@@ -8325,7 +8312,7 @@ fn server_settings_modal(s: &AppState) -> El {
                         body = body.child(
                             text("Nothing here yet.")
                                 .font(type_body())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         );
                     } else {
                         for (idx, item) in arr.iter().take(40).enumerate() {
@@ -8364,7 +8351,7 @@ fn server_settings_modal(s: &AppState) -> El {
                                     .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
                                     .child(text(label).font(type_body()).color(FG))
                                     .children(del_action.zip(id).map(|((act, field), val_id)| {
-                                        Btn::danger(
+                                        Btn::destructive(
                                             format!("dc-sec-del-{idx}"),
                                             if sec == ServerSection::Bans {
                                                 "Unban"
@@ -8388,10 +8375,14 @@ fn server_settings_modal(s: &AppState) -> El {
                 } else {
                     let summary = serde_json::to_string_pretty(val).unwrap_or_default();
                     let clipped: String = summary.chars().take(1200).collect();
-                    body = body.child(text(clipped).font(type_small()).color(fg_muted()));
+                    body = body.child(text(clipped).font(type_detail()).color(fg_secondary()));
                 }
             } else {
-                body = body.child(text("Loading section…").font(type_body()).color(fg_muted()));
+                body = body.child(
+                    text("Loading section…")
+                        .font(type_body())
+                        .color(fg_secondary()),
+                );
             }
         }
     }
@@ -8423,10 +8414,10 @@ fn server_settings_modal(s: &AppState) -> El {
                         ),
                 )
                 .child(
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         "dc-srvset-x",
                         "Close server settings",
-                        icon_close(14.0, fg_muted()),
+                        icon_close(14.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| {
@@ -8454,7 +8445,7 @@ fn server_settings_modal(s: &AppState) -> El {
         s.discord.admin.server_settings_guild_id = None;
     })
     .label(format!("Server settings: {}", ad.server_settings_name))
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(header)
@@ -8465,6 +8456,7 @@ fn server_settings_modal(s: &AppState) -> El {
 }
 
 fn shop_product_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let ad = &s.discord.admin;
     let Some(prod) = ad.shop_selected.as_ref() else {
         return el();
@@ -8498,15 +8490,14 @@ fn shop_product_modal(s: &AppState) -> El {
     let slot_key = format!("dlg:{}", prod.sku_id);
     let mut preview_stage =
         shop_product_preview_stage(s, &owner, prod, &slot_key, true, playing, scale)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
-            .border(1.0, card_border());
+            .clip_rounded(RADIUS_COVER);
 
     if reduced {
         preview_stage = preview_stage.child(
             el().pin(None, None, Some(10.0), Some(10.0)).child(
-                Btn::secondary(
+                Btn::quiet(
                     "dc-shop-dlg-play",
                     if ad.shop_detail_playing {
                         "Pause"
@@ -8532,21 +8523,21 @@ fn shop_product_modal(s: &AppState) -> El {
         .gap(6.0)
         .center_y()
         .flex_wrap()
-        .child(status_badge(
+        .child(status_text(
             shop_product_kind_label(prod).into(),
-            BadgeTone::Neutral,
+            Tone::Neutral,
         ));
     if is_owned {
-        badges = badges.child(status_badge("Owned".into(), BadgeTone::Good));
+        badges = badges.child(status_text("Owned".into(), Tone::Good));
     }
     if is_worn {
-        badges = badges.child(status_badge("Equipped".into(), BadgeTone::Good));
+        badges = badges.child(status_text("Equipped".into(), Tone::Good));
     }
     if trying_this {
-        badges = badges.child(status_badge("Previewing".into(), BadgeTone::Good));
+        badges = badges.child(status_text("Previewing".into(), Tone::Good));
     }
     if !is_owned && let Some(pct) = pricing.discount_pct {
-        badges = badges.child(discount_badge(pct));
+        badges = badges.child(discount_tag(pct));
     }
 
     let mut info = col().grow(1.0).min_w(0.0).gap(12.0).child(badges);
@@ -8555,7 +8546,7 @@ fn shop_product_modal(s: &AppState) -> El {
         info = info.child(
             text(desc)
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -8567,9 +8558,8 @@ fn shop_product_modal(s: &AppState) -> El {
             .padding(10.0)
             .gap(6.0)
             .radius(RADIUS_SMALL)
-            .fill(subtle_fill())
-            .border(1.0, hairline())
-            .child(text("Includes").font(type_label()).color(fg_muted()));
+            .fill(placeholder_fill())
+            .child(text("Includes").font(type_label()).color(fg_secondary()));
         if !prod.bundled_products.is_empty() {
             for bp in &prod.bundled_products {
                 inc = inc.child(
@@ -8580,14 +8570,14 @@ fn shop_product_modal(s: &AppState) -> El {
                         .justify_between()
                         .child(
                             text(bp.name.clone())
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(FG)
                                 .truncate(),
                         )
                         .child(
                             text(shop_product_kind_label(bp))
                                 .font(type_label())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         ),
                 );
             }
@@ -8595,7 +8585,7 @@ fn shop_product_modal(s: &AppState) -> El {
             for item in &items {
                 inc = inc.child(
                     text(shop_item_kind_label(item.kind))
-                        .font(type_small())
+                        .font(type_detail())
                         .color(FG),
                 );
             }
@@ -8614,8 +8604,8 @@ fn shop_product_modal(s: &AppState) -> El {
         {
             price_row = price_row.child(
                 text(format!("Regular {reg}"))
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             );
         }
         info = info.child(price_row);
@@ -8625,13 +8615,13 @@ fn shop_product_modal(s: &AppState) -> El {
     let p_try = prod.clone();
     if trying_this {
         footer_actions.push(
-            Btn::secondary("dc-shop-try-on", "Stop preview")
+            Btn::quiet("dc-shop-try-on", "Stop preview")
                 .icon(icon_eye(14.0, FG))
                 .on_press(|st: &mut AppState| st.stop_shop_try_on()),
         );
     } else {
         footer_actions.push(
-            Btn::secondary("dc-shop-try-on", "Try it on")
+            Btn::quiet("dc-shop-try-on", "Try it on")
                 .icon(icon_sparkles(14.0, FG))
                 .on_press_tx(move |st: &mut AppState, tx| st.try_on_shop_product(&p_try, tx)),
         );
@@ -8649,7 +8639,7 @@ fn shop_product_modal(s: &AppState) -> El {
                 };
                 if shop_item_is_worn(s, item) {
                     footer_actions.push(
-                        Btn::secondary(
+                        Btn::quiet(
                             if multi {
                                 format!("dc-shop-unequip-{eq_kind}")
                             } else {
@@ -8698,7 +8688,11 @@ fn shop_product_modal(s: &AppState) -> El {
                         })
                 }));
             info = info
-                .child(text("Payment method").font(type_label()).color(fg_muted()))
+                .child(
+                    text("Payment method")
+                        .font(type_label())
+                        .color(fg_secondary()),
+                )
                 .child(pay_row);
         }
         if let Some(ref price) = ad.shop_price
@@ -8712,7 +8706,7 @@ fn shop_product_modal(s: &AppState) -> El {
         }
         if ad.shop_buy_confirm && !ad.shop_buy_busy {
             footer_actions.push(
-                Btn::secondary("dc-shop-buy-cancel", "Cancel")
+                Btn::quiet("dc-shop-buy-cancel", "Cancel")
                     .on_press(|st: &mut AppState| st.discord.admin.shop_buy_confirm = false),
             );
             footer_actions.push(
@@ -8736,8 +8730,8 @@ fn shop_product_modal(s: &AppState) -> El {
     if let Some(ref st) = ad.shop_status {
         info = info.child(
             text(st.clone())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -8760,7 +8754,7 @@ fn shop_product_modal(s: &AppState) -> El {
         st.close_shop_product();
     })
     .label(prod.name.clone())
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(
@@ -8778,6 +8772,7 @@ fn shop_product_modal(s: &AppState) -> El {
 }
 
 fn report_modal(s: &AppState) -> El {
+    let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(st) = s.discord.admin.report.as_ref() else {
         return el();
     };
@@ -8804,7 +8799,7 @@ fn report_modal(s: &AppState) -> El {
             body = body.child(
                 text("Loading report options…")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
         }
     } else if let Some(node) = current_node {
@@ -8813,8 +8808,8 @@ fn report_modal(s: &AppState) -> El {
         {
             body = body.child(
                 text(sub.clone())
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -8825,7 +8820,7 @@ fn report_modal(s: &AppState) -> El {
             body = body.child(
                 text(info.clone())
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -8838,7 +8833,6 @@ fn report_modal(s: &AppState) -> El {
                 .gap(4.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG)
-                .border(1.0, hairline())
                 .child(
                     text(st.target.preview_name.clone())
                         .font(type_control())
@@ -8851,8 +8845,8 @@ fn report_modal(s: &AppState) -> El {
                         .filter(|t| !t.is_empty())
                         .map(|t| {
                             text(t.clone())
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                                 .truncate()
                         }),
                 ),
@@ -8865,14 +8859,13 @@ fn report_modal(s: &AppState) -> El {
                         text_input(&s.discord.admin.report_free_text, type_body())
                             .key("dc-report-free")
                             .label("Additional details")
-                            .placeholder("Add details", fg_muted())
+                            .placeholder("Add details", fg_secondary())
                             .w_full()
                             .min_h(64.0)
                             .px(12.0)
                             .py(8.0)
                             .radius(RADIUS_SMALL)
                             .fill(BG)
-                            .border(1.0, hairline())
                             .color(FG)
                             .on_edit(edit_access(|s: &mut AppState| {
                                 &mut s.discord.admin.report_free_text
@@ -8881,28 +8874,28 @@ fn report_modal(s: &AppState) -> El {
                 }
                 "block_users" => {
                     if let Some(uid) = st.target.user_id.clone() {
-                        body = body.child(Btn::danger("dc-report-block", "Block user").on_press(
-                            move |s: &mut AppState| {
-                                if s.status == HostStatus::Connected {
-                                    #[cfg(windows)]
-                                    s.call_host_async(
-                                        METHOD_DISCORD_FRIEND,
-                                        json!({ "action": "block", "userId": uid }),
-                                        |_s, _r: Result<ActionResult, String>| {},
-                                    );
-                                }
-                            },
-                        ));
+                        body =
+                            body.child(Btn::destructive("dc-report-block", "Block user").on_press(
+                                move |s: &mut AppState| {
+                                    if s.status == HostStatus::Connected {
+                                        #[cfg(windows)]
+                                        s.call_host_async(
+                                            METHOD_DISCORD_FRIEND,
+                                            json!({ "action": "block", "userId": uid }),
+                                            |_s, _r: Result<ActionResult, String>| {},
+                                        );
+                                    }
+                                },
+                            ));
                     }
                 }
                 "ignore_users" => {
                     if let Some(uid) = st.target.user_id.clone() {
-                        body =
-                            body.child(Btn::secondary("dc-report-ignore", "Ignore user").on_press(
-                                move |s: &mut AppState| {
-                                    s.toggle_ignore_user(&uid);
-                                },
-                            ));
+                        body = body.child(Btn::quiet("dc-report-ignore", "Ignore user").on_press(
+                            move |s: &mut AppState| {
+                                s.toggle_ignore_user(&uid);
+                            },
+                        ));
                     }
                 }
                 "delete_message" => {
@@ -8912,12 +8905,13 @@ fn report_modal(s: &AppState) -> El {
                             st.target.ids.get("messageId").cloned(),
                         )
                     {
-                        body =
-                            body.child(Btn::danger("dc-report-delmsg", "Delete message").on_press(
+                        body = body.child(
+                            Btn::destructive("dc-report-delmsg", "Delete message").on_press(
                                 move |s: &mut AppState| {
                                     s.delete_discord_message(&cid, &mid);
                                 },
-                            ));
+                            ),
+                        );
                     }
                 }
                 _ => {}
@@ -8947,14 +8941,13 @@ fn report_modal(s: &AppState) -> El {
                         .center_y()
                         .radius(RADIUS_SMALL)
                         .fill(BG)
-                        .border(1.0, hairline())
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| s.report_advance(to, Some(lbl.clone())))
                         .child(text(label.clone()).font(type_body()).color(FG))
-                        .child(icon_chevron_right(14.0, fg_muted())),
+                        .child(icon_chevron_right(14.0, fg_secondary())),
                 );
             }
             body = body.child(choices);
@@ -8963,7 +8956,7 @@ fn report_modal(s: &AppState) -> El {
         if let Some(ref err) = st.error {
             body = body.child(
                 text(err.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(bad())
                     .w_full()
                     .wrap(),
@@ -8977,12 +8970,11 @@ fn report_modal(s: &AppState) -> El {
         let mut actions = Vec::new();
         if can_back {
             actions.push(
-                Btn::secondary("dc-rep-back", "Back")
-                    .on_press(|s: &mut AppState| s.report_go_back()),
+                Btn::quiet("dc-rep-back", "Back").on_press(|s: &mut AppState| s.report_go_back()),
             );
         }
         actions.push(
-            Btn::secondary(
+            Btn::quiet(
                 "dc-rep-close",
                 if ended || btn_kind == Some("done") {
                     "Done"
@@ -9003,7 +8995,7 @@ fn report_modal(s: &AppState) -> El {
         }
         if !ended && btn_kind == Some("submit") {
             actions.push(
-                Btn::danger(
+                Btn::destructive(
                     "dc-rep-submit",
                     if st.sending { "Sending…" } else { "Report" },
                 )
@@ -9019,7 +9011,7 @@ fn report_modal(s: &AppState) -> El {
         s.discord.admin.report = None;
     })
     .label(header_title)
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(w)
     .max_h(max_h)
     .header(dc_modal_header_bar(header_title, "dc-report-x", |s| {
@@ -10172,7 +10164,7 @@ mod tests {
             DiscordShopEffectLayer, DiscordShopPrice, DiscordShopPriceEntry, DiscordShopStyles,
             DiscordShopTierPrices,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen, Renderer};
         use std::sync::Arc;
 
         let out_dir =
@@ -10190,7 +10182,7 @@ mod tests {
         std::fs::create_dir_all(&cache_dir).expect("cache dir");
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let make_price = |reg: i64, nitro: Option<i64>| {
             let mut prices = HashMap::new();
@@ -10662,8 +10654,7 @@ mod tests {
                 let art = st.tick_art(now, tx);
                 notices || art
             });
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             for _ in 0..frames {
                 rt.frame(1.0 / 60.0);
@@ -11582,7 +11573,7 @@ mod tests {
         s.discord.admin.shop_catalog = Some(DiscordShopCatalog { categories });
 
         let gpu = rune::render::Gpu::headless();
-        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let (pw, ph) = (
             (1296.0_f32 * 1.5).round() as u32,
             (808.0_f32 * 1.5).round() as u32,
@@ -11597,8 +11588,7 @@ mod tests {
             rune::Env::new(true, 1.5),
             text_sys,
         );
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        exo_kit::proof::as_window(&mut rt);
         rt.poll = Some(crate::poll_state);
         rt.set_system_reduced_motion(false);
         let draw_gpu = |rt: &mut rune::Runtime<AppState>,

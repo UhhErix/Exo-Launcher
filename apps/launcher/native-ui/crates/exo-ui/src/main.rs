@@ -5384,7 +5384,7 @@ mod tests {
         let mut rt_narrow = Runtime::new(
             AppState::default(),
             shell::view,
-            (1100.0, 800.0),
+            (900.0, 800.0),
             Env::new(true, 1.0),
         );
         rt_narrow.frame(0.0);
@@ -5587,7 +5587,7 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.cursor(), Cursor::NotAllowed);
 
-        rt.pointer_move(10.0, 10.0);
+        rt.pointer_move(exo_kit::TOP_BAR_X + 6.0, exo_kit::TOP_BAR_CAPSULE_Y + 6.0);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.cursor(), Cursor::Pointer);
 
@@ -6856,11 +6856,7 @@ mod motion_audit {
         let bar_container = rt
             .instances
             .iter()
-            .find(|i| {
-                i.params[1] == KIND_LIQUID_GLASS
-                    && i.uv[0] >= 3.0
-                    && (i.uv[1] - exo_kit::GLASS_CONTAINER_SPACING).abs() < 0.5
-            })
+            .find(|i| i.params[1] == KIND_LIQUID_GLASS && i.uv[0] >= 3.0 && i.uv[1].abs() < 0.5)
             .expect("top-bar glass_container must group Bar capsules into one draw");
         assert!(
             bar_container.uv[0] >= 3.0,

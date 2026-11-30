@@ -1,14 +1,13 @@
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, CHIP_GAP, CHIP_MIN_W, CHIP_PAD_X, Chip, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET,
-    FOCUS_RING_WIDTH, GAP, GlassBackdrop, ICON_BTN_SIZE, PAGE_GUTTER, PRESS_SCALE, RADIUS_PANEL,
-    RADIUS_SHEET, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SECTION_HEAD_GAP, SETTINGS_COLUMN_MAX_W,
-    SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W,
-    SETTINGS_SLIDER_W, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT,
-    TRANSPARENT, apply_glass_over, card_border, fg_muted, focus_ring_color, hover_fill, icon_close,
-    modal_card_transition, nested_radius, pressed_fill, scaled, scrim_fill, section_head_keyed,
-    selected_fill, slider_range, surface_card, switch_pill_keyed, text_scale, type_body,
-    type_control, type_page, type_small, type_title,
+    BG, Btn, CHIP_MIN_W, CHIP_PAD_X, CONTROL_GAP, CONTROL_H, Chip, ExoScrollBar, FG,
+    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground, MOTION_IN, MOTION_OUT, Material, PAGE_X,
+    PRESS_SCALE, RADIUS_FIELD, RADIUS_RAISED, ROW_PRESS_SCALE, SECTION_HEAD_PAD,
+    SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W,
+    SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, TOP_BAR_H, TRANSPARENT, fg_secondary, focus_ring_color,
+    hover_fill, icon_close, material, modal_card_transition, pressed_fill, scaled, scrim_fill,
+    section_head_keyed, selected_fill, slider_range, switch_pill_keyed, text_scale, type_body,
+    type_control, type_detail, type_page_title, type_title,
 };
 use rune::{
     Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
@@ -16,7 +15,7 @@ use rune::{
 use std::rc::Rc;
 
 pub(crate) use exo_kit::{
-    SetRow, card_block, card_note, card_of, controls, divider, row_extra, set_row, slider_control,
+    SetRow, controls, divider, row_block, row_extra, row_note, rows_of, set_row, slider_control,
     text_field, value_row,
 };
 
@@ -24,11 +23,11 @@ const SIDEBAR_PAD_X: f32 = 12.0;
 const SIDEBAR_PAD_Y: f32 = 14.0;
 const SIDEBAR_GAP: f32 = 12.0;
 const HEADER_H: f32 = 34.0;
-const HEADER_BTN: f32 = ICON_BTN_SIZE;
+const HEADER_BTN: f32 = CONTROL_H;
 const NAV_ITEM_H: f32 = 36.0;
 const NAV_ICON: f32 = 15.0;
-const SIDEBAR_RADIUS: f32 = nested_radius(RADIUS_SHEET, 1.0, GAP);
-const NAV_ITEM_RADIUS: f32 = nested_radius(SIDEBAR_RADIUS, 1.0, SIDEBAR_PAD_X);
+const SIDEBAR_RADIUS: f32 = RADIUS_FIELD;
+const NAV_ITEM_RADIUS: f32 = RADIUS_FIELD;
 const TITLE_H: f32 = 40.0;
 const CONTENT_PT: f32 = SIDEBAR_PAD_Y + (HEADER_H - TITLE_H) * 0.5;
 const CLOSE_PR: f32 = CONTENT_PT + (TITLE_H - HEADER_BTN) * 0.5;
@@ -42,12 +41,12 @@ const CHAR_W: f32 = 7.2;
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        s.chrome.top_bar_width - 2.0 * PAGE_GUTTER
+        s.chrome.top_bar_width - 2.0 * PAGE_X
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER
+        s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X
     } else {
         f32::MAX
     };
@@ -55,7 +54,7 @@ pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
 }
 
 pub(crate) fn set_btn(key: impl Into<String>, label: impl Into<String>, icon: Option<El>) -> El {
-    Btn::secondary(key, label).icon_opt(icon).build()
+    Btn::quiet(key, label).icon_opt(icon).build()
 }
 
 pub(crate) fn set_danger_btn(
@@ -63,7 +62,7 @@ pub(crate) fn set_danger_btn(
     label: impl Into<String>,
     icon: Option<El>,
 ) -> El {
-    Btn::danger(key, label).icon_opt(icon).build()
+    Btn::destructive(key, label).icon_opt(icon).build()
 }
 
 pub(crate) fn set_primary_btn(
@@ -80,7 +79,7 @@ pub(crate) fn header_button(
     icon: El,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    exo_kit::IconBtn::quiet(key, label, icon).on_press(on_press)
+    exo_kit::IconBtn::plain(key, label, icon).on_press(on_press)
 }
 
 pub(crate) fn search_field<F>(
@@ -110,8 +109,8 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
     if hits.is_empty() {
         return el().w_full().px(12.0).py(8.0).child(
             text("No matching settings. Try another search.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     col()
@@ -145,15 +144,19 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
                 .radius(NAV_ITEM_RADIUS)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_fill(selected_fill())
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| f(s))
                 .child(text(hit.label).font(type_body()).color(FG).wrap())
-                .child(text(hit.page_label).font(type_small()).color(fg_muted()))
+                .child(
+                    text(hit.page_label)
+                        .font(type_detail())
+                        .color(fg_secondary()),
+                )
         }))
-        .amoled_scroll_bar()
+        .exo_scroll_bar()
 }
 
 pub(crate) fn nav_item(
@@ -164,7 +167,7 @@ pub(crate) fn nav_item(
     active: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let ink = if active { FG } else { fg_muted() };
+    let ink = if active { FG } else { fg_secondary() };
     let mut item = el()
         .key(key)
         .role("tab")
@@ -183,14 +186,14 @@ pub(crate) fn nav_item(
         .fill(TRANSPARENT)
         .hover(if active { TRANSPARENT } else { hover_fill() })
         .press(if active { TRANSPARENT } else { pressed_fill() })
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(on_press);
     if active {
         item = item.child(
             el().key(format!("{prefix}-nav-pill"))
                 .matched(format!("{prefix}-nav-pill"))
-                .motion(SPRING_MOVE)
+                .motion(MOTION_IN)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(NAV_ITEM_RADIUS)
                 .fill(selected_fill())
@@ -229,8 +232,6 @@ fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El
         .radius(SIDEBAR_RADIUS)
         .continuous_corners()
         .clip_rounded(SIDEBAR_RADIUS)
-        .fill(surface_card())
-        .border(1.0, card_border())
         .py(SIDEBAR_PAD_Y)
         .px(SIDEBAR_PAD_X)
         .gap(SIDEBAR_GAP)
@@ -278,13 +279,11 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
             el().key(format!("{prefix}-page-title-{}", page.pane))
                 .grow(1.0)
                 .min_w(0.0)
-                .transition(
-                    Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
-                )
+                .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
                 .child(
                     text(page.title)
                         .key(format!("{prefix}-page-title-text"))
-                        .font(type_page())
+                        .font(type_page_title())
                         .color(FG)
                         .truncate(),
                 ),
@@ -314,7 +313,7 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
                         .child(page.body),
                 ),
         )
-        .amoled_scroll_bar();
+        .exo_scroll_bar();
     col()
         .key(format!("{prefix}-pane"))
         .grow(1.0)
@@ -328,7 +327,7 @@ fn pane(prefix: &'static str, page: Page, close: El) -> El {
                 .transition(
                     Transition::offset(0.0, 10.0)
                         .combined(Transition::opacity())
-                        .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+                        .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
                 )
                 .w_full()
                 .grow(1.0)
@@ -347,7 +346,7 @@ pub(crate) fn sheet_with_escape(
     let close_btn = header_button(
         spec.close_key,
         spec.close_label,
-        icon_close(16.0, fg_muted()),
+        icon_close(16.0, fg_secondary()),
         close.clone(),
     );
     let (w, h) = sheet_size(s);
@@ -360,7 +359,7 @@ pub(crate) fn sheet_with_escape(
         .padding(GAP)
         .gap(GAP)
         .items_start()
-        .radius(RADIUS_SHEET)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
         .transition(modal_card_transition())
         .hit()
@@ -370,7 +369,7 @@ pub(crate) fn sheet_with_escape(
         .child(pane(prefix, spec.page, close_btn));
     let catcher = close;
     el().key(format!("{prefix}-layer"))
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
         .center()
         .modal(false, escape)
         .modal_live(["top-bar"])
@@ -383,11 +382,7 @@ pub(crate) fn sheet_with_escape(
                 .hit()
                 .on_press(move |s: &mut AppState| catcher(s)),
         )
-        .child(apply_glass_over(
-            body,
-            ExoGlass::Sheet,
-            GlassBackdrop::Black,
-        ))
+        .child(material(body, Material::Raised, Ground::Void))
 }
 
 pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
@@ -395,9 +390,7 @@ pub(crate) fn section_head(title: &str, action: Option<El>) -> El {
 }
 
 pub(crate) fn settings_card() -> El {
-    exo_kit::amoled_card(RADIUS_PANEL)
-        .w_full()
-        .clip_rounded(RADIUS_PANEL)
+    col().w_full().clip_rounded(RADIUS_RAISED)
 }
 
 pub(crate) fn toggle_row(
@@ -480,7 +473,7 @@ fn step_button(
     live: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    exo_kit::IconBtn::secondary(key, label, text(glyph).font(type_control()).color(FG))
+    exo_kit::IconBtn::quiet(key, label, text(glyph).font(type_control()).color(FG))
         .compact()
         .disabled(!live)
         .on_press(on_press)
@@ -496,7 +489,7 @@ pub(crate) fn stepper(
     on_inc: impl Fn(&mut AppState) + 'static,
 ) -> El {
     row()
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .center_y()
         .child(step_button(
             format!("{prefix}-dec"),
@@ -606,14 +599,14 @@ pub(crate) fn chip(c: Choice) -> El {
 pub(crate) fn chips(choices: Vec<Choice>) -> El {
     row()
         .w_full()
-        .gap(CHIP_GAP)
+        .gap(CONTROL_GAP)
         .flex_wrap()
         .children(choices.into_iter().map(chip))
 }
 
 pub(crate) fn chips_width(choices: &[Choice]) -> f32 {
     choices.iter().map(Choice::width).sum::<f32>()
-        + CHIP_GAP * choices.len().saturating_sub(1) as f32
+        + CONTROL_GAP * choices.len().saturating_sub(1) as f32
 }
 
 pub(crate) fn choice_row(label: &str, detail: Option<&str>, choices: Vec<Choice>) -> El {
@@ -623,7 +616,7 @@ pub(crate) fn choice_row(label: &str, detail: Option<&str>, choices: Vec<Choice>
     } else {
         r.control(
             row()
-                .gap(CHIP_GAP)
+                .gap(CONTROL_GAP)
                 .center_y()
                 .children(choices.into_iter().map(chip)),
         )
@@ -641,7 +634,7 @@ impl Group {
         Self {
             el: col()
                 .w_full()
-                .gap(SECTION_HEAD_GAP)
+                .gap(SECTION_HEAD_PAD)
                 .child(section_head(title, action))
                 .child(card),
             title: title.to_string(),
@@ -654,13 +647,13 @@ impl Group {
 }
 
 pub(crate) fn group(title: &str, rows: Vec<El>) -> Group {
-    Group::card(title, None, card_of(rows))
+    Group::card(title, None, rows_of(rows))
 }
 
 pub(crate) fn stack(groups: Vec<Group>) -> El {
     col()
         .w_full()
-        .gap(PAGE_GUTTER)
+        .gap(PAGE_X)
         .children(groups.into_iter().map(|g| g.el))
 }
 
@@ -745,7 +738,7 @@ pub(crate) mod tests {
             let d_sheet = rect(&dc, "dc-settings-modal");
             same(a_sheet, d_sheet, "sheet");
             assert!(
-                a_sheet[1] >= exo_kit::TITLEBAR_HEIGHT,
+                a_sheet[1] >= exo_kit::TOP_BAR_H,
                 "{a_sheet:?} under the bar"
             );
             assert!(
@@ -1014,14 +1007,14 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_settings_proof() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture = |name: String, state: AppState, (w, h): (u32, u32)| {
             let mut rt = Runtime::new(
                 state,
@@ -1029,8 +1022,7 @@ pub(crate) mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

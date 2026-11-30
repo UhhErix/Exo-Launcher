@@ -8,5 +8,6 @@ Dated decisions by the owner that AGENTS.md and the docs follow. One file per de
 | 2026-11-09 | [Telemetry and crash reports are always on](2026-11-09-telemetry-always-on.md) | In force |
 | 2026-11-09 | [The UI moves to GPUI on `exo-gpui`](2026-11-09-native-ui-gpui.md) | Superseded by 2026-11-20 |
 | 2026-11-09 | [Liquid Glass off from 3.26](2026-11-09-liquid-glass-off.md) | Superseded by 2026-11-14 |
-| 2026-11-14 | [Liquid Glass back on what floats and on the controls](2026-11-14-liquid-glass-back.md) | In force |
+| 2026-11-14 | [Liquid Glass back on what floats and on the controls](2026-11-14-liquid-glass-back.md) | Superseded by 2026-11-30 |
 | 2026-11-20 | [The native UI moves to Rune (`anomalyco/rune`)](2026-11-20-native-ui-rune.md) | In force |
+| 2026-11-30 | [Stage: the art is the stage, Smoke is what floats](2026-11-30-stage.md) | In force |

@@ -1,46 +1,45 @@
 ---
 name: exo-design
-description: "Exo Launcher's design system and visual-change checklist. Use for any change to how Exo looks, moves or reads, in ui/ or mouse/, even a one-line CSS tweak: CSS, tokens, Liquid Glass, type, icons, motion, hover and press states, layout, menus, sheets, a room's UI (Library, Store, Discord, Music, PC, Devices, Settings), UI copy, or a mockup. Not for host C#, RPC or logic changes that draw nothing new."
+description: "Exo Launcher's design system (Stage) and visual-change checklist. Use for any change to how Exo looks, moves or reads, in native-ui/ or mouse/, even a one-line tweak: tokens, materials (Smoke, raised, on-art), type, icons, motion, hover and press states, layout, menus, sheets, a room's UI (Library, Store, Discord, Music, Exo AI, Devices, Apps, Settings), UI copy, or a mockup. Not for host C#, RPC or logic changes that draw nothing new."
 ---
 
 # Exo design system
 
-The sources are the truth; this file points at them. Read `DESIGN.md` for the look (Tokens, Grammar, Glass, Motion), `docs/architecture/liquid-glass.md` for how glass works in Chromium and why, and `ui/src/tokens.css` for the values. When this file and those disagree, they win.
+The sources are the truth; this file points at them. Read `DESIGN.md` and `.impeccable/design-full.md` for the look (Stage: Tokens, Materials, Grammar, Motion), `native-ui/crates/exo-kit/src/tokens.rs` and `material.rs` for the values, and run the kit gallery (`cargo run -p exo-kit --example exo_gallery`, `--art` over game art) to see every component. When this file and those disagree, they win.
 
 ## The rules that matter most
 
-- **Only the page is flat.** The page is Void `#000`. Everything on it that floats or acts (Bar capsules, panels, sheets, menus, popovers, Ctrl+K, toasts, Music's player, every control) is Liquid Glass: small glass for controls, large for overlays, panes as a layer under their content. Glass never sits on glass that blurs on its own element; controls there are lifts of that glass.
-- **Tokens only.** Every color is a token. A gray is the ink at an alpha (`rgb(var(--exo-ink-rgb) / 0.14)`), a page fill `var(--color-bg)`. A control's fill is `--exo-fill`, `--hover-fill`, `--exo-pressed`, `--exo-selected` or `--color-fg` (Grammar › Controls). Glass adds no color; primary is the one control in the ink's color.
-- **Type.** Geist everywhere (vercel/geist-font v1.8.1): `ui/public/fonts` for classic (upright and italic, and Geist Mono), `native-ui/crates/exo-kit/assets/fonts` for native and the GDI surfaces. Sizes 20 / 13 / 12 as `calc(Npx * var(--exo-scale, 1))`; other sizes are named exceptions in `ui/css-design.config.mjs`. Controls 13px Medium, section names the only bold (600), titles 650. Sentence case, no uppercase labels, no letter-spacing on lowercase (Geist spaces itself, and in Chromium letter-spacing turns off contextual forms; DESIGN.md › Grammar › Type).
-- **Shape.** Radii: cards and menus 14px, panels, popovers, dialogs and featured art 18px, sheets 24px, pills 999px; window inset 10px. One hairline (`--exo-float-line`) sets a surface apart; no nested cards. Art has no ring, border or inset shadow on its edge; rings are an outline 2px outside it.
-- **Motion.** Two curves: `--ease-out` for what appears or changes state, `--ease-spring` (damped, no visible overshoot) for what travels or changes shape; `linear` for progress only. Five times: `--dur-press` 90ms, `--dur-quick` 120ms, `--dur-base` 160ms, `--dur-move` 220ms, `--dur-flight` 300ms. Press gives way to 0.97. Glass filters never animate, and nothing that holds glass fades whole (a fading parent blinds the glass in it; DESIGN.md › Motion › Appear). No bounce, no growing on hover, no shadow on hover, no hover fade. Under Reduce motion only fades remain. It must feel instant at 120 Hz: cache first, transforms not layout, no backdrop per row in a scrolling list.
-- **Legible over real backgrounds.** Words on glass keep 4.5:1 against the brightest pixel that can be under them (3:1 fails); the arithmetic is in liquid-glass.md › Legibility.
-- **Content first, quiet chrome, comfortable facts.** Art is the biggest thing on screen. No taglines, ledes, eyebrows, decoration or explaining the obvious, but what people come for (hours, storage, achievements, price, free space) stays, readable and with room (DESIGN.md › Grammar › Facts). A page that fits gets no sidebar or disclosure.
-
-Interaction feel, after Emil Kowalski's apple-design skill (github.com/emilkowalski/skills, MIT), only where it agrees with DESIGN.md: respond on pointer-down, not on release; a drag tracks the pointer 1:1 from where it was grabbed (`setPointerCapture`); every animation can be interrupted and restarts from the value on screen, never from its target; a released drag hands its velocity to the spring and snaps to where its momentum projects; push past an edge against growing resistance rather than a hard stop; things leave the way they came and grow from their trigger. Exo departs from it on purpose: no bounce even after a flick, no letter-spacing, glass blur never animates, no scroll-edge effect, Geist not the system font, and Windows' Transparency switch is not followed.
+- **The art is the stage.** Colour and depth come from art; a view about one item is ambient (its art blurred and darkened behind the whole page, the sharp art on top fading into it). Rooms without art are pure Void `#070707` with big type.
+- **No boxes.** Content sits on the page: group with space, a small section label and hairline rows. No outlined boxes, no outline pills, no boxes in boxes, no grey panel on black as general grouping. The only lines around a shape are a status dot's cutout and a solid 2 px selection or speaking ring.
+- **Controls.** One white primary per view (`Btn::primary`); everything else is a filled quiet control (`Btn::quiet`, `#1e1e1e`, on art glass white 12% over black 32%). Destructive is red words on the quiet fill. Tools are named pills (`ToolPill`); icon-only buttons only for window and transport glyphs, always named on hover and focus.
+- **Materials.** `material(node, Material, Ground)`: Smoke for everything that floats, Raised `#131313` for sheets and dialogs that need a container, glass only over art or as a floating layer, never on plain black.
+- **Tokens only.** Every colour, size, radius and motion is a token in `tokens.rs`; a new value is a new token.
+- **Type.** Katagami Sans (Mono for code and raw values). Display 54/700, page title 30/650 (22 when scrolled), metric 40/600, section label 13/600 secondary, row title 14/600, body 14, detail 12.5 tertiary, control 13/600; nothing under 12. Sentence case, no tracked capitals.
+- **Icons.** Exo's own set, 1 to 3 strokes, round caps, 1.75 px at 16 and 2 px at 20; draw at 16 or 20 only.
+- **Motion.** 160 ms in, 100 ms out, no bounce, no hover growth, shadow or fade. Covers fly into their page; ambient art crossfades. Under Reduce motion only fades remain.
+- **Legible over real backgrounds.** Every text level keeps 4.5:1 on Void, raised, Smoke over Void and on-art controls (`kit_proof.rs` measures it).
 
 ## Exo's own rules
 
 - US spelling everywhere: color, gray, favorite, center, behavior.
 - No source notes under values ("From tracker.gg"); show the value alone.
-- The Discord room is Exo's own client in Exo's own shape, not Discord's: a band of places (Home, Messages, Servers) instead of a rail, friends' games first (DESIGN.md > Rooms > Discord); tokens, rows, menus, glass and motion from DESIGN.md, never Discord's palette. Every room is one ecosystem.
-- Icons are Lucide (always the newest), named for Exo in `ui/scripts/lucide-map.mjs` and used through `ui/src/brand/icons.tsx` (`npm run icons` writes the data and checks them); no emoji, no native `title=` tooltips.
+- The Discord room is Exo's own client in Exo's look, not Discord's: a rail of 40 px server circles (the selected one takes the art selection ring), conversations and members on Void separated by space and one vertical hairline at most, friends' games first as a shelf of art tiles (DESIGN.md > Rooms > Discord); tokens, rows, menus, materials and motion from DESIGN.md, never Discord's palette or an accent colour. Every room is one ecosystem.
+- Icons come from `native-ui/crates/exo-kit/src/icons.rs` (Keyline glyphs at Stage stroke weights until Exo's own set is ported); no emoji. Tooltips are Rune's `.help()` in the kit's look (`help_look()`); `IconBtn` names itself.
 - Ideas and brainstorms: show rendered PNG mockups; DESIGN.md is the current state, not a limit on ideas.
 
 ## Enforced checks
 
-From `ui/`:
+From `apps/launcher/native-ui/`:
 
-- `npm run lint:css`: `scripts/css-design.mjs` (`exo/hover-fill`, `exo/control-fill`, `exo/art-edge`, `exo/no-hover-fade`, `exo/type-scale`, `exo/one-slider`, `exo/motion-token`, `exo/token-colour`) and `icons.mjs --check`. Also in `mouse/`'s `npm run check` (its own copy, without the last two).
-- `npm run check`: contracts, ESLint (Tailwind `text-*` sizes, `hover:bg-white/*`, `hover:opacity-*`, `title=`) and `lint:css`.
-- The Impeccable detector on the CSS you touched: `npx impeccable detect <files>`.
-- E2E on the installed app (`node tools/e2e/run.mjs --suites appearance,rooms`): `appearance.solid` (nothing blurs what is behind it, and no room content runs under the Bar), contrast measured from the screen's pixels in `rooms.void-<room>` and `appearance.overlays-void`. It restarts Exo; run it for broad changes, not every tweak.
+- `cargo test -p exo-kit`: tokens, materials (no Liquid Glass optics, nothing blurs over plain black), kit behaviour, contrast of every text level, the blur budget and the gallery's border walk; proof colours match a real window capture.
+- `cargo test -p exo-ui`: room layout and input, room blur budgets, zero blur over black, and `rooms_draw_no_outlined_shapes`.
+- Exo Mouse keeps its own CSS checks in `mouse/` (`npm run check`).
 
 ## Checklist for a visual change
 
-1. Read the DESIGN.md section for what you touch, and reuse an existing class, component or token before adding one.
-2. Build it in tokens; no literal colors, sizes or durations.
-3. `npm run check` in `ui/` (and `mouse/` if touched); `npx impeccable detect` on the changed CSS. Fix the code, not the check.
-4. Look at the changed part on screen in the installed Exo after a deploy (AGENTS.md › Ship; CDP on port 9339), not the dev preview (a cloud session can't run the installed app: AGENTS.md › How to work 7), with glass over bright and dark art. Before any reload or restart, check for a Discord call; a reload ends it.
-5. Read every word on glass: 4.5:1 or better. Press, hover and keyboard focus each look right; Reduce motion only fades.
+1. Read the DESIGN.md section for what you touch, and reuse a kit component or token before adding one.
+2. Build it in tokens and kit components; no literal colours, sizes or durations.
+3. Run the native gates (AGENTS.md › Gates).
+4. Render a proof of what changed (`exo_kit::proof`) over Void and over bright and dark art, and compare it with the reference mockups; then look at it on screen in the installed Exo after a deploy (AGENTS.md › Ship). Before any restart, check for a Discord call.
+5. Read every word: 4.5:1 or better. Press, hover and keyboard focus each look right; Reduce motion only fades.
 6. Spelling, sentence case, no hint or source copy. Say in the reply what you saw on screen and what you could not check.
