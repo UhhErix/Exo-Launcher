@@ -16,7 +16,7 @@ use exo_rpc::{
     PlayerTrack, PlayerViewData, PlayerViewReply, SpotifyAudio, SpotifyAudioReply,
     SpotifyLinkReply,
 };
-use rune::{Color, Image, Live, LiveText, Pixels, Player, TextEdit};
+use rune::{Color, Image, Live, LiveText, Player, TextEdit};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -419,6 +419,7 @@ pub fn encode_act_params(service: MusicService, action: &str, mut body: Value) -
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicNav {
     Home,
+    Library,
     Songs,
     Browse {
         uri: Option<String>,
@@ -481,6 +482,7 @@ pub enum MusicRoomState {
 
 #[derive(Debug, Clone)]
 pub enum MusicMenu {
+    Service,
     LibraryShowSort,
     LibraryCreate,
     LibraryRow {
@@ -630,10 +632,7 @@ const COVER_PALETTE_CACHE_CAP: usize = 48;
 #[derive(Clone)]
 pub struct CoverPalette {
     pub primary: Color,
-    pub secondary: Color,
     pub accent: Color,
-    pub ambient: Color,
-    pub blurred: Option<Pixels>,
 }
 
 pub fn music_level_bar_rect(level: f32) -> [f32; 4] {
@@ -710,115 +709,10 @@ fn tune_palette_color(r: f32, g: f32, b: f32, min_v: f32, max_v: f32, sat_scale:
     srgb_color(rr, gg, bb)
 }
 
-fn box_blur_rgba(src: &[u8], w: usize, h: usize, radius: usize) -> Vec<u8> {
-    let mut tmp = vec![0u8; src.len()];
-    let mut dst = vec![0u8; src.len()];
-    let span = (radius * 2 + 1) as u32;
-    for y in 0..h {
-        let row_off = y * w;
-        for x in 0..w {
-            let mut acc = [0u32; 4];
-            for dx in -(radius as isize)..=(radius as isize) {
-                let sx = (x as isize + dx).clamp(0, (w - 1) as isize) as usize;
-                let idx = (row_off + sx) * 4;
-                acc[0] += u32::from(src[idx]);
-                acc[1] += u32::from(src[idx + 1]);
-                acc[2] += u32::from(src[idx + 2]);
-                acc[3] += u32::from(src[idx + 3]);
-            }
-            let out = (row_off + x) * 4;
-            tmp[out] = (acc[0] / span) as u8;
-            tmp[out + 1] = (acc[1] / span) as u8;
-            tmp[out + 2] = (acc[2] / span) as u8;
-            tmp[out + 3] = (acc[3] / span) as u8;
-        }
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc = [0u32; 4];
-            for dy in -(radius as isize)..=(radius as isize) {
-                let sy = (y as isize + dy).clamp(0, (h - 1) as isize) as usize;
-                let idx = (sy * w + x) * 4;
-                acc[0] += u32::from(tmp[idx]);
-                acc[1] += u32::from(tmp[idx + 1]);
-                acc[2] += u32::from(tmp[idx + 2]);
-                acc[3] += u32::from(tmp[idx + 3]);
-            }
-            let out = (y * w + x) * 4;
-            dst[out] = (acc[0] / span) as u8;
-            dst[out + 1] = (acc[1] / span) as u8;
-            dst[out + 2] = (acc[2] / span) as u8;
-            dst[out + 3] = (acc[3] / span) as u8;
-        }
-    }
-    dst
-}
-
-fn build_preblurred_cover(w: u32, h: u32, rgba: &[u8]) -> Option<Pixels> {
-    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
-        return None;
-    }
-    const OUT_DIM: usize = 48;
-    let sw = w as usize;
-    let sh = h as usize;
-    let mut small = vec![0u8; OUT_DIM * OUT_DIM * 4];
-    for oy in 0..OUT_DIM {
-        let y0 = oy * sh / OUT_DIM;
-        let y1 = ((oy + 1) * sh / OUT_DIM).max(y0 + 1).min(sh);
-        for ox in 0..OUT_DIM {
-            let x0 = ox * sw / OUT_DIM;
-            let x1 = ((ox + 1) * sw / OUT_DIM).max(x0 + 1).min(sw);
-            let mut acc = [0u64; 3];
-            let mut count = 0u64;
-            let step_y = ((y1 - y0) / 4).max(1);
-            let step_x = ((x1 - x0) / 4).max(1);
-            let mut y = y0;
-            while y < y1 {
-                let mut x = x0;
-                while x < x1 {
-                    let idx = (y * sw + x) * 4;
-                    acc[0] += u64::from(rgba[idx]);
-                    acc[1] += u64::from(rgba[idx + 1]);
-                    acc[2] += u64::from(rgba[idx + 2]);
-                    count += 1;
-                    x += step_x;
-                }
-                y += step_y;
-            }
-            let n = count.max(1);
-            let out = (oy * OUT_DIM + ox) * 4;
-            small[out] = (acc[0] / n) as u8;
-            small[out + 1] = (acc[1] / n) as u8;
-            small[out + 2] = (acc[2] / n) as u8;
-            small[out + 3] = 255;
-        }
-    }
-    let b1 = box_blur_rgba(&small, OUT_DIM, OUT_DIM, 4);
-    let b2 = box_blur_rgba(&b1, OUT_DIM, OUT_DIM, 4);
-    let mut b3 = box_blur_rgba(&b2, OUT_DIM, OUT_DIM, 3);
-    for px in b3.as_chunks_mut::<4>().0 {
-        let r = f32::from(px[0]) / 255.0;
-        let g = f32::from(px[1]) / 255.0;
-        let b = f32::from(px[2]) / 255.0;
-        let (hh, ss, vv) = rgb_to_hsv(r, g, b);
-        let (rr, gg, bb) = hsv_to_rgb(hh, (ss * 1.15).min(0.92), (vv * 0.62).clamp(0.03, 0.42));
-        px[0] = (rr * 255.0).round() as u8;
-        px[1] = (gg * 255.0).round() as u8;
-        px[2] = (bb * 255.0).round() as u8;
-        px[3] = 255;
-    }
-    let pixels = Pixels::new();
-    pixels.set(OUT_DIM as u32, OUT_DIM as u32, b3);
-    Some(pixels)
-}
-
 pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
     let fallback = CoverPalette {
         primary: srgb_color(0.14, 0.16, 0.22),
-        secondary: srgb_color(0.08, 0.09, 0.14),
         accent: srgb_color(0.72, 0.76, 0.86),
-        ambient: srgb_color(0.10, 0.11, 0.16),
-        blurred: None,
     };
     if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
         return fallback;
@@ -859,7 +753,6 @@ pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
             }
         }
     }
-    let blurred = build_preblurred_cover(w, h, rgba);
     let mut ranked: Vec<(usize, f64)> = buckets
         .iter()
         .enumerate()
@@ -868,54 +761,28 @@ pub fn extract_cover_palette(w: u32, h: u32, rgba: &[u8]) -> CoverPalette {
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-    let mut chosen: Vec<(usize, (f32, f32, f32))> = Vec::with_capacity(3);
-    for (bi, _) in ranked {
-        let far_enough = chosen.iter().all(|(prev, _)| {
-            let d = bi.abs_diff(*prev);
-            d.min(BUCKETS - d) >= 2
-        });
-        if far_enough {
-            let b = buckets[bi];
-            chosen.push((
-                bi,
-                ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32),
-            ));
-            if chosen.len() == 3 {
-                break;
-            }
-        }
-    }
+    let chosen = ranked.first().map(|&(bi, _)| {
+        let b = buckets[bi];
+        ((b.0 / b.3) as f32, (b.1 / b.3) as f32, (b.2 / b.3) as f32)
+    });
 
-    if chosen.is_empty() {
+    let (r, g, b) = chosen.unwrap_or_else(|| {
         let n = avg[3].max(1.0);
-        let r = (avg[0] / n) as f32;
-        let g = (avg[1] / n) as f32;
-        let b = (avg[2] / n) as f32;
+        (
+            (avg[0] / n) as f32,
+            (avg[1] / n) as f32,
+            (avg[2] / n) as f32,
+        )
+    });
+    if chosen.is_none() {
         return CoverPalette {
             primary: tune_palette_color(r, g, b, 0.16, 0.26, 0.85),
-            secondary: tune_palette_color(r, g, b, 0.09, 0.17, 0.70),
             accent: tune_palette_color(r, g, b, 0.68, 0.84, 0.65),
-            ambient: tune_palette_color(r, g, b, 0.11, 0.19, 0.75),
-            blurred,
         };
     }
-
-    let c0 = chosen[0].1;
-    let c1 = chosen.get(1).map(|(_, c)| *c).unwrap_or_else(|| {
-        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
-        hsv_to_rgb((h + 32.0) % 360.0, (s * 0.85).clamp(0.15, 0.85), v * 0.75)
-    });
-    let c2 = chosen.get(2).map(|(_, c)| *c).unwrap_or_else(|| {
-        let (h, s, v) = rgb_to_hsv(c0.0, c0.1, c0.2);
-        hsv_to_rgb((h + 325.0) % 360.0, (s * 0.75).clamp(0.12, 0.78), v * 0.65)
-    });
-
     CoverPalette {
-        primary: tune_palette_color(c0.0, c0.1, c0.2, 0.22, 0.36, 1.05),
-        secondary: tune_palette_color(c1.0, c1.1, c1.2, 0.13, 0.26, 0.95),
-        accent: tune_palette_color(c0.0, c0.1, c0.2, 0.66, 0.86, 0.88),
-        ambient: tune_palette_color(c2.0, c2.1, c2.2, 0.10, 0.20, 0.90),
-        blurred,
+        primary: tune_palette_color(r, g, b, 0.22, 0.36, 1.05),
+        accent: tune_palette_color(r, g, b, 0.66, 0.86, 0.88),
     }
 }
 
@@ -939,6 +806,8 @@ pub struct MediaStateInner {
     pub music_live_imm_fill: Live<[f32; 4]>,
     pub music_live_imm_thumb: Live<[f32; 2]>,
     pub music_live_imm_width: Cell<f32>,
+    pub music_live_bar_width: Cell<f32>,
+    pub music_open_shelves: Vec<String>,
     pub music_immersion_palettes: RefCell<HashMap<String, CoverPalette>>,
     pub music_immersion_palette_pending: RefCell<HashSet<String>>,
     pub music_level_watching: Cell<bool>,
@@ -1167,6 +1036,8 @@ impl MediaState {
                     (exo_kit::SLIDER_HIT - exo_kit::SLIDER_THUMB) * 0.5,
                 ]),
                 music_live_imm_width: Cell::new(264.0),
+                music_live_bar_width: Cell::new(MUSIC_BAR_SEEK_W),
+                music_open_shelves: Vec::new(),
                 music_immersion_palettes: RefCell::new(HashMap::new()),
                 music_immersion_palette_pending: RefCell::new(HashSet::new()),
                 music_level_watching: Cell::new(false),
@@ -1686,7 +1557,7 @@ impl MediaState {
             self.music_live_rem_text.set(rem_str);
         }
         if !self.music_immersion {
-            let (bar_fill, bar_thumb) = slider_live_geometry(MUSIC_BAR_SEEK_W, frac);
+            let (bar_fill, bar_thumb) = slider_live_geometry(self.music_live_bar_width.get(), frac);
             if self.music_live_bar_fill.get() != bar_fill {
                 self.music_live_bar_fill.set(bar_fill);
             }
@@ -2051,6 +1922,7 @@ impl AppState {
             self.media.music_room_state = MusicRoomState::Loading;
             self.media.music_room_message = None;
             self.media.music_nav = MusicNav::Home;
+            self.media.music_open_shelves.clear();
             self.media.music_history.clear();
             self.media.music_panel = None;
             self.media.music_menu = None;
@@ -3373,7 +3245,10 @@ impl AppState {
         self.media.music_revision = self.media.music_revision.wrapping_add(1);
         self.load_music_library();
         self.load_music_player_state();
-        if self.media.music_nav != MusicNav::Home && self.media.music_nav != MusicNav::Songs {
+        if !matches!(
+            self.media.music_nav,
+            MusicNav::Home | MusicNav::Library | MusicNav::Songs
+        ) {
             self.load_music_current_nav();
         }
     }
@@ -3406,7 +3281,37 @@ impl AppState {
         }
     }
 
+    pub fn music_show_library(&mut self, filter: Option<String>) {
+        if let Some(filter) = filter
+            && (filter != self.media.music_library_filter
+                || !self.media.music_folder_stack.is_empty())
+        {
+            self.media.music_folder_stack.clear();
+            self.media.music_folder_ref = None;
+            self.media.music_folder_naming = None;
+            self.media.music_library_filter = filter;
+            self.media.music_library_sort.clear();
+        }
+        self.music_reset_nav(MusicNav::Library);
+    }
+
+    pub fn music_switch_service(&mut self, id: &str) {
+        self.media.music_menu = None;
+        if MusicService::from_pref(Some(id)) == self.media.music_service {
+            return;
+        }
+        self.settings
+            .ui_prefs
+            .insert("exo.musicWebService".into(), json!(id));
+        self.sync_music_service_from_settings();
+        self.set_music_service(id);
+        self.load_music_room();
+    }
+
     pub fn music_start_create_folder(&mut self) {
+        if self.media.music_nav != MusicNav::Library {
+            self.music_open_nav(MusicNav::Library);
+        }
         self.media.music_menu = None;
         self.media.music_folder_naming = Some("new".into());
         self.media.music_folder_name_edit = TextEdit::new("New folder");
@@ -3888,6 +3793,10 @@ impl AppState {
                 self.load_music_songs(false);
                 return;
             }
+            MusicNav::Library => {
+                self.load_music_library();
+                return;
+            }
             MusicNav::Browse { uri, .. } => {
                 let mut p = json!({ "view": "browse" });
                 if let Some(u) = uri {
@@ -4365,6 +4274,27 @@ impl AppState {
         let next = (self.media.music_repeat + 1) % 3;
         self.media.music_repeat = next;
         self.music_act_simple("repeat", json!({ "index": next }));
+    }
+
+    pub fn music_shuffle_page(&mut self, context: &str, uri: &str) {
+        let radio = self
+            .media
+            .music_page_data
+            .as_ref()
+            .and_then(|d| d.header.as_ref())
+            .and_then(|h| h.radio)
+            .unwrap_or(false);
+        let artist = matches!(
+            self.media.music_nav,
+            MusicNav::Collection { ref kind, .. } if kind == "artist"
+        );
+        if self.media.music_service.has_mix() && (radio || artist) && !uri.is_empty() {
+            self.music_act_simple("shufflePlay", json!({ "uri": uri }));
+            return;
+        }
+        self.media.music_shuffle = true;
+        self.music_act_simple("shuffle", json!({ "on": true }));
+        self.music_play_context(context);
     }
 
     pub fn music_toggle_like(&mut self) {

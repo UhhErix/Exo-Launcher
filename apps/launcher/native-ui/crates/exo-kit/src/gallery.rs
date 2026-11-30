@@ -1019,6 +1019,7 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                                 .child(open_rows_column(s))
                                 .child(store_pieces(s)),
                         ),
+                        .child(crate::media::gallery_media::<Gallery>()),
                 ),
         )
         .child(
