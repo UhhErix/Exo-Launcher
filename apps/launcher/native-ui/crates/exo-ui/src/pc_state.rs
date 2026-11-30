@@ -805,7 +805,7 @@ impl SettingsAndPcState {
                 now: None,
                 memory_integrity: AutopilotMemoryIntegrity {
                     status: "off".into(),
-                    reason: "Off for +5–10% FPS. None of your installed games require it.".into(),
+                    reason: "May help some games. Not measured on this PC.".into(),
                     can_undo: true,
                     needs_restart: false,
                 },

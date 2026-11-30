@@ -24,8 +24,8 @@
       },
       {
         "icon": "Server",
-        "title": "DoH DNS racing, NIC repair & game QoS",
-        "detail": "Races IPv4 and IPv6 DNS-over-HTTPS resolvers, repairs NIC and TCP settings, gates IRQ tuning on RSS support, and adds game-aware DSCP 46 QoS with congestion guard."
+        "title": "DNS provider checks, NIC repair & game QoS",
+        "detail": "Tests DNS providers for reachability and latency before turning on encrypted DNS, repairs NIC and TCP settings, gates IRQ tuning on RSS support, and adds game-aware DSCP 46 QoS."
       },
       {
         "icon": "Mic",

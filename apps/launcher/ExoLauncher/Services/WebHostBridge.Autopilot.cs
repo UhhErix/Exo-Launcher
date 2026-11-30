@@ -79,7 +79,7 @@ public sealed partial class WebHostBridge
                 return new { status = "pending-off", reason = "Off after you restart Windows.", canUndo = item.CanUndo, needsRestart = true };
             if (blocked is not null)
                 return new { status = "conflict", reason = blocked, canUndo = item.CanUndo, needsRestart = false };
-            return new { status = "off", reason = "Off for +5–10% FPS. None of your installed games require it.", canUndo = item.CanUndo, needsRestart = false };
+            return new { status = "off", reason = "May help some games. Not measured on this PC.", canUndo = item.CanUndo, needsRestart = false };
         }
         if (item.Restart)
             return new { status = "pending-on", reason = "Back on after you restart Windows.", canUndo = false, needsRestart = true };
@@ -92,7 +92,7 @@ public sealed partial class WebHostBridge
         return new
         {
             status = "unlocked",
-            reason = "None of your installed games require Memory Integrity. Turning it off can add 5–10% FPS (lowers kernel driver protection; takes a restart).",
+            reason = "May help some games. Not measured on this PC. Turning it off lowers kernel driver protection and takes a restart.",
             canUndo = false,
             needsRestart = true,
         };

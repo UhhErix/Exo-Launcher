@@ -21,10 +21,10 @@ namespace ExoLauncher.Services;
 /// commit limit is the RAM, and a game that commits past it crashes out of memory. A size the user set stays theirs.</item>
 /// <item><c>cache</c> (Best settings): LargeSystemCache back to 0 where it was 1, the server setting that favors the file
 /// cache over programs' working sets, games included.</item>
-/// <item><c>services</c> (opt-in): two services Windows starts at boot that a gaming PC has no use for, set to Manual (never
-/// Disabled): Downloaded Maps Manager (Maps starts it when it needs it) and Program Compatibility Assistant (the "this program
-/// might not have installed correctly" prompts for old installers), both "OK to disable" in Microsoft's own services guidance.
-/// Only those that are Automatic now; each start type and delayed flag recorded first.</item>
+/// <item><c>services</c> (opt-in; Auto tune also sets it): the Automatic ones of the 17 services in <c>Trimmed</c> (Downloaded Maps
+/// Manager, Program Compatibility Assistant, Connected User Experiences and Telemetry, Windows Error Reporting, SysMain, Windows
+/// Search and the like) set to Manual, never Disabled, so Windows still starts one when it needs it. Each start type and delayed
+/// flag is recorded first; the list and why each is there are in docs/architecture/system-tuning.md.</item>
 /// <item><c>integrity</c> (opt-in): Memory Integrity (HVCI) off, Microsoft's own advice for gamers who want the last frames,
 /// with a plain warning and a restart. Never in Best settings or a first run. Refused while an anti-cheat that can require it is
 /// installed (Riot Vanguard, FACEIT), and where a policy or the firmware lock holds it.</item>
@@ -108,7 +108,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         (@"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0),
     ];
 
-    /// <summary>The items only their own switch sets.</summary>
+    /// <summary>The items Use best settings leaves to their own switch; Auto tune's System stage also sets <c>services</c> and <c>memCompression</c>.</summary>
     internal static readonly string[] OptIn =
     [
         ServicesKey, IntegrityKey, MpoOffKey, GpuPstateKey, CpuMitigationsKey, MemCompressionKey, VrrKey, MouseAccelKey,
@@ -173,7 +173,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         ("FACEITService", "FACEIT Anti-Cheat"),
     ];
 
-    internal const string IntegrityWarning = "Less secure: Windows stops checking that every driver is signed and safe, which is what keeps malicious drivers out. Only for a PC you keep clean. Up to about 5-10% more frames in some games. Takes a restart.";
+    internal const string IntegrityWarning = "Less secure: Windows stops checking that every driver is signed and safe, which is what keeps malicious drivers out. Only for a PC you keep clean. May help some games. Not measured on this PC. Takes a restart.";
 
     internal interface ISystem
     {

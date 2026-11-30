@@ -134,7 +134,7 @@ internal static class GraphicsCatalog
         [0x10D2BB16] = new("Anisotropic filtering mode", new Dictionary<uint, string> { [0] = "Game decides", [1] = "Forced" }),
         [0x107EFC5B] = new("Antialiasing mode", new Dictionary<uint, string> { [0] = "Game decides", [1] = "Override", [2] = "Enhance" }),
         [0x00EAD189] = new("Compile shaders while idle", new Dictionary<uint, string> { [0] = "Off", [1] = "Low", [2] = "Medium", [3] = "High" }),
-        [0x1057EB71] = new("Power management mode", new Dictionary<uint, string> { [0] = "Normal", [1] = "Prefer maximum performance", [5] = "Optimal power" }),
+        [0x1057EB71] = new("Power management mode", new Dictionary<uint, string> { [0] = "Adaptive", [1] = "Prefer maximum performance", [5] = "Optimal power" }),
         [0x00CE2691] = new("Texture filtering quality", new Dictionary<uint, string> { [0] = "Quality", [0x0A] = "Performance", [0x14] = "High performance", [0xFFFFFFF6] = "High quality" }),
         [0x00AC8497] = new("Shader cache size"),
         [0x00198FFF] = new("Shader cache", OnOff),

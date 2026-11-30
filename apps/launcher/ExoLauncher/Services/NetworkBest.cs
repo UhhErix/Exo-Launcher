@@ -135,14 +135,16 @@ internal sealed partial class NetworkBest(NetworkTune tune, NetworkBest.ISystem 
             var noV6 = inUse.Where(a => !a.Nic.Ipv6).Select(a => a.Nic.Name).ToList();
             var summary = adaptersOn && inUse.Count > 0 ? CloudflareDns.ActiveSummary(inUse) : null;
             var detail = on && summary is not null
-                ? $"Using {summary}. Faster lookups, and your DNS is private."
+                ? hasDnsUndo
+                    ? $"Using {summary}. Exo tested reachability and latency, then turned on encrypted DNS."
+                    : $"Using {summary}. Encrypted DNS is already on."
                 : !adaptersOn && (stray.Count > 0 || parallelDisabled)
-                    ? "Picks the fastest encrypted DNS for IPv4 and IPv6 and repairs broken DNS client registry entries."
+                    ? "Tests DNS providers for reachability and latency, turns on encrypted DNS, and repairs broken DNS client registry entries."
                     : stray.Count > 0 || parallelDisabled
                         ? "Repairs broken DNS client registry entries left by prior tweaks."
-                        : "Picks the fastest encrypted DNS for IPv4 and IPv6.";
+                        : "Tests DNS providers for reachability and latency, then turns on encrypted DNS.";
             if (noV6.Count > 0) detail += $" IPv4 only on {string.Join(" and ", noV6)}: it has no IPv6.";
-            items.Add(new(DnsKey, "Fastest encrypted DNS", detail, on, hasDnsUndo, off.Contains(DnsKey)));
+            items.Add(new(DnsKey, "DNS provider check", detail, on, hasDnsUndo, off.Contains(DnsKey)));
         }
 
         if (system.Tcp() is { } tcp && (TcpOff(tcp) is not null || saved?.Tcp is not null))

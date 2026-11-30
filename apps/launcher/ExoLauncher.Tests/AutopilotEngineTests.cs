@@ -648,6 +648,15 @@ public sealed class AutopilotEngineTests : IDisposable
         Assert.Equal(expectedStatus, dto.GetProperty("status").GetString());
         if (expectedStatus == "conflict")
             Assert.Equal(canUndo, dto.GetProperty("canUndo").GetBoolean());
+        var reason = dto.GetProperty("reason").GetString();
+        if (expectedStatus == "off" && itemOn == true)
+            Assert.Equal("May help some games. Not measured on this PC.", reason);
+        if (expectedStatus == "unlocked")
+        {
+            Assert.Equal("May help some games. Not measured on this PC. Turning it off lowers kernel driver protection and takes a restart.", reason);
+            Assert.DoesNotContain("5–10%", reason, StringComparison.Ordinal);
+            Assert.DoesNotContain("None of your installed games", reason, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

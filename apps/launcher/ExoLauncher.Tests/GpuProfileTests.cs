@@ -214,10 +214,10 @@ public sealed class GpuProfileTests
     [InlineData(10)]
     [InlineData(30)]
     [InlineData(50)]
-    public void GlobalProfileKeepsNormalPowerAndQualityTextureFiltering(int series)
+    public void GlobalProfileKeepsAdaptivePowerAndQualityTextureFiltering(int series)
     {
         var profile = Profile(series);
-        Assert.Equal(0u, profile[GpuProfile.PowerManagement]);          // global power: Normal (Prefer max performance runs per-game)
+        Assert.Equal(0u, profile[GpuProfile.PowerManagement]);          // global power: Adaptive (per-game max is written by GameGraphicsFeatures and GameSettings.Nvidia)
         Assert.Equal(0u, profile[GpuProfile.TextureFilteringQuality]);  // texture filtering: Quality
         Assert.Equal(3u, profile[0x00EAD189]);                          // compile shaders while idle: High
         Assert.Null(profile[0x10D2BB16]);                               // anisotropic filtering stays the game's own
@@ -251,5 +251,23 @@ public sealed class GpuProfileTests
         Assert.Equal("On", details.Single(d => d.Key == "rebar").Value);
         Assert.Contains("Less than 50 GB free", details.Single(d => d.Key == "shaderCache").Note);
         Assert.Equal("Off", details.Single(d => d.Key == "gsync").Value);
+        Assert.Equal("Adaptive", details.Single(d => d.Key == "power").Value);
+        Assert.Equal("Quality", details.Single(d => d.Key == "textureFiltering").Value);
+    }
+
+    [Theory]
+    [InlineData(0u, "Adaptive", "on")]
+    [InlineData(1u, "Prefer maximum performance", "changed")]
+    [InlineData(5u, "Optimal power", "changed")]
+    [InlineData(7u, "Value 7", "changed")]
+    public void PowerManagementNamesTargetAndCurrentApart(uint live, string current, string state)
+    {
+        var writes = GpuProfile.Nvidia(new GpuProfile.Variant(30, Vrr: false, LowLatency: GpuProfile.LowLatencyOn), 100, Every, Nothing);
+        var values = new Dictionary<uint, uint?>(writes) { [GpuProfile.PowerManagement] = live };
+        var power = GpuProfile.NvidiaDetails(new GpuProfile.Variant(30, Vrr: false, LowLatency: GpuProfile.LowLatencyOn), 100, writes, values, [], rebar: true)
+            .Single(d => d.Key == "power");
+        Assert.Equal("Adaptive", power.Value);
+        Assert.Equal(current, power.Current);
+        Assert.Equal(state, power.State);
     }
 }
