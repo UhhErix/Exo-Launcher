@@ -699,7 +699,11 @@ fn render_inline_gif_tile(
                         .gap(6.0)
                         .center()
                         .px(12.0)
-                        .child(text("Couldn’t load GIF").font(type_label()).color(FG))
+                        .child(
+                            text("Couldn’t load GIF. Try again.")
+                                .font(type_label())
+                                .color(FG),
+                        )
                         .child(
                             Btn::secondary(format!("dc-gif-retry-{gif_key}"), "Retry").on_press(
                                 move |s: &mut AppState| {
@@ -1747,7 +1751,7 @@ fn render_component_node(
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit();
             if busy {
-                btn = btn.child(text("Working…").font(type_small()).color(fg_c));
+                btn = btn.child(text("Sending…").font(type_small()).color(fg_c));
             } else {
                 if let Some(ref em) = comp.emoji {
                     btn = btn.child(discord_pickers::discord_emoji_el(
@@ -2023,9 +2027,9 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .border(1.0, glass_rim())
                             .child(
                                 text(if is_mine {
-                                    "You sent an invite to join a server"
+                                    "Invite sent to join a server"
                                 } else {
-                                    "You’ve been invited to join a server"
+                                    "Invite received to join a server"
                                 })
                                 .font(type_label())
                                 .color(fg_muted()),
@@ -2090,7 +2094,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .fill(card_surface())
                             .border(1.0, hairline())
                             .child(
-                                text("Invalid invite")
+                                text("This invite link isn’t valid.")
                                     .font(type_control())
                                     .color(fg_muted()),
                             )
@@ -2129,8 +2133,8 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .child(
                                 text(match gift.gifter.as_deref() {
                                     Some(g) => format!("{g} sent a gift"),
-                                    None if is_mine => "You sent a gift".into(),
-                                    None => "You received a gift".into(),
+                                    None if is_mine => "Gift sent".into(),
+                                    None => "Gift received".into(),
                                 })
                                 .font(type_label())
                                 .color(fg_muted()),
@@ -2236,7 +2240,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                             .is_some_and(|c| c.participants.iter().any(|p| p == me))
                 });
             let line = if missed {
-                format!("You missed a call from {name}.")
+                format!("Missed a call from {name}.")
             } else {
                 format!("{name} started a call.")
             };
@@ -4648,7 +4652,7 @@ pub fn timeline_and_composer(
                         .hit()
                         .press_on_down()
                         .on_press(|s: &mut AppState| s.upload_composer_text_as_file())
-                        .child(text("Upload as file?").font(type_label()).color(good())),
+                        .child(text("Upload as file").font(type_label()).color(good())),
                 );
             }
             if show_count {
@@ -4670,7 +4674,7 @@ pub fn timeline_and_composer(
                 .radius(RADIUS_CARD)
                 .fill(subtle_fill())
                 .child(
-                    text("You don’t have permission to send messages here.")
+                    text("You can’t send messages in this channel.")
                         .font(type_small())
                         .color(fg_muted()),
                 ),

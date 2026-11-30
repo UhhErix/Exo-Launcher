@@ -1125,7 +1125,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 .center_y()
                 .child(chip_row(tabs))
                 .child(
-                    IconBtn::quiet("dc-exp-close", "Close", icon_close(13.0, fg_muted()))
+                    IconBtn::quiet("dc-exp-close", "Close picker", icon_close(13.0, fg_muted()))
                         .compact()
                         .on_press(close_expression_picker),
                 ),
@@ -1138,7 +1138,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
                 .center_y()
                 .child(text("Add reaction").font(type_section()).color(FG))
                 .child(
-                    IconBtn::quiet("dc-exp-close", "Close", icon_close(13.0, fg_muted()))
+                    IconBtn::quiet("dc-exp-close", "Close picker", icon_close(13.0, fg_muted()))
                         .compact()
                         .on_press(close_expression_picker),
                 ),
@@ -2458,7 +2458,7 @@ fn sticker_tab_body(s: &AppState, inner_w: f32, scale: f32) -> El {
         let msg = if s.discord.chat.picker.stickers_loading {
             "Loading stickers…"
         } else if q.is_empty() {
-            "None of your servers has stickers."
+            "No stickers available."
         } else {
             "No stickers match."
         };

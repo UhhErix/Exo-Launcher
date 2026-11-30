@@ -1522,7 +1522,7 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
                         ),
                 )
                 .child(
-                    Btn::secondary("music-listen-along-stop", "Stop")
+                    Btn::secondary("music-listen-along-stop", "Stop listening along")
                         .compact()
                         .on_press(|s: &mut AppState| s.stop_listen_along(None)),
                 ),
@@ -2725,14 +2725,14 @@ fn build_library_row_entries(
         let armed = s.media.music_delete_confirm_uri.as_deref() == Some(card.uri.as_str());
         let label = if armed {
             if is_folder {
-                "Delete with its playlists?"
+                "Delete folder with its playlists?"
             } else if own {
-                "Delete?"
+                "Delete playlist?"
             } else {
-                "Remove?"
+                "Remove from library?"
             }
         } else if own {
-            "Delete"
+            "Delete playlist"
         } else {
             "Remove from library"
         };
@@ -2908,7 +2908,11 @@ fn build_page_more_entries(s: &AppState) -> Vec<MenuEntry<AppState>> {
         entries.push(MenuEntry::item(
             MenuItem::new(
                 "music-page-delete",
-                if armed { "Delete?" } else { "Delete" },
+                if armed {
+                    "Delete playlist?"
+                } else {
+                    "Delete playlist"
+                },
             )
             .danger()
             .on_select(move |s: &mut AppState, _| {
@@ -2999,7 +3003,7 @@ fn build_track_menu_entries(
         let u = track.uri.clone();
         let uid = track.uid.clone();
         let target_name = if is_ep && svc.has_shows() {
-            "Your episodes"
+            "Episodes"
         } else {
             svc.liked_name()
         };

@@ -1166,7 +1166,7 @@ fn modal_host_clamps_to_800_tall_window_focuses_in_and_closes_on_escape() {
         .map(|(_, n)| n.label().unwrap_or(""))
         .unwrap_or("");
     assert!(
-        focused_node == "Close" || focused_node == "Done" || focused_node == "Long dialog",
+        focused_node == "Close dialog" || focused_node == "Done" || focused_node == "Long dialog",
         "opening modal_host must move focus into the dialog, got focus on '{focused_node}'"
     );
 

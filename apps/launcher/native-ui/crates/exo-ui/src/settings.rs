@@ -1333,18 +1333,13 @@ mod tests {
                     "Passkeys",
                     "Replace recovery code",
                     "Signed-in PCs",
-                    "Export my data",
+                    "Export data",
                     "Delete account",
                 ],
             ),
             (
                 SettingsSection::About,
-                &[
-                    "Exo Launcher",
-                    "Clear caches",
-                    "What's sent",
-                    "Delete my data",
-                ],
+                &["Exo Launcher", "Clear caches", "What's sent", "Delete data"],
             ),
         ];
 
@@ -1466,7 +1461,7 @@ mod tests {
 
         let a11y = rt.a11y_json();
         assert!(
-            a11y.contains("Your Exo account"),
+            a11y.contains("Exo account"),
             "account sheet dialog must expose its label"
         );
         let forgot = rect(&rt, "flow-signin-forgot");

@@ -852,7 +852,7 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
     let mut card = col()
         .key(key)
         .role("button")
-        .label(title)
+        .label(format!("Show {} details", title))
         .cursor(Cursor::Pointer)
         .focusable(true)
         .focus_ring(2.0, 0.0, FG)
@@ -1303,7 +1303,7 @@ impl AppState {
             }
             self.pc.auto_tune_completed_at = None;
             self.pc.auto_tune_stages = compute_initial_auto_tune_stages(&self.pc, &self.settings);
-            self.notice = Some("Auto Tune changes put back.".into());
+            self.notice = Some("Auto tune changes put back.".into());
             return;
         }
 
@@ -1400,7 +1400,7 @@ impl AppState {
 
         self.pc.auto_tune_completed_at = None;
         self.pc.auto_tune_stages = compute_initial_auto_tune_stages(&self.pc, &self.settings);
-        self.notice = Some("Putting Auto Tune changes back…".into());
+        self.notice = Some("Putting auto tune changes back…".into());
     }
 }
 
@@ -1566,7 +1566,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
         let prep = tile.prepare;
         let stalled = tile.stalled;
         let a11y_label = if tile.live_active {
-            format!("{}, Compiling", tile.title)
+            format!("{}, compiling", tile.title)
         } else {
             format!("{}, {}", tile.title, tile.pill)
         };
@@ -2310,10 +2310,10 @@ fn updates_card_view(s: &AppState) -> El {
                     }
                 })
             } else {
-                let ver = item.latest.as_deref().unwrap_or("it");
+                let ver = item.latest.as_deref().unwrap_or("update");
                 menu_btn_builder(
                     "bios-prepare".into(),
-                    format!("Get {ver} ready"),
+                    format!("Prepare BIOS {ver}"),
                     false,
                     false,
                     busy.is_some(),
@@ -2701,12 +2701,12 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             )
     } else if is_complete {
         Btn::secondary("ai-run-again", "Run again")
-            .aria_label("Run Auto Tune again")
+            .aria_label("Run auto tune again")
             .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     } else {
         primary_button(
             "ai-run-auto-tune",
-            "Run Auto Tune",
+            "Run auto tune",
             Some(icon_zap(14.0, PRIMARY_FG)),
         )
         .h(32.0)
@@ -2806,7 +2806,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             row()
                 .gap(12.0)
                 .center_y()
-                .child(card_title("exo-ai-auto-tune-title", "Auto Tune"))
+                .child(card_title("exo-ai-auto-tune-title", "Auto tune"))
                 .children(playbook_badge),
             tune_actions,
         ))
@@ -6327,12 +6327,12 @@ mod tests {
 
         let tree = rt.accessibility_tree();
         for label in [
-            "Processor",
-            "Graphics",
-            "Memory",
-            "Drives",
-            "Network",
-            "Display",
+            "Show Processor details",
+            "Show Graphics details",
+            "Show Memory details",
+            "Show Drives details",
+            "Show Network details",
+            "Show Display details",
             "Sessions",
         ] {
             let (_, node) = tree

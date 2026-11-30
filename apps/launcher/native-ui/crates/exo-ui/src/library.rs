@@ -534,7 +534,7 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
     if !s.filters.is_empty() {
         sections.push(
             el().pt(10.0).child(
-                Btn::secondary("library-filter-clear", "Clear all")
+                Btn::secondary("library-filter-clear", "Clear filters")
                     .compact()
                     .on_press(|s: &mut AppState| {
                         s.filters.clear();
@@ -756,7 +756,7 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
     if s.lib.refresh_error.is_some() && !s.lib.refresh_all_active {
         return Some(build_banner(
             "library-refresh-error-banner",
-            "Exo could not refresh the library.",
+            "Unable to refresh the library. Check your connection and try again.",
             Btn::secondary("library-retry-refresh", "Try again")
                 .glass(over_art && crate::shell::top_bar_over_media(s))
                 .on_press(|s: &mut AppState| s.refresh_library_all()),
@@ -776,7 +776,7 @@ fn library_empty_view(s: &AppState) -> El {
             .fill(BG)
             .child(empty_state(
                 "Library unavailable",
-                Some("Exo could not load your games."),
+                Some("Unable to load the library. Check your connection and try again."),
                 Some(err),
                 EmptyTone::Error,
                 vec![
@@ -795,11 +795,7 @@ fn library_empty_view(s: &AppState) -> El {
             .gap(12.0)
             .fill(BG)
             .child(spinner("library-loading-spinner", 20.0, FG))
-            .child(
-                text("Loading your games…")
-                    .font(type_body())
-                    .color(fg_muted()),
-            );
+            .child(text("Loading games…").font(type_body()).color(fg_muted()));
     }
     col()
         .key("library-empty-state")
@@ -809,7 +805,7 @@ fn library_empty_view(s: &AppState) -> El {
         .center()
         .fill(BG)
         .child(empty_state(
-            "No games yet",
+            "No games in Library",
             None,
             None,
             EmptyTone::Neutral,
@@ -928,7 +924,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let verb = if let Some(tr) = transfer {
             transfer_phase_label(tr, game.installed)
         } else if starting {
-            "Preparing…".to_string()
+            "Starting game…".to_string()
         } else {
             primary_verb(game).to_string()
         };
@@ -989,7 +985,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             row()
                 .key("play-selected")
                 .role("button")
-                .label("Preparing…")
+                .label("Starting game…")
                 .disabled(true)
                 .busy(true)
                 .focusable(false)
@@ -1003,7 +999,11 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .radius(RADIUS_PILL)
                 .fill(FG)
                 .child(spinner("play-selected-spinner", 14.0, PRIMARY_FG))
-                .child(text("Preparing…").font(type_section()).color(PRIMARY_FG))
+                .child(
+                    text("Starting game…")
+                        .font(type_section())
+                        .color(PRIMARY_FG),
+                )
         } else {
             exo_play_button("play-selected", primary_verb(game), play_icon)
         };
@@ -1022,7 +1022,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let hero_glass = crate::shell::top_bar_over_media(s);
         let more_btn = glass_icon_circle_opt(
             "home-game-details",
-            "Game details",
+            "Open game details",
             40.0,
             icon_more_horiz(16.0, FG),
             hero_glass,
@@ -1091,12 +1091,12 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .child(
                     text_input(&s.library_search, type_body())
                         .key("library-search-input")
-                        .label("Search your games")
+                        .label("Search library")
                         .grow(1.0)
                         .min_w(0.0)
                         .single_line()
                         .color(FG)
-                        .placeholder("Search your games", FG.alpha(0.78))
+                        .placeholder("Search library", FG.alpha(0.78))
                         .on_edit(edit_access(|s: &mut AppState| &mut s.library_search))
                         .on_input_key(|s: &mut AppState, ev, tx| {
                             if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
@@ -1132,7 +1132,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
     } else {
         glass_icon_circle_opt(
             "home-search-btn",
-            "Search your games",
+            "Search library",
             34.0,
             icon_search(15.0, FG),
             hero_glass,
@@ -1151,7 +1151,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         .child(
             glass_icon_circle_opt(
                 "home-all-games-btn",
-                "All games grid",
+                "Show all games",
                 34.0,
                 icon_grid(15.0, FG),
                 hero_glass,
@@ -1166,7 +1166,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         .child(
             glass_icon_circle_opt(
                 "home-more-btn",
-                "More library options",
+                "Open library options",
                 34.0,
                 icon_more_horiz(15.0, FG),
                 hero_glass,
@@ -1280,7 +1280,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 el().pin(Some(10.0), Some(160.0), None, None).child(
                     glass_icon_circle_opt(
                         "deck-prev",
-                        "Previous games",
+                        "Show previous games",
                         34.0,
                         icon_chevron_left(16.0, FG),
                         hero_glass,
@@ -1298,7 +1298,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 el().pin(None, Some(160.0), Some(10.0), None).child(
                     glass_icon_circle_opt(
                         "deck-next",
-                        "Next games",
+                        "Show next games",
                         34.0,
                         icon_chevron_right(16.0, FG),
                         hero_glass,
@@ -1322,7 +1322,7 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let empty_msg = if !trimmed_query.is_empty() {
             format!("No games match “{trimmed_query}”")
         } else {
-            "No games yet".to_string()
+            "No games in Library".to_string()
         };
         let mut actions = Vec::new();
         if !trimmed_query.is_empty() {
@@ -1375,7 +1375,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let parsed = &snap.parsed_query;
     let total_tiles = snap.view_tiles.len();
 
-    let back_btn = Btn::secondary("all-games-back", "Library")
+    let back_btn = Btn::secondary("all-games-back", "Back to Library")
         .icon(icon_chevron_left(16.0, FG))
         .on_press(|s: &mut AppState| s.close_all_games());
 
@@ -1410,9 +1410,9 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             search_field(
                 "all-games-search-input",
                 &s.library_search,
-                "Search your games",
+                "Search library",
             )
-            .placeholder("Search your games")
+            .placeholder("Search library")
             .clear_key("all-games-search-clear")
             .clear_label("Clear search")
             .on_edit_with_key(
@@ -1436,9 +1436,9 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
 
     let filter_count = s.filters.len();
     let filter_aria = if filter_count > 0 {
-        format!("Filter ({filter_count})")
+        format!("Filter library ({filter_count})")
     } else {
-        "Filter".to_string()
+        "Filter library".to_string()
     };
 
     let mut filter_btn = row()
@@ -1502,7 +1502,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
 
     let more_btn = IconBtn::secondary(
         "all-games-more-btn",
-        "More library options",
+        "Open library options",
         icon_more_horiz(16.0, FG),
     )
     .on_press(|s: &mut AppState| {
@@ -1511,7 +1511,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         s.library_more_open = next;
     });
 
-    let add_btn = Btn::primary("all-games-add-btn", "Add")
+    let add_btn = Btn::primary("all-games-add-btn", "Add game or folder")
         .icon(icon_plus(14.0, PRIMARY_FG))
         .on_press(|s: &mut AppState| s.toggle_library_add());
 
@@ -1588,7 +1588,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
             }
             if !s.filters.is_empty() {
                 items.push(
-                    Btn::secondary("active-chips-clear", "Clear")
+                    Btn::secondary("active-chips-clear", "Clear search and filters")
                         .compact()
                         .on_press(|s: &mut AppState| {
                             s.filters.clear();
@@ -1628,15 +1628,17 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         let note_text = shelf_note.unwrap_or("No games match").to_string();
         let mut actions = Vec::new();
         if found_count.is_some() {
-            actions.push(Btn::secondary("reset-filters", "Clear search").on_press(
-                |s: &mut AppState| {
-                    s.filters.clear();
-                    s.library_show_hidden = false;
-                    s.library_search.text.clear();
-                    s.library_search.sync_invariants();
-                    s.bump_library_revision();
-                },
-            ));
+            actions.push(
+                Btn::secondary("reset-filters", "Clear search and filters").on_press(
+                    |s: &mut AppState| {
+                        s.filters.clear();
+                        s.library_show_hidden = false;
+                        s.library_search.text.clear();
+                        s.library_search.sync_invariants();
+                        s.bump_library_revision();
+                    },
+                ),
+            );
         }
         col().w_full().py(40.0).center().child(empty_state(
             note_text,
@@ -2377,7 +2379,7 @@ mod tests {
         assert!(
             tree.nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("1 Gift") && n.is_expanded() == Some(false)),
+                .any(|(_, n)| n.label() == Some("Show 1 gift") && n.is_expanded() == Some(false)),
             "gifts pill must expose expanded=false when closed"
         );
 
@@ -2400,19 +2402,21 @@ mod tests {
             !tree
                 .nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("1 Gift") && n.is_expanded() == Some(false)),
+                .any(|(_, n)| n.label() == Some("Show 1 gift") && n.is_expanded() == Some(false)),
             "gifts pill must not remain expanded=false while gifts popover is open"
         );
         assert!(
             tree.nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("Decline") && n.is_disabled()),
+                .any(|(_, n)| n.label() == Some("Decline gift") && n.is_disabled()),
             "gift decline button must be disabled while busy"
         );
         assert!(
             tree.nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("Accepting…") && n.is_disabled() && n.is_busy()),
+                .any(|(_, n)| n.label() == Some("Accepting gift…")
+                    && n.is_disabled()
+                    && n.is_busy()),
             "gift accept button must be disabled and busy while busy"
         );
 
@@ -2447,7 +2451,7 @@ mod tests {
         );
         assert!(
             tree.nodes.iter().any(|(_, n)| {
-                format!("{:?}", n.role()) == "Button" && n.label() == Some("Clear all")
+                format!("{:?}", n.role()) == "Button" && n.label() == Some("Clear filters")
             }),
             "Clear all must have role button, not option"
         );
@@ -2462,7 +2466,7 @@ mod tests {
         assert!(
             tree.nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("Search your games")),
+                .any(|(_, n)| n.label() == Some("Search library")),
             "search input must use Search your games"
         );
         let (clr_rect, _) = rt
@@ -2515,7 +2519,7 @@ mod tests {
         rt.update(|s, _| s.bulk_hide_picked());
         assert_eq!(
             rt.state.notice.as_deref(),
-            Some("Hid 1 game"),
+            Some("1 game hidden"),
             "singular hide notice must say 1 game"
         );
 
@@ -4151,7 +4155,11 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         let tree = rt.accessibility_tree();
-        for label in ["Filter", "More library options", "Add"] {
+        for label in [
+            "Filter library",
+            "Open library options",
+            "Add game or folder",
+        ] {
             let (_, node) = tree
                 .nodes
                 .iter()
@@ -4177,7 +4185,7 @@ mod tests {
         rt_home.settle_all();
         rt_home.frame(1.0 / 60.0);
         let home_tree = rt_home.accessibility_tree();
-        for label in ["More library options", "Add game or folder"] {
+        for label in ["Open library options", "Add game or folder"] {
             let (_, node) = home_tree
                 .nodes
                 .iter()

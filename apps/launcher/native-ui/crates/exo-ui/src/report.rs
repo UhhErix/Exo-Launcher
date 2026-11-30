@@ -245,7 +245,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .gap(12.0)
                 .child(text("Report a problem").font(type_title()).color(FG))
                 .child(
-                    IconBtn::quiet("report-close", "Close", icon_close(15.0, fg_muted()))
+                    IconBtn::quiet("report-close", "Close dialog", icon_close(15.0, fg_muted()))
                         .compact()
                         .on_press(|s: &mut AppState| s.wp4_close_report()),
                 ),
@@ -319,8 +319,11 @@ pub fn layers(s: &AppState) -> Vec<El> {
     let github_btn = Btn::secondary("report-github", "Open on GitHub")
         .on_press(move |s: &mut AppState| s.wp4_open_url(&gh_url));
 
-    let cancel_btn = Btn::secondary("report-cancel", if sent { "Done" } else { "Cancel" })
-        .on_press(|s: &mut AppState| s.wp4_close_report());
+    let cancel_btn = Btn::secondary(
+        "report-cancel",
+        if sent { "Close report" } else { "Cancel" },
+    )
+    .on_press(|s: &mut AppState| s.wp4_close_report());
 
     let send_btn = match &s.wp4.report_phase {
         ReportPhase::Sent(words) => Btn::primary("report-send", words)
@@ -328,7 +331,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
             .disabled(true)
             .build(),
         ReportPhase::Sending => Btn::primary("report-send", "Sending…").busy(true).build(),
-        ReportPhase::Editing => Btn::primary("report-send", "Send")
+        ReportPhase::Editing => Btn::primary("report-send", "Send report")
             .disabled(!can_send)
             .on_press(|s: &mut AppState| s.wp4_send_report()),
     };

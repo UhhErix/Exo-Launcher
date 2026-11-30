@@ -1423,7 +1423,7 @@ fn page_header(
     actions = actions.child(
         IconBtn::secondary(
             "music-page-more-btn",
-            format!("More for {title}"),
+            format!("Open options for {title}"),
             icon_more_horiz(16.0, FG),
         )
         .expanded(more_open)
@@ -1800,12 +1800,15 @@ fn artist_about_section(s: &AppState, about: &ArtistAbout, scale: f32) -> El {
         text_col = text_col.child(text(shown_bio).font(type_body()).color(fg_muted()).wrap());
         if long {
             text_col = text_col.child(
-                Btn::quiet("music-about-toggle", if expanded { "Less" } else { "More" })
-                    .compact()
-                    .expanded(expanded)
-                    .on_press(|s: &mut AppState| {
-                        s.media.music_about_expanded = !s.media.music_about_expanded;
-                    }),
+                Btn::quiet(
+                    "music-about-toggle",
+                    if expanded { "Show less" } else { "Show more" },
+                )
+                .compact()
+                .expanded(expanded)
+                .on_press(|s: &mut AppState| {
+                    s.media.music_about_expanded = !s.media.music_about_expanded;
+                }),
             );
         }
     }
@@ -2236,7 +2239,7 @@ pub(crate) fn track_row_full(s: &AppState, a: TrackRowArgs<'_>) -> El {
         .child(
             IconBtn::quiet(
                 more_key,
-                format!("More for {}", a.track.title),
+                format!("Open options for {}", a.track.title),
                 icon_more_horiz(15.0, fg_muted()),
             )
             .compact()
@@ -2295,9 +2298,13 @@ pub(crate) fn playlist_sheet_overlay(s: &AppState, sheet: &PlaylistSheetState, s
                 .center_y()
                 .child(text(heading).font(type_title()).color(FG))
                 .child(
-                    IconBtn::quiet("music-sheet-close", "Close", icon_close(14.0, fg_muted()))
-                        .compact()
-                        .on_press(|s: &mut AppState| s.media.music_playlist_sheet = None),
+                    IconBtn::quiet(
+                        "music-sheet-close",
+                        "Close dialog",
+                        icon_close(14.0, fg_muted()),
+                    )
+                    .compact()
+                    .on_press(|s: &mut AppState| s.media.music_playlist_sheet = None),
                 ),
         )
         .child(divider());
@@ -2438,9 +2445,9 @@ pub(crate) fn playlist_sheet_overlay(s: &AppState, sheet: &PlaylistSheetState, s
                 if sheet.busy {
                     if creating { "Creating…" } else { "Saving…" }
                 } else if creating {
-                    "Create"
+                    "Create playlist"
                 } else {
-                    "Save"
+                    "Save playlist"
                 },
             )
             .busy(sheet.busy)

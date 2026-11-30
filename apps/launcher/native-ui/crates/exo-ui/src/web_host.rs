@@ -653,7 +653,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
         .child(
             glass_icon_circle_opt(
                 "web-host-reload",
-                "Reload",
+                "Reload page",
                 30.0,
                 icon_refresh(14.0, FG),
                 false,
@@ -670,8 +670,14 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
             .on_press(move |s: &mut AppState| s.store_open_external_url(open_url.clone())),
         )
         .child(
-            glass_icon_circle_opt("web-host-close", "Close", 30.0, icon_close(14.0, FG), false)
-                .on_press(|s: &mut AppState| s.close_web_surface()),
+            glass_icon_circle_opt(
+                "web-host-close",
+                "Close window",
+                30.0,
+                icon_close(14.0, FG),
+                false,
+            )
+            .on_press(|s: &mut AppState| s.close_web_surface()),
         );
 
     let mut viewport = el()

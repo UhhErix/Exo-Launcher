@@ -43,7 +43,7 @@ fn client_tiles(status: &ClientsStatus) -> El {
         let (label, ok) = match status.steam.channel.as_str() {
             "beta" => ("Steam Beta", true),
             "stable" => ("Standard Steam (needs Beta)", false),
-            _ => ("Could not read Steam branch", false),
+            _ => ("Couldn’t read Steam branch", false),
         };
         tiles = tiles.child(client_tile("steam", "Steam", label, ok));
     }
@@ -51,7 +51,7 @@ fn client_tiles(status: &ClientsStatus) -> El {
         let (label, ok) = match status.epic.layout.as_str() {
             "new" => ("New Epic launcher", true),
             "old" => ("Old Epic launcher (needs an update)", false),
-            _ => ("Could not read Epic launcher", false),
+            _ => ("Couldn’t read Epic launcher", false),
         };
         tiles = tiles.child(client_tile("epic", "Epic", label, ok));
     }
@@ -136,11 +136,11 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
         let fix_btn = Btn::primary(
             "clients-fix-btn",
             if busy {
-                "Working…"
+                "Fixing stores…"
             } else if retry {
                 "Try again"
             } else {
-                "Fix"
+                "Fix stores"
             },
         )
         .busy(busy)
@@ -169,9 +169,9 @@ pub fn clients_step_view(s: &AppState) -> El {
     }
     let checking = s.wp4.clients_checking;
     let msg = if s.wp4.clients_failures > 1 {
-        "Exo still could not check your stores. Check that Steam and Epic’s files are readable, then try again."
+        "Exo couldn’t check your stores again. Check that Steam and Epic’s files are readable, then try again."
     } else {
-        "Exo could not check your stores. Check that Steam and Epic’s files are readable, then try again."
+        "Exo couldn’t check your stores. Check that Steam and Epic’s files are readable, then try again."
     };
     col()
         .w_full()

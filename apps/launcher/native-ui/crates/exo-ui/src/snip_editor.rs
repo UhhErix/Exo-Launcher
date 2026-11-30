@@ -1044,7 +1044,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            Btn::secondary("snip-cancel", "Close")
+            Btn::secondary("snip-cancel", "Close editor")
                 .disabled(ed.busy)
                 .on_press(|s: &mut AppState| s.close_snip_editor()),
         )
@@ -1054,14 +1054,14 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 if ed.confirm_delete {
                     "Delete snip?"
                 } else {
-                    "Delete"
+                    "Delete snip"
                 },
             )
             .disabled(ed.busy)
             .on_press(|s: &mut AppState| s.snip_delete()),
         )
         .child(
-            Btn::secondary("snip-copy", "Copy")
+            Btn::secondary("snip-copy", "Copy snip")
                 .disabled(!can_save)
                 .on_press_tx(|s: &mut AppState, tx| s.snip_copy(tx)),
         )
@@ -1079,7 +1079,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             .on_press(|s: &mut AppState| s.snip_export_svg()),
         )
         .child(
-            Btn::primary("snip-save", if ed.busy { "Saving…" } else { "Save" })
+            Btn::primary("snip-save", if ed.busy { "Saving…" } else { "Save snip" })
                 .disabled(ed.pixels.is_none())
                 .busy(ed.busy)
                 .on_press_tx(|s: &mut AppState, tx| s.snip_save(Some(tx))),

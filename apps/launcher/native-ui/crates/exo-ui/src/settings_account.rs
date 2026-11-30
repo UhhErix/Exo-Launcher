@@ -32,9 +32,13 @@ fn password_reveal_btn(revealed: bool) -> El {
         .hover_motion(SPRING_QUICK, SPRING_BASE)
         .motion(SPRING_QUICK)
         .child(
-            text(if revealed { "Hide" } else { "Show" })
-                .font(type_small())
-                .color(fg_muted()),
+            text(if revealed {
+                "Hide password"
+            } else {
+                "Show password"
+            })
+            .font(type_small())
+            .color(fg_muted()),
         )
 }
 
@@ -183,7 +187,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             .gap(8.0)
             .center_y()
             .child(
-                Btn::secondary("set-acct-keep", "Keep me signed in")
+                Btn::secondary("set-acct-keep", "Keep this PC signed in")
                     .on_press(|s: &mut AppState| s.wp4.account_sign_out_confirm = false),
             )
             .child(
@@ -322,7 +326,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         let add_btn = Btn::secondary(
             "set-acct-passkey-add",
             if s.wp4.account_passkey_reauth_needed {
-                "Confirm & add"
+                "Confirm and add"
             } else {
                 "Add passkey"
             },
@@ -386,7 +390,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 Some(&used),
                 warn,
                 false,
-                Btn::secondary("set-acct-passkey-remove", "Remove")
+                Btn::secondary("set-acct-passkey-remove", "Remove passkey")
                     .disabled(s.wp4.account_passkey_busy)
                     .on_press(move |s: &mut AppState| s.wp4_account_passkey_delete(pid.clone())),
             ));
@@ -468,7 +472,11 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         hi("about-account-sessions"),
         Btn::secondary(
             "set-acct-sessions-toggle",
-            if sessions_open { "Hide" } else { "Show" },
+            if sessions_open {
+                "Hide PCs"
+            } else {
+                "Show PCs"
+            },
         )
         .on_press(|s: &mut AppState| {
             s.wp4.account_sessions_open = !s.wp4.account_sessions_open;
@@ -527,14 +535,14 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                                         }),
                                 )
                                 .child(
-                                    Btn::danger(format!("set-acct-rev-go-{dev}"), "Sign out?")
+                                    Btn::danger(format!("set-acct-rev-go-{dev}"), "Sign out PC?")
                                         .armed(true)
                                         .on_press(move |s: &mut AppState| {
                                             s.wp4_revoke_account_session(dev.clone())
                                         }),
                                 )
                         } else {
-                            Btn::secondary(format!("set-acct-rev-{dev}"), "Sign out").on_press(
+                            Btn::secondary(format!("set-acct-rev-{dev}"), "Sign out PC").on_press(
                                 move |s: &mut AppState| {
                                     s.wp4.account_session_confirm_remove = Some(dev.clone())
                                 },
@@ -568,7 +576,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
     let mut data_card = settings_card()
         .child(set_row(
             "about-account-export",
-            "Export my data",
+            "Export data",
             s.wp4.account_export_note.as_deref(),
             None,
             hi("about-account-export"),
@@ -584,7 +592,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
             hi("about-account-delete"),
             Btn::danger(
                 "set-acct-delete-toggle",
-                if del_open { "Cancel" } else { "Delete" },
+                if del_open { "Cancel" } else { "Delete account" },
             )
             .on_press(|s: &mut AppState| {
                 s.wp4.account_delete_open = !s.wp4.account_delete_open;
@@ -594,7 +602,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
 
     if del_open {
         let can_del = !s.wp4.account_delete_pass.text.is_empty() && !s.wp4.account_delete_busy;
-        let del_btn = Btn::danger("set-acct-delete-go", "Delete my account")
+        let del_btn = Btn::danger("set-acct-delete-go", "Delete account")
             .armed(true)
             .disabled(!can_del)
             .on_press(|s: &mut AppState| s.wp4_delete_account());
@@ -631,15 +639,15 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
         Group::card("Account", None, acct_card),
         Group::card("Security", None, sec_card),
         Group::card("Sessions", None, sessions_card),
-        Group::card("Your data", None, data_card),
+        Group::card("Account data", None, data_card),
     ]
 }
 
 fn signed_out_section(s: &AppState) -> Group {
     let mode = s.wp4.account_signed_out_mode;
     let heading = match mode {
-        AccountSignedOutMode::Create => "Create your Exo account",
-        AccountSignedOutMode::Reset => "Reset your password",
+        AccountSignedOutMode::Create => "Create an Exo account",
+        AccountSignedOutMode::Reset => "Reset password",
         AccountSignedOutMode::SignIn => "Sign in to Exo",
     };
     let submit_label = match mode {
@@ -740,7 +748,7 @@ fn signed_out_section(s: &AppState) -> Group {
         .child(link_btn(
             "set-acct-toggle-mode",
             if mode == AccountSignedOutMode::Create {
-                "I already have one"
+                "Sign in instead"
             } else {
                 "Create an account"
             },
@@ -768,7 +776,7 @@ fn signed_out_section(s: &AppState) -> Group {
         }
         actions = actions.child(link_btn(
             "set-acct-forgot",
-            "Forgot your password?",
+            "Forgot password?",
             |s: &mut AppState| {
                 s.wp4.account_form_error = None;
                 s.wp4.account_signed_out_mode = AccountSignedOutMode::Reset;
@@ -887,7 +895,7 @@ pub fn account_step_view(s: &AppState) -> El {
             let mut out = col()
                 .w_full()
                 .gap(10.0)
-                .child(text("Create your account").font(type_section()).color(FG))
+                .child(text("Create account").font(type_section()).color(FG))
                 .child(text("Email").font(type_small()).color(fg_muted()))
                 .child(text_field(
                     text_input(&s.wp4.flow_email, type_body())
@@ -1014,7 +1022,7 @@ pub fn account_step_view(s: &AppState) -> El {
                 .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(link_btn(
                 "flow-signin-forgot",
-                "Forgot your password?",
+                "Forgot password?",
                 |s: &mut AppState| s.wp4_flow_open(AccountScreen::Reset),
             ))
             .child(
@@ -1156,7 +1164,7 @@ pub fn account_step_view(s: &AppState) -> El {
             .on_press(|s: &mut AppState| s.wp4_flow_submit());
             out.child(link_btn(
                 "flow-newcode-forgot",
-                "Forgot your password?",
+                "Forgot password?",
                 |s: &mut AppState| s.wp4_flow_open(AccountScreen::Reset),
             ))
             .child(
@@ -1178,7 +1186,7 @@ pub fn account_step_view(s: &AppState) -> El {
 pub fn account_sheet_layers(s: &AppState) -> Vec<El> {
     let card = glass_panel("exo-account-sheet", 480.0)
         .role("dialog")
-        .label("Your Exo account")
+        .label("Exo account")
         .padding(28.0)
         .gap(16.0)
         .motion(SPRING_BASE)
@@ -1190,7 +1198,7 @@ pub fn account_sheet_layers(s: &AppState) -> Vec<El> {
             row()
                 .w_full()
                 .justify_center()
-                .child(text("Your Exo account").font(type_title()).color(FG)),
+                .child(text("Exo account").font(type_title()).color(FG)),
         )
         .child(account_step_view(s));
 

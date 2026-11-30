@@ -203,7 +203,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                 .child(
                     tiny_btn(
                         "dc-drawer-close".into(),
-                        "Close",
+                        "Close drawer",
                         false,
                         icon_close(13.0, fg_muted()),
                     )
@@ -243,7 +243,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .child(
                         tiny_btn(
                             "dc-search-filter-toggle".into(),
-                            "Search filters",
+                            "Open search filters",
                             false,
                             icon_filter(
                                 13.0,
@@ -262,7 +262,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .child(
                         tiny_btn(
                             "dc-drawer-close".into(),
-                            "Close",
+                            "Close drawer",
                             false,
                             icon_close(13.0, fg_muted()),
                         )
@@ -641,13 +641,13 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
     }
     if s.discord.chat.inbox.for_you_loading && s.discord.chat.inbox.for_you.is_empty() {
         list = list.child(
-            text("Loading for you…")
+            text("Loading updates…")
                 .font(type_small())
                 .color(fg_muted()),
         );
     } else if s.discord.chat.inbox.for_you.is_empty() {
         list = list.child(
-            text("Nothing new for you.")
+            text("No updates here. Check again later.")
                 .font(type_small())
                 .color(fg_muted()),
         );
@@ -760,11 +760,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
 fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
     let mut list = col().w_full().gap(10.0).pb(76.0);
     if s.discord.unreads.is_empty() {
-        list = list.child(
-            text("You’re all caught up.")
-                .font(type_small())
-                .color(fg_muted()),
-        );
+        list = list.child(text("All caught up.").font(type_small()).color(fg_muted()));
     } else {
         let mut grouped: Vec<(String, String, Vec<&exo_rpc::DiscordUnreadChannel>)> = Vec::new();
         for ch in &s.discord.unreads {
@@ -986,11 +982,7 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
                 .color(fg_muted()),
         );
     } else if s.discord.chat.inbox.mentions.is_empty() {
-        list = list.child(
-            text("You’re all caught up.")
-                .font(type_small())
-                .color(fg_muted()),
-        );
+        list = list.child(text("All caught up.").font(type_small()).color(fg_muted()));
     } else {
         for m in &s.discord.chat.inbox.mentions {
             let place = s

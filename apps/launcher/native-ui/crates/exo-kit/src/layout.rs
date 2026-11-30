@@ -1132,7 +1132,7 @@ impl<S: 'static> ModalHost<S> {
                             .child(
                                 IconBtn::quiet(
                                     format!("{}-close", self.key),
-                                    "Close",
+                                    "Close dialog",
                                     icon_close(14.0, fg_muted()),
                                 )
                                 .compact()

@@ -1762,6 +1762,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
                 "Measure"
             },
         )
+        .aria_label("Measure controller polling")
         .busy(ui.polling_busy)
         .on_press(move |s: &mut AppState| s.controller_measure(&id_m)),
     );
@@ -2086,6 +2087,7 @@ fn game_profiles_panel(s: &AppState) -> El {
             None,
             Some(
                 Btn::secondary(format!("ctl-gp-edit-{}", profile.id), "Edit")
+                    .aria_label(format!("Edit {}", profile.name))
                     .on_press(move |s: &mut AppState| s.open_profile_editor(Some(p_clone.clone()))),
             ),
         ));
@@ -2412,21 +2414,23 @@ fn calibrate_dialog_overlay(s: &AppState, card: &PeripheralCard, edge: bool) -> 
         CalibrationPhase::Intro => controls(vec![
             Btn::secondary("cal-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
-            Btn::primary("cal-start", "Start")
+            Btn::primary("cal-start", "Start calibration")
                 .on_press(move |s: &mut AppState| s.start_calibration_flow(&id_act)),
         ]),
         CalibrationPhase::Range => controls(vec![
             Btn::secondary("cal-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
-            Btn::primary("cal-finish", "Done")
+            Btn::primary("cal-finish", "Finish")
                 .on_press(move |s: &mut AppState| s.finish_calibration_flow(&id_act)),
         ]),
         CalibrationPhase::Done => controls(vec![
-            Btn::primary("cal-close", "Close")
+            Btn::primary("cal-close", "Close calibration")
                 .on_press(|s: &mut AppState| s.close_calibrate_dialog()),
         ]),
         _ => controls(vec![
-            Btn::secondary("cal-working", "Working…").busy(true).build(),
+            Btn::secondary("cal-working", "Calibrating…")
+                .busy(true)
+                .build(),
         ]),
     };
 
@@ -2650,7 +2654,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                     .child(
                         IconBtn::quiet(
                             "gp-game-picker-modal-close",
-                            "Close",
+                            "Close game picker",
                             icon_close(14.0, fg_muted()),
                         )
                         .compact()
@@ -2685,7 +2689,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
             .py(CARD_PAD_Y)
             .justify_end()
             .child(
-                Btn::primary("gp-picker-done", "Done").on_press(|s: &mut AppState| {
+                Btn::primary("gp-picker-done", "Choose games").on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                         e.game_picker_open = false;
                     }
@@ -2727,6 +2731,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
         None,
         Some(
             Btn::secondary("gp-choose-games", "Choose")
+                .aria_label("Choose games for profile")
                 .disabled(ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
@@ -2873,7 +2878,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
                 .child(
                     IconBtn::quiet(
                         "gp-editor-modal-close",
-                        "Close",
+                        "Close profile editor",
                         icon_close(14.0, fg_muted()),
                     )
                     .compact()

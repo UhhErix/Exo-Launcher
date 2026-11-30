@@ -179,7 +179,7 @@ pub fn mic_advice(level: &DiscordMicLevel) -> Option<&'static str> {
 
 pub fn suppression_detail(stage: &str) -> Option<&'static str> {
     match stage {
-        "mic" => Some("Your microphone already cleans noise"),
+        "mic" => Some("Microphone noise cleanup is already on"),
         "windows" => Some("Windows is cleaning your microphone"),
         "missing" => Some("Repair the install to restore voice cleanup"),
         "bypass" => Some("Switched to clean pass-through for this microphone"),
@@ -1503,7 +1503,7 @@ fn profiles_page(s: &AppState) -> Vec<Group> {
                 text_input(&ext.profile_bio_input, type_body())
                     .key("dc-prof-bio")
                     .label("About me")
-                    .placeholder("Tell people about yourself", fg_muted())
+                    .placeholder("Write a short bio", fg_muted())
                     .min_h(56.0)
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.discord.settings_ext.profile_dirty = true;
@@ -1859,8 +1859,8 @@ fn voice_page(s: &AppState) -> Vec<Group> {
     if voiceprint_learned {
         exo_voice_rows.push(toggle(
             "dc-set-only-my-voice",
-            "Only my voice",
-            Some("Holds back other voices in the room using your saved voiceprint."),
+            "Isolate voice",
+            Some("Keeps other voices out using your saved voiceprint."),
             only_my_voice,
             move |s: &mut AppState| {
                 s.save_discord_client_settings(json!({ "onlyMyVoice": !only_my_voice }));
@@ -2333,7 +2333,7 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
             ],
         ),
         group(
-            "Notify me about",
+            "Notifications",
             vec![
                 toggle(
                     "dc-set-n-live",
@@ -2381,7 +2381,7 @@ fn notifications_page(s: &AppState) -> Vec<Group> {
                 ),
                 choice(
                     "dc-set-n-react",
-                    "Reactions to my messages",
+                    "Reactions to your messages",
                     None,
                     u.reaction_notifications,
                     vec![
@@ -2459,7 +2459,7 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
             vec![
                 toggle(
                     "dc-priv-online",
-                    "Share when I come online",
+                    "Show friends when you come online",
                     None,
                     online_share,
                     move |s: &mut AppState| {
@@ -2470,7 +2470,7 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
                 ),
                 toggle(
                     "dc-priv-live",
-                    "Share when I start streaming",
+                    "Show friends when you start streaming",
                     None,
                     live_share,
                     move |s: &mut AppState| {
@@ -2481,7 +2481,7 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
                 ),
                 choice(
                     "dc-priv-act-def",
-                    "Share my activity in new servers",
+                    "Share your activity in new servers",
                     None,
                     act_default,
                     vec![(1, "All servers"), (2, "Up to 200 members"), (3, "None")],
@@ -2493,7 +2493,7 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
                 ),
                 toggle(
                     "dc-priv-join-f",
-                    "Friends can join my game",
+                    "Allow friends to join your game",
                     None,
                     join_friends,
                     move |s: &mut AppState| {
@@ -2504,7 +2504,7 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
                 ),
                 toggle(
                     "dc-priv-join-vc",
-                    "Voice channel members can join my game",
+                    "Allow voice members to join your game",
                     None,
                     join_vc,
                     move |s: &mut AppState| {
@@ -2586,10 +2586,10 @@ fn privacy_page(s: &AppState) -> Vec<Group> {
             ],
         ),
         group(
-            "Your data",
+            "Data",
             vec![choice(
                 "dc-priv-vis",
-                "Share my full profile with",
+                "Share your full profile with",
                 None,
                 if u.profile_visibility == 0 {
                     3
@@ -2819,21 +2819,30 @@ pub const DISCORD_SETTINGS_INDEX: &[(&str, DiscordSettingsPage)] = &[
         DiscordSettingsPage::Notifications,
     ),
     (
-        "Reactions to my messages",
+        "Reactions to your messages",
         DiscordSettingsPage::Notifications,
     ),
     ("Mute all sounds", DiscordSettingsPage::Notifications),
     ("Sound volume", DiscordSettingsPage::Notifications),
     ("New message", DiscordSettingsPage::Notifications),
-    ("Share when I come online", DiscordSettingsPage::Privacy),
-    ("Share when I start streaming", DiscordSettingsPage::Privacy),
     (
-        "Share my activity in new servers",
+        "Show friends when you come online",
         DiscordSettingsPage::Privacy,
     ),
-    ("Friends can join my game", DiscordSettingsPage::Privacy),
     (
-        "Voice channel members can join my game",
+        "Show friends when you start streaming",
+        DiscordSettingsPage::Privacy,
+    ),
+    (
+        "Share your activity in new servers",
+        DiscordSettingsPage::Privacy,
+    ),
+    (
+        "Allow friends to join your game",
+        DiscordSettingsPage::Privacy,
+    ),
+    (
+        "Allow voice members to join your game",
         DiscordSettingsPage::Privacy,
     ),
     (
@@ -2846,7 +2855,7 @@ pub const DISCORD_SETTINGS_INDEX: &[(&str, DiscordSettingsPage)] = &[
         "Show notes on friend requests",
         DiscordSettingsPage::Privacy,
     ),
-    ("Share my full profile with", DiscordSettingsPage::Privacy),
+    ("Share your full profile with", DiscordSettingsPage::Privacy),
     ("Display name", DiscordSettingsPage::Account),
     ("Username", DiscordSettingsPage::Account),
     ("Email", DiscordSettingsPage::Account),
@@ -3125,15 +3134,13 @@ pub fn custom_status_modal(s: &AppState) -> El {
         modal_host("dc-cstatus-modal", |s: &mut AppState| {
             s.discord.custom_status_open = false;
         })
-        .label("Set your status")
+        .label("Set status")
         .surface(ExoGlass::Sheet)
         .width(w)
         .max_h(max_h)
-        .header(dc_modal_header_bar(
-            "Set your status",
-            "dc-cstatus-x",
-            |s| s.discord.custom_status_open = false,
-        ))
+        .header(dc_modal_header_bar("Set status", "dc-cstatus-x", |s| {
+            s.discord.custom_status_open = false
+        }))
         .child(body)
         .footer(dc_modal_footer(actions))
         .build(),

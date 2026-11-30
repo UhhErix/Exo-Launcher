@@ -314,7 +314,6 @@ fn device_showcase_card_sized(
     };
 
     let port_warn = dev.port.as_ref().and_then(|p| match p.better.as_deref() {
-        Some("free") => Some("Use the motherboard USB port"),
         Some("hub") => Some("Plug in without the hub"),
         _ => None,
     });
@@ -1566,6 +1565,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         .key("room-devices")
         .action(
             Btn::secondary("dev-rescan", "Rescan")
+                .aria_label("Rescan devices")
                 .icon(icon_refresh(14.0, FG))
                 .busy(s.pc.devices_loading)
                 .on_press(|s: &mut AppState| s.load_pc_devices()),

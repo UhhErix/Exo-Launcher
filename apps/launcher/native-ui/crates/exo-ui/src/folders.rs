@@ -160,13 +160,13 @@ fn folder_card_inner(
     let preview_name = folder_name.to_owned();
     let preview_color = folder_color;
     let selecting = s.lib.selecting;
+    let game_noun = if game_count == 1 { "game" } else { "games" };
 
     let mut card = el()
         .key(hover_key)
         .role("button")
         .label(format!(
-            "{folder_name}, folder, {game_count} {}",
-            if game_count == 1 { "game" } else { "games" }
+            "Open folder {folder_name}, {game_count} {game_noun}"
         ))
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -437,7 +437,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
         let mut btn = row()
             .key("folder-panel-title-btn")
             .role("button")
-            .label(folder.name.clone())
+            .label(format!("Rename folder {}", folder.name))
             .cursor(Cursor::Text)
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -969,16 +969,12 @@ fn folder_sheet_body(
     }
 
     let search_bar = el().grow(1.0).min_w(0.0).child(
-        search_field(
-            "folder-sheet-search-input",
-            &sheet.search,
-            "Search your games",
-        )
-        .placeholder("Search your games")
-        .on_edit(|s: &mut AppState| match s.lib.folder_sheet.as_mut() {
-            Some(sheet) => &mut sheet.search,
-            None => &mut s.ui_discard_edit,
-        }),
+        search_field("folder-sheet-search-input", &sheet.search, "Search library")
+            .placeholder("Search library")
+            .on_edit(|s: &mut AppState| match s.lib.folder_sheet.as_mut() {
+                Some(sheet) => &mut sheet.search,
+                None => &mut s.ui_discard_edit,
+            }),
     );
 
     let mut tools_row = row().w_full().gap(8.0).center_y().child(search_bar);
@@ -1014,11 +1010,11 @@ fn folder_sheet_body(
     let pick_w = 102.28;
     let pick_h = pick_w * 1.5;
     let pick_grid = if shown.is_empty() {
-        col()
-            .w_full()
-            .py(32.0)
-            .center()
-            .child(text("No games match").font(type_body()).color(fg_muted()))
+        col().w_full().py(32.0).center().child(
+            text("No games match the search")
+                .font(type_body())
+                .color(fg_muted()),
+        )
     } else {
         let rows: Vec<El> = shown
             .chunks(pick_cols)
@@ -1097,14 +1093,18 @@ fn folder_sheet_body(
     };
     let cancel_armed = s.is_confirm_armed("folder-sheet-discard");
     let cancel_btn = if cancel_armed {
-        Btn::danger("folder-sheet-cancel", "Discard changes?").armed(true)
+        Btn::danger("folder-sheet-cancel", "Discard changes").armed(true)
     } else {
         Btn::secondary("folder-sheet-cancel", "Cancel")
     }
     .on_press_tx(|s: &mut AppState, tx| s.request_close_folder_sheet(tx));
 
     let ready = sheet.is_ready();
-    let save_label = if sheet.is_new { "Create" } else { "Save" };
+    let save_label = if sheet.is_new {
+        "Create folder"
+    } else {
+        "Save folder"
+    };
     let save_btn = Btn::primary("folder-sheet-save", save_label)
         .disabled(!ready)
         .on_press(|s: &mut AppState| s.save_folder_sheet());
@@ -1336,10 +1336,14 @@ fn folder_cropper_body(
         .center_y()
         .gap(12.0)
         .child(
-            IconBtn::secondary("folder-crop-zoom-out", "Zoom out", icon_zoom_out(14.0, FG))
-                .compact()
-                .disabled(crop.busy)
-                .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.0 / 1.15)),
+            IconBtn::secondary(
+                "folder-crop-zoom-out",
+                "Zoom out of picture",
+                icon_zoom_out(14.0, FG),
+            )
+            .compact()
+            .disabled(crop.busy)
+            .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.0 / 1.15)),
         )
         .child(slider_range(
             zoom_track,
@@ -1351,10 +1355,14 @@ fn folder_cropper_body(
             |s: &mut AppState, v| set_crop_zoom(s, v as f32),
         ))
         .child(
-            IconBtn::secondary("folder-crop-zoom-in", "Zoom in", icon_zoom_in(16.0, FG))
-                .compact()
-                .disabled(crop.busy)
-                .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.15)),
+            IconBtn::secondary(
+                "folder-crop-zoom-in",
+                "Zoom into picture",
+                icon_zoom_in(16.0, FG),
+            )
+            .compact()
+            .disabled(crop.busy)
+            .on_press(|s: &mut AppState| adjust_crop_zoom(s, 1.15)),
         );
 
     let mut foot = row().w_full().center_y().gap(8.0);
@@ -1375,7 +1383,11 @@ fn folder_cropper_body(
         .child(
             Btn::primary(
                 "folder-crop-done",
-                if crop.busy { "Saving…" } else { "Done" },
+                if crop.busy {
+                    "Saving…"
+                } else {
+                    "Save picture"
+                },
             )
             .busy(crop.busy)
             .on_press(|s: &mut AppState| s.save_folder_cropper()),

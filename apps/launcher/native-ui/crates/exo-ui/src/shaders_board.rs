@@ -1081,7 +1081,7 @@ impl ShaderBoardCore {
                         .or(item.note.as_deref())
                         .map(plain_shader_words)
                         .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| "Compile failed".into());
+                        .unwrap_or_else(|| "Compilation failed. Try again.".into());
                     Some(ShaderGameOutcome::Failed(msg))
                 }
                 _ => None,

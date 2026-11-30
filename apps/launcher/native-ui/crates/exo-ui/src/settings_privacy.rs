@@ -47,7 +47,7 @@ pub fn backup_section(s: &AppState) -> Group {
         if busy == Some(BackupOp::Export) {
             "Exporting…"
         } else {
-            "Export"
+            "Export backup"
         },
     )
     .disabled(locked)
@@ -57,13 +57,10 @@ pub fn backup_section(s: &AppState) -> Group {
         controls(vec![
             Btn::secondary("set-backup-import-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
-            Btn::danger(
-                "set-backup-import-confirm",
-                "Replace what’s here and restart?",
-            )
-            .armed(true)
-            .disabled(locked)
-            .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
+            Btn::danger("set-backup-import-confirm", "Replace data and restart?")
+                .armed(true)
+                .disabled(locked)
+                .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
         ])
     } else {
         Btn::secondary(
@@ -71,7 +68,7 @@ pub fn backup_section(s: &AppState) -> Group {
             if busy == Some(BackupOp::Import) {
                 "Importing…"
             } else {
-                "Import"
+                "Import backup"
             },
         )
         .disabled(locked)
@@ -135,8 +132,15 @@ pub fn privacy_section(s: &AppState) -> Group {
             .key("about-privacy-sent")
             .highlight(hi("about-privacy-sent"))
             .control(
-                Btn::secondary("set-privacy-view", if viewing { "Hide" } else { "View" })
-                    .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
+                Btn::secondary(
+                    "set-privacy-view",
+                    if viewing {
+                        "Hide what’s sent"
+                    } else {
+                        "View what’s sent"
+                    },
+                )
+                .on_press(|s: &mut AppState| s.wp4_toggle_privacy_sent()),
             )
             .build(),
     );
@@ -200,17 +204,17 @@ pub fn privacy_section(s: &AppState) -> Group {
         controls(vec![
             Btn::secondary("set-privacy-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
-            Btn::danger("set-privacy-delete-go", "Delete")
+            Btn::danger("set-privacy-delete-go", "Delete data")
                 .armed(true)
                 .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
         ])
     } else {
-        Btn::secondary("set-privacy-delete", "Delete")
+        Btn::secondary("set-privacy-delete", "Delete data")
             .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true)
     };
 
     card = card.child(divider()).child(
-        SetRow::new("Delete my data")
+        SetRow::new("Delete data")
             .key("about-privacy-delete")
             .highlight(hi("about-privacy-delete"))
             .control(delete_ctrl)

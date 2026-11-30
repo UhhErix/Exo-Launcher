@@ -17,7 +17,9 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
         return None;
     }
     let count = shown.len();
-    let label = format!("{count} {}", if count == 1 { "Gift" } else { "Gifts" });
+    let noun = if count == 1 { "gift" } else { "gifts" };
+    let label = format!("Show {count} {noun}");
+    let visible_label = format!("{count} {noun}");
     Some(apply_glass_over(
         row()
             .key("home-gifts-pill")
@@ -46,7 +48,7 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             })
             .child(status_dot(BadgeTone::Good, 6.0, None))
             .child(icon_gift(14.0, FG))
-            .child(text(label).font(type_small()).color(FG)),
+            .child(text(visible_label).font(type_small()).color(FG)),
         ExoGlass::Control,
         crate::shell::top_bar_backdrop(s),
     ))
@@ -181,11 +183,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     let id_acc = gift.id.clone();
     let confirm_key_cb = decline_confirm_key.clone();
 
-    let decline_label = if decline_armed {
-        "Decline? They get a refund"
-    } else {
-        "Decline"
-    };
+    let decline_label = "Decline gift";
     let decline_btn = Btn::danger(format!("gift-decline-{key}"), decline_label)
         .armed(decline_armed)
         .disabled(busy)
@@ -198,7 +196,11 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
             }
         });
 
-    let accept_label = if busy { "Accepting…" } else { "Accept" };
+    let accept_label = if busy {
+        "Accepting gift…"
+    } else {
+        "Accept gift"
+    };
     let accept_btn = Btn::primary(format!("gift-accept-{key}"), accept_label)
         .busy(busy)
         .on_press(move |s: &mut AppState| {

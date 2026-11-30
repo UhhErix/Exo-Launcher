@@ -115,7 +115,7 @@ pub(crate) fn dc_modal_header_bar(
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet(close_key, "Close", icon_close(14.0, fg_muted()))
+                    IconBtn::quiet(close_key, "Close dialog", icon_close(14.0, fg_muted()))
                         .compact()
                         .on_press(on_close),
                 ),
@@ -268,9 +268,13 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                                 ),
                         )
                         .child(
-                            IconBtn::quiet("dc-cdm-close", "Close", icon_close(14.0, fg_muted()))
-                                .compact()
-                                .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
+                            IconBtn::quiet(
+                                "dc-cdm-close",
+                                "Close new conversation",
+                                icon_close(14.0, fg_muted()),
+                            )
+                            .compact()
+                            .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
                         ),
                 )
                 .child(
@@ -472,7 +476,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                                 .grow(1.0)
                                 .single_line()
                                 .color(FG)
-                                .placeholder("What question do you want to ask?", fg_muted())
+                                .placeholder("Enter a question", fg_muted())
                                 .on_edit(edit_access(|s: &mut AppState| {
                                     match s.discord.chat.poll_creator.as_mut() {
                                         Some(p) => &mut p.question,
@@ -979,15 +983,19 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet("dc-inv-close", "Close", icon_close(14.0, fg_muted()))
-                        .compact()
-                        .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None),
+                    IconBtn::quiet(
+                        "dc-inv-close",
+                        "Close invite dialog",
+                        icon_close(14.0, fg_muted()),
+                    )
+                    .compact()
+                    .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None),
                 ),
         );
 
     if let Some(ref ch) = dlg.channel_name {
         header_inner = header_inner.child(
-            text(format!("Recipients will land in #{ch}"))
+            text(format!("Recipients will join #{ch}"))
                 .font(type_small())
                 .color(fg_muted()),
         );
@@ -1027,7 +1035,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
         .w_full()
         .gap(8.0)
         .child(
-            text("Or, send a server invite link to a friend")
+            text("Or send a server invite link to a friend")
                 .font(type_small())
                 .color(fg_muted()),
         )
@@ -1082,9 +1090,9 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .gap(8.0)
             .child(
                 text(if dlg.max_age == 0 {
-                    "Your invite link will never expire."
+                    "This invite link never expires."
                 } else {
-                    "Your invite link expires after its set duration."
+                    "This invite link expires after its set duration."
                 })
                 .font(type_small())
                 .color(fg_muted())
@@ -1246,9 +1254,13 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .gap(10.0)
                         .child(text("Forward to").font(type_title()).color(FG))
                         .child(
-                            IconBtn::quiet("dc-fwd-close", "Close", icon_close(14.0, fg_muted()))
-                                .compact()
-                                .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
+                            IconBtn::quiet(
+                                "dc-fwd-close",
+                                "Close forward dialog",
+                                icon_close(14.0, fg_muted()),
+                            )
+                            .compact()
+                            .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
                         ),
                 )
                 .child(
@@ -1750,7 +1762,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     }
     banner = banner.child(
         el().pin(None, Some(10.0), Some(10.0), None).child(
-            IconBtn::secondary("dc-pf-close", "Close", icon_close(13.0, FG))
+            IconBtn::secondary("dc-pf-close", "Close profile", icon_close(13.0, FG))
                 .compact()
                 .on_press(|s: &mut AppState| s.discord.chat.profile_dialog = None),
         ),
@@ -2077,7 +2089,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                                             .grow(1.0)
                                             .single_line()
                                             .color(FG)
-                                            .placeholder("Click to add a note", fg_muted())
+                                            .placeholder("Add a note", fg_muted())
                                             .on_edit(edit_access(|s: &mut AppState| {
                                                 match s.discord.chat.profile_dialog.as_mut() {
                                                     Some(dlg) => &mut dlg.note,

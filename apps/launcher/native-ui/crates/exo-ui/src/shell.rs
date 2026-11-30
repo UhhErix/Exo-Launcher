@@ -1029,7 +1029,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut search_row = row()
         .key("search-capsule")
         .role("button")
-        .label("Search")
+        .label("Open search")
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
@@ -1202,7 +1202,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         el().key("top-capture-btn")
             .role("button")
-            .label("Capture")
+            .label("Open capture menu")
             .expanded(s.capture_menu_open)
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
@@ -1258,7 +1258,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         row()
             .key("top-downloads-btn")
             .role("button")
-            .label("Downloads")
+            .label("Open downloads")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
@@ -1301,7 +1301,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let settings_btn = el()
         .key("nav-settings")
         .role("button")
-        .label("Settings")
+        .label("Open settings")
         .focusable(true)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
@@ -1362,7 +1362,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         let win_min = el()
             .key("win-min")
             .role("button")
-            .label("Minimize")
+            .label("Minimize window")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
@@ -1383,7 +1383,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         let win_max = el()
             .key("win-max")
             .role("button")
-            .label(if maximized { "Restore" } else { "Maximize" })
+            .label(if maximized {
+                "Restore window"
+            } else {
+                "Maximize window"
+            })
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
@@ -1411,7 +1415,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         let win_close = el()
             .key("win-close")
             .role("button")
-            .label("Close")
+            .label("Close Exo")
             .focusable(true)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
@@ -3249,7 +3253,7 @@ mod tests {
             .nodes
             .iter()
             .find(|(_, n)| {
-                n.role() == rune::accesskit::Role::Button && n.label() == Some("Settings")
+                n.role() == rune::accesskit::Role::Button && n.label() == Some("Open settings")
             })
             .expect("Settings button in top bar");
         assert!(

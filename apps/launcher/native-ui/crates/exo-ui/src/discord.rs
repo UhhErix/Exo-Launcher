@@ -1970,7 +1970,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         strip_wrap = strip_wrap.child(
             IconBtn::secondary(
                 "dc-band-scroll-left",
-                "Earlier servers",
+                "Show earlier servers",
                 icon_chevron_left(14.0, FG),
             )
             .compact()
@@ -1988,7 +1988,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
         strip_wrap = strip_wrap.child(
             IconBtn::secondary(
                 "dc-band-scroll-right",
-                "More servers",
+                "Show more servers",
                 icon_chevron_right(14.0, FG),
             )
             .compact()
@@ -2002,7 +2002,7 @@ fn server_band(s: &AppState, sc: f32, scale: f32) -> El {
 
     let inbox_btn = icon_btn(
         "dc-band-inbox".into(),
-        "Inbox",
+        "Open inbox",
         s.discord.inbox_open,
         false,
         icon_inbox(18.0, if s.discord.inbox_open { FG } else { fg_muted() }),
@@ -2584,7 +2584,7 @@ fn classic_server_rail(s: &AppState, sc: f32, scale: f32) -> El {
 
     let inbox_btn = icon_btn(
         "dc-band-inbox".into(),
-        "Inbox",
+        "Open inbox",
         s.discord.inbox_open,
         false,
         icon_inbox(18.0, if s.discord.inbox_open { FG } else { fg_muted() }),
@@ -2707,7 +2707,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let mic_caret = el()
         .key("dc-me-mic-caret")
         .role("button")
-        .label("Input device")
+        .label("Choose input device")
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -2734,7 +2734,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let deaf_caret = el()
         .key("dc-me-deaf-caret")
         .role("button")
-        .label("Output device")
+        .label("Choose output device")
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -2761,7 +2761,11 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let mute_btn = el()
         .key("dc-me-mute")
         .role("button")
-        .label(if muted { "Unmute" } else { "Mute" })
+        .label(if muted {
+            "Unmute microphone"
+        } else {
+            "Mute microphone"
+        })
         .checked(muted)
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -2803,7 +2807,11 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let deaf_btn = el()
         .key("dc-me-deafen")
         .role("button")
-        .label(if deaf { "Undeafen" } else { "Deafen" })
+        .label(if deaf {
+            "Unmute all audio"
+        } else {
+            "Mute all audio"
+        })
         .checked(deaf)
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -2840,7 +2848,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
 
     let settings_btn = icon_btn(
         "dc-me-settings".into(),
-        "Discord settings",
+        "Open Discord settings",
         s.discord.settings_open,
         false,
         icon_settings(
@@ -3137,7 +3145,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         .child(
             icon_btn(
                 "dc-dm-new-btn".into(),
-                "New conversation",
+                "Start a conversation",
                 false,
                 false,
                 icon_plus(16.0, fg_muted()),
@@ -3215,7 +3223,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
     }
     if pinned.is_empty() && unpinned.is_empty() {
         list = list.child(
-            text("No direct messages.")
+            text("No direct messages yet. Start one from Friends.")
                 .font(type_body())
                 .color(fg_muted())
                 .px(8.0)
@@ -4228,7 +4236,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-msg-{}", friend.id),
-                        "Message",
+                        "Message friend",
                         false,
                         false,
                         icon_chat(16.0, FG),
@@ -4238,7 +4246,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-more-{}", friend.id),
-                        "More options",
+                        "Open friend options",
                         false,
                         false,
                         icon_more_horiz(16.0, FG),
@@ -4272,7 +4280,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-acc-{}", friend.id),
-                        "Accept",
+                        "Accept friend request",
                         false,
                         false,
                         icon_check(15.0, good()),
@@ -4282,7 +4290,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-dec-{}", friend.id),
-                        "Decline",
+                        "Decline friend request",
                         false,
                         true,
                         icon_close(15.0, bad()),
@@ -4295,7 +4303,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
         card = card.child(
             icon_btn(
                 format!("dc-fr-can-{}", friend.id),
-                "Cancel request",
+                "Cancel friend request",
                 false,
                 true,
                 icon_close(15.0, bad()),
@@ -4982,9 +4990,9 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     format!("Message @{}", dm.name)
                 },
                 dm.name.clone(),
-                dm.subtitle
-                    .clone()
-                    .unwrap_or_else(|| "This is the start of your conversation.".into()),
+                dm.subtitle.clone().unwrap_or_else(|| {
+                    "No messages yet. Send one to start the conversation.".into()
+                }),
                 true,
                 scale,
             );

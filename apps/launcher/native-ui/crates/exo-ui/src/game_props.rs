@@ -310,7 +310,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             if busy == Some("cloudSync") {
                 "Syncing…"
             } else {
-                "Sync now"
+                "Sync cloud saves"
             },
             None,
             busy.is_some() || locked,
@@ -468,13 +468,16 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
     let uncompress_btn = |st: &AppState, gid_u: String| {
         let armed = st.is_confirm_armed("gp-compress-uncompress");
         let q = if c.saved > 0 {
-            format!("Use {} again?", format_size(c.saved))
+            format!(
+                "Uncompress this game and use {} again?",
+                format_size(c.saved)
+            )
         } else {
-            "Put it back?".into()
+            "Uncompress this game?".into()
         };
         props_btn(
             "gp-compress-uncompress",
-            if armed { &q } else { "Uncompress" },
+            if armed { &q } else { "Uncompress game" },
             None,
             locked,
             armed,
@@ -493,7 +496,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
             controls = controls
                 .child(props_btn(
                     "gp-compress-pause",
-                    "Pause",
+                    "Pause compression",
                     None,
                     false,
                     false,
@@ -502,7 +505,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
                 ))
                 .child(props_btn(
                     "gp-compress-stop",
-                    "Stop",
+                    "Stop compression",
                     None,
                     false,
                     false,
@@ -513,7 +516,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
         "uncompressing" => {
             controls = controls.child(props_btn(
                 "gp-compress-stop",
-                "Stop",
+                "Stop uncompressing",
                 None,
                 false,
                 false,
@@ -524,7 +527,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
         "queued" => {
             controls = controls.child(props_btn(
                 "gp-compress-cancel",
-                "Cancel",
+                "Cancel compression",
                 None,
                 false,
                 false,
@@ -537,7 +540,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
             controls = controls
                 .child(props_btn(
                     "gp-compress-resume",
-                    "Resume",
+                    "Resume compression",
                     None,
                     locked,
                     false,
@@ -554,7 +557,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
             controls = controls
                 .child(props_btn(
                     "gp-compress-again",
-                    "Compress again",
+                    "Compress game again",
                     None,
                     locked,
                     false,
@@ -569,9 +572,9 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
                 controls = controls.child(props_btn(
                     "gp-compress-allow",
                     if armed {
-                        "Allow? Its programs stay as they are."
+                        "Allow compression? Its programs stay as they are."
                     } else {
-                        "Allow"
+                        "Allow compression"
                     },
                     None,
                     locked,
@@ -588,12 +591,12 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
         _ => {
             let armed = s.is_confirm_armed("gp-compress-start");
             let q = match c.size.filter(|&b| b > 0) {
-                Some(sz) => format!("Compress {}?", format_size(sz)),
-                None => "Compress it?".into(),
+                Some(sz) => format!("Compress this game ({})?", format_size(sz)),
+                None => "Compress this game?".into(),
             };
             controls = controls.child(props_btn(
                 "gp-compress-start",
-                if armed { &q } else { "Compress" },
+                if armed { &q } else { "Compress game" },
                 None,
                 locked,
                 armed,
@@ -608,7 +611,7 @@ fn compress_row(s: &AppState, game: &Game, locked: bool) -> Option<El> {
     }
 
     Some(props_row(
-        "Compress",
+        "Compression",
         Some(&detail),
         note.as_ref(),
         None,
@@ -630,18 +633,18 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     let added_here = game.store == "local";
     let uninst_armed = s.is_confirm_armed("gp-uninstall");
     let uninst_question = if added_here {
-        "Remove from Library? Files stay".to_string()
+        format!("Remove {} from Library? Files stay on this PC.", game.title)
     } else if let Some(ref sz) = size_text {
-        format!("Uninstall? {sz}")
+        format!("Uninstall {} and free {}?", game.title, sz)
     } else {
-        "Uninstall?".to_string()
+        format!("Uninstall {}?", game.title)
     };
     let uninst_label = if uninst_armed {
         uninst_question
     } else if added_here {
-        "Remove".to_string()
+        "Remove game".to_string()
     } else {
-        "Uninstall".to_string()
+        "Uninstall game".to_string()
     };
     let gid_uninst = game.id.clone();
     let uninst_disabled = host_locked || game.can_stop || busy == Some("uninstall");
@@ -668,7 +671,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let gid_folder = game.id.clone();
         size_right = size_right.child(props_btn(
             "gp-props-browse",
-            "Open folder",
+            "Open game folder",
             None,
             false,
             false,
@@ -694,10 +697,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     {
         let gid_verify = game.id.clone();
         let armed = s.is_confirm_armed("gp-verify");
-        let q = match size_text.as_deref() {
-            Some(sz) => format!("Check all {sz}?"),
-            None => "Check every file?".into(),
-        };
+        let q = format!("Verify files for {}?", game.title);
         let label = if busy == Some("verify") {
             "Checking…".to_string()
         } else if armed {
@@ -741,13 +741,17 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         if busy == Some("shaders") {
             right = right.child(text("Clearing…").font(type_small()).color(fg_muted()));
         }
+        let rebuild_label = if armed {
+            format!(
+                "Rebuild {} shaders? The next start takes minutes",
+                game.title
+            )
+        } else {
+            "Rebuild shaders".to_string()
+        };
         right = right.child(props_btn(
             "gp-rebuild-shaders",
-            if armed {
-                "Rebuild? The next start takes minutes"
-            } else {
-                "Rebuild shaders"
-            },
+            &rebuild_label,
             None,
             locked || busy.is_some() || shader_bytes == 0,
             armed,
@@ -838,7 +842,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         if given {
             right = right.child(props_btn(
                 "gp-upscaler-stop-allow",
-                "Stop allowing",
+                "Stop allowing upscaler updates",
                 None,
                 busy.is_some(),
                 false,
@@ -856,7 +860,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             let q = ban_question(ac_name);
             right = right.child(props_btn(
                 "gp-upscaler-consent",
-                if armed { &q } else { "Allow changes" },
+                if armed { &q } else { "Allow upscaler updates" },
                 None,
                 busy.is_some(),
                 armed,
@@ -885,7 +889,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         }
         right = right.child(props_btn(
             "gp-upscaler-restore",
-            "Restore originals",
+            "Restore original files",
             None,
             gate.is_some() || busy.is_some(),
             false,
@@ -988,7 +992,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             if busy == Some("betaCode") {
                 "Checking…"
             } else {
-                "Check"
+                "Check access code"
             },
             None,
             locked || busy.is_some() || !has_code,
@@ -1048,6 +1052,7 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                 r = r.child(pending_confirm_pill(p, game.id.clone(), gamepad_focus));
             }
             let item_id = item.id.clone();
+            let item_name = item.name.clone();
             let item_enabled = item.enabled;
             let item_size = item.size_bytes;
             let row_key_cb = row_key.clone();
@@ -1068,9 +1073,9 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                             key: "content".into(),
                             value: format!("{item_id}:{}", if next_on { "on" } else { "off" }),
                             question: if item_enabled {
-                                "Remove it?".into()
+                                format!("Remove {}?", item_name)
                             } else {
-                                download_question(item_size)
+                                download_question(&item_name, item_size)
                             },
                             danger: item_enabled,
                         });
@@ -1326,11 +1331,16 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                     if st.status == HostStatus::Standalone && size.is_none() {
                         st.set_game_property_ex(&game_id, "language", val, None, "language");
                     } else {
+                        let label = choices
+                            .iter()
+                            .find(|c| c.value == val)
+                            .map(|c| c.label.as_str())
+                            .unwrap_or(val);
                         st.game_page.pending_choice = Some(PendingChoice {
                             row: "language".into(),
                             key: "language".into(),
                             value: val.to_string(),
-                            question: download_question(size),
+                            question: download_question(label, size),
                             danger: false,
                         });
                     }
@@ -1426,9 +1436,9 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                         key: "beta".into(),
                         value: val.to_string(),
                         question: if val.is_empty() {
-                            "Download the release?".into()
+                            "Download the current release?".into()
                         } else {
-                            "Download its build?".into()
+                            "Download the selected beta?".into()
                         },
                         danger: false,
                     });
@@ -1472,8 +1482,8 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                         return;
                     }
                     let q = match size_bytes.filter(|&b| b > 0) {
-                        Some(sz) => format!("Move {}?", format_size(sz)),
-                        None => "Move the game?".into(),
+                        Some(sz) => format!("Move the selected game ({})?", format_size(sz)),
+                        None => "Move the selected game?".into(),
                     };
                     st.game_page.pending_choice = Some(PendingChoice {
                         row: "folder".into(),
@@ -1513,7 +1523,7 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
                             row: "antiCheatLaunch".into(),
                             key: "antiCheatLaunch".into(),
                             value: val.to_string(),
-                            question: "Play offline only?".into(),
+                            question: "Allow this game to launch without anti-cheat?".into(),
                             danger: false,
                         });
                     } else {
@@ -1534,8 +1544,8 @@ pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {
             trigger_key: "gp-upscaler-stop-allow".into(),
             selected: String::new(),
             options: vec![
-                SelectOption::new("stop", "Stop allowing"),
-                SelectOption::new("restore", "Stop and restore"),
+                SelectOption::new("stop", "Stop allowing upscaler updates"),
+                SelectOption::new("restore", "Stop updates and restore files"),
             ],
             width: 190.0,
             align: Align::End,

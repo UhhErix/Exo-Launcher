@@ -177,7 +177,7 @@ pub fn register_events(reg: &mut EventRegistry) {
             text: format!("{title} needs it to start."),
             sticky: Some(true),
             action: Some(NoticeActionSpec {
-                label: "Repair".into(),
+                label: "Repair anti-cheat".into(),
                 primary: true,
                 danger: false,
                 busy: false,
@@ -1018,7 +1018,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
     if !item.lasting {
         let close_btn = IconBtn::quiet(
             format!("notice-close-{id}"),
-            "Dismiss",
+            "Dismiss notice",
             icon_close(13.0, fg_muted()),
         )
         .compact()
@@ -1155,7 +1155,10 @@ mod tests {
         );
         assert_eq!(n.text, "Rust needs it to start.");
         assert!(n.sticky);
-        assert_eq!(n.action.as_ref().map(|a| a.label.as_str()), Some("Repair"));
+        assert_eq!(
+            n.action.as_ref().map(|a| a.label.as_str()),
+            Some("Repair anti-cheat")
+        );
     }
 
     #[test]

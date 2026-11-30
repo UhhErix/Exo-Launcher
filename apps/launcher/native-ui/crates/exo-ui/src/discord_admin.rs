@@ -103,7 +103,7 @@ impl ShopTab {
             Self::Decoration => "Avatar decorations",
             Self::Effect => "Profile effects",
             Self::Nameplate => "Nameplates",
-            Self::Collection => "Your collection",
+            Self::Collection => "Collection",
         }
     }
 }
@@ -4733,7 +4733,7 @@ impl AppState {
         });
         self.discord.admin.shop_detail_playing = true;
         self.discord.admin.shop_status =
-            Some("Local preview active on your account panel for 8 seconds.".into());
+            Some("Preview active on your account panel for 8 seconds.".into());
         tx.wake_at(expires_at);
     }
 
@@ -5342,7 +5342,7 @@ impl AppState {
                         st.error = res
                             .ok()
                             .and_then(|r| r.message)
-                            .or_else(|| Some("Couldn’t send your report. Try again.".into()));
+                            .or_else(|| Some("Couldn’t send the report. Try again.".into()));
                     }
                     st.result_ok = Some(ok);
                     if let Some(ref menu) = st.menu {
@@ -6209,7 +6209,7 @@ fn render_shop_product_card(
                 .center_y()
                 .child(
                     text(if shop_item_is_worn(s, item) {
-                        "Active on your profile"
+                        "Shown on your profile"
                     } else {
                         "Ready to use"
                     })
@@ -6429,7 +6429,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
                     )
             } else {
                 let empty_msg = if tab == ShopTab::Collection {
-                    "Collectibles you own show here."
+                    "Owned collectibles show here."
                 } else {
                     "Nothing in this section right now."
                 };
@@ -6513,7 +6513,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         }
     } else {
         col().w_full().padding(18.0).child(
-            text("Shop previews aren’t available yet.")
+            text("Shop previews not available yet.")
                 .font(type_body())
                 .color(fg_muted()),
         )
@@ -6755,10 +6755,14 @@ fn guide_resource_modal(s: &AppState) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    IconBtn::quiet("dc-guide-res-close", "Close", icon_close(14.0, fg_muted()))
-                        .compact()
-                        .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
-                        .autofocus(),
+                    IconBtn::quiet(
+                        "dc-guide-res-close",
+                        "Close resource",
+                        icon_close(14.0, fg_muted()),
+                    )
+                    .compact()
+                    .on_press(|s: &mut AppState| s.discord.admin.guide_open_resource = None)
+                    .autofocus(),
                 ),
         )
         .child(el().w_full().h(1.0).fill(hairline()));
@@ -7291,7 +7295,7 @@ fn server_privacy_modal(s: &AppState) -> El {
         ))
         .child(simple_switch_row(
             "dc-sp-join",
-            "Allow joining my activity",
+            "Allow others to join activities",
             !join_off,
             move |s: &mut AppState| {
                 let v = toggle_in_vec(
@@ -8419,11 +8423,15 @@ fn server_settings_modal(s: &AppState) -> El {
                         ),
                 )
                 .child(
-                    IconBtn::quiet("dc-srvset-x", "Close", icon_close(14.0, fg_muted()))
-                        .compact()
-                        .on_press(|s: &mut AppState| {
-                            s.discord.admin.server_settings_guild_id = None;
-                        }),
+                    IconBtn::quiet(
+                        "dc-srvset-x",
+                        "Close server settings",
+                        icon_close(14.0, fg_muted()),
+                    )
+                    .compact()
+                    .on_press(|s: &mut AppState| {
+                        s.discord.admin.server_settings_guild_id = None;
+                    }),
                 ),
         )
         .child(el().w_full().h(1.0).fill(hairline()));
@@ -8529,7 +8537,7 @@ fn shop_product_modal(s: &AppState) -> El {
             BadgeTone::Neutral,
         ));
     if is_owned {
-        badges = badges.child(status_badge("In your collection".into(), BadgeTone::Good));
+        badges = badges.child(status_badge("Owned".into(), BadgeTone::Good));
     }
     if is_worn {
         badges = badges.child(status_badge("Equipped".into(), BadgeTone::Good));
@@ -8857,7 +8865,7 @@ fn report_modal(s: &AppState) -> El {
                         text_input(&s.discord.admin.report_free_text, type_body())
                             .key("dc-report-free")
                             .label("Additional details")
-                            .placeholder("Tell Discord more", fg_muted())
+                            .placeholder("Add details", fg_muted())
                             .w_full()
                             .min_h(64.0)
                             .px(12.0)

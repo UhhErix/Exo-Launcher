@@ -217,6 +217,7 @@ fn defaults_row(name: &str, types: &[String], key_prefix: &str) -> Option<El> {
         false,
         None,
         Btn::secondary(format!("apps-defaults-{key_prefix}"), "Default apps")
+            .aria_label("Open default apps settings")
             .compact()
             .on_press(|s: &mut AppState| s.open_default_apps()),
     ))
@@ -682,6 +683,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> Option<El> {
             false,
             None,
             Btn::secondary("apps-show-unused", "Show")
+                .aria_label("Show unused apps")
                 .compact()
                 .on_press(|s: &mut AppState| {
                     s.pc.apps_only_unused = true;
@@ -1460,6 +1462,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     String::new(),
                     err,
                     Btn::secondary(format!("startup-rm-{}", g.item.id), "Remove")
+                        .aria_label("Remove broken startup entry")
                         .compact()
                         .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false)),
                 )
