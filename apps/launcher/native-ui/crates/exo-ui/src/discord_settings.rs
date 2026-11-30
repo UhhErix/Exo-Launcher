@@ -3511,7 +3511,7 @@ mod tests {
     }
 
     #[test]
-    fn discord_layout_and_message_display_controls_are_distinct_and_dead_controls_removed() {
+    fn message_display_stays_and_dead_display_controls_are_gone() {
         let mut s = AppState::with_demo_games();
         s.room = Room::Discord;
         s.discord.settings_open = true;
