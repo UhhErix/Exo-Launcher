@@ -126,6 +126,21 @@ fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
     }
 }
 
+fn drawn_kind(kind: BtnKind, checked: Option<bool>) -> BtnKind {
+    match (kind, checked) {
+        (BtnKind::Quiet | BtnKind::Plain, Some(true)) => BtnKind::Primary,
+        _ => kind,
+    }
+}
+
+fn state_icon(icon: El, checked_icon: Option<El>, on: bool, ink: Color) -> El {
+    if on {
+        checked_icon.unwrap_or(icon).color(ink)
+    } else {
+        icon
+    }
+}
+
 fn interaction(node: El, interactive: bool, busy: bool, disabled: bool) -> El {
     let mut node = node
         .hit()
@@ -156,6 +171,7 @@ pub struct Btn {
     label: String,
     aria_label: Option<String>,
     icon: Option<El>,
+    checked_icon: Option<El>,
     trailing: Option<El>,
     ground: Ground,
     disabled: bool,
@@ -173,6 +189,7 @@ impl Btn {
             label: label.into(),
             aria_label: None,
             icon: None,
+            checked_icon: None,
             trailing: None,
             ground: Ground::current(),
             disabled: false,
@@ -221,6 +238,11 @@ impl Btn {
         self
     }
 
+    pub fn checked_icon(mut self, icon: El) -> Self {
+        self.checked_icon = Some(icon);
+        self
+    }
+
     pub fn trailing(mut self, trailing: El) -> Self {
         self.trailing = Some(trailing);
         self
@@ -266,7 +288,9 @@ impl Btn {
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let ink = ink(self.kind);
+        let kind = drawn_kind(self.kind, self.checked);
+        let on = kind != self.kind;
+        let ink = ink(kind);
         let h = self.size.height();
         let pad = if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
             PRIMARY_HERO_PAD_X
@@ -292,11 +316,11 @@ impl Btn {
             node = node.expanded(open);
         }
         node = interaction(node, interactive, self.busy, self.disabled);
-        node = surface(node, self.kind, self.ground, interactive);
+        node = surface(node, kind, self.ground, interactive);
         if self.busy {
             node = node.child(spinner(format!("{}-spinner", self.key), 14.0, ink));
         } else if let Some(ic) = self.icon {
-            node = node.child(ic);
+            node = node.child(state_icon(ic, self.checked_icon, on, ink));
         }
         node.child(text(self.label).font(self.size.font()).color(ink))
             .children(self.trailing)
@@ -325,6 +349,7 @@ pub struct IconBtn {
     key: String,
     label: String,
     icon: El,
+    checked_icon: Option<El>,
     ground: Ground,
     disabled: bool,
     busy: bool,
@@ -341,6 +366,7 @@ impl IconBtn {
             key: key.into(),
             label: label.into(),
             icon,
+            checked_icon: None,
             ground: Ground::current(),
             disabled: false,
             busy: false,
@@ -414,13 +440,20 @@ impl IconBtn {
         self
     }
 
+    pub fn checked_icon(mut self, icon: El) -> Self {
+        self.checked_icon = Some(icon);
+        self
+    }
+
     fn interactive(&self) -> bool {
         !self.disabled && !self.busy
     }
 
     pub fn build(self) -> El {
         let interactive = self.interactive();
-        let ink = ink(self.kind);
+        let kind = drawn_kind(self.kind, self.checked);
+        let on = kind != self.kind;
+        let ink = ink(kind);
         let mut node = el()
             .key(self.key.clone())
             .role("button")
@@ -438,11 +471,11 @@ impl IconBtn {
             node = node.expanded(open);
         }
         node = interaction(node, interactive, self.busy, self.disabled);
-        node = surface(node, self.kind, self.ground, interactive);
+        node = surface(node, kind, self.ground, interactive);
         if self.busy {
             node.child(spinner(format!("{}-spinner", self.key), 14.0, ink))
         } else {
-            node.child(self.icon)
+            node.child(state_icon(self.icon, self.checked_icon, on, ink))
         }
     }
 

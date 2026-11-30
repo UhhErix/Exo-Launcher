@@ -1,12 +1,16 @@
 use crate::focus::focus_rings_at;
 use crate::tokens::{
-    ART_RING_GAP, ART_RING_WIDTH, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT, COVER_LIFT_SCALE,
-    COVER_RATIO, FG, FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP,
-    SHELF_MAX_COVER_H, TRANSPARENT, art_ring, cover_veil, fg_on_art, fg_on_art_faint,
-    placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display,
-    type_row_title,
+    AMBIENT_TEXT_CAP, ART_RING_GAP, ART_RING_WIDTH, BG, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT,
+    COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
+    MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP, SHELF_MAX_COVER_H,
+    SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring, cover_veil, fg_on_art,
+    fg_on_art_faint, placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail,
+    type_display, type_row_title,
 };
+use rune::color::srgb_encode;
 use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub fn art_selection(node: El, selected: bool) -> El {
     if selected {
@@ -305,12 +309,162 @@ pub fn meta_spans(groups: &[Vec<(String, bool)>]) -> El {
     r
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeroStage {
+    pub block_h: f32,
+    pub art_h: f32,
+    pub logo_w: f32,
+    pub logo_h: f32,
+}
+
+impl HeroStage {
+    pub fn featured(window_w: f32, window_h: f32) -> Self {
+        Self {
+            block_h: (window_h * 0.47).clamp(380.0, 560.0),
+            art_h: (window_h * 0.58).clamp(500.0, 640.0),
+            logo_w: (window_w * 0.24).clamp(300.0, 440.0),
+            logo_h: (window_h * 0.14).clamp(104.0, 170.0),
+        }
+    }
+
+    pub fn item(window_w: f32, window_h: f32) -> Self {
+        Self {
+            block_h: (window_h * 0.52).clamp(410.0, 600.0),
+            art_h: (window_h * 0.64).clamp(500.0, 700.0),
+            logo_w: (window_w * 0.21).clamp(240.0, 400.0),
+            logo_h: (window_h * 0.14).clamp(92.0, 170.0),
+        }
+    }
+}
+
+pub fn cover_min_w(window_w: f32) -> f32 {
+    (window_w * 0.10).clamp(150.0, 210.0)
+}
+
+pub fn shot_min_w(window_w: f32) -> f32 {
+    (window_w * 0.15).clamp(200.0, 300.0)
+}
+
+pub fn track_room(track: El, strip: El) -> El {
+    track
+        .px(SHELF_ROOM_X)
+        .pt(SHELF_ROOM_TOP)
+        .pb(SHELF_ROOM_BOTTOM)
+        .mx(-SHELF_ROOM_X)
+        .mt(-SHELF_ROOM_TOP)
+        .mb(-SHELF_ROOM_BOTTOM)
+        .clip_fade_linear(SHELF_EDGE_FADE, 0.0, SHELF_EDGE_FADE, 0.0)
+        .child(strip)
+}
+
+pub fn fill_columns(width: f32, min_w: f32, gap: f32) -> (usize, f32) {
+    let width = width.max(1.0);
+    let count = (((width + gap) / (min_w + gap)).floor() as usize).max(1);
+    let each = (width - (count - 1) as f32 * gap) / count as f32;
+    (count, each.max(1.0))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArtTone {
+    pub haze: f32,
+    pub text: f32,
+    pub floor: f32,
+}
+
+impl ArtTone {
+    pub const BRIGHTEST: Self = Self {
+        haze: 255.0,
+        text: 255.0,
+        floor: 255.0,
+    };
+}
+
+const TONE_CACHE: usize = 64;
+const HAZE_SATURATION: f32 = 1.35;
+const FLOOR_FROM: f32 = 0.4;
+const LOCKUP_TO: f32 = 0.65;
+const SAMPLE_EVERY_PIXEL_TO: usize = 256;
+
+pub fn art_tone(art: &Pixels) -> ArtTone {
+    thread_local! {
+        static TONES: RefCell<HashMap<(u64, u64), ArtTone>> = RefCell::new(HashMap::new());
+    }
+    let signature = art.signature();
+    if let Some(tone) = TONES.with(|tones| tones.borrow().get(&signature).copied()) {
+        return tone;
+    }
+    let (width, height, rgba) = art.to_rgba8();
+    let Some(tone) = measure_tone(width as usize, height as usize, &rgba) else {
+        return ArtTone::BRIGHTEST;
+    };
+    TONES.with(|tones| {
+        let mut tones = tones.borrow_mut();
+        if tones.len() >= TONE_CACHE {
+            tones.clear();
+        }
+        tones.insert(signature, tone);
+    });
+    tone
+}
+
+fn measure_tone(width: usize, height: usize, rgba: &[u8]) -> Option<ArtTone> {
+    if width == 0 || height == 0 || rgba.len() < width * height * 4 {
+        return None;
+    }
+    let under = srgb_encode(BG.r) * 255.0;
+    let peak = |columns: usize, rows: usize, from: f32, to_x: f32, saturation: f32| {
+        let (columns, rows) = (columns.min(width), rows.min(height));
+        let mut sums = vec![[0.0_f32; 4]; columns * rows];
+        let step = if width > SAMPLE_EVERY_PIXEL_TO { 2 } else { 1 };
+        for y in ((height as f32 * from) as usize..height).step_by(step) {
+            for x in (0..(width as f32 * to_x).ceil() as usize).step_by(step) {
+                let px = &rgba[(y * width + x) * 4..][..4];
+                let alpha = f32::from(px[3]) / 255.0;
+                let cell = &mut sums[y * rows / height * columns + x * columns / width];
+                for (sum, value) in cell.iter_mut().zip(&px[..3]) {
+                    *sum += alpha * f32::from(*value) + (1.0 - alpha) * under;
+                }
+                cell[3] += 1.0;
+            }
+        }
+        sums.iter()
+            .filter(|cell| cell[3] > 0.0)
+            .map(|cell| {
+                let rgb = [cell[0] / cell[3], cell[1] / cell[3], cell[2] / cell[3]];
+                let grey = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+                rgb.iter()
+                    .map(|v| (grey + (v - grey) * saturation).clamp(0.0, 255.0))
+                    .fold(0.0, f32::max)
+            })
+            .fold(0.0, f32::max)
+    };
+    Some(ArtTone {
+        haze: peak(8, 5, 0.0, 1.0, HAZE_SATURATION),
+        text: peak(32, 18, 0.0, LOCKUP_TO, 1.0),
+        floor: peak(32, 18, FLOOR_FROM, 1.0, 1.0),
+    })
+}
+
+pub fn shade_for(peak: f32, cap: f32) -> f32 {
+    let under = srgb_encode(BG.r) * 255.0;
+    if peak <= cap {
+        0.0
+    } else {
+        ((peak - cap) / (peak - under)).clamp(0.0, 1.0)
+    }
+}
+
 pub struct AmbientHero {
     key: String,
     title: String,
+    kicker: Option<El>,
     logo: Option<El>,
     meta: Option<El>,
+    meta_gap: f32,
+    action_gap: f32,
     actions: Vec<El>,
+    footer: Vec<El>,
+    shade: f32,
 }
 
 impl AmbientHero {
@@ -318,10 +472,36 @@ impl AmbientHero {
         Self {
             key: key.into(),
             title: title.into(),
+            kicker: None,
             logo: None,
             meta: None,
+            meta_gap: 20.0,
+            action_gap: 22.0,
             actions: Vec::new(),
+            footer: Vec::new(),
+            shade: 0.0,
         }
+    }
+
+    pub fn over(mut self, art: Option<&Pixels>) -> Self {
+        self.shade = art.map_or(0.0, |art| shade_for(art_tone(art).text, AMBIENT_TEXT_CAP));
+        self
+    }
+
+    pub fn footer(mut self, line: El) -> Self {
+        self.footer.push(line);
+        self
+    }
+
+    pub fn kicker(mut self, kicker: El) -> Self {
+        self.kicker = Some(kicker);
+        self
+    }
+
+    pub fn gaps(mut self, meta: f32, actions: f32) -> Self {
+        self.meta_gap = meta;
+        self.action_gap = actions;
+        self
     }
 
     pub fn logo(mut self, logo: El) -> Self {
@@ -358,17 +538,39 @@ impl AmbientHero {
                 .max_w(760.0)
                 .wrap(),
         };
+        let meta_gap = self.meta_gap;
+        let action_gap = self.action_gap;
+        let ink = BG.alpha(self.shade);
+        let scrim = (self.shade > 0.0).then(|| {
+            el().key(format!("{}-shade", self.key))
+                .pin(
+                    Some(-HERO_SHADE_PAD),
+                    Some(-HERO_SHADE_PAD),
+                    Some(-HERO_SHADE_PAD),
+                    Some(-HERO_SHADE_PAD),
+                )
+                .radius(HERO_SHADE_PAD)
+                .fill(ink)
+                .blur(HERO_SHADE_BLUR)
+                .cache()
+                .inert()
+                .a11y_hidden()
+        });
         col()
             .key(self.key)
+            .children(scrim)
+            .children(self.kicker.map(|k| el().mb(14.0).child(k)))
             .child(head)
-            .children(self.meta.map(|m| el().mt(20.0).child(m)))
+            .children(self.meta.map(|m| col().mt(meta_gap).child(m)))
             .children((!self.actions.is_empty()).then(|| {
                 row()
-                    .mt(22.0)
+                    .mt(action_gap)
                     .gap(CONTROL_GAP)
                     .center_y()
+                    .flex_wrap()
                     .children(self.actions)
             }))
+            .children(self.footer)
     }
 }
 
@@ -397,7 +599,6 @@ pub fn ring_rect<S: 'static>(rt: &rune::Runtime<S>, key: &str) -> Option<([f32; 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tokens::BG;
     use rune::{Cx, Env, Runtime};
 
     fn deck(cover_h: &f32, _: &mut Cx<f32>) -> El {

@@ -800,7 +800,8 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                                 .child(icons_column()),
                         )
                         .child(floating_column(s))
-                        .child(open_rows_column(s)),
+                        .child(open_rows_column(s))
+                        .child(crate::media::gallery_media::<Gallery>()),
                 ),
         )
         .child(

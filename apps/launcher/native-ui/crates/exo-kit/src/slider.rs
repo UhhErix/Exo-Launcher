@@ -4,7 +4,7 @@ use crate::tokens::{
     DISABLED_ALPHA, FG, MOTION_IN, MOTION_OUT, RADIUS_PILL, SLIDER_HIT, SLIDER_THUMB, SLIDER_TRACK,
     motion_reduced, on_art_fill, track_fill,
 };
-use rune::{Cursor, Drag, El, Phase, el};
+use rune::{Cursor, Drag, El, Live, Phase, el};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Axis {
@@ -43,6 +43,8 @@ pub fn slider_drag_fraction_vertical(d: &mut Drag, fraction: f32) -> f32 {
     grab_fraction(d.phase, d.h - d.y, d.h, fraction, &mut d.data)
 }
 
+type LiveSlider = (Live<[f32; 4]>, Live<[f32; 2]>);
+
 pub struct Slider {
     key: String,
     label: String,
@@ -53,6 +55,7 @@ pub struct Slider {
     axis: Axis,
     reveal: bool,
     ground: Ground,
+    live: Option<LiveSlider>,
 }
 
 impl Slider {
@@ -67,7 +70,13 @@ impl Slider {
             axis: Axis::Across,
             reveal: false,
             ground: Ground::current(),
+            live: None,
         }
+    }
+
+    pub fn live(mut self, fill: &Live<[f32; 4]>, thumb: &Live<[f32; 2]>) -> Self {
+        self.live = Some((fill.clone(), thumb.clone()));
+        self
     }
 
     pub fn dragging(mut self, dragging: bool) -> Self {
@@ -155,6 +164,7 @@ fn slider_body(s: Slider) -> El {
         axis,
         reveal,
         ground,
+        live,
     } = s;
     let len = len.max(SLIDER_THUMB);
     let filled = len * unit(fraction);
@@ -162,7 +172,7 @@ fn slider_body(s: Slider) -> El {
     let bar_at = (SLIDER_HIT - SLIDER_TRACK) * 0.5;
     let thumb_side = (SLIDER_HIT - SLIDER_THUMB) * 0.5;
     let across = axis == Axis::Across;
-    let glide = !dragging && !motion_reduced();
+    let glide = !dragging && !motion_reduced() && live.is_none();
     let glides = |node: El| if glide { node.motion(MOTION_OUT) } else { node };
 
     let fill = glides(el().radius(RADIUS_PILL).fill(FG));
@@ -170,6 +180,10 @@ fn slider_body(s: Slider) -> El {
         fill.w(filled).h(SLIDER_TRACK)
     } else {
         fill.absolute(0.0, len - filled).w(SLIDER_TRACK).h(filled)
+    };
+    let fill = match live.as_ref() {
+        Some((rect, _)) => fill.absolute(0.0, 0.0).live_rect(rect),
+        None => fill,
     };
     let bar = el()
         .key("bar")
@@ -226,6 +240,10 @@ fn slider_body(s: Slider) -> El {
             .box_shadow(knob_shadow())
             .scale(if dragging { 1.08 } else { 1.0 }),
     );
+    let thumb = match live.as_ref() {
+        Some((_, at)) => thumb.absolute(0.0, 0.0).live_offset(at),
+        None => thumb,
+    };
     let thumb = if reveal {
         thumb.group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
     } else {
