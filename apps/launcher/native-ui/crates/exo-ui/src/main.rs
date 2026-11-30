@@ -6,6 +6,7 @@ mod clients_gate;
 mod devices_audio;
 mod devices_controller;
 mod devices_mouse;
+mod devices_stage;
 mod discord;
 mod discord_admin;
 mod discord_chat;

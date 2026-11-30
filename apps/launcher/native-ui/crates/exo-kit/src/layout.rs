@@ -186,6 +186,7 @@ pub struct ListRow {
     changed: Option<String>,
     warning: Option<String>,
     below: Option<El>,
+    changed_inline: bool,
     highlight: bool,
     interactive: bool,
     compact: bool,
@@ -207,6 +208,7 @@ impl ListRow {
             changed: None,
             warning: None,
             below: None,
+            changed_inline: false,
             highlight: false,
             interactive: false,
             compact: false,
@@ -253,6 +255,11 @@ impl ListRow {
         self
     }
 
+    pub fn changed_inline(mut self, from: Option<impl Into<String>>) -> Self {
+        self.changed_inline = true;
+        self.changed(from)
+    }
+
     pub fn highlight(mut self, on: bool) -> Self {
         self.highlight = on;
         self
@@ -295,41 +302,57 @@ impl ListRow {
             ),
         };
         let gap = if self.open { 4.0 } else { 3.0 };
-        let mut left = col().grow(1.0).min_w(0.0).gap(gap).child(
-            text(self.label.clone())
-                .key(label_key)
-                .font(line(type_row_title()))
-                .color(FG)
-                .w_full()
-                .wrap(),
-        );
-        if let Some(ref from) = self.changed {
-            left = left.child(
-                row()
-                    .gap(CHANGED_DOT_GAP)
-                    .center_y()
-                    .child(
-                        el().size(CHANGED_DOT, CHANGED_DOT)
-                            .radius(RADIUS_PILL)
-                            .fill(FG),
-                    )
-                    .child(
-                        text(from.clone())
-                            .key(sub_key.clone())
-                            .font(crate::tokens::type_detail())
-                            .color(FG)
+        let title = text(self.label.clone())
+            .key(label_key)
+            .font(line(type_row_title()))
+            .color(FG);
+        let changed_mark = |from: &String, key: String| {
+            row()
+                .gap(CHANGED_DOT_GAP)
+                .center_y()
+                .child(
+                    el().size(CHANGED_DOT, CHANGED_DOT)
+                        .radius(RADIUS_PILL)
+                        .fill(FG),
+                )
+                .child(
+                    text(from.clone())
+                        .key(key)
+                        .font(crate::tokens::type_detail())
+                        .color(FG)
+                        .wrap(),
+                )
+        };
+        let mut left = col().grow(1.0).min_w(0.0).gap(gap);
+        match self.changed {
+            Some(ref from) if self.changed_inline => {
+                left = left.child(
+                    row()
+                        .w_full()
+                        .gap(12.0)
+                        .center_y()
+                        .child(title.min_w(0.0).wrap())
+                        .child(changed_mark(from, sub_key)),
+                );
+            }
+            Some(ref from) => {
+                left = left
+                    .child(title.w_full().wrap())
+                    .child(changed_mark(from, sub_key));
+            }
+            None => {
+                left = left.child(title.w_full().wrap());
+                if let Some(ref sub) = self.detail {
+                    left = left.child(
+                        text(sub.clone())
+                            .key(sub_key)
+                            .font(line(crate::tokens::type_detail()))
+                            .color(fg_tertiary())
+                            .w_full()
                             .wrap(),
-                    ),
-            );
-        } else if let Some(ref sub) = self.detail {
-            left = left.child(
-                text(sub.clone())
-                    .key(sub_key)
-                    .font(line(crate::tokens::type_detail()))
-                    .color(fg_tertiary())
-                    .w_full()
-                    .wrap(),
-            );
+                    );
+                }
+            }
         }
         if let Some(ref words) = self.warning {
             let key = match self.key {
@@ -1676,6 +1699,7 @@ pub struct PendingBar<S: 'static> {
     label: String,
     on_discard: ModalCloseCb<S>,
     on_apply: ModalCloseCb<S>,
+    apply_label: String,
     busy: bool,
     disabled: bool,
 }
@@ -1692,9 +1716,15 @@ impl<S: 'static> PendingBar<S> {
             label: label.into(),
             on_discard: Rc::new(on_discard),
             on_apply: Rc::new(on_apply),
+            apply_label: "Apply".into(),
             busy: false,
             disabled: false,
         }
+    }
+
+    pub fn apply_label(mut self, label: impl Into<String>) -> Self {
+        self.apply_label = label.into();
+        self
     }
 
     pub fn busy(mut self, busy: bool) -> Self {
@@ -1755,7 +1785,7 @@ impl<S: 'static> PendingBar<S> {
                 .on_press_tx(move |s: &mut S, tx| discard(s, tx)),
         )
         .child(
-            Btn::primary(format!("{}-apply", self.key), "Apply")
+            Btn::primary(format!("{}-apply", self.key), self.apply_label)
                 .busy(self.busy)
                 .disabled(self.disabled)
                 .on_press_tx(move |s: &mut S, tx| apply(s, tx)),

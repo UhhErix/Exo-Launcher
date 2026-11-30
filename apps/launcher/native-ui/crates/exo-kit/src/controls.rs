@@ -201,6 +201,37 @@ pub fn value_field_on(value: impl Into<String>, unit: Option<&str>, ground: Grou
     )
 }
 
+pub fn value_button<S: 'static>(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    value: impl Into<String>,
+    unit: Option<&str>,
+    disabled: bool,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    let ground = Ground::current();
+    let node = value_field_on(value, unit, ground)
+        .key(key)
+        .role("button")
+        .label(label.into())
+        .hit()
+        .disabled(disabled)
+        .focusable(!disabled)
+        .motion(MOTION_OUT);
+    if disabled {
+        return node.cursor(Cursor::NotAllowed).opacity(DISABLED_ALPHA);
+    }
+    let node = node
+        .cursor(Cursor::Pointer)
+        .press_on_down()
+        .press_scale(PRESS_SCALE)
+        .hover(ground.control_hover())
+        .press(ground.control_pressed())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .on_press(on_press);
+    crate::focus::focus_rings(node, RADIUS_FIELD)
+}
+
 pub struct SearchField<'a> {
     key: String,
     clear_key: Option<String>,
@@ -466,6 +497,7 @@ pub struct Segmented<S: 'static> {
     key: String,
     label: String,
     options: Vec<(String, String)>,
+    names: Vec<(String, String)>,
     selected: String,
     ground: Ground,
     disabled: bool,
@@ -483,6 +515,7 @@ impl<S: 'static> Segmented<S> {
             key: key.into(),
             label: label.into(),
             options: Vec::new(),
+            names: Vec::new(),
             selected: selected.into(),
             ground: Ground::current(),
             disabled: false,
@@ -505,9 +538,22 @@ impl<S: 'static> Segmented<S> {
         self
     }
 
+    pub fn option_named(
+        mut self,
+        value: impl Into<String>,
+        label: impl Into<String>,
+        name: impl Into<String>,
+    ) -> Self {
+        let value = value.into();
+        self.names.push((value.clone(), name.into()));
+        self.options.push((value, label.into()));
+        self
+    }
+
     pub fn build(self) -> El {
         let key = self.key;
         let disabled = self.disabled;
+        let names = self.names;
         let segments = self.options.into_iter().map(|(value, label)| {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
@@ -515,7 +561,12 @@ impl<S: 'static> Segmented<S> {
             let mut seg = row()
                 .key(format!("{key}-{value}"))
                 .role("radio")
-                .label(label.clone())
+                .label(
+                    names
+                        .iter()
+                        .find(|(v, _)| *v == value)
+                        .map_or_else(|| label.clone(), |(_, name)| name.clone()),
+                )
                 .checked(on)
                 .focus_selected(on)
                 .h(CONTROL_H - 2.0 * SEGMENT_PAD)
@@ -706,4 +757,109 @@ pub fn knob_shadow() -> Shadow {
 
 pub fn detail_text(words: impl Into<String>) -> El {
     text(words.into()).font(type_detail()).color(fg_tertiary())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::button::back_pill;
+    use crate::components::number_badge;
+    use crate::layout::{ListRow, PendingBar};
+    use crate::tokens::NAV_PILL_H;
+    use rune::{Cx, Env, Runtime, col};
+
+    #[derive(Default)]
+    struct Probe {
+        picked: String,
+        presses: u32,
+        off: bool,
+    }
+
+    fn view(s: &Probe, _: &mut Cx<Probe>) -> El {
+        col()
+            .w_full()
+            .padding(40.0)
+            .gap(16.0)
+            .child(
+                Segmented::new("seg", "Strength", "full", |s: &mut Probe, v, _| {
+                    s.picked = v.into();
+                })
+                .option("full", "Full")
+                .option_named("off", "Off", "Vibration off")
+                .disabled(s.off)
+                .build(),
+            )
+            .child(value_button(
+                "value",
+                "Increase actuation point",
+                "0.4",
+                Some("mm"),
+                s.off,
+                |s: &mut Probe| s.presses += 1,
+            ))
+            .child(back_pill("back", "Devices", |s: &mut Probe| {
+                s.presses += 10
+            }))
+            .child(
+                ListRow::new("Back side button")
+                    .key("inline")
+                    .icon(number_badge(5))
+                    .changed_inline(Some("Changed"))
+                    .build(),
+            )
+            .child(
+                PendingBar::new("pending", "1 change", |_: &mut Probe, _| {}, |_, _| {})
+                    .apply_label("Save to mouse")
+                    .bar(),
+            )
+    }
+
+    fn runtime(off: bool) -> Runtime<Probe> {
+        let probe = Probe {
+            off,
+            ..Probe::default()
+        };
+        let mut rt = Runtime::new(probe, view, (600.0, 500.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<Probe>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+    }
+
+    #[test]
+    fn new_controls_press_name_themselves_and_stay_quiet_when_disabled() {
+        let mut rt = runtime(false);
+        press(&mut rt, "seg-off");
+        press(&mut rt, "value");
+        press(&mut rt, "back");
+        assert_eq!(rt.state.picked, "off");
+        assert_eq!(rt.state.presses, 11);
+        let names = rt.a11y_json();
+        for name in ["Vibration off", "Increase actuation point", "Save to mouse"] {
+            assert!(names.contains(name), "{name}");
+        }
+        assert_eq!(rt.presented("back").expect("back").0[3], NAV_PILL_H);
+
+        let mut rt = runtime(true);
+        press(&mut rt, "seg-off");
+        press(&mut rt, "value");
+        assert_eq!(rt.state.picked, "");
+        assert_eq!(rt.state.presses, 0);
+    }
+
+    #[test]
+    fn an_inline_change_sits_on_the_title_line() {
+        let rt = runtime(false);
+        let title = rt.presented("inline-label").expect("title").0;
+        let mark = rt.presented("inline-sub").expect("mark").0;
+        assert!(mark[0] > title[0] + title[2]);
+        assert!((mark[1] + mark[3] * 0.5 - title[1] - title[3] * 0.5).abs() < 3.0);
+    }
 }

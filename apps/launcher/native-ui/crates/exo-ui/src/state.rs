@@ -1662,8 +1662,8 @@ impl AppState {
         }
         if self.room == Room::Devices {
             for url in self.pc.device_images.values() {
-                if let Some(img) = self.device_image(url, scale) {
-                    images.push(img);
+                if let Some(picture) = self.product_picture(url, scale) {
+                    images.push(picture.image);
                 }
             }
         }

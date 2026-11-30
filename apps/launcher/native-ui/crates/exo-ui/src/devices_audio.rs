@@ -1,13 +1,16 @@
+use crate::devices_stage::{
+    DetailPage, detail_page, detail_section, device_row, device_switch_press, footnote, note_row,
+    port_advice_row, product_bounds, product_element, slider_width, value_words,
+};
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    Btn, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, INSET_X, INSET_Y, IconBtn, ListRow,
-    MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, RADIUS_PILL, RADIUS_RAISED,
-    RADIUS_SMALL, ROW_PAD_Y, ROW_PRESS_SCALE, STACK_GAP, Switch, TRANSPARENT, Tone, bad,
-    control_fill, controls, divider, fg_secondary, fg_tertiary, focus_ring_color, hairline,
-    hover_fill, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_up, icon_heart,
-    icon_search, list_section, page_frame, pressed_fill, selected_fill, slider_drag_fraction,
-    slider_range, slider_track, status_text, type_body, type_detail, type_read,
+    Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H,
+    MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Metric, RADIUS_MENU_ROW, ROW_PRESS_SCALE,
+    SELECT_MENU_W, SearchField, SelectMenuSpec, SelectOption, SelectTrigger, TRANSPARENT, Tone,
+    controls, fg_secondary, fg_tertiary, focus_rings, hover_fill, icon_heart, pressed_fill,
+    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
+    slider_with_value, type_body, type_detail, value_field,
 };
 use exo_rpc::{
     ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
@@ -15,12 +18,9 @@ use exo_rpc::{
     METHOD_AUDIO_SET_FORMAT, METHOD_AUDIO_SET_MUTE, METHOD_AUDIO_SET_VOLUME, METHOD_DEVICES_IMAGE,
     METHOD_EQ, METHOD_EQ_HEADPHONES, PeripheralCard, PeripheralPort,
 };
-use rune::{
-    Cursor, El, Key, Phase, ScrollFade, ScrollSpec, SurfaceFit, TextEdit, col, edit_access, el,
-    row, text, text_input,
-};
+use rune::{Align, Cursor, El, Key, Phase, TextEdit, col, row, text};
 use serde_json::{Map, Value, json};
-
+use std::rc::Rc;
 pub const SYSTEM_EQ_DRM_DISCLOSURE: &str = "Some protected audio playback (DRM streams) may not play while system-wide EQ is on. You can turn it off any time.";
 pub const SYSTEM_EQ_REENABLE_NOTICE_KEY: &str = "exo-eq-reenable";
 
@@ -353,243 +353,6 @@ pub fn filter_headphones<'a>(list: &'a [EqHeadphone], query: &str) -> Vec<&'a Eq
         })
         .take(6)
         .collect()
-}
-
-#[allow(dead_code)]
-pub fn device_switch(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    on: bool,
-    disabled: bool,
-) -> El {
-    Switch::new(key, label, on).disabled(disabled).build()
-}
-
-pub(crate) fn device_switch_press(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    on: bool,
-    disabled: bool,
-    on_press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    Switch::new(key, label, on)
-        .disabled(disabled)
-        .on_press(on_press)
-}
-
-#[allow(dead_code)]
-pub fn device_icon_btn(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    icon: Option<El>,
-    disabled: bool,
-) -> El {
-    let lbl = label.into();
-    if lbl.is_empty()
-        && let Some(ic) = icon
-    {
-        return IconBtn::quiet(key, "", ic).disabled(disabled).build();
-    }
-    Btn::quiet(key, lbl)
-        .icon_opt(icon)
-        .disabled(disabled)
-        .build()
-}
-
-#[allow(dead_code)]
-pub fn device_btn(key: impl Into<String>, label: impl Into<String>, disabled: bool) -> El {
-    device_icon_btn(key, label, None, disabled)
-}
-
-pub fn device_panel(title: impl Into<String>, rows: Vec<El>) -> El {
-    if rows.is_empty() {
-        return el();
-    }
-    let heading = title.into();
-    list_section(Some(&heading), None, rows)
-}
-
-pub fn device_row(
-    label: impl Into<String>,
-    detail: Option<String>,
-    error: Option<String>,
-    control: Option<El>,
-) -> El {
-    let mut r = ListRow::new(label).detail(detail).error(error);
-    if let Some(c) = control {
-        r = r.control(c);
-    }
-    r.build()
-}
-
-pub fn device_row_compact(
-    label: impl Into<String>,
-    detail: Option<String>,
-    error: Option<String>,
-    control: Option<El>,
-) -> El {
-    device_row(label, detail, error, control)
-}
-
-pub(crate) fn device_hero_media(
-    photo: Option<rune::Image>,
-    fallback: El,
-    flight_id: Option<String>,
-) -> El {
-    let inner = if let Some(photo) = photo {
-        el().w_full()
-            .h_full()
-            .pixels_fit(photo.pixels(), SurfaceFit::Fit)
-    } else {
-        fallback
-    };
-    let mut box_el = el().w_full().max_w(320.0).h(220.0).center().child(inner);
-    if let Some(id) = flight_id {
-        box_el = box_el.matched(id).motion(MOTION_FLIGHT);
-    }
-    box_el
-}
-
-pub struct DevicePageHeader {
-    pub key: &'static str,
-    pub name: String,
-    pub status: String,
-    pub media: El,
-    pub stats: Vec<(&'static str, String)>,
-    pub credit: Option<&'static str>,
-}
-
-pub fn device_page_shell(
-    header: DevicePageHeader,
-    panels: Vec<El>,
-    on_back: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let cut = panels.len().div_ceil(2);
-    let mut iter = panels.into_iter();
-    let col_a: Vec<El> = iter.by_ref().take(cut).collect();
-    let col_b: Vec<El> = iter.collect();
-    device_page_shell_inner(header, col_a, col_b, on_back)
-}
-
-pub fn device_page_shell_columns_no_rescan(
-    header: DevicePageHeader,
-    col_a: Vec<El>,
-    col_b: Vec<El>,
-    on_back: impl Fn(&mut AppState) + 'static,
-) -> El {
-    device_page_shell_inner(header, col_a, col_b, on_back)
-}
-
-fn device_page_shell_inner(
-    header: DevicePageHeader,
-    col_a: Vec<El>,
-    col_b: Vec<El>,
-    on_back: impl Fn(&mut AppState) + 'static,
-) -> El {
-    let DevicePageHeader {
-        key,
-        name,
-        status,
-        media,
-        stats,
-        credit,
-    } = header;
-    let mut hero = col()
-        .w_frac(0.26)
-        .min_w(272.0)
-        .max_w(360.0)
-        .clip_rounded(RADIUS_RAISED)
-        .child(
-            col()
-                .w_full()
-                .h(252.0)
-                .px(INSET_X)
-                .py(INSET_Y)
-                .center()
-                .child(media),
-        );
-
-    if !stats.is_empty() {
-        let mut dl = col().w_full();
-        for pair in stats.chunks(2) {
-            dl = dl.child(divider());
-            let mut r = row().w_full();
-            for (col_idx, (k, v)) in pair.iter().enumerate() {
-                if col_idx > 0 {
-                    r = r.child(el().w(1.0).h_full().fill(hairline()));
-                }
-                r = r.child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .py(14.0)
-                        .px(INSET_X)
-                        .gap(4.0)
-                        .child(text(*k).font(type_detail()).color(fg_secondary()))
-                        .child(text(v.clone()).font(type_read()).color(FG).w_full().wrap()),
-                );
-            }
-            if pair.len() == 1 {
-                r = r
-                    .child(el().w(1.0).h_full().fill(hairline()))
-                    .child(el().grow(1.0).min_w(0.0));
-            }
-            dl = dl.child(r);
-        }
-        hero = hero.child(dl);
-    }
-
-    if let Some(cred) = credit {
-        hero = hero.child(divider()).child(
-            row()
-                .w_full()
-                .py(10.0)
-                .px(INSET_X)
-                .gap(6.0)
-                .center_y()
-                .child(
-                    col().grow(1.0).min_w(0.0).child(
-                        text(cred)
-                            .font(type_detail())
-                            .color(fg_tertiary())
-                            .w_full()
-                            .wrap(),
-                    ),
-                )
-                .child(icon_heart(12.0, bad())),
-        );
-    }
-
-    let right = if col_b.is_empty() {
-        col().w_full().gap(STACK_GAP).children(col_a)
-    } else {
-        row()
-            .w_full()
-            .gap(STACK_GAP)
-            .items_start()
-            .child(col().grow(1.0).min_w(0.0).gap(STACK_GAP).children(col_a))
-            .child(col().grow(1.0).min_w(0.0).gap(STACK_GAP).children(col_b))
-    };
-
-    let mut frame = page_frame(name).key(key).leading(
-        Btn::plain("dev-back", "Devices")
-            .icon(icon_chevron_left(14.0, FG))
-            .on_press(on_back),
-    );
-    if !status.is_empty() {
-        frame = frame.status(status_text(status, Tone::Neutral));
-    }
-
-    frame
-        .child(
-            row()
-                .w_full()
-                .gap(STACK_GAP)
-                .items_start()
-                .child(hero)
-                .child(col().grow(1.0).min_w(0.0).child(right)),
-        )
-        .build()
 }
 
 impl AppState {
@@ -1362,7 +1125,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                 )),
                 eq_error_for(s, "system-eq"),
                 Some(controls(vec![
-                    status_text("On".into(), Tone::Good),
+                    value_words("On", Tone::Good),
                     Btn::quiet("eq-disable", "Turn off system EQ")
                         .disabled(busy)
                         .on_press(|s: &mut AppState| {
@@ -1451,7 +1214,7 @@ fn apo_rows(s: &AppState) -> Option<Vec<El>> {
                     "Equalizer APO was just turned on for {out_name}. It plays after the PC restarts."
                 )),
                 None,
-                Some(status_text("Restart".into(), Tone::Warn)),
+                Some(value_words("Restart", Tone::Warn)),
             ));
         }
     }
@@ -1529,37 +1292,24 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
     };
 
     let control = if s.pc.audio_ui.headphone_picker_open {
-        row()
-            .h(32.0)
-            .w(210.0)
-            .px(10.0)
-            .gap(6.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(control_fill())
-            .child(icon_search(13.0, fg_secondary()))
-            .child(
-                text_input(&s.pc.audio_ui.headphone_query, type_body())
-                    .key("eq-hp-search")
-                    .label("Search headphones")
-                    .autofocus()
-                    .single_line()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .color(FG)
-                    .placeholder("Search models", fg_tertiary())
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        &mut s.pc.audio_ui.headphone_query
-                    }))
-                    .on_input_key(|s: &mut AppState, ev, tx| {
-                        if ev.key == Key::Escape {
-                            s.pc.audio_ui.headphone_picker_open = false;
-                            tx.focus("eq-hp-pick", true);
-                            return true;
-                        }
-                        false
-                    }),
-            )
+        SearchField::new(
+            "eq-hp-search",
+            &s.pc.audio_ui.headphone_query,
+            "Search headphones",
+        )
+        .placeholder("Search models")
+        .width(slider_width(s))
+        .on_edit_with_key(
+            |s: &mut AppState| &mut s.pc.audio_ui.headphone_query,
+            |s: &mut AppState, ev, tx| {
+                if ev.key == Key::Escape {
+                    s.pc.audio_ui.headphone_picker_open = false;
+                    tx.focus("eq-hp-pick", true);
+                    return true;
+                }
+                false
+            },
+        )
     } else {
         let mut btns = Vec::new();
         if picked.is_some() {
@@ -1585,33 +1335,31 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         controls(btns)
     };
 
-    rows.push(device_row("Correction", Some(detail), err, Some(control)));
+    rows.push(device_row(
+        "Headphone profile",
+        Some(detail),
+        err,
+        Some(control),
+    ));
 
     if s.pc.audio_ui.headphone_picker_open {
         let query = s.pc.audio_ui.headphone_query.text.as_str();
-        let mut results = col()
-            .key("eq-hp-results")
-            .w_full()
-            .px(INSET_X)
-            .py(ROW_PAD_Y)
-            .gap(4.0)
-            .on_key(|s: &mut AppState, ev, tx| {
-                if ev.key == Key::Escape {
-                    s.pc.audio_ui.headphone_picker_open = false;
-                    tx.focus("eq-hp-pick", true);
-                    true
-                } else {
-                    false
-                }
-            });
+        let mut results =
+            col()
+                .key("eq-hp-results")
+                .w_full()
+                .py(MENU_PAD)
+                .on_key(|s: &mut AppState, ev, tx| {
+                    if ev.key == Key::Escape {
+                        s.pc.audio_ui.headphone_picker_open = false;
+                        tx.focus("eq-hp-pick", true);
+                        true
+                    } else {
+                        false
+                    }
+                });
         if s.pc.audio_ui.headphones_loading || s.pc.audio_ui.headphones_list.is_none() {
-            results = results.child(
-                text("Reading AutoEq’s list…")
-                    .font(type_detail())
-                    .color(fg_secondary())
-                    .w_full()
-                    .wrap(),
-            );
+            results = results.child(note_row("Reading AutoEq’s list…"));
         } else if let Some(list) = s.pc.audio_ui.headphones_list.as_ref() {
             if query.trim().is_empty() {
                 let msg = if s.pc.audio_ui.headphones_failed {
@@ -1624,34 +1372,21 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                         format_thousands(list.len())
                     )
                 };
-                results = results.child(
-                    text(msg)
-                        .font(type_detail())
-                        .color(fg_secondary())
-                        .w_full()
-                        .wrap(),
-                );
+                results = results.child(note_row(msg));
             } else {
                 let hits = filter_headphones(list, query);
                 if hits.is_empty() {
-                    results = results.child(
-                        text("No match")
-                            .font(type_detail())
-                            .color(fg_secondary())
-                            .w_full()
-                            .wrap(),
-                    );
+                    results = results.child(note_row("No match"));
                 } else {
                     for hp in hits {
                         let hp_clone = hp.clone();
                         let aria = format!("{} ({})", hp.name, hp.source);
-                        results = results.child(
+                        results = results.child(focus_rings(
                             row()
                                 .key(format!("eq-hp-opt-{}", hp.id))
                                 .role("button")
                                 .label(aria)
                                 .focusable(true)
-                                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .hit()
                                 .press_on_down()
                                 .press_scale(ROW_PRESS_SCALE)
@@ -1659,9 +1394,9 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                                 .w_full()
                                 .min_h(MENU_ROW_H)
                                 .px(MENU_ROW_PAD_X)
-                                .py(6.0)
-                                .gap(12.0)
-                                .radius(RADIUS_SMALL)
+                                .py(MENU_PAD)
+                                .gap(CONTROL_GAP)
+                                .radius(RADIUS_MENU_ROW)
                                 .justify_between()
                                 .center_y()
                                 .fill(TRANSPARENT)
@@ -1687,7 +1422,8 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
                                         .font(type_detail())
                                         .color(fg_secondary()),
                                 ),
-                        );
+                            RADIUS_MENU_ROW,
+                        ));
                     }
                 }
             }
@@ -1736,12 +1472,8 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
         Some(detail),
         eq_error_for(s, "compare"),
         Some(controls(vec![
-            status_text(
-                if comparing {
-                    "Bypassed".into()
-                } else {
-                    active_label.into()
-                },
+            value_words(
+                if comparing { "Bypassed" } else { active_label },
                 if comparing { Tone::Neutral } else { Tone::Good },
             ),
             Btn::quiet(
@@ -1760,7 +1492,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             "Headroom",
             Some("Exo lowers the level this much, so the boosts never clip.".into()),
             None,
-            Some(status_text(format!("{:.1} dB", eq.preamp), Tone::Neutral)),
+            Some(value_words(format!("{:.1} dB", eq.preamp), Tone::Neutral)),
         ));
     }
 
@@ -1786,7 +1518,7 @@ fn sound_rows(s: &AppState) -> Option<Vec<El>> {
             "Other outputs",
             Some(summary),
             None,
-            Some(status_text("Saved".into(), Tone::Neutral)),
+            Some(value_words("Saved", Tone::Neutral)),
         ));
     }
 
@@ -1815,11 +1547,13 @@ fn night_rows(s: &AppState) -> Option<Vec<El>> {
     )])
 }
 
-fn endpoint_panel(
+fn endpoint_section(
     s: &AppState,
     title: &'static str,
+    device_name: Option<String>,
     is_output: bool,
     ep: &exo_rpc::AudioEndpoint,
+    layers: &mut Vec<El>,
 ) -> El {
     let prefix = if is_output { "out" } else { "mic" };
     let formats = if is_output {
@@ -1844,136 +1578,6 @@ fn endpoint_panel(
     };
 
     let mut rows = Vec::new();
-    let picker_key = format!("audio-fmt-{prefix}");
-    let picker_open = s.pc.audio_ui.open_picker.as_deref() == Some(picker_key.as_str());
-
-    if let Some(offered) = formats
-        && offered.current.is_some()
-        && offered.formats.len() > 1
-    {
-        let current_key = offered.current.as_deref().unwrap_or("");
-        let current_label = offered
-            .formats
-            .iter()
-            .find(|f| f.key == current_key)
-            .map(|f| f.display_words())
-            .or_else(|| ep.format.as_ref().map(|f| f.display_words()))
-            .unwrap_or_else(|| current_key.to_string());
-        let trigger_key = format!("aud-fmt-btn-{prefix}");
-        let focus_opt = offered
-            .formats
-            .iter()
-            .find(|f| f.key == current_key)
-            .or_else(|| offered.formats.first())
-            .map(|f| format!("aud-fmt-opt-{prefix}-{}", f.key));
-        let pk = picker_key.clone();
-        let chevron = if picker_open {
-            icon_chevron_up(12.0, fg_secondary())
-        } else {
-            icon_chevron_down(12.0, fg_secondary())
-        };
-        let mut fmt_btn = Btn::quiet(trigger_key.clone(), current_label)
-            .icon(chevron)
-            .expanded(picker_open)
-            .on_press_tx(move |s: &mut AppState, tx| {
-                if picker_open {
-                    s.pc.audio_ui.open_picker = None;
-                } else {
-                    s.pc.audio_ui.open_picker = Some(pk.clone());
-                    if let Some(ref target) = focus_opt {
-                        tx.focus(target.clone(), true);
-                    }
-                }
-            });
-        if picker_open {
-            fmt_btn = fmt_btn.on_key(|s: &mut AppState, ev, _| {
-                if ev.key == Key::Escape {
-                    s.pc.audio_ui.open_picker = None;
-                    true
-                } else {
-                    false
-                }
-            });
-        }
-        rows.push(device_row("Format", None, fmt_err, Some(fmt_btn)));
-        if picker_open {
-            let mut list = col()
-                .key(format!("aud-fmt-picker-{prefix}"))
-                .w_full()
-                .max_h(180.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .scroll_fade(ScrollFade::strength(10.0).with_end(ScrollFade::strength(16.0)))
-                .gap(2.0);
-            for opt in &offered.formats {
-                let selected = opt.key == current_key;
-                let k = opt.key.clone();
-                let words = opt.display_words();
-                let trig = trigger_key.clone();
-                let mut item = row()
-                    .key(format!("aud-fmt-opt-{prefix}-{}", opt.key))
-                    .role("button")
-                    .label(words.clone())
-                    .checked(selected)
-                    .focusable(true)
-                    .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                    .hit()
-                    .press_on_down()
-                    .press_scale(ROW_PRESS_SCALE)
-                    .cursor(Cursor::Pointer)
-                    .w_full()
-                    .min_h(MENU_ROW_H)
-                    .px(MENU_ROW_PAD_X)
-                    .gap(8.0)
-                    .justify_between()
-                    .center_y()
-                    .radius(RADIUS_SMALL)
-                    .fill(if selected {
-                        selected_fill()
-                    } else {
-                        TRANSPARENT
-                    })
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .hover_motion(MOTION_IN, MOTION_OUT)
-                    .motion(MOTION_OUT)
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        s.set_audio_format(is_output, k.clone());
-                        tx.focus(trig.clone(), true);
-                    })
-                    .child(text(words).font(type_detail()).color(FG));
-                if selected {
-                    item = item.child(icon_check(13.0, FG));
-                }
-                list = list.child(item);
-            }
-            let trig_esc = trigger_key.clone();
-            rows.push(
-                col()
-                    .w_full()
-                    .px(INSET_X)
-                    .py(ROW_PAD_Y)
-                    .on_key(move |s: &mut AppState, ev, tx| {
-                        if ev.key == Key::Escape {
-                            s.pc.audio_ui.open_picker = None;
-                            tx.focus(trig_esc.clone(), true);
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .child(list.exo_scroll_bar()),
-            );
-        }
-    } else if let Some(ref fmt) = ep.format {
-        rows.push(device_row(
-            "Format",
-            None,
-            fmt_err,
-            Some(status_text(fmt.display_words(), Tone::Neutral)),
-        ));
-    }
 
     if let Some(ep_vol) = ep.volume {
         let dragging = if is_output {
@@ -1986,7 +1590,7 @@ fn endpoint_panel(
         let slider = slider_track(
             format!("aud-vol-slider-{prefix}"),
             format!("{title} volume"),
-            150.0,
+            slider_width(s),
             shown_frac,
             dragging.is_some(),
             false,
@@ -2028,13 +1632,67 @@ fn endpoint_panel(
             "Volume",
             None,
             vol_err,
-            Some(
-                row().gap(10.0).center_y().child(slider).child(
-                    text(format!("{shown}%"))
-                        .font(type_detail())
-                        .color(fg_secondary()),
-                ),
-            ),
+            Some(slider_with_value(
+                slider,
+                value_field(shown.to_string(), Some("%")),
+            )),
+        ));
+    }
+
+    let picker_key = format!("audio-fmt-{prefix}");
+    let picker_open = s.pc.audio_ui.open_picker.as_deref() == Some(picker_key.as_str());
+
+    if let Some(offered) = formats
+        && offered.current.is_some()
+        && offered.formats.len() > 1
+    {
+        let current_key = offered.current.as_deref().unwrap_or("");
+        let current_label = offered
+            .formats
+            .iter()
+            .find(|f| f.key == current_key)
+            .map(|f| f.display_words())
+            .or_else(|| ep.format.as_ref().map(|f| f.display_words()))
+            .unwrap_or_else(|| current_key.to_string());
+        let trigger_key = format!("aud-fmt-btn-{prefix}");
+        let pk = picker_key.clone();
+        let trigger = select_trigger(
+            SelectTrigger::new(
+                trigger_key.clone(),
+                format!("{title} format"),
+                current_label,
+            )
+            .open(picker_open),
+            move |s: &mut AppState, _| {
+                s.pc.audio_ui.open_picker = if picker_open { None } else { Some(pk.clone()) };
+            },
+        );
+        rows.push(device_row("Format", None, fmt_err, Some(trigger)));
+        if picker_open {
+            layers.extend(select_menu_layers(SelectMenuSpec {
+                id: format!("aud-fmt-{prefix}"),
+                trigger_key,
+                selected: current_key.to_string(),
+                options: offered
+                    .formats
+                    .iter()
+                    .map(|f| SelectOption::new(f.key.clone(), f.display_words()))
+                    .collect(),
+                width: SELECT_MENU_W,
+                align: Align::End,
+                gamepad_focus: false,
+                on_select: Rc::new(move |s: &mut AppState, key: &str, _| {
+                    s.set_audio_format(is_output, key.to_string());
+                }),
+                on_dismiss: Rc::new(|s: &mut AppState, _| s.pc.audio_ui.open_picker = None),
+            }));
+        }
+    } else if let Some(ref fmt) = ep.format {
+        rows.push(device_row(
+            "Format",
+            None,
+            fmt_err,
+            Some(value_words(fmt.display_words(), Tone::Neutral)),
         ));
     }
 
@@ -2053,10 +1711,10 @@ fn endpoint_panel(
         ));
     }
 
-    device_panel(title, rows)
+    detail_section(title, device_name, rows)
 }
 
-fn voice_panel(s: &AppState) -> Option<El> {
+fn voice_section(s: &AppState) -> Option<El> {
     let voice = &s.pc.audio.as_ref()?.voice;
     let rows = vec![
         device_row(
@@ -2069,17 +1727,58 @@ fn voice_panel(s: &AppState) -> Option<El> {
             "Talks by",
             None,
             None,
-            Some(status_text(
+            Some(value_words(
                 if voice.push_to_talk {
-                    "Push to talk".into()
+                    "Push to talk"
                 } else {
-                    "Voice activity".into()
+                    "Voice activity"
                 },
                 Tone::Neutral,
             )),
         ),
     ];
-    Some(device_panel("Exo Voice", rows))
+    Some(detail_section("Exo Voice", None, rows))
+}
+
+fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<El> {
+    let audio = s.pc.audio.as_ref();
+    let out_ep = audio.and_then(|a| a.output.as_ref()).filter(|_| has_output);
+    let mic_ep = audio.and_then(|a| a.mic.as_ref()).filter(|_| has_mic);
+    let mut metrics = Vec::new();
+    if let Some(vol) = out_ep.and_then(|e| e.volume) {
+        let muted = out_ep.and_then(|e| e.muted).unwrap_or(false);
+        metrics.push(
+            Metric::new("Volume", vol.to_string())
+                .unit("%")
+                .detail(if muted { "Muted" } else { "Output" })
+                .build(),
+        );
+    }
+    if let Some(fmt) = out_ep.and_then(|e| e.format.as_ref()) {
+        let words = fmt.rate_khz();
+        let (value, unit) = words.split_once(' ').unwrap_or((words.as_str(), ""));
+        let channels = match fmt.channels {
+            1 => "mono".to_string(),
+            2 => "stereo".to_string(),
+            n => format!("{n} channels"),
+        };
+        metrics.push(
+            Metric::new("Format", value)
+                .unit(unit)
+                .detail(format!("{}-bit {channels}", fmt.bits))
+                .build(),
+        );
+    }
+    if let Some(vol) = mic_ep.and_then(|e| e.volume) {
+        let muted = mic_ep.and_then(|e| e.muted).unwrap_or(false);
+        metrics.push(
+            Metric::new("Microphone", vol.to_string())
+                .unit("%")
+                .detail(if muted { "Muted" } else { "Input level" })
+                .build(),
+        );
+    }
+    metrics
 }
 
 pub fn audio_page(
@@ -2087,83 +1786,96 @@ pub fn audio_page(
     output: Option<&PeripheralCard>,
     mic: Option<&PeripheralCard>,
     display_name: String,
-    status: String,
     scale: f32,
 ) -> El {
-    let img_url =
-        s.pc.device_images
-            .get("audio:worn")
-            .or_else(|| output.and_then(|d| s.pc.device_images.get(&d.id)));
-    let flight_id = output.or(mic).map(|d| format!("device-media-{}", d.id));
-    let media = device_hero_media(
-        img_url.and_then(|u| s.device_image(u, scale)),
-        exo_kit::icon_volume(64.0, fg_secondary()),
-        flight_id,
-    );
-
-    let out_ep = s.pc.audio.as_ref().and_then(|a| a.output.as_ref());
-    let mut stats = Vec::new();
-    if let Some(o) = output {
-        stats.push(("Playing on", o.name.clone()));
-    }
-    if let Some(m) = mic {
-        stats.push(("Microphone", m.name.clone()));
-    }
-    if let Some(fmt) = out_ep.and_then(|e| e.format.as_ref()) {
-        stats.push(("Format", fmt.rate_khz()));
-    }
-    if let Some(vol) = out_ep.and_then(|e| e.volume) {
-        let val = if out_ep.and_then(|e| e.muted).unwrap_or(false) {
-            "Muted".to_string()
-        } else {
-            format!("{vol}%")
-        };
-        stats.push(("Volume", val));
-    }
-
+    let shown = output.or(mic);
     let worn = output.is_some_and(|o| {
         o.model.as_deref() != Some("speakers") && o.model.as_deref() != Some("monitor")
     });
 
-    let mut col_a = Vec::new();
-    let mut col_b = Vec::new();
-    let mut sound = Vec::new();
+    let mut sections = Vec::new();
+    sections.extend(port_advice_row(shown.and_then(|d| d.port.as_ref())));
     if let Some(rows) = apo_rows(s) {
-        sound.extend(rows);
+        sections.push(detail_section("Equalizer", None, rows));
     }
     if worn && let Some(rows) = headphone_rows(s) {
-        sound.extend(rows);
+        sections.push(detail_section("Correction", None, rows));
     }
-    if let Some(rows) = sound_rows(s) {
-        sound.extend(rows);
+    let mut profiles = sound_rows(s).unwrap_or_default();
+    profiles.extend(night_rows(s).unwrap_or_default());
+    if !profiles.is_empty() {
+        sections.push(detail_section("Sound", None, profiles));
     }
-    if let Some(rows) = night_rows(s) {
-        sound.extend(rows);
+    let mut layers = Vec::new();
+    if let (Some(card), Some(ep)) = (output, s.pc.audio.as_ref().and_then(|a| a.output.as_ref())) {
+        sections.push(endpoint_section(
+            s,
+            "Output",
+            Some(card.name.clone()),
+            true,
+            ep,
+            &mut layers,
+        ));
     }
-    if !sound.is_empty() {
-        col_a.push(device_panel("Sound", sound));
+    if let (Some(card), Some(ep)) = (mic, s.pc.audio.as_ref().and_then(|a| a.mic.as_ref())) {
+        sections.push(endpoint_section(
+            s,
+            "Microphone",
+            Some(card.name.clone()),
+            false,
+            ep,
+            &mut layers,
+        ));
     }
-    if let (Some(_), Some(ep)) = (output, s.pc.audio.as_ref().and_then(|a| a.output.as_ref())) {
-        col_a.push(endpoint_panel(s, "Output", true, ep));
-    }
-    if let (Some(_), Some(ep)) = (mic, s.pc.audio.as_ref().and_then(|a| a.mic.as_ref())) {
-        col_b.push(endpoint_panel(s, "Microphone", false, ep));
-    }
-    if let Some(p) = voice_panel(s) {
-        col_b.push(p);
+    sections.extend(voice_section(s));
+
+    let metrics = audio_metrics(s, output.is_some(), mic.is_some());
+    let (max_w, max_h) = product_bounds(s, &display_name, !metrics.is_empty());
+    let picture = shown
+        .and_then(|d| crate::pc_devices::product_picture_url(s, d))
+        .and_then(|u| s.product_picture(u, scale));
+    let mut product = product_element(
+        "dev-hero".into(),
+        picture,
+        crate::pc_devices::device_fallback_icon("audio", shown.and_then(|d| d.role.as_deref())),
+        max_w,
+        max_h,
+        &[],
+    );
+    if let Some(card) = shown {
+        product = product
+            .matched(format!("device-media-{}", card.id))
+            .motion(MOTION_FLIGHT);
     }
 
-    device_page_shell_columns_no_rescan(
-        DevicePageHeader {
+    let meta = shown
+        .map(|d| {
+            let line = crate::pc_devices::connection_line(d);
+            if d.name == display_name {
+                line
+            } else {
+                format!("{line} · {}", d.name)
+            }
+        })
+        .unwrap_or_default();
+
+    detail_page(
+        s,
+        DetailPage {
             key: "room-devices-audio",
             name: display_name,
-            status,
-            media,
-            stats,
-            credit: Some("Corrections by AutoEq, sound by Equalizer APO"),
+            tone: shown.map_or(Tone::Good, crate::pc_devices::device_tone),
+            meta,
+            metrics,
+            product,
+            sections,
+            footnote: Some(footnote(
+                "Corrections by AutoEq, sound by Equalizer APO",
+                icon_heart(16.0, fg_tertiary()),
+            )),
+            pending: None,
+            layers,
         },
-        col_a,
-        col_b,
         |s| {
             s.pc.selected_device_id = None;
             s.pc.audio_ui.open_picker = None;

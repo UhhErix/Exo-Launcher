@@ -1,7 +1,10 @@
-use crate::devices_audio::{
-    DevicePageHeader, device_hero_media, device_page_shell_columns_no_rescan, device_panel,
-    device_row, device_row_compact, device_switch_press, format_thousands,
+use crate::devices_audio::format_thousands;
+use crate::devices_stage::{
+    DetailPage, Marker, detail_page, detail_section, device_row, device_switch_press, port_advice,
+    port_advice_row, product_bounds, product_element, row_below, segmented, slider_width,
+    value_words,
 };
+use crate::shell::release_slider;
 use crate::state::{AppState, HostStatus};
 use exo_hid_devices::auto_profiles::{
     AntiCheatClass, AutoProfileEngine, AutoSwitchDecision, GameProfileRule, MouseRemapMode,
@@ -16,17 +19,19 @@ use exo_hid_devices::{
     dev_mock_devices,
 };
 use exo_kit::{
-    Btn, CONTROL_GAP, Chip, FG, INSET_X, ListRow, ROW_PAD_Y, Tone, chip_row, controls, fg_tertiary,
-    icon_mouse, list_section, status_text, type_control,
+    Btn, Chip, ListRow, MOTION_FLIGHT, Metric, PendingBar, Tone, chip_row, controls, divider,
+    number_badge, slider_range, slider_with_value, value_field,
 };
 use exo_rpc::{
     ActionResult, METHOD_MOUSE_PROFILES_GET, METHOD_MOUSE_PROFILES_SET, MouseDataReply,
     PeripheralCard,
 };
-use rune::{El, col, row, text};
+use rune::{El, col};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+const TOP_DOWN_ASPECT: f32 = 0.7;
+const MOUSE_MARKERS: &[(usize, f32, f32)] = &[(1, 0.24, 0.24), (2, 0.76, 0.24)];
 const RECEIVER_LED_CHOICES: &[(&str, &str)] = &[
     ("#FFFFFF", "White"),
     ("#3DD68C", "Green"),
@@ -46,6 +51,7 @@ pub struct NativeMouseUiState {
     pub selected_index: usize,
     pub profiles: Vec<NamedMouseProfile>,
     pub active_profile_id: String,
+    pub flash_profile_id: String,
     pub game_rules: Vec<GameProfileRule>,
     pub auto_engine: AutoProfileEngine,
     pub rate_limiter: HidWriteRateLimiter,
@@ -68,6 +74,7 @@ impl Default for NativeMouseUiState {
             selected_index: 0,
             profiles: Vec::new(),
             active_profile_id: String::new(),
+            flash_profile_id: String::new(),
             game_rules: Vec::new(),
             auto_engine: AutoProfileEngine::new(MouseConfig::default(), 500),
             rate_limiter: HidWriteRateLimiter::default(),
@@ -117,6 +124,7 @@ impl NativeMouseUiState {
             selected_index: 0,
             profiles,
             active_profile_id: "profile-default".into(),
+            flash_profile_id: "profile-default".into(),
             game_rules: rules,
             auto_engine,
             rate_limiter: HidWriteRateLimiter::default(),
@@ -159,6 +167,7 @@ impl NativeMouseUiState {
         if let Some(dev) = self.devices.get(index).cloned() {
             self.profiles = default_named_profiles(&dev.config, &dev.capabilities);
             self.active_profile_id = "profile-default".into();
+            self.flash_profile_id = "profile-default".into();
             self.game_rules = default_game_rules(&dev.config, &dev.capabilities);
             self.auto_engine = AutoProfileEngine::new(dev.config.clone(), 500);
             self.auto_engine.set_applied_state(dev.config.clone());
@@ -244,6 +253,7 @@ impl NativeMouseUiState {
                 {
                     prof.config = target;
                 }
+                self.flash_profile_id = self.active_profile_id.clone();
                 self.dirty_flash = false;
                 self.notice = Some("Saved profile to your mouse.".into());
             }
@@ -258,6 +268,13 @@ impl NativeMouseUiState {
         let cfg = prof.config.clone();
         self.apply_edit(now, WritePersistence::VolatileRam, |c| *c = cfg);
         self.run_mock_polling_sample();
+    }
+
+    pub fn saved_on_mouse(&self) -> Option<&MouseConfig> {
+        self.profiles
+            .iter()
+            .find(|p| p.id == self.flash_profile_id)
+            .map(|p| &p.config)
     }
 
     pub fn simulate_game_focus(&mut self, game_id: Option<&str>) {
@@ -434,590 +451,686 @@ fn format_hz(hz: u16) -> String {
     }
 }
 
-fn mouse_row(label: impl Into<String>, detail: Option<impl Into<String>>, control: El) -> El {
-    device_row_compact(label, detail.map(Into::into), None, Some(control))
+fn port_class_words(class: UsbPortClass) -> (&'static str, Tone) {
+    match class {
+        UsbPortClass::CpuDirect => ("CPU-direct USB", Tone::Good),
+        UsbPortClass::Chipset => ("Chipset USB", Tone::Warn),
+        UsbPortClass::ExternalHub => ("External hub", Tone::Bad),
+        UsbPortClass::Unknown => ("USB port", Tone::Neutral),
+    }
 }
 
-fn mouse_panel_block(child: El) -> El {
-    col().w_full().px(INSET_X).py(ROW_PAD_Y).child(child)
+fn changed_fields(now: &MouseConfig, saved: &MouseConfig) -> usize {
+    let stages = now.dpi_stages.len().max(saved.dpi_stages.len());
+    let stage_edits = (0..stages)
+        .filter(|&i| now.dpi_stages.get(i).map(|s| s.dpi) != saved.dpi_stages.get(i).map(|s| s.dpi))
+        .count();
+    stage_edits
+        + [
+            now.active_dpi_stage != saved.active_dpi_stage,
+            now.polling_hz != saved.polling_hz,
+            now.lod != saved.lod,
+            now.motion_sync != saved.motion_sync,
+            now.angle_snapping != saved.angle_snapping,
+            now.ripple_control != saved.ripple_control,
+            now.sensor_rotation_deg != saved.sensor_rotation_deg,
+            now.debounce_ms != saved.debounce_ms,
+            now.click_mode_left != saved.click_mode_left,
+            now.click_mode_right != saved.click_mode_right,
+            !now.receiver_led_hex
+                .eq_ignore_ascii_case(&saved.receiver_led_hex),
+        ]
+        .into_iter()
+        .filter(|changed| *changed)
+        .count()
+}
+
+fn save_to_mouse(s: &mut AppState) {
+    s.pc.mouse_ui
+        .apply_edit(Instant::now(), WritePersistence::CommitFlash, |_| {});
+    s.persist_mouse_profiles_to_host();
+}
+
+fn discard_mouse_changes(s: &mut AppState) {
+    let ui = &mut s.pc.mouse_ui;
+    let id = ui.flash_profile_id.clone();
+    ui.activate_named_profile(&id, Instant::now());
+    let reverted = ui
+        .active_device()
+        .zip(ui.saved_on_mouse())
+        .is_some_and(|(device, saved)| changed_fields(&device.config, saved) == 0);
+    if reverted {
+        ui.dirty_flash = false;
+        ui.notice = None;
+    }
+}
+
+fn edit_ram(s: &mut AppState, edit: impl FnOnce(&mut MouseConfig)) {
+    s.pc.mouse_ui
+        .apply_edit(Instant::now(), WritePersistence::VolatileRam, edit);
+}
+
+fn step_button(
+    key: &'static str,
+    words: String,
+    name: String,
+    disabled: bool,
+    edit: impl Fn(&mut MouseConfig) + 'static,
+) -> El {
+    Btn::quiet(key, words)
+        .aria_label(name)
+        .disabled(disabled)
+        .on_press(move |s: &mut AppState| edit_ram(s, |c| edit(c)))
+}
+
+fn set_active_dpi(config: &mut MouseConfig, change: impl FnOnce(u32) -> u32) {
+    let idx = config.active_dpi_stage as usize;
+    if let Some(stage) = config.dpi_stages.get_mut(idx) {
+        stage.dpi = change(stage.dpi);
+    }
 }
 
 pub(crate) fn mouse_page(
     s: &AppState,
     dev: &PeripheralCard,
     display_name: String,
-    status_line: String,
     scale: f32,
 ) -> El {
     let ui = &s.pc.mouse_ui;
     let is_standalone = s.status == HostStatus::Standalone;
+    let picture =
+        crate::pc_devices::product_picture_url(s, dev).and_then(|u| s.product_picture(u, scale));
+    let top_down = picture
+        .as_ref()
+        .is_some_and(|p| p.aspect() <= TOP_DOWN_ASPECT);
     let Some(active) = ui.active_device() else {
         let empty_detail = if is_standalone {
             "Connect a supported mouse or pick a sample mouse."
         } else {
             "Connect a supported mouse to configure it here."
         };
-        return device_page_shell_columns_no_rescan(
-            DevicePageHeader {
+        let (max_w, max_h) = product_bounds(s, &display_name, false);
+        return detail_page(
+            s,
+            DetailPage {
                 key: "room-devices-mouse",
                 name: display_name,
-                status: status_line,
-                media: device_hero_media(
+                tone: crate::pc_devices::device_tone(dev),
+                meta: crate::pc_devices::connection_line(dev),
+                metrics: Vec::new(),
+                product: product_element(
+                    "dev-hero".into(),
+                    picture,
+                    crate::pc_devices::device_fallback_icon("mouse", None),
+                    max_w,
+                    max_h,
+                    &[],
+                )
+                .matched(format!("device-media-{}", dev.id))
+                .motion(MOTION_FLIGHT),
+                sections: vec![detail_section(
+                    "Mouse",
                     None,
-                    icon_mouse(56.0, fg_tertiary()),
-                    Some(format!("device-media-{}", dev.id)),
-                ),
-                stats: Vec::new(),
-                credit: None,
-            },
-            vec![device_panel(
-                "Mouse",
-                vec![device_row(
-                    "No supported mouse detected",
-                    Some(empty_detail.into()),
-                    None,
-                    None,
+                    vec![device_row(
+                        "No supported mouse detected",
+                        Some(empty_detail.into()),
+                        None,
+                        None,
+                    )],
                 )],
-            )],
-            Vec::new(),
+                footnote: None,
+                pending: None,
+                layers: Vec::new(),
+            },
             |s: &mut AppState| s.close_mouse_page(),
         );
     };
 
     let cfg = &active.config;
     let caps = &active.capabilities;
-    let hero_img =
-        s.pc.device_images
-            .get(&dev.id)
-            .and_then(|u| s.device_image(u, scale));
-    let media = device_hero_media(
-        hero_img,
-        icon_mouse(56.0, fg_tertiary()),
-        Some(format!("device-media-{}", dev.id)),
-    );
+    let saved = ui.saved_on_mouse();
+    let was = |read: &dyn Fn(&MouseConfig) -> Option<String>| -> Option<String> {
+        let saved = saved.filter(|_| ui.dirty_flash)?;
+        let from = read(saved)?;
+        (Some(&from) != read(cfg).as_ref()).then(|| format!("Changed from {from}"))
+    };
 
-    let mut stats = vec![
-        ("DPI", format!("{}", cfg.active_dpi())),
-        ("Polling", format_hz(cfg.polling_hz)),
-        ("LOD", cfg.lod.label().into()),
-    ];
-    if let Some(b) = active.battery_pct.or(dev.battery.map(|x| x.round() as u8)) {
-        stats.push(("Battery", format!("{b}%")));
-    }
-    if !active.firmware.is_empty() {
-        stats.push(("Firmware", active.firmware.clone()));
-    }
-    stats.push((
-        "Port",
-        match active.usb_topology.port_class {
-            UsbPortClass::CpuDirect => "CPU-direct USB".into(),
-            UsbPortClass::Chipset => "Chipset USB".into(),
-            UsbPortClass::ExternalHub => "External hub".into(),
-            UsbPortClass::Unknown => "USB".into(),
-        },
-    ));
-
-    let mut col_a = Vec::new();
-    let mut col_b = Vec::new();
-
+    let mut sections = Vec::new();
+    let mut alerts = Vec::new();
+    alerts.extend(port_advice_row(dev.port.as_ref()));
     if let Some(ref err) = ui.write_error {
-        col_a.push(
-            list_section(
-                None,
-                None,
-                vec![
-                    ListRow::new("Changes paused")
-                        .error(Some(err.clone()))
-                        .control(Btn::quiet("mouse-clear-err", "Dismiss").on_press(
-                            |s: &mut AppState| {
-                                s.pc.mouse_ui.write_error = None;
-                            },
-                        ))
-                        .build(),
-                ],
-            )
-            .key("mouse-write-error"),
+        alerts.push(
+            ListRow::new("Changes paused")
+                .key("mouse-write-error")
+                .error(Some(err.clone()))
+                .control(
+                    Btn::quiet("mouse-clear-err", "Dismiss").on_press(|s: &mut AppState| {
+                        s.pc.mouse_ui.write_error = None;
+                    }),
+                )
+                .build(),
         );
     }
-
     if let Some(ref note) = ui.notice {
-        let badge_label = if note.starts_with("Saved") {
+        let badge = if note.starts_with("Saved") {
             "Saved"
         } else {
             "Updated"
         };
-        col_a.push(
-            list_section(
-                None,
-                None,
-                vec![
-                    ListRow::new(note.clone())
-                        .control(status_text(badge_label.into(), Tone::Good))
-                        .build(),
-                ],
-            )
-            .key("mouse-notice"),
+        alerts.push(
+            ListRow::new(note.clone())
+                .key("mouse-notice")
+                .control(value_words(badge, Tone::Good))
+                .build(),
         );
     }
-
-    if is_standalone && active.is_mock {
-        let model_chips = chip_row(ui.devices.iter().enumerate().map(|(idx, m)| {
-            let is_sel = idx == ui.selected_index;
-            Chip::new(format!("mouse-mock-{idx}"), m.model_name.clone(), is_sel).on_press(
-                move |s: &mut AppState| {
-                    s.pc.mouse_ui.select_device(idx);
-                },
-            )
-        }))
-        .flex_wrap();
-        col_a.push(device_panel(
-            "Sample mice",
-            vec![
-                mouse_row(
-                    "Preview supported models",
-                    Some("Try mouse settings without changing connected hardware."),
-                    status_text("Preview".into(), Tone::Neutral),
-                ),
-                mouse_panel_block(model_chips),
-            ],
-        ));
+    if !alerts.is_empty() {
+        sections.push(col().w_full().children(alerts));
     }
 
-    let profile_chips = chip_row(ui.profiles.iter().map(|p| {
-        let pid = p.id.clone();
-        let is_sel = ui.active_profile_id == p.id;
-        Chip::new(format!("mouse-prof-{}", p.id), p.name.clone(), is_sel).on_press(
-            move |s: &mut AppState| {
-                s.pc.mouse_ui.activate_named_profile(&pid, Instant::now());
-            },
-        )
-    }))
-    .flex_wrap();
-    let save_row = ListRow::new(if ui.dirty_flash {
-        "Unsaved changes"
+    let sample = if is_standalone && active.is_mock {
+        let models = chip_row(ui.devices.iter().enumerate().map(|(idx, m)| {
+            let is_selected = idx == ui.selected_index;
+            Chip::new(
+                format!("mouse-mock-{idx}"),
+                m.model_name.clone(),
+                is_selected,
+            )
+            .on_press(move |s: &mut AppState| {
+                s.pc.mouse_ui.select_device(idx);
+            })
+        }))
+        .w_full();
+        Some(detail_section(
+            "Sample mice",
+            Some("Preview".into()),
+            vec![
+                ListRow::new("Preview supported models")
+                    .detail(Some(
+                        "Try mouse settings without changing connected hardware.",
+                    ))
+                    .build_stacked(models),
+            ],
+        ))
     } else {
-        "Saved on your mouse"
-    })
-    .detail(Some(if ui.dirty_flash {
-        "Active now — save to keep these settings after unplugging."
-    } else {
-        "Your onboard mouse memory matches these settings."
-    }))
-    .control(controls(vec![
-        Btn::primary("mouse-save-flash", "Save to mouse")
-            .disabled(!ui.dirty_flash)
+        None
+    };
+
+    let profiles = segmented(
+        "mouse-prof",
+        "Mouse profile",
+        ui.active_profile_id.clone(),
+        ui.profiles
+            .iter()
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect(),
+        false,
+        |s, id| {
+            s.pc.mouse_ui.activate_named_profile(id, Instant::now());
+        },
+    );
+    let mut save_controls = Vec::new();
+    if !ui.dirty_flash {
+        save_controls.push(
+            Btn::quiet("mouse-save-flash", "Save to mouse")
+                .disabled(true)
+                .on_press(save_to_mouse),
+        );
+    }
+    save_controls.push(
+        Btn::quiet("mouse-reset", "Reset")
+            .aria_label("Reset to the default profile")
             .on_press(|s: &mut AppState| {
                 s.pc.mouse_ui
-                    .apply_edit(Instant::now(), WritePersistence::CommitFlash, |_| {});
-                s.persist_mouse_profiles_to_host();
+                    .activate_named_profile("profile-default", Instant::now());
             }),
-        Btn::quiet("mouse-reset", "Reset").on_press(|s: &mut AppState| {
-            s.pc.mouse_ui
-                .activate_named_profile("profile-default", Instant::now());
-        }),
-    ]))
-    .build();
-    col_a.push(device_panel(
+    );
+    let profiles_section = detail_section(
         "Profiles",
-        vec![mouse_panel_block(profile_chips), save_row],
-    ));
-
-    let mut dpi_rows = Vec::new();
-    let stage_chips = chip_row(cfg.dpi_stages.iter().enumerate().map(|(idx, st)| {
-        let is_sel = cfg.active_dpi_stage as usize == idx;
-        Chip::new(
-            format!("mouse-dpi-stage-{idx}"),
-            format!("Stage {} · {}", idx + 1, st.dpi),
-            is_sel,
-        )
-        .on_press(move |s: &mut AppState| {
-            s.pc.mouse_ui
-                .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                    c.active_dpi_stage = idx as u8;
-                });
-        })
-    }))
-    .flex_wrap();
-    dpi_rows.push(mouse_panel_block(stage_chips));
+        None,
+        vec![
+            row_below(profiles),
+            divider(),
+            ListRow::new(if ui.dirty_flash {
+                "Unsaved changes"
+            } else {
+                "Saved on your mouse"
+            })
+            .detail(Some(if ui.dirty_flash {
+                "Active now — save to keep these settings after unplugging."
+            } else {
+                "Your onboard mouse memory matches these settings."
+            }))
+            .control(controls(save_controls))
+            .build(),
+        ],
+    );
 
     let step = caps.dpi_step.max(50);
     let active_dpi = cfg.active_dpi();
+    let stage_index = cfg.active_dpi_stage as usize;
     let at_min_dpi = active_dpi <= caps.min_dpi;
     let at_max_dpi = active_dpi >= caps.max_dpi;
-    let dpi_controls = row()
-        .w_full()
-        .flex_wrap()
-        .gap(CONTROL_GAP)
-        .center_y()
-        .child(
-            Btn::quiet("mouse-dpi-minus-big", "−200")
-                .aria_label("Decrease DPI by 200")
-                .compact()
-                .disabled(at_min_dpi)
-                .on_press(move |s: &mut AppState| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            let idx = c.active_dpi_stage as usize;
-                            if let Some(st) = c.dpi_stages.get_mut(idx) {
-                                st.dpi = st.dpi.saturating_sub(200);
-                            }
-                        });
-                }),
-        )
-        .child(
-            Btn::quiet("mouse-dpi-minus", format!("−{step}"))
-                .aria_label(format!("Decrease DPI by {step}"))
-                .compact()
-                .disabled(at_min_dpi)
-                .on_press(move |s: &mut AppState| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            let idx = c.active_dpi_stage as usize;
-                            if let Some(st) = c.dpi_stages.get_mut(idx) {
-                                st.dpi = st.dpi.saturating_sub(step);
-                            }
-                        });
-                }),
-        )
-        .child(
-            text(format!("{active_dpi} DPI"))
-                .font(type_control())
-                .color(FG),
-        )
-        .child(
-            Btn::quiet("mouse-dpi-plus", format!("+{step}"))
-                .aria_label(format!("Increase DPI by {step}"))
-                .compact()
-                .disabled(at_max_dpi)
-                .on_press(move |s: &mut AppState| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            let idx = c.active_dpi_stage as usize;
-                            if let Some(st) = c.dpi_stages.get_mut(idx) {
-                                st.dpi = st.dpi.saturating_add(step);
-                            }
-                        });
-                }),
-        )
-        .child(
-            Btn::quiet("mouse-dpi-plus-big", "+200")
-                .aria_label("Increase DPI by 200")
-                .compact()
-                .disabled(at_max_dpi)
-                .on_press(move |s: &mut AppState| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            let idx = c.active_dpi_stage as usize;
-                            if let Some(st) = c.dpi_stages.get_mut(idx) {
-                                st.dpi = st.dpi.saturating_add(200);
-                            }
-                        });
-                }),
-        );
-    dpi_rows.push(
-        ListRow::new("Active stage DPI")
-            .detail(Some(format!("Adjusts in {step} DPI steps.")))
-            .build_stacked(dpi_controls),
+    let (min_dpi, max_dpi) = (caps.min_dpi, caps.max_dpi);
+    let snap_dpi = move |ratio: f32| -> u32 {
+        let raw = min_dpi as f32 + ratio * max_dpi.saturating_sub(min_dpi) as f32;
+        let steps = (raw / step as f32).round() as u32;
+        (steps * step).clamp(min_dpi, max_dpi)
+    };
+    let span = (max_dpi.saturating_sub(min_dpi) as f32).max(1.0);
+    let dpi_track = release_slider(
+        s,
+        "mouse-dpi-slider",
+        "Active stage DPI",
+        slider_width(s),
+        active_dpi.saturating_sub(min_dpi) as f32 / span,
+        false,
+        move |s: &mut AppState, ratio| {
+            let next = snap_dpi(ratio);
+            edit_ram(s, |c| set_active_dpi(c, |_| next));
+        },
     );
-
+    let dpi_track = slider_range(
+        dpi_track,
+        f64::from(active_dpi),
+        f64::from(min_dpi),
+        f64::from(max_dpi),
+        f64::from(step),
+        true,
+        move |s: &mut AppState, value| {
+            let next = value.round().clamp(f64::from(min_dpi), f64::from(max_dpi)) as u32;
+            edit_ram(s, |c| set_active_dpi(c, |_| next));
+        },
+    );
+    let stages = segmented(
+        "mouse-dpi-stage",
+        "DPI stage",
+        stage_index.to_string(),
+        cfg.dpi_stages
+            .iter()
+            .enumerate()
+            .map(|(idx, st)| (idx.to_string(), st.dpi.to_string()))
+            .collect(),
+        false,
+        |s, value| {
+            if let Ok(idx) = value.parse() {
+                edit_ram(s, |c| c.active_dpi_stage = idx);
+            }
+        },
+    );
     let can_add_stage = cfg.dpi_stages.len() < caps.max_dpi_stages as usize;
     let can_remove_stage = cfg.dpi_stages.len() > 1;
-    dpi_rows.push(mouse_panel_block(
-        row()
-            .w_full()
-            .justify_end()
-            .gap(CONTROL_GAP)
-            .child(
-                Btn::quiet("mouse-dpi-add", "Add stage")
-                    .compact()
-                    .disabled(!can_add_stage)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| {
-                                let next_dpi = c.active_dpi().saturating_add(400);
-                                let color = STAGE_COLORS[c.dpi_stages.len() % STAGE_COLORS.len()];
-                                c.dpi_stages.push(DpiStage {
-                                    dpi: next_dpi,
-                                    color: color.into(),
-                                });
-                            },
-                        );
-                    }),
-            )
-            .child(
-                Btn::quiet("mouse-dpi-remove", "Remove stage")
-                    .compact()
-                    .disabled(!can_remove_stage)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| {
-                                if c.dpi_stages.len() > 1 {
-                                    let idx =
-                                        (c.active_dpi_stage as usize).min(c.dpi_stages.len() - 1);
-                                    c.dpi_stages.remove(idx);
-                                    c.active_dpi_stage =
-                                        c.active_dpi_stage.min((c.dpi_stages.len() - 1) as u8);
-                                }
-                            },
-                        );
-                    }),
-            ),
-    ));
-    col_a.push(device_panel("DPI stages", dpi_rows));
-
-    let mut sensor_rows = Vec::new();
-    let poll_chips = chip_row(caps.polling_rates_hz.iter().map(|&hz| {
-        Chip::new(
-            format!("mouse-poll-{hz}"),
-            format_hz(hz),
-            cfg.polling_hz == hz,
-        )
-        .on_press(move |s: &mut AppState| {
-            s.pc.mouse_ui
-                .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                    c.polling_hz = hz;
-                });
-            s.pc.mouse_ui.run_mock_polling_sample();
-        })
-    }))
-    .flex_wrap();
-    sensor_rows.push(ListRow::new("Polling rate").build_stacked(poll_chips));
+    let stage_name = format!("Stage {}", stage_index + 1);
+    let mut dpi_rows = vec![
+        ListRow::new("DPI stages")
+            .detail(Some("Pick the stage the mouse uses now"))
+            .changed(was(&|c| {
+                Some(format!("stage {}", u16::from(c.active_dpi_stage) + 1))
+            }))
+            .control(stages)
+            .build(),
+        ListRow::new(stage_name.clone())
+            .key("mouse-stage")
+            .detail(Some(format!(
+                "{} to {} DPI, in steps of {step}",
+                format_thousands(min_dpi as usize),
+                format_thousands(max_dpi as usize),
+            )))
+            .changed(was(&|c| {
+                c.dpi_stages
+                    .get(stage_index)
+                    .map(|st| format!("{} DPI", st.dpi))
+            }))
+            .control(slider_with_value(
+                dpi_track,
+                value_field(active_dpi.to_string(), Some("DPI")),
+            ))
+            .build(),
+        device_row(
+            "Fine steps",
+            None,
+            None,
+            Some(controls(vec![
+                step_button(
+                    "mouse-dpi-minus-big",
+                    "−200".into(),
+                    "Decrease DPI by 200".into(),
+                    at_min_dpi,
+                    |c| set_active_dpi(c, |d| d.saturating_sub(200)),
+                ),
+                step_button(
+                    "mouse-dpi-minus",
+                    format!("−{step}"),
+                    format!("Decrease DPI by {step}"),
+                    at_min_dpi,
+                    move |c| set_active_dpi(c, |d| d.saturating_sub(step)),
+                ),
+                step_button(
+                    "mouse-dpi-plus",
+                    format!("+{step}"),
+                    format!("Increase DPI by {step}"),
+                    at_max_dpi,
+                    move |c| set_active_dpi(c, |d| d.saturating_add(step)),
+                ),
+                step_button(
+                    "mouse-dpi-plus-big",
+                    "+200".into(),
+                    "Increase DPI by 200".into(),
+                    at_max_dpi,
+                    |c| set_active_dpi(c, |d| d.saturating_add(200)),
+                ),
+            ])),
+        ),
+        device_row(
+            "Number of stages",
+            Some(format!(
+                "{} of {}",
+                cfg.dpi_stages.len(),
+                caps.max_dpi_stages
+            )),
+            None,
+            Some(controls(vec![
+                step_button(
+                    "mouse-dpi-add",
+                    "Add stage".into(),
+                    "Add a DPI stage".into(),
+                    !can_add_stage,
+                    |c| {
+                        let dpi = c.active_dpi().saturating_add(400);
+                        let color = STAGE_COLORS[c.dpi_stages.len() % STAGE_COLORS.len()];
+                        c.dpi_stages.push(DpiStage {
+                            dpi,
+                            color: color.into(),
+                        });
+                    },
+                ),
+                step_button(
+                    "mouse-dpi-remove",
+                    "Remove stage".into(),
+                    "Remove this DPI stage".into(),
+                    !can_remove_stage,
+                    |c| {
+                        if c.dpi_stages.len() > 1 {
+                            let idx = (c.active_dpi_stage as usize).min(c.dpi_stages.len() - 1);
+                            c.dpi_stages.remove(idx);
+                            c.active_dpi_stage =
+                                c.active_dpi_stage.min((c.dpi_stages.len() - 1) as u8);
+                        }
+                    },
+                ),
+            ])),
+        ),
+    ];
+    let mut motion_rows = vec![
+        ListRow::new("Polling rate")
+            .changed(was(&|c| Some(format_hz(c.polling_hz))))
+            .control(segmented(
+                "mouse-poll",
+                "Polling rate",
+                cfg.polling_hz.to_string(),
+                caps.polling_rates_hz
+                    .iter()
+                    .map(|&hz| (hz.to_string(), format_hz(hz)))
+                    .collect(),
+                false,
+                |s, value| {
+                    if let Ok(hz) = value.parse() {
+                        edit_ram(s, |c| c.polling_hz = hz);
+                        s.pc.mouse_ui.run_mock_polling_sample();
+                    }
+                },
+            ))
+            .build(),
+    ];
 
     if caps.has_lod {
-        sensor_rows.push(mouse_row(
-            "Lift-off distance",
-            None::<&str>,
-            chip_row([
-                Chip::new("mouse-lod-1", "1 mm", cfg.lod == LodLevel::Low1Mm).on_press(
-                    |s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.lod = LodLevel::Low1Mm,
-                        );
+        let selected = match cfg.lod {
+            LodLevel::Low1Mm => "1",
+            LodLevel::High2Mm => "2",
+        };
+        motion_rows.push(
+            ListRow::new("Lift-off distance")
+                .detail(Some("How high the mouse can lift before it stops tracking"))
+                .changed(was(&|c| Some(c.lod.label().to_string())))
+                .control(segmented(
+                    "mouse-lod",
+                    "Lift-off distance",
+                    selected,
+                    vec![("1".into(), "1 mm".into()), ("2".into(), "2 mm".into())],
+                    false,
+                    |s, value| {
+                        let lod = if value == "1" {
+                            LodLevel::Low1Mm
+                        } else {
+                            LodLevel::High2Mm
+                        };
+                        edit_ram(s, |c| c.lod = lod);
                     },
-                ),
-                Chip::new("mouse-lod-2", "2 mm", cfg.lod == LodLevel::High2Mm).on_press(
-                    |s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.lod = LodLevel::High2Mm,
-                        );
-                    },
-                ),
-            ]),
-        ));
+                ))
+                .build(),
+        );
     }
 
+    let steps_at = dpi_rows.len().min(2);
+    let fine_rows = dpi_rows.split_off(steps_at);
+    dpi_rows.extend(motion_rows);
+    dpi_rows.extend(fine_rows);
+    sections.push(detail_section(
+        "Sensitivity",
+        Some(format!("{stage_name} is active")),
+        dpi_rows,
+    ));
+
+    let mut sensor_rows = Vec::new();
+    let on_off = |on: bool| Some(if on { "On" } else { "Off" }.to_string());
     if caps.has_motion_sync {
-        sensor_rows.push(mouse_row(
-            "Motion sync",
-            Some("Aligns sensor reads with USB polling intervals."),
-            device_switch_press(
-                "mouse-motion-sync",
-                "Motion sync",
-                cfg.motion_sync,
-                false,
-                |s| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            c.motion_sync = !c.motion_sync;
-                        });
-                },
-            ),
-        ));
+        sensor_rows.push(
+            ListRow::new("Motion sync")
+                .detail(Some("Aligns sensor reads with USB polling intervals."))
+                .changed(was(&|c| on_off(c.motion_sync)))
+                .control(device_switch_press(
+                    "mouse-motion-sync",
+                    "Motion sync",
+                    cfg.motion_sync,
+                    false,
+                    |s| edit_ram(s, |c| c.motion_sync = !c.motion_sync),
+                ))
+                .build(),
+        );
     }
-
     if caps.has_angle_snapping {
-        sensor_rows.push(mouse_row(
-            "Angle snapping",
-            None::<&str>,
-            device_switch_press(
-                "mouse-angle-snap",
-                "Angle snapping",
-                cfg.angle_snapping,
-                false,
-                |s| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            c.angle_snapping = !c.angle_snapping;
-                        });
-                },
-            ),
-        ));
+        sensor_rows.push(
+            ListRow::new("Angle snapping")
+                .changed(was(&|c| on_off(c.angle_snapping)))
+                .control(device_switch_press(
+                    "mouse-angle-snap",
+                    "Angle snapping",
+                    cfg.angle_snapping,
+                    false,
+                    |s| edit_ram(s, |c| c.angle_snapping = !c.angle_snapping),
+                ))
+                .build(),
+        );
     }
-
     if caps.has_ripple_control {
-        sensor_rows.push(mouse_row(
-            "Ripple control",
-            None::<&str>,
-            device_switch_press(
-                "mouse-ripple",
-                "Ripple control",
-                cfg.ripple_control,
-                false,
-                |s| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            c.ripple_control = !c.ripple_control;
-                        });
-                },
-            ),
-        ));
+        sensor_rows.push(
+            ListRow::new("Ripple control")
+                .changed(was(&|c| on_off(c.ripple_control)))
+                .control(device_switch_press(
+                    "mouse-ripple",
+                    "Ripple control",
+                    cfg.ripple_control,
+                    false,
+                    |s| edit_ram(s, |c| c.ripple_control = !c.ripple_control),
+                ))
+                .build(),
+        );
     }
-
     if caps.has_sensor_rotation {
         let deg = cfg.sensor_rotation_deg;
-        sensor_rows.push(mouse_row(
-            "Sensor rotation",
-            Some("Compensates for natural wrist tilt (−30° to +30°)."),
-            controls(vec![
-                Btn::quiet("mouse-rot-minus", "−1°")
-                    .aria_label("Decrease sensor rotation by one degree")
-                    .compact()
-                    .disabled(deg <= caps.rotation_min_deg)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_sub(1),
-                        );
-                    }),
-                text(format!("{deg:+}°")).font(type_control()).color(FG),
-                Btn::quiet("mouse-rot-plus", "+1°")
-                    .aria_label("Increase sensor rotation by one degree")
-                    .compact()
-                    .disabled(deg >= caps.rotation_max_deg)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_add(1),
-                        );
-                    }),
-            ]),
-        ));
+        sensor_rows.push(
+            ListRow::new("Sensor rotation")
+                .detail(Some("Compensates for natural wrist tilt (−30° to +30°)."))
+                .changed(was(&|c| Some(format!("{:+}°", c.sensor_rotation_deg))))
+                .control(controls(vec![
+                    step_button(
+                        "mouse-rot-minus",
+                        "−1°".into(),
+                        "Decrease sensor rotation by one degree".into(),
+                        deg <= caps.rotation_min_deg,
+                        |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_sub(1),
+                    ),
+                    value_field(format!("{deg:+}"), Some("°")),
+                    step_button(
+                        "mouse-rot-plus",
+                        "+1°".into(),
+                        "Increase sensor rotation by one degree".into(),
+                        deg >= caps.rotation_max_deg,
+                        |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_add(1),
+                    ),
+                ]))
+                .build(),
+        );
     }
-
     if caps.has_debounce_ms {
         let ms = cfg.debounce_ms;
-        sensor_rows.push(mouse_row(
-            "Click delay",
-            Some("Helps prevent accidental double-clicks."),
-            controls(vec![
-                Btn::quiet("mouse-deb-minus", "−1 ms")
-                    .aria_label("Decrease click delay by one millisecond")
-                    .compact()
-                    .disabled(ms <= caps.debounce_min_ms)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.debounce_ms = c.debounce_ms.saturating_sub(1),
-                        );
-                    }),
-                text(format!("{ms} ms")).font(type_control()).color(FG),
-                Btn::quiet("mouse-deb-plus", "+1 ms")
-                    .aria_label("Increase click delay by one millisecond")
-                    .compact()
-                    .disabled(ms >= caps.debounce_max_ms)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.apply_edit(
-                            Instant::now(),
-                            WritePersistence::VolatileRam,
-                            |c| c.debounce_ms = c.debounce_ms.saturating_add(1),
-                        );
-                    }),
-            ]),
-        ));
+        sensor_rows.push(
+            ListRow::new("Click delay")
+                .detail(Some("Helps prevent accidental double-clicks."))
+                .changed(was(&|c| Some(format!("{} ms", c.debounce_ms))))
+                .control(controls(vec![
+                    step_button(
+                        "mouse-deb-minus",
+                        "−1 ms".into(),
+                        "Decrease click delay by one millisecond".into(),
+                        ms <= caps.debounce_min_ms,
+                        |c| c.debounce_ms = c.debounce_ms.saturating_sub(1),
+                    ),
+                    value_field(ms.to_string(), Some("ms")),
+                    step_button(
+                        "mouse-deb-plus",
+                        "+1 ms".into(),
+                        "Increase click delay by one millisecond".into(),
+                        ms >= caps.debounce_max_ms,
+                        |c| c.debounce_ms = c.debounce_ms.saturating_add(1),
+                    ),
+                ]))
+                .build(),
+        );
     }
-
-    col_a.push(device_panel("Sensor and polling", sensor_rows));
-
+    let marked = caps.has_tmr_ds_click_modes && top_down;
     if caps.has_tmr_ds_click_modes {
-        let mode_row =
-            |id_prefix: &'static str, title: &'static str, current: ClickMode, left: bool| {
-                ListRow::new(title).build_stacked(
-                    chip_row(
-                        [
-                            ClickMode::Standard,
-                            ClickMode::IntentTrigger,
-                            ClickMode::UltraClick,
-                        ]
-                        .into_iter()
-                        .map(move |m| {
-                            Chip::new(format!("{id_prefix}-{m:?}"), m.label(), current == m)
-                                .on_press(move |s: &mut AppState| {
-                                    s.pc.mouse_ui.apply_edit(
-                                        Instant::now(),
-                                        WritePersistence::VolatileRam,
-                                        |c| {
-                                            if left {
-                                                c.click_mode_left = m;
-                                            } else {
-                                                c.click_mode_right = m;
-                                            }
-                                        },
-                                    );
-                                })
-                        }),
-                    )
-                    .flex_wrap(),
-                )
+        let mode_row = |number: usize, key: &'static str, title: &'static str, left: bool| {
+            let current = if left {
+                cfg.click_mode_left
+            } else {
+                cfg.click_mode_right
             };
-        col_b.push(device_panel(
-            "TMR-DS click engine",
-            vec![
-                mode_row("mouse-tmr-l", "Left click mode", cfg.click_mode_left, true),
-                mode_row(
-                    "mouse-tmr-r",
-                    "Right click mode",
-                    cfg.click_mode_right,
+            let modes = [
+                ClickMode::Standard,
+                ClickMode::IntentTrigger,
+                ClickMode::UltraClick,
+            ];
+            let mut item = ListRow::new(title)
+                .changed_inline(was(&|c| {
+                    let mode = if left {
+                        c.click_mode_left
+                    } else {
+                        c.click_mode_right
+                    };
+                    Some(mode.label().to_string())
+                }))
+                .control(segmented(
+                    key,
+                    &format!("{title} click mode"),
+                    format!("{current:?}"),
+                    modes
+                        .iter()
+                        .map(|m| (format!("{m:?}"), m.label().to_string()))
+                        .collect(),
                     false,
-                ),
+                    move |s, value| {
+                        if let Some(mode) = modes.iter().find(|m| format!("{m:?}") == value) {
+                            let mode = *mode;
+                            edit_ram(s, |c| {
+                                if left {
+                                    c.click_mode_left = mode;
+                                } else {
+                                    c.click_mode_right = mode;
+                                }
+                            });
+                        }
+                    },
+                ));
+            if marked {
+                item = item.icon(number_badge(number));
+            }
+            item.build()
+        };
+        sections.push(detail_section(
+            "Buttons",
+            marked.then(|| "Numbers match the picture".to_string()),
+            vec![
+                mode_row(1, "mouse-tmr-l", "Left button", true),
+                mode_row(2, "mouse-tmr-r", "Right button", false),
             ],
         ));
     }
 
+    sections.push(detail_section("Sensor", None, sensor_rows));
+    sections.push(profiles_section);
+
     if caps.has_receiver_led {
-        let led_chips = chip_row(RECEIVER_LED_CHOICES.iter().map(|&(hex, name)| {
-            let active_led = cfg.receiver_led_hex.eq_ignore_ascii_case(hex);
-            Chip::new(format!("mouse-led-{name}"), name, active_led).on_press(
-                move |s: &mut AppState| {
-                    s.pc.mouse_ui
-                        .apply_edit(Instant::now(), WritePersistence::VolatileRam, |c| {
-                            c.receiver_led_hex = hex.into()
-                        });
-                },
-            )
-        }))
-        .flex_wrap();
-        col_b.push(device_panel(
+        let selected = RECEIVER_LED_CHOICES
+            .iter()
+            .find(|(hex, _)| cfg.receiver_led_hex.eq_ignore_ascii_case(hex))
+            .map_or("", |(_, name)| name);
+        let led = segmented(
+            "mouse-led",
+            "Receiver LED color",
+            selected,
+            RECEIVER_LED_CHOICES
+                .iter()
+                .map(|(_, name)| ((*name).to_string(), (*name).to_string()))
+                .collect(),
+            false,
+            |s, value| {
+                if let Some((hex, _)) = RECEIVER_LED_CHOICES.iter().find(|(_, n)| *n == value) {
+                    edit_ram(s, |c| c.receiver_led_hex = (*hex).into());
+                }
+            },
+        );
+        sections.push(detail_section(
             "Wireless receiver",
-            vec![ListRow::new("Receiver LED color").build_stacked(led_chips)],
+            None,
+            vec![
+                ListRow::new("Receiver LED color")
+                    .changed(was(&|c| {
+                        RECEIVER_LED_CHOICES
+                            .iter()
+                            .find(|(hex, _)| c.receiver_led_hex.eq_ignore_ascii_case(hex))
+                            .map(|(_, name)| (*name).to_string())
+                    }))
+                    .build_stacked(led),
+            ],
         ));
     }
 
     let rule_count = ui.game_rules.len();
     let rule_word = if rule_count == 1 { "game" } else { "games" };
-    let mut auto_rows = vec![mouse_row(
+    let mut auto_rows = vec![device_row(
         "Automatic profile switching",
-        Some("Switches your mouse profile when a linked game comes into focus."),
-        status_text(
+        Some("Switches your mouse profile when a linked game comes into focus.".into()),
+        None,
+        Some(value_words(
             format!("{rule_count} {rule_word}"),
             if rule_count > 0 {
                 Tone::Good
             } else {
                 Tone::Neutral
             },
-        ),
+        )),
     )];
-
     for rule in &ui.game_rules {
         let gid = rule.game_id.clone();
         let gid_remove = rule.game_id.clone();
@@ -1043,65 +1156,40 @@ pub(crate) fn mouse_page(
         }
         row_actions.push(
             Btn::quiet(format!("mouse-rule-del-{}", rule.id), "Remove")
-                .compact()
+                .aria_label(format!("Remove {}", rule.game_name))
                 .on_press(move |s: &mut AppState| {
                     s.pc.mouse_ui.remove_game_rule(&gid_remove);
                     s.persist_mouse_profiles_to_host();
                 }),
         );
-        auto_rows.push(mouse_row(
+        auto_rows.push(device_row(
             rule.game_name.clone(),
             Some(summary),
-            controls(row_actions),
+            None,
+            Some(controls(row_actions)),
         ));
     }
-
     if is_standalone {
-        auto_rows.push(mouse_panel_block(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(CONTROL_GAP)
-                .child(
-                    Btn::quiet("mouse-auto-desktop", "Return to desktop")
-                        .compact()
-                        .on_press(|s: &mut AppState| {
-                            s.pc.mouse_ui.simulate_game_focus(None);
-                        }),
-                )
-                .child(
-                    Btn::quiet("mouse-rule-add-apex", "Link Apex Legends")
-                        .compact()
-                        .on_press(|s: &mut AppState| {
-                            s.pc.mouse_ui
-                                .add_current_as_game_rule("steam:1172470", "Apex Legends");
-                            s.persist_mouse_profiles_to_host();
-                        }),
-                ),
-        ));
+        auto_rows.push(row_below(controls(vec![
+            Btn::quiet("mouse-auto-desktop", "Return to desktop").on_press(|s: &mut AppState| {
+                s.pc.mouse_ui.simulate_game_focus(None);
+            }),
+            Btn::quiet("mouse-rule-add-apex", "Link Apex Legends").on_press(|s: &mut AppState| {
+                s.pc.mouse_ui
+                    .add_current_as_game_rule("steam:1172470", "Apex Legends");
+                s.persist_mouse_profiles_to_host();
+            }),
+        ])));
     }
-    col_b.push(device_panel("Per-game auto-switch", auto_rows));
+    sections.push(detail_section("Per-game auto-switch", None, auto_rows));
 
-    let mut diag_rows = Vec::new();
-    let port_tone = match active.usb_topology.port_class {
-        UsbPortClass::CpuDirect => Tone::Good,
-        UsbPortClass::Chipset => Tone::Warn,
-        UsbPortClass::ExternalHub => Tone::Bad,
-        UsbPortClass::Unknown => Tone::Neutral,
-    };
-    let port_label = match active.usb_topology.port_class {
-        UsbPortClass::CpuDirect => "CPU-direct USB",
-        UsbPortClass::Chipset => "Chipset USB",
-        UsbPortClass::ExternalHub => "External hub",
-        UsbPortClass::Unknown => "USB port",
-    };
-    diag_rows.push(mouse_row(
+    let (port_label, port_tone) = port_class_words(active.usb_topology.port_class);
+    let mut diag_rows = vec![device_row(
         "USB port",
         active.usb_topology.warning.clone(),
-        status_text(port_label.into(), port_tone),
-    ));
-
+        None,
+        Some(value_words(port_label, port_tone)),
+    )];
     if let Some(ref poll) = ui.last_polling {
         let tone = match poll.health {
             PollingHealth::Good => Tone::Good,
@@ -1113,65 +1201,155 @@ pub(crate) fn mouse_page(
             format_thousands(poll.measured_hz.round() as usize),
             poll.jitter_pct
         );
-        let mut poll_controls = vec![status_text(format!("{:.1}% jitter", poll.jitter_pct), tone)];
+        let mut poll_controls = vec![value_words(format!("{:.1}% jitter", poll.jitter_pct), tone)];
         if is_standalone {
-            poll_controls.push(
-                Btn::quiet("mouse-poll-remeasure", "Measure")
-                    .compact()
-                    .on_press(|s: &mut AppState| {
-                        s.pc.mouse_ui.run_mock_polling_sample();
-                    }),
-            );
+            poll_controls.push(Btn::quiet("mouse-poll-remeasure", "Measure").on_press(
+                |s: &mut AppState| {
+                    s.pc.mouse_ui.run_mock_polling_sample();
+                },
+            ));
         }
-        diag_rows.push(mouse_row(
+        diag_rows.push(device_row(
             "Polling stability",
             Some(desc),
-            controls(poll_controls),
+            None,
+            Some(controls(poll_controls)),
         ));
     }
-
     if let Some(ref plan) = ui.irq_plan {
-        diag_rows.push(mouse_row(
+        diag_rows.push(device_row(
             "USB interrupt core",
-            Some("Keeps mouse input on a dedicated processor core."),
-            status_text(format!("Core {}", plan.recommended_logical_cpu), Tone::Good),
+            Some("Keeps mouse input on a dedicated processor core.".into()),
+            None,
+            Some(value_words(
+                format!("Core {}", plan.recommended_logical_cpu),
+                Tone::Good,
+            )),
         ));
     }
-
     if let Some(suite) = active.vendor.retired_vendor_suite() {
-        diag_rows.push(mouse_row(
+        diag_rows.push(device_row(
             format!("{suite} not needed"),
-            Some("Exo talks to this mouse directly with no extra background app."),
-            status_text("Built in".into(), Tone::Good),
+            Some("Exo talks to this mouse directly with no extra background app.".into()),
+            None,
+            Some(value_words("Built in", Tone::Good)),
         ));
     }
+    sections.push(detail_section(
+        "Hardware health and diagnostics",
+        None,
+        diag_rows,
+    ));
+    sections.extend(sample);
 
-    col_b.push(device_panel("Hardware health and diagnostics", diag_rows));
+    let battery = active.battery_pct.or(dev.battery.map(|x| {
+        if (0.0..=1.0).contains(&x) {
+            (x * 100.0).round() as u8
+        } else {
+            x.round() as u8
+        }
+    }));
+    let mut metrics = Vec::new();
+    if let Some(b) = battery {
+        metrics.push(
+            Metric::new("Battery", b.to_string())
+                .unit("%")
+                .detail(if b <= 20 { "Charge soon" } else { "Remaining" })
+                .build(),
+        );
+    }
+    metrics.push(
+        Metric::new("DPI", format_thousands(active_dpi as usize))
+            .detail(stage_name)
+            .build(),
+    );
+    metrics.push(
+        Metric::new("Polling", format_thousands(usize::from(cfg.polling_hz)))
+            .unit("Hz")
+            .detail(format!("Lift-off {}", cfg.lod.label()))
+            .build(),
+    );
 
-    let resolved_status = if active.is_mock {
-        match active.battery_pct {
-            Some(b) => format!("Wireless · {b}%"),
-            None => "Wired".into(),
+    let connection = if active.is_mock {
+        if active.battery_pct.is_some() {
+            "Wireless".to_string()
+        } else {
+            "Wired".to_string()
         }
     } else {
-        status_line
+        crate::pc_devices::connection_line(dev)
     };
+    let mut meta = vec![connection];
+    if !active.firmware.is_empty() {
+        meta.push(format!("Firmware {}", active.firmware));
+    }
+    meta.push(port_label.to_string());
 
-    device_page_shell_columns_no_rescan(
-        DevicePageHeader {
+    let markers = if marked {
+        MOUSE_MARKERS
+            .iter()
+            .map(|&(number, x, y)| Marker {
+                number,
+                x,
+                y,
+                held: false,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let name = if active.is_mock {
+        active.model_name.clone()
+    } else {
+        display_name
+    };
+    let (max_w, max_h) = product_bounds(s, &name, true);
+    let product = product_element(
+        "dev-hero".into(),
+        picture,
+        crate::pc_devices::device_fallback_icon("mouse", None),
+        max_w,
+        max_h,
+        &markers,
+    )
+    .matched(format!("device-media-{}", dev.id))
+    .motion(MOTION_FLIGHT);
+
+    let pending = ui.dirty_flash.then(|| {
+        let count = saved.map_or(0, |saved| changed_fields(cfg, saved));
+        let label = match count {
+            0 => "Unsaved changes".to_string(),
+            1 => "1 change".to_string(),
+            n => format!("{n} changes"),
+        };
+        PendingBar::new(
+            "mouse-pending",
+            label,
+            |s: &mut AppState, _| discard_mouse_changes(s),
+            |s: &mut AppState, _| save_to_mouse(s),
+        )
+        .apply_label("Save to mouse")
+        .build()
+    });
+
+    detail_page(
+        s,
+        DetailPage {
             key: "room-devices-mouse",
-            name: if active.is_mock {
-                active.model_name.clone()
+            name,
+            tone: if dev.port.as_ref().and_then(port_advice).is_some() {
+                Tone::Warn
             } else {
-                display_name
+                Tone::Good
             },
-            status: resolved_status,
-            media,
-            stats,
-            credit: None,
+            meta: meta.join(" · "),
+            metrics,
+            product,
+            sections,
+            footnote: None,
+            pending,
+            layers: Vec::new(),
         },
-        col_a,
-        col_b,
         |s: &mut AppState| s.close_mouse_page(),
     )
 }
@@ -1262,15 +1440,96 @@ mod tests {
         let (sub_rect, _) = rt
             .presented("set-sub-Unsaved changes")
             .expect("save row detail");
-        let (save_rect, _) = rt
-            .presented("mouse-save-flash")
-            .expect("save to mouse button");
+        let (reset_rect, _) = rt.presented("mouse-reset").expect("reset button");
         assert!(
-            sub_rect[0] + sub_rect[2] <= save_rect[0] + 1.0,
-            "save row text ({sub_rect:?}) must not run under save button ({save_rect:?})"
+            sub_rect[0] + sub_rect[2] <= reset_rect[0] + 1.0,
+            "save row text ({sub_rect:?}) must not run under its button ({reset_rect:?})"
+        );
+        let (bar, _) = rt.presented("mouse-pending").expect("pending bar");
+        let (save_rect, _) = rt
+            .presented("mouse-pending-apply")
+            .expect("save to mouse button");
+        assert!(save_rect[0] >= bar[0] && save_rect[0] + save_rect[2] <= bar[0] + bar[2] + 1.0);
+        assert!(
+            bar[1] + bar[3] <= 1400.0,
+            "the pending bar stays in the window"
         );
         let (err_card, _) = rt.presented("mouse-write-error").expect("error card");
         let (dismiss_rect, _) = rt.presented("mouse-clear-err").expect("dismiss button");
         assert!(dismiss_rect[0] + dismiss_rect[2] <= err_card[0] + err_card[2] + 1.0);
+    }
+
+    #[test]
+    fn pending_bar_discards_back_to_the_saved_profile_or_saves_to_the_mouse() {
+        let mut s = AppState::default();
+        s.switch_room(Room::Devices);
+        s.pc.selected_device_id = Some("dev:mouse".into());
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 2400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.find("mouse-pending").is_none(), "nothing to save yet");
+        let before = rt
+            .state
+            .pc
+            .mouse_ui
+            .active_device()
+            .expect("mouse")
+            .config
+            .clone();
+
+        let press = |rt: &mut Runtime<AppState>, key: &str, at: f64| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(at);
+            rt.settle_all();
+            rt.frame(at + 0.5);
+        };
+        press(&mut rt, "mouse-poll-8000", 1.0);
+        assert!(rt.state.pc.mouse_ui.dirty_flash);
+        assert!(rt.a11y_json().contains("1 change"));
+        assert!(rt.a11y_json().contains("Changed from"));
+
+        press(&mut rt, "mouse-pending-discard", 2.0);
+        assert_eq!(
+            rt.state.pc.mouse_ui.active_device().expect("mouse").config,
+            before
+        );
+        assert!(!rt.state.pc.mouse_ui.dirty_flash);
+
+        let competitive = rt
+            .state
+            .pc
+            .mouse_ui
+            .profiles
+            .iter()
+            .find(|p| p.id != "profile-default" && p.config != before)
+            .map(|p| p.id.clone())
+            .expect("a second profile with its own settings");
+        press(&mut rt, &format!("mouse-prof-{competitive}"), 2.5);
+        assert!(rt.state.pc.mouse_ui.dirty_flash);
+        press(&mut rt, "mouse-pending-discard", 2.75);
+        assert_eq!(rt.state.pc.mouse_ui.active_profile_id, "profile-default");
+        assert_eq!(
+            rt.state.pc.mouse_ui.active_device().expect("mouse").config,
+            before,
+            "discard returns to what the mouse has saved, not to the profile just picked"
+        );
+
+        press(&mut rt, "mouse-poll-8000", 3.0);
+        press(&mut rt, "mouse-pending-apply", 4.0);
+        let ui = &rt.state.pc.mouse_ui;
+        assert!(!ui.dirty_flash);
+        assert_eq!(ui.active_device().expect("mouse").config.polling_hz, 8000);
+        assert_eq!(ui.notice.as_deref(), Some("Saved profile to your mouse."));
+    }
+
+    #[test]
+    fn only_a_changed_value_counts_as_a_change() {
+        let base = MouseConfig::default();
+        assert_eq!(changed_fields(&base, &base), 0);
+        let mut edited = base.clone();
+        edited.motion_sync = !edited.motion_sync;
+        edited.polling_hz += 1;
+        assert_eq!(changed_fields(&edited, &base), 2);
     }
 }

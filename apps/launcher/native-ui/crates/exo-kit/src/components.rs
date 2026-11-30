@@ -7,6 +7,7 @@ use crate::tokens::{
     TRANSPARENT, bad, focus_ring_color, hover_fill, motion_reduced, pressed_fill,
     primary_hover_fill, primary_press_fill, track_fill, type_control,
 };
+use crate::tokens::{NUMBER_BADGE, PRODUCT_MARKER, segment_selected, shadow_contact, type_count};
 use rune::{
     Align, CaptionGlyph, CaptionStyle, Color, Cursor, Effect, El, LoopSpec, Side, SpringPair,
     Titlebar, Transition, Vec2, el, row, text,
@@ -224,6 +225,28 @@ pub fn quiet_icon_button(
         .on_art(over_art)
         .size_px(size)
         .build()
+}
+
+fn numbered_disc(number: usize, size: f32, filled: bool) -> El {
+    el().size(size, size)
+        .radius(RADIUS_PILL)
+        .center()
+        .fill(if filled { FG } else { segment_selected() })
+        .child(
+            text(number.to_string())
+                .font(type_count())
+                .color(if filled { PRIMARY_FG } else { FG }),
+        )
+}
+
+pub fn number_badge(number: usize) -> El {
+    numbered_disc(number, NUMBER_BADGE, true)
+}
+
+pub fn product_marker(number: usize, held: bool) -> El {
+    numbered_disc(number, PRODUCT_MARKER, !held)
+        .shadow(2.0, 8.0, shadow_contact())
+        .label(format!("Button {number}"))
 }
 
 fn clamp_fraction(fraction: f32) -> f32 {
