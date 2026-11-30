@@ -343,7 +343,7 @@ pub fn back_pill<S: 'static>(
     surface(
         interaction(node, true, false, false),
         BtnKind::Quiet,
-        Ground::Void,
+        Ground::current(),
         true,
     )
     .child(icon_chevron_left(16.0, window_glyph_ink()))

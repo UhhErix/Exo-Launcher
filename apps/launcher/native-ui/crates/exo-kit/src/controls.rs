@@ -785,13 +785,13 @@ mod tests {
                     s.picked = v.into();
                 })
                 .option("full", "Full")
-                .option_named("off", "Off", "Vibration off")
+                .option_named("off", "Off", "Off, vibration")
                 .disabled(s.off)
                 .build(),
             )
             .child(value_button(
                 "value",
-                "Increase actuation point",
+                "0.4 mm, increase actuation point",
                 "0.4",
                 Some("mm"),
                 s.off,
@@ -842,7 +842,11 @@ mod tests {
         assert_eq!(rt.state.picked, "off");
         assert_eq!(rt.state.presses, 11);
         let names = rt.a11y_json();
-        for name in ["Vibration off", "Increase actuation point", "Save to mouse"] {
+        for name in [
+            "Off, vibration",
+            "0.4 mm, increase actuation point",
+            "Save to mouse",
+        ] {
             assert!(names.contains(name), "{name}");
         }
         assert_eq!(rt.presented("back").expect("back").0[3], NAV_PILL_H);

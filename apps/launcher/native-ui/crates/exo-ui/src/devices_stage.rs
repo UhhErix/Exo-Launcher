@@ -6,11 +6,11 @@ use exo_kit::{
     DETAIL_SHOT_FLOOR_H, DETAIL_SHOT_MAX_H, DETAIL_SHOT_MIN_H, DETAIL_SHOT_PAD_BOTTOM,
     DETAIL_SHOT_PAD_TOP, DETAIL_SHOT_SHARE, DETAIL_SLIDER_MAX_W, DETAIL_SLIDER_MIN_W,
     DETAIL_SLIDER_SHARE, DETAIL_TITLE_LINES, DETAIL_TOP, DEVICE_LEADING, ExoScrollBar, FG,
-    LABEL_VALUE_GAP, ListRow, NAV_PILL_H, NOTE_PAD_Y, PAGE_X, PENDING_BAR_H, PRODUCT_MARKER,
-    STATUS_DOT, STATUS_DOT_GAP, STATUS_ROW_H, Segmented, Switch, TOP_BAR_H, Tone, back_pill,
-    divider_strong, fg_secondary, fg_tertiary, metric_row, page_scroll_fade, product_marker,
-    scaled, section_aside, section_head, status_dot, type_control, type_detail, type_label,
-    type_metric, type_page_title,
+    LABEL_VALUE_GAP, LIST_ROW_PAD_X, ListRow, NAV_PILL_H, NOTE_PAD_Y, PAGE_X, PENDING_BAR_H,
+    PRODUCT_MARKER, STATUS_DOT, STATUS_DOT_GAP, STATUS_ROW_H, Segmented, Switch, TOP_BAR_H, Tone,
+    back_pill, divider_strong, fg_secondary, fg_tertiary, metric_row, page_scroll_fade,
+    product_marker, scaled, section_aside, section_head, status_dot, type_control, type_detail,
+    type_label, type_metric, type_page_title,
 };
 use exo_rpc::PeripheralPort;
 use rune::{El, Image, ScrollSpec, SurfaceFit, TextStyle, col, el, row, text};
@@ -356,6 +356,7 @@ pub(crate) fn detail_page(
         .key(format!("{key}-sections"))
         .w_full()
         .pt(DETAIL_SECTIONS_TOP)
+        .pl(LIST_ROW_PAD_X)
         .pr(PAGE_X)
         .pb(bottom)
         .gap(DETAIL_SECTION_GAP)
@@ -363,7 +364,7 @@ pub(crate) fn detail_page(
         .children(footnote);
     let scroll = col()
         .key(format!("{key}-scroll"))
-        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .pin(Some(-LIST_ROW_PAD_X), Some(TOP_BAR_H), Some(0.0), Some(0.0))
         .scroll(ScrollSpec {
             stick_bottom: false,
         })

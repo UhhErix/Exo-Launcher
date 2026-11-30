@@ -5,12 +5,12 @@ use crate::devices_stage::{
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H,
-    MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Metric, RADIUS_MENU_ROW, ROW_PRESS_SCALE,
-    SELECT_MENU_W, SearchField, SelectMenuSpec, SelectOption, SelectTrigger, TRANSPARENT, Tone,
-    controls, fg_secondary, fg_tertiary, focus_rings, hover_fill, icon_heart, pressed_fill,
-    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    slider_with_value, type_body, type_detail, value_field,
+    Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN,
+    MOTION_OUT, Metric, RADIUS_MENU_ROW, ROW_PRESS_SCALE, SELECT_MENU_W, SearchField,
+    SelectMenuSpec, SelectOption, SelectTrigger, TRANSPARENT, Tone, controls, fg_secondary,
+    fg_tertiary, focus_rings, hover_fill, icon_heart, pressed_fill, select_menu_layers,
+    select_trigger, slider_drag_fraction, slider_range, slider_track, slider_with_value, type_body,
+    type_detail, value_field,
 };
 use exo_rpc::{
     ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
@@ -1315,7 +1315,7 @@ fn headphone_rows(s: &AppState) -> Option<Vec<El>> {
         if picked.is_some() {
             btns.push(
                 Btn::quiet("eq-hp-none", "None")
-                    .aria_label("Clear headphone profile")
+                    .aria_label("None, clear headphone profile")
                     .disabled(busy_hp)
                     .on_press(|s: &mut AppState| s.pick_eq_headphone(None)),
             );
@@ -1659,7 +1659,7 @@ fn endpoint_section(
         let trigger = select_trigger(
             SelectTrigger::new(
                 trigger_key.clone(),
-                format!("{title} format"),
+                format!("Format, {}", title.to_lowercase()),
                 current_label,
             )
             .open(picker_open),

@@ -10,11 +10,11 @@ use crate::state::{AppState, HostStatus, Room};
 use exo_kit::{
     Btn, COLUMN_GAP, CONTROL_GAP, DIALOG_CALIBRATE_W, DIALOG_EDITOR_W, FG, FIELD_MIN_W, Ground,
     INSET_GAP, INSET_X, INSET_Y, IconBtn, ListRow, MOTION_FLIGHT, Material, Metric, NUMBER_BADGE,
-    ROW_GAP, SCOPE_SIZE, SELECT_MENU_W, SPINNER_ROW, SelectMenuSpec, SelectOption, SelectTrigger,
-    Tone, bad, controls, dialog_footer, divider, fg_secondary, hairline, hairline_strong,
-    icon_close, modal_host, modal_host_tx, number_badge, progress_bar, progress_bar_fill, scaled,
-    search_field, select_menu_layers, select_trigger, slider_with_value, spinner, text_field_on,
-    type_body, type_detail, type_dialog_title, type_row_title,
+    RADIUS_PILL, ROW_GAP, SCOPE_SIZE, SELECT_MENU_W, SPINNER_ROW, SelectMenuSpec, SelectOption,
+    SelectTrigger, Tone, bad, controls, dialog_footer, divider, fg_secondary, hairline_strong,
+    icon_close, modal_host, modal_host_tx, number_badge, progress_bar, progress_bar_fill, raised,
+    scaled, search_field, select_menu_layers, select_trigger, slider_with_value, spinner,
+    text_field_on, type_body, type_detail, type_dialog_title, type_row_title,
 };
 use exo_rpc::{
     ButtonCheck, ControllerCalibrateReply, ControllerGameProfile, ControllerGameProfilesReply,
@@ -1258,6 +1258,10 @@ impl AppState {
     }
 }
 
+fn named_after(key: &'static str, words: &'static str, context: &str) -> Btn {
+    Btn::quiet(key, words).aria_label(format!("{words}, {context}"))
+}
+
 fn circle_pts(cx: f32, cy: f32, r: f32, steps: usize) -> Vec<[f32; 2]> {
     (0..=steps)
         .map(|i| {
@@ -1278,25 +1282,26 @@ fn stick_visualizer(x: Option<u8>, y: Option<u8>, label: &'static str) -> El {
     };
     let shape = Shape::new()
         .view_box(100.0, 100.0)
-        .stroke(circle_pts(50.0, 50.0, 42.0, 64), 1.4, hairline_strong())
-        .stroke(vec![[8.0, 50.0], [92.0, 50.0]], 0.9, hairline())
-        .stroke(vec![[50.0, 8.0], [50.0, 92.0]], 0.9, hairline())
+        .stroke(vec![[8.0, 50.0], [92.0, 50.0]], 0.9, hairline_strong())
+        .stroke(vec![[50.0, 8.0], [50.0, 92.0]], 0.9, hairline_strong())
         .fill(circle_pts(cx, cy, 5.5, 24), FG);
+    let scope = el()
+        .key(format!("ctl-scope-{label}"))
+        .size(SCOPE_SIZE, SCOPE_SIZE)
+        .radius(RADIUS_PILL)
+        .fill(raised())
+        .child(canvas(shape).label(label).size(SCOPE_SIZE, SCOPE_SIZE));
 
-    row()
-        .gap(ROW_GAP)
-        .center_y()
-        .child(canvas(shape).label(label).size(SCOPE_SIZE, SCOPE_SIZE))
-        .child(
-            col()
-                .gap(CONTROL_GAP)
-                .child(text(label).font(type_row_title()).color(FG))
-                .child(
-                    text(format!("X {}% · Y {}%", axis_percent(x), axis_percent(y)))
-                        .font(type_detail())
-                        .color(fg_secondary()),
-                ),
-        )
+    row().gap(ROW_GAP).center_y().child(scope).child(
+        col()
+            .gap(CONTROL_GAP)
+            .child(text(label).font(type_row_title()).color(FG))
+            .child(
+                text(format!("X {}% · Y {}%", axis_percent(x), axis_percent(y)))
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            ),
+    )
 }
 
 fn sticks_panel(
@@ -1373,7 +1378,7 @@ fn sticks_panel(
             test_detail,
             ui.stick_error.clone(),
             Some(
-                Btn::quiet(
+                named_after(
                     "ctl-stick-test",
                     if stick_busy {
                         "Testing…"
@@ -1382,8 +1387,8 @@ fn sticks_panel(
                     } else {
                         "Test"
                     },
+                    "sticks",
                 )
-                .aria_label("Test the sticks")
                 .busy(stick_busy)
                 .on_press(move |s: &mut AppState| s.controller_run_stick_test(&id_test)),
             ),
@@ -1550,7 +1555,7 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
                 .then(|| "Pull both triggers slowly all the way, a few times".to_string()),
             ui.trigger_error.clone(),
             Some(
-                Btn::quiet(
+                named_after(
                     "ctl-trigger-test",
                     if ui.trigger_testing {
                         "Testing…"
@@ -1559,8 +1564,8 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
                     } else {
                         "Test"
                     },
+                    "triggers",
                 )
-                .aria_label("Test the triggers")
                 .busy(ui.trigger_testing)
                 .on_press(move |s: &mut AppState| s.controller_test_triggers(&id_trig)),
             ),
@@ -1594,7 +1599,7 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
             .then(|| "Press every button a few times, firmly".to_string()),
         ui.button_error.clone(),
         Some(
-            Btn::quiet(
+            named_after(
                 "ctl-btn-test",
                 if ui.button_testing {
                     "Testing…"
@@ -1603,8 +1608,8 @@ fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
                 } else {
                     "Test"
                 },
+                "buttons",
             )
-            .aria_label("Test the buttons")
             .busy(ui.button_testing)
             .on_press(move |s: &mut AppState| s.controller_test_buttons(&id_btn)),
         ),
@@ -1787,7 +1792,7 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
         ctl_items.push(value_words(format!("{prefix}{:.0} Hz", p.rate), Tone::Good));
     }
     ctl_items.push(
-        Btn::quiet(
+        named_after(
             "ctl-measure",
             if ui.polling_busy {
                 "Measuring…"
@@ -1796,8 +1801,8 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
             } else {
                 "Measure"
             },
+            "controller polling",
         )
-        .aria_label("Measure controller polling")
         .busy(ui.polling_busy)
         .on_press(move |s: &mut AppState| s.controller_measure(&id_m)),
     );

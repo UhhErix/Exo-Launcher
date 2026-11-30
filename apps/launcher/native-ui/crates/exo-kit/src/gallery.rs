@@ -316,7 +316,7 @@ fn controls_column(s: &Gallery) -> El {
                 .child(product_marker(3, true))
                 .child(value_button(
                     "g-value",
-                    "Increase actuation point",
+                    "0.4 mm, increase actuation point",
                     "0.4",
                     Some("mm"),
                     false,

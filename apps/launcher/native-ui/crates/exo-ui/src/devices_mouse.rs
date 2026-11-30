@@ -794,28 +794,28 @@ pub(crate) fn mouse_page(
                 step_button(
                     "mouse-dpi-minus-big",
                     "−200".into(),
-                    "Decrease DPI by 200".into(),
+                    "−200, decrease DPI".into(),
                     at_min_dpi,
                     |c| set_active_dpi(c, |d| d.saturating_sub(200)),
                 ),
                 step_button(
                     "mouse-dpi-minus",
                     format!("−{step}"),
-                    format!("Decrease DPI by {step}"),
+                    format!("−{step}, decrease DPI"),
                     at_min_dpi,
                     move |c| set_active_dpi(c, |d| d.saturating_sub(step)),
                 ),
                 step_button(
                     "mouse-dpi-plus",
                     format!("+{step}"),
-                    format!("Increase DPI by {step}"),
+                    format!("+{step}, increase DPI"),
                     at_max_dpi,
                     move |c| set_active_dpi(c, |d| d.saturating_add(step)),
                 ),
                 step_button(
                     "mouse-dpi-plus-big",
                     "+200".into(),
-                    "Increase DPI by 200".into(),
+                    "+200, increase DPI".into(),
                     at_max_dpi,
                     |c| set_active_dpi(c, |d| d.saturating_add(200)),
                 ),
@@ -833,7 +833,7 @@ pub(crate) fn mouse_page(
                 step_button(
                     "mouse-dpi-add",
                     "Add stage".into(),
-                    "Add a DPI stage".into(),
+                    "Add stage, DPI".into(),
                     !can_add_stage,
                     |c| {
                         let dpi = c.active_dpi().saturating_add(400);
@@ -847,7 +847,7 @@ pub(crate) fn mouse_page(
                 step_button(
                     "mouse-dpi-remove",
                     "Remove stage".into(),
-                    "Remove this DPI stage".into(),
+                    "Remove stage, this DPI stage".into(),
                     !can_remove_stage,
                     |c| {
                         if c.dpi_stages.len() > 1 {
@@ -1002,7 +1002,7 @@ pub(crate) fn mouse_page(
                     step_button(
                         "mouse-deb-minus",
                         "−1 ms".into(),
-                        "Decrease click delay by one millisecond".into(),
+                        "−1 ms, decrease click delay".into(),
                         ms <= caps.debounce_min_ms,
                         |c| c.debounce_ms = c.debounce_ms.saturating_sub(1),
                     ),
@@ -1010,7 +1010,7 @@ pub(crate) fn mouse_page(
                     step_button(
                         "mouse-deb-plus",
                         "+1 ms".into(),
-                        "Increase click delay by one millisecond".into(),
+                        "+1 ms, increase click delay".into(),
                         ms >= caps.debounce_max_ms,
                         |c| c.debounce_ms = c.debounce_ms.saturating_add(1),
                     ),
