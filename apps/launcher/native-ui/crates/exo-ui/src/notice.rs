@@ -19,6 +19,14 @@ const SWIPE_MIN_DX: f32 = -24.0;
 pub const QUEUE_MAX: usize = 8;
 pub const NOTICE_REPEAT_SECS: f64 = 45.0;
 
+pub fn notice_tone_for_reason(reason: Option<&str>, tone: NoticeTone) -> NoticeTone {
+    if reason == Some(exo_rpc::ACTION_REASON_TEST_INSTANCE) {
+        NoticeTone::Neutral
+    } else {
+        tone
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeActionKind {
     RepairAntiCheat {
@@ -1278,5 +1286,22 @@ mod tests {
         let large = rubber_band_swipe_x(-240.0);
         assert!(small < 0.0 && small > medium);
         assert!(medium > large && large > SWIPE_MIN_DX);
+    }
+
+    #[test]
+    fn notice_tone_comes_from_the_host_reason_not_the_message() {
+        use exo_rpc::ACTION_REASON_TEST_INSTANCE;
+        assert_eq!(
+            super::notice_tone_for_reason(Some(ACTION_REASON_TEST_INSTANCE), NoticeTone::Bad),
+            NoticeTone::Neutral
+        );
+        assert_eq!(
+            super::notice_tone_for_reason(None, NoticeTone::Bad),
+            NoticeTone::Bad
+        );
+        assert_eq!(
+            super::notice_tone_for_reason(Some("other"), NoticeTone::Bad),
+            NoticeTone::Bad
+        );
     }
 }

@@ -659,7 +659,7 @@ fn tokens_springs_have_zero_bounce_and_type_first_run_has_no_letter_spacing() {
     }
     assert_eq!(
         type_first_run(),
-        TextStyle::new(scaled(32.0), 680.0).features(crate::tokens::OT_UI),
+        TextStyle::new(scaled(32.0), 650.0).features(crate::tokens::OT_UI),
         "type_first_run should carry no letter spacing"
     );
 }

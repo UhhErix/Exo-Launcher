@@ -6,26 +6,20 @@ use std::sync::LazyLock;
 static SRGB_LUT: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|i| srgb_decode(i as f32 / 255.0)));
 
-pub const INTER_FONT: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
-pub const INTER_ITALIC_FONT: &[u8] = include_bytes!("../assets/fonts/InterVariable-Italic.ttf");
-pub const COMMIT_MONO_REGULAR_FONT: &[u8] =
-    include_bytes!("../assets/fonts/CommitMono-400-Regular.ttf");
-pub const COMMIT_MONO_ITALIC_FONT: &[u8] =
-    include_bytes!("../assets/fonts/CommitMono-400-Italic.ttf");
-pub const COMMIT_MONO_BOLD_FONT: &[u8] =
-    include_bytes!("../assets/fonts/CommitMono-700-Regular.ttf");
-pub const COMMIT_MONO_BOLD_ITALIC_FONT: &[u8] =
-    include_bytes!("../assets/fonts/CommitMono-700-Italic.ttf");
+pub const KATAGAMI_SANS_FONT: &[u8] = include_bytes!("../assets/fonts/KatagamiSans-Variable.ttf");
+pub const KATAGAMI_SANS_ITALIC_FONT: &[u8] =
+    include_bytes!("../assets/fonts/KatagamiSans-Italic-Variable.ttf");
+pub const KATAGAMI_MONO_FONT: &[u8] = include_bytes!("../assets/fonts/KatagamiMono-Variable.ttf");
+pub const KATAGAMI_MONO_ITALIC_FONT: &[u8] =
+    include_bytes!("../assets/fonts/KatagamiMono-Italic-Variable.ttf");
 
 pub const FONTS: &[&[u8]] = &[
-    INTER_FONT,
-    INTER_ITALIC_FONT,
-    COMMIT_MONO_REGULAR_FONT,
-    COMMIT_MONO_ITALIC_FONT,
-    COMMIT_MONO_BOLD_FONT,
-    COMMIT_MONO_BOLD_ITALIC_FONT,
+    KATAGAMI_SANS_FONT,
+    KATAGAMI_SANS_ITALIC_FONT,
+    KATAGAMI_MONO_FONT,
+    KATAGAMI_MONO_ITALIC_FONT,
 ];
-pub const FONT_FAMILIES: (&str, &str) = ("Inter Variable", "CommitMono");
+pub const FONT_FAMILIES: (&str, &str) = ("Katagami Sans", "Katagami Mono");
 
 thread_local! {
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
@@ -67,95 +61,95 @@ pub fn hex(rgb: u32, a: f32) -> Color {
     )
 }
 
-pub const BG: Color = Color::BLACK;
-pub const FG_PURE: Color = Color::WHITE;
-pub const FG: Color = Color {
-    r: 0.8879231,
-    g: 0.8962694,
-    b: 0.9130987,
+pub const BG: Color = Color {
+    r: 0.0021246,
+    g: 0.0021246,
+    b: 0.0021246,
     a: 1.0,
 };
+pub const FG_PURE: Color = Color::WHITE;
+pub const FG: Color = Color::WHITE;
 pub const PRIMARY_FG: Color = Color::BLACK;
 pub const TRANSPARENT: Color = Color::TRANSPARENT;
 
 pub fn fg_secondary() -> Color {
-    hex(0xd0d2d9, 1.0)
+    hex(0xd6d6d6, 1.0)
 }
 
 pub fn fg_muted() -> Color {
-    hex(0xb0b3bc, 1.0)
+    hex(0xb4b4b4, 1.0)
 }
 
 pub fn fg_faint() -> Color {
-    hex(0x858892, 1.0)
+    hex(0x9a9a9a, 1.0)
 }
 
 pub fn accent() -> Color {
-    hex(0x60baff, 1.0)
+    FG
 }
 
 pub fn accent_hover() -> Color {
-    hex(0x82caff, 1.0)
+    FG
 }
 
 pub fn accent_fill() -> Color {
-    accent().alpha(0.14)
+    FG_PURE.alpha(0.10)
 }
 
 pub fn accent_border() -> Color {
-    accent().alpha(0.34)
+    FG_PURE.alpha(0.22)
 }
 
 pub fn info() -> Color {
-    accent()
+    hex(0x64d2ff, 1.0)
 }
 
 pub fn good() -> Color {
-    hex(0x3ad992, 1.0)
+    hex(0x3dd68c, 1.0)
 }
 
 pub fn good_fill() -> Color {
-    good().alpha(0.14)
+    good().alpha(0.12)
 }
 
 pub fn good_border() -> Color {
-    good().alpha(0.34)
+    good().alpha(0.30)
 }
 
 pub fn voice_speaking() -> Color {
-    hex(0x2ee88d, 1.0)
+    good()
 }
 
 pub fn warn() -> Color {
-    hex(0xfbc24e, 1.0)
+    hex(0xffb340, 1.0)
 }
 
 pub fn warn_fill() -> Color {
-    warn().alpha(0.14)
+    warn().alpha(0.12)
 }
 
 pub fn warn_border() -> Color {
-    warn().alpha(0.34)
+    warn().alpha(0.30)
 }
 
 pub fn bad() -> Color {
-    hex(0xff7575, 1.0)
+    hex(0xff5c5c, 1.0)
 }
 
 pub fn recording() -> Color {
-    hex(0xff5c77, 1.0)
+    bad()
 }
 
 pub fn recording_fill() -> Color {
-    recording().alpha(0.16)
+    recording().alpha(0.12)
 }
 
 pub fn recording_border() -> Color {
-    recording().alpha(0.38)
+    recording().alpha(0.30)
 }
 
 pub fn streaming() -> Color {
-    hex(0xb89eff, 1.0)
+    hex(0xa78bfa, 1.0)
 }
 
 pub fn status_offline() -> Color {
@@ -163,31 +157,31 @@ pub fn status_offline() -> Color {
 }
 
 pub fn md_code_bg() -> Color {
-    FG_PURE.alpha(0.08)
+    hex(0x1b1b20, 1.0)
 }
 
 pub fn md_code_block_bg() -> Color {
-    surface_recessed()
+    hex(0x0c0c10, 1.0)
 }
 
 pub fn md_code_fg() -> Color {
-    hex(0xe6e8ee, 1.0)
+    hex(0xe5e5ea, 1.0)
 }
 
 pub fn md_mention_bg() -> Color {
-    hex(0x0e2436, 0.90)
+    hex(0x1f3344, 0.90)
 }
 
 pub fn md_mention_fg() -> Color {
-    hex(0x94d3ff, 1.0)
+    hex(0x7dd3fc, 1.0)
 }
 
 pub fn md_link_fg() -> Color {
-    accent()
+    hex(0x64d2ff, 1.0)
 }
 
 pub fn md_spoiler_hidden_bg() -> Color {
-    hex(0x1e2026, 1.0)
+    hex(0x28282f, 1.0)
 }
 
 pub fn md_quote_bar() -> Color {
@@ -203,59 +197,59 @@ pub fn glass_panel_fill() -> Color {
 }
 
 pub fn glass_plate_fill() -> Color {
-    BG.alpha(0.74)
+    BG.alpha(0.72)
 }
 
 pub fn glass_still_control_fill() -> Color {
-    BG
+    srgb(22, 22, 22, 0.94)
 }
 
 pub fn glass_still_panel_fill() -> Color {
-    BG
+    srgb(13, 13, 13, 0.97)
 }
 
 pub fn glass_rim_top() -> Color {
-    FG_PURE.alpha(0.20)
+    FG_PURE.alpha(0.11)
 }
 
 pub fn glass_rim_bottom() -> Color {
-    FG_PURE.alpha(0.09)
+    FG_PURE.alpha(0.03)
 }
 
 pub fn glass_rim() -> Color {
-    FG_PURE.alpha(0.14)
+    FG_PURE.alpha(0.075)
 }
 
 pub fn card_border() -> Color {
-    FG_PURE.alpha(0.12)
-}
-
-pub fn control_border() -> Color {
-    FG_PURE.alpha(0.15)
-}
-
-pub fn border_elevated() -> Color {
-    FG_PURE.alpha(0.20)
-}
-
-pub fn border_strong() -> Color {
-    FG_PURE.alpha(0.24)
-}
-
-pub fn hairline() -> Color {
     FG_PURE.alpha(0.08)
 }
 
-pub fn float_line() -> Color {
-    FG_PURE.alpha(0.06)
+pub fn control_border() -> Color {
+    FG_PURE.alpha(0.10)
 }
 
-pub fn hover_fill() -> Color {
+pub fn border_elevated() -> Color {
+    FG_PURE.alpha(0.12)
+}
+
+pub fn border_strong() -> Color {
+    FG_PURE.alpha(0.16)
+}
+
+pub fn hairline() -> Color {
     FG_PURE.alpha(0.065)
 }
 
+pub fn float_line() -> Color {
+    FG_PURE.alpha(0.055)
+}
+
+pub fn hover_fill() -> Color {
+    FG_PURE.alpha(0.07)
+}
+
 pub fn pressed_fill() -> Color {
-    FG_PURE.alpha(0.105)
+    FG_PURE.alpha(0.10)
 }
 
 pub fn selected_fill() -> Color {
@@ -267,7 +261,7 @@ pub fn track_fill() -> Color {
 }
 
 pub fn scrim_fill() -> Color {
-    BG.alpha(0.80)
+    BG.alpha(0.60)
 }
 
 pub fn surface_recessed() -> Color {
@@ -275,7 +269,7 @@ pub fn surface_recessed() -> Color {
 }
 
 pub fn surface_card() -> Color {
-    BG
+    FG_PURE.alpha(0.025)
 }
 
 pub fn surface_elevated() -> Color {
@@ -283,11 +277,15 @@ pub fn surface_elevated() -> Color {
 }
 
 pub fn surface_elevated_hi() -> Color {
-    BG
+    srgb(10, 10, 10, 1.0)
+}
+
+pub fn surface_floating() -> Color {
+    hex(0x121212, 1.0)
 }
 
 pub fn surface_control() -> Color {
-    BG
+    FG_PURE.alpha(0.06)
 }
 
 pub fn surface_sidebar() -> Color {
@@ -295,11 +293,11 @@ pub fn surface_sidebar() -> Color {
 }
 
 pub fn art_surface_fill() -> Color {
-    BG
+    FG_PURE.alpha(0.03)
 }
 
 pub fn subtle_fill() -> Color {
-    FG_PURE.alpha(0.045)
+    FG_PURE.alpha(0.04)
 }
 
 pub fn scrollbar_thumb_fill() -> Color {
@@ -307,7 +305,7 @@ pub fn scrollbar_thumb_fill() -> Color {
 }
 
 pub fn scrollbar_thumb_hover_fill() -> Color {
-    accent().alpha(0.85)
+    FG_PURE.alpha(0.34)
 }
 
 pub fn primary_hover_fill() -> Color {
@@ -377,8 +375,8 @@ pub const CHIP_MIN_W: f32 = 48.0;
 pub const CARD_PAD_X: f32 = 20.0;
 pub const CARD_PAD_Y: f32 = 16.0;
 pub const CARD_GAP: f32 = 12.0;
-pub const SECTION_HEAD_MIN_H: f32 = 24.0;
-pub const SECTION_HEAD_GAP: f32 = 6.0;
+pub const SECTION_HEAD_MIN_H: f32 = 32.0;
+pub const SECTION_HEAD_GAP: f32 = 8.0;
 
 pub const ROW_MIN_H: f32 = 56.0;
 pub const ROW_INNER_MIN_H: f32 = 36.0;
@@ -411,15 +409,15 @@ pub const GAP: f32 = 10.0;
 pub const PAGE_GUTTER: f32 = 24.0;
 pub const TITLEBAR_HEIGHT: f32 = 52.0;
 
-pub const SETTINGS_SIDEBAR_W: f32 = 240.0;
+pub const SETTINGS_SIDEBAR_W: f32 = 256.0;
 pub const SETTINGS_ROW_MIN_H: f32 = 36.0;
 pub const SETTINGS_ROW_PAD_X: f32 = 18.0;
 pub const SETTINGS_ROW_PAD_Y: f32 = 10.0;
-pub const SETTINGS_CONTENT_PAD_X: f32 = 24.0;
-pub const SETTINGS_COLUMN_MAX_W: f32 = 912.0;
-pub const SETTINGS_SHEET_W: f32 = 1200.0;
+pub const SETTINGS_CONTENT_PAD_X: f32 = 28.0;
+pub const SETTINGS_COLUMN_MAX_W: f32 = 780.0;
+pub const SETTINGS_SHEET_W: f32 = 1120.0;
 pub const SETTINGS_SHEET_H: f32 = 820.0;
-pub const SETTINGS_SLIDER_W: f32 = 176.0;
+pub const SETTINGS_SLIDER_W: f32 = 200.0;
 
 pub const SCROLLBAR_W: f32 = 4.0;
 pub const SCROLLBAR_HOVER_W: f32 = 6.0;
@@ -463,8 +461,8 @@ pub fn app_icon_bottom() -> Color {
     hex(0x040405, 1.0)
 }
 
-pub const OT_UI: &str = "'cv05' 1, 'cv11' 1, 'calt' 1";
-pub const OT_UI_NUM: &str = "'cv05' 1, 'cv11' 1, 'calt' 1, 'tnum' 1";
+pub const OT_UI: &str = "'calt' 1";
+pub const OT_UI_NUM: &str = "'calt' 1, 'tnum' 1";
 pub const OT_MONO: &str = "'tnum' 1, 'zero' 1";
 
 pub fn type_tabular(style: TextStyle) -> TextStyle {
@@ -476,7 +474,7 @@ pub fn type_label() -> TextStyle {
 }
 
 pub fn type_small() -> TextStyle {
-    TextStyle::new(scaled(12.0), 450.0).features(OT_UI_NUM)
+    TextStyle::new(scaled(12.0), 400.0).features(OT_UI_NUM)
 }
 
 pub fn type_body() -> TextStyle {
@@ -492,24 +490,24 @@ pub fn type_section() -> TextStyle {
 }
 
 pub fn type_read() -> TextStyle {
-    let size = scaled(14.5);
-    TextStyle::new(size, 400.0).lh(size * 1.45).features(OT_UI)
+    let size = scaled(15.0);
+    TextStyle::new(size, 400.0).lh(size * 1.4).features(OT_UI)
 }
 
 pub fn type_title() -> TextStyle {
-    TextStyle::new(scaled(19.0), 600.0).features(OT_UI)
+    TextStyle::new(scaled(18.0), 600.0).features(OT_UI)
 }
 
 pub fn type_page() -> TextStyle {
-    TextStyle::new(scaled(26.0), 640.0).features(OT_UI)
+    TextStyle::new(scaled(26.0), 600.0).features(OT_UI)
 }
 
 pub fn type_first_run() -> TextStyle {
-    TextStyle::new(scaled(32.0), 680.0).features(OT_UI)
+    TextStyle::new(scaled(32.0), 650.0).features(OT_UI)
 }
 
 pub fn type_mono() -> TextStyle {
-    TextStyle::new(scaled(12.5), 450.0).mono().features(OT_MONO)
+    TextStyle::new(scaled(12.5), 400.0).mono().features(OT_MONO)
 }
 
 pub fn type_telemetry() -> TextStyle {
@@ -593,6 +591,28 @@ pub fn avatar_palette_fill(seed: &str) -> Color {
     )
 }
 
+pub const fn nested_radius(outer: f32, border: f32, pad: f32) -> f32 {
+    let r = outer - border - pad;
+    if r <= 2.0 {
+        RADIUS_SMALL
+    } else if r < 12.0 {
+        let v = r + 2.0;
+        if v < outer { v } else { outer }
+    } else {
+        r
+    }
+}
+
+pub fn pill_pad_x(height: f32, base_pad: f32) -> f32 {
+    let r = height / 2.0;
+    base_pad + r * (1.0 - std::f32::consts::PI / 4.0)
+}
+
+pub fn pill_icon_pad(height: f32, icon: f32) -> f32 {
+    let r = height / 2.0;
+    (r - icon / 2.0).max(4.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,7 +621,7 @@ mod tests {
     fn embedded_fonts_resolve_regular_italic_weights_and_mono() {
         let _guard = rune::text::with_fonts(FONTS, FONT_FAMILIES);
         let (reg_adv, _, reg_mono) =
-            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0)).expect("Inter Variable regular");
+            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0)).expect("Katagami Sans regular");
         assert!(!reg_mono);
         let narrow = reg_adv[(b'i' - 32) as usize];
         let wide = reg_adv[(b'W' - 32) as usize];
@@ -612,12 +632,12 @@ mod tests {
 
         let (italic_adv, _, italic_mono) =
             rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).italic())
-                .expect("Inter Variable Italic");
+                .expect("Katagami Sans Italic");
         assert!(!italic_mono);
         assert!(italic_adv[(b'a' - 32) as usize] > 0.0);
 
         let (mono_adv, _, is_mono) =
-            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono()).expect("CommitMono");
+            rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono()).expect("Katagami Mono");
         assert!(is_mono);
         let mono_i = mono_adv[(b'i' - 32) as usize];
         let mono_w = mono_adv[(b'W' - 32) as usize];
@@ -628,7 +648,7 @@ mod tests {
 
         let (mono_italic_adv, _, is_mono_italic) =
             rune::text::ascii_metrics(TextStyle::new(14.0, 400.0).mono().italic())
-                .expect("CommitMono Italic");
+                .expect("Katagami Mono Italic");
         assert!(is_mono_italic);
         assert!(mono_italic_adv[(b'a' - 32) as usize] > 0.0);
 
@@ -637,8 +657,8 @@ mod tests {
         assert!(light.0 > 0.0 && bold.0 > 0.0);
         assert_eq!(
             type_read(),
-            TextStyle::new(scaled(14.5), 400.0)
-                .lh(scaled(14.5) * 1.45)
+            TextStyle::new(scaled(15.0), 400.0)
+                .lh(scaled(15.0) * 1.4)
                 .features(OT_UI)
         );
     }
@@ -653,27 +673,27 @@ mod tests {
             assert_eq!(c.b.to_bits(), expected.to_bits());
             assert_eq!(c.a.to_bits(), 0.5_f32.to_bits());
         }
-        assert_eq!(fg_secondary(), hex(0xd0d2d9, 1.0));
-        assert_eq!(fg_muted(), hex(0xb0b3bc, 1.0));
-        assert_eq!(fg_faint(), hex(0x858892, 1.0));
-        assert_eq!(accent(), hex(0x60baff, 1.0));
-        assert_eq!(good(), hex(0x3ad992, 1.0));
-        assert_eq!(voice_speaking(), hex(0x2ee88d, 1.0));
-        assert_eq!(warn(), hex(0xfbc24e, 1.0));
-        assert_eq!(bad(), hex(0xff7575, 1.0));
-        assert_eq!(recording(), hex(0xff5c77, 1.0));
-        assert_eq!(streaming(), hex(0xb89eff, 1.0));
+        assert_eq!(fg_secondary(), hex(0xd6d6d6, 1.0));
+        assert_eq!(fg_muted(), hex(0xb4b4b4, 1.0));
+        assert_eq!(fg_faint(), hex(0x9a9a9a, 1.0));
+        assert_eq!(accent(), FG);
+        assert_eq!(good(), hex(0x3dd68c, 1.0));
+        assert_eq!(voice_speaking(), good());
+        assert_eq!(warn(), hex(0xffb340, 1.0));
+        assert_eq!(bad(), hex(0xff5c5c, 1.0));
+        assert_eq!(recording(), bad());
+        assert_eq!(streaming(), hex(0xa78bfa, 1.0));
     }
 
     #[test]
     fn discord_markdown_status_and_avatar_tokens_match_expected_values() {
-        assert_eq!(md_code_bg(), FG_PURE.alpha(0.08));
-        assert_eq!(md_code_block_bg(), BG);
-        assert_eq!(md_code_fg(), hex(0xe6e8ee, 1.0));
-        assert_eq!(md_mention_bg(), hex(0x0e2436, 0.90));
-        assert_eq!(md_mention_fg(), hex(0x94d3ff, 1.0));
-        assert_eq!(md_link_fg(), hex(0x60baff, 1.0));
-        assert_eq!(md_spoiler_hidden_bg(), hex(0x1e2026, 1.0));
+        assert_eq!(md_code_bg(), hex(0x1b1b20, 1.0));
+        assert_eq!(md_code_block_bg(), hex(0x0c0c10, 1.0));
+        assert_eq!(md_code_fg(), hex(0xe5e5ea, 1.0));
+        assert_eq!(md_mention_bg(), hex(0x1f3344, 0.90));
+        assert_eq!(md_mention_fg(), hex(0x7dd3fc, 1.0));
+        assert_eq!(md_link_fg(), hex(0x64d2ff, 1.0));
+        assert_eq!(md_spoiler_hidden_bg(), hex(0x28282f, 1.0));
         assert_eq!(md_quote_bar(), fg_faint());
         assert_eq!(status_offline(), fg_faint());
         assert_eq!(
@@ -710,29 +730,72 @@ mod tests {
     }
 
     #[test]
-    fn true_amoled_black_surfaces_border_hierarchy_and_wcag_contrast() {
-        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        let contrast = |a: Color, b: Color| {
-            let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
-            (hi + 0.05) / (lo + 0.05)
-        };
+    fn background_is_void_srgb_7() {
+        assert!((BG.r - srgb_decode(7.0 / 255.0)).abs() < 1e-6);
+        assert!((BG.g - srgb_decode(7.0 / 255.0)).abs() < 1e-6);
+        assert!((BG.b - srgb_decode(7.0 / 255.0)).abs() < 1e-6);
+        assert_eq!(BG.a, 1.0);
+        assert_eq!(PRIMARY_FG, Color::BLACK);
+    }
 
+    fn over(c: Color, under: Color) -> Color {
+        let mix = |f: f32, b: f32| {
+            srgb_decode(
+                c.a * rune::color::srgb_encode(f) + (1.0 - c.a) * rune::color::srgb_encode(b),
+            )
+        };
+        Color {
+            r: mix(c.r, under.r),
+            g: mix(c.g, under.g),
+            b: mix(c.b, under.b),
+            a: 1.0,
+        }
+    }
+
+    fn over_void(c: Color) -> Color {
+        over(c, BG)
+    }
+
+    fn luma(c: Color) -> f32 {
+        0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    }
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    fn text_surfaces() -> Vec<(&'static str, Color)> {
+        vec![
+            ("BG", BG),
+            ("surface_recessed", surface_recessed()),
+            ("surface_card", surface_card()),
+            ("surface_elevated", surface_elevated()),
+            ("surface_elevated_hi", surface_elevated_hi()),
+            ("surface_floating", surface_floating()),
+            ("surface_control", surface_control()),
+            ("surface_sidebar", surface_sidebar()),
+            ("glass_still_control_fill", glass_still_control_fill()),
+            ("glass_still_panel_fill", glass_still_panel_fill()),
+            ("art_surface_fill", art_surface_fill()),
+            ("subtle_fill", subtle_fill()),
+            ("hover_fill", hover_fill()),
+            ("pressed_fill", pressed_fill()),
+            ("selected_fill", selected_fill()),
+        ]
+    }
+
+    #[test]
+    fn surfaces_borders_and_contrast() {
         for surface in [
             BG,
             surface_recessed(),
-            surface_card(),
             surface_elevated(),
-            surface_elevated_hi(),
-            surface_control(),
             surface_sidebar(),
-            glass_still_control_fill(),
-            glass_still_panel_fill(),
-            art_surface_fill(),
         ] {
             assert_eq!(
-                surface,
-                Color::BLACK,
-                "every resting surface must be pure #000000 AMOLED black: {surface:?}"
+                surface, BG,
+                "every resting surface must match the Void #070707 background: {surface:?}"
             );
         }
 
@@ -752,24 +815,119 @@ mod tests {
                 pair[1]
             );
         }
+        for border in borders {
+            assert!(
+                luma(over_void(border)) > luma(BG),
+                "every border must read above Void: {border:?}"
+            );
+        }
         assert!(hover_fill().a < pressed_fill().a);
         assert!(pressed_fill().a < selected_fill().a);
-
-        assert!(
-            luma(FG) < luma(FG_PURE),
-            "FG must reduce OLED halation below pure white"
-        );
         assert!(contrast(FG, BG) >= 18.0, "FG on BG must remain AAA");
-        assert!(contrast(fg_secondary(), surface_card()) >= 12.0);
-        assert!(contrast(fg_muted(), surface_card()) >= 9.0);
-        assert!(contrast(fg_faint(), surface_card()) >= 5.0);
-        assert!(contrast(accent(), surface_card()) >= 9.0);
-        assert!(contrast(good(), surface_card()) >= 10.0);
-        assert!(contrast(voice_speaking(), surface_card()) >= 12.0);
-        assert!(contrast(warn(), surface_card()) >= 11.5);
-        assert!(contrast(bad(), surface_card()) >= 7.0);
-        assert!(contrast(recording(), surface_card()) >= 6.5);
-        assert!(contrast(streaming(), surface_card()) >= 8.5);
         assert_eq!(GLASS_CONTAINER_SPACING, 0.0);
+    }
+
+    #[test]
+    fn surface_ladder_rises_from_void_and_filled_controls_match_surface_control() {
+        let void = luma(BG);
+        let panel = luma(over_void(glass_still_panel_fill()));
+        let card = luma(over_void(surface_card()));
+        let floating = luma(over_void(surface_floating()));
+        let control = luma(over_void(surface_control()));
+        let still_control = luma(over_void(glass_still_control_fill()));
+        assert!(void < panel, "panel fill must not sink below Void");
+        assert!(void < card, "cards must sit above Void");
+        assert!(panel < floating, "floating layers must sit above panels");
+        assert!(
+            floating < control,
+            "filled controls must sit above floating layers"
+        );
+        let enc = |l: f32| rune::color::srgb_encode(l) * 255.0;
+        let (a, b) = (
+            over_void(glass_still_control_fill()),
+            over_void(surface_control()),
+        );
+        for (x, y) in [(a.r, b.r), (a.g, b.g), (a.b, b.b)] {
+            assert!(
+                (enc(x) - enc(y)).abs() <= 1.0,
+                "still control fill must match surface_control over Void: {a:?} vs {b:?}"
+            );
+        }
+        assert!(still_control > floating);
+        assert!(glass_still_panel_fill().a >= 0.95);
+        assert!(glass_still_control_fill().a >= 0.9);
+    }
+
+    #[test]
+    fn every_text_token_meets_wcag_on_every_surface() {
+        let tiers: [(&str, Color, f32); 15] = [
+            ("FG", FG, 15.0),
+            ("fg_secondary", fg_secondary(), 10.0),
+            ("fg_muted", fg_muted(), 7.0),
+            ("fg_faint", fg_faint(), 4.5),
+            ("status_offline", status_offline(), 4.5),
+            ("accent", accent(), 15.0),
+            ("accent_hover", accent_hover(), 15.0),
+            ("info", info(), 7.0),
+            ("good", good(), 7.0),
+            ("voice_speaking", voice_speaking(), 7.0),
+            ("warn", warn(), 7.0),
+            ("bad", bad(), 4.5),
+            ("recording", recording(), 4.5),
+            ("streaming", streaming(), 4.5),
+            ("md_link_fg", md_link_fg(), 7.0),
+        ];
+        for (surface_name, surface) in text_surfaces() {
+            let s = over_void(surface);
+            for (name, fg, min) in tiers {
+                let c = contrast(fg, s);
+                assert!(
+                    c >= min,
+                    "{name} on {surface_name} is {c:.2}:1, needs {min}:1"
+                );
+            }
+            let ladder = [FG, fg_secondary(), fg_muted(), fg_faint()];
+            for pair in ladder.windows(2) {
+                assert!(
+                    contrast(pair[0], s) > contrast(pair[1], s),
+                    "text hierarchy must step down on {surface_name}"
+                );
+            }
+        }
+        assert!(contrast(md_code_fg(), over_void(md_code_bg())) >= 7.0);
+        assert!(contrast(md_code_fg(), over_void(md_code_block_bg())) >= 7.0);
+        assert!(contrast(md_mention_fg(), over_void(md_mention_bg())) >= 4.5);
+        assert!(contrast(PRIMARY_FG, FG) >= 18.0);
+        assert!(contrast(PRIMARY_FG, over(primary_hover_fill(), FG)) >= 12.0);
+        assert!(contrast(PRIMARY_FG, over(primary_press_fill(), FG)) >= 10.0);
+    }
+
+    #[test]
+    fn nested_radius_is_concentric_with_optical_bump_at_small_radii() {
+        assert_eq!(nested_radius(24.0, 1.0, 10.0), 13.0);
+        assert_eq!(nested_radius(13.0, 1.0, 12.0), RADIUS_SMALL);
+        assert_eq!(nested_radius(18.0, 1.0, 6.0), 13.0);
+        assert_eq!(nested_radius(14.0, 1.0, 6.0), 9.0);
+    }
+
+    #[test]
+    fn pill_pad_x_adds_quarter_turn_credit_for_round_ends() {
+        let r = 32.0 / 2.0;
+        let extra = r * (1.0 - std::f32::consts::PI / 4.0);
+        assert!((pill_pad_x(32.0, 14.0) - (14.0 + extra)).abs() < 1e-4);
+        assert!(
+            (pill_pad_x(28.0, 12.0) - (12.0 + (28.0 / 2.0) * (1.0 - std::f32::consts::PI / 4.0)))
+                .abs()
+                < 1e-4
+        );
+    }
+
+    #[test]
+    fn pill_icon_pad_centers_icon_on_end_cap_clamped_to_four() {
+        assert_eq!(pill_icon_pad(32.0, 14.0), 9.0);
+        assert_eq!(pill_icon_pad(28.0, 14.0), 7.0);
+        assert_eq!(pill_icon_pad(24.0, 14.0), 5.0);
+        assert_eq!(pill_icon_pad(20.0, 16.0), 4.0);
+        assert_eq!(pill_icon_pad(32.0, 40.0), 4.0);
     }
 }

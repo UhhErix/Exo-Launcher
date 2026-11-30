@@ -892,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn palette_renders_true_amoled_sheet_with_zero_liquid_glass_over_black() {
+    fn palette_renders_still_sheet_above_void_with_zero_liquid_glass_over_black() {
         let mut s = AppState::with_demo_games();
         s.palette_open = true;
         s.palette_needs_focus = true;
@@ -922,19 +922,28 @@ mod tests {
             "command-palette over black scrim must shut off liquid glass passes, got {} shapes",
             shapes.len()
         );
-        let pure_black_sheet = rt.instances.iter().any(|i| {
-            (i.rect[0] - rect[0] * 2.0).abs() <= 4.0
-                && (i.rect[1] - rect[1] * 2.0).abs() <= 4.0
-                && (i.rect[2] - rect[2] * 2.0).abs() <= 4.0
-                && (i.rect[3] - rect[3] * 2.0).abs() <= 4.0
-                && i.fill[0] == 0.0
-                && i.fill[1] == 0.0
-                && i.fill[2] == 0.0
-                && i.fill[3] >= 0.99
-        });
+        let sheet = exo_kit::glass_still_panel_fill();
+        let sheet_fills: Vec<[f32; 4]> = rt
+            .instances
+            .iter()
+            .filter(|i| {
+                (i.rect[0] - rect[0] * 2.0).abs() <= 4.0
+                    && (i.rect[1] - rect[1] * 2.0).abs() <= 4.0
+                    && (i.rect[2] - rect[2] * 2.0).abs() <= 4.0
+                    && (i.rect[3] - rect[3] * 2.0).abs() <= 4.0
+            })
+            .map(|i| i.fill)
+            .collect();
         assert!(
-            pure_black_sheet,
-            "command-palette should render a true #000000 AMOLED black fill"
+            sheet_fills.iter().any(|f| {
+                (f[0] - sheet.r * sheet.a).abs() <= 1e-3
+                    && (f[1] - sheet.g * sheet.a).abs() <= 1e-3
+                    && (f[2] - sheet.b * sheet.a).abs() <= 1e-3
+                    && (f[3] - sheet.a).abs() <= 1e-3
+                    && f[3] >= 0.95
+                    && f[0] / f[3] > exo_kit::BG.r
+            }),
+            "command-palette must paint its own quad with the still panel fill above Void: {sheet_fills:?}"
         );
     }
 

@@ -546,7 +546,8 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             .children(sections),
         ExoGlass::Popover,
         exo_kit::GlassBackdrop::Black,
-    );
+    )
+    .raise();
     vec![
         el().key("library-filter-root")
             .absolute(0.0, 0.0)

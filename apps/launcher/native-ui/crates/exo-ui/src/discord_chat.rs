@@ -5330,6 +5330,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             ExoGlass::Menu,
             GlassBackdrop::Black,
         )
+        .raise()
         .child(
             menu_item_row("dc-pm-drop-hint", "Upload a file", icon_paperclip(14.0, FG)).on_press(
                 |s: &mut AppState| {
@@ -5409,7 +5410,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
                 ExoGlass::Menu,
                 GlassBackdrop::Black,
-            );
+            )
+            .raise();
             for (oi, opt) in comp.options.iter().enumerate() {
                 let cid = msg.channel_id.clone();
                 let mid = msg.id.clone();
@@ -5510,7 +5512,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
             ExoGlass::Menu,
             GlassBackdrop::Black,
-        );
+        )
+        .raise();
         for &(em, em_name) in QUICK_EMOJIS {
             let cid_q = cid.clone();
             let mid_q = mid.clone();
@@ -5589,6 +5592,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             ExoGlass::Menu,
             GlassBackdrop::Black,
         )
+        .raise()
         .child(
             menu_item_row("dc-image-menu-copy", "Copy image", icon_copy(13.0, FG))
                 .on_press(move |s: &mut AppState| s.discord_image_action("copy", &copy_src)),
@@ -5709,9 +5713,129 @@ mod tests {
     use crate::shell;
     use crate::state::{AppState, Room};
     use exo_rpc::{DiscordMessage, DiscordUser};
-    use rune::render::KIND_GLYPH;
+    use rune::render::{KIND_GLYPH, KIND_IMAGE};
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
+    #[test]
+    fn quick_reaction_bar_draws_every_emoji_as_a_colour_glyph() {
+        let mut rt = Runtime::new(
+            AppState::default(),
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+        let mid = rt
+            .state
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.last())
+            .map(|m| m.id.clone())
+            .expect("demo message");
+        rt.update(|s, _| s.discord.chat.emoji_picker_for = Some(mid.clone()));
+        for i in 1..=60 {
+            rt.frame(i as f64 / 60.0);
+        }
+        let (_, bar_opacity) = rt
+            .presented(&format!("dc-emoji-bar-{mid}"))
+            .expect("quick reaction bar");
+        assert_eq!(bar_opacity, 1.0, "quick reaction bar must settle opaque");
+        for (em, name) in super::QUICK_EMOJIS {
+            let (cell, _) = rt
+                .presented(&format!("dc-qrx-{mid}-{em}"))
+                .unwrap_or_else(|| panic!("{name} cell"));
+            let images = rt
+                .instances
+                .iter()
+                .filter(|i| {
+                    i.params[1] == KIND_IMAGE
+                        && i.rect[2] > 4.0
+                        && i.rect[3] > 4.0
+                        && i.rect[0] >= cell[0] - 1.0
+                        && i.rect[1] >= cell[1] - 1.0
+                        && i.rect[0] + i.rect[2] <= cell[0] + cell[2] + 1.0
+                        && i.rect[1] + i.rect[3] <= cell[1] + cell[3] + 1.0
+                })
+                .count();
+            assert_eq!(
+                images, 1,
+                "{name} ({em}) must draw one colour emoji glyph in its cell {cell:?}"
+            );
+        }
+    }
+    #[test]
+    fn discord_message_context_menu_hits_above_the_timeline() {
+        for reduce_motion in [true, false] {
+            let mut s = AppState::with_demo_games();
+            s.settings.reduce_motion = reduce_motion;
+            s.switch_room(Room::Discord);
+            s.open_discord_guild("g-exo");
+            s.open_discord_channel("ch-general");
+            let msg = s
+                .discord
+                .chat
+                .messages_by_channel
+                .get("ch-general")
+                .and_then(|v| v.first())
+                .cloned()
+                .unwrap();
+            let mine = s
+                .discord
+                .home
+                .me
+                .as_ref()
+                .is_some_and(|m| m.id == msg.author.id);
+            s.open_context_menu(
+                crate::state::ContextMenuTarget::DiscordMessage {
+                    channel_id: "ch-general".into(),
+                    guild_id: s.discord.active_guild_id.clone(),
+                    message_id: msg.id.clone(),
+                    author_id: msg.author.id.clone(),
+                    author_name: msg.display_name().to_string(),
+                    content: msg.content.clone(),
+                    mine,
+                    pinned: msg.pinned,
+                },
+                560.0,
+                300.0,
+            );
+
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+            for i in 0..=60 {
+                rt.frame(i as f64 / 60.0);
+            }
+
+            let (menu_rect, opacity) = rt
+                .presented("exo-ctx-menu")
+                .expect("context menu presented");
+            assert_eq!(
+                opacity, 1.0,
+                "reduce_motion={reduce_motion}: menu must settle opaque"
+            );
+            assert!(
+                menu_rect[1] >= 0.0 && menu_rect[1] + menu_rect[3] <= 800.0 + 0.5,
+                "reduce_motion={reduce_motion}: menu must fit the window: {menu_rect:?}"
+            );
+            let cx = menu_rect[0] + menu_rect[2] * 0.5;
+            let cy = menu_rect[1] + menu_rect[3] * 0.5;
+            let picked = rt
+                .element_at(cx, cy)
+                .expect("context menu centre must hit an element");
+            let key = picked.key().unwrap_or_default();
+            assert!(
+                picked.path().contains("exo-ctx-menu") && !key.starts_with("dc-msg-row-"),
+                "reduce_motion={reduce_motion}: menu centre must hit the context menu, got path {} key {key}",
+                picked.path()
+            );
+        }
+    }
     #[test]
     fn discord_messages_are_selectable_and_copyable() {
         let mut rt = Runtime::new(
@@ -6021,10 +6145,12 @@ mod tests {
         rt.pointer_move(px, py);
         rt.pointer_down(px, py);
         rt.pointer_up(px, py);
-        rt.frame(2.0 / 60.0);
-        rt.settle_all();
-        rt.frame(3.0 / 60.0);
+        for i in 2..=62 {
+            rt.frame(i as f64 / 60.0);
+        }
         assert!(rt.state.discord.chat.plus_menu_open);
+        let (_, plus_opacity) = rt.presented("dc-plus-menu").expect("plus menu presented");
+        assert_eq!(plus_opacity, 1.0, "plus menu must settle fully opaque");
         assert!(
             rt.elements()
                 .iter()
@@ -6035,7 +6161,7 @@ mod tests {
             key: Key::Escape,
             mods: Mods::default(),
         });
-        rt.frame(4.0 / 60.0);
+        rt.frame(63.0 / 60.0);
         assert!(!rt.state.discord.chat.plus_menu_open);
 
         let (sx, sy) = rt
@@ -6044,12 +6170,19 @@ mod tests {
         rt.pointer_move(sx, sy);
         rt.pointer_down(sx, sy);
         rt.pointer_up(sx, sy);
-        rt.frame(5.0 / 60.0);
-        rt.settle_all();
-        rt.frame(6.0 / 60.0);
+        for i in 64..=124 {
+            rt.frame(i as f64 / 60.0);
+        }
         assert_eq!(
             rt.state.discord.chat.apps.open_select_id.as_deref(),
             Some("msg-menu-test:0")
+        );
+        let (_, select_opacity) = rt
+            .presented("dc-comp-smenu-msg-menu-test:0")
+            .expect("component select menu presented");
+        assert_eq!(
+            select_opacity, 1.0,
+            "component select menu must settle fully opaque"
         );
         assert!(
             rt.elements()
@@ -6061,7 +6194,7 @@ mod tests {
             key: Key::Escape,
             mods: Mods::default(),
         });
-        rt.frame(7.0 / 60.0);
+        rt.frame(125.0 / 60.0);
         assert!(rt.state.discord.chat.apps.open_select_id.is_none());
 
         let (mx, my) = rt
@@ -6070,7 +6203,7 @@ mod tests {
         rt.pointer_move(mx, my);
         rt.pointer_down(mx, my);
         rt.pointer_up(mx, my);
-        rt.frame(8.0 / 60.0);
+        rt.frame(126.0 / 60.0);
         assert!(
             rt.state.context_menu.is_some(),
             "message more button should open the message context menu"

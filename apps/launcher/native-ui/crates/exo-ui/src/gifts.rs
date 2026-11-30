@@ -80,6 +80,7 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
         ExoGlass::Popover,
         exo_kit::GlassBackdrop::Black,
     )
+    .raise()
     .max_h(520.0)
     .transition(popover_transition_for(Side::Top, Align::End))
     .focus_group()

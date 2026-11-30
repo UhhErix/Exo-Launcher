@@ -57,72 +57,68 @@ fn view(_: &(), _: &mut Cx<()>) -> El {
             }),
         )
     };
-    el().w_full()
-        .h_full()
-        .fill(Color::BLACK)
-        .child(backdrop())
-        .child(
-            col()
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .padding(28.0)
-                .gap(26.0)
-                .child(sample(
-                    ExoGlass::Bar,
-                    RADIUS_PILL,
-                    1180.0,
-                    40.0,
-                    row().gap(34.0).center_y().children(
-                        [
-                            "Library", "Store", "Discord", "Music", "Devices", "Exo AI", "Apps",
-                        ]
-                        .map(|l| text(l).font(type_control()).color(FG)),
-                    ),
-                ))
-                .child(
-                    row()
-                        .gap(20.0)
-                        .child(sample(
-                            ExoGlass::Control,
-                            RADIUS_PILL,
-                            220.0,
-                            40.0,
-                            words("Control", ""),
-                        ))
-                        .child(sample(
-                            ExoGlass::ClearMedia,
-                            RADIUS_PILL,
-                            220.0,
-                            40.0,
-                            words("Clear media", ""),
-                        ))
-                        .child(sample(
-                            ExoGlass::Tinted(exo_kit::bad()),
-                            RADIUS_PILL,
-                            220.0,
-                            40.0,
-                            words("Tinted", ""),
-                        )),
-                )
-                .child(
-                    row()
-                        .gap(20.0)
-                        .child(sample(ExoGlass::Menu, RADIUS_CARD, 360.0, 190.0, rows()))
-                        .child(sample(
-                            ExoGlass::Panel,
-                            18.0,
-                            420.0,
-                            190.0,
-                            words("Panel", "Muted detail line on the panel glass"),
-                        ))
-                        .child(sample(
-                            ExoGlass::Sheet,
-                            24.0,
-                            360.0,
-                            190.0,
-                            words("Sheet", "Muted detail line on the sheet glass"),
-                        )),
+    el().w_full().h_full().fill(BG).child(backdrop()).child(
+        col()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .padding(28.0)
+            .gap(26.0)
+            .child(sample(
+                ExoGlass::Bar,
+                RADIUS_PILL,
+                1180.0,
+                40.0,
+                row().gap(34.0).center_y().children(
+                    [
+                        "Library", "Store", "Discord", "Music", "Devices", "Exo AI", "Apps",
+                    ]
+                    .map(|l| text(l).font(type_control()).color(FG)),
                 ),
-        )
+            ))
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(sample(
+                        ExoGlass::Control,
+                        RADIUS_PILL,
+                        220.0,
+                        40.0,
+                        words("Control", ""),
+                    ))
+                    .child(sample(
+                        ExoGlass::ClearMedia,
+                        RADIUS_PILL,
+                        220.0,
+                        40.0,
+                        words("Clear media", ""),
+                    ))
+                    .child(sample(
+                        ExoGlass::Tinted(exo_kit::bad()),
+                        RADIUS_PILL,
+                        220.0,
+                        40.0,
+                        words("Tinted", ""),
+                    )),
+            )
+            .child(
+                row()
+                    .gap(20.0)
+                    .child(sample(ExoGlass::Menu, RADIUS_CARD, 360.0, 190.0, rows()))
+                    .child(sample(
+                        ExoGlass::Panel,
+                        18.0,
+                        420.0,
+                        190.0,
+                        words("Panel", "Muted detail line on the panel glass"),
+                    ))
+                    .child(sample(
+                        ExoGlass::Sheet,
+                        24.0,
+                        360.0,
+                        190.0,
+                        words("Sheet", "Muted detail line on the sheet glass"),
+                    )),
+            ),
+    )
 }
 
 fn bright_album_backdrop(w: f32, h: f32) -> El {
@@ -180,7 +176,7 @@ fn bright_album_backdrop(w: f32, h: f32) -> El {
                 .child(
                     el().absolute(0.0, tile_h * 0.25 + 2.0)
                         .size(tile_w, 2.0)
-                        .fill(Color::BLACK),
+                        .fill(BG),
                 )
                 .child(
                     el().absolute(tile_w * 0.5, 0.0)
@@ -190,12 +186,12 @@ fn bright_album_backdrop(w: f32, h: f32) -> El {
                 .child(
                     el().absolute(tile_w * 0.5 + 1.0, 0.0)
                         .size(2.0, tile_h)
-                        .fill(Color::BLACK),
+                        .fill(BG),
                 )
                 .child(
                     el().absolute(tile_w * 0.14, tile_h * 0.70)
                         .size(tile_w * 0.72, 6.0)
-                        .fill(Color::BLACK),
+                        .fill(BG),
                 );
             root = root.child(tile);
         }

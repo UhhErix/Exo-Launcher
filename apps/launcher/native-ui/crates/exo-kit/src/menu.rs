@@ -1,13 +1,15 @@
 use crate::components::popover_transition_from;
 use crate::glass::{ExoGlass, GlassBackdrop, apply_glass_over};
 use crate::icons::{icon_check, icon_chevron_right};
+use crate::layout::compact_scroll_fade;
+use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MENU_ROW_GAP, MENU_ROW_MIN_H,
-    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, RADIUS_CARD, RADIUS_SMALL, ROW_PRESS_SCALE,
-    SPRING_BASE, SPRING_QUICK, TRANSPARENT, bad, fg_muted, focus_ring_color, hairline, hover_fill,
-    pressed_fill, selected_fill, type_control, type_small,
+    MENU_ROW_PAD_X, MENU_SURFACE_GAP, MENU_SURFACE_PAD, RADIUS_CARD, ROW_PRESS_SCALE, SPRING_BASE,
+    SPRING_QUICK, TRANSPARENT, bad, fg_muted, focus_ring_color, hairline, hover_fill,
+    nested_radius, pressed_fill, selected_fill, type_control, type_small,
 };
-use rune::{Align, Cursor, El, Key, Side, Tx, Vec2, col, el, row, text};
+use rune::{Align, Cursor, El, Key, ScrollSpec, Side, Tx, Vec2, col, el, row, text};
 use std::rc::Rc;
 
 pub type MenuAction<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
@@ -123,20 +125,39 @@ pub struct ContextMenuSpec<S: 'static> {
     pub on_submenu: MenuSubmenuCb<S>,
 }
 
-fn glass_menu_surface(key: String, width: f32, origin: Vec2, backdrop: GlassBackdrop) -> El {
+fn glass_menu_surface(
+    key: String,
+    width: f32,
+    origin: Vec2,
+    backdrop: GlassBackdrop,
+    rows: Vec<El>,
+) -> El {
     let radius = RADIUS_CARD + 2.0;
+    let scroll = col()
+        .key(format!("{key}-scroll"))
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .px(MENU_SURFACE_PAD)
+        .py(MENU_SURFACE_PAD)
+        .gap(MENU_SURFACE_GAP)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_fade(compact_scroll_fade())
+        .children(rows)
+        .amoled_scroll_bar();
     apply_glass_over(
         col()
             .key(key)
             .min_w(width)
-            .px(MENU_SURFACE_PAD)
-            .py(MENU_SURFACE_PAD)
-            .gap(MENU_SURFACE_GAP)
+            .min_h(0.0)
             .radius(radius)
             .continuous_corners()
             .clip_rounded(radius)
             .hit()
-            .cursor(Cursor::Default),
+            .cursor(Cursor::Default)
+            .child(scroll),
         ExoGlass::Menu,
         backdrop,
     )
@@ -236,7 +257,7 @@ fn build_menu_rows<S: 'static>(
                     .px(MENU_ROW_PAD_X)
                     .gap(MENU_ROW_GAP)
                     .center_y()
-                    .radius(RADIUS_SMALL)
+                    .radius(nested_radius(RADIUS_CARD + 2.0, 1.0, MENU_SURFACE_PAD))
                     .continuous_corners()
                     .hit()
                     .disabled(disabled)
@@ -490,11 +511,11 @@ fn build_context_menu_layers<S: 'static>(
         &on_submenu,
     );
 
-    let mut main_menu = glass_menu_surface(format!("{id}-menu"), width, origin, backdrop)
+    let mut main_menu = glass_menu_surface(format!("{id}-menu"), width, origin, backdrop, rows)
+        .raise()
         .role("menu")
         .focus_group()
-        .anchored_fit(anchor_key, side, align, gap)
-        .children(rows);
+        .anchored_fit(anchor_key, side, align, gap);
 
     if let Some(ref rf) = return_focus {
         main_menu = main_menu.focus_return(rf.clone());
@@ -520,11 +541,12 @@ fn build_context_menu_layers<S: 'static>(
             (width - 20.0).max(180.0),
             Vec2::new(0.0, 0.0),
             backdrop,
+            sub_rows,
         )
+        .raise()
         .role("menu")
         .focus_group()
-        .anchored_fit(trigger_key, Side::Right, Align::Start, 4.0)
-        .children(sub_rows);
+        .anchored_fit(trigger_key, Side::Right, Align::Start, 4.0);
         menu_nodes.push(sub_menu);
     }
 
@@ -596,7 +618,6 @@ mod tests {
             "first menu should open at (120, 140), got {first_rect:?}"
         );
 
-        // Immediately relocate the point menu without settling an exit frame first.
         rt.update(|s, _| s.point = Some((980.0, 460.0)));
         rt.frame(2.0 / 60.0);
         rt.settle_all();
@@ -605,6 +626,81 @@ mod tests {
         assert!(
             (second_rect[0] - 980.0).abs() < 24.0 && (second_rect[1] - 460.0).abs() < 24.0,
             "relocated menu should anchor at (980, 460), not stick to old point: {second_rect:?}"
+        );
+    }
+
+    fn tall_view(_: &(), _cx: &mut Cx<()>) -> El {
+        let entries = (0..40)
+            .map(|i| MenuEntry::item(MenuItem::new(format!("tall-item-{i}"), format!("Item {i}"))))
+            .collect();
+        el().w_full()
+            .h_full()
+            .children(context_menu_layers(ContextMenuSpec {
+                id: "tall-ctx".into(),
+                anchor: MenuAnchor::Point(600.0, 400.0),
+                width: 220.0,
+                open_submenu: None,
+                return_focus: None,
+                gamepad_focus: false,
+                entries,
+                on_dismiss: Rc::new(|_: &mut (), _| {}),
+                on_submenu: Rc::new(|_: &mut (), _, _| {}),
+            }))
+    }
+
+    #[test]
+    fn menu_taller_than_window_fits_inside_it_and_scrolls_to_its_last_item() {
+        let (w, h) = (1280.0, 800.0);
+        let mut rt = Runtime::new((), tall_view, (w, h), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let (menu, opacity) = rt.presented("tall-ctx-menu").expect("tall menu");
+        assert!(opacity > 0.99, "menu must settle opaque: {opacity}");
+        assert!(
+            menu[1] >= 0.0 && menu[1] + menu[3] <= h + 0.5,
+            "menu must stay inside the {h}pt window: {menu:?}"
+        );
+        assert!(menu[3] > 200.0, "menu collapsed: {menu:?}");
+        let inside = |r: [f32; 4]| r[1] >= menu[1] - 0.5 && r[1] + r[3] <= menu[1] + menu[3] + 0.5;
+        let (first, _) = rt.presented("tall-item-0").expect("first item");
+        assert!(
+            inside(first),
+            "first item visible before scrolling: {first:?}"
+        );
+        let (last, _) = rt.presented("tall-item-39").expect("last item");
+        assert!(
+            !inside(last),
+            "40 items must overflow an {h}pt window: {last:?}"
+        );
+
+        let (cx, cy) = (menu[0] + menu[2] / 2.0, menu[1] + menu[3] / 2.0);
+        rt.pointer_move(cx, cy);
+        for i in 0..40 {
+            rt.wheel(cx, cy, -240.0);
+            rt.frame((2 + i) as f64 / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(1.0);
+        let (menu_after, _) = rt
+            .presented("tall-ctx-menu")
+            .expect("tall menu after scroll");
+        let (last, _) = rt
+            .presented("tall-item-39")
+            .expect("last item after scroll");
+        assert!(
+            last[1] >= menu_after[1] - 0.5
+                && last[1] + last[3] <= menu_after[1] + menu_after[3] + 0.5
+                && last[1] + last[3] <= h,
+            "last item must be reachable by scrolling: item {last:?} menu {menu_after:?}"
+        );
+        assert!(
+            rt.contains(
+                "tall-item-39",
+                last[0] + last[2] / 2.0,
+                last[1] + last[3] / 2.0
+            ),
+            "last item must take the pointer once scrolled into view"
         );
     }
 }

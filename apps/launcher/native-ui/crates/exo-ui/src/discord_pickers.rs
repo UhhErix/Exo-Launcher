@@ -1096,6 +1096,7 @@ pub fn expression_picker_popover(s: &AppState, scale: f32) -> Option<El> {
         ExoGlass::Menu,
         GlassBackdrop::Black,
     )
+    .raise()
     .modal(true, close_expression_picker)
     .modal_live(["top-bar", "dc-composer-emoji"]);
 
@@ -2780,7 +2781,8 @@ pub fn mention_autocomplete_popover(s: &AppState, channel_id: &str, scale: f32) 
             }),
         ExoGlass::Menu,
         GlassBackdrop::Black,
-    );
+    )
+    .raise();
     for r in rows {
         panel = panel.child(r);
     }
@@ -2846,7 +2848,8 @@ pub fn slash_command_list_popover(s: &AppState, channel_id: &str) -> Option<El> 
             }),
         ExoGlass::Menu,
         GlassBackdrop::Black,
-    );
+    )
+    .raise();
 
     if loading && entries.is_empty() {
         panel = panel.child(

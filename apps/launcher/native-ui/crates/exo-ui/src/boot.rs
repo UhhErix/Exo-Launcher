@@ -666,9 +666,9 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
             .label(aria)
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(BG)
-            .hit()
             .center()
-            .transition(root_t);
+            .transition(root_t)
+            .hit();
         if matches!(s.boot.intro, BootIntro::Waiting(_)) {
             return Some(splash);
         }

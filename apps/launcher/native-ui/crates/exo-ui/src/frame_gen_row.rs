@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use exo_kit::{
-    Btn, Chip, FG, RADIUS_CARD, RADIUS_PILL, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y,
-    SPRING_QUICK, bad, card_border, chip_row, fg_muted, glass_still_panel_fill, good, hairline,
-    icon_check, subtle_fill, type_control, type_section, type_small, warn,
+    Btn, Chip, FG, RADIUS_CARD, RADIUS_PILL, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_Y, SPRING_QUICK,
+    bad, card_border, chip_row, fg_muted, float_line, glass_still_panel_fill, good, icon_check,
+    subtle_fill, type_control, type_section, type_small, warn,
 };
 use exo_rpc::{FrameGenRoute, Game, GameFrameGen};
 use rune::{El, SpringPair, Transition, col, el, row, text};
@@ -330,8 +330,8 @@ pub fn view(s: &AppState, game: &Game) -> El {
         .key("gp-fg-row")
         .w_full()
         .py(ROW_PAD_Y)
-        .px(ROW_PAD_X)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+        .px(20.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
         .child(
             row()
                 .w_full()

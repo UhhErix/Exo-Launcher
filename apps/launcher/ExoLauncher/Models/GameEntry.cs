@@ -252,6 +252,14 @@ public sealed class LaunchResult
     public IReadOnlyList<DependencyInfo> MissingDependencies { get; init; } = Array.Empty<DependencyInfo>();
     /// <summary>The store's servers are down and it plays this game in its own offline mode after a restart Exo asks about ("steam").</summary>
     public string? OfflineStore { get; init; }
+    public string? Reason { get; init; }
+
+    public LaunchResult WithReason(string reason) => new()
+    {
+        Ok = Ok, Message = Message, ProcessId = ProcessId, BackendStarted = BackendStarted,
+        HandoffOnly = HandoffOnly, NeedsDependencies = NeedsDependencies,
+        MissingDependencies = MissingDependencies, OfflineStore = OfflineStore, Reason = reason,
+    };
 }
 
 public sealed record InstallResult

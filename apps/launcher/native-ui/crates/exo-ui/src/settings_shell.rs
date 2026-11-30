@@ -2,13 +2,13 @@ use crate::state::AppState;
 use exo_kit::{
     BG, Btn, CHIP_GAP, CHIP_MIN_W, CHIP_PAD_X, Chip, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET,
     FOCUS_RING_WIDTH, GAP, GlassBackdrop, ICON_BTN_SIZE, PAGE_GUTTER, PRESS_SCALE, RADIUS_PANEL,
-    RADIUS_SHEET, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SECTION_HEAD_GAP,
-    SETTINGS_COLUMN_MAX_W, SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W,
-    SETTINGS_SIDEBAR_W, SETTINGS_SLIDER_W, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH,
-    TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over, card_border, fg_muted, focus_ring_color,
-    hover_fill, icon_close, modal_card_transition, pressed_fill, scaled, scrim_fill,
-    section_head_keyed, selected_fill, slider_range, surface_card, switch_pill_keyed, text_scale,
-    type_body, type_control, type_page, type_small, type_title,
+    RADIUS_SHEET, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SECTION_HEAD_GAP, SETTINGS_COLUMN_MAX_W,
+    SETTINGS_CONTENT_PAD_X, SETTINGS_SHEET_H, SETTINGS_SHEET_W, SETTINGS_SIDEBAR_W,
+    SETTINGS_SLIDER_W, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, SPRING_SMOOTH, TITLEBAR_HEIGHT,
+    TRANSPARENT, apply_glass_over, card_border, fg_muted, focus_ring_color, hover_fill, icon_close,
+    modal_card_transition, nested_radius, pressed_fill, scaled, scrim_fill, section_head_keyed,
+    selected_fill, slider_range, surface_card, switch_pill_keyed, text_scale, type_body,
+    type_control, type_page, type_small, type_title,
 };
 use rune::{
     Color, Cursor, El, ScrollFade, ScrollSpec, SpringPair, TextEdit, Transition, col, el, row, text,
@@ -16,25 +16,9 @@ use rune::{
 use std::rc::Rc;
 
 pub(crate) use exo_kit::{
-    SetRow, card_block, card_note, card_of, controls, divider, row_extra, slider_control,
+    SetRow, card_block, card_note, card_of, controls, divider, row_extra, set_row, slider_control,
     text_field, value_row,
 };
-
-pub(crate) fn set_row(
-    title: &str,
-    subtitle: Option<&str>,
-    error: Option<&str>,
-    highlight: bool,
-    control: El,
-) -> El {
-    SetRow::new(title)
-        .compact()
-        .detail(subtitle)
-        .error(error)
-        .highlight(highlight)
-        .control(control)
-        .build()
-}
 
 const SIDEBAR_PAD_X: f32 = 12.0;
 const SIDEBAR_PAD_Y: f32 = 14.0;
@@ -43,15 +27,17 @@ const HEADER_H: f32 = 34.0;
 const HEADER_BTN: f32 = ICON_BTN_SIZE;
 const NAV_ITEM_H: f32 = 36.0;
 const NAV_ICON: f32 = 15.0;
+const SIDEBAR_RADIUS: f32 = nested_radius(RADIUS_SHEET, 1.0, GAP);
+const NAV_ITEM_RADIUS: f32 = nested_radius(SIDEBAR_RADIUS, 1.0, SIDEBAR_PAD_X);
 const TITLE_H: f32 = 40.0;
 const CONTENT_PT: f32 = SIDEBAR_PAD_Y + (HEADER_H - TITLE_H) * 0.5;
 const CLOSE_PR: f32 = CONTENT_PT + (TITLE_H - HEADER_BTN) * 0.5;
-const BODY_PT: f32 = 6.0;
-const BODY_PB: f32 = 12.0;
+const BODY_PT: f32 = 16.0;
+const BODY_PB: f32 = 48.0;
 const FADE_TOP: f32 = 16.0;
 const FADE_BOTTOM: f32 = 28.0;
 const STEP_VALUE_W: f32 = 64.0;
-const CHOICE_INLINE_MAX_W: f32 = 220.0;
+const CHOICE_INLINE_MAX_W: f32 = 340.0;
 const CHAR_W: f32 = 7.2;
 
 pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
@@ -61,7 +47,7 @@ pub(crate) fn sheet_size(s: &AppState) -> (f32, f32) {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * 14.0
+        s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER
     } else {
         f32::MAX
     };
@@ -156,7 +142,7 @@ pub(crate) fn search_hits(prefix: &'static str, hits: Vec<SearchHit>) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(2.0)
-                .radius(RADIUS_SMALL)
+                .radius(NAV_ITEM_RADIUS)
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .hover_motion(SPRING_QUICK, SPRING_BASE)
@@ -193,7 +179,7 @@ pub(crate) fn nav_item(
         .press_scale(PRESS_SCALE)
         .w_full()
         .h(NAV_ITEM_H)
-        .radius(RADIUS_SMALL)
+        .radius(NAV_ITEM_RADIUS)
         .fill(TRANSPARENT)
         .hover(if active { TRANSPARENT } else { hover_fill() })
         .press(if active { TRANSPARENT } else { pressed_fill() })
@@ -206,7 +192,7 @@ pub(crate) fn nav_item(
                 .matched(format!("{prefix}-nav-pill"))
                 .motion(SPRING_MOVE)
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_SMALL)
+                .radius(NAV_ITEM_RADIUS)
                 .fill(selected_fill())
                 .inert(),
         );
@@ -240,9 +226,9 @@ fn sidebar(prefix: &'static str, title: &'static str, search: El, nav: El) -> El
         .w(scaled(SETTINGS_SIDEBAR_W))
         .h_full()
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(SIDEBAR_RADIUS)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
+        .clip_rounded(SIDEBAR_RADIUS)
         .fill(surface_card())
         .border(1.0, card_border())
         .py(SIDEBAR_PAD_Y)
@@ -423,7 +409,6 @@ pub(crate) fn toggle_row(
     on_toggle: impl Fn(&mut AppState) + 'static,
 ) -> El {
     SetRow::new(label)
-        .compact()
         .detail(detail)
         .highlight(highlight)
         .control(switch_pill_keyed(key, label, on).on_press(on_toggle))
@@ -483,7 +468,6 @@ pub(crate) fn level_row(
         move |s: &mut AppState, v| commit(s, ((v / step).round() * step).clamp(min, max)),
     );
     SetRow::new(label)
-        .compact()
         .detail(detail)
         .control(slider_control(track, shown(live)))
         .build()
@@ -547,7 +531,6 @@ pub(crate) fn step_row(
     on_inc: impl Fn(&mut AppState) + 'static,
 ) -> El {
     SetRow::new(label)
-        .compact()
         .control(stepper(
             prefix, label, value_text, can_dec, can_inc, on_dec, on_inc,
         ))
@@ -634,7 +617,7 @@ pub(crate) fn chips_width(choices: &[Choice]) -> f32 {
 }
 
 pub(crate) fn choice_row(label: &str, detail: Option<&str>, choices: Vec<Choice>) -> El {
-    let r = SetRow::new(label).compact().detail(detail);
+    let r = SetRow::new(label).detail(detail);
     if chips_width(&choices) > CHOICE_INLINE_MAX_W {
         r.build_stacked(chips(choices))
     } else {
@@ -651,7 +634,6 @@ pub(crate) fn choice_row(label: &str, detail: Option<&str>, choices: Vec<Choice>
 pub(crate) struct Group {
     el: El,
     title: String,
-    weight: usize,
 }
 
 impl Group {
@@ -663,13 +645,7 @@ impl Group {
                 .child(section_head(title, action))
                 .child(card),
             title: title.to_string(),
-            weight: 2,
         }
-    }
-
-    pub fn with_weight(mut self, weight: usize) -> Self {
-        self.weight = weight.max(1);
-        self
     }
 
     pub fn head_key(&self) -> String {
@@ -678,36 +654,14 @@ impl Group {
 }
 
 pub(crate) fn group(title: &str, rows: Vec<El>) -> Group {
-    let w = rows.len().max(1);
-    Group::card(title, None, card_of(rows)).with_weight(w)
+    Group::card(title, None, card_of(rows))
 }
 
 pub(crate) fn stack(groups: Vec<Group>) -> El {
-    if groups.len() <= 1 {
-        return col()
-            .w_full()
-            .gap(16.0)
-            .children(groups.into_iter().map(|g| g.el));
-    }
-    let mut left: Vec<El> = Vec::new();
-    let mut right: Vec<El> = Vec::new();
-    let mut left_w: usize = 0;
-    let mut right_w: usize = 0;
-    for (idx, g) in groups.into_iter().enumerate() {
-        if idx == 0 || left_w <= right_w {
-            left_w += g.weight;
-            left.push(g.el);
-        } else {
-            right_w += g.weight;
-            right.push(g.el);
-        }
-    }
-    row()
+    col()
         .w_full()
-        .gap(16.0)
-        .items_start()
-        .child(col().w(0.0).grow(1.0).min_w(0.0).gap(10.0).children(left))
-        .child(col().w(0.0).grow(1.0).min_w(0.0).gap(10.0).children(right))
+        .gap(PAGE_GUTTER)
+        .children(groups.into_iter().map(|g| g.el))
 }
 
 #[cfg(test)]
@@ -855,11 +809,10 @@ pub(crate) mod tests {
             );
             let a_switch = rel(rect(&app, "set-start-win"), a_sheet);
             let d_switch = rel(rect(&dc, "dc-set-mic-monitor"), d_sheet);
-            let a_col_w = rect(&app, "set-sec-head-Exo")[2];
-            let d_col_w = rect(&dc, "set-sec-head-Microphone")[2];
             assert!(
-                (a_switch[2] - d_switch[2]).abs() <= 0.5 && (a_col_w - d_col_w).abs() <= 0.5,
-                "switches and bento columns match: {a_switch:?} {d_switch:?} cols {a_col_w}/{d_col_w}"
+                (a_switch[2] - d_switch[2]).abs() <= 0.5
+                    && ((a_switch[0] + a_switch[2]) - (d_switch[0] + d_switch[2])).abs() <= 0.5,
+                "switches {a_switch:?} {d_switch:?}"
             );
 
             let ingame = settled(app_settings(SettingsSection::InGame), size);

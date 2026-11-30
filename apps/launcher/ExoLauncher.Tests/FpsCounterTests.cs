@@ -530,10 +530,10 @@ public sealed class FpsCounterTests
 
     /// <summary>The widths above hold for any face (every digit is padded to one cell), so this asks GDI which face it selected.</summary>
     [Fact]
-    public void ItDrawsGeistNotAFallback()
+    public void ItDrawsKatagamiNotAFallback()
     {
         FpsOverlay.AddFont(Font());
-        Assert.Equal(("Geist SemiBold", "Geist"), FpsOverlay.Faces());
+        Assert.Equal(("Katagami Sans SemiBold", "Katagami Sans"), FpsOverlay.Faces());
     }
 
     [Fact]
@@ -551,7 +551,7 @@ public sealed class FpsCounterTests
 
     private static unsafe uint[] Pixels(FpsOverlay.Capsule capsule) => new ReadOnlySpan<uint>(capsule.Bits, capsule.Width * capsule.Height).ToArray();
 
-    private static string Font() => Repo.PathOf("native-ui", "crates", "exo-kit", "assets", "fonts", "Geist-Variable.ttf");
+    private static string Font() => Repo.PathOf("native-ui", "crates", "exo-kit", "assets", "fonts", "KatagamiSans-Variable.ttf");
 
     [Theory]
     [InlineData(1.0, 24)]

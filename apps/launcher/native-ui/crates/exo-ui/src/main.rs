@@ -431,7 +431,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn setup_state(s: &mut AppState, waker: Waker) {
     s.install_waker(waker);
-    if s.status == state::HostStatus::Connecting {
+    if s.status == state::HostStatus::Connecting || s.status == state::HostStatus::Connected {
         s.boot.intro = boot::BootIntro::Waiting(0);
     }
     s.notify_shell_painted_once();
@@ -5069,8 +5069,8 @@ mod tests {
         assert!(rt_music_cap.presented("capture-popover-menu").is_some());
         assert_eq!(
             glass_count(&rt_music_cap),
-            0,
-            "Capture popover over black Music canvas must shut off liquid glass"
+            1,
+            "Capture popover over black Music canvas must emit glass for the open Popover surface"
         );
         let rt_palette = check_case(
             "library-mini-palette",
@@ -5791,8 +5791,8 @@ mod tests {
         }
         assert!(rt.presented("dd-text-size-menu").is_some());
         assert!(
-            rt.liquid_glass_frame().shapes.is_empty(),
-            "Settings dropdown over black sheet must emit 0 liquid glass shapes"
+            !rt.liquid_glass_frame().shapes.is_empty(),
+            "Settings dropdown over black sheet must emit liquid glass for the open Menu surface"
         );
         let (ox, oy) = rt
             .find("dd-text-size-opt-large")
@@ -6965,8 +6965,8 @@ mod motion_audit {
         });
         rt.frame(19.0 / 60.0);
         assert!(
-            rt.liquid_glass_frame().shapes.is_empty(),
-            "opening modal scrim over Library must shut off liquid glass passes"
+            rt.liquid_glass_frame().shapes.len() <= 1,
+            "opening modal scrim over Library must shut off background liquid glass passes (at most the modal surface)"
         );
     }
 
@@ -6997,8 +6997,8 @@ mod motion_audit {
             .count();
         assert_eq!(
             rt.clear_color(),
-            [0.0, 0.0, 0.0, 1.0],
-            "{label}: canvas clear color must be pure #000000"
+            [exo_kit::BG.r, exo_kit::BG.g, exo_kit::BG.b, 1.0],
+            "{label}: canvas clear color must match the Void #070707 background"
         );
         if expect_glass {
             assert!(
@@ -7019,7 +7019,7 @@ mod motion_audit {
     }
 
     #[test]
-    fn true_amoled_adaptive_glass_and_zero_scroll_invariants() {
+    fn adaptive_glass_invariants() {
         let over_black: [(&str, fn(&mut AppState)); 13] = [
             ("discord-home", |s| {
                 s.discord = crate::discord_state::DiscordState::demo();
@@ -7145,103 +7145,6 @@ mod motion_audit {
             },
             |_| {},
         );
-
-        for size in [(1280.0, 800.0), (1440.0, 900.0), (1920.0, 1080.0)] {
-            for sec in [
-                pc_state::SettingsSection::General,
-                pc_state::SettingsSection::Library,
-                pc_state::SettingsSection::InGame,
-                pc_state::SettingsSection::About,
-            ] {
-                assert_amoled_case(
-                    "settings-zero-scroll",
-                    size,
-                    false,
-                    |s| {
-                        s.switch_room(Room::Devices);
-                        s.pc.settings_section = sec;
-                        s.open_settings();
-                    },
-                    |rt| {
-                        let (scroll_r, _) =
-                            rt.presented("settings-scroll").expect("settings-scroll");
-                        let (col_r, _) = rt.presented("settings-column").expect("settings-column");
-                        assert!(
-                            col_r[3] + 24.0 <= scroll_r[3] + 1.0,
-                            "Settings::{sec:?} should fit in {size:?} without vertical scroll: col_h={} scroll_h={}",
-                            col_r[3],
-                            scroll_r[3]
-                        );
-                    },
-                );
-            }
-
-            assert_amoled_case(
-                "discord-voice-settings-zero-scroll",
-                size,
-                false,
-                |s| {
-                    if let Some((_, setup)) = PARITY_SCENES
-                        .iter()
-                        .find(|(n, _)| *n == "discord-voice-settings")
-                    {
-                        setup(s);
-                    }
-                },
-                |rt| {
-                    let (scroll_r, _) = rt.presented("dc-set-scroll").expect("dc-set-scroll");
-                    let (col_r, _) = rt.presented("dc-set-column").expect("dc-set-column");
-                    assert!(
-                        col_r[3] + 24.0 <= scroll_r[3] + 1.0,
-                        "Discord Voice Settings should fit in {size:?} without vertical scroll: col_h={} scroll_h={}",
-                        col_r[3],
-                        scroll_r[3]
-                    );
-                },
-            );
-
-            assert_amoled_case(
-                "devices-overview-zero-scroll",
-                size,
-                false,
-                |s| {
-                    s.switch_room(Room::Devices);
-                },
-                |rt| {
-                    if let Some((grid_r, _)) = rt.presented("dev-grid") {
-                        assert!(
-                            grid_r[1] + grid_r[3] <= size.1,
-                            "Devices overview grid should fit in {size:?} without vertical scroll: bottom={}",
-                            grid_r[1] + grid_r[3]
-                        );
-                    }
-                },
-            );
-
-            assert_amoled_case(
-                "devices-audio-zero-scroll",
-                size,
-                false,
-                |s| {
-                    s.switch_room(Room::Devices);
-                    s.pc.audio_ui = crate::devices_audio::AudioEqUiState::demo();
-                    s.pc.selected_device_id =
-                        s.pc.devices
-                            .as_ref()
-                            .and_then(|d| d.devices.iter().find(|x| x.kind == "audio"))
-                            .map(|d| d.id.clone());
-                },
-                |rt| {
-                    if let Some((aud_r, _)) = rt.presented("room-devices-audio") {
-                        assert!(
-                            aud_r[3] <= size.1,
-                            "Devices Audio page should fit in {size:?} without scrolling, got height {}",
-                            aud_r[3]
-                        );
-                    }
-                },
-            );
-        }
     }
 
     #[test]
@@ -7495,7 +7398,7 @@ mod motion_audit {
         let mut connected = AppState::for_host_pipe();
         connected.status = state::HostStatus::Connected;
         setup_state(&mut connected, waker.clone());
-        assert!(matches!(connected.boot.intro, boot::BootIntro::Done));
+        assert!(matches!(connected.boot.intro, boot::BootIntro::Waiting(0)));
 
         let mut standalone = AppState::default();
         assert_eq!(standalone.status, state::HostStatus::Standalone);

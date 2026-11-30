@@ -220,14 +220,14 @@ Function ${UN}ExoGuiInit
     StrCpy $S 300
     !insertmacro Pictures 300
   ${EndIf}
-  ; Geist, Exo's type, private to setup: GDI names its instances "Geist <weight>".
-  File "/oname=$PLUGINSDIR\Geist.ttf" "${__FILEDIR__}\..\native-ui\crates\exo-kit\assets\fonts\Geist-Variable.ttf"
-  System::Call 'gdi32::AddFontResourceExW(w "$PLUGINSDIR\Geist.ttf", i 0x10, p 0)'
-  !insertmacro Font $FontTitle 26 600 "Geist SemiBold"
-  !insertmacro Font $FontButton 13 600 "Geist SemiBold"
-  !insertmacro Font $FontBody 13 400 "Geist"
-  !insertmacro Font $FontSmall 12 400 "Geist"
-  !insertmacro Font $FontClose 16 400 "Geist"
+  ; Katagami, Exo's type, private to setup: GDI names its instances "Katagami Sans <weight>".
+  File "/oname=$PLUGINSDIR\Katagami.ttf" "${__FILEDIR__}\..\native-ui\crates\exo-kit\assets\fonts\KatagamiSans-Variable.ttf"
+  System::Call 'gdi32::AddFontResourceExW(w "$PLUGINSDIR\Katagami.ttf", i 0x10, p 0)'
+  !insertmacro Font $FontTitle 26 600 "Katagami Sans SemiBold"
+  !insertmacro Font $FontButton 13 600 "Katagami Sans SemiBold"
+  !insertmacro Font $FontBody 13 400 "Katagami Sans"
+  !insertmacro Font $FontSmall 12 400 "Katagami Sans"
+  !insertmacro Font $FontClose 16 400 "Katagami Sans"
   !insertmacro Bitmap $BmpMark mark
   !insertmacro Bitmap $BmpButton button
   !insertmacro Bitmap $BmpButtonHover button-hover
@@ -277,7 +277,7 @@ Function ${UN}ExoGuiInit
 FunctionEnd
 
 Function ${UN}ExoGuiEnd
-  System::Call 'gdi32::RemoveFontResourceExW(w "$PLUGINSDIR\Geist.ttf", i 0x10, p 0)'
+  System::Call 'gdi32::RemoveFontResourceExW(w "$PLUGINSDIR\Katagami.ttf", i 0x10, p 0)'
 FunctionEnd
 
 ; NSIS shows its Back and Next again on every page.

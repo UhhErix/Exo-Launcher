@@ -8,19 +8,17 @@ use crate::game_props::{artwork_tools, properties_card};
 use crate::state::{AppState, InputMode, title_hue};
 use exo_kit::{
     BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_FLIGHT,
-    SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, danger_armed_hover_fill,
-    danger_armed_press_fill, fg_faint, fg_muted, float_line, focus_ring_color, glass_control_fill,
-    glass_icon_circle_opt, glass_rim_bottom, glass_rim_top, hover_fill, icon_chevron_left,
-    icon_download, icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users,
-    pressed_fill, primary_hover_fill, primary_press_fill, progress_bar, store_logo,
-    store_logo_mono, store_logo_or_fallback, surface_card, type_control, type_first_run,
-    type_section, type_small, type_title, warn,
+    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
+    SPRING_FLIGHT, SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, control_border,
+    danger_armed_hover_fill, danger_armed_press_fill, fg_muted, float_line, focus_ring_color,
+    glass_control_fill, glass_icon_circle_opt, hover_fill, icon_chevron_left, icon_download,
+    icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users, pressed_fill,
+    primary_hover_fill, primary_press_fill, progress_bar, store_logo, store_logo_mono,
+    store_logo_or_fallback, surface_card, type_control, type_first_run, type_section, type_small,
+    type_tabular, type_title, warn, warn_border,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
 use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text};
-
-const GAME_EDGE: f32 = 32.0;
 
 fn store_display_name(store: &str) -> String {
     match store.to_ascii_lowercase().as_str() {
@@ -168,6 +166,7 @@ fn game_store_pill(
 }
 
 fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
+    let has_icon = icon.is_some();
     let mut btn = row()
         .key(key)
         .role("button")
@@ -180,7 +179,7 @@ fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
         .press_scale(PRESS_SCALE)
         .min_w(196.0)
         .h(44.0)
-        .px(22.0)
+        .px(exo_kit::pill_pad_x(44.0, 22.0))
         .gap(8.0)
         .justify_center()
         .center_y()
@@ -193,6 +192,9 @@ fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
     if let Some(ic) = icon {
         btn = btn.child(ic);
     }
+    if has_icon {
+        btn = btn.pl(exo_kit::pill_icon_pad(44.0, 14.0));
+    }
     btn.child(text(label).font(type_section()).color(PRIMARY_FG))
 }
 
@@ -202,6 +204,7 @@ fn primary_action_view(
     progress: Option<&InstallProgress>,
     queued: bool,
     paused: bool,
+    hero_glass: bool,
 ) -> El {
     let action = resolve_primary_action(game);
     let buy_url = hosted_buy_url(game);
@@ -315,10 +318,10 @@ fn primary_action_view(
             .center()
             .radius(RADIUS_PILL)
             .fill(glass_control_fill())
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            .border(1.0, control_border())
             .opacity(DISABLED_ALPHA)
             .cursor(Cursor::NotAllowed)
-            .child(text(label.clone()).font(type_control()).color(fg_faint()))
+            .child(text(label.clone()).font(type_control()).color(fg_muted()))
     } else {
         let mut btn = primary_pill(btn_key, label.clone(), icon);
         if danger_fill {
@@ -387,7 +390,6 @@ fn primary_action_view(
 
     let mut action_row = row().gap(10.0).center_y().child(primary_btn);
 
-    let hero_glass = !crate::shell::modal_scrim_active(s);
     if let Some(prog) = progress
         && prog.can_cancel
     {
@@ -571,14 +573,16 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .continuous_corners()
         .clip_rounded(RADIUS_CARD)
         .fill(surface_card())
-        .border(1.0, exo_kit::card_border());
+        .shadow(8.0, 26.0, BG.alpha(0.78));
     if let Some(ref img) = cover {
         poster = poster.pixels_fit(img.pixels(), SurfaceFit::Fill);
     } else {
-        poster = poster.linear_gradient(
-            0.35,
-            [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
-        );
+        poster = poster
+            .linear_gradient(
+                0.35,
+                [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
+            )
+            .border(1.0, exo_kit::card_border());
     }
 
     let mut cover_col = col().gap(10.0).child(poster);
@@ -647,6 +651,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 active_progress,
                 queued,
                 paused,
+                hero_glass,
             )));
 
     let played_opt = format_played_opt(game.playtime_minutes);
@@ -678,7 +683,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .center_y()
                     .child(
                         text(val)
-                            .font(type_title().features("'tnum' 1"))
+                            .font(type_tabular(type_title()))
                             .color(FG)
                             .truncate(),
                     ),
@@ -747,6 +752,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .px(12.0)
                     .radius(RADIUS_PILL)
                     .fill(warn().alpha(0.14))
+                    .border(1.0, warn_border())
                     .child(
                         text("Your drive ran hot and slowed this game.")
                             .font(type_small())
@@ -785,7 +791,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 .h_full()
                 .min_h(HERO_MIN_H)
                 .pt(56.0)
-                .px(GAME_EDGE)
+                .px(PAGE_GUTTER)
                 .pb(20.0)
                 .justify_between()
                 .gap(16.0)
@@ -830,13 +836,13 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             .w(0.0)
             .grow(1.15)
             .min_w(340.0)
-            .gap(14.0)
+            .gap(12.0)
             .child(performance_card(s, &game));
         let props_card = properties_card(s, &game).transition(card_enter);
         let lower_cards = row()
             .w_full()
-            .px(GAME_EDGE)
-            .gap(14.0)
+            .px(PAGE_GUTTER)
+            .gap(12.0)
             .items_start()
             .flex_wrap()
             .child(left_col)
@@ -860,7 +866,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                     .px(16.0)
                     .radius(RADIUS_PILL)
                     .fill(glass_control_fill())
-                    .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+                    .border(1.0, control_border())
                     .child(text(msg.clone()).font(type_small()).color(FG).truncate()),
             ),
         );
@@ -1610,6 +1616,116 @@ mod tests {
     }
 
     #[test]
+    fn hero_glass_pills_stay_above_the_page_at_every_window_size() {
+        use rune::render::{KIND_LAYER, KIND_LIQUID_GLASS};
+        for (vw, vh) in [(1920.0_f32, 1080.0_f32), (1280.0_f32, 800.0_f32)] {
+            let mut state = AppState::with_demo_games();
+            state.chrome.top_bar_width = vw;
+            state.chrome.window_height = vh;
+            state.games[0].id = "steam:1091500".into();
+            state.games[0].family_shared = true;
+            state.games[0].shared_by = Some("Alex".into());
+            state.open_game_page("steam:1091500");
+            let mut rt = Runtime::new(state, shell::view, (vw, vh), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            for i in 0..90 {
+                rt.frame(i as f64 / 60.0);
+            }
+            let (back, _) = rt.presented("gp-back").expect("back pill");
+            let glass: Vec<(usize, [f32; 4])> = rt
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.params[1] == KIND_LIQUID_GLASS)
+                .map(|(idx, i)| (idx, i.rect))
+                .collect();
+            let covers = |outer: [f32; 4], inner: [f32; 4]| {
+                outer[0] <= inner[0]
+                    && outer[1] <= inner[1]
+                    && outer[0] + outer[2] >= inner[0] + inner[2]
+                    && outer[1] + outer[3] >= inner[1] + inner[3]
+            };
+            let back_glass = glass
+                .iter()
+                .find(|(_, r)| covers(*r, back))
+                .unwrap_or_else(|| panic!("{vw}x{vh}: back pill must be liquid glass"));
+            let hero_glass: Vec<_> = glass.iter().filter(|(_, r)| r[1] > 46.0).collect();
+            assert!(
+                hero_glass.len() >= 4,
+                "{vw}x{vh}: hero pills must all be glass: {glass:?}"
+            );
+            for (gi, gr) in hero_glass
+                .iter()
+                .copied()
+                .chain(std::iter::once(back_glass))
+            {
+                let buried =
+                    rt.instances.iter().enumerate().any(|(li, l)| {
+                        li > *gi && l.params[1] == KIND_LAYER && covers(l.rect, *gr)
+                    });
+                assert!(
+                    !buried,
+                    "{vw}x{vh}: glass {gr:?} is painted before a page layer that covers it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn top_bar_hero_menu_and_submenu_glass_fit_the_blur_budget() {
+        use crate::state::{ContextMenuState, ContextMenuTarget, Room};
+        use rune::render::KIND_LIQUID_GLASS;
+        let mut state = AppState::with_demo_games();
+        state.chrome.top_bar_width = 1280.0;
+        state.chrome.window_height = 800.0;
+        state.games[0].id = "steam:1091500".into();
+        state.games[0].family_shared = true;
+        state.games[0].shared_by = Some("Alex".into());
+        state.open_game_page("steam:1091500");
+        state.context_menu = Some(ContextMenuState {
+            target: ContextMenuTarget::NavTab(Room::Library),
+            x: 0.0,
+            y: 0.0,
+            open_submenu: Some(1),
+            anchor_key: None,
+        });
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        for i in 0..90 {
+            rt.frame(i as f64 / 60.0);
+        }
+        let shapes = rt.liquid_glass_frame().shapes.len();
+        let glass: Vec<[f32; 4]> = rt
+            .instances
+            .iter()
+            .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+            .map(|i| i.rect)
+            .collect();
+        assert!(
+            shapes <= exo_kit::EXO_MAX_BACKDROP_BLURS
+                && glass.len() <= exo_kit::EXO_MAX_BACKDROP_BLURS,
+            "top bar, hero pills, menu and submenu must fit {} glass passes: {shapes} shapes, {} draws",
+            exo_kit::EXO_MAX_BACKDROP_BLURS,
+            glass.len()
+        );
+        for key in ["exo-ctx-menu", "exo-ctx-submenu", "gp-back"] {
+            let (r, opacity) = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} presented"));
+            assert_eq!(opacity, 1.0, "{key} must settle opaque");
+            assert!(
+                glass.iter().any(|g| g[0] <= r[0]
+                    && g[1] <= r[1]
+                    && g[0] + g[2] >= r[0] + r[2]
+                    && g[1] + g[3] >= r[1] + r[3]),
+                "{key} must keep its own liquid glass pass: {r:?} not in {glass:?}"
+            );
+        }
+    }
+
+    #[test]
     fn hero_lockup_logo_replaces_title_without_overlap_or_layout_shift() {
         use crate::image_cache::{CacheRoom, bucket_dim};
         use crate::state::light_logo_rgba;
@@ -1996,7 +2112,7 @@ mod tests {
             );
             rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
             rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-            for i in 0..4 {
+            for i in 0..90 {
                 rt.frame(i as f64 / 60.0);
                 rt.settle_all();
             }

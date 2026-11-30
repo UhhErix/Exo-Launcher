@@ -10,8 +10,8 @@ use crate::tokens::{
     RADIUS_SMALL, ROW_CONTROL_GAP, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_X, ROW_PAD_Y, ROW_PRESS_SCALE,
     SEARCH_FIELD_H, SECTION_HEAD_MIN_H, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, bad,
     control_border, fg_faint, fg_muted, focus_ring_color, glass_still_control_fill, hairline,
-    hover_fill, pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control,
-    type_page, type_section, type_small, type_title,
+    hover_fill, nested_radius, pressed_fill, scaled, scrim_fill, selected_fill, type_body,
+    type_control, type_page, type_section, type_small, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollFade, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
@@ -21,7 +21,7 @@ use std::rc::Rc;
 const SLIDER_VALUE_W: f32 = 52.0;
 const FIELD_MIN_H: f32 = SEARCH_FIELD_H;
 pub const ROW_HIGHLIGHT_INSET: f32 = 6.0;
-pub const ROW_HIGHLIGHT_RADIUS: f32 = RADIUS_PANEL - ROW_HIGHLIGHT_INSET;
+pub const ROW_HIGHLIGHT_RADIUS: f32 = nested_radius(RADIUS_PANEL, 1.0, ROW_HIGHLIGHT_INSET);
 
 pub fn divider() -> El {
     el().w_full().h(1.0).fill(hairline())

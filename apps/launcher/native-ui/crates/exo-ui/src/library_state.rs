@@ -1,6 +1,7 @@
 use crate::events::HostEventKind;
 use crate::image_cache::{CacheRoom, bucket_dim};
 use crate::library::all_grid_metrics;
+use crate::notice::notice_tone_for_reason;
 use crate::state::{
     AppState, ContextMenuTarget, HostStatus, LibraryChip, LibrarySort, NoticeTone, Room,
     chips_match, parse_iso_utc_ms,
@@ -2221,12 +2222,12 @@ impl AppState {
                     }
                     Ok(r) => {
                         s.lib.game_holds.remove(&gid);
-                        s.push_notice(
-                            r.message
-                                .filter(|m| !m.trim().is_empty())
-                                .unwrap_or_else(|| "Could not start the game. Try again.".into()),
-                            NoticeTone::Bad,
-                        );
+                        let msg = r
+                            .message
+                            .filter(|m| !m.trim().is_empty())
+                            .unwrap_or_else(|| "Could not start the game. Try again.".into());
+                        let tone = notice_tone_for_reason(r.reason.as_deref(), NoticeTone::Bad);
+                        s.push_notice(msg, tone);
                     }
                     Err(e) => {
                         eprintln!("game.launch failed: {e}");

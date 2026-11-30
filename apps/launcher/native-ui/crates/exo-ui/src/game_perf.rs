@@ -139,7 +139,7 @@ fn perf_action_row(
         .min_w(0.0)
         .min_h(49.0)
         .py(6.0)
-        .px(if armed_question.is_some() { 10.0 } else { 0.0 })
+        .px(10.0)
         .gap(12.0)
         .justify_between()
         .center_y()
@@ -172,8 +172,7 @@ fn perf_action_row(
     }
     btn = btn.child(copy).children(trailing_icon);
     el().w_full()
-        .pt(7.0)
-        .pb(5.0)
+        .py(6.0)
         .px(20.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
         .child(
@@ -255,7 +254,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
     if s.game_frame_gen.is_some() || game.installed {
         rows.push(
             el().w_full()
-                .min_h(61.0)
+                .min_h(62.0)
                 .child(crate::frame_gen_row::view(s, game)),
         );
     } else if let Some(ref fg) = s.game_page.frame_gen {

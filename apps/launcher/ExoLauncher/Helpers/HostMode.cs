@@ -11,6 +11,7 @@ public static class HostMode
 {
     /// <summary>What a refused write answers the page with.</summary>
     public const string Refusal = "A test instance changes nothing on this PC.";
+    public const string RefusalReason = "test-instance";
 
     private static readonly AsyncLocal<bool?> s_forced = new();
 
