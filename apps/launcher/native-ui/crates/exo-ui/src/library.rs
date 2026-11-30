@@ -2581,9 +2581,21 @@ mod tests {
         );
     }
 
+    const LIBRARY_GAME_PROOF_STACK_BYTES: usize = 5 * 1024 * 1024;
+
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_library_game_proof() {
+        std::thread::Builder::new()
+            .name("library-game-proof".into())
+            .stack_size(LIBRARY_GAME_PROOF_STACK_BYTES)
+            .spawn(render_library_game_proof_inner)
+            .expect("spawn library game proof thread")
+            .join()
+            .expect("library game proof render");
+    }
+
+    fn render_library_game_proof_inner() {
         use crate::image_cache::{CacheRoom, bucket_dim};
         use exo_rpc::{GameVariant, LibraryFolder, StoreGift, remote_art};
         use rune::ImageCache;

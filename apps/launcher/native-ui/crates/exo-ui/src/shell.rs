@@ -1876,31 +1876,31 @@ mod tests {
         use crate::pc_state::SettingsSection;
         use crate::settings_shell::tests::{app_settings, discord_settings};
         use rune::render::KIND_RECT;
-        let room = |room: Room| {
+        fn room(room: Room) -> AppState {
             let mut s = AppState::with_demo_games();
             if room == Room::Discord {
                 s.discord = crate::discord_state::DiscordState::demo();
             }
             s.switch_room(room);
             s
-        };
-        let scenes = [
-            ("library", room(Room::Library)),
-            ("store", room(Room::Store)),
-            ("discord", room(Room::Discord)),
-            ("music", room(Room::Music)),
-            ("devices", room(Room::Devices)),
-            ("exo-ai", room(Room::ExoAi)),
-            ("apps", room(Room::Apps)),
-            ("settings", app_settings(SettingsSection::General)),
-            (
-                "discord-settings",
-                discord_settings(crate::discord_state::DiscordSettingsPage::Chat),
-            ),
+        }
+        type Scene = (&'static str, fn() -> AppState);
+        let scenes: [Scene; 9] = [
+            ("library", || room(Room::Library)),
+            ("store", || room(Room::Store)),
+            ("discord", || room(Room::Discord)),
+            ("music", || room(Room::Music)),
+            ("devices", || room(Room::Devices)),
+            ("exo-ai", || room(Room::ExoAi)),
+            ("apps", || room(Room::Apps)),
+            ("settings", || app_settings(SettingsSection::General)),
+            ("discord-settings", || {
+                discord_settings(crate::discord_state::DiscordSettingsPage::Chat)
+            }),
         ];
         let mut offenders = Vec::new();
         for (name, state) in scenes {
-            let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(state(), view, (1440.0, 900.0), Env::new(true, 1.0));
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(1.0 / 60.0);
