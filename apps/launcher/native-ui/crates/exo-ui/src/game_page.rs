@@ -7,12 +7,12 @@ use crate::game_perf::performance_rows;
 use crate::game_props::properties_panel;
 use crate::state::{AppState, ContextMenuTarget, InputMode};
 use exo_kit::{
-    Ambient, Btn, CONTROL_GAP, DISABLED_ALPHA, FG, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP,
-    MOTION_IN, MOTION_OUT, PAGE_X, PANEL_GAP, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, SECTION_GAP,
-    TOP_BAR_H, Tone, divider, fg_on_art, fg_secondary, hover_fill, icon_chevron_left,
-    icon_download, icon_external, icon_pause, icon_play, icon_stop, meta_spans, panel,
-    pressed_fill, progress_bar, progress_bar_fill, status_line, store_logo, store_logo_mono,
-    type_detail, type_display, type_metric_compact, type_metric_unit,
+    Ambient, Btn, CONTROL_GAP, CONTROL_H_HERO, DISABLED_ALPHA, FG, Ground, HeroHeight, IconBtn,
+    LABEL_VALUE_GAP, MOTION_IN, MOTION_OUT, PAGE_X, PANEL_GAP, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_PILL, Reading, SECTION_GAP, TOP_BAR_H, Tone, divider, fg_on_art, fg_secondary,
+    hero_shade, icon_chevron_left, icon_download, icon_external, icon_pause, icon_play, icon_stop,
+    meta_spans, panel, panel_row_ground, progress_bar, progress_bar_fill, status_line, store_logo,
+    store_logo_mono, type_body, type_detail, type_display, type_metric_compact, type_metric_unit,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
 use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, row, text};
@@ -34,7 +34,7 @@ fn store_display_name(store: &str) -> String {
     }
 }
 
-fn shared_row(game: &Game) -> Option<El> {
+fn shared_row(game: &Game, ground: Ground) -> Option<El> {
     if !game.family_shared {
         return None;
     }
@@ -45,13 +45,14 @@ fn shared_row(game: &Game) -> Option<El> {
     Some(
         exo_kit::ListRow::new("Steam Family")
             .key("gp-shared-badge")
+            .ground(ground)
             .divider(false)
             .detail(Some(detail))
             .build(),
     )
 }
 
-fn sources_row(game: &Game, variants: &[GameVariant], locked: bool) -> Option<El> {
+fn sources_row(game: &Game, variants: &[GameVariant], locked: bool, ground: Ground) -> Option<El> {
     if variants.len() < 2 {
         return None;
     }
@@ -91,8 +92,8 @@ fn sources_row(game: &Game, variants: &[GameVariant], locked: bool) -> Option<El
             btn = btn
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
-                .hover(hover_fill())
-                .press(pressed_fill())
+                .hover(Ground::Glass.row_hover())
+                .press(Ground::Glass.row_press())
                 .hover_motion(MOTION_IN, MOTION_OUT)
                 .on_press(move |st: &mut AppState| st.select_game_source(&vid));
         }
@@ -134,6 +135,7 @@ fn sources_row(game: &Game, variants: &[GameVariant], locked: bool) -> Option<El
     Some(
         exo_kit::ListRow::new("Source")
             .key("gp-sources-row")
+            .ground(ground)
             .divider(false)
             .detail(Some("Which store's copy Play starts"))
             .control(group)
@@ -340,6 +342,7 @@ const HERO_LOCKUP_MAX_W: f32 = 480.0;
 const HERO_LOCKUP_MAX_H: f32 = 160.0;
 const HERO_LOCKUP_MIN_W: f32 = 330.0;
 const HERO_LOCKUP_MIN_H: f32 = 120.0;
+const HERO_STACK_GAP: f32 = 18.0;
 
 pub(crate) fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
     let w = if window_width > 0.0 {
@@ -483,6 +486,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
 
     let hero_glass = !crate::shell::modal_scrim_active(s);
     let ground = Ground::from_media(hero_glass);
+    let row_ground = panel_row_ground(ground);
     let art = s
         .hero_image(&game, scale)
         .filter(|img| img.is_ready() && img.error().is_none());
@@ -490,6 +494,14 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .cover_flight_id
         .clone()
         .unwrap_or_else(|| format!("deck:{}", base_game.id));
+    let vw = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1920.0
+    };
+    let panels_top = (vh * PANELS_TOP_FRACTION).round();
+    let zone_h = (panels_top - SECTION_GAP - PANEL_GAP).clamp(HERO_MIN_H, HERO_MAX_H);
+    let panels_y = zone_h + SECTION_GAP + PANEL_GAP;
     let ambient = Ambient::new(
         format!("game-{}", base_game.id),
         art.as_ref().map(|img| img.pixels()),
@@ -499,7 +511,10 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     .fade_from(0.5)
     .left_shade(0.55)
     .flight(Some(flight))
-    .build(vh);
+    .legible(
+        vw,
+        Reading::panels([0.0, panels_y, vw, (vh - panels_y).max(1.0)]),
+    );
 
     let back_btn = Btn::quiet("gp-back", "Library")
         .aria_label("Back to Library")
@@ -571,11 +586,8 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             None => format!("{verb}…"),
         }
     });
-    let meta = meta_spans(&crate::library::game_meta_groups(
-        &game,
-        transfer_words,
-        true,
-    ));
+    let groups = crate::library::game_meta_groups(&game, transfer_words, true);
+    let meta = meta_spans(&groups);
 
     let status = s
         .game_page
@@ -590,17 +602,58 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
         });
 
+    let line = rune::text::measure("A", &[], type_body(), None).1;
+    let lines_below = f32::from(u8::from(note.is_some()) + u8::from(status.is_some()));
+    let below = lines_below * (LABEL_VALUE_GAP + line);
+    let actions_top = zone_h - below - CONTROL_H_HERO;
+    let meta_top = actions_top - HERO_STACK_GAP - line;
+    let mut readings = vec![Reading::text([
+        PAGE_X,
+        meta_top,
+        crate::library::meta_width(&groups),
+        line,
+    ])];
+    if below > 0.0 {
+        readings.push(Reading::text([
+            PAGE_X,
+            actions_top + CONTROL_H_HERO,
+            HERO_LOCKUP_MAX_W,
+            below,
+        ]));
+    }
+    if s.logo_image(&game, scale)
+        .filter(|img| img.is_ready() && img.error().is_none())
+        .is_none()
+    {
+        let widest = hero_lockup_slot_size(vw).0.max(HERO_LOCKUP_MAX_W);
+        let (w, h) = rune::text::measure(&game.title, &[], type_display(), Some(widest));
+        let h = h.min(type_display().line_px() * 2.0);
+        readings.push(Reading::large([
+            PAGE_X,
+            meta_top - HERO_STACK_GAP - h,
+            w,
+            h,
+        ]));
+    }
+    let shade = ambient.shade_under(vh, &readings);
+    let widest = readings
+        .iter()
+        .map(|reading| reading.rect[2])
+        .fold(0.0, f32::max);
+    let ambient = ambient.build(vh);
+
     let lockup = col()
         .key("gp-lockup")
+        .self_start()
+        .min_w(PAGE_X - PANEL_INSET_X + widest)
         .pl(PAGE_X - PANEL_INSET_X)
+        .children(hero_shade("gp-lockup", shade))
         .child(identity(s, &game, scale))
-        .child(el().mt(18.0).child(meta))
-        .child(actions.mt(18.0))
+        .child(el().mt(HERO_STACK_GAP).child(meta))
+        .child(actions.mt(HERO_STACK_GAP))
         .children(note.map(|n| n.mt(LABEL_VALUE_GAP)))
         .children(status.map(|n| n.mt(LABEL_VALUE_GAP)));
 
-    let panels_top = (vh * PANELS_TOP_FRACTION).round();
-    let zone_h = (panels_top - SECTION_GAP - PANEL_GAP).clamp(HERO_MIN_H, HERO_MAX_H);
     let stage = col()
         .key("gp-stage")
         .w_full()
@@ -632,6 +685,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             rows.push(
                 exo_kit::ListRow::new("Drive")
                     .key("gp-drive-heat")
+                    .ground(row_ground)
                     .error(Some("Your drive ran hot and slowed this game."))
                     .divider(false)
                     .build(),
@@ -651,8 +705,9 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         &game,
         &base_game.variants,
         host_locked || s.game_page.art_action.is_some(),
+        row_ground,
     ));
-    lead_rows.extend(shared_row(&game));
+    lead_rows.extend(shared_row(&game, row_ground));
     if installed_actions {
         panels = panels.child(
             properties_panel(s, &game, ground, lead_rows)
@@ -666,6 +721,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
             rows.push(
                 exo_kit::ListRow::new("Cover")
                     .key("gp-art-row")
+                    .ground(row_ground)
                     .divider(false)
                     .control(crate::game_props::artwork_tools(s, &game, host_locked))
                     .build(),

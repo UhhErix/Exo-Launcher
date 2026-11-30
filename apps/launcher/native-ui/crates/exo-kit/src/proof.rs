@@ -2,7 +2,7 @@ use crate::material::EXO_GLASS_POLICY;
 use crate::tokens::{EXO_MAX_BACKDROP_BLURS, FONT_FAMILIES, FONTS};
 use rune::color::srgb_encode;
 use rune::render::{Gpu, KIND_GLYPH, KIND_RECT, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
-use rune::{Cx, El, Env, Runtime};
+use rune::{Color, Cx, El, Env, Runtime};
 use std::path::{Path, PathBuf};
 
 pub struct Proof {
@@ -105,6 +105,11 @@ impl Proof {
             .copied()
             .collect();
         let pixels = self.render(rt, (w, h));
+        let glyphs: Vec<[f32; 4]> = whole
+            .iter()
+            .filter(|i| i.params[1] == KIND_GLYPH)
+            .map(|i| i.rect)
+            .collect();
         rt.instances = whole;
 
         texts
@@ -113,7 +118,8 @@ impl Proof {
                 let ink = e.text_color?;
                 let style = e.text_style.as_ref()?;
                 let [x, y, rw, rh] = e.rect;
-                let (x0, x1) = (x.max(0.0) as u32, (x + rw).min(w as f32) as u32);
+                let [left, right] = inked(&glyphs, e.rect).unwrap_or([x, x + rw]);
+                let (x0, x1) = (left.max(0.0) as u32, right.min(w as f32) as u32);
                 let (y0, y1) = (y.max(0.0) as u32, (y + rh).min(h as f32) as u32);
                 if y < top || x1 <= x0 || y1 <= y0 {
                     return None;
@@ -140,6 +146,42 @@ impl Proof {
             .collect()
     }
 
+    pub fn mark_contrast<S: 'static>(
+        &mut self,
+        rt: &mut Runtime<S>,
+        (w, h): (u32, u32),
+        [x, y, rw, rh]: [f32; 4],
+        ink: Color,
+    ) -> Option<(f32, [u8; 3])> {
+        let whole = std::mem::take(&mut rt.instances);
+        rt.instances = whole
+            .iter()
+            .filter(|i| {
+                let small = i.rect[2] <= rw + 2.0 && i.rect[3] <= rh + 2.0;
+                let touches = i.rect[0] < x + rw
+                    && i.rect[0] + i.rect[2] > x
+                    && i.rect[1] < y + rh
+                    && i.rect[1] + i.rect[3] > y;
+                !(small && touches)
+            })
+            .copied()
+            .collect();
+        let pixels = self.render(rt, (w, h));
+        rt.instances = whole;
+        let alpha = ink.a;
+        let ink = [ink.r, ink.g, ink.b].map(|v| (srgb_encode(v) * 255.0).round() as u8);
+        let (x0, x1) = (x.max(0.0) as u32, (x + rw).min(w as f32) as u32);
+        let (y0, y1) = (y.max(0.0) as u32, (y + rh).min(h as f32) as u32);
+        (y0..y1)
+            .flat_map(|py| (x0..x1).map(move |px| (px, py)))
+            .map(|(px, py)| {
+                let under = pixel(&pixels, w, px, py);
+                let under = [under[0], under[1], under[2]];
+                (contrast(srgb_over(ink, alpha, under), under), under)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
     pub fn glass_stats(&self) -> rune::render::LiquidGlassStats {
         self.renderer.liquid_glass_stats()
     }
@@ -154,6 +196,17 @@ impl Proof {
         write_png(path, size.0, size.1, &pixels).expect("save proof png");
         pixels
     }
+}
+
+fn inked(glyphs: &[[f32; 4]], [x, y, w, h]: [f32; 4]) -> Option<[f32; 2]> {
+    glyphs
+        .iter()
+        .filter(|g| {
+            let (cx, cy) = (g[0] + g[2] * 0.5, g[1] + g[3] * 0.5);
+            cx >= x && cx <= x + w && cy >= y && cy <= y + h
+        })
+        .map(|g| [g[0].max(x), (g[0] + g[2]).min(x + w)])
+        .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
 }
 
 pub fn window_renderer(gpu: &Gpu) -> Renderer {
@@ -215,7 +268,7 @@ pub fn srgb_over(fg: [u8; 3], alpha: f32, bg: [u8; 3]) -> [u8; 3] {
 mod tests {
     use super::*;
     use crate::tokens::{BG, FG, hex};
-    use rune::{Color, el, row};
+    use rune::{el, row};
 
     const VOID: [u8; 3] = [7, 7, 7];
     const PATCHES: [(Color, [u8; 3], f32, [u8; 3]); 6] = [

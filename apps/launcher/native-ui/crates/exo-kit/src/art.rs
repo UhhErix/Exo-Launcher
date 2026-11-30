@@ -4,13 +4,14 @@ use crate::tokens::{
     COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
     MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP, SHELF_MAX_COVER_H,
     SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring, cover_veil, fg_on_art,
-    fg_on_art_faint, placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail,
-    type_display, type_row_title,
+    placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display,
+    type_row_title,
 };
 use rune::color::srgb_encode;
 use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub fn art_selection(node: El, selected: bool) -> El {
     if selected {
@@ -287,7 +288,7 @@ pub fn meta_spans(groups: &[Vec<(String, bool)>]) -> El {
     let mut r = row().gap(0.0).center_y().flex_wrap();
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
-            r = r.child(text("·").font(type_body()).color(fg_on_art_faint()).mx(9.0));
+            r = r.child(text("·").font(type_body()).color(fg_on_art()).mx(9.0));
         }
         let mut words = row().gap(0.0).center_y();
         for (part, strong) in group {
@@ -380,31 +381,118 @@ impl ArtTone {
 }
 
 const TONE_CACHE: usize = 64;
+const GRID_COLUMNS: usize = 64;
+const GRID_ROWS: usize = 36;
+
+#[derive(Clone, Debug)]
+pub struct ArtGrid {
+    columns: usize,
+    rows: usize,
+    aspect: (f32, f32),
+    cells: Rc<[[f32; 3]]>,
+}
+
+impl ArtGrid {
+    pub fn mean(
+        &self,
+        rect: [f32; 4],
+        anchor: (f32, f32),
+        point: (f32, f32),
+        reach: f32,
+    ) -> [f32; 3] {
+        let [x, y, w, h] = rect;
+        let scale = (w / self.aspect.0).max(h / self.aspect.1);
+        let drawn = (self.aspect.0 * scale, self.aspect.1 * scale);
+        let origin = (x + (w - drawn.0) * anchor.0, y + (h - drawn.1) * anchor.1);
+        let cell = |at: f32, from: f32, span: f32, count: usize| {
+            (((at - from) / span * count as f32).floor().max(0.0) as usize).min(count - 1)
+        };
+        let across = cell(point.0 - reach, origin.0, drawn.0, self.columns)
+            ..=cell(point.0 + reach, origin.0, drawn.0, self.columns);
+        let down = cell(point.1 - reach, origin.1, drawn.1, self.rows)
+            ..=cell(point.1 + reach, origin.1, drawn.1, self.rows);
+        let mut sum = [0.0_f32; 3];
+        let mut count = 0.0_f32;
+        for row in down {
+            for column in across.clone() {
+                let colour = self.cells[row * self.columns + column];
+                sum = std::array::from_fn(|i| sum[i] + colour[i]);
+                count += 1.0;
+            }
+        }
+        sum.map(|v| v / count.max(1.0))
+    }
+}
 const HAZE_SATURATION: f32 = 1.35;
 const FLOOR_FROM: f32 = 0.4;
 const LOCKUP_TO: f32 = 0.65;
 const SAMPLE_EVERY_PIXEL_TO: usize = 256;
 
-pub fn art_tone(art: &Pixels) -> ArtTone {
+fn measured(art: &Pixels) -> Option<(ArtTone, ArtGrid)> {
     thread_local! {
-        static TONES: RefCell<HashMap<(u64, u64), ArtTone>> = RefCell::new(HashMap::new());
+        static ART: RefCell<HashMap<(u64, u64), (ArtTone, ArtGrid)>> =
+            RefCell::new(HashMap::new());
     }
     let signature = art.signature();
-    if let Some(tone) = TONES.with(|tones| tones.borrow().get(&signature).copied()) {
-        return tone;
+    if let Some(known) = ART.with(|art| art.borrow().get(&signature).cloned()) {
+        return Some(known);
     }
     let (width, height, rgba) = art.to_rgba8();
-    let Some(tone) = measure_tone(width as usize, height as usize, &rgba) else {
-        return ArtTone::BRIGHTEST;
-    };
-    TONES.with(|tones| {
-        let mut tones = tones.borrow_mut();
-        if tones.len() >= TONE_CACHE {
-            tones.clear();
+    let (width, height) = (width as usize, height as usize);
+    let known = (
+        measure_tone(width, height, &rgba)?,
+        measure_grid(width, height, &rgba)?,
+    );
+    ART.with(|art| {
+        let mut art = art.borrow_mut();
+        if art.len() >= TONE_CACHE {
+            art.clear();
         }
-        tones.insert(signature, tone);
+        art.insert(signature, known.clone());
     });
-    tone
+    Some(known)
+}
+
+pub fn art_tone(art: &Pixels) -> ArtTone {
+    measured(art).map_or(ArtTone::BRIGHTEST, |(tone, _)| tone)
+}
+
+pub fn art_grid(art: &Pixels) -> Option<ArtGrid> {
+    measured(art).map(|(_, grid)| grid)
+}
+
+fn measure_grid(width: usize, height: usize, rgba: &[u8]) -> Option<ArtGrid> {
+    if width == 0 || height == 0 || rgba.len() < width * height * 4 {
+        return None;
+    }
+    let (columns, rows) = (GRID_COLUMNS.min(width), GRID_ROWS.min(height));
+    let under = srgb_encode(BG.r) * 255.0;
+    let mut sums = vec![[0.0_f32; 4]; columns * rows];
+    let step = if width > SAMPLE_EVERY_PIXEL_TO { 2 } else { 1 };
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let px = &rgba[(y * width + x) * 4..][..4];
+            let alpha = f32::from(px[3]) / 255.0;
+            let cell = &mut sums[y * rows / height * columns + x * columns / width];
+            for (sum, value) in cell.iter_mut().zip(&px[..3]) {
+                *sum += alpha * f32::from(*value) + (1.0 - alpha) * under;
+            }
+            cell[3] += 1.0;
+        }
+    }
+    let cells = sums
+        .iter()
+        .map(|cell| {
+            let count = cell[3].max(1.0);
+            [cell[0] / count, cell[1] / count, cell[2] / count]
+        })
+        .collect();
+    Some(ArtGrid {
+        columns,
+        rows,
+        aspect: (width as f32, height as f32),
+        cells,
+    })
 }
 
 fn measure_tone(width: usize, height: usize, rgba: &[u8]) -> Option<ArtTone> {
@@ -454,6 +542,24 @@ pub fn shade_for(peak: f32, cap: f32) -> f32 {
     }
 }
 
+pub fn hero_shade(key: &str, alpha: f32) -> Option<El> {
+    (alpha > 0.004).then(|| {
+        el().key(format!("{key}-shade"))
+            .pin(
+                Some(-HERO_SHADE_PAD),
+                Some(-HERO_SHADE_PAD),
+                Some(-HERO_SHADE_PAD),
+                Some(-HERO_SHADE_PAD),
+            )
+            .radius(HERO_SHADE_PAD)
+            .fill(BG.alpha(alpha))
+            .blur(HERO_SHADE_BLUR)
+            .cache()
+            .inert()
+            .a11y_hidden()
+    })
+}
+
 pub struct AmbientHero {
     key: String,
     title: String,
@@ -485,6 +591,11 @@ impl AmbientHero {
 
     pub fn over(mut self, art: Option<&Pixels>) -> Self {
         self.shade = art.map_or(0.0, |art| shade_for(art_tone(art).text, AMBIENT_TEXT_CAP));
+        self
+    }
+
+    pub fn shade(mut self, alpha: f32) -> Self {
+        self.shade = alpha.clamp(0.0, 1.0);
         self
     }
 
@@ -540,22 +651,7 @@ impl AmbientHero {
         };
         let meta_gap = self.meta_gap;
         let action_gap = self.action_gap;
-        let ink = BG.alpha(self.shade);
-        let scrim = (self.shade > 0.0).then(|| {
-            el().key(format!("{}-shade", self.key))
-                .pin(
-                    Some(-HERO_SHADE_PAD),
-                    Some(-HERO_SHADE_PAD),
-                    Some(-HERO_SHADE_PAD),
-                    Some(-HERO_SHADE_PAD),
-                )
-                .radius(HERO_SHADE_PAD)
-                .fill(ink)
-                .blur(HERO_SHADE_BLUR)
-                .cache()
-                .inert()
-                .a11y_hidden()
-        });
+        let scrim = hero_shade(&self.key, self.shade);
         col()
             .key(self.key)
             .children(scrim)

@@ -1379,6 +1379,7 @@ fn wishlist_row(
         }),
     };
     let mut list_row = ListRow::new(tile.name.clone())
+        .ground(control_ground(s))
         .key(key)
         .detail(Some(sub))
         .truncate()
@@ -4121,6 +4122,38 @@ mod tests {
                             for x in (4..24).chain(size.0 - 24..size.0 - 12) {
                                 let px = exo_kit::proof::pixel(&pixels, size.0, x, y);
                                 brightest = brightest.max(px[0]).max(px[1]).max(px[2]);
+                            }
+                        }
+                    }
+                    if !page {
+                        rt.update(|_, tx| tx.scroll_to_instant("room-store-scroll", 0.0, 0.0));
+                        settle(&mut rt);
+                        let row = rt
+                            .elements()
+                            .into_iter()
+                            .find(|e| {
+                                e.role == "button" && e.label.as_deref() == Some("Row Game 940000")
+                            })
+                            .expect("a wishlist row");
+                        let [x, y, w, h] = row.rect;
+                        rt.pointer_move(x + w * 0.5, y + h * 0.5);
+                        settle(&mut rt);
+                        let words: Vec<_> = proof
+                            .text_contrasts(&mut rt, size, 0.0)
+                            .into_iter()
+                            .filter(|t| t.path.starts_with(&row.path))
+                            .collect();
+                        assert!(words.len() >= 2, "the hovered row's words are measured");
+                        for text in words {
+                            eprintln!(
+                                "LEGIBILITY   hovered wishlist row {:?} {:.2}:1 on {:?}",
+                                text.words, text.ratio, text.ground
+                            );
+                            if text.ratio < text.needs {
+                                failures.push(format!(
+                                    "hovered row art {shade} {size:?}: {:?} {:.2}:1 on {:?}",
+                                    text.words, text.ratio, text.ground
+                                ));
                             }
                         }
                     }

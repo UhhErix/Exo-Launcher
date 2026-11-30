@@ -3002,7 +3002,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(
                 text(track.artist.clone())
                     .font(artist_style)
-                    .color(fg_secondary())
+                    .color(crate::shell::top_bar_backdrop(s).detail_ink())
                     .w_full()
                     .truncate(),
             );

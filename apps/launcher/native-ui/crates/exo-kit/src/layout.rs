@@ -166,8 +166,8 @@ pub fn head_link<S: 'static>(
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(crate::tokens::PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
+        .hover(Ground::Art.row_hover())
+        .press(Ground::Art.row_press())
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_OUT)
         .on_press_tx(on_press)
@@ -311,6 +311,7 @@ pub struct ListRow {
     key: Option<String>,
     icon: Option<El>,
     control: Option<El>,
+    ground: Ground,
 }
 
 pub type SetRow = ListRow;
@@ -334,7 +335,13 @@ impl ListRow {
             key: None,
             icon: None,
             control: None,
+            ground: Ground::Void,
         }
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
+        self
     }
 
     pub fn compact(mut self) -> Self {
@@ -457,7 +464,10 @@ impl ListRow {
             let sub = text(sub.clone())
                 .key(sub_key)
                 .font(line(crate::tokens::type_detail()))
-                .color(fg_tertiary())
+                .color(match self.ground {
+                    Ground::Glass => fg_secondary(),
+                    Ground::Void | Ground::Raised | Ground::Art => fg_tertiary(),
+                })
                 .w_full();
             left = left.child(if self.truncate {
                 sub.truncate()
@@ -525,10 +535,13 @@ impl ListRow {
                 .cursor(Cursor::Pointer)
                 .press_on_down()
                 .press_scale(ROW_PRESS_SCALE)
-                .hover(hover_fill())
-                .press(pressed_fill())
+                .hover(self.ground.row_hover())
+                .press(self.ground.row_press())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .focus_fill(selected_fill())
+                .focus_fill(match self.ground {
+                    Ground::Void | Ground::Raised => selected_fill(),
+                    Ground::Art | Ground::Glass => self.ground.row_hover(),
+                })
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .child(crate::focus::focus_contrast(
                     RADIUS_FIELD,
