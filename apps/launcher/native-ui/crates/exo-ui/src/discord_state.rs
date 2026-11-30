@@ -3381,7 +3381,6 @@ mod tests {
 
         let mut app = AppState::for_host_pipe();
         app.room = Room::Discord;
-        app.settings.discord_layout = Some("classic".into());
         app.discord.shop_open = true;
         app.remote_cache_dir = Some(dir.clone());
         app.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
