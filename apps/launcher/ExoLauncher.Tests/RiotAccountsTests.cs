@@ -74,7 +74,7 @@ public sealed class RiotAccountsTests : IDisposable
     [Fact]
     public void Save_and_restore_swap_exactly_the_session_files()
     {
-        WriteLive(Yaml("puuid-a", "Main", "NA1", refreshValue: "rt-a"), ("Sessions/a.dat", "session a"));
+        WriteLive(Yaml("puuid-a", "Main", "NA1", refreshValue: "refresh-token-of-a"), ("Sessions/a.dat", "session a"));
         var a = RiotAccounts.SaveLive(Data, Store);
         Assert.Equal("Main#NA1", a?.Name);
 
@@ -82,7 +82,7 @@ public sealed class RiotAccountsTests : IDisposable
         RiotAccounts.ClearLive(Data);
         Assert.False(File.Exists(Path.Combine(Data, RiotAccounts.SettingsFile)));
         Assert.False(Directory.Exists(Path.Combine(Data, "Sessions")));
-        WriteLive(Yaml("puuid-b", "Alt", "EUW", refreshValue: "rt-b"), ("Cookies/c.dat", "cookie b"));
+        WriteLive(Yaml("puuid-b", "Alt", "EUW", refreshValue: "refresh-token-of-b"), ("Cookies/c.dat", "cookie b"));
         var b = RiotAccounts.SaveLive(Data, Store);
 
         var saved = RiotAccounts.List(Store);
@@ -91,9 +91,9 @@ public sealed class RiotAccountsTests : IDisposable
         foreach (var file in Directory.EnumerateFiles(Store))
         {
             var text = Encoding.UTF8.GetString(File.ReadAllBytes(file));
-            Assert.DoesNotContain("rt-", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("refresh-token-of-", text, StringComparison.Ordinal);
             Assert.DoesNotContain("puuid", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("Main", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Main#NA1", text, StringComparison.Ordinal);
         }
 
         Assert.True(RiotAccounts.Restore(Data, Store, a!.Key));

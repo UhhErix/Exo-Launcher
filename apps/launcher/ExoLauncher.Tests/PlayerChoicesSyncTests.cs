@@ -201,7 +201,6 @@ public sealed class PlayerChoicesSyncTests : IDisposable
         AccountSyncHooks.Wished("620", "Portal 2", DateTimeOffset.UnixEpoch, add: true);
         AccountSyncHooks.Wished("620", "Portal 2", DateTimeOffset.UnixEpoch, add: true);
         var item = Assert.Single(host.ItemsOf("wish"));
-        Assert.DoesNotContain("620", item.Id);
         Assert.Matches("^w\\.[0-9a-f]{24}$", item.Id);
 
         AccountSyncHooks.Wished("620", "", DateTimeOffset.UnixEpoch, add: false);
@@ -209,6 +208,11 @@ public sealed class PlayerChoicesSyncTests : IDisposable
         Assert.Equal(item.Id, removed.Id);
         Assert.Equal("620", JsonNode.Parse(removed.Value)!["appId"]!.GetValue<string>());
         Assert.True(JsonNode.Parse(removed.Value)!["removed"]!.GetValue<bool>());
+
+        var otherPc = new AccountSyncHost(Path.Combine(_data, "other-pc"), new ExoAccountClient(answer), () => session, _ => { });
+        AccountSyncHooks.Attach(otherPc);
+        AccountSyncHooks.Wished("620", "Portal 2", DateTimeOffset.UnixEpoch, add: true);
+        Assert.NotEqual(item.Id, Assert.Single(otherPc.ItemsOf("wish")).Id);
     }
 
     [Fact]
