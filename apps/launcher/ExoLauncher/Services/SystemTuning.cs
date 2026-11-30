@@ -245,18 +245,22 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
     };
 
     /// <summary>Installed library games that rely on Riot Vanguard or FACEIT and can require Memory Integrity on.</summary>
-    internal static IReadOnlyList<string> FindHvciRequiringGames(IEnumerable<GameEntry> library) =>
-        [.. library
+    internal static IReadOnlyList<string> FindHvciRequiringGames(IEnumerable<GameEntry> library)
+    {
+        static bool NeedsGate(GameEntry game) =>
+            AntiCheatCheck.PeekCached(game) is { } kept
+                ? TuningPolicy.NeedsVGate(kept)
+                : TuningPolicy.NeedsVGate(AntiCheatCheck.KeptOrQuick(game));
+        return [.. library
             .Where(g => g.Installed && (
                 g.Store == StoreKind.Riot
                 || AntiCheatCheck.IsRiot(g)
                 || HvciGameKeys.Contains(StoreService.TitleKey(g.Title))
-                || (AntiCheatCheck.KeptOrQuick(g) is { Kind: AntiCheatCheck.Kind.Found } ac
-                    && ac.Names.Any(n => n.Equals(DlssSwapService.RiotVanguard, StringComparison.OrdinalIgnoreCase)
-                        || n.Contains("FACEIT", StringComparison.OrdinalIgnoreCase)))))
+                || NeedsGate(g)))
             .Select(g => g.Title)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>What a service was before Exo set it to Manual.</summary>
     internal sealed record ServiceWas(string Name, int Start, bool Delayed);
@@ -311,7 +315,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         if (enabled != 1 && running != true && !saved.Kept.ContainsKey(IntegrityKey) && !pending(IntegrityKey))
             return null;
         var isOff = enabled == 0;
-        var blocked = isOff ? null : IntegrityBlocked();
+        var blocked = isOff ? null : TuningPolicy.Refusal(IntegrityKey, IntegrityBlocked());
         var restart = pending(IntegrityKey) || isOff && running == true;
         var detail = isOff ? restart ? "Restart to finish. Turn this off to put Memory Integrity back on." : "Memory Integrity is off. Turn this off to put it back on."
             : pending(IntegrityKey) ? "Goes back on after a restart." : blocked ?? IntegrityWarning;
@@ -622,6 +626,13 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         var asked = state.Items.Where(i => !i.On && (only?.Contains(i.Key) ?? ((!i.OptIn || (includePlaybookExtras && i.Key == ServicesKey)) && !i.Off && !saved.Off.Contains(i.Key)))).ToList();
         if (asked.FirstOrDefault(i => i.Blocked is not null) is { } held && only is not null) return held.Blocked;
         var wanted = asked.Where(i => i.Blocked is null).Select(i => i.Key).ToList();
+        var installedRefusal = IntegrityBlocked();
+        var gated = wanted.Where(k => TuningPolicy.Refusal(k, installedRefusal) is not null).ToList();
+        if (gated.Count > 0)
+        {
+            if (only is not null) return installedRefusal!;
+            wanted = wanted.Where(k => !gated.Contains(k)).ToList();
+        }
         if (wanted.Count == 0) return null;
 
         var lines = new List<string>();
