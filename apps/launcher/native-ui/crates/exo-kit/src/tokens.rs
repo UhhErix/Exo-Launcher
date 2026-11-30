@@ -244,6 +244,22 @@ pub fn pressed_fill() -> Color {
     FG.alpha(0.12)
 }
 
+pub fn row_hover_on_art() -> Color {
+    srgb(ROW_ART_LIMIT, ROW_ART_LIMIT, ROW_ART_LIMIT, 0.70)
+}
+
+pub fn row_press_on_art() -> Color {
+    srgb(ROW_ART_LIMIT, ROW_ART_LIMIT, ROW_ART_LIMIT, 0.90)
+}
+
+pub fn row_hover_on_panel() -> Color {
+    srgb(ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, 0.50)
+}
+
+pub fn row_press_on_panel() -> Color {
+    srgb(ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, ROW_PANEL_LIMIT, 0.80)
+}
+
 pub fn selected_fill() -> Color {
     FG.alpha(0.09)
 }
@@ -280,6 +296,13 @@ pub fn fg_on_art_body() -> Color {
     FG.alpha(0.84)
 }
 
+pub const LEGIBLE_TEXT: f32 = 0.088;
+pub const LEGIBLE_LARGE: f32 = 0.21;
+pub const LEGIBLE_PANEL: f32 = 0.035;
+pub const LEGIBLE_RAMP: f32 = 80.0;
+pub const BAR_BACKDROP: f32 = 0.25;
+pub const ROW_ART_LIMIT: u8 = 0x24;
+pub const ROW_PANEL_LIMIT: u8 = 0x3c;
 pub const AMBIENT_GROUND_CAP: f32 = 30.0;
 pub const AMBIENT_TEXT_CAP: f32 = 72.0;
 pub const AMBIENT_FLOOR_AT: f32 = 0.70;

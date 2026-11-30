@@ -7,7 +7,7 @@ use exo_kit::{
     Btn, CONTROL_GAP, DISABLED_ALPHA, FG, LIST_ROW_PAD_X, ListRow, MOTION_IN, MOTION_OUT, Material,
     PANEL_ROW_PAD_Y, RADIUS_FIELD, ROW_GAP, ROW_MIN_H, ROW_PRESS_SCALE, SelectTrigger, Switch,
     TRANSPARENT, Tone, bad, fg_secondary, good, hover_fill, icon_chevron_right, list_section,
-    modal_host, pressed_fill, scaled, status_text, type_body, type_detail, type_row_title,
+    modal_host, scaled, status_text, type_body, type_detail, type_row_title,
 };
 use exo_rpc::Game;
 use rune::{Cursor, El, SpringPair, Transition, col, row, text};
@@ -155,8 +155,8 @@ fn perf_action_row(
         btn = exo_kit::focus_rings(
             btn.press_on_down()
                 .press_scale(ROW_PRESS_SCALE)
-                .hover(hover_fill())
-                .press(pressed_fill())
+                .hover(exo_kit::Ground::Glass.row_hover())
+                .press(exo_kit::Ground::Glass.row_press())
                 .hover_motion(MOTION_IN, MOTION_OUT),
             RADIUS_FIELD,
         )

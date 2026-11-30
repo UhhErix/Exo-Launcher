@@ -106,7 +106,11 @@ fn props_btn(
         Btn::quiet(key, label)
     };
     builder
-        .ground(Ground::Glass)
+        .ground(if danger_armed {
+            Ground::Art
+        } else {
+            Ground::Glass
+        })
         .compact()
         .icon_opt(icon)
         .disabled(disabled)
@@ -124,7 +128,7 @@ fn props_danger_btn(
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     Btn::destructive(key, label)
-        .ground(Ground::Glass)
+        .ground(Ground::Art)
         .compact()
         .disabled(disabled)
         .on_press_tx(on_press)
@@ -367,18 +371,11 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             Some(props.steam_overlay_note.as_deref().unwrap_or(note)),
             s.game_page.props_notes.get("steamOverlay"),
             None,
-            row().child(exo_kit::status_text(
-                if overlay_on {
-                    "On".into()
-                } else {
-                    "Off".into()
-                },
-                if overlay_on {
-                    exo_kit::Tone::Good
-                } else {
-                    exo_kit::Tone::Neutral
-                },
-            )),
+            row().child(if overlay_on {
+                exo_kit::status_text("On".into(), exo_kit::Tone::Good)
+            } else {
+                exo_kit::status_text("Off".into(), exo_kit::Tone::Neutral).color(fg_secondary())
+            }),
         ));
     }
 

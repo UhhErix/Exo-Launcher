@@ -1010,6 +1010,13 @@ fn stage_surfaces() -> Vec<Surface> {
     let all = text_levels().to_vec();
     let primary = vec![("primary", FG)];
     let on_glass = vec![("primary", FG), ("muted", Ground::Glass.muted_ink())];
+    let on_bar = vec![
+        ("primary", FG),
+        ("quiet", fg_quiet()),
+        ("glyph", window_glyph_ink()),
+        ("detail", Ground::Art.detail_ink()),
+    ];
+    let on_hovered_bar = vec![("primary", FG), ("quiet", fg_quiet())];
     let on_rows = vec![("primary", FG), ("secondary", fg_secondary())];
     let solid = |c: Color| Box::new(move |_: [f32; 3]| encoded(c)) as Box<dyn Fn(_) -> _>;
     let on = |under: Box<dyn Fn([f32; 3]) -> [f32; 3]>, top: Color| {
@@ -1126,12 +1133,12 @@ fn stage_surfaces() -> Vec<Surface> {
         Surface {
             name: "bar capsule over art",
             floor: glass(bar),
-            levels: primary.clone(),
+            levels: on_bar,
         },
         Surface {
             name: "hovered bar tab over art",
             floor: on(glass(bar), hover_fill()),
-            levels: primary,
+            levels: on_hovered_bar,
         },
     ]
 }
