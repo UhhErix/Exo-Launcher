@@ -8,9 +8,6 @@ use crate::tokens::{
     pressed_fill, primary_hover_fill, primary_press_fill, tag_fill, type_control,
     type_control_hero, type_detail, type_tag,
 };
-use crate::tokens::{
-    NAV_PILL_GAP, NAV_PILL_H, NAV_PILL_PAD_END, NAV_PILL_PAD_START, window_glyph_ink,
-};
 use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,27 +334,10 @@ pub fn back_pill<S: 'static>(
     label: impl Into<String>,
     on_press: impl Fn(&mut S) + 'static,
 ) -> El {
-    let label = label.into();
-    let node = row()
-        .key(key.into())
-        .role("button")
-        .label(label.clone())
+    IconBtn::quiet(key, label, icon_chevron_left(16.0, FG))
+        .keys("Esc")
+        .on_press(on_press)
         .self_start()
-        .h(NAV_PILL_H)
-        .pl(NAV_PILL_PAD_START)
-        .pr(NAV_PILL_PAD_END)
-        .gap(NAV_PILL_GAP)
-        .center_y()
-        .radius(RADIUS_PILL);
-    surface(
-        interaction(node, true, false, false),
-        BtnKind::Quiet,
-        Ground::current(),
-        true,
-    )
-    .child(icon_chevron_left(16.0, window_glyph_ink()))
-    .child(text(label).font(type_control()).color(FG))
-    .on_press(on_press)
 }
 
 pub struct IconBtn {
@@ -372,6 +352,7 @@ pub struct IconBtn {
     checked: Option<bool>,
     expanded: Option<bool>,
     tooltip: bool,
+    keys: Option<&'static str>,
 }
 
 impl IconBtn {
@@ -388,6 +369,7 @@ impl IconBtn {
             checked: None,
             expanded: None,
             tooltip: true,
+            keys: None,
         }
     }
 
@@ -450,6 +432,11 @@ impl IconBtn {
         self
     }
 
+    pub fn keys(mut self, keys: &'static str) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
     pub fn tooltip(mut self, show: bool) -> Self {
         self.tooltip = show;
         self
@@ -471,6 +458,9 @@ impl IconBtn {
             .radius(RADIUS_PILL);
         if self.tooltip {
             node = node.help(self.label);
+            if let Some(keys) = self.keys {
+                node = node.help_keys([keys]).shortcut_hint(keys);
+            }
         }
         if let Some(on) = self.checked {
             node = node.checked(on);

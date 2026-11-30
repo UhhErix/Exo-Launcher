@@ -1,20 +1,21 @@
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone, Room};
 use crate::store::{
-    Price, PriceSize, ShelfKind, ShelfMetrics, ShelfSection, ambient_stage, control_ground,
-    cut_to_lines, dedupe_tiles, hero_art, hero_stage, hero_when, identity, on_art_notice,
-    shelf_section, text_lines, wishlist_button,
+    Price, PriceSize, ShelfKind, ShelfMetrics, ShelfSection, ambient_stage, buy_verb,
+    control_ground, cut_to_lines, dedupe_tiles, hero_art, hero_stage, hero_when, identity,
+    on_art_notice, shelf_section, text_lines, wishlist_button,
 };
 use crate::store_engine::ExternalUrlDecision;
 use crate::store_media::{
     RemoteImageStatus, ShownMedia, media_strip, media_wait, remote_image_status, trailer_stage,
 };
 use exo_kit::{
-    AmbientHero, BACK_PILL_TOP, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_PAD_X_COMPACT, FG, Ground,
-    GroundScope, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, NAV_PILL_H, PAGE_X, PRIMARY_STORE_PAD_X,
-    RADIUS_SMALL, RADIUS_TAG, READ_MAX_W, SECTION_GAP, STRIP_GAP, Tone, back_pill_tx, bad, divider,
-    fact_row, fg_on_art, fg_on_art_body, fg_secondary, fg_tertiary, good, icon_check, icon_close,
-    icon_external, info_chip, meta_spans, placeholder_fill, scaled, section, status_dot, type_body,
-    type_control, type_detail, type_hero_meta, type_read, type_section, type_title,
+    AmbientHero, BACK_PILL_TOP, Btn, COLUMN_GAP, CONTROL_GAP, FG, Ground, GroundScope, IconBtn,
+    MOTION_FLIGHT, MOTION_IN, MOTION_OUT, NAV_PILL_H, PAGE_X, PRIMARY_STORE_PAD_X, RADIUS_SMALL,
+    RADIUS_TAG, READ_MAX_W, ROW_GAP, SECTION_GAP, STRIP_GAP, Tone, back_pill_tx, bad, divider,
+    fact_row, fg_on_art, fg_on_art_body, fg_secondary, fg_tertiary, good, icon_check,
+    icon_chevron_down, icon_chevron_up, icon_close, icon_external, info_chip, meta_spans,
+    placeholder_fill, scaled, section, status_dot, type_body, type_control, type_detail,
+    type_hero_meta, type_read, type_section, type_title,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -70,6 +71,23 @@ pub struct TrailerResume {
     pub duration: f64,
 }
 
+#[derive(Clone, Debug)]
+pub struct WishlistToggleError {
+    pub tile: StoreTile,
+    pub on: bool,
+    pub from_page: bool,
+    pub message: String,
+}
+
+pub(crate) struct WishlistAttempt {
+    pub tile: StoreTile,
+    pub on: bool,
+    pub from_page: bool,
+    pub before: Vec<StoreTile>,
+    pub was_loaded: bool,
+    pub seq: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AboutBlock {
     Heading(String),
@@ -110,7 +128,9 @@ pub struct StoreExtraState {
     pub wishlist: Vec<StoreTile>,
     pub wishlist_loaded: bool,
     pub wishlist_busy: bool,
-    pub wishlist_error: Option<String>,
+    pub wishlist_load_error: Option<String>,
+    pub wishlist_prices_error: Option<String>,
+    pub wishlist_toggle_error: Option<WishlistToggleError>,
     pub wishlist_checking: bool,
     pub wishlist_checked_until: f64,
     pub wishlist_seq: u64,
@@ -182,7 +202,9 @@ impl Default for StoreExtraState {
             wishlist: Vec::new(),
             wishlist_loaded: false,
             wishlist_busy: false,
-            wishlist_error: None,
+            wishlist_load_error: None,
+            wishlist_prices_error: None,
+            wishlist_toggle_error: None,
             wishlist_checking: false,
             wishlist_checked_until: 0.0,
             wishlist_seq: 0,
@@ -1152,6 +1174,33 @@ impl AppState {
         )
     }
 
+    pub fn store_reveal_media(
+        &mut self,
+        position: usize,
+        count: usize,
+        metrics: ShelfMetrics,
+        tx: &mut Tx,
+    ) {
+        let pos = self.store_ext.media_scroll.get();
+        let viewport = if pos.viewport[0] > 1.0 {
+            pos.viewport[0]
+        } else {
+            metrics.width
+        };
+        let current = if pos.max[0] > 0.0 {
+            pos.offset[0]
+        } else {
+            self.store_ext.media_x
+        };
+        let left = position as f32 * metrics.stride();
+        if left >= current - 0.5 && left + metrics.card_w <= current + viewport + 0.5 {
+            return;
+        }
+        let next = left.min((metrics.track_w(count) - metrics.width).max(0.0));
+        self.store_ext.media_x = next;
+        tx.scroll_to_instant("sg-media-strip", next, 0.0);
+    }
+
     pub fn store_page_media(&mut self, dir: f32, count: usize, metrics: ShelfMetrics, tx: &mut Tx) {
         let next = shelf_next_offset(
             self.store_ext.media_scroll.get(),
@@ -1185,7 +1234,7 @@ impl AppState {
                     .unwrap_or_default();
                 self.store_ext.wishlist = items;
                 self.store_ext.wishlist_loaded = true;
-                self.store_ext.wishlist_error = None;
+                self.store_ext.wishlist_load_error = None;
             }
             return;
         }
@@ -1195,26 +1244,7 @@ impl AppState {
                 METHOD_STORE_WISHLIST,
                 &json!({ "action": "get" }),
                 move |res| {
-                    handle.update(move |s, _| match res {
-                        Ok(mut reply) if reply.message.is_none() => {
-                            for item in &mut reply.items {
-                                sanitize_store_tile(item);
-                            }
-                            s.store_ext.wishlist = reply.items;
-                            s.store_ext.wishlist_loaded = true;
-                            s.store_ext.wishlist_error = None;
-                        }
-                        Ok(reply) => {
-                            s.store_ext.wishlist_error = Some(friendly_store_error(
-                                reply.message.as_deref(),
-                                "Unable to load the wishlist. Try again.",
-                            ));
-                        }
-                        Err(_) => {
-                            s.store_ext.wishlist_error =
-                                Some("Unable to load the wishlist. Try again.".into());
-                        }
-                    });
+                    handle.update(move |s, _| s.store_wishlist_reply(res));
                 },
             );
         }
@@ -1224,16 +1254,47 @@ impl AppState {
         if self.store_ext.wishlist_busy {
             return;
         }
+        let (app_id, name) = (tile.app_id.clone(), tile.name.clone());
+        let attempt = self.store_begin_wishlist_toggle(tile, on);
+
+        if self.status == HostStatus::Standalone {
+            return;
+        }
+        #[cfg(windows)]
+        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
+            self.store_ext.wishlist_busy = true;
+            let action = if on { "add" } else { "remove" };
+            rpc.call::<_, StoreWishlistReply>(
+                METHOD_STORE_WISHLIST,
+                &json!({ "action": action, "appId": app_id, "name": name }),
+                move |res| {
+                    handle.update(move |s, _| s.store_wishlist_toggle_reply(attempt, res));
+                },
+            );
+        }
+    }
+
+    pub(crate) fn store_begin_wishlist_toggle(
+        &mut self,
+        tile: StoreTile,
+        on: bool,
+    ) -> WishlistAttempt {
         self.store_ext.wishlist_seq = self.store_ext.wishlist_seq.wrapping_add(1);
-        let mine = self.store_ext.wishlist_seq;
-        let before = self.store_ext.wishlist.clone();
-        let was_loaded = self.store_ext.wishlist_loaded;
+        let attempt = WishlistAttempt {
+            tile: tile.clone(),
+            on,
+            from_page: self.store_has_page_open(),
+            before: self.store_ext.wishlist.clone(),
+            was_loaded: self.store_ext.wishlist_loaded,
+            seq: self.store_ext.wishlist_seq,
+        };
+        let before = &attempt.before;
         if on {
             let mut next = Vec::with_capacity(before.len() + 1);
             let mut added = tile.clone();
             added.wished = true;
             next.push(added);
-            for w in &before {
+            for w in before {
                 if w.app_id != tile.app_id {
                     next.push(w.clone());
                 }
@@ -1243,62 +1304,8 @@ impl AppState {
             self.store_ext.wishlist.retain(|w| w.app_id != tile.app_id);
         }
         self.store_ext.wishlist_loaded = true;
-        self.store_ext.wishlist_error = None;
-
-        if self.status == HostStatus::Standalone {
-            return;
-        }
-        #[cfg(windows)]
-        if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            self.store_ext.wishlist_busy = true;
-            let app_id = tile.app_id.clone();
-            let name = tile.name.clone();
-            let action = if on { "add" } else { "remove" };
-            rpc.call::<_, StoreWishlistReply>(
-                METHOD_STORE_WISHLIST,
-                &json!({ "action": action, "appId": app_id, "name": name }),
-                move |res| {
-                    handle.update(move |s, _| {
-                        if mine == s.store_ext.wishlist_seq {
-                            s.store_ext.wishlist_busy = false;
-                        }
-                        let undo = |s: &mut AppState, msg: String| {
-                            let was = before.iter().position(|w| w.app_id == tile.app_id);
-                            s.store_ext.wishlist.retain(|w| w.app_id != tile.app_id);
-                            if let Some(pos) = was {
-                                let at = pos.min(s.store_ext.wishlist.len());
-                                s.store_ext.wishlist.insert(at, before[pos].clone());
-                            }
-                            s.store_ext.wishlist_loaded = was_loaded;
-                            s.store_ext.wishlist_error = Some(msg);
-                        };
-                        match res {
-                            Ok(mut reply) => {
-                                if let Some(msg) = reply.message {
-                                    undo(
-                                        s,
-                                        friendly_store_error(
-                                            Some(&msg),
-                                            "Unable to update the wishlist. Try again.",
-                                        ),
-                                    );
-                                } else if mine == s.store_ext.wishlist_seq {
-                                    for item in &mut reply.items {
-                                        sanitize_store_tile(item);
-                                    }
-                                    s.store_ext.wishlist = reply.items;
-                                    s.store_ext.wishlist_loaded = true;
-                                    s.store_ext.wishlist_error = None;
-                                }
-                            }
-                            Err(_) => {
-                                undo(s, "Unable to update the wishlist. Try again.".into());
-                            }
-                        }
-                    });
-                },
-            );
-        }
+        self.store_clear_toggle_error(&tile.app_id);
+        attempt
     }
 
     pub fn store_check_wishlist_prices(&mut self) {
@@ -1316,40 +1323,124 @@ impl AppState {
                 METHOD_STORE_WISHLIST,
                 &json!({ "action": "check" }),
                 move |res| {
-                    handle.update(move |s, _| {
-                        s.store_ext.wishlist_checking = false;
-                        match res {
-                            Ok(mut reply) => {
-                                if let Some(msg) = reply.message {
-                                    s.store_ext.wishlist_error = Some(friendly_store_error(
-                                        Some(&msg),
-                                        "Prices couldn’t be checked. Try again.",
-                                    ));
-                                } else {
-                                    for item in &mut reply.items {
-                                        sanitize_store_tile(item);
-                                    }
-                                    s.store_ext.wishlist = reply.items;
-                                    s.store_ext.wishlist_loaded = true;
-                                    if reply.ok {
-                                        s.store_ext.wishlist_error = None;
-                                        s.store_ext.wishlist_checked_until =
-                                            s.clock_now() + DONE_FLASH_SECS;
-                                    } else {
-                                        s.store_ext.wishlist_error =
-                                            Some("Prices couldn’t be checked. Try again.".into());
-                                    }
-                                }
-                            }
-                            Err(_) => {
-                                s.store_ext.wishlist_error =
-                                    Some("Prices couldn’t be checked. Try again.".into());
-                            }
-                        }
-                    });
+                    handle.update(move |s, _| s.store_price_check_reply(res));
                 },
             );
         }
+    }
+
+    pub(crate) fn store_wishlist_reply<E>(&mut self, res: Result<StoreWishlistReply, E>) {
+        const FAILED: &str = "Unable to load the wishlist. Try again.";
+        match res {
+            Ok(mut reply) if reply.message.is_none() => {
+                for item in &mut reply.items {
+                    sanitize_store_tile(item);
+                }
+                self.store_ext.wishlist = reply.items;
+                self.store_ext.wishlist_loaded = true;
+                self.store_ext.wishlist_load_error = None;
+            }
+            Ok(reply) => {
+                self.store_ext.wishlist_load_error =
+                    Some(friendly_store_error(reply.message.as_deref(), FAILED));
+            }
+            Err(_) => self.store_ext.wishlist_load_error = Some(FAILED.into()),
+        }
+    }
+
+    pub(crate) fn store_price_check_reply<E>(&mut self, res: Result<StoreWishlistReply, E>) {
+        const FAILED: &str = "Prices couldn’t be checked. Try again.";
+        self.store_ext.wishlist_checking = false;
+        match res {
+            Ok(mut reply) => {
+                if let Some(msg) = reply.message {
+                    self.store_ext.wishlist_prices_error =
+                        Some(friendly_store_error(Some(&msg), FAILED));
+                    return;
+                }
+                for item in &mut reply.items {
+                    sanitize_store_tile(item);
+                }
+                self.store_ext.wishlist = reply.items;
+                self.store_ext.wishlist_loaded = true;
+                self.store_ext.wishlist_load_error = None;
+                if reply.ok {
+                    self.store_ext.wishlist_prices_error = None;
+                    self.store_ext.wishlist_checked_until = self.clock_now() + DONE_FLASH_SECS;
+                } else {
+                    self.store_ext.wishlist_prices_error = Some(FAILED.into());
+                }
+            }
+            Err(_) => self.store_ext.wishlist_prices_error = Some(FAILED.into()),
+        }
+    }
+
+    pub(crate) fn store_wishlist_toggle_reply<E>(
+        &mut self,
+        attempt: WishlistAttempt,
+        res: Result<StoreWishlistReply, E>,
+    ) {
+        const FAILED: &str = "Unable to update the wishlist. Try again.";
+        let latest = attempt.seq == self.store_ext.wishlist_seq;
+        if latest {
+            self.store_ext.wishlist_busy = false;
+        }
+        let message = match res {
+            Ok(mut reply) => match reply.message {
+                Some(msg) => friendly_store_error(Some(&msg), FAILED),
+                None => {
+                    if latest {
+                        for item in &mut reply.items {
+                            sanitize_store_tile(item);
+                        }
+                        self.store_ext.wishlist = reply.items;
+                        self.store_ext.wishlist_loaded = true;
+                        self.store_ext.wishlist_load_error = None;
+                        self.store_clear_toggle_error(&attempt.tile.app_id);
+                    }
+                    return;
+                }
+            },
+            Err(_) => FAILED.into(),
+        };
+        let app_id = &attempt.tile.app_id;
+        let was = attempt.before.iter().position(|w| &w.app_id == app_id);
+        self.store_ext.wishlist.retain(|w| &w.app_id != app_id);
+        if let Some(pos) = was {
+            let at = pos.min(self.store_ext.wishlist.len());
+            self.store_ext
+                .wishlist
+                .insert(at, attempt.before[pos].clone());
+        }
+        self.store_ext.wishlist_loaded = attempt.was_loaded;
+        self.store_ext.wishlist_toggle_error = Some(WishlistToggleError {
+            tile: attempt.tile,
+            on: attempt.on,
+            from_page: attempt.from_page,
+            message,
+        });
+    }
+
+    fn store_clear_toggle_error(&mut self, app_id: &str) {
+        if self
+            .store_ext
+            .wishlist_toggle_error
+            .as_ref()
+            .is_some_and(|error| error.tile.app_id == app_id)
+        {
+            self.store_ext.wishlist_toggle_error = None;
+        }
+    }
+
+    pub fn store_toggle_error(
+        &self,
+        app_id: &str,
+        from_page: bool,
+    ) -> Option<&WishlistToggleError> {
+        self.store_ext
+            .wishlist_toggle_error
+            .as_ref()
+            .filter(|error| error.from_page == from_page && error.tile.app_id == app_id)
     }
 
     pub fn store_open_tile_from(
@@ -1372,7 +1463,9 @@ impl AppState {
         self.store_ext.offer_errors.clear();
         self.store_ext.gg_opening = false;
         self.store_ext.gg_error = None;
-        self.store_ext.wishlist_error = None;
+        if self.store_toggle_error(&tile.app_id, true).is_some() {
+            self.store_ext.wishlist_toggle_error = None;
+        }
         self.open_store_game(&tile.app_id);
         tx.scroll_to("room-store-scroll", 0.0, 0.0);
     }
@@ -2346,28 +2439,28 @@ struct PageFacts<'a> {
     ground: Ground,
 }
 
-fn offer_button(
-    s: &AppState,
-    offer: &StoreOffer,
-    verb: String,
-    soon: bool,
-) -> (Btn, Option<(String, String, String)>) {
+fn offer_button(s: &AppState, offer: &StoreOffer, soon: bool) -> El {
     let store_key = offer_store_key(offer);
     let name = offer.display_name();
     let busy = s.store_ext.offer_busy.contains(&store_key);
     let url = offer.url.clone();
-    let (label, spoken) = if busy {
-        (format!("Opening {name}…"), format!("Opening {name}…"))
+    let spoken = if busy {
+        format!("Opening {name}…")
     } else if soon {
-        (format!("Wishlist on {name}"), format!("Wishlist on {name}"))
+        format!("Wishlist on {name}")
     } else {
-        (verb.clone(), format!("{verb} on {name}"))
+        format!("Open on {name}")
     };
-    let button = Btn::quiet(format!("sg-offer-{store_key}"), label)
-        .aria_label(spoken)
-        .busy(busy);
-    let press = (!busy).then_some((store_key, name, url));
-    (button, press)
+    IconBtn::quiet(
+        format!("sg-offer-{store_key}"),
+        spoken,
+        icon_external(16.0, FG),
+    )
+    .compact()
+    .busy(busy)
+    .on_press(move |s: &mut AppState| {
+        s.store_open_offer(store_key.clone(), name.clone(), url.clone());
+    })
 }
 
 fn wire_offer(button: Btn, press: Option<(String, String, String)>) -> El {
@@ -2380,7 +2473,7 @@ fn wire_offer(button: Btn, press: Option<(String, String, String)>) -> El {
 }
 
 fn primary_offer(s: &AppState, offer: &StoreOffer, free: bool, soon: bool) -> El {
-    let verb = if free { "Get" } else { "Buy" };
+    let verb = buy_verb(free, offer.final_cents);
     let store_key = offer_store_key(offer);
     let name = offer.display_name();
     let busy = s.store_ext.offer_busy.contains(&store_key);
@@ -2400,14 +2493,21 @@ fn primary_offer(s: &AppState, offer: &StoreOffer, free: bool, soon: bool) -> El
     wire_offer(button, (!busy).then_some((store_key, name, url)))
 }
 
+fn offer_is_free(facts: &PageFacts<'_>) -> bool {
+    facts.game.is_some_and(|g| g.free) || (facts.game.is_none() && facts.seed.free)
+}
+
+fn buy_row_shows_date(facts: &PageFacts<'_>, offers: &[StoreOffer]) -> bool {
+    let soon = facts.game.map_or(facts.seed.soon, |g| g.coming_soon);
+    soon && facts.owned.is_none()
+        && offers
+            .first()
+            .is_some_and(|offer| Price::of_offer(offer, offer_is_free(facts)).now.is_none())
+}
+
 fn wishlist_action(s: &AppState, facts: &PageFacts<'_>) -> El {
     wishlist_button(
         "sg-wishlist",
-        if facts.wished {
-            "On wishlist"
-        } else {
-            "Wishlist"
-        },
         facts.wished,
         s.store_ext.wishlist_busy,
         facts.ground,
@@ -2444,10 +2544,10 @@ fn buy_row(s: &AppState, facts: &PageFacts<'_>, offers: &[StoreOffer]) -> Vec<El
         );
         return actions;
     }
-    let free = facts.game.is_some_and(|g| g.free) || (facts.game.is_none() && facts.seed.free);
+    let free = offer_is_free(facts);
     if let Some(offer) = offers.first() {
         let price = Price::of_offer(offer, free);
-        if soon && price.now.is_none() {
+        if buy_row_shows_date(facts, offers) {
             let when = facts
                 .game
                 .and_then(|g| g.released.clone())
@@ -2478,19 +2578,19 @@ fn hero_errors(s: &AppState, facts: &PageFacts<'_>, offers: &[StoreOffer]) -> Ve
     {
         errors.push(error_line("sg-offer-error", msg.clone(), None));
     }
-    if let Some(msg) = s.store_ext.wishlist_error.as_ref() {
-        let tile = facts.seed.clone();
-        let next = !facts.wished;
+    if let Some(error) = s.store_toggle_error(&facts.seed.app_id, true) {
+        let tile = error.tile.clone();
+        let on = error.on;
         errors.push(error_line(
             "sg-wishlist-error",
-            msg.clone(),
+            error.message.clone(),
             Some(
                 Btn::quiet("sg-wishlist-retry", "Try again")
                     .compact()
                     .ground(facts.ground)
                     .busy(s.store_ext.wishlist_busy)
                     .on_press(move |s: &mut AppState| {
-                        s.store_toggle_wishlist(tile.clone(), next);
+                        s.store_toggle_wishlist(tile.clone(), on);
                     }),
             ),
         ));
@@ -2505,7 +2605,7 @@ fn release_year(released: &str) -> Option<String> {
         .map(ToString::to_string)
 }
 
-fn hero_meta(seed: &StoreTile, game: Option<&StoreGame>) -> Option<El> {
+fn hero_meta(seed: &StoreTile, game: Option<&StoreGame>, date_below: bool) -> Option<El> {
     let mut parts: Vec<Vec<(String, bool)>> = Vec::new();
     if let Some(g) = game {
         for fact in [g.developers.first(), g.genres.first()]
@@ -2514,7 +2614,11 @@ fn hero_meta(seed: &StoreTile, game: Option<&StoreGame>) -> Option<El> {
         {
             parts.push(vec![(fact.clone(), false)]);
         }
-        if let Some(released) = g.released.as_deref().filter(|r| !r.is_empty()) {
+        if let Some(released) = g
+            .released
+            .as_deref()
+            .filter(|r| !r.is_empty() && !(g.coming_soon && date_below))
+        {
             let when = if g.coming_soon {
                 hero_when(Some(released))
             } else {
@@ -2791,29 +2895,33 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, name: &str, width: f32, sc
 }
 
 fn about_toggle(name: &str, expanded: bool) -> El {
-    let words = if expanded { "Show less" } else { "Read more" };
-    Btn::plain("sg-about-more", words)
-        .compact()
-        .aria_label(format!("{words} about {name}"))
+    let (words, chevron) = if expanded {
+        ("Show less", icon_chevron_up(16.0, FG))
+    } else {
+        ("Read more", icon_chevron_down(16.0, FG))
+    };
+    IconBtn::quiet("sg-about-more", format!("{words} about {name}"), chevron)
+        .expanded(expanded)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.store_ext.about_expanded = !expanded;
             if expanded {
                 tx.scroll_into_view("sg-about-more");
             }
         })
-        .expanded(expanded)
         .self_start()
-        .ml(-CONTROL_PAD_X_COMPACT)
         .mt(10.0)
 }
 
 fn languages_row(languages: &[String]) -> String {
-    match languages {
-        [first, rest @ ..] if first == "English" && rest.len() > 2 => {
-            format!("English and {} more", rest.len())
-        }
-        _ => languages_text(languages),
+    if languages.len() > 3 && languages.iter().any(|name| name == "English") {
+        format!("English and {} more", languages.len() - 1)
+    } else {
+        languages_text(languages)
     }
+}
+
+fn filled(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
 }
 
 fn skeleton_value(label: &str) -> El {
@@ -2833,7 +2941,7 @@ fn waiting_row(key: &str, label: &str) -> El {
             row()
                 .w_full()
                 .py(14.0)
-                .gap(24.0)
+                .gap(ROW_GAP)
                 .justify_between()
                 .center_y()
                 .child(
@@ -2882,12 +2990,8 @@ fn details_card(game: Option<&StoreGame>, recent: Option<&StoreRecentReviews>) -
         );
     }
     if let Some(storage) = find_spec(g, "Storage") {
-        let wanted = storage
-            .recommended
-            .as_deref()
-            .or(storage.minimum.as_deref())
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
+        let wanted =
+            filled(storage.recommended.as_deref()).or_else(|| filled(storage.minimum.as_deref()));
         if let Some(wanted) = wanted {
             let short = storage.meets.as_deref() == Some("below");
             let free = storage
@@ -2974,7 +3078,6 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
             })
             .unwrap_or_default();
         for offer in steam_offers.iter().skip(1).chain(others) {
-            let (button, press) = offer_button(s, offer, "Open".into(), soon);
             let key = offer_store_key(offer);
             let error = s
                 .store_ext
@@ -2988,7 +3091,7 @@ fn buying_card(s: &AppState, facts: &PageFacts<'_>, steam_offers: &[StoreOffer])
                 offer.display_name(),
                 value,
                 error,
-                (!offer.url.is_empty()).then(|| wire_offer(button.compact(), press)),
+                (!offer.url.is_empty()).then(|| offer_button(s, offer, soon)),
             ));
         }
     }
@@ -3412,7 +3515,8 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .logo(logo)
         .gaps(18.0, 25.0)
         .over(art.as_ref().map(rune::Image::pixels));
-    if let Some(meta) = hero_meta(&seed, game) {
+    let date_below = buy_row_shows_date(&facts, &steam_offers);
+    if let Some(meta) = hero_meta(&seed, game, date_below) {
         hero = hero.meta(meta);
     }
     for action in buy_row(s, &facts, &steam_offers) {
@@ -3536,7 +3640,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 && !s.downloads.open
             {
                 if matches!(s.store_ext.shown_media, Some(ShownMedia::Trailer(_))) {
-                    s.store_close_trailer();
+                    s.store_close_trailer_tx(tx);
                 } else {
                     s.close_store_game_tx(tx);
                 }
@@ -3566,7 +3670,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                 .paint_order(1)
                 .child({
                     let _ground = GroundScope::enter(ground);
-                    back_pill_tx("sg-back", "Store", |s: &mut AppState, tx| {
+                    back_pill_tx("sg-back", "Back to the store", |s: &mut AppState, tx| {
                         s.close_store_game_tx(tx);
                     })
                 }),
@@ -4173,7 +4277,12 @@ mod tests {
         s.store_game = None;
         s.store_ext.game_loading = false;
         s.store_ext.game_error = Some("This store page couldn’t load.".into());
-        s.store_ext.wishlist_error = Some("Wishlist couldn’t update.".into());
+        s.store_ext.wishlist_toggle_error = Some(WishlistToggleError {
+            tile: s.store_ext.seed.clone().expect("seed"),
+            on: true,
+            from_page: true,
+            message: "Wishlist couldn’t update.".into(),
+        });
         s.store_ext.gg_error = Some("Couldn’t open GG.deals.".into());
 
         let mut rt = Runtime::new(s, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));

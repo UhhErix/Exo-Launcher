@@ -2,15 +2,15 @@ use crate::focus::focus_rings_at;
 use crate::tokens::{
     AMBIENT_TEXT_CAP, ART_RING_GAP, ART_RING_WIDTH, BG, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT,
     COVER_LIFT_SCALE, COVER_RATIO, FG, FOCUS_RING_OFFSET, HERO_SHADE_BLUR, HERO_SHADE_PAD,
-    MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP, SHELF_MAX_COVER_H,
-    SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring, cover_veil, fg_on_art,
-    placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display,
-    type_row_title,
+    MOTION_ART_FADE, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_EDGE_FADE, SHELF_GAP,
+    SHELF_MAX_COVER_H, SHELF_ROOM_BOTTOM, SHELF_ROOM_TOP, SHELF_ROOM_X, TRANSPARENT, art_ring,
+    cover_veil, fg_on_art, motion_reduced, placeholder_fill, shadow_contact, shadow_cover_lifted,
+    type_body, type_detail, type_display, type_row_title,
 };
 use rune::color::srgb_encode;
-use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
+use rune::{Anim, Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 pub fn art_selection(node: El, selected: bool) -> El {
@@ -428,13 +428,41 @@ const FLOOR_FROM: f32 = 0.4;
 const LOCKUP_TO: f32 = 0.65;
 const SAMPLE_EVERY_PIXEL_TO: usize = 256;
 
+struct Recent<K, V> {
+    held: VecDeque<(K, V)>,
+}
+
+impl<K: PartialEq, V: Clone> Recent<K, V> {
+    const fn new() -> Self {
+        Self {
+            held: VecDeque::new(),
+        }
+    }
+
+    fn get(&mut self, key: &K) -> Option<V> {
+        let at = self.held.iter().position(|(held, _)| held == key)?;
+        let entry = self.held.remove(at)?;
+        let value = entry.1.clone();
+        self.held.push_back(entry);
+        Some(value)
+    }
+
+    fn put(&mut self, key: K, value: V, room: usize) {
+        while self.held.len() >= room.max(1) {
+            self.held.pop_front();
+        }
+        self.held.push_back((key, value));
+    }
+}
+
+type Measured = Recent<(u64, u64), (ArtTone, ArtGrid)>;
+
 fn measured(art: &Pixels) -> Option<(ArtTone, ArtGrid)> {
     thread_local! {
-        static ART: RefCell<HashMap<(u64, u64), (ArtTone, ArtGrid)>> =
-            RefCell::new(HashMap::new());
+        static ART: RefCell<Measured> = const { RefCell::new(Measured::new()) };
     }
     let signature = art.signature();
-    if let Some(known) = ART.with(|art| art.borrow().get(&signature).cloned()) {
+    if let Some(known) = ART.with(|art| art.borrow_mut().get(&signature)) {
         return Some(known);
     }
     let (width, height, rgba) = art.to_rgba8();
@@ -443,13 +471,7 @@ fn measured(art: &Pixels) -> Option<(ArtTone, ArtGrid)> {
         measure_tone(width, height, &rgba)?,
         measure_grid(width, height, &rgba)?,
     );
-    ART.with(|art| {
-        let mut art = art.borrow_mut();
-        if art.len() >= TONE_CACHE {
-            art.clear();
-        }
-        art.insert(signature, known.clone());
-    });
+    ART.with(|art| art.borrow_mut().put(signature, known.clone(), TONE_CACHE));
     Some(known)
 }
 
@@ -542,22 +564,26 @@ pub fn shade_for(peak: f32, cap: f32) -> f32 {
     }
 }
 
-pub fn hero_shade(key: &str, alpha: f32) -> Option<El> {
-    (alpha > 0.004).then(|| {
-        el().key(format!("{key}-shade"))
-            .pin(
-                Some(-HERO_SHADE_PAD),
-                Some(-HERO_SHADE_PAD),
-                Some(-HERO_SHADE_PAD),
-                Some(-HERO_SHADE_PAD),
-            )
-            .radius(HERO_SHADE_PAD)
-            .fill(BG.alpha(alpha))
-            .blur(HERO_SHADE_BLUR)
-            .cache()
-            .inert()
-            .a11y_hidden()
-    })
+pub fn hero_shade(key: &str, alpha: f32) -> El {
+    el().key(format!("{key}-shade"))
+        .pin(
+            Some(-HERO_SHADE_PAD),
+            Some(-HERO_SHADE_PAD),
+            Some(-HERO_SHADE_PAD),
+            Some(-HERO_SHADE_PAD),
+        )
+        .radius(HERO_SHADE_PAD)
+        .fill(BG)
+        .blur(HERO_SHADE_BLUR)
+        .cache()
+        .opacity(alpha.clamp(0.0, 1.0))
+        .opacity_motion(if motion_reduced() {
+            Anim::INSTANT
+        } else {
+            MOTION_ART_FADE.into()
+        })
+        .inert()
+        .a11y_hidden()
 }
 
 pub struct AmbientHero {
@@ -654,7 +680,7 @@ impl AmbientHero {
         let scrim = hero_shade(&self.key, self.shade);
         col()
             .key(self.key)
-            .children(scrim)
+            .child(scrim)
             .children(self.kicker.map(|k| el().mb(14.0).child(k)))
             .child(head)
             .children(self.meta.map(|m| col().mt(meta_gap).child(m)))
@@ -717,6 +743,20 @@ mod tests {
                 .scroll_x()
                 .child(shelf("shelf", tiles)),
         )
+    }
+
+    #[test]
+    fn a_full_art_cache_drops_only_the_one_used_longest_ago() {
+        let mut cache = Recent::new();
+        for key in 0..3 {
+            cache.put(key, key * 10, 3);
+        }
+        assert_eq!(cache.get(&0), Some(0));
+        cache.put(3, 30, 3);
+        assert_eq!(cache.get(&1), None);
+        for key in [0, 2, 3] {
+            assert_eq!(cache.get(&key), Some(key * 10));
+        }
     }
 
     #[test]

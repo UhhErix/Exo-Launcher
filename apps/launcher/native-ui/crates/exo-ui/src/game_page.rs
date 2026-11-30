@@ -647,7 +647,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         .self_start()
         .min_w(PAGE_X - PANEL_INSET_X + widest)
         .pl(PAGE_X - PANEL_INSET_X)
-        .children(hero_shade("gp-lockup", shade))
+        .child(hero_shade("gp-lockup", shade))
         .child(identity(s, &game, scale))
         .child(el().mt(HERO_STACK_GAP).child(meta))
         .child(actions.mt(HERO_STACK_GAP))

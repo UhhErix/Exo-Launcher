@@ -845,7 +845,7 @@ fn attach_portable_file_drop(node: El, s: &AppState) -> El {
 
 fn home_search(s: &AppState, ground: Ground) -> El {
     if !(s.library_search_open || !s.library_search.text.is_empty()) {
-        return ToolPill::new("home-search-btn", "Search", icon_search(16.0, FG))
+        return IconBtn::quiet("home-search-btn", "Search", icon_search(16.0, FG))
             .ground(ground)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.library_search_open = true;
@@ -855,13 +855,14 @@ fn home_search(s: &AppState, ground: Ground) -> El {
     let bar = material(
         row()
             .key("home-inline-search")
-            .role("textbox")
             .cursor(Cursor::Text)
             .h(CONTROL_H)
             .pl(12.0)
             .pr(4.0)
             .gap(7.0)
             .center_y()
+            .hit()
+            .on_background_press_tx(|_: &mut AppState, tx| tx.focus("library-search-input", false))
             .child(icon_search(16.0, FG))
             .child(
                 text_input(&s.library_search, type_control())
@@ -889,7 +890,7 @@ fn home_search(s: &AppState, ground: Ground) -> El {
                     }),
             )
             .child(
-                IconBtn::plain("home-search-clear", "Close search", icon_close(14.0, FG))
+                IconBtn::plain("home-search-clear", "Close search", icon_close(16.0, FG))
                     .size_px(26.0)
                     .on_press(|s: &mut AppState| {
                         s.library_search.text.clear();
@@ -922,7 +923,7 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                 }),
         )
         .child(
-            ToolPill::new("home-more-btn", "More", icon_more_horiz(16.0, FG))
+            IconBtn::quiet("home-more-btn", "More", icon_more_horiz(16.0, FG))
                 .expanded(s.library_more_open)
                 .ground(ground)
                 .on_press(|s: &mut AppState| {
@@ -933,7 +934,7 @@ fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
                 }),
         )
         .child(
-            ToolPill::new("home-add-btn", "Add a game", icon_plus(16.0, FG))
+            IconBtn::quiet("home-add-btn", "Add a game", icon_plus(16.0, FG))
                 .expanded(s.library_add_open)
                 .ground(ground)
                 .on_press(|s: &mut AppState| s.toggle_library_add()),
@@ -1035,11 +1036,15 @@ fn home_lockup(
             clamp_by(HOME_LOGO_H, vh).round(),
         );
     }
-    hero.build().pl(PAGE_X).transition(
-        Transition::offset(0.0, 10.0)
-            .combined(Transition::opacity())
-            .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
-    )
+    hero.build()
+        .pl(PAGE_X)
+        .transition(if s.effective_reduce_motion() {
+            Transition::none()
+        } else {
+            Transition::offset(0.0, 10.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
+        })
 }
 
 fn view_home_deck(s: &AppState, scale: f32) -> El {
@@ -1884,6 +1889,41 @@ mod tests {
                 .map(|(id, n)| format!("{id:?} {:?}", n.role()))
                 .collect();
             assert!(unnamed.is_empty(), "{view}: unnamed controls {unnamed:?}");
+            let elements = rt.elements();
+            let shown: Vec<_> = elements.iter().filter(|e| !e.exiting && !e.inert).collect();
+            let untipped: Vec<String> = shown
+                .iter()
+                .filter(|e| e.role == "button" && e.path.contains("/room-library"))
+                .filter(|e| {
+                    let inside = format!("{}/", e.path);
+                    !shown
+                        .iter()
+                        .any(|c| c.text.is_some() && c.path.starts_with(&inside))
+                })
+                .filter(|e| e.rect[2] <= 48.0 && e.rect[3] <= 48.0)
+                .filter(|e| {
+                    let name = e.label.as_deref().unwrap_or_default();
+                    name.trim().is_empty()
+                        || e.help.as_deref().is_none_or(|tip| !tip.starts_with(name))
+                })
+                .map(|e| format!("{:?} {:?} tip {:?}", e.key, e.label, e.help))
+                .collect();
+            assert!(untipped.is_empty(), "{view}: {untipped:#?}");
+            if view == "home" {
+                for (key, name) in [
+                    ("home-search-btn", "Search"),
+                    ("home-more-btn", "More"),
+                    ("home-add-btn", "Add a game"),
+                ] {
+                    let button = shown
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .unwrap_or_else(|| panic!("{key}"));
+                    assert_eq!(button.label.as_deref(), Some(name));
+                    assert_eq!(button.help.as_deref(), Some(name));
+                    assert!((button.rect[2] - exo_kit::CONTROL_H).abs() <= 0.5, "{key}");
+                }
+            }
         }
     }
 
@@ -4650,6 +4690,93 @@ mod tests {
         s
     }
 
+    fn set_hero_shade(s: &mut AppState, index: usize, shade: u8) {
+        let cache = s.image_cache.as_ref().expect("art cache");
+        let art = cache.rgba(96, 40, [shade, shade, shade, 255].repeat(96 * 40));
+        let _ = art.wait();
+        let dim = crate::image_cache::bucket_dim(1920.0);
+        let url = s.games[index].hero_url.clone().expect("hero url");
+        s.images.borrow_mut().insert(
+            format!(
+                "rem:{}@{dim:.0}",
+                exo_rpc::remote_art::canonical_cache_key(&url)
+            ),
+            Some(art),
+            crate::image_cache::CacheRoom::Library,
+            dim,
+            1.0,
+        );
+    }
+
+    #[test]
+    fn picking_another_game_on_library_home_fades_its_shade_with_its_art() {
+        use exo_kit::proof::Proof;
+        let mut proof = Proof::new();
+        let size = (1280_u32, 800_u32);
+        let run = |rt: &mut rune::Runtime<AppState>, frames: u32| {
+            for _ in 0..frames {
+                rt.frame(1.0 / 60.0);
+            }
+        };
+        for (first, second) in [(0_u8, 255_u8), (255, 0)] {
+            for reduce in [false, true] {
+                let mut s = art_library(first);
+                set_hero_shade(&mut s, 1, second);
+                s.settings.reduce_motion = reduce;
+                s.selected_game_id = Some(s.games[0].id.clone());
+                let (old, new) = (s.games[0].id.clone(), s.games[1].id.clone());
+                let mut rt = Proof::runtime(s, crate::shell::view, (1280.0, 800.0), 1.0);
+                rt.set_system_reduced_motion(reduce);
+                run(&mut rt, 120);
+                let opacity = |rt: &rune::Runtime<AppState>, key: String| {
+                    rt.presented(&key).map_or(0.0, |p| p.1)
+                };
+                let (x, y) = rt.find(&format!("tile-{new}")).expect("deck tile");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                let mut seen = Vec::new();
+                let mut read = 0;
+                for step in 0..12 {
+                    run(&mut rt, if step < 4 { 4 } else { 8 });
+                    seen.push((
+                        opacity(&rt, format!("hero-lockup-{new}")),
+                        opacity(&rt, format!("ambient-home-{new}")),
+                    ));
+                    let arriving: std::collections::HashSet<String> = rt
+                        .elements()
+                        .into_iter()
+                        .filter(|e| e.opacity < 0.99)
+                        .map(|e| e.path)
+                        .collect();
+                    for text in proof.text_contrasts(&mut rt, size, exo_kit::TOP_BAR_H) {
+                        if text.path.contains(&format!("hero-lockup-{new}"))
+                            && !arriving.contains(&text.path)
+                        {
+                            read += 1;
+                            assert!(
+                                text.ratio >= text.needs,
+                                "{first}->{second} reduce {reduce} step {step}: {:?} {:.2}:1",
+                                text.words,
+                                text.ratio
+                            );
+                        }
+                    }
+                }
+                eprintln!("FADE library {first}->{second} reduce {reduce}: {seen:?}");
+                assert!(read > 0, "the new lockup is measured");
+                assert!(rt.presented(&format!("hero-lockup-{old}")).is_none());
+                let (lockup, art) = seen[0];
+                if reduce {
+                    assert!(lockup > 0.99 && art > 0.99, "{seen:?}");
+                } else {
+                    assert!(lockup > 0.02 && lockup < 0.99, "{seen:?}");
+                    assert!((0.02..0.9).contains(&art), "{seen:?}");
+                    assert!(lockup >= art, "the shade leads the art: {seen:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn library_pages_and_the_top_bar_read_over_pure_white_and_pure_black_art() {
         use exo_kit::proof::{Proof, TextContrast, settle};
@@ -4716,13 +4843,21 @@ mod tests {
                             keep(shade, area, text);
                         }
                     }
-                    for key in [
+                    let tools: &[&str] = if page {
+                        &[]
+                    } else {
+                        &["home-search-btn", "home-more-btn", "home-add-btn"]
+                    };
+                    for &key in [
                         "top-capture-btn",
                         "nav-settings",
                         "win-min",
                         "win-max",
                         "win-close",
-                    ] {
+                    ]
+                    .iter()
+                    .chain(tools)
+                    {
                         let (rect, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
                         let glyph = [
                             rect[0] + rect[2] * 0.5 - 9.0,
@@ -4730,7 +4865,7 @@ mod tests {
                             18.0,
                             18.0,
                         ];
-                        let ink = if key == "top-capture-btn" {
+                        let ink = if key == "top-capture-btn" || tools.contains(&key) {
                             exo_kit::FG
                         } else {
                             exo_kit::window_glyph_ink()
@@ -4740,7 +4875,11 @@ mod tests {
                             .expect("glyph");
                         keep(
                             shade,
-                            "bar glyphs",
+                            if tools.contains(&key) {
+                                "home tool icons"
+                            } else {
+                                "bar glyphs"
+                            },
                             TextContrast {
                                 words: key.into(),
                                 path: key.into(),

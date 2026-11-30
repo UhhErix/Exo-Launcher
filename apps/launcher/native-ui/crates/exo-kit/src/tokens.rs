@@ -314,6 +314,10 @@ pub fn art_shade_fill() -> Color {
     BG.alpha(0.18)
 }
 
+pub fn media_chip_fill() -> Color {
+    Color::BLACK.alpha(0.6)
+}
+
 pub fn switch_off_fill() -> Color {
     hex(0x2e2e2e, 1.0)
 }
@@ -586,9 +590,6 @@ pub const PALETTE_QUERY_H: f32 = 50.0;
 pub const DIALOG_MAX_W: f32 = 400.0;
 
 pub const NAV_PILL_H: f32 = 32.0;
-pub const NAV_PILL_PAD_START: f32 = 10.0;
-pub const NAV_PILL_PAD_END: f32 = 15.0;
-pub const NAV_PILL_GAP: f32 = 6.0;
 pub const COVER_RATIO: f32 = 1.5;
 pub const COVER_LIFT: f32 = 12.0;
 pub const COVER_LIFT_SCALE: f32 = 1.04;

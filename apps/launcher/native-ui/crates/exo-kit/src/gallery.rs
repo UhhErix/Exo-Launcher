@@ -595,7 +595,13 @@ fn store_pieces(s: &Gallery) -> El {
                 })
                 .child(info_chip("Adventure"))
                 .child(icon_heart_outline(16.0, FG))
-                .child(pager("g-pager", &names, 0, |_: &mut Gallery, _| {})),
+                .child(pager(
+                    "g-pager",
+                    "Games",
+                    &names,
+                    0,
+                    |_: &mut Gallery, _| {},
+                )),
         )
         .child(meta_spans(&[
             vec![("Team Cherry".into(), false)],
