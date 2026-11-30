@@ -1,6 +1,6 @@
-// Generated from tools/gen-icons.mjs 3ab45ac46e034ee3
+// Generated from tools/gen-icons.mjs a15265ee80144408
 
-pub const GENERATED_FNV: u64 = 0x3a6af788e9374b5e;
+pub const GENERATED_FNV: u64 = 0x8ce8f795369598ab;
 
 pub static SOURCES: &[(&str, &str, u64)] = &[
     ("16/album-fill.svg", include_str!("../../assets/icons/16/album-fill.svg"), 0x8f7adc0fdbb3512c),
@@ -226,6 +226,8 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("16/refresh-fill.svg", include_str!("../../assets/icons/16/refresh-fill.svg"), 0x313643fd42d103a2),
     ("16/refresh.svg", include_str!("../../assets/icons/16/refresh.svg"), 0x313643fd42d103a2),
     ("16/repeat-fill.svg", include_str!("../../assets/icons/16/repeat-fill.svg"), 0xc63f391947381f52),
+    ("16/repeat-one-fill.svg", include_str!("../../assets/icons/16/repeat-one-fill.svg"), 0x6e5bba8f8141f861),
+    ("16/repeat-one.svg", include_str!("../../assets/icons/16/repeat-one.svg"), 0x6e5bba8f8141f861),
     ("16/repeat.svg", include_str!("../../assets/icons/16/repeat.svg"), 0xc63f391947381f52),
     ("16/replay-fill.svg", include_str!("../../assets/icons/16/replay-fill.svg"), 0xc9130ef3738a9f70),
     ("16/replay.svg", include_str!("../../assets/icons/16/replay.svg"), 0xc9130ef3738a9f70),
@@ -283,6 +285,8 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("16/thermometer.svg", include_str!("../../assets/icons/16/thermometer.svg"), 0x90c6491cb8aca10d),
     ("16/thread-fill.svg", include_str!("../../assets/icons/16/thread-fill.svg"), 0x047b300c18698249),
     ("16/thread.svg", include_str!("../../assets/icons/16/thread.svg"), 0x4d784b6711151304),
+    ("16/thumbs-down-fill.svg", include_str!("../../assets/icons/16/thumbs-down-fill.svg"), 0x5c47ad4007af893c),
+    ("16/thumbs-down.svg", include_str!("../../assets/icons/16/thumbs-down.svg"), 0x0212a4b4a0fce32f),
     ("16/trash-fill.svg", include_str!("../../assets/icons/16/trash-fill.svg"), 0xdc7cd746e735e785),
     ("16/trash.svg", include_str!("../../assets/icons/16/trash.svg"), 0x07ecb6873a887d5a),
     ("16/trophy-fill.svg", include_str!("../../assets/icons/16/trophy-fill.svg"), 0x4e1de48cc2b7962b),
@@ -552,6 +556,8 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("refresh-fill.svg", include_str!("../../assets/icons/refresh-fill.svg"), 0xa170efe4a50091ac),
     ("refresh.svg", include_str!("../../assets/icons/refresh.svg"), 0xa170efe4a50091ac),
     ("repeat-fill.svg", include_str!("../../assets/icons/repeat-fill.svg"), 0xb997298e2192d6de),
+    ("repeat-one-fill.svg", include_str!("../../assets/icons/repeat-one-fill.svg"), 0xb10417cb1f85687d),
+    ("repeat-one.svg", include_str!("../../assets/icons/repeat-one.svg"), 0xb10417cb1f85687d),
     ("repeat.svg", include_str!("../../assets/icons/repeat.svg"), 0xb997298e2192d6de),
     ("replay-fill.svg", include_str!("../../assets/icons/replay-fill.svg"), 0x9c9b7550e0ee078e),
     ("replay.svg", include_str!("../../assets/icons/replay.svg"), 0x79edfe136bd2591d),
@@ -559,7 +565,7 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("reply.svg", include_str!("../../assets/icons/reply.svg"), 0x0d4d186ea549fea1),
     ("rotate-ccw-fill.svg", include_str!("../../assets/icons/rotate-ccw-fill.svg"), 0xdc3e1a8c1d0055c9),
     ("rotate-ccw.svg", include_str!("../../assets/icons/rotate-ccw.svg"), 0xdc3e1a8c1d0055c9),
-    ("rust-map.json", include_str!("../../assets/icons/rust-map.json"), 0xa9e0b06b1b89a544),
+    ("rust-map.json", include_str!("../../assets/icons/rust-map.json"), 0x3b2e918f96eaf4e2),
     ("scissors-fill.svg", include_str!("../../assets/icons/scissors-fill.svg"), 0x2869de951c716cbc),
     ("scissors.svg", include_str!("../../assets/icons/scissors.svg"), 0xf23a7802bd51cf95),
     ("screen-share-fill.svg", include_str!("../../assets/icons/screen-share-fill.svg"), 0x422f0d0398796c14),
@@ -610,6 +616,8 @@ pub static SOURCES: &[(&str, &str, u64)] = &[
     ("thermometer.svg", include_str!("../../assets/icons/thermometer.svg"), 0x5945062412277b51),
     ("thread-fill.svg", include_str!("../../assets/icons/thread-fill.svg"), 0x92fcce1cc790f9bf),
     ("thread.svg", include_str!("../../assets/icons/thread.svg"), 0x83ecf4b3bb34b568),
+    ("thumbs-down-fill.svg", include_str!("../../assets/icons/thumbs-down-fill.svg"), 0x74782ee1822757ee),
+    ("thumbs-down.svg", include_str!("../../assets/icons/thumbs-down.svg"), 0x32f1e4841b2c9b27),
     ("trash-fill.svg", include_str!("../../assets/icons/trash-fill.svg"), 0xaf6aff0d2400a297),
     ("trash.svg", include_str!("../../assets/icons/trash.svg"), 0x9575bfea3c3b495c),
     ("trophy-fill.svg", include_str!("../../assets/icons/trophy-fill.svg"), 0xe75d802475526638),

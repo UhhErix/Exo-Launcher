@@ -108,6 +108,24 @@ mod tests {
         h
     }
 
+    const SOLID_NAMES: [&str; 15] = [
+        "icon_bookmark_filled",
+        "icon_chat_filled",
+        "icon_grid_filled",
+        "icon_heart",
+        "icon_library_filled",
+        "icon_more_horiz",
+        "icon_mouse_filled",
+        "icon_music_filled",
+        "icon_play",
+        "icon_record_dot",
+        "icon_settings_filled",
+        "icon_sparkles_filled",
+        "icon_star_filled",
+        "icon_stop",
+        "icon_store_filled",
+    ];
+
     struct Knockout {
         glyph: &'static str,
         holes: [&'static [[f32; 2]]; 2],
@@ -224,6 +242,35 @@ mod tests {
                     "{name} {px}: filled {filled:?} outline {stroked:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn solid_names_draw_the_filled_twin_and_the_rest_stay_outline() {
+        let mut solid = 0;
+        for line in include_str!("icons/generated.rs").lines() {
+            let Some(args) = line.strip_prefix("icon_fn!(") else {
+                continue;
+            };
+            let args: Vec<&str> = args.trim_end_matches(");").split(", ").collect();
+            let (name, glyphs) = (args[0], &args[1..]);
+            let filled = glyphs.iter().all(|g| g.contains("_FILL_"));
+            if SOLID_NAMES.contains(&name) {
+                solid += 1;
+                assert!(filled || name == "icon_more_horiz", "{name} must be solid");
+            } else if !name.ends_with("_filled") {
+                assert!(
+                    glyphs.iter().all(|g| !g.contains("_FILL_")),
+                    "{name} must stay an outline"
+                );
+            }
+        }
+        assert_eq!(solid, SOLID_NAMES.len());
+        for index in [0, 1] {
+            assert!(
+                std::ptr::eq(glyph("more-fill", index), glyph("more", index)),
+                "icon_more_horiz draws the dots, which are solid in both twins"
+            );
         }
     }
 

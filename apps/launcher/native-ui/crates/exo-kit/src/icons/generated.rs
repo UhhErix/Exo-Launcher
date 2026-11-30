@@ -1,4 +1,4 @@
-// Generated from tools/gen-icons.mjs 3ab45ac46e034ee3
+// Generated from tools/gen-icons.mjs a15265ee80144408
 
 use super::weighted;
 use rune::{Color, El, Icon, icon};
@@ -384,6 +384,8 @@ glyph!(ICON_EXO_RECORD_16, "exo-record-16", 16.0, r#"<g fill="none" stroke="curr
 glyph!(ICON_EXO_RECORD_FILL_16, "exo-record-fill-16", 16.0, r#"<path d="M1.61 5.47A6.88 6.88 0 0 0 5.47 14.39A6.88 6.88 0 0 0 14.39 10.53A6.87 6.87 0 0 0 10.53 1.61A6.88 6.88 0 0 0 1.61 5.47ZM3.93 6.39A4.38 4.38 0 0 1 9.61 3.93A4.38 4.38 0 0 1 12.07 9.61A4.38 4.38 0 0 1 6.39 12.07A4.38 4.38 0 0 1 3.93 6.39ZM6.14 9.86A2.63 2.63 0 0 1 6.14 6.14A2.63 2.63 0 0 1 9.86 6.14A2.63 2.63 0 0 1 9.86 9.86A2.63 2.63 0 0 1 6.14 9.86Z" fill="currentColor" stroke="none"/>"#);
 glyph!(ICON_EXO_REFRESH_20, "exo-refresh-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.83 11.83A7.071 7.071 0 1 1 15 5"/><path d="M15 2.5L15 4A1 1 0 0 1 14 5L12.5 5"/></g>"#);
 glyph!(ICON_EXO_REFRESH_16, "exo-refresh-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5C9.54 2.5 11 3.11 12.11 4.18L13.5 5.5M13.5 2.5V5.5H10.5"/></g>"#);
+glyph!(ICON_EXO_REPEAT_ONE_20, "exo-repeat-one-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5L4 8A3 3 0 0 1 7 5L16 5"/><path d="M13.5 7.5L15.293 5.707A1 1 0 0 0 15.293 4.293L13.5 2.5"/><path d="M16 10.5L16 12A3 3 0 0 1 13 15L4 15"/><path d="M6.5 12.5L4.707 14.293A1 1 0 0 0 4.707 15.707L6.5 17.5"/><path d="M8.75 9L10 8.25V11.75"/></g>"#);
+glyph!(ICON_EXO_REPEAT_ONE_16, "exo-repeat-one-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5V6.5A2.5 2.5 0 0 1 5 4H13.5M11.5 2L13.5 4L11.5 6M13.5 8.5V9.5A2.5 2.5 0 0 1 11 12H2.5M4.5 10L2.5 12L4.5 14M7 7.25L8.25 6.75V9.25"/></g>"#);
 glyph!(ICON_EXO_REPEAT_20, "exo-repeat-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5L4 8A3 3 0 0 1 7 5L16 5"/><path d="M13.5 7.5L15.293 5.707A1 1 0 0 0 15.293 4.293L13.5 2.5"/><path d="M16 10.5L16 12A3 3 0 0 1 13 15L4 15"/><path d="M6.5 12.5L4.707 14.293A1 1 0 0 0 4.707 15.707L6.5 17.5"/></g>"#);
 glyph!(ICON_EXO_REPEAT_16, "exo-repeat-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5V7A2.5 2.5 0 0 1 5 4.5H13.5M11 2L13.5 4.5L11 7M13.5 8.5V9A2.5 2.5 0 0 1 11 11.5H2.5M5 9L2.5 11.5L5 14"/></g>"#);
 glyph!(ICON_EXO_REPLAY_20, "exo-replay-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.17 11.83A7.071 7.071 0 1 0 5 5"/><path d="M5 2.5L5 4A1 1 0 0 0 6 5L7.5 5"/><path d="M8.75 8.666A0.5 0.5 0 0 1 9.52 8.245L11.596 9.579A0.5 0.5 0 0 1 11.596 10.421L9.52 11.755A0.5 0.5 0 0 1 8.75 11.334L8.75 8.666Z"/></g>"#);
@@ -483,6 +485,10 @@ glyph!(ICON_EXO_THREAD_20, "exo-thread-20", 20.0, r#"<g fill="none" stroke="curr
 glyph!(ICON_EXO_THREAD_FILL_20, "exo-thread-fill-20", 20.0, r#"<path d="M8 7L8 5.5A1.5 1.5 0 0 1 9.5 4L14.5 4A1.5 1.5 0 0 1 16 5.5L16 9A1.5 1.5 0 0 1 14.5 10.5L14 10.5A3.5 3.5 0 0 0 10.5 7ZM14 12.5L14.5 12.5A3.5 3.5 0 0 0 18 9L18 5.5A3.5 3.5 0 0 0 14.5 2L9.5 2A3.5 3.5 0 0 0 6 5.5L6 7L5.5 7A3.5 3.5 0 0 0 2 10.5L2 15.37A2 2 0 0 0 4.26 17.35A1.96 1.96 0 0 0 5.28 16.9L6.36 16L10.5 16A3.5 3.5 0 0 0 14 12.5Z" fill="currentColor" stroke="none"/>"#);
 glyph!(ICON_EXO_THREAD_16, "exo-thread-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7A2 2 0 0 1 4 5H9A2 2 0 0 1 11 7V9.5A2 2 0 0 1 9 11.5H5L2 14Z"/><path d="M6 5V3.5A1.5 1.5 0 0 1 7.5 2H12.5A1.5 1.5 0 0 1 14 3.5V7A1.5 1.5 0 0 1 12.5 8.5H11"/></g>"#);
 glyph!(ICON_EXO_THREAD_FILL_16, "exo-thread-fill-16", 16.0, r#"<path d="M6.88 4.13L9 4.13A2.87 2.87 0 0 1 11.88 7L11.88 7.63L12.5 7.63A0.63 0.63 0 0 0 13.13 7L13.13 3.5A0.63 0.63 0 0 0 12.5 2.88L7.5 2.88A0.63 0.63 0 0 0 6.88 3.5ZM11.88 9.38L11.88 9.5A2.87 2.87 0 0 1 9 12.38L5.32 12.38L2.56 14.67A0.88 0.88 0 0 1 1.33 14.56A0.88 0.88 0 0 1 1.13 14L1.13 7A2.88 2.88 0 0 1 4 4.13L5.13 4.13L5.13 3.5A2.37 2.37 0 0 1 7.5 1.13L12.5 1.13A2.38 2.38 0 0 1 14.88 3.5L14.88 7A2.38 2.38 0 0 1 12.5 9.38Z" fill="currentColor" stroke="none"/>"#);
+glyph!(ICON_EXO_THUMBS_DOWN_20, "exo-thumbs-down-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 11.5V3H6.5A2 2 0 0 0 4.6 4.4L3 9.6A1.75 1.75 0 0 0 4.67 11.9H8.75L8.2 15.4A1.75 1.75 0 0 0 11.3 16.7L13.5 11.5Z"/><path d="M17 3V11.5"/></g>"#);
+glyph!(ICON_EXO_THUMBS_DOWN_FILL_20, "exo-thumbs-down-fill-20", 20.0, r#"<path d="M14.5 11.5A1 1 0 0 1 14.42 11.89L12.22 17.09A1 1 0 0 1 12.08 17.33A2.75 2.75 0 0 1 8.87 18.14A2.75 2.75 0 0 1 7.21 15.29L7.58 12.9L4.67 12.9A2.75 2.75 0 0 1 1.93 10.5A2.67 2.67 0 0 1 2.04 9.31L3.65 4.1A3 3 0 0 1 6.5 2L13.5 2A1 1 0 0 1 14.5 3ZM18 11.5L18 3A1 1 0 0 0 17 2A1 1 0 0 0 16 3L16 11.5A1 1 0 0 0 17 12.5A1 1 0 0 0 18 11.5Z" fill="currentColor" stroke="none"/>"#);
+glyph!(ICON_EXO_THUMBS_DOWN_16, "exo-thumbs-down-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 9.5V2.5H4.75A1.5 1.5 0 0 0 3.31 3.58L2.06 7.9A1.25 1.25 0 0 0 3.26 9.5H7.25L6.75 12.25A1.5 1.5 0 0 0 9.5 13.25L10.5 9.5Z"/><path d="M13.5 2.5V9.5"/></g>"#);
+glyph!(ICON_EXO_THUMBS_DOWN_FILL_16, "exo-thumbs-down-fill-16", 16.0, r#"<path d="M11.38 9.5A0.87 0.87 0 0 1 11.35 9.73L10.35 13.48A0.87 0.87 0 0 1 10.24 13.72A2.38 2.38 0 0 1 7.43 14.67A2.38 2.38 0 0 1 5.88 12.14L6.2 10.38L3.26 10.38A2.12 2.12 0 0 1 1.16 8.57A2.1 2.1 0 0 1 1.22 7.66L2.47 3.34A2.37 2.37 0 0 1 4.75 1.63L10.5 1.63A0.88 0.88 0 0 1 11.38 2.5ZM14.38 9.5L14.38 2.5A0.88 0.88 0 0 0 13.5 1.63A0.88 0.88 0 0 0 12.63 2.5L12.63 9.5A0.88 0.88 0 0 0 13.5 10.38A0.88 0.88 0 0 0 14.38 9.5Z" fill="currentColor" stroke="none"/>"#);
 glyph!(ICON_EXO_TRASH_20, "exo-trash-20", 20.0, r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5L17 5"/><path d="M5 5L5.847 15.166A2 2 0 0 0 7.84 17L12.16 17A2 2 0 0 0 14.153 15.166L15 5"/></g>"#);
 glyph!(ICON_EXO_TRASH_FILL_20, "exo-trash-fill-20", 20.0, r#"<path d="M15 4L3 4A1 1 0 0 0 2 5A1 1 0 0 0 3 6L4.08 6L4.85 15.25A3 3 0 0 0 7.84 18L12.16 18A3 3 0 0 0 15.15 15.25L15.92 6L17 6A1 1 0 0 0 18 5A1 1 0 0 0 17 4Z" fill="currentColor" stroke="none"/>"#);
 glyph!(ICON_EXO_TRASH_16, "exo-trash-16", 16.0, r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4H13.5M6 4V2.5H10V4"/><path d="M3.75 4L4.5 12.5A1.6 1.6 0 0 0 6.1 14H9.9A1.6 1.6 0 0 0 11.5 12.5L12.25 4"/></g>"#);
@@ -793,6 +799,8 @@ pub static GLYPHS: &[(&str, &Icon, &Icon)] = &[
     ("record-fill", &ICON_EXO_RECORD_FILL_16, &ICON_EXO_RECORD_FILL_20),
     ("refresh", &ICON_EXO_REFRESH_16, &ICON_EXO_REFRESH_20),
     ("refresh-fill", &ICON_EXO_REFRESH_16, &ICON_EXO_REFRESH_20),
+    ("repeat-one", &ICON_EXO_REPEAT_ONE_16, &ICON_EXO_REPEAT_ONE_20),
+    ("repeat-one-fill", &ICON_EXO_REPEAT_ONE_16, &ICON_EXO_REPEAT_ONE_20),
     ("repeat", &ICON_EXO_REPEAT_16, &ICON_EXO_REPEAT_20),
     ("repeat-fill", &ICON_EXO_REPEAT_16, &ICON_EXO_REPEAT_20),
     ("replay", &ICON_EXO_REPLAY_16, &ICON_EXO_REPLAY_20),
@@ -851,6 +859,8 @@ pub static GLYPHS: &[(&str, &Icon, &Icon)] = &[
     ("thermometer-fill", &ICON_EXO_THERMOMETER_FILL_16, &ICON_EXO_THERMOMETER_FILL_20),
     ("thread", &ICON_EXO_THREAD_16, &ICON_EXO_THREAD_20),
     ("thread-fill", &ICON_EXO_THREAD_FILL_16, &ICON_EXO_THREAD_FILL_20),
+    ("thumbs-down", &ICON_EXO_THUMBS_DOWN_16, &ICON_EXO_THUMBS_DOWN_20),
+    ("thumbs-down-fill", &ICON_EXO_THUMBS_DOWN_FILL_16, &ICON_EXO_THUMBS_DOWN_FILL_20),
     ("trash", &ICON_EXO_TRASH_16, &ICON_EXO_TRASH_20),
     ("trash-fill", &ICON_EXO_TRASH_FILL_16, &ICON_EXO_TRASH_FILL_20),
     ("trophy", &ICON_EXO_TROPHY_16, &ICON_EXO_TROPHY_20),
@@ -1034,8 +1044,8 @@ icon_fn!(icon_headphones_off, ICON_EXO_HEADPHONES_OFF_16, ICON_EXO_HEADPHONES_OF
 icon_fn!(icon_headphones_off_filled, ICON_EXO_HEADPHONES_OFF_FILL_16, ICON_EXO_HEADPHONES_OFF_FILL_20);
 icon_fn!(icon_headset, ICON_EXO_HEADSET_16, ICON_EXO_HEADSET_20);
 icon_fn!(icon_headset_filled, ICON_EXO_HEADSET_FILL_16, ICON_EXO_HEADSET_FILL_20);
-icon_fn!(icon_heart, ICON_EXO_HEART_16, ICON_EXO_HEART_20);
-icon_fn!(icon_heart_filled, ICON_EXO_HEART_FILL_16, ICON_EXO_HEART_FILL_20);
+icon_fn!(icon_heart, ICON_EXO_HEART_FILL_16, ICON_EXO_HEART_FILL_20);
+icon_fn!(icon_heart_outline, ICON_EXO_HEART_16, ICON_EXO_HEART_20);
 icon_fn!(icon_help, ICON_EXO_HELP_16, ICON_EXO_HELP_20);
 icon_fn!(icon_help_filled, ICON_EXO_HELP_FILL_16, ICON_EXO_HELP_FILL_20);
 icon_fn!(icon_home, ICON_EXO_HOME_16, ICON_EXO_HOME_20);
@@ -1086,7 +1096,7 @@ icon_fn!(icon_minus, ICON_EXO_MINUS_16, ICON_EXO_MINUS_20);
 icon_fn!(icon_minus_filled, ICON_EXO_MINUS_16, ICON_EXO_MINUS_20);
 icon_fn!(icon_monitor, ICON_EXO_MONITOR_16, ICON_EXO_MONITOR_20);
 icon_fn!(icon_monitor_filled, ICON_EXO_MONITOR_FILL_16, ICON_EXO_MONITOR_FILL_20);
-icon_fn!(icon_more_filled, ICON_EXO_MORE_16, ICON_EXO_MORE_20);
+icon_fn!(icon_more, ICON_EXO_MORE_16, ICON_EXO_MORE_20);
 icon_fn!(icon_more_horiz, ICON_EXO_MORE_16, ICON_EXO_MORE_20);
 icon_fn!(icon_mouse, ICON_EXO_MOUSE_16, ICON_EXO_MOUSE_20);
 icon_fn!(icon_mouse_filled, ICON_EXO_MOUSE_FILL_16, ICON_EXO_MOUSE_FILL_20);
@@ -1107,8 +1117,8 @@ icon_fn!(icon_phone_off, ICON_EXO_PHONE_OFF_16, ICON_EXO_PHONE_OFF_20);
 icon_fn!(icon_phone_off_filled, ICON_EXO_PHONE_OFF_FILL_16, ICON_EXO_PHONE_OFF_FILL_20);
 icon_fn!(icon_pin, ICON_EXO_PIN_16, ICON_EXO_PIN_20);
 icon_fn!(icon_pin_filled, ICON_EXO_PIN_FILL_16, ICON_EXO_PIN_FILL_20);
-icon_fn!(icon_play, ICON_EXO_PLAY_16, ICON_EXO_PLAY_20);
-icon_fn!(icon_play_filled, ICON_EXO_PLAY_FILL_16, ICON_EXO_PLAY_FILL_20);
+icon_fn!(icon_play, ICON_EXO_PLAY_FILL_16, ICON_EXO_PLAY_FILL_20);
+icon_fn!(icon_play_outline, ICON_EXO_PLAY_16, ICON_EXO_PLAY_20);
 icon_fn!(icon_playlist_filled, ICON_EXO_PLAYLIST_FILL_16, ICON_EXO_PLAYLIST_FILL_20);
 icon_fn!(icon_plus, ICON_EXO_PLUS_16, ICON_EXO_PLUS_20);
 icon_fn!(icon_plus_filled, ICON_EXO_PLUS_16, ICON_EXO_PLUS_20);
@@ -1118,12 +1128,14 @@ icon_fn!(icon_queue, ICON_EXO_QUEUE_16, ICON_EXO_QUEUE_20);
 icon_fn!(icon_queue_filled, ICON_EXO_QUEUE_16, ICON_EXO_QUEUE_FILL_20);
 icon_fn!(icon_radio, ICON_EXO_RADIO_16, ICON_EXO_RADIO_20);
 icon_fn!(icon_radio_filled, ICON_EXO_RADIO_FILL_16, ICON_EXO_RADIO_FILL_20);
-icon_fn!(icon_record_dot, ICON_EXO_RECORD_16, ICON_EXO_RECORD_20);
-icon_fn!(icon_record_filled, ICON_EXO_RECORD_FILL_16, ICON_EXO_RECORD_FILL_20);
+icon_fn!(icon_record, ICON_EXO_RECORD_16, ICON_EXO_RECORD_20);
+icon_fn!(icon_record_dot, ICON_EXO_RECORD_FILL_16, ICON_EXO_RECORD_FILL_20);
 icon_fn!(icon_refresh, ICON_EXO_REFRESH_16, ICON_EXO_REFRESH_20);
 icon_fn!(icon_refresh_filled, ICON_EXO_REFRESH_16, ICON_EXO_REFRESH_20);
 icon_fn!(icon_repeat, ICON_EXO_REPEAT_16, ICON_EXO_REPEAT_20);
 icon_fn!(icon_repeat_filled, ICON_EXO_REPEAT_16, ICON_EXO_REPEAT_20);
+icon_fn!(icon_repeat_one, ICON_EXO_REPEAT_ONE_16, ICON_EXO_REPEAT_ONE_20);
+icon_fn!(icon_repeat_one_filled, ICON_EXO_REPEAT_ONE_16, ICON_EXO_REPEAT_ONE_20);
 icon_fn!(icon_replay, ICON_EXO_REPLAY_16, ICON_EXO_REPLAY_20);
 icon_fn!(icon_replay_filled, ICON_EXO_REPLAY_16, ICON_EXO_REPLAY_FILL_20);
 icon_fn!(icon_reply, ICON_EXO_REPLY_16, ICON_EXO_REPLY_20);
@@ -1168,8 +1180,8 @@ icon_fn!(icon_spinner, ICON_EXO_SPINNER_16, ICON_EXO_SPINNER_20);
 icon_fn!(icon_spinner_filled, ICON_EXO_SPINNER_16, ICON_EXO_SPINNER_20);
 icon_fn!(icon_star, ICON_EXO_STAR_16, ICON_EXO_STAR_20);
 icon_fn!(icon_star_filled, ICON_EXO_STAR_FILL_16, ICON_EXO_STAR_FILL_20);
-icon_fn!(icon_stop, ICON_EXO_STOP_16, ICON_EXO_STOP_20);
-icon_fn!(icon_stop_filled, ICON_EXO_STOP_FILL_16, ICON_EXO_STOP_FILL_20);
+icon_fn!(icon_stop, ICON_EXO_STOP_FILL_16, ICON_EXO_STOP_FILL_20);
+icon_fn!(icon_stop_outline, ICON_EXO_STOP_16, ICON_EXO_STOP_20);
 icon_fn!(icon_store, ICON_EXO_STORE_16, ICON_EXO_STORE_20);
 icon_fn!(icon_store_filled, ICON_EXO_STORE_FILL_16, ICON_EXO_STORE_FILL_20);
 icon_fn!(icon_sync, ICON_EXO_SYNC_16, ICON_EXO_SYNC_20);
@@ -1180,6 +1192,8 @@ icon_fn!(icon_thermometer, ICON_EXO_THERMOMETER_16, ICON_EXO_THERMOMETER_20);
 icon_fn!(icon_thermometer_filled, ICON_EXO_THERMOMETER_FILL_16, ICON_EXO_THERMOMETER_FILL_20);
 icon_fn!(icon_thread, ICON_EXO_THREAD_16, ICON_EXO_THREAD_20);
 icon_fn!(icon_thread_filled, ICON_EXO_THREAD_FILL_16, ICON_EXO_THREAD_FILL_20);
+icon_fn!(icon_thumbs_down, ICON_EXO_THUMBS_DOWN_16, ICON_EXO_THUMBS_DOWN_20);
+icon_fn!(icon_thumbs_down_filled, ICON_EXO_THUMBS_DOWN_FILL_16, ICON_EXO_THUMBS_DOWN_FILL_20);
 icon_fn!(icon_trash, ICON_EXO_TRASH_16, ICON_EXO_TRASH_20);
 icon_fn!(icon_trash_filled, ICON_EXO_TRASH_FILL_16, ICON_EXO_TRASH_FILL_20);
 icon_fn!(icon_trophy, ICON_EXO_TROPHY_16, ICON_EXO_TROPHY_20);
@@ -1365,7 +1379,7 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_headset", icon_headset),
     ("icon_headset_filled", icon_headset_filled),
     ("icon_heart", icon_heart),
-    ("icon_heart_filled", icon_heart_filled),
+    ("icon_heart_outline", icon_heart_outline),
     ("icon_help", icon_help),
     ("icon_help_filled", icon_help_filled),
     ("icon_home", icon_home),
@@ -1416,7 +1430,7 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_minus_filled", icon_minus_filled),
     ("icon_monitor", icon_monitor),
     ("icon_monitor_filled", icon_monitor_filled),
-    ("icon_more_filled", icon_more_filled),
+    ("icon_more", icon_more),
     ("icon_more_horiz", icon_more_horiz),
     ("icon_mouse", icon_mouse),
     ("icon_mouse_filled", icon_mouse_filled),
@@ -1438,7 +1452,7 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_pin", icon_pin),
     ("icon_pin_filled", icon_pin_filled),
     ("icon_play", icon_play),
-    ("icon_play_filled", icon_play_filled),
+    ("icon_play_outline", icon_play_outline),
     ("icon_playlist_filled", icon_playlist_filled),
     ("icon_plus", icon_plus),
     ("icon_plus_filled", icon_plus_filled),
@@ -1448,12 +1462,14 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_queue_filled", icon_queue_filled),
     ("icon_radio", icon_radio),
     ("icon_radio_filled", icon_radio_filled),
+    ("icon_record", icon_record),
     ("icon_record_dot", icon_record_dot),
-    ("icon_record_filled", icon_record_filled),
     ("icon_refresh", icon_refresh),
     ("icon_refresh_filled", icon_refresh_filled),
     ("icon_repeat", icon_repeat),
     ("icon_repeat_filled", icon_repeat_filled),
+    ("icon_repeat_one", icon_repeat_one),
+    ("icon_repeat_one_filled", icon_repeat_one_filled),
     ("icon_replay", icon_replay),
     ("icon_replay_filled", icon_replay_filled),
     ("icon_reply", icon_reply),
@@ -1499,7 +1515,7 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_star", icon_star),
     ("icon_star_filled", icon_star_filled),
     ("icon_stop", icon_stop),
-    ("icon_stop_filled", icon_stop_filled),
+    ("icon_stop_outline", icon_stop_outline),
     ("icon_store", icon_store),
     ("icon_store_filled", icon_store_filled),
     ("icon_sync", icon_sync),
@@ -1510,6 +1526,8 @@ pub static ICON_FNS: &[(&str, IconFn)] = &[
     ("icon_thermometer_filled", icon_thermometer_filled),
     ("icon_thread", icon_thread),
     ("icon_thread_filled", icon_thread_filled),
+    ("icon_thumbs_down", icon_thumbs_down),
+    ("icon_thumbs_down_filled", icon_thumbs_down_filled),
     ("icon_trash", icon_trash),
     ("icon_trash_filled", icon_trash_filled),
     ("icon_trophy", icon_trophy),
