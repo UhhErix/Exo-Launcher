@@ -364,7 +364,8 @@ pub fn select_menu_layers_over<S: 'static>(
             .child(scroll_list),
         ExoGlass::Menu,
         backdrop,
-    );
+    )
+    .raise();
 
     vec![panel]
 }

@@ -2303,46 +2303,6 @@ pub fn icon_star_filled(size: f32, color: Color) -> El {
     icon(&ICON_STAR_FILLED_SOLID, size).color(color)
 }
 
-pub fn icon_gamepad_duotone(size: f32, color: Color) -> El {
-    icon_gamepad(size, color)
-}
-
-pub fn icon_mouse_duotone(size: f32, color: Color) -> El {
-    icon_mouse(size, color)
-}
-
-pub fn icon_keyboard_duotone(size: f32, color: Color) -> El {
-    icon_keyboard(size, color)
-}
-
-pub fn icon_headphones_duotone(size: f32, color: Color) -> El {
-    icon_headphones(size, color)
-}
-
-pub fn icon_microphone_duotone(size: f32, color: Color) -> El {
-    icon_microphone(size, color)
-}
-
-pub fn icon_hard_drive_duotone(size: f32, color: Color) -> El {
-    icon_hard_drive(size, color)
-}
-
-pub fn icon_download_duotone(size: f32, color: Color) -> El {
-    icon_download(size, color)
-}
-
-pub fn icon_gallery_duotone(size: f32, color: Color) -> El {
-    icon_gallery(size, color)
-}
-
-pub fn icon_sparkles_duotone(size: f32, color: Color) -> El {
-    icon_sparkles(size, color)
-}
-
-pub fn icon_shield_duotone(size: f32, color: Color) -> El {
-    icon_shield(size, color)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

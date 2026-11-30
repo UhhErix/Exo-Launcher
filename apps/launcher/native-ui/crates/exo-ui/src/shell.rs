@@ -923,6 +923,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
         ExoGlass::Popover,
         top_bar_backdrop(s),
     )
+    .raise()
     .anchored_fit("mini-mute", Side::Bottom, Align::End, 8.0)
     .focus_group()
     .focus_return("mini-mute")
@@ -1589,19 +1590,23 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 Room::Discord => discord::view(s, scale),
             };
 
-            col()
+            let page_has_media_glass = hero_bleeds_top || s.room == Room::Store;
+            let scroll = col()
                 .key(format!("{room_key}-scroll"))
                 .w_full()
                 .h_full()
                 .scroll(ScrollSpec {
                     stick_bottom: false,
-                })
-                .scroll_fade(
+                });
+            let scroll = if page_has_media_glass {
+                scroll
+            } else {
+                scroll.scroll_fade(
                     ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
                         .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
                 )
-                .child(page)
-                .amoled_page_scroll_bar()
+            };
+            scroll.child(page).amoled_page_scroll_bar()
         }
     });
 
@@ -1635,7 +1640,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .children(show_bar.then_some(top_bar));
 
     if !s.media.captures_open && s.room == Room::Discord {
-        root = root.children(discord::overlay_layers(s));
+        root = root.children(discord::overlay_layers(s, scale));
     }
     if let Some(ring) = discord_voice::incoming_call_overlay(s) {
         root = root.child(ring);

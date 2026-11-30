@@ -1616,6 +1616,116 @@ mod tests {
     }
 
     #[test]
+    fn hero_glass_pills_stay_above_the_page_at_every_window_size() {
+        use rune::render::{KIND_LAYER, KIND_LIQUID_GLASS};
+        for (vw, vh) in [(1920.0_f32, 1080.0_f32), (1280.0_f32, 800.0_f32)] {
+            let mut state = AppState::with_demo_games();
+            state.chrome.top_bar_width = vw;
+            state.chrome.window_height = vh;
+            state.games[0].id = "steam:1091500".into();
+            state.games[0].family_shared = true;
+            state.games[0].shared_by = Some("Alex".into());
+            state.open_game_page("steam:1091500");
+            let mut rt = Runtime::new(state, shell::view, (vw, vh), Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            for i in 0..90 {
+                rt.frame(i as f64 / 60.0);
+            }
+            let (back, _) = rt.presented("gp-back").expect("back pill");
+            let glass: Vec<(usize, [f32; 4])> = rt
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.params[1] == KIND_LIQUID_GLASS)
+                .map(|(idx, i)| (idx, i.rect))
+                .collect();
+            let covers = |outer: [f32; 4], inner: [f32; 4]| {
+                outer[0] <= inner[0]
+                    && outer[1] <= inner[1]
+                    && outer[0] + outer[2] >= inner[0] + inner[2]
+                    && outer[1] + outer[3] >= inner[1] + inner[3]
+            };
+            let back_glass = glass
+                .iter()
+                .find(|(_, r)| covers(*r, back))
+                .unwrap_or_else(|| panic!("{vw}x{vh}: back pill must be liquid glass"));
+            let hero_glass: Vec<_> = glass.iter().filter(|(_, r)| r[1] > 46.0).collect();
+            assert!(
+                hero_glass.len() >= 4,
+                "{vw}x{vh}: hero pills must all be glass: {glass:?}"
+            );
+            for (gi, gr) in hero_glass
+                .iter()
+                .copied()
+                .chain(std::iter::once(back_glass))
+            {
+                let buried =
+                    rt.instances.iter().enumerate().any(|(li, l)| {
+                        li > *gi && l.params[1] == KIND_LAYER && covers(l.rect, *gr)
+                    });
+                assert!(
+                    !buried,
+                    "{vw}x{vh}: glass {gr:?} is painted before a page layer that covers it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn top_bar_hero_menu_and_submenu_glass_fit_the_blur_budget() {
+        use crate::state::{ContextMenuState, ContextMenuTarget, Room};
+        use rune::render::KIND_LIQUID_GLASS;
+        let mut state = AppState::with_demo_games();
+        state.chrome.top_bar_width = 1280.0;
+        state.chrome.window_height = 800.0;
+        state.games[0].id = "steam:1091500".into();
+        state.games[0].family_shared = true;
+        state.games[0].shared_by = Some("Alex".into());
+        state.open_game_page("steam:1091500");
+        state.context_menu = Some(ContextMenuState {
+            target: ContextMenuTarget::NavTab(Room::Library),
+            x: 0.0,
+            y: 0.0,
+            open_submenu: Some(1),
+            anchor_key: None,
+        });
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        for i in 0..90 {
+            rt.frame(i as f64 / 60.0);
+        }
+        let shapes = rt.liquid_glass_frame().shapes.len();
+        let glass: Vec<[f32; 4]> = rt
+            .instances
+            .iter()
+            .filter(|i| i.params[1] == KIND_LIQUID_GLASS)
+            .map(|i| i.rect)
+            .collect();
+        assert!(
+            shapes <= exo_kit::EXO_MAX_BACKDROP_BLURS
+                && glass.len() <= exo_kit::EXO_MAX_BACKDROP_BLURS,
+            "top bar, hero pills, menu and submenu must fit {} glass passes: {shapes} shapes, {} draws",
+            exo_kit::EXO_MAX_BACKDROP_BLURS,
+            glass.len()
+        );
+        for key in ["exo-ctx-menu", "exo-ctx-submenu", "gp-back"] {
+            let (r, opacity) = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} presented"));
+            assert_eq!(opacity, 1.0, "{key} must settle opaque");
+            assert!(
+                glass.iter().any(|g| g[0] <= r[0]
+                    && g[1] <= r[1]
+                    && g[0] + g[2] >= r[0] + r[2]
+                    && g[1] + g[3] >= r[1] + r[3]),
+                "{key} must keep its own liquid glass pass: {r:?} not in {glass:?}"
+            );
+        }
+    }
+
+    #[test]
     fn hero_lockup_logo_replaces_title_without_overlap_or_layout_shift() {
         use crate::image_cache::{CacheRoom, bucket_dim};
         use crate::state::light_logo_rgba;
@@ -2002,7 +2112,7 @@ mod tests {
             );
             rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
             rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
-            for i in 0..4 {
+            for i in 0..90 {
                 rt.frame(i as f64 / 60.0);
                 rt.settle_all();
             }

@@ -6481,10 +6481,10 @@ fn server_hover_card_overlay(s: &AppState) -> Option<El> {
     Some(apply_glass_over(body, ExoGlass::Popover, GlassBackdrop::Black).raise())
 }
 
-pub fn overlay_layers(s: &AppState) -> Vec<El> {
+pub fn overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
     let mut out = discord_voice::voice_overlay_layers(s);
     out.extend(discord_admin::overlay_layers(s));
-    out.extend(discord_chat::chat_overlay_layers(s, 1.0));
+    out.extend(discord_chat::chat_overlay_layers(s, scale));
     if let Some(card) = server_hover_card_overlay(s) {
         out.push(card);
     }
@@ -7026,15 +7026,15 @@ mod tests {
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
                 prep(&mut rt);
-                rt.frame(2.0 / 60.0);
-                rt.settle_all();
-                rt.frame(3.0 / 60.0);
-                rt.settle_all();
-                rt.frame(4.0 / 60.0);
+                for i in 2..=90 {
+                    rt.frame(i as f64 / 60.0);
+                    rt.settle_all();
+                }
                 renderer.set_srgb_blend(rt.srgb_blend());
                 renderer.set_fade_stops(rt.fade_stops());
                 renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
                 renderer.set_liquid_glass(rt.liquid_glass_frame());
+                renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
                 renderer.prepare(
                     &gpu.device,
                     &gpu.queue,
@@ -7225,6 +7225,24 @@ mod tests {
                             tx.focus_when_shown(format!("dc-qrx-{mid}-👍"), true);
                         }
                     });
+                },
+            );
+            capture_with(
+                &format!("discord-menu-context-{tag}.png"),
+                dims,
+                channel_state(),
+                &|rt| {
+                    let last_id = rt
+                        .state
+                        .discord
+                        .chat
+                        .messages_by_channel
+                        .get("ch-general")
+                        .and_then(|l| l.last())
+                        .map(|m| m.id.clone());
+                    if let Some(mid) = last_id {
+                        Run::tap(rt, &format!("dc-msg-more-{mid}"));
+                    }
                 },
             );
         }

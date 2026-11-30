@@ -1336,6 +1336,7 @@ pub fn popover_layers(s: &AppState) -> Vec<El> {
         ExoGlass::Menu,
         crate::shell::top_bar_backdrop(s),
     )
+    .raise()
     .transition(popover_transition_for(Side::Bottom, Align::End))
     .role("menu")
     .label("Capture")

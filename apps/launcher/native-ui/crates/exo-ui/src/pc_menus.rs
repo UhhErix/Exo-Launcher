@@ -1816,8 +1816,9 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .child(body.amoled_scroll_bar())
             .children(footer),
         ExoGlass::Popover,
-        GlassBackdrop::Media,
-    );
+        GlassBackdrop::Black,
+    )
+    .raise();
     el().key("pc-facts-root")
         .absolute(0.0, 0.0)
         .size(0.0, 0.0)

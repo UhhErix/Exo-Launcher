@@ -660,20 +660,15 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                 .springs(SpringPair::new(SPRING_INTRO, SPRING_FLIGHT)),
             )
         };
-        let mut splash = col()
+        let splash = col()
             .key("boot-splash")
             .role("status")
             .label(aria)
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(BG)
             .center()
-            .transition(root_t);
-        if s.boot.intro != BootIntro::Done
-            || s.status != HostStatus::Connected
-            || s.whats_new.holds_boot()
-        {
-            splash = splash.hit();
-        }
+            .transition(root_t)
+            .hit();
         if matches!(s.boot.intro, BootIntro::Waiting(_)) {
             return Some(splash);
         }

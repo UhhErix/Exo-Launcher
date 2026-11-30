@@ -10,8 +10,8 @@ use crate::state::{AppState, InputMode};
 use exo_kit::{
     BG, Btn, ContextMenuSpec, FG, MenuAnchor, MenuEntry, MenuItem, RADIUS_PANEL, RADIUS_SMALL,
     SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, Switch, bad, context_menu_layers_live, control_border,
-    fg_muted, glass_rim_top, glass_still_control_fill, good, icon_chevron_down, nested_radius,
-    scaled, store_logo_or_fallback, type_body, type_section, type_small,
+    fg_muted, glass_still_control_fill, good, icon_chevron_down, nested_radius, scaled,
+    store_logo_or_fallback, type_body, type_section, type_small,
 };
 use exo_rpc::{
     METHOD_ACCOUNTS_ADD, METHOD_ACCOUNTS_EPIC_ADD, METHOD_ACCOUNTS_EPIC_IMPORT,
@@ -530,7 +530,7 @@ fn steam_library_panel(s: &AppState) -> El {
                                     .gap(8.0)
                                     .radius(RADIUS_SMALL)
                                     .fill(glass_still_control_fill())
-                                    .border(glass_rim_top(), FG)
+                                    .border(control_border(), FG)
                                     .color(FG)
                                     .text_style(TextStyle::new(scaled(16.0), 600.0))
                                     .disabled(busy)

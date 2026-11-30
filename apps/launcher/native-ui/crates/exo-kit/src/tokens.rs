@@ -201,11 +201,11 @@ pub fn glass_plate_fill() -> Color {
 }
 
 pub fn glass_still_control_fill() -> Color {
-    srgb(8, 8, 8, 0.94)
+    srgb(22, 22, 22, 0.94)
 }
 
 pub fn glass_still_panel_fill() -> Color {
-    srgb(4, 4, 4, 0.97)
+    srgb(13, 13, 13, 0.97)
 }
 
 pub fn glass_rim_top() -> Color {
@@ -738,14 +738,55 @@ mod tests {
         assert_eq!(PRIMARY_FG, Color::BLACK);
     }
 
+    fn over(c: Color, under: Color) -> Color {
+        let mix = |f: f32, b: f32| {
+            srgb_decode(
+                c.a * rune::color::srgb_encode(f) + (1.0 - c.a) * rune::color::srgb_encode(b),
+            )
+        };
+        Color {
+            r: mix(c.r, under.r),
+            g: mix(c.g, under.g),
+            b: mix(c.b, under.b),
+            a: 1.0,
+        }
+    }
+
+    fn over_void(c: Color) -> Color {
+        over(c, BG)
+    }
+
+    fn luma(c: Color) -> f32 {
+        0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+    }
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    fn text_surfaces() -> Vec<(&'static str, Color)> {
+        vec![
+            ("BG", BG),
+            ("surface_recessed", surface_recessed()),
+            ("surface_card", surface_card()),
+            ("surface_elevated", surface_elevated()),
+            ("surface_elevated_hi", surface_elevated_hi()),
+            ("surface_floating", surface_floating()),
+            ("surface_control", surface_control()),
+            ("surface_sidebar", surface_sidebar()),
+            ("glass_still_control_fill", glass_still_control_fill()),
+            ("glass_still_panel_fill", glass_still_panel_fill()),
+            ("art_surface_fill", art_surface_fill()),
+            ("subtle_fill", subtle_fill()),
+            ("hover_fill", hover_fill()),
+            ("pressed_fill", pressed_fill()),
+            ("selected_fill", selected_fill()),
+        ]
+    }
+
     #[test]
     fn surfaces_borders_and_contrast() {
-        let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        let contrast = |a: Color, b: Color| {
-            let (hi, lo) = (luma(a).max(luma(b)), luma(a).min(luma(b)));
-            (hi + 0.05) / (lo + 0.05)
-        };
-
         for surface in [
             BG,
             surface_recessed(),
@@ -774,13 +815,91 @@ mod tests {
                 pair[1]
             );
         }
+        for border in borders {
+            assert!(
+                luma(over_void(border)) > luma(BG),
+                "every border must read above Void: {border:?}"
+            );
+        }
         assert!(hover_fill().a < pressed_fill().a);
         assert!(pressed_fill().a < selected_fill().a);
-
         assert!(contrast(FG, BG) >= 18.0, "FG on BG must remain AAA");
-        assert!(contrast(fg_muted(), BG) >= 9.0);
-        assert!(contrast(fg_faint(), BG) >= 6.0);
         assert_eq!(GLASS_CONTAINER_SPACING, 0.0);
+    }
+
+    #[test]
+    fn surface_ladder_rises_from_void_and_filled_controls_match_surface_control() {
+        let void = luma(BG);
+        let panel = luma(over_void(glass_still_panel_fill()));
+        let card = luma(over_void(surface_card()));
+        let floating = luma(over_void(surface_floating()));
+        let control = luma(over_void(surface_control()));
+        let still_control = luma(over_void(glass_still_control_fill()));
+        assert!(void < panel, "panel fill must not sink below Void");
+        assert!(void < card, "cards must sit above Void");
+        assert!(panel < floating, "floating layers must sit above panels");
+        assert!(
+            floating < control,
+            "filled controls must sit above floating layers"
+        );
+        let enc = |l: f32| rune::color::srgb_encode(l) * 255.0;
+        let (a, b) = (
+            over_void(glass_still_control_fill()),
+            over_void(surface_control()),
+        );
+        for (x, y) in [(a.r, b.r), (a.g, b.g), (a.b, b.b)] {
+            assert!(
+                (enc(x) - enc(y)).abs() <= 1.0,
+                "still control fill must match surface_control over Void: {a:?} vs {b:?}"
+            );
+        }
+        assert!(still_control > floating);
+        assert!(glass_still_panel_fill().a >= 0.95);
+        assert!(glass_still_control_fill().a >= 0.9);
+    }
+
+    #[test]
+    fn every_text_token_meets_wcag_on_every_surface() {
+        let tiers: [(&str, Color, f32); 15] = [
+            ("FG", FG, 15.0),
+            ("fg_secondary", fg_secondary(), 10.0),
+            ("fg_muted", fg_muted(), 7.0),
+            ("fg_faint", fg_faint(), 4.5),
+            ("status_offline", status_offline(), 4.5),
+            ("accent", accent(), 15.0),
+            ("accent_hover", accent_hover(), 15.0),
+            ("info", info(), 7.0),
+            ("good", good(), 7.0),
+            ("voice_speaking", voice_speaking(), 7.0),
+            ("warn", warn(), 7.0),
+            ("bad", bad(), 4.5),
+            ("recording", recording(), 4.5),
+            ("streaming", streaming(), 4.5),
+            ("md_link_fg", md_link_fg(), 7.0),
+        ];
+        for (surface_name, surface) in text_surfaces() {
+            let s = over_void(surface);
+            for (name, fg, min) in tiers {
+                let c = contrast(fg, s);
+                assert!(
+                    c >= min,
+                    "{name} on {surface_name} is {c:.2}:1, needs {min}:1"
+                );
+            }
+            let ladder = [FG, fg_secondary(), fg_muted(), fg_faint()];
+            for pair in ladder.windows(2) {
+                assert!(
+                    contrast(pair[0], s) > contrast(pair[1], s),
+                    "text hierarchy must step down on {surface_name}"
+                );
+            }
+        }
+        assert!(contrast(md_code_fg(), over_void(md_code_bg())) >= 7.0);
+        assert!(contrast(md_code_fg(), over_void(md_code_block_bg())) >= 7.0);
+        assert!(contrast(md_mention_fg(), over_void(md_mention_bg())) >= 4.5);
+        assert!(contrast(PRIMARY_FG, FG) >= 18.0);
+        assert!(contrast(PRIMARY_FG, over(primary_hover_fill(), FG)) >= 12.0);
+        assert!(contrast(PRIMARY_FG, over(primary_press_fill(), FG)) >= 10.0);
     }
 
     #[test]

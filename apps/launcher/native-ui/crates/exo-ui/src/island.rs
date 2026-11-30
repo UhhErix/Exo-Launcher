@@ -812,6 +812,7 @@ pub fn person_menu_layers(s: &AppState) -> Vec<El> {
         ExoGlass::Menu,
         crate::shell::top_bar_backdrop(s),
     )
+    .raise()
     .role("menu")
     .label(menu.name.clone())
     .focus_group()
