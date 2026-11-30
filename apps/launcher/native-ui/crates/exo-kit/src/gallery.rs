@@ -6,7 +6,7 @@ use crate::controls::{
     Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
 };
 use crate::icons::{
-    icon_check, icon_chevron_right, icon_close, icon_download, icon_folder, icon_grid,
+    ICON_FNS, icon_check, icon_chevron_right, icon_close, icon_download, icon_folder, icon_grid,
     icon_minimize, icon_play, icon_plus, icon_refresh, icon_search, icon_settings, icon_sliders,
     icon_sparkles, icon_star, icon_trash, icon_win_maximize,
 };
@@ -733,6 +733,28 @@ fn floating_column(s: &Gallery) -> El {
         )))
 }
 
+fn icons_column() -> El {
+    let mut rows = Vec::new();
+    for chunk in ICON_FNS.chunks(20) {
+        rows.push(
+            row()
+                .gap(3.0)
+                .center_y()
+                .children(chunk.iter().map(|(name, draw)| {
+                    el().key(format!("g-icon-{name}"))
+                        .size(16.0, 16.0)
+                        .center()
+                        .child(draw(16.0, FG))
+                })),
+        );
+    }
+    col()
+        .key("g-col-icons")
+        .gap(4.0)
+        .child(section_head("Exo icons", None))
+        .children(rows)
+}
+
 pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     cx.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
     cx.help_look(help_look());
@@ -774,7 +796,8 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                                 .items_start()
                                 .child(controls_column(s))
                                 .child(page_column(s))
-                                .child(art_column(s)),
+                                .child(art_column(s))
+                                .child(icons_column()),
                         )
                         .child(floating_column(s))
                         .child(open_rows_column(s)),
