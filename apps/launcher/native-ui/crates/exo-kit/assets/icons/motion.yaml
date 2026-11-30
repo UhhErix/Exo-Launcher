@@ -30,21 +30,20 @@ animations:
     reduced_motion: "swap to mic-off instantly"
     note: "the static -off icon is the end state"
     parts:
-      - { part: "slash M3 3L17 17", attr: "stroke-dashoffset (pathLength 1)", from: 1, to: 0 }
-      - { part: "knockout: same line, 6 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
+      - { part: "slash M3.75 3.75L16.25 16.25", attr: "stroke-dashoffset (pathLength 1)", from: 1, to: 0 }
+      - { part: "knockout: same line, 5 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
   - id: eye
     label: "Eye ↔ Eye off"
     icons: [eye, eye-off]
-    kind: "draw"
-    duration_ms: 200
-    back_ms: 140
+    kind: "fade"
+    duration_ms: 160
     easing: "default"
     repeat: "once per state change"
     reduced_motion: "swap to eye-off instantly"
-    note: "the static -off icon is the end state"
+    note: "eye-off is a closed lid with lashes; the two icons cross-fade and each ends static"
     parts:
-      - { part: "slash M3 3L17 17", attr: "stroke-dashoffset (pathLength 1)", from: 1, to: 0 }
-      - { part: "knockout: same line, 5 wide, erases the base under it (mask/clear blend)", attr: "stroke-dashoffset", from: 1, to: 0 }
+      - { part: "eye", attr: "opacity", from: 1, to: 0, ms: 100 }
+      - { part: "eye-off", attr: "opacity", from: 0, to: 1, ms: 160 }
   - id: volume
     label: "Volume levels"
     icons: [volume-none, volume-low, volume-high]
@@ -55,8 +54,8 @@ animations:
     reduced_motion: "show the level icon directly"
     note: "speaker never moves, so level changes do not shift the glyph"
     parts:
-      - { part: "wave 1 (r4.5)", attr: "opacity", from: 0, to: 1, delay_ms: 0 }
-      - { part: "wave 2 (r8.5)", attr: "opacity", from: 0, to: 1, delay_ms: 80 }
+      - { part: "wave 1 (r3.5)", attr: "opacity", from: 0, to: 1, delay_ms: 0 }
+      - { part: "wave 2 (r7.4)", attr: "opacity", from: 0, to: 1, delay_ms: 80 }
   - id: mute
     label: "Volume ↔ Mute"
     icons: [volume-high, volume-mute]
@@ -194,7 +193,7 @@ animations:
     repeat: "once per new notification, at most once every 2 s"
     reduced_motion: "no motion; unread dot only"
     parts:
-      - { part: "whole bell, origin 10,2.5 (top of the dome)", attr: "rotate", keys: [[0, 0], [0.375, 12], [1, 0]] }
+      - { part: "whole bell, origin 10,3 (top of the dome)", attr: "rotate", keys: [[0, 0], [0.375, 12], [1, 0]] }
   - id: record
     label: "Recording (dot breathes)"
     icons: [record]
@@ -237,7 +236,7 @@ animations:
     repeat: "once per state change"
     reduced_motion: "swap icons"
     parts:
-      - { part: "shackle", attr: "d", from: "M7 9L7 6A3 3 0 0 1 13 6L13 9", to: "M7.046 5.479L7.046 5.479A3 3 0 0 1 13 6L13 9", note: "left leg retracts up into the arc start; arc radius and flags unchanged" }
+      - { part: "shackle", attr: "d", from: "M7 9L7 6A3 3 0 0 1 13 6L13 9", to: "M7 9L7 6A3 3 0 0 1 12.84 5.04L12.84 5.04", note: "right leg retracts up into the arc end; arc radius and flags unchanged" }
   - id: pin
     label: "Pin ↔ pinned"
     icons: [pin, pin-fill]
@@ -247,7 +246,7 @@ animations:
     repeat: "once per toggle (unpinned rests tilted 30 degrees, outline)"
     reduced_motion: "swap pin / pin-fill"
     parts:
-      - { part: "whole pin, origin at the needle tip 10,17", attr: "rotate", from: 30, to: 0 }
+      - { part: "whole pin, origin at the needle tip 10,17.5", attr: "rotate", from: 30, to: 0 }
       - { part: "pin body", attr: "fill-opacity", from: 0, to: 1, ms: 160 }
   - id: send
     label: "Send (arrow leaves)"
@@ -291,5 +290,5 @@ animations:
     repeat: "loop while charging, starting from the real level"
     reduced_motion: "battery icon for the real level"
     parts:
-      - { part: "level bar", attr: "d (x2)", from: "M6.5 10L6.51 10", to: "M6.5 10L11.5 10" }
-      - { part: "level bar", attr: "opacity at cycle end", from: 1, to: 0 }
+      - { part: "level cell", attr: "d", from: "M6 8.5H8V11.5H6Z", to: "M6 8.5H12V11.5H6Z" }
+      - { part: "level cell", attr: "opacity at cycle end", from: 1, to: 0 }
