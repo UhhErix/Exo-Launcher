@@ -1,9 +1,10 @@
 use crate::focus::focus_rings_at;
 use crate::tokens::{
-    ART_RING_GAP, ART_RING_WIDTH, CONTROL_GAP, COVER_LIFT, COVER_LIFT_SCALE, COVER_RATIO, FG,
-    FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP, TRANSPARENT,
-    art_ring, cover_veil, fg_on_art, fg_on_art_faint, placeholder_fill, shadow_contact,
-    shadow_cover_lifted, type_body, type_detail, type_display, type_row_title,
+    ART_RING_GAP, ART_RING_WIDTH, CONTROL_GAP, COVER_GRID_SCALE, COVER_LIFT, COVER_LIFT_SCALE,
+    COVER_RATIO, FG, FOCUS_RING_OFFSET, MOTION_IN, MOTION_OUT, PAGE_X, RADIUS_COVER, SHELF_GAP,
+    SHELF_MAX_COVER_H, TRANSPARENT, art_ring, cover_veil, fg_on_art, fg_on_art_faint,
+    placeholder_fill, shadow_contact, shadow_cover_lifted, type_body, type_detail, type_display,
+    type_row_title,
 };
 use rune::{Cursor, El, Pixels, Shadow, SurfaceFit, Tx, col, el, row, text};
 
@@ -40,6 +41,10 @@ pub struct CoverTile {
     veil: bool,
     meta: Option<String>,
     play: Option<El>,
+    label: Option<String>,
+    picked: Option<bool>,
+    hover_ring: bool,
+    offset_x: f32,
 }
 
 impl CoverTile {
@@ -55,6 +60,10 @@ impl CoverTile {
             veil: true,
             meta: None,
             play: None,
+            label: None,
+            picked: None,
+            hover_ring: false,
+            offset_x: 0.0,
         }
     }
 
@@ -93,6 +102,26 @@ impl CoverTile {
         self
     }
 
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub fn picked(mut self, picked: Option<bool>) -> Self {
+        self.picked = picked;
+        self
+    }
+
+    pub fn hover_ring(mut self, on: bool) -> Self {
+        self.hover_ring = on;
+        self
+    }
+
+    pub fn offset_x(mut self, dx: f32) -> Self {
+        self.offset_x = dx;
+        self
+    }
+
     pub fn build(self) -> El {
         self.assemble(|surface| surface)
     }
@@ -105,12 +134,16 @@ impl CoverTile {
         self.assemble(|surface| surface.on_press_tx(f))
     }
 
+    pub fn build_with(self, wire: impl FnOnce(El) -> El) -> El {
+        self.assemble(wire)
+    }
+
     fn assemble(self, wire: impl FnOnce(El) -> El) -> El {
         let h = self.width * self.ratio;
         let (scale, dy, origin) = match (self.selected, self.lift) {
             (false, _) => (1.0, 0.0, (0.5, 0.5)),
             (true, Lift::Deck) => (COVER_LIFT_SCALE, -COVER_LIFT, (0.0, 1.0)),
-            (true, Lift::Grid) => (1.045, 0.0, (0.5, 0.5)),
+            (true, Lift::Grid) => (COVER_GRID_SCALE, 0.0, (0.5, 0.5)),
         };
         let shadow = if self.selected {
             Shadow {
@@ -147,7 +180,8 @@ impl CoverTile {
                 }))
                 .children(self.play.map(|p| el().w_full().mt(12.0).child(p)));
             veil_layer = Some(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                el().key(format!("{}-veil", self.key))
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .radius(RADIUS_COVER)
                     .clip_rounded(RADIUS_COVER)
                     .linear_gradient(
@@ -169,23 +203,33 @@ impl CoverTile {
                     .child(caption),
             );
         }
+        let hover_ring = (self.hover_ring && !self.selected).then(|| {
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_COVER)
+                .outline(ART_RING_WIDTH, ART_RING_GAP, art_ring())
+                .group_opacity(0.0, 1.0)
+                .inert()
+                .a11y_hidden()
+        });
         let ring_at = if self.selected {
             ART_RING_GAP + ART_RING_WIDTH + FOCUS_RING_OFFSET
         } else {
             ART_RING_GAP
         };
-        let surface = el()
+        let mut surface = el()
             .key(self.key.clone())
             .role("button")
-            .label(self.title.clone())
+            .label(self.label.unwrap_or_else(|| self.title.clone()))
             .w_full()
             .h_full()
             .radius(RADIUS_COVER)
             .hit()
             .focusable(true)
-            .checked(self.selected)
             .cursor(Cursor::Pointer)
             .child(self.art.w_full().h_full());
+        if let Some(on) = self.picked {
+            surface = surface.checked(on);
+        }
         let surface = focus_rings_at(wire(surface), RADIUS_COVER, ring_at);
         let tile = el()
             .key(format!("{}-tile", self.key))
@@ -198,45 +242,65 @@ impl CoverTile {
             .box_shadow(shadow)
             .origin(origin.0, origin.1)
             .scale(scale)
-            .offset(0.0, dy)
+            .offset(self.offset_x, dy)
             .motion(MOTION_IN)
+            .offset_motion(MOTION_IN)
             .child(surface)
-            .children(veil_layer);
+            .children(veil_layer)
+            .children(hover_ring);
         art_selection(tile, self.selected)
     }
 }
 
+pub fn shelf_room(cover_h: f32) -> (f32, f32) {
+    let ring = ART_RING_GAP + ART_RING_WIDTH;
+    let top = COVER_LIFT + cover_h * (COVER_LIFT_SCALE - 1.0) + ring;
+    (top.ceil(), ring)
+}
+
 pub fn shelf(key: impl Into<String>, items: Vec<El>) -> El {
+    let (top, ring) = shelf_room(SHELF_MAX_COVER_H);
     row()
         .key(key)
         .w_full()
         .gap(SHELF_GAP)
         .items_end()
-        .pt(14.0)
+        .pt(top)
+        .pb(ring)
         .pr(PAGE_X)
         .children(items)
 }
 
 pub fn meta_line(parts: &[(&str, bool)]) -> El {
+    let groups: Vec<Vec<(String, bool)>> = parts
+        .iter()
+        .map(|(part, strong)| vec![(part.to_string(), *strong)])
+        .collect();
+    meta_spans(&groups)
+}
+
+pub fn meta_spans(groups: &[Vec<(String, bool)>]) -> El {
     let mut r = row().gap(0.0).center_y().flex_wrap();
-    let mut first = true;
-    for (part, strong) in parts {
-        if !first {
+    for (i, group) in groups.iter().enumerate() {
+        if i > 0 {
             r = r.child(text("·").font(type_body()).color(fg_on_art_faint()).mx(9.0));
         }
-        first = false;
-        r = r.child(
-            text(part.to_string())
-                .font(if *strong {
-                    rune::TextStyle {
-                        weight: 600.0,
-                        ..type_body()
-                    }
-                } else {
-                    type_body()
-                })
-                .color(if *strong { FG } else { fg_on_art() }),
-        );
+        let mut words = row().gap(0.0).center_y();
+        for (part, strong) in group {
+            words = words.child(
+                text(part.clone())
+                    .font(if *strong {
+                        rune::TextStyle {
+                            weight: 600.0,
+                            ..type_body()
+                        }
+                    } else {
+                        type_body()
+                    })
+                    .color(if *strong { FG } else { fg_on_art() }),
+            );
+        }
+        r = r.child(words);
     }
     r
 }
@@ -310,4 +374,83 @@ impl AmbientHero {
 
 pub fn art_placeholder() -> El {
     el().w_full().h_full().fill(placeholder_fill())
+}
+
+pub fn ring_rect<S: 'static>(rt: &rune::Runtime<S>, key: &str) -> Option<([f32; 4], [f32; 4])> {
+    let (tile, _) = rt.presented(key)?;
+    let (cx, cy) = (tile[0] + tile[2] * 0.5, tile[1] + tile[3] * 0.5);
+    let out = ART_RING_GAP + ART_RING_WIDTH;
+    rt.instances
+        .iter()
+        .filter(|i| i.params[1] == rune::render::KIND_RECT && i.border[3] > 0.0)
+        .filter(|i| {
+            i.params[0] >= ART_RING_WIDTH - 0.01
+                && i.params[0] <= ART_RING_WIDTH * COVER_GRID_SCALE + 0.01
+        })
+        .find(|i| {
+            let (rx, ry) = (i.rect[0] + i.rect[2] * 0.5, i.rect[1] + i.rect[3] * 0.5);
+            (rx - cx).abs() < 1.0 && (ry - cy).abs() < 1.0 && i.rect[2] >= tile[2] + out
+        })
+        .map(|i| (i.rect, i.clip))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tokens::BG;
+    use rune::{Cx, Env, Runtime};
+
+    fn deck(cover_h: &f32, _: &mut Cx<f32>) -> El {
+        let w = *cover_h / COVER_RATIO;
+        let tiles = (0..6)
+            .map(|i| {
+                CoverTile::new(format!("c{i}"), "Game", art_placeholder())
+                    .width(w)
+                    .lift(Lift::Deck)
+                    .selected(i == 0)
+                    .veil(false)
+                    .build()
+            })
+            .collect();
+        el().w_full().h_full().fill(BG).child(
+            row()
+                .key("track")
+                .pin(Some(0.0), Some(80.0), Some(0.0), None)
+                .pl(PAGE_X)
+                .scroll_x()
+                .child(shelf("shelf", tiles)),
+        )
+    }
+
+    #[test]
+    fn deck_selection_ring_is_inside_the_shelf_clip() {
+        for cover_h in [204.0_f32, 250.0, SHELF_MAX_COVER_H] {
+            let mut rt = Runtime::new(cover_h, deck, (1280.0, 800.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let (track, _) = rt.presented("track").expect("track");
+            let Some((ring, clip)) = ring_rect(&rt, "c0") else {
+                let tile = rt.presented("c0");
+                let bordered: Vec<_> = rt
+                    .instances
+                    .iter()
+                    .filter(|i| i.border[3] > 0.0)
+                    .map(|i| (i.rect, i.params, i.clip))
+                    .collect();
+                panic!("no ring for {tile:?}: {bordered:?}");
+            };
+            assert!(
+                clip[1] >= track[1] - 0.5 && clip[3] <= track[1] + track[3] + 0.5,
+                "the shelf's scroll track clips the ring: clip {clip:?} track {track:?}"
+            );
+            assert!(
+                ring[0] >= clip[0] - 0.5
+                    && ring[1] >= clip[1] - 0.5
+                    && ring[0] + ring[2] <= clip[2] + 0.5
+                    && ring[1] + ring[3] <= clip[3] + 0.5,
+                "cover {cover_h}: ring {ring:?} is clipped by {clip:?}"
+            );
+        }
+    }
 }

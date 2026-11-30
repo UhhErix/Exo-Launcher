@@ -466,6 +466,7 @@ impl IconBtn {
 pub struct ToolPill {
     key: String,
     label: String,
+    aria_label: Option<String>,
     icon: El,
     count: Option<String>,
     ground: Ground,
@@ -478,12 +479,18 @@ impl ToolPill {
         Self {
             key: key.into(),
             label: label.into(),
+            aria_label: None,
             icon,
             count: None,
             ground: Ground::current(),
             expanded: None,
             disabled: false,
         }
+    }
+
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.aria_label = Some(label.into());
+        self
     }
 
     pub fn count(mut self, count: impl Into<String>) -> Self {
@@ -508,10 +515,10 @@ impl ToolPill {
 
     pub fn build(self) -> El {
         let interactive = !self.disabled;
-        let aria = match &self.count {
+        let aria = self.aria_label.unwrap_or_else(|| match &self.count {
             Some(c) => format!("{} {c}", self.label),
             None => self.label.clone(),
-        };
+        });
         let count_ink = self.ground.muted_ink();
         let mut node = row()
             .key(self.key)

@@ -1,37 +1,75 @@
 use crate::folders::folder_card_snapshot;
+use crate::game_actions::{format_played_opt, format_relative_last_played};
 use crate::gifts::gifts_pill;
-use crate::library_state::{
-    GameHold, LibraryDragPayload, format_bytes_short, format_playtime_short, is_installing_game,
-};
+use crate::library_state::{GameHold, LibraryDragPayload, format_bytes_short, is_installing_game};
 use crate::state::{
-    AppState, ContextMenuTarget, InputMode, LibraryChip, OpenDropdown, SnapshotTile,
-    friends_playing_indices, title_hue,
+    AppState, ContextMenuTarget, InputMode, LibraryChip, OpenDropdown, Room, SnapshotTile,
+    friends_playing_indices,
 };
 use exo_kit::{
-    BG, Btn, CONTROL_H, Chip, EmptyTone, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn,
-    MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER,
-    RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, SelectTrigger, control_fill, empty_state,
-    fg_secondary, focus_ring_color, good, hover_fill, icon_check, icon_chevron_left,
-    icon_chevron_right, icon_close, icon_download, icon_filter, icon_grid, icon_more_horiz,
-    icon_play, icon_plus, icon_search, material, on_art_fill, popover_transition_for, pressed_fill,
-    primary_hover_fill, primary_press_fill, quiet_icon_button, search_field, select_trigger,
-    smoke_still, spinner, type_body, type_control, type_detail, type_page_title, type_section,
-    type_title, warn,
+    Ambient, AmbientHero, BG, Btn, CONTROL_GAP, CONTROL_H, Chip, CoverTile, EmptyTone, FG,
+    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GRID_GAP_X, GRID_GAP_Y, Ground, HeroHeight, IconBtn,
+    LABEL_VALUE_GAP, Lift, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, SHELF_GAP, SHELF_MAX_COVER_H,
+    SelectTrigger, ToolPill, control_fill, empty_state, fg_on_art, fg_secondary, fg_tertiary,
+    focus_within_rings, good, header_glass_tint, icon_check, icon_chevron_left, icon_chevron_right,
+    icon_close, icon_download, icon_grid, icon_more_horiz, icon_play, icon_plus, icon_search,
+    material, meta_spans, page_frame, popover_transition_for, scrim_fill, search_field,
+    select_trigger, shelf_room, smoke_still, spinner, type_body, type_control, type_detail,
+    type_row_title, type_section, warn,
 };
 use exo_rpc::{Game, InstallProgress};
 use rune::{
-    Align, Cursor, El, Side, SpringPair, SurfaceFit, Transition, Tx, col, edit_access, el, oklch,
-    row, text, text_input,
+    Align, Cursor, El, Side, SpringPair, SurfaceFit, Transition, Tx, col, edit_access, el, row,
+    text, text_input,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
 
-const HOME_EDGE: f32 = 32.0;
-const DECK_CARD_W: f32 = 224.0;
-const DECK_CARD_H: f32 = 336.0;
 pub const ALL_CARD_W: f32 = 163.63;
-const ALL_GRID_GAP: f32 = 14.0;
 const COVER_OVERSCAN: f32 = 0.0175;
+const GRID_TILE: (f32, f32, f32) = (150.0, 0.10, 210.0);
+const DECK_COVER_H: (f32, f32, f32) = (204.0, 0.27, SHELF_MAX_COVER_H);
+const HOME_LOGO_W: (f32, f32, f32) = (320.0, 0.28, 540.0);
+const HOME_LOGO_H: (f32, f32, f32) = (112.0, 0.15, 180.0);
+const DECK_HEAD_GAP: (f32, f32, f32) = (40.0, 0.06, 64.0);
+const SEARCH_W: (f32, f32, f32) = (200.0, 0.18, 300.0);
+const HOME_BOTTOM: f32 = 34.0;
+const DECK_HEAD_TO_COVERS: f32 = 30.0;
+const DECK_LIFT_ROOM: f32 = 8.0;
+const GRID_HOVER_LIFT: f32 = 4.0;
+const GRID_CHIPS_GAP: f32 = 20.0;
+const STORE_CHIPS_MAX: usize = 4;
+const BADGE_H: f32 = 22.0;
+const PICK_BADGE: f32 = 24.0;
+
+fn clamp_by((lo, k, hi): (f32, f32, f32), v: f32) -> f32 {
+    (v * k).clamp(lo, hi)
+}
+
+fn viewport(s: &AppState) -> (f32, f32) {
+    let w = if s.chrome.top_bar_width > 0.0 {
+        s.chrome.top_bar_width
+    } else {
+        1920.0
+    };
+    let h = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height
+    } else {
+        1080.0
+    };
+    (w, h)
+}
+
+pub(crate) fn owns_scroll(s: &AppState) -> bool {
+    s.room == Room::Library
+        && s.open_game_id.is_none()
+        && (s.library_all_games || s.library_show_hidden)
+}
+
+pub(crate) fn deck_cover_h(window_h: f32) -> f32 {
+    clamp_by(DECK_COVER_H, window_h).round()
+}
 
 pub(crate) fn whole_px_tile(w: f32, scale: f32) -> (f32, f32) {
     let w = (w * scale).floor() / scale;
@@ -45,16 +83,11 @@ pub(crate) fn cover_picture(pixels: &rune::Pixels, w: f32, h: f32) -> El {
 }
 
 pub fn all_grid_metrics(viewport_w: f32) -> (usize, f32, f32) {
-    let usable = if viewport_w > 0.0 {
-        (viewport_w - PAGE_X * 2.0).max(160.0)
-    } else {
-        1900.0
-    };
-    let min_tile_w = 152.0_f32;
-    let cols =
-        (((usable + ALL_GRID_GAP) / (min_tile_w + ALL_GRID_GAP)).floor() as usize).clamp(1, 12);
-    let raw_w =
-        ((usable - (cols.saturating_sub(1) as f32) * ALL_GRID_GAP) / cols as f32).max(120.0);
+    let vw = if viewport_w > 0.0 { viewport_w } else { 1920.0 };
+    let usable = (vw - PAGE_X * 2.0).max(160.0);
+    let min_tile_w = clamp_by(GRID_TILE, vw);
+    let cols = (((usable + GRID_GAP_X) / (min_tile_w + GRID_GAP_X)).floor() as usize).clamp(1, 12);
+    let raw_w = ((usable - (cols.saturating_sub(1) as f32) * GRID_GAP_X) / cols as f32).max(120.0);
     let tile_w = (raw_w * 100.0).floor() / 100.0;
     let tile_h = tile_w * 1.5;
     (cols, tile_w, tile_h)
@@ -106,6 +139,57 @@ fn transfer_phase_label(transfer: &InstallProgress, installed: bool) -> String {
     }
 }
 
+fn played_words(minutes: u64) -> Option<String> {
+    let full = format_played_opt(minutes)?;
+    Some(match full.split_once(" hr ") {
+        Some((hrs, _)) => format!("{hrs} hr"),
+        None => full,
+    })
+}
+
+fn lower_first(words: &str) -> String {
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(c) => c.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+pub(crate) fn game_meta_groups(
+    game: &Game,
+    transfer: Option<String>,
+    with_size: bool,
+) -> Vec<Vec<(String, bool)>> {
+    let mut groups: Vec<Vec<(String, bool)>> = Vec::new();
+    if let Some(hrs) = played_words(game.playtime_minutes) {
+        groups.push(vec![(hrs, true), (" played".into(), false)]);
+    }
+    if let Some(when) = format_relative_last_played(game.last_played_utc.as_deref()) {
+        groups.push(vec![
+            ("Last played ".into(), false),
+            (lower_first(&when), true),
+        ]);
+    }
+    if let Some(words) = transfer {
+        groups.push(vec![(words, false)]);
+    } else if with_size {
+        match game.size_bytes.filter(|&b| b > 0) {
+            Some(bytes) if game.installed => {
+                groups.push(vec![(format_bytes_short(bytes), false)]);
+            }
+            _ if !game.installed && !game.is_add_portable => {
+                groups.push(vec![("Not installed".into(), false)]);
+            }
+            _ => {}
+        }
+    }
+    let store = game.store_display();
+    if !store.is_empty() {
+        groups.push(vec![(store.to_string(), false)]);
+    }
+    groups
+}
+
 pub(crate) fn cover_surface(
     game: &Game,
     s: &AppState,
@@ -139,7 +223,6 @@ fn cover_surface_inner(
     fade_caption_on_hover: bool,
 ) -> El {
     let [w, h] = size;
-    let hue = title_hue(&game.title);
     let preloaded = is_preloaded(game);
     let dim = dim_uninstalled && !game.installed && !preloaded;
     let transfer = active_transfer_for(s, game);
@@ -156,11 +239,6 @@ fn cover_surface_inner(
         None
     };
 
-    if dim {
-        art = art.child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    }
-
-    let has_cover_img = cover.as_ref().is_some_and(|img| img.is_ready());
     if let Some(img) = cover.filter(|img| img.is_ready()) {
         let mut picture = cover_picture(img.pixels(), w, h);
         if dim {
@@ -168,71 +246,26 @@ fn cover_surface_inner(
         }
         art = art.child(picture);
     } else {
-        let mut grad = el()
+        let mut caption = col()
+            .key(format!("tile-caption-{}", game.id))
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .linear_gradient(
-                0.35,
-                [
-                    (0.0, oklch(0.38, 0.14, hue)),
-                    (0.55, oklch(0.20, 0.08, (hue + 24.0) % 360.0)),
-                    (1.0, oklch(0.08, 0.02, hue)),
-                ],
-            );
-        if dim {
-            grad = grad.opacity(0.62);
-        }
-        let mut fallback_caption = col()
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .px(12.0)
-            .py(12.0)
-            .justify_end()
+            .px(14.0)
+            .center()
             .inert()
             .child(
                 text(game.title.clone())
-                    .font(type_section())
-                    .color(FG)
+                    .key(format!("tile-caption-text-{}", game.id))
+                    .font(type_row_title())
+                    .color(if dim { fg_secondary() } else { FG })
+                    .align(Align::Center)
                     .w_full()
                     .wrap(),
             );
         if fade_caption_on_hover {
-            fallback_caption = fallback_caption
-                .key(format!("tile-caption-{}", game.id))
-                .group_opacity(1.0, 0.0);
+            caption = caption.group_opacity(1.0, 0.0);
         }
-        art = art.child(grad).child(fallback_caption);
+        art = art.fill(control_fill()).child(caption);
     }
-
-    if dim && has_cover_img {
-        let mut dim_caption = col()
-            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .pt(28.0)
-            .px(10.0)
-            .pb(10.0)
-            .justify_end()
-            .linear_gradient(
-                std::f32::consts::PI,
-                [
-                    (0.0, BG.alpha(0.0)),
-                    (0.55, BG.alpha(0.72)),
-                    (1.0, BG.alpha(0.90)),
-                ],
-            )
-            .inert()
-            .child(
-                text(game.title.clone())
-                    .font(type_detail())
-                    .color(FG)
-                    .w_full()
-                    .truncate(),
-            );
-        if fade_caption_on_hover {
-            dim_caption = dim_caption
-                .key(format!("tile-caption-{}", game.id))
-                .group_opacity(1.0, 0.0);
-        }
-        art = art.child(dim_caption);
-    }
-
     if inactive_scrim {
         art = art.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -257,224 +290,142 @@ fn cover_surface_inner(
 
     let badge_max_w = (w - 16.0).max(48.0);
     if game.is_running || game.can_stop {
-        art = art.child(badge_pill("Playing", good(), PRIMARY_FG, badge_max_w));
+        art = art.child(badge_pill("Playing", Some(good()), badge_max_w));
     } else if let Some(tr) = transfer {
         art = art.child(badge_pill(
             &transfer_phase_label(tr, game.installed),
-            warn(),
-            PRIMARY_FG,
+            Some(warn()),
             badge_max_w,
         ));
     } else if game.update_available && game.installed {
-        art = art.child(badge_pill("Update", warn(), PRIMARY_FG, badge_max_w));
+        art = art.child(badge_pill("Update", Some(warn()), badge_max_w));
     } else if queued {
-        art = art.child(badge_pill("Queued", control_fill(), FG, badge_max_w));
+        art = art.child(badge_pill("Queued", None, badge_max_w));
     } else if preloaded {
-        art = art.child(badge_pill("Preloaded", control_fill(), FG, badge_max_w));
+        art = art.child(badge_pill("Preloaded", None, badge_max_w));
     }
 
     if let Some(tr) = transfer {
         let share = (tr.percent as f32 / 100.0).clamp(0.0, 1.0);
         art = art.child(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .h(4.0)
+                .h(exo_kit::PROGRESS_H)
                 .fill(BG.alpha(0.5))
-                .child(el().w(w * share).h(4.0).fill(FG).motion(MOTION_OUT)),
+                .child(
+                    el().w(w * share)
+                        .h(exo_kit::PROGRESS_H)
+                        .fill(FG)
+                        .motion(MOTION_OUT),
+                ),
         );
     }
 
     art
 }
 
-fn badge_pill(label: &str, fill: rune::Color, fg: rune::Color, max_w: f32) -> El {
-    el().pin(Some(8.0), Some(8.0), None, None)
-        .h(22.0)
+fn badge_pill(label: &str, dot: Option<rune::Color>, max_w: f32) -> El {
+    row()
+        .pin(Some(8.0), Some(8.0), None, None)
+        .h(BADGE_H)
         .max_w(max_w)
         .px(9.0)
+        .gap(6.0)
         .radius(RADIUS_PILL)
-        .center()
-        .fill(fill)
+        .center_y()
+        .fill(header_glass_tint())
+        .children(dot.map(|c| exo_kit::status_dot_color(c, 6.0, None)))
         .child(
             text(label.to_string())
                 .font(type_detail())
-                .color(fg)
+                .color(FG)
                 .truncate(),
         )
 }
 
-fn hover_veil(ring: bool) -> El {
-    let veil = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(RADIUS_COVER)
-        .continuous_corners()
-        .fill(hover_fill())
-        .group_opacity(0.0, 1.0)
-        .inert();
-    exo_kit::art_selection(veil, ring)
+fn launch_or_install(s: &mut AppState, id: &str) {
+    let Some(game) = s.games.iter().find(|g| g.id == id) else {
+        return;
+    };
+    let install = !game.installed && !game.is_running;
+    let update = game.update_available && game.installed && !game.is_running;
+    if install {
+        s.install_game(id);
+    } else if update {
+        s.update_game(id);
+    } else {
+        s.launch_game_held(id);
+    }
 }
 
-fn tile_plate(game: &Game) -> El {
-    let mut facts: Vec<String> = Vec::new();
-    if game.family_shared {
-        let shared = match game.shared_by.as_deref() {
-            Some(by) if !by.trim().is_empty() => format!("Shared by {by}"),
-            _ => "Steam Family".into(),
-        };
-        facts.push(shared);
-    }
-    if let Some(hrs) = format_playtime_short(game.playtime_minutes) {
-        facts.push(hrs);
-    }
-    if let Some(bytes) = game.size_bytes {
-        let sz = format_bytes_short(bytes);
-        if !sz.is_empty() {
-            facts.push(sz);
-        }
-    }
-
-    let mut plate = col()
-        .key(format!("tile-plate-{}", game.id))
-        .pin(Some(6.0), None, Some(6.0), Some(6.0))
-        .px(10.0)
-        .py(8.0)
-        .gap(2.0)
-        .radius(RADIUS_SMALL)
-        .fill(on_art_fill())
-        .inert()
-        .child(
-            text(game.title.clone())
-                .font(type_section())
-                .color(FG)
-                .truncate(),
-        );
-    if !facts.is_empty() {
-        plate = plate.child(
-            text(facts.join(" · "))
-                .font(type_detail())
-                .color(FG.alpha(0.84))
-                .truncate(),
-        );
-    }
-    plate
-}
-
-fn deck_poster_card(game: &Game, active: bool, load_cover: bool, s: &AppState, scale: f32) -> El {
+fn deck_card(game: &Game, active: bool, cover_h: f32, shift: f32, s: &AppState, scale: f32) -> El {
+    let cover_w = (cover_h / exo_kit::COVER_RATIO).round();
     let id_click = game.id.clone();
     let id_hover = game.id.clone();
     let id_ctx = game.id.clone();
     let flight_id = format!("deck:{}", game.id);
-    let hover_key = format!("tile-{}", game.id);
+    let key = format!("tile-{}", game.id);
     let ctx_targeted = matches!(
         s.context_menu.as_ref().map(|m| &m.target),
         Some(ContextMenuTarget::GameCard(cid)) if cid == &game.id
     );
-    let lift = s.tile_hover_lift(&hover_key);
-    if active {
-        lift.set([0.0, 0.0]);
-    }
-    let lift_hover = lift.clone();
-    let lift_press = lift.clone();
-    let scroll_key = hover_key.clone();
-    let scroll_key_ctx = hover_key.clone();
-    let art = cover_surface(
-        game,
-        s,
-        scale,
-        [DECK_CARD_W, DECK_CARD_H],
-        false,
-        load_cover,
-        false,
-    )
-    .matched(flight_id.clone())
-    .motion(MOTION_FLIGHT);
-
-    let mut card = el()
-        .key(hover_key)
-        .role("button")
+    let scroll_key = key.clone();
+    let scroll_key_ctx = key.clone();
+    let art = cover_surface(game, s, scale, [cover_w, cover_h], false, true, false)
+        .matched(flight_id.clone())
+        .motion(MOTION_FLIGHT);
+    CoverTile::new(key, game.title.clone(), art)
         .label(if active {
             format!("Open {}", game.title)
         } else {
             format!("Select {}", game.title)
         })
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .hover_group()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .size(DECK_CARD_W, DECK_CARD_H)
-        .radius(RADIUS_COVER)
-        .continuous_corners()
-        .offset(
-            0.0,
-            if active {
-                -6.0
-            } else if ctx_targeted {
-                -4.0
-            } else {
-                0.0
-            },
-        )
-        .live_offset(lift.smooth(MOTION_IN))
-        .offset_motion(MOTION_IN)
-        .motion(MOTION_IN)
-        .on_hover_change(move |s: &mut AppState, inside, tx| {
-            let is_active = s.selected_game_id.as_deref() == Some(id_hover.as_str());
-            lift_hover.set(if inside && !is_active {
-                [0.0, -4.0]
-            } else {
-                [0.0, 0.0]
-            });
-            if inside {
-                s.schedule_deck_hover_handoff(id_hover.clone(), tx.clock(), tx);
-            } else {
-                s.cancel_deck_hover_handoff(&id_hover);
-            }
-            tx.live_only();
+        .width(cover_w)
+        .ratio(cover_h / cover_w)
+        .lift(Lift::Deck)
+        .selected(active || ctx_targeted)
+        .veil(false)
+        .offset_x(shift)
+        .build_with(move |art| {
+            art.press_on_down()
+                .press_scale(PRESS_SCALE)
+                .on_hover_change(move |s: &mut AppState, inside, tx| {
+                    if inside {
+                        s.schedule_deck_hover_handoff(id_hover.clone(), tx.clock(), tx);
+                    } else {
+                        s.cancel_deck_hover_handoff(&id_hover);
+                    }
+                    tx.live_only();
+                })
+                .on_press_tx(move |s: &mut AppState, tx| {
+                    s.input_mode = InputMode::Pointer;
+                    s.clear_deck_hover_handoff();
+                    if s.selected_game_id.as_deref() == Some(id_click.as_str()) {
+                        s.open_game_page_from(&id_click, Some(flight_id.clone()), tx);
+                    } else {
+                        s.selected_game_id = Some(id_click.clone());
+                        tx.scroll_into_view(scroll_key.clone());
+                    }
+                })
+                .on_secondary_press(move |s: &mut AppState, p, tx| {
+                    s.input_mode = InputMode::Pointer;
+                    s.clear_deck_hover_handoff();
+                    s.selected_game_id = Some(id_ctx.clone());
+                    tx.scroll_into_view(scroll_key_ctx.clone());
+                    let vp_w = if s.chrome.top_bar_width > 0.0 {
+                        s.chrome.top_bar_width
+                    } else {
+                        1920.0
+                    };
+                    if p.x <= 24.0 || p.x >= vp_w - 24.0 || p.y <= 24.0 {
+                        s.open_context_menu_at_element(
+                            ContextMenuTarget::GameCard(id_ctx.clone()),
+                            &scroll_key_ctx,
+                        );
+                    } else {
+                        s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
+                    }
+                })
         })
-        .on_press_tx(move |s: &mut AppState, tx| {
-            s.input_mode = InputMode::Pointer;
-            s.clear_deck_hover_handoff();
-            lift_press.snap([0.0, 0.0]);
-            if s.selected_game_id.as_deref() == Some(id_click.as_str()) {
-                s.open_game_page_from(&id_click, Some(flight_id.clone()), tx);
-            } else {
-                s.selected_game_id = Some(id_click.clone());
-                tx.scroll_into_view(scroll_key.clone());
-            }
-        })
-        .on_secondary_press(move |s: &mut AppState, p, tx| {
-            s.input_mode = InputMode::Pointer;
-            s.clear_deck_hover_handoff();
-            s.selected_game_id = Some(id_ctx.clone());
-            tx.scroll_into_view(scroll_key_ctx.clone());
-            let vp_w = if s.chrome.top_bar_width > 0.0 {
-                s.chrome.top_bar_width
-            } else {
-                1920.0
-            };
-            if p.x <= 24.0 || p.x >= vp_w - 24.0 || p.y <= 24.0 {
-                s.open_context_menu_at_element(
-                    ContextMenuTarget::GameCard(id_ctx.clone()),
-                    &scroll_key_ctx,
-                );
-            } else {
-                s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
-            }
-        })
-        .child(art)
-        .child(hover_veil(!active && !game.is_running));
-
-    if active {
-        card = exo_kit::art_selection(card, true);
-    } else if game.is_running {
-        card = card.child(running_dot());
-    }
-    card = card.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
-
-    card
 }
 
 pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
@@ -501,22 +452,18 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
         sections.push(
             col()
                 .key(format!("library-filter-section-{}", section.to_lowercase()))
-                .gap(4.0)
-                .child(
-                    el().w_full()
-                        .pt(if sections.is_empty() { 8.0 } else { 10.0 })
-                        .px(2.0)
-                        .pb(2.0)
-                        .child(text(section).font(type_detail()).color(FG.alpha(0.84))),
-                )
-                .child(row().flex_wrap().gap(4.0).children(pills)),
+                .gap(LABEL_VALUE_GAP)
+                .pt(if sections.is_empty() { 4.0 } else { 14.0 })
+                .child(text(section).font(type_section()).color(fg_secondary()))
+                .child(row().flex_wrap().gap(CONTROL_GAP).children(pills)),
         );
     }
     if !s.filters.is_empty() {
         sections.push(
-            el().pt(10.0).child(
+            el().pt(16.0).child(
                 Btn::quiet("library-filter-clear", "Clear filters")
                     .compact()
+                    .ground(Ground::Glass)
                     .on_press(|s: &mut AppState| {
                         s.filters.clear();
                         s.bump_library_revision();
@@ -524,26 +471,24 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
             ),
         );
     }
-    let panel = exo_kit::material(
+    let panel = material(
         col()
             .key("library-filter-pop")
             .role("dialog")
             .label("Filter games")
             .w(420.0)
-            .continuous_corners()
             .hit()
             .cursor(Cursor::Default)
             .transition(popover_transition_for(Side::Bottom, Align::End))
             .focus_group()
             .focus_return("all-games-filter")
-            .anchored_fit("all-games-filter", Side::Bottom, Align::End, 4.0)
-            .pt(4.0)
-            .px(12.0)
-            .pb(14.0)
-            .gap(2.0)
+            .anchored_fit("all-games-filter", Side::Bottom, Align::End, CONTROL_GAP)
+            .pt(14.0)
+            .px(16.0)
+            .pb(16.0)
             .children(sections),
         Material::Smoke,
-        exo_kit::Ground::Void,
+        Ground::Void,
     )
     .raise();
     vec![
@@ -558,32 +503,60 @@ pub fn library_filter_overlay(s: &AppState) -> Vec<El> {
     ]
 }
 
-fn filter_chip(chip: &LibraryChip, active: bool, idle: bool) -> El {
-    let label = chip.label();
-    let target = chip.clone();
-    Chip::new(format!("library-filter-chip-{}", chip.key()), label, active)
-        .role("option")
-        .disabled(idle)
-        .on_press(move |s: &mut AppState| {
-            if s.library_show_hidden {
-                s.library_show_hidden = false;
-            }
-            match s.filters.iter().position(|c| *c == target) {
-                Some(i) => {
-                    s.filters.remove(i);
-                }
-                None => s.filters.push(target.clone()),
-            }
-            s.bump_library_revision();
-        })
+fn toggle_filter(s: &mut AppState, target: &LibraryChip) {
+    if s.library_show_hidden {
+        s.library_show_hidden = false;
+    }
+    match s.filters.iter().position(|c| c == target) {
+        Some(i) => {
+            s.filters.remove(i);
+        }
+        None => s.filters.push(target.clone()),
+    }
+    s.bump_library_revision();
 }
 
-fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) -> El {
+fn filter_chip(chip: &LibraryChip, active: bool, idle: bool) -> El {
+    let target = chip.clone();
+    Chip::new(
+        format!("library-filter-chip-{}", chip.key()),
+        chip.label(),
+        active,
+    )
+    .role("option")
+    .ground(Ground::Glass)
+    .disabled(idle)
+    .on_press(move |s: &mut AppState| toggle_filter(s, &target))
+}
+
+fn grid_meta(game: &Game) -> String {
+    let mut facts: Vec<String> = Vec::new();
+    if game.family_shared {
+        facts.push(match game.shared_by.as_deref() {
+            Some(by) if !by.trim().is_empty() => format!("Shared by {by}"),
+            _ => "Steam Family".into(),
+        });
+    }
+    if let Some(hrs) = played_words(game.playtime_minutes) {
+        facts.push(format!("{hrs} played"));
+    }
+    if !game.installed && !game.is_add_portable {
+        facts.push("Not installed".into());
+    }
+    let store = game.store_display();
+    if !store.is_empty() {
+        facts.push(store.to_string());
+    }
+    facts.join(" · ")
+}
+
+fn grid_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, scale: f32) -> El {
     let id = game.id.clone();
     let id_ctx = game.id.clone();
     let id_drag = game.id.clone();
+    let id_play = game.id.clone();
     let flight_id = format!("grid:{}", game.id);
-    let hover_key = format!("tile-{}", game.id);
+    let key = format!("tile-{}", game.id);
     let ctx_targeted = matches!(
         s.context_menu.as_ref().map(|m| &m.target),
         Some(ContextMenuTarget::GameCard(cid)) if cid == &game.id
@@ -591,10 +564,16 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
     let selecting = s.lib.selecting;
     let picked = selecting && s.lib.picked.contains(&game.id);
     let transfer = active_transfer_for(s, game);
-    let lift = s.tile_hover_lift(&hover_key);
+    let pad_focus = s.input_mode == InputMode::Gamepad
+        && s.lib.grid_focused_id.as_deref() == Some(game.id.as_str());
+    let lifted = if selecting {
+        picked
+    } else {
+        pad_focus || ctx_targeted
+    };
+    let lift = s.tile_hover_lift(&key);
     let lift_hover = lift.clone();
     let preview_title = game.title.clone();
-    let show_plate = !ctx_targeted && transfer.is_none();
     let art = cover_surface_inner(
         game,
         s,
@@ -603,56 +582,65 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
         !ctx_targeted,
         true,
         false,
-        show_plate,
+        !selecting,
     )
     .matched(flight_id.clone())
     .motion(MOTION_FLIGHT);
 
-    let mut tile = el()
-        .key(hover_key)
-        .role("button")
-        .label(game.title.clone())
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .hover_group()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .size(card_w, card_h)
-        .radius(RADIUS_COVER)
-        .continuous_corners()
-        .offset(0.0, if ctx_targeted { -3.0 } else { 0.0 })
-        .live_offset(lift.smooth(MOTION_IN))
-        .offset_motion(MOTION_IN)
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_IN)
-        .on_hover_change_any(move |inside, tx| {
-            lift_hover.set(if inside { [0.0, -3.0] } else { [0.0, 0.0] });
-            tx.live_only();
-        })
-        .on_press_tx(move |s: &mut AppState, tx| {
-            s.input_mode = InputMode::Pointer;
-            s.lib.grid_focused_id = Some(id.clone());
-            if s.lib.selecting {
-                s.toggle_pick_game(&id, tx.mods().shift);
+    let mut cover = CoverTile::new(key, game.title.clone(), art)
+        .width(card_w)
+        .ratio(card_h / card_w)
+        .lift(Lift::Grid)
+        .selected(lifted)
+        .hover_ring(true)
+        .veil(!selecting)
+        .picked(selecting.then_some(picked));
+    if !selecting {
+        cover = cover.meta(grid_meta(game));
+        if transfer.is_none() {
+            let starting = s.is_game_held(&game.id) == Some(GameHold::Starting);
+            let icon = if !game.installed || game.update_available {
+                icon_download(14.0, PRIMARY_FG)
             } else {
-                s.open_game_page_from(&id, Some(flight_id.clone()), tx);
-            }
-        })
-        .on_secondary_press(move |s: &mut AppState, p, _| {
-            if s.lib.selecting {
-                return;
-            }
-            s.input_mode = InputMode::Pointer;
-            s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
-        })
-        .child(art)
-        .child(hover_veil(selecting || !game.is_running));
+                icon_play(14.0, PRIMARY_FG)
+            };
+            cover = cover.play(
+                Btn::primary(format!("tile-play-{}", game.id), primary_verb(game))
+                    .aria_label(format!("{} {}", primary_verb(game), game.title))
+                    .icon(icon)
+                    .busy(starting)
+                    .on_press(move |s: &mut AppState| launch_or_install(s, &id_play))
+                    .w_full(),
+            );
+        }
+    }
 
-    if !selecting && !s.library_show_hidden && !s.settings.library_folders.is_empty() {
-        tile = tile
-            .draggable(move |s: &AppState| {
+    let draggable = !selecting && !s.library_show_hidden && !s.settings.library_folders.is_empty();
+    let mut tile = cover
+        .build_with(move |art| {
+            let art = art
+                .press_on_down()
+                .press_scale(PRESS_SCALE)
+                .on_press_tx(move |s: &mut AppState, tx| {
+                    s.input_mode = InputMode::Pointer;
+                    s.lib.grid_focused_id = Some(id.clone());
+                    if s.lib.selecting {
+                        s.toggle_pick_game(&id, tx.mods().shift);
+                    } else {
+                        s.open_game_page_from(&id, Some(flight_id.clone()), tx);
+                    }
+                })
+                .on_secondary_press(move |s: &mut AppState, p, _| {
+                    if s.lib.selecting {
+                        return;
+                    }
+                    s.input_mode = InputMode::Pointer;
+                    s.open_context_menu(ContextMenuTarget::GameCard(id_ctx.clone()), p.x, p.y);
+                });
+            if !draggable {
+                return art;
+            }
+            art.draggable(move |s: &AppState| {
                 (!s.lib.selecting).then(|| LibraryDragPayload::Game(id_drag.clone()))
             })
             .drag_preview(move |_: &AppState| {
@@ -662,29 +650,31 @@ fn all_games_poster_tile(game: &Game, card_w: f32, card_h: f32, s: &AppState, sc
                     .center()
                     .px(8.0)
                     .child(text(preview_title.clone()).font(type_detail()).color(FG))
+            })
+        })
+        .live_offset(lift.smooth(MOTION_IN))
+        .on_hover_change_any(move |inside, tx| {
+            lift_hover.set(if inside {
+                [0.0, -GRID_HOVER_LIFT]
+            } else {
+                [0.0, 0.0]
             });
-    }
-
-    if !ctx_targeted && transfer.is_none() {
-        tile = tile.child(tile_plate(game).group_opacity(0.0, 1.0));
-    }
+            tx.live_only();
+        });
 
     if selecting {
-        tile = tile.checked(picked);
         let mut badge = el()
-            .pin(None, None, Some(8.0), Some(8.0))
-            .size(24.0, 24.0)
+            .pin(None, None, Some(10.0), Some(10.0))
+            .size(PICK_BADGE, PICK_BADGE)
             .radius(RADIUS_PILL)
             .center()
-            .fill(if picked { FG } else { on_art_fill() });
+            .inert()
+            .fill(if picked { FG } else { header_glass_tint() });
         if picked {
             badge = badge.child(icon_check(14.0, PRIMARY_FG));
         }
         tile = tile.child(badge);
-    } else if game.is_running {
-        tile = tile.child(running_dot());
     }
-    tile = tile.focus_ring(exo_kit::ART_RING_WIDTH, exo_kit::ART_RING_GAP, FG);
     tile
 }
 
@@ -692,12 +682,17 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
     if empty {
         return None;
     }
+    let on_art = over_art && crate::shell::top_bar_over_media(s);
     let build_banner = |key: &'static str, msg: &'static str, btn: El| {
         let base = row()
             .key(key)
+            .role("status")
+            .label(msg)
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .max_w(720.0)
+            .pl(18.0)
+            .pr(6.0)
+            .py(6.0)
             .gap(12.0)
             .center_y()
             .justify_between()
@@ -705,16 +700,16 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             .child(
                 text(msg)
                     .font(type_body())
-                    .color(if over_art { FG } else { fg_secondary() })
+                    .color(if on_art { FG } else { fg_secondary() })
                     .grow(1.0)
                     .min_w(0.0)
                     .wrap(),
             )
             .child(btn);
-        if over_art && crate::shell::top_bar_over_media(s) {
-            material(base, Material::Control, exo_kit::Ground::Art)
+        if on_art {
+            material(base, Material::Control, Ground::Art)
         } else {
-            col().w_full().child(base)
+            base
         }
     };
     if s.lib.library_error.is_some() {
@@ -722,7 +717,8 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             "library-load-error-banner",
             "Showing saved games. Exo could not refresh them.",
             Btn::quiet("library-retry-saved", "Try again")
-                .on_art(over_art && crate::shell::top_bar_over_media(s))
+                .compact()
+                .ground(if on_art { Ground::Glass } else { Ground::Void })
                 .on_press(|s: &mut AppState| s.retry_library_load()),
         ));
     }
@@ -731,7 +727,8 @@ fn library_refresh_notice(s: &AppState, empty: bool, over_art: bool) -> Option<E
             "library-refresh-error-banner",
             "Unable to refresh the library. Check your connection and try again.",
             Btn::quiet("library-retry-refresh", "Try again")
-                .on_art(over_art && crate::shell::top_bar_over_media(s))
+                .compact()
+                .ground(if on_art { Ground::Glass } else { Ground::Void })
                 .on_press(|s: &mut AppState| s.refresh_library_all()),
         ));
     }
@@ -761,6 +758,8 @@ fn library_empty_view(s: &AppState) -> El {
     if s.refreshing {
         return col()
             .key("library-loading-state")
+            .role("status")
+            .label("Loading games")
             .w_full()
             .h_full()
             .pt(70.0)
@@ -783,14 +782,15 @@ fn library_empty_view(s: &AppState) -> El {
         .fill(BG)
         .child(empty_state(
             "No games in Library",
-            None,
+            Some("Sign in to a store in Settings, or add a game Exo can start."),
             None,
             EmptyTone::Neutral,
             vec![
+                Btn::primary("empty-add-game", "Add a game")
+                    .icon(icon_plus(16.0, PRIMARY_FG))
+                    .on_press(|s: &mut AppState| s.add_portable_program()),
                 Btn::quiet("empty-store-settings", "Open settings")
                     .on_press(|s: &mut AppState| s.open_store_settings_from_empty()),
-                Btn::quiet("empty-add-game", "Add a game")
-                    .on_press(|s: &mut AppState| s.add_portable_program()),
                 Btn::quiet("empty-activate-key", "Activate key")
                     .on_press_tx(|s: &mut AppState, tx| s.open_key_modal(tx)),
             ],
@@ -812,17 +812,185 @@ fn attach_portable_file_drop(node: El, s: &AppState) -> El {
             }
         });
     if s.lib.library_file_hover {
-        out = out.fill(exo_kit::selected_fill());
+        out = out.child(
+            col()
+                .key("library-drop-hint")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .inert()
+                .fill(scrim_fill())
+                .child(material(
+                    row()
+                        .h(exo_kit::TOAST_H)
+                        .px(18.0)
+                        .gap(10.0)
+                        .center_y()
+                        .child(icon_plus(16.0, FG))
+                        .child(
+                            text("Drop to add this game to Library")
+                                .font(type_control())
+                                .color(FG),
+                        ),
+                    Material::Smoke,
+                    Ground::Void,
+                )),
+        );
     }
     out
 }
 
-fn running_dot() -> El {
-    el().pin(None, Some(8.0), Some(8.0), None)
-        .size(8.0, 8.0)
-        .radius(RADIUS_PILL)
-        .fill(good())
-        .inert()
+fn home_search(s: &AppState, ground: Ground) -> El {
+    if !(s.library_search_open || !s.library_search.text.is_empty()) {
+        return ToolPill::new("home-search-btn", "Search", icon_search(16.0, FG))
+            .ground(ground)
+            .on_press_tx(|s: &mut AppState, tx| {
+                s.library_search_open = true;
+                tx.focus("library-search-input", false);
+            });
+    }
+    let bar = material(
+        row()
+            .key("home-inline-search")
+            .role("textbox")
+            .cursor(Cursor::Text)
+            .h(CONTROL_H)
+            .pl(12.0)
+            .pr(4.0)
+            .gap(7.0)
+            .center_y()
+            .child(icon_search(16.0, FG))
+            .child(
+                text_input(&s.library_search, type_control())
+                    .key("library-search-input")
+                    .label("Search library")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .single_line()
+                    .color(FG)
+                    .placeholder("Search library", fg_on_art())
+                    .on_edit(edit_access(|s: &mut AppState| &mut s.library_search))
+                    .on_input_key(|s: &mut AppState, ev, tx| {
+                        if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
+                            if !s.library_search.text.is_empty() {
+                                s.library_search.text.clear();
+                                s.library_search.sync_invariants();
+                                tx.focus("library-search-input", false);
+                            } else {
+                                s.library_search_open = false;
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    }),
+            )
+            .child(
+                IconBtn::plain("home-search-clear", "Close search", icon_close(14.0, FG))
+                    .size_px(26.0)
+                    .on_press(|s: &mut AppState| {
+                        s.library_search.text.clear();
+                        s.library_search.sync_invariants();
+                        s.library_search_open = false;
+                    }),
+            ),
+        Material::Control,
+        ground,
+    );
+    focus_within_rings(row().w(240.0), bar, RADIUS_PILL)
+}
+
+fn home_tools(s: &AppState, total: usize, ground: Ground) -> El {
+    row()
+        .gap(CONTROL_GAP)
+        .center_y()
+        .children(gifts_pill(s))
+        .child(home_search(s, ground))
+        .child(
+            ToolPill::new("home-all-games-btn", "All games", icon_grid(16.0, FG))
+                .count(total.to_string())
+                .aria_label(format!("All games, {total}"))
+                .ground(ground)
+                .on_press(|s: &mut AppState| {
+                    s.library_all_games = true;
+                    s.library_more_open = false;
+                    s.library_add_open = false;
+                    s.lib.gifts_open = false;
+                }),
+        )
+        .child(
+            ToolPill::new("home-more-btn", "More", icon_more_horiz(16.0, FG))
+                .expanded(s.library_more_open)
+                .ground(ground)
+                .on_press(|s: &mut AppState| {
+                    let next = !s.library_more_open;
+                    s.library_add_open = false;
+                    s.lib.gifts_open = false;
+                    s.library_more_open = next;
+                }),
+        )
+        .child(
+            ToolPill::new("home-add-btn", "Add a game", icon_plus(16.0, FG))
+                .expanded(s.library_add_open)
+                .ground(ground)
+                .on_press(|s: &mut AppState| s.toggle_library_add()),
+        )
+}
+
+fn home_lockup(s: &AppState, game: &Game, scale: f32, vw: f32, vh: f32, ground: Ground) -> El {
+    let transfer = active_transfer_for(s, game);
+    let starting = s.is_game_held(&game.id) == Some(GameHold::Starting);
+    let is_install = !game.installed && !game.is_running;
+    let is_update = game.update_available && game.installed && !game.is_running;
+    let play = if let Some(tr) = transfer {
+        Btn::primary("play-selected", transfer_phase_label(tr, game.installed))
+            .hero()
+            .busy(true)
+            .build()
+    } else if starting {
+        Btn::primary("play-selected", "Starting game…")
+            .hero()
+            .busy(true)
+            .build()
+    } else {
+        let gid = game.id.clone();
+        Btn::primary("play-selected", primary_verb(game))
+            .hero()
+            .icon(if is_install || is_update {
+                icon_download(16.0, PRIMARY_FG)
+            } else {
+                icon_play(16.0, PRIMARY_FG)
+            })
+            .on_press(move |s: &mut AppState| launch_or_install(s, &gid))
+    };
+    let gid_more = game.id.clone();
+    let details = Btn::quiet("home-game-details", "Game details")
+        .hero()
+        .ground(ground)
+        .on_press_tx(move |s: &mut AppState, tx| {
+            s.input_mode = InputMode::Pointer;
+            s.open_game_page_from(&gid_more, Some(format!("deck:{gid_more}")), tx);
+        });
+    let transfer_words = transfer.map(|tr| transfer_phase_label(tr, game.installed));
+    let meta = meta_spans(&game_meta_groups(game, transfer_words, true));
+    let mut hero = AmbientHero::new(format!("hero-lockup-{}", game.id), game.title.clone())
+        .meta(meta)
+        .action(play)
+        .action(details);
+    if let Some(logo) = s
+        .logo_image(game, scale)
+        .filter(|img| img.is_ready() && img.error().is_none())
+    {
+        hero = hero.logo_pixels(
+            logo.pixels(),
+            clamp_by(HOME_LOGO_W, vw).round(),
+            clamp_by(HOME_LOGO_H, vh).round(),
+        );
+    }
+    hero.build().pl(PAGE_X).transition(
+        Transition::offset(0.0, 10.0)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
+    )
 }
 
 fn view_home_deck(s: &AppState, scale: f32) -> El {
@@ -831,6 +999,10 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
     if library_empty {
         return attach_portable_file_drop(library_empty_view(s), s);
     }
+    let (vw, vh) = viewport(s);
+    let ground = Ground::from_media(crate::shell::top_bar_over_media(s));
+    let cover_h = deck_cover_h(vh);
+    let cover_w = (cover_h / exo_kit::COVER_RATIO).round();
 
     let active_game = s
         .selected_game_id
@@ -841,375 +1013,56 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 .map(|&idx| &s.games[idx])
                 .find(|g| g.id == id)
         })
-        .or_else(|| snap.home_deck_indices.first().map(|&idx| &s.games[idx]));
+        .or_else(|| snap.home_deck_indices.first().map(|&idx| &s.games[idx]))
+        .or_else(|| {
+            s.selected_game_id
+                .as_deref()
+                .and_then(|id| s.games.iter().find(|g| g.id == id))
+        });
     let active_id = active_game.map(|g| g.id.clone());
 
-    let mut hero_layer = el()
-        .key(format!(
-            "hero-art-{}",
-            active_id.as_deref().unwrap_or("none")
-        ))
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG)
-        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_IN)));
-
-    if let Some(game) = active_game {
-        if let Some(img) = s.hero_image(game, scale) {
-            hero_layer = hero_layer
-                .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                .surface_anchor_fraction(0.5, 0.22);
-        } else {
-            let hue = title_hue(&game.title);
-            hero_layer = hero_layer.linear_gradient(
-                0.35,
-                [
-                    (0.0, oklch(0.28, 0.12, hue)),
-                    (0.55, oklch(0.14, 0.06, (hue + 28.0) % 360.0)),
-                    (1.0, BG),
-                ],
-            );
-        }
-    }
-
-    let hero_vignette_v = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::PI,
-            [
-                (0.0, BG.alpha(0.32)),
-                (0.16, BG.alpha(0.05)),
-                (0.42, BG.alpha(0.0)),
-                (0.68, BG.alpha(0.34)),
-                (0.88, BG.alpha(0.80)),
-                (1.0, BG),
-            ],
-        );
-
-    let hero_vignette_h = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [
-                (0.0, BG.alpha(0.56)),
-                (0.32, BG.alpha(0.18)),
-                (0.64, BG.alpha(0.0)),
-            ],
-        );
-
-    let hero_art = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(hero_layer)
-        .child(hero_vignette_v)
-        .child(hero_vignette_h);
-
-    let hero_lockup = if let Some(game) = active_game {
-        let transfer = active_transfer_for(s, game);
-        let starting = s.is_game_held(&game.id) == Some(GameHold::Starting);
-        let working = transfer.is_some();
-        let verb = if let Some(tr) = transfer {
-            transfer_phase_label(tr, game.installed)
-        } else if starting {
-            "Starting game…".to_string()
-        } else {
-            primary_verb(game).to_string()
-        };
-        let gid_play = game.id.clone();
-        let gid_more = game.id.clone();
-        let is_install = !game.installed && !game.is_running;
-        let is_update = game.update_available && game.installed && !game.is_running;
-
-        let identity = if let Some(logo) = s.logo_image(game, scale) {
-            let (lw, lh) = match logo.size() {
-                Some([iw, ih]) if iw > 0 && ih > 0 => {
-                    let s = (460.0 / iw as f32).min(112.0 / ih as f32).min(1.0);
-                    (iw as f32 * s, ih as f32 * s)
-                }
-                _ => (400.0, 96.0),
-            };
-            row()
-                .h(112.0)
-                .items_end()
-                .child(el().w(lw).h(lh).pixels_fit(logo.pixels(), SurfaceFit::Fit))
-        } else {
-            row().h(112.0).items_end().child(
-                text(game.title.clone())
-                    .font(type_page_title())
-                    .color(FG)
-                    .truncate(),
-            )
-        };
-
-        let play_icon = if working || starting {
-            None
-        } else if is_install || is_update {
-            Some(icon_download(14.0, PRIMARY_FG))
-        } else {
-            Some(icon_play(14.0, PRIMARY_FG))
-        };
-
-        let mut play_btn = if working {
-            row()
-                .key("play-selected")
-                .role("button")
-                .label(verb.clone())
-                .disabled(true)
-                .busy(true)
-                .focusable(false)
-                .cursor(Cursor::NotAllowed)
-                .h(40.0)
-                .min_w(112.0)
-                .px(24.0)
-                .gap(8.0)
-                .justify_center()
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(FG)
-                .child(spinner("play-selected-spinner", 14.0, PRIMARY_FG))
-                .child(text(verb).font(type_section()).color(PRIMARY_FG))
-        } else if starting {
-            row()
-                .key("play-selected")
-                .role("button")
-                .label("Starting game…")
-                .disabled(true)
-                .busy(true)
-                .focusable(false)
-                .cursor(Cursor::NotAllowed)
-                .h(40.0)
-                .min_w(112.0)
-                .px(24.0)
-                .gap(8.0)
-                .justify_center()
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(FG)
-                .child(spinner("play-selected-spinner", 14.0, PRIMARY_FG))
-                .child(
-                    text("Starting game…")
-                        .font(type_section())
-                        .color(PRIMARY_FG),
-                )
-        } else {
-            Btn::primary("play-selected", primary_verb(game))
-                .hero()
-                .icon_opt(play_icon)
-                .build()
-        };
-        if !starting && !working {
-            play_btn = play_btn.on_press(move |s: &mut AppState| {
-                if is_install {
-                    s.install_game(&gid_play);
-                } else if is_update {
-                    s.update_game(&gid_play);
-                } else {
-                    s.launch_game_held(&gid_play);
-                }
-            });
-        }
-
-        let hero_glass = crate::shell::top_bar_over_media(s);
-        let more_btn = quiet_icon_button(
-            "home-game-details",
-            "Open game details",
-            40.0,
-            icon_more_horiz(16.0, FG),
-            hero_glass,
-        )
-        .on_press_tx(move |s: &mut AppState, tx| {
-            s.input_mode = InputMode::Pointer;
-            s.open_game_page_from(&gid_more, Some(format!("deck:{gid_more}")), tx);
-        });
-
-        let mut meta_parts: Vec<String> = Vec::new();
-        let store_lbl = game.store_display();
-        if !store_lbl.is_empty() {
-            meta_parts.push(store_lbl.to_string());
-        }
-        if let Some(pt) = format_playtime_short(game.playtime_minutes) {
-            meta_parts.push(format!("{pt} played"));
-        }
-        if let Some(sz) = game.size_bytes.filter(|&b| b > 0) {
-            meta_parts.push(format_bytes_short(sz));
-        } else if game.installed {
-            meta_parts.push("Installed".into());
-        }
-
-        let mut lockup = col()
-            .key(format!("hero-lockup-{}", game.id))
-            .transition(
-                Transition::offset(0.0, 10.0)
-                    .combined(Transition::opacity())
-                    .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
-            )
-            .min_w(0.0)
-            .gap(12.0)
-            .max_w(600.0)
-            .child(identity);
-        if !meta_parts.is_empty() {
-            lockup = lockup.child(
-                text(meta_parts.join(" · "))
-                    .font(type_detail())
-                    .color(FG.alpha(0.86))
-                    .truncate(),
-            );
-        }
-        lockup.child(row().gap(10.0).center_y().child(play_btn).child(more_btn))
-    } else {
-        col().gap(10.0)
-    };
-
-    let hero_glass = crate::shell::top_bar_over_media(s);
-    let inline_search = if s.library_search_open || !s.library_search.text.is_empty() {
-        exo_kit::material(
-            row()
-                .key("home-inline-search")
-                .role("textbox")
-                .cursor(Cursor::Text)
-                .w(280.0)
-                .min_w(180.0)
-                .max_w(280.0)
-                .h(CONTROL_H)
-                .pl(12.0)
-                .pr(4.0)
-                .gap(8.0)
-                .center_y()
-                .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .child(icon_search(14.0, FG.alpha(0.82)))
-                .child(
-                    text_input(&s.library_search, type_body())
-                        .key("library-search-input")
-                        .label("Search library")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .single_line()
-                        .color(FG)
-                        .placeholder("Search library", FG.alpha(0.78))
-                        .on_edit(edit_access(|s: &mut AppState| &mut s.library_search))
-                        .on_input_key(|s: &mut AppState, ev, tx| {
-                            if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
-                                if !s.library_search.text.is_empty() {
-                                    s.library_search.text.clear();
-                                    s.library_search.sync_invariants();
-                                    tx.focus("library-search-input", false);
-                                } else {
-                                    s.library_search_open = false;
-                                }
-                                true
-                            } else {
-                                false
-                            }
-                        }),
-                )
-                .child(
-                    IconBtn::plain(
-                        "home-search-clear",
-                        "Close search",
-                        icon_close(12.0, FG.alpha(0.82)),
-                    )
-                    .compact()
-                    .on_press(|s: &mut AppState| {
-                        s.library_search.text.clear();
-                        s.library_search.sync_invariants();
-                        s.library_search_open = false;
-                    }),
-                ),
-            Material::Control,
-            exo_kit::Ground::from_media(hero_glass),
-        )
-    } else {
-        quiet_icon_button(
-            "home-search-btn",
-            "Search library",
-            34.0,
-            icon_search(15.0, FG),
-            hero_glass,
-        )
-        .on_press_tx(|s: &mut AppState, tx| {
-            s.library_search_open = true;
-            tx.focus("library-search-input", false);
-        })
-    };
-
-    let right_tools = row()
-        .gap(8.0)
-        .center_y()
-        .children(gifts_pill(s))
-        .child(inline_search)
-        .child(
-            quiet_icon_button(
-                "home-all-games-btn",
-                "Show all games",
-                34.0,
-                icon_grid(15.0, FG),
-                hero_glass,
-            )
-            .on_press(|s: &mut AppState| {
-                s.library_all_games = true;
-                s.library_more_open = false;
-                s.library_add_open = false;
-                s.lib.gifts_open = false;
-            }),
-        )
-        .child(
-            quiet_icon_button(
-                "home-more-btn",
-                "Open library options",
-                34.0,
-                icon_more_horiz(15.0, FG),
-                hero_glass,
-            )
-            .on_press(|s: &mut AppState| {
-                let next = !s.library_more_open;
-                s.library_add_open = false;
-                s.lib.gifts_open = false;
-                s.library_more_open = next;
-            }),
-        )
-        .child(
-            quiet_icon_button(
-                "home-add-btn",
-                "Add game or folder",
-                34.0,
-                icon_plus(15.0, FG),
-                hero_glass,
-            )
-            .on_press(|s: &mut AppState| s.toggle_library_add()),
-        );
-
-    let foot = row()
-        .w_full()
-        .px(HOME_EDGE)
-        .pb(16.0)
-        .gap(16.0)
-        .justify_between()
-        .items_end()
-        .flex_wrap()
-        .child(hero_lockup)
-        .child(right_tools);
-
-    let stage = el()
-        .w_full()
-        .grow(1.0)
-        .min_h(280.0)
-        .clip_rounded(0.0)
-        .fill(BG)
-        .child(hero_art)
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .pt(exo_kit::TOP_BAR_H + 16.0)
-                .justify_end()
-                .children(
-                    library_refresh_notice(s, false, true)
-                        .map(|n| el().w_full().px(HOME_EDGE).pb(10.0).child(n)),
-                )
-                .child(foot),
-        );
+    let hero_art = active_game.and_then(|g| {
+        s.hero_image(g, scale)
+            .filter(|img| img.is_ready() && img.error().is_none())
+    });
+    let ambient = Ambient::new(
+        format!("home-{}", active_id.as_deref().unwrap_or("none")),
+        hero_art.as_ref().map(|img| img.pixels()),
+    )
+    .hero(HeroHeight::Fraction(0.86))
+    .focus(0.5, 0.28)
+    .fade_from(0.52)
+    .left_shade(0.62)
+    .bottom_shade(0.45)
+    .build(vh);
 
     let deck_total = snap.home_deck_indices.len();
     let trimmed_query = s.library_search.text.trim();
+    let heading = if trimmed_query.is_empty() {
+        "Recently played".to_string()
+    } else {
+        format!("Matching “{trimmed_query}”")
+    };
+    let head = row()
+        .key("home-deck-head")
+        .w_full()
+        .pl(PAGE_X)
+        .pr(PAGE_X)
+        .mt(clamp_by(DECK_HEAD_GAP, vh).round())
+        .gap(16.0)
+        .center_y()
+        .justify_between()
+        .child(
+            text(heading)
+                .font(type_section())
+                .color(fg_on_art())
+                .role("heading")
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(home_tools(s, snap.library_indices.len(), ground));
 
+    let (top_room, ring_room) = shelf_room(cover_h);
     let lower = if deck_total > 0 {
         let deck_ids_rc: Rc<Vec<String>> = Rc::new(
             snap.home_deck_indices
@@ -1221,23 +1074,30 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let deck_keys = Rc::clone(&deck_ids_rc);
         let snap_build = Rc::clone(&snap);
         let active_for_build = active_id.clone();
-
+        let active_idx = active_id
+            .as_deref()
+            .and_then(|id| deck_ids_rc.iter().position(|d| d == id));
         let (can_prev, can_next) = s.deck_can_page(deck_total);
         let deck_scroll = s.deck_scroll.clone();
 
         let strip = row()
             .key("home-deck-virtual-cols")
             .h_full()
-            .gap(14.0)
+            .gap(SHELF_GAP)
             .items_end()
             .virtual_cols(
                 deck_total,
-                DECK_CARD_W,
-                move |_s: &AppState, i| Cow::Owned(format!("tile-{}", deck_keys[i])),
+                cover_w,
+                move |_s: &AppState, i| Cow::Owned(format!("tile-{}-tile", deck_keys[i])),
                 move |s: &AppState, i| {
                     let g = &s.games[snap_build.home_deck_indices[i]];
                     let active = active_for_build.as_deref() == Some(g.id.as_str());
-                    deck_poster_card(g, active, true, s, scale)
+                    let shift = if active_idx.is_some_and(|a| i > a) {
+                        DECK_LIFT_ROOM
+                    } else {
+                        0.0
+                    };
+                    deck_card(g, active, cover_h, shift, s, scale)
                 },
             )
             .virtual_cols_version(deck_version);
@@ -1245,10 +1105,10 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let track = row()
             .key("home-deck-track")
             .w_full()
-            .h_full()
-            .pt(12.0)
-            .pb(6.0)
-            .px(HOME_EDGE)
+            .h(cover_h + top_room + ring_room)
+            .pt(top_room)
+            .pb(ring_room)
+            .px(PAGE_X)
             .items_end()
             .scroll_x()
             .on_scroll_offset(move |pos| deck_scroll.set(pos))
@@ -1260,18 +1120,17 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             )
             .child(strip);
 
-        let mut deck_rail = el().w_full().h(DECK_CARD_H + 18.0).child(track);
-
+        let pager_y = top_room + cover_h * 0.5 - CONTROL_H * 0.5;
+        let mut rail = el().key("home-deck").w_full().child(track);
         if can_prev {
-            deck_rail = deck_rail.child(
-                el().pin(Some(10.0), Some(160.0), None, None).child(
-                    quiet_icon_button(
+            rail = rail.child(
+                el().pin(Some(12.0), Some(pager_y), None, None).child(
+                    IconBtn::quiet(
                         "deck-prev",
                         "Show previous games",
-                        34.0,
                         icon_chevron_left(16.0, FG),
-                        hero_glass,
                     )
+                    .ground(ground)
                     .on_press_tx(move |s: &mut AppState, tx| {
                         s.input_mode = InputMode::Pointer;
                         s.page_deck(-1.0, deck_total, tx);
@@ -1279,32 +1138,21 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
                 ),
             );
         }
-
         if can_next {
-            deck_rail = deck_rail.child(
-                el().pin(None, Some(160.0), Some(10.0), None).child(
-                    quiet_icon_button(
-                        "deck-next",
-                        "Show next games",
-                        34.0,
-                        icon_chevron_right(16.0, FG),
-                        hero_glass,
-                    )
-                    .on_press_tx(move |s: &mut AppState, tx| {
-                        s.input_mode = InputMode::Pointer;
-                        s.page_deck(1.0, deck_total, tx);
-                    }),
+            rail = rail.child(
+                el().pin(None, Some(pager_y), Some(12.0), None).child(
+                    IconBtn::quiet("deck-next", "Show next games", icon_chevron_right(16.0, FG))
+                        .ground(ground)
+                        .on_press_tx(move |s: &mut AppState, tx| {
+                            s.input_mode = InputMode::Pointer;
+                            s.page_deck(1.0, deck_total, tx);
+                        }),
                 ),
             );
         }
-
-        col()
-            .w_full()
-            .min_h(DECK_CARD_H + 30.0)
-            .pb(12.0)
-            .child(deck_rail)
+        rail
     } else if s.refreshing && trimmed_query.is_empty() {
-        col().w_full().min_h(DECK_CARD_H + 30.0).pb(12.0)
+        el().w_full().h(cover_h + top_room + ring_room)
     } else {
         let empty_msg = if !trimmed_query.is_empty() {
             format!("No games match “{trimmed_query}”")
@@ -1314,18 +1162,19 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
         let mut actions = Vec::new();
         if !trimmed_query.is_empty() {
             actions.push(
-                Btn::quiet("home-empty-clear-search", "Clear search").on_press(
-                    |s: &mut AppState| {
+                Btn::quiet("home-empty-clear-search", "Clear search")
+                    .ground(ground)
+                    .on_press(|s: &mut AppState| {
                         s.library_search.text.clear();
                         s.library_search.sync_invariants();
                         s.library_search_open = false;
-                    },
-                ),
+                    }),
             );
         }
         col()
+            .key("home-deck-empty")
             .w_full()
-            .min_h(DECK_CARD_H + 30.0)
+            .h(cover_h + top_room + ring_room)
             .center()
             .child(empty_state(
                 empty_msg,
@@ -1336,17 +1185,131 @@ fn view_home_deck(s: &AppState, scale: f32) -> El {
             ))
     };
 
+    let lockup = active_game.map(|g| home_lockup(s, g, scale, vw, vh, ground));
+    let stage = col()
+        .key("home-stage")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pt(exo_kit::TOP_BAR_H)
+        .pb(HOME_BOTTOM - ring_room)
+        .justify_end()
+        .children(
+            library_refresh_notice(s, false, true)
+                .map(|n| el().w_full().px(PAGE_X).pb(24.0).child(n)),
+        )
+        .children(lockup)
+        .child(head.mb((DECK_HEAD_TO_COVERS - top_room).max(0.0)))
+        .child(lower);
+
     attach_portable_file_drop(
-        col()
-            .key("library-home-deck")
+        el().key("library-home-deck")
             .w_full()
             .h_full()
-            .gap(8.0)
             .fill(BG)
-            .child(stage)
-            .child(lower),
+            .child(ambient)
+            .child(stage),
         s,
     )
+}
+
+fn grid_chips(s: &AppState, snap: &crate::state::LibrarySnapshot) -> El {
+    let lib = &snap.library_indices;
+    let mut store_counts: Vec<(String, usize)> = Vec::new();
+    for &i in lib {
+        let store = &s.games[i].store;
+        if store.is_empty() {
+            continue;
+        }
+        match store_counts.iter_mut().find(|(k, _)| k == store) {
+            Some((_, n)) => *n += 1,
+            None => store_counts.push((store.clone(), 1)),
+        }
+    }
+    store_counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let installed = lib.iter().filter(|&&i| s.games[i].installed).count();
+    let mut inline: Vec<(LibraryChip, usize)> = Vec::new();
+    if snap.chip_options.contains(&LibraryChip::Installed) {
+        inline.push((LibraryChip::Installed, installed));
+    }
+    if store_counts.len() > 1 {
+        inline.extend(
+            store_counts
+                .into_iter()
+                .take(STORE_CHIPS_MAX)
+                .map(|(store, n)| (LibraryChip::Store(store), n)),
+        );
+    }
+    let all_on = s.filters.is_empty() && !s.library_show_hidden;
+    let mut chips =
+        vec![
+            Chip::new("all-games-chip-all", "All", all_on).on_press(|s: &mut AppState| {
+                s.filters.clear();
+                s.library_show_hidden = false;
+                s.lib.picked.clear();
+                s.bump_library_revision();
+            }),
+        ];
+    for (chip, count) in &inline {
+        let target = chip.clone();
+        chips.push(
+            Chip::new(
+                format!("all-games-chip-{}", chip.key()),
+                chip.label(),
+                s.filters.contains(chip),
+            )
+            .count(count.to_string())
+            .on_press(move |s: &mut AppState| toggle_filter(s, &target)),
+        );
+    }
+    let extra = s
+        .filters
+        .iter()
+        .filter(|f| !inline.iter().any(|(c, _)| c == *f))
+        .count();
+    let mut filters = Chip::new("all-games-filter", "Filters", extra > 0)
+        .role("button")
+        .aria_label(if extra > 0 {
+            format!("Filters, {extra}")
+        } else {
+            "Filters".to_string()
+        });
+    if extra > 0 {
+        filters = filters.count(extra.to_string());
+    }
+    chips.push(
+        filters
+            .build()
+            .expanded(s.library_filter_open)
+            .on_hover_change(|s: &mut AppState, inside, tx| {
+                if inside {
+                    s.warm_library_friends();
+                }
+                tx.live_only();
+            })
+            .on_press(|s: &mut AppState| {
+                s.warm_library_friends();
+                s.library_filter_open = !s.library_filter_open;
+            }),
+    );
+    row()
+        .key("all-games-chips")
+        .grow(1.0)
+        .w(0.0)
+        .min_w(0.0)
+        .ml(GRID_CHIPS_GAP - FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
+        .my(-FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
+        .py(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
+        .scroll_x()
+        .clip_fade_linear(0.0, 0.0, 24.0, 0.0)
+        .child(
+            row()
+                .role("tablist")
+                .label("Filter games")
+                .focus_group()
+                .px(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
+                .gap(CONTROL_GAP)
+                .center_y()
+                .children(chips),
+        )
 }
 
 fn view_all_games(s: &AppState, scale: f32) -> El {
@@ -1354,7 +1317,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     if snap.library_indices.is_empty() && snap.hidden_indices.is_empty() {
         return attach_portable_file_drop(library_empty_view(s), s);
     }
-
+    let (vw, _) = viewport(s);
     let heading = snap.view_heading;
     let shelf_note = snap.view_note;
     let total_library = snap.library_indices.len();
@@ -1362,249 +1325,112 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     let parsed = &snap.parsed_query;
     let total_tiles = snap.view_tiles.len();
 
-    let back_btn = Btn::quiet("all-games-back", "Back to Library")
-        .icon(icon_chevron_left(16.0, FG))
-        .on_press(|s: &mut AppState| s.close_all_games());
+    let back = IconBtn::quiet(
+        "all-games-back",
+        "Back to Library",
+        icon_chevron_left(16.0, FG),
+    )
+    .on_press(|s: &mut AppState| s.close_all_games());
 
-    let mut head_lead = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(10.0)
-        .center_y()
-        .child(back_btn);
-    if let Some(found) = found_count {
-        head_lead = head_lead.child(
-            el().h(26.0).px(10.0).center_y().radius(RADIUS_PILL).child(
-                text(format!("{found} of {total_library}"))
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            ),
-        );
-    }
-
-    let search_bar = el()
-        .key("all-games-search")
-        .w(380.0)
-        .min_w(180.0)
-        .max_w(380.0)
-        .child(
-            search_field(
-                "all-games-search-input",
-                &s.library_search,
-                "Search library",
-            )
-            .placeholder("Search library")
-            .clear_key("all-games-search-clear")
-            .clear_label("Clear search")
-            .on_edit_with_key(
-                |s: &mut AppState| &mut s.library_search,
-                |s: &mut AppState, ev, tx| {
-                    if ev.key == rune::Key::Escape && ev.mods == rune::Mods::default() {
-                        if !s.library_search.text.is_empty() {
-                            s.library_search.text.clear();
-                            s.library_search.sync_invariants();
-                            tx.focus("all-games-search-input", false);
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                },
-            ),
-        );
-
-    let filter_count = s.filters.len();
-    let filter_aria = if filter_count > 0 {
-        format!("Filter library ({filter_count})")
-    } else {
-        "Filter library".to_string()
-    };
-
-    let mut filter_btn = row()
-        .key("all-games-filter")
-        .role("button")
-        .label(filter_aria)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .h(32.0)
-        .pl(12.0)
-        .pr(if filter_count > 0 { 10.0 } else { 14.0 })
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(control_fill())
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .on_hover_change(|s: &mut AppState, inside, tx| {
-            if inside {
-                s.warm_library_friends();
+    let search = search_field(
+        "all-games-search-input",
+        &s.library_search,
+        "Search library",
+    )
+    .placeholder("Search your games")
+    .clear_key("all-games-search-clear")
+    .clear_label("Clear search")
+    .width(clamp_by(SEARCH_W, vw).round())
+    .on_edit_with_key(
+        |s: &mut AppState| &mut s.library_search,
+        |s: &mut AppState, ev, tx| {
+            if ev.key == rune::Key::Escape
+                && ev.mods == rune::Mods::default()
+                && !s.library_search.text.is_empty()
+            {
+                s.library_search.text.clear();
+                s.library_search.sync_invariants();
+                tx.focus("all-games-search-input", false);
+                true
+            } else {
+                false
             }
-            tx.live_only();
-        })
-        .on_press(|s: &mut AppState| {
-            s.warm_library_friends();
-            s.library_filter_open = !s.library_filter_open;
-        })
-        .child(icon_filter(16.0, FG))
-        .child(text("Filter").font(type_control()).color(FG));
-    if filter_count > 0 {
-        filter_btn = filter_btn.child(
-            el().key("all-games-filter-count")
-                .min_w(18.0)
-                .h(18.0)
-                .px(5.0)
-                .radius(RADIUS_PILL)
-                .center()
-                .fill(FG)
-                .child(
-                    text(filter_count.to_string())
-                        .font(type_detail().features("'tnum' 1"))
-                        .color(PRIMARY_FG),
-                ),
-        );
-    }
+        },
+    )
+    .key("all-games-search");
 
-    let sort_btn = select_trigger(
-        SelectTrigger::new("sort-cycle", "Sort library", s.sort.label())
-            .open(s.open_dropdown == Some(OpenDropdown::LibrarySort))
-            .gamepad_focus(s.input_mode == InputMode::Gamepad),
+    let sort = select_trigger(
+        SelectTrigger::new(
+            "sort-cycle",
+            format!("Sort, {}", s.sort.label()),
+            s.sort.label(),
+        )
+        .leading(Some(
+            text("Sort")
+                .font(rune::TextStyle {
+                    weight: 500.0,
+                    ..type_control()
+                })
+                .color(fg_secondary()),
+        ))
+        .open(s.open_dropdown == Some(OpenDropdown::LibrarySort))
+        .gamepad_focus(s.input_mode == InputMode::Gamepad),
         |s: &mut AppState, _| s.toggle_dropdown(OpenDropdown::LibrarySort),
     );
 
-    let more_btn = IconBtn::quiet(
-        "all-games-more-btn",
-        "Open library options",
-        icon_more_horiz(16.0, FG),
-    )
-    .on_press(|s: &mut AppState| {
-        let next = !s.library_more_open;
-        s.library_add_open = false;
-        s.library_more_open = next;
-    });
+    let more = ToolPill::new("all-games-more-btn", "More", icon_more_horiz(16.0, FG))
+        .expanded(s.library_more_open)
+        .on_press(|s: &mut AppState| {
+            let next = !s.library_more_open;
+            s.library_add_open = false;
+            s.library_more_open = next;
+        });
 
-    let add_btn = Btn::primary("all-games-add-btn", "Add game or folder")
-        .icon(icon_plus(14.0, PRIMARY_FG))
+    let add = ToolPill::new("all-games-add-btn", "Add a game", icon_plus(16.0, FG))
+        .expanded(s.library_add_open)
         .on_press(|s: &mut AppState| s.toggle_library_add());
 
-    let head = row()
-        .w_full()
-        .pt(7.0)
-        .px(PAGE_X)
-        .pb(15.0)
-        .gap(16.0)
-        .center_y()
-        .child(head_lead)
-        .child(search_bar)
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .justify_end()
-                .gap(8.0)
-                .center_y()
-                .child(filter_btn)
-                .child(sort_btn)
-                .child(more_btn)
-                .child(add_btn),
+    let mut notes: Vec<El> = Vec::new();
+    if let Some(found) = found_count {
+        let mut line = row()
+            .key("all-games-found")
+            .role("status")
+            .gap(LABEL_VALUE_GAP)
+            .center_y()
+            .flex_wrap()
+            .child(
+                text(format!("{found} of {total_library}"))
+                    .font(type_control())
+                    .color(FG),
+            );
+        if !parsed.understood.is_empty() {
+            line = line.child(
+                text(format!("· {}", parsed.understood.join(", ")))
+                    .font(type_detail())
+                    .color(fg_tertiary()),
+            );
+        }
+        line = line.child(
+            Btn::plain("active-chips-clear", "Clear search and filters")
+                .compact()
+                .on_press(|s: &mut AppState| {
+                    s.filters.clear();
+                    s.library_search.text.clear();
+                    s.library_search.sync_invariants();
+                    s.bump_library_revision();
+                }),
         );
-
-    let chips_bar =
-        if !s.library_show_hidden && (!s.filters.is_empty() || !parsed.understood.is_empty()) {
-            let mut items: Vec<El> = Vec::new();
-            for word in &parsed.understood {
-                items.push(
-                    row()
-                        .h(28.0)
-                        .px(10.0)
-                        .gap(5.0)
-                        .center_y()
-                        .radius(RADIUS_PILL)
-                        .child(icon_search(11.0, fg_secondary()))
-                        .child(text(word.clone()).font(type_detail()).color(fg_secondary())),
-                );
-            }
-            for chip in &s.filters {
-                let chip_rm = chip.clone();
-                items.push(
-                    row()
-                        .key(format!("active-chip-{}", chip.key()))
-                        .role("button")
-                        .label(format!("Remove {}", chip.label()))
-                        .focusable(true)
-                        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                        .cursor(Cursor::Pointer)
-                        .hit()
-                        .press_on_down()
-                        .press_scale(PRESS_SCALE)
-                        .h(28.0)
-                        .pl(12.0)
-                        .pr(8.0)
-                        .gap(6.0)
-                        .center_y()
-                        .radius(RADIUS_PILL)
-                        .fill(FG)
-                        .hover(primary_hover_fill())
-                        .press(primary_press_fill())
-                        .hover_motion(MOTION_IN, MOTION_OUT)
-                        .motion(MOTION_OUT)
-                        .on_press(move |s: &mut AppState| {
-                            s.filters.retain(|c| *c != chip_rm);
-                            s.bump_library_revision();
-                        })
-                        .child(text(chip.label()).font(type_detail()).color(PRIMARY_FG))
-                        .child(icon_close(11.0, PRIMARY_FG)),
-                );
-            }
-            if !s.filters.is_empty() {
-                items.push(
-                    Btn::quiet("active-chips-clear", "Clear search and filters")
-                        .compact()
-                        .on_press(|s: &mut AppState| {
-                            s.filters.clear();
-                            s.library_search.text.clear();
-                            s.library_search.sync_invariants();
-                            s.bump_library_revision();
-                        }),
-                );
-            }
-            Some(
-                row()
-                    .w_full()
-                    .mt(-8.0)
-                    .px(PAGE_X)
-                    .pb(16.0)
-                    .gap(6.0)
-                    .flex_wrap()
-                    .center_y()
-                    .children(items),
-            )
-        } else {
-            None
-        };
-
-    let shelf_head = row()
-        .w_full()
-        .h(37.0)
-        .pt(5.0)
-        .px(PAGE_X)
-        .pb(5.0)
-        .center_y()
-        .child(text(heading).font(type_title()).color(FG).truncate());
+        notes.push(line);
+    }
+    if let Some(n) = library_refresh_notice(s, false, false) {
+        notes.push(n);
+    }
 
     let visible_len = total_tiles.min(s.visible_limit);
-
     let grid = if visible_len == 0 {
         let note_text = shelf_note.unwrap_or("No games match").to_string();
         let mut actions = Vec::new();
-        if found_count.is_some() {
+        if found_count.is_some() || s.library_show_hidden {
             actions.push(Btn::quiet("reset-filters", "Show all games").on_press(
                 |s: &mut AppState| {
                     s.filters.clear();
@@ -1625,10 +1451,8 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
     } else {
         let grid_vp = if s.lib.grid_width > 0.0 {
             s.lib.grid_width
-        } else if s.chrome.top_bar_width > 0.0 {
-            s.chrome.top_bar_width
         } else {
-            1440.0
+            vw
         };
         let (grid_cols, card_w, _) = all_grid_metrics(grid_vp);
         let (card_w, card_h) = whole_px_tile(card_w, scale);
@@ -1638,9 +1462,7 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         col()
             .key("all-games-virtual-grid")
             .w_full()
-            .pt(8.0)
-            .px(PAGE_X)
-            .gap(ALL_GRID_GAP)
+            .gap(GRID_GAP_Y)
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
                 row_count,
@@ -1669,50 +1491,58 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
                             }
                             SnapshotTile::Game(gi) => {
                                 if let Some(g) = s.games.get(*gi) {
-                                    children
-                                        .push(all_games_poster_tile(g, card_w, card_h, s, scale));
+                                    children.push(grid_tile(g, card_w, card_h, s, scale));
                                 }
                             }
                         }
                     }
-                    row().w_full().gap(ALL_GRID_GAP).children(children)
+                    row().w_full().gap(GRID_GAP_X).children(children)
                 },
             )
     };
 
-    let mut page = col()
+    let more_tiles = (total_tiles > s.visible_limit).then(|| {
+        let remaining = total_tiles - s.visible_limit;
+        row().w_full().justify_center().child(
+            Btn::quiet(
+                "load-more-games",
+                format!("Show more ({remaining} remaining)"),
+            )
+            .aria_label("Show more games")
+            .on_press(|s: &mut AppState| s.visible_limit += 96),
+        )
+    });
+
+    let count = match found_count {
+        Some(found) => found,
+        None if s.library_show_hidden => snap.hidden_indices.len(),
+        None => total_library,
+    };
+    let page = page_frame(heading)
         .key("library-all-games")
-        .w_full()
-        .fill(BG)
-        .pt(70.0)
-        .pb(if s.lib.selecting { 96.0 } else { 48.0 })
+        .title_key("all-games-title")
+        .count(Some(count.to_string()))
+        .gap(GRID_GAP_Y)
+        .leading(back)
+        .status(grid_chips(s, &snap))
+        .action(search)
+        .action(sort)
+        .action(more)
+        .action(add)
+        .children(notes)
+        .child(grid)
+        .children(more_tiles)
+        .children(
+            s.lib
+                .selecting
+                .then(|| el().h(exo_kit::PENDING_BAR_H + 24.0)),
+        )
+        .build()
         .on_layout(|s: &mut AppState, rect| {
             if (s.lib.grid_width - rect[2]).abs() > 1.0 {
                 s.lib.grid_width = rect[2];
             }
-        })
-        .child(head)
-        .children(chips_bar)
-        .children(
-            library_refresh_notice(s, false, false)
-                .map(|n| el().w_full().px(PAGE_X).pb(10.0).child(n)),
-        )
-        .child(shelf_head)
-        .child(grid);
-
-    if total_tiles > s.visible_limit {
-        let remaining = total_tiles - s.visible_limit;
-        page = page.child(
-            row().w_full().justify_center().pt(16.0).child(
-                Btn::quiet(
-                    "load-more-games",
-                    format!("Show more ({remaining} remaining)"),
-                )
-                .aria_label("Show more games")
-                .on_press(|s: &mut AppState| s.visible_limit += 96),
-            ),
-        );
-    }
+        });
 
     attach_portable_file_drop(page, s)
 }
@@ -1728,6 +1558,9 @@ pub fn view(s: &AppState, scale: f32) -> El {
 #[cfg(test)]
 mod tests {
     use crate::shell;
+
+    const DECK_H: f32 = 292.0;
+    const DECK_W: f32 = 195.0;
     use crate::state::AppState;
     use rune::motion_gate::Run;
     use rune::render::{KIND_BACKDROP_BLUR, KIND_LIQUID_GLASS};
@@ -1811,6 +1644,186 @@ mod tests {
                 findings.is_empty(),
                 "library motion_gate findings (reduce_motion={reduce_motion}): {findings:?}"
             );
+        }
+    }
+
+    fn state_with_hero_art() -> AppState {
+        use crate::image_cache::{CacheRoom, bucket_dim};
+        use exo_rpc::remote_art;
+        let cache = rune::ImageCache::with_budget(std::sync::Arc::new(|| {}), 64 << 20);
+        let mut s = AppState::with_demo_games();
+        let url = "https://shared.fastly.steamstatic.com/flight_probe_hero.jpg";
+        s.games[0].hero_url = Some(url.into());
+        let hero = cache.rgba(64, 36, vec![180u8; 64 * 36 * 4]);
+        let _ = hero.wait();
+        let dim = bucket_dim(1920.0);
+        s.images.borrow_mut().insert(
+            format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(url)),
+            Some(hero),
+            CacheRoom::Library,
+            dim,
+            1.0,
+        );
+        s.image_cache = Some(cache);
+        s
+    }
+
+    #[test]
+    fn deck_cover_flies_into_the_game_page_hero() {
+        for reduce_motion in [false, true] {
+            let mut state = state_with_hero_art();
+            state.settings.reduce_motion = reduce_motion;
+            let id = state.games[0].id.clone();
+            let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
+            rt.set_system_reduced_motion(reduce_motion);
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let (cover, _) = rt.presented(&format!("tile-{id}")).expect("deck cover");
+            let (x, y) = rt.find("home-game-details").expect("Game details pill");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..3 {
+                rt.frame(1.0 / 60.0);
+            }
+            let hero_key = format!("ambient-hero-game-{id}");
+            let (early, _) = rt.presented(&hero_key).expect("game page hero art");
+            for _ in 0..60 {
+                rt.frame(1.0 / 60.0);
+            }
+            rt.settle_all();
+            rt.frame(1.0);
+            let (settled, _) = rt.presented(&hero_key).expect("settled hero art");
+            if reduce_motion {
+                assert!(
+                    (early[2] - settled[2]).abs() < 1.0 && (early[1] - settled[1]).abs() < 1.0,
+                    "reduced motion lands the hero in place: {early:?} vs {settled:?}"
+                );
+            } else {
+                assert!(
+                    early[2] < settled[2] - 200.0 && early[1] > settled[1] + 40.0,
+                    "the hero starts from the deck cover {cover:?}, not in place: early {early:?} settled {settled:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn deck_selection_ring_is_not_clipped_by_the_deck_track() {
+        for (w, h) in [(1280.0_f32, 800.0_f32), (1920.0, 1080.0), (1440.0, 900.0)] {
+            let mut state = AppState::with_demo_games();
+            state.chrome.top_bar_width = w;
+            state.chrome.window_height = h;
+            let id = state.selected_game_id.clone().expect("selected game");
+            let mut rt = Runtime::new(state, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let (track, _) = rt.presented("home-deck-track").expect("deck track");
+            let (ring, clip) =
+                exo_kit::ring_rect(&rt, &format!("tile-{id}")).expect("selected cover ring");
+            assert!(
+                clip[1] >= track[1] - 0.5 && clip[3] <= track[1] + track[3] + 0.5,
+                "{w}x{h}: the deck track clips its covers: clip {clip:?} track {track:?}"
+            );
+            assert!(
+                ring[0] >= clip[0] - 0.5
+                    && ring[1] >= clip[1] - 0.5
+                    && ring[0] + ring[2] <= clip[2] + 0.5
+                    && ring[1] + ring[3] <= clip[3] + 0.5,
+                "{w}x{h}: selection ring {ring:?} is cut by the deck clip {clip:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn grid_header_turns_to_glass_when_covers_scroll_under_it() {
+        let mut state = AppState::with_demo_games();
+        let template = state.games[0].clone();
+        for i in 0..40 {
+            let mut g = template.clone();
+            g.id = format!("demo:extra-{i}");
+            g.title = format!("Extra game {i}");
+            state.games.push(g);
+        }
+        state.library_all_games = true;
+        let mut rt = Runtime::new(state, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0);
+        let glass_key = "library-all-games-header-glass";
+        let (_, rest) = rt.presented(glass_key).expect("header glass layer");
+        assert!(rest < 0.05, "header is clear at rest: {rest}");
+        let gap_to_chips = |rt: &Runtime<AppState>, title_key: &str| {
+            let (title, _) = rt.presented(title_key).expect("header title");
+            let (chips, _) = rt.presented("all-games-chips").expect("filter chips");
+            (chips[0] - (title[0] + title[2]), title)
+        };
+        let (gap_rest, title_rest) = gap_to_chips(&rt, "library-all-games-header-title-full");
+        rt.update(|_, tx| tx.scroll_to_instant("library-all-games", 0.0, 300.0));
+        for i in 1..40 {
+            rt.frame(1.0 + f64::from(i) / 60.0);
+        }
+        rt.settle_all();
+        rt.frame(3.0);
+        let (_, scrolled) = rt.presented(glass_key).expect("header glass layer");
+        assert!(
+            scrolled > 0.95,
+            "header turns to glass once scrolled: {scrolled}"
+        );
+        let (gap_compact, title_compact) =
+            gap_to_chips(&rt, "library-all-games-header-title-compact");
+        assert!(
+            title_compact[2] < title_rest[2] - 20.0 && title_compact[3] < title_rest[3],
+            "the compact title lays out smaller: rest {title_rest:?} compact {title_compact:?}"
+        );
+        assert!(
+            (gap_compact - gap_rest).abs() < 1.0,
+            "the chips follow the compact title: gap {gap_rest} at rest, {gap_compact} scrolled"
+        );
+        let (header, _) = rt.presented("library-all-games-header").expect("header");
+        assert!(
+            (header[1] - exo_kit::TOP_BAR_H).abs() < 1.0,
+            "header sticks under the bar: {header:?}"
+        );
+    }
+
+    #[test]
+    fn library_controls_all_have_names() {
+        for view in ["home", "grid", "game"] {
+            let mut s = AppState::with_demo_games();
+            s.lib.gifts = vec![exo_rpc::StoreGift {
+                store: "steam".into(),
+                id: "g1".into(),
+                title: "Hades II".into(),
+                ..Default::default()
+            }];
+            match view {
+                "grid" => s.library_all_games = true,
+                "game" => {
+                    let id = s.games[0].id.clone();
+                    s.open_game_page(&id);
+                }
+                _ => {}
+            }
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let tree = rt.accessibility_tree();
+            let unnamed: Vec<String> = tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| {
+                    let role = format!("{:?}", n.role());
+                    matches!(role.as_str(), "Button" | "Tab" | "ComboBox" | "TextInput")
+                        && n.label().is_none_or(|l| l.trim().is_empty())
+                })
+                .map(|(id, n)| format!("{id:?} {:?}", n.role()))
+                .collect();
+            assert!(unnamed.is_empty(), "{view}: unnamed controls {unnamed:?}");
         }
     }
 
@@ -2031,7 +2044,7 @@ mod tests {
                         &s.games[0],
                         s,
                         1.0,
-                        [super::DECK_CARD_W, super::DECK_CARD_H],
+                        [DECK_W, DECK_H],
                         false,
                         true,
                         false,
@@ -2062,10 +2075,7 @@ mod tests {
         for scale in [1.0_f32, 1.25, 2.0] {
             let (buf, w) = painted_cover_corner(scale);
             let (x0, y0) = (8.0 * scale, 8.0 * scale);
-            let half = [
-                super::DECK_CARD_W * scale / 2.0,
-                super::DECK_CARD_H * scale / 2.0,
-            ];
+            let half = [DECK_W * scale / 2.0, DECK_H * scale / 2.0];
             let r = exo_kit::RADIUS_COVER * scale;
             let reach = (r * 1.6).ceil() as u32 + 2;
             let (mut partial, mut worst) = (0, 0.0_f32);
@@ -2089,10 +2099,7 @@ mod tests {
                 "scale {scale}: cover corner coverage is off the continuous curve by {worst:.3} \
                  (a corner masked twice squares its coverage; a dark margin in the art shows)"
             );
-            let (cw, ch) = (
-                (super::DECK_CARD_W * scale) as u32,
-                (super::DECK_CARD_H * scale) as u32,
-            );
+            let (cw, ch) = ((DECK_W * scale) as u32, (DECK_H * scale) as u32);
             let (x0, y0) = (x0 as u32, y0 as u32);
             let edge = (y0 + reach..y0 + ch - reach)
                 .map(|y| (x0, y))
@@ -2133,16 +2140,16 @@ mod tests {
     #[test]
     fn all_grid_metrics_scales_across_viewports_without_overflow() {
         for (vp, min_cols, max_cols) in [
-            (1280.0, 6, 8),
-            (1440.0, 7, 9),
-            (1920.0, 11, 11),
-            (2560.0, 12, 12),
+            (1280.0, 7, 7),
+            (1440.0, 8, 8),
+            (1920.0, 8, 8),
+            (2560.0, 10, 10),
             (3840.0, 12, 12),
         ] {
             let (cols, w, h) = super::all_grid_metrics(vp);
             assert!(cols >= min_cols && cols <= max_cols, "vp={vp} cols={cols}");
             let row_w =
-                cols as f32 * w + (cols - 1) as f32 * super::ALL_GRID_GAP + exo_kit::PAGE_X * 2.0;
+                cols as f32 * w + (cols - 1) as f32 * exo_kit::GRID_GAP_X + exo_kit::PAGE_X * 2.0;
             assert!(
                 row_w <= vp + 0.5,
                 "vp={vp} row_w={row_w} overflows viewport"
@@ -2299,9 +2306,11 @@ mod tests {
         let (first_rect, _) = rt.presented(&first_key).expect("first tile presented");
         let scroll_x = first_rect[0] + first_rect[2] - 16.0;
         rt.update(|_, tx| tx.scroll_to("home-deck-track", scroll_x, 0.0));
-        rt.frame(1.0 / 60.0);
+        for i in 2..60 {
+            rt.frame(f64::from(i) / 60.0);
+        }
         rt.settle_all();
-        rt.frame(1.0 / 60.0);
+        rt.frame(1.0);
 
         let (scrolled_rect, _) = rt
             .presented(&first_key)
@@ -2354,7 +2363,7 @@ mod tests {
         assert!(
             tree.nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("Show 1 gift") && n.is_expanded() == Some(false)),
+                .any(|(_, n)| n.label() == Some("1 gift") && n.is_expanded() == Some(false)),
             "gifts pill must expose expanded=false when closed"
         );
 
@@ -2377,7 +2386,7 @@ mod tests {
             !tree
                 .nodes
                 .iter()
-                .any(|(_, n)| n.label() == Some("Show 1 gift") && n.is_expanded() == Some(false)),
+                .any(|(_, n)| n.label() == Some("1 gift") && n.is_expanded() == Some(false)),
             "gifts pill must not remain expanded=false while gifts popover is open"
         );
         assert!(
@@ -2581,7 +2590,7 @@ mod tests {
         );
     }
 
-    const LIBRARY_GAME_PROOF_STACK_BYTES: usize = 5 * 1024 * 1024;
+    const LIBRARY_GAME_PROOF_STACK_BYTES: usize = 16 * 1024 * 1024;
 
     #[test]
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
@@ -2595,50 +2604,78 @@ mod tests {
             .expect("library game proof render");
     }
 
+    const PROOF_GAMES: [(&str, Option<&str>); 12] = [
+        ("Cyberpunk 2077", Some("1091500")),
+        ("Counter-Strike 2", Some("730")),
+        ("Elden Ring", Some("1245620")),
+        ("Valorant", None),
+        ("Ghost of Tsushima", Some("2215430")),
+        ("Sekiro: Shadows Die Twice", Some("814380")),
+        ("Apex Legends", Some("1172470")),
+        ("The Witcher 3: Wild Hunt", Some("292030")),
+        ("Red Dead Redemption 2", Some("1174180")),
+        ("God of War", Some("1593500")),
+        ("Black Myth: Wukong", Some("2358720")),
+        ("Rocket League", Some("252950")),
+    ];
+
+    const PROOF_EXTRA_GAMES: [(&str, &str); 24] = [
+        ("Hogwarts Legacy", "990080"),
+        ("Marvel's Spider-Man Remastered", "1817070"),
+        ("Marvel's Spider-Man: Miles Morales", "1817190"),
+        ("Lies of P", "1627720"),
+        ("Palworld", "1623730"),
+        ("Deadlock", "1422450"),
+        ("ARC Raiders", "1808500"),
+        ("Clair Obscur: Expedition 33", "1903340"),
+        ("Overwatch 2", "2357570"),
+        ("Lethal Company", "1966720"),
+        ("The Finals", "2073850"),
+        ("Monster Hunter Wilds", "2246340"),
+        ("Elden Ring Nightreign", "2622380"),
+        ("Stellar Blade", "3489700"),
+        ("Warframe", "230410"),
+        ("Dying Light", "239140"),
+        ("Subnautica", "264710"),
+        ("No Man's Sky", "275850"),
+        ("Rainbow Six Siege", "359550"),
+        ("Dead by Daylight", "381210"),
+        ("Borderlands 2", "49520"),
+        ("Left 4 Dead 2", "550"),
+        ("Terraria", "105600"),
+        ("Star Wars Jedi: Fallen Order", "1172380"),
+    ];
+
+    fn proof_file(dir: Option<&std::path::Path>, name: &str) -> Option<Vec<u8>> {
+        std::fs::read(dir?.join(name)).ok()
+    }
+
     fn render_library_game_proof_inner() {
         use crate::image_cache::{CacheRoom, bucket_dim};
-        use exo_rpc::{GameVariant, LibraryFolder, StoreGift, remote_art};
+        use exo_rpc::{GameVariant, InstallProgress, LibraryFolder, StoreGift, remote_art};
         use rune::ImageCache;
         use rune::render::{Gpu, Offscreen};
+        use std::path::PathBuf;
 
-        let out_dir = std::path::PathBuf::from(
+        let out_dir = PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let covers_dir = std::env::var_os("LOCALAPPDATA")
+            .map(|l| PathBuf::from(l).join("ExoLauncher").join("covers"));
+        let logos_dir = std::env::var_os("EXO_PROOF_LOGOS").map(PathBuf::from);
 
-        let make_art = |cache: &ImageCache,
-                        w: u32,
-                        h: u32,
-                        c0: [u8; 3],
-                        c1: [u8; 3],
-                        accent: [u8; 3]|
-         -> rune::Image {
+        let synthetic = |cache: &ImageCache, w: u32, h: u32, seed: usize| -> rune::Image {
+            let hue = [[34u8, 48, 86], [76, 36, 28], [24, 68, 64], [54, 28, 72]][seed % 4];
             let mut rgba = vec![0u8; (w * h * 4) as usize];
             for y in 0..h {
-                let ty = y as f32 / (h.max(1) - 1).max(1) as f32;
+                let ty = y as f32 / h.max(1) as f32;
                 for x in 0..w {
-                    let tx = x as f32 / (w.max(1) - 1).max(1) as f32;
-                    let diag = ((tx * 0.65 + ty * 0.35) * 6.0).sin() * 0.5 + 0.5;
-                    let dx = tx - 0.65;
-                    let dy = ty - 0.34;
-                    let glow = (1.0 - (dx * dx + dy * dy).sqrt() * 1.8).clamp(0.0, 1.0);
-                    let r = c0[0] as f32 * (1.0 - ty)
-                        + c1[0] as f32 * ty
-                        + accent[0] as f32 * glow * 0.6
-                        + diag * 14.0;
-                    let g = c0[1] as f32 * (1.0 - ty)
-                        + c1[1] as f32 * ty
-                        + accent[1] as f32 * glow * 0.6
-                        + diag * 12.0;
-                    let b = c0[2] as f32 * (1.0 - ty)
-                        + c1[2] as f32 * ty
-                        + accent[2] as f32 * glow * 0.6
-                        + diag * 16.0;
                     let idx = ((y * w + x) * 4) as usize;
-                    rgba[idx] = r.clamp(0.0, 255.0) as u8;
-                    rgba[idx + 1] = g.clamp(0.0, 255.0) as u8;
-                    rgba[idx + 2] = b.clamp(0.0, 255.0) as u8;
+                    for c in 0..3 {
+                        rgba[idx + c] = (f32::from(hue[c]) * (1.2 - ty)) as u8;
+                    }
                     rgba[idx + 3] = 255;
                 }
             }
@@ -2647,103 +2684,172 @@ mod tests {
             img
         };
 
-        let palettes: [([u8; 3], [u8; 3], [u8; 3]); 6] = [
-            ([34, 48, 86], [14, 20, 36], [240, 125, 65]),
-            ([54, 28, 72], [18, 12, 28], [200, 105, 245]),
-            ([24, 68, 64], [10, 26, 28], [75, 225, 180]),
-            ([76, 36, 28], [26, 14, 16], [250, 185, 65]),
-            ([28, 52, 88], [12, 20, 36], [85, 195, 255]),
-            ([62, 48, 26], [24, 18, 12], [235, 200, 95]),
-        ];
-
         let base_state = || {
-            let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 256 << 20);
+            let cache = ImageCache::with_budget(std::sync::Arc::new(|| {}), 512 << 20);
             let mut s = AppState::with_demo_games();
+            let decode = |bytes: Option<Vec<u8>>, dim: f32| {
+                bytes.and_then(|b| {
+                    let img = cache.load_capped(b, dim, 1.0);
+                    img.wait().ok()?;
+                    Some(img)
+                })
+            };
+            let template = s.games[1].clone();
+            for (n, (title, id)) in PROOF_EXTRA_GAMES.iter().enumerate() {
+                let mut g = template.clone();
+                g.id = format!("steam:{id}");
+                g.title = (*title).into();
+                g.installed = n % 3 != 2;
+                g.update_available = false;
+                g.playtime_minutes = ((n as u64 * 7919) % 9000) + 45;
+                g.size_bytes = Some(((n as u64 % 9) + 2) * 9_000_000_000);
+                s.games.push(g);
+            }
             for (i, g) in s.games.iter_mut().enumerate() {
-                let (c0, c1, ac) = palettes[i % palettes.len()];
-                let cover_url =
-                    format!("https://shared.fastly.steamstatic.com/proof_lib_cov_{i}.jpg");
-                let hero_url =
-                    format!("https://shared.fastly.steamstatic.com/proof_lib_hero_{i}.jpg");
+                let (title, app) = match PROOF_GAMES.get(i) {
+                    Some(&(title, app)) => (title.to_string(), app),
+                    None => (
+                        g.title.clone(),
+                        PROOF_EXTRA_GAMES
+                            .get(i - PROOF_GAMES.len())
+                            .map(|(_, id)| *id),
+                    ),
+                };
+                g.title = title;
+                let (cover_url, hero_url) = match app {
+                    Some(id) => (
+                        format!(
+                            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_600x900_2x.jpg"
+                        ),
+                        format!(
+                            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{id}/library_hero.jpg"
+                        ),
+                    ),
+                    None => (
+                        format!("https://shared.fastly.steamstatic.com/proof_cover_{i}.jpg"),
+                        format!("https://shared.fastly.steamstatic.com/proof_hero_{i}.jpg"),
+                    ),
+                };
                 g.cover_url = Some(cover_url.clone());
                 g.hero_url = Some(hero_url.clone());
-                if i >= 3 {
-                    g.installed = false;
-                }
-                let cov = make_art(&cache, 300, 450, c0, c1, ac);
-                let hero = make_art(&cache, 960, 540, c0, c1, ac);
+                let (cover_name, hero_name) = match app {
+                    Some(id) => (format!("{id}_2x.jpg"), format!("hero_steam_{id}.jpg")),
+                    None => (
+                        "riot_valorant_17b82b318fd17cfc.jpg".to_string(),
+                        "hero_riot_valorant.jpg".to_string(),
+                    ),
+                };
+                let cover = decode(proof_file(covers_dir.as_deref(), &cover_name), 480.0)
+                    .unwrap_or_else(|| synthetic(&cache, 300, 450, i));
+                let hero = (i < PROOF_GAMES.len())
+                    .then(|| decode(proof_file(covers_dir.as_deref(), &hero_name), 1920.0))
+                    .flatten();
                 for req in [256.0_f32, 480.0_f32] {
-                    let cdim = bucket_dim(req);
-                    let ckey = format!(
-                        "rem:{}@{cdim:.0}",
-                        remote_art::canonical_cache_key(&cover_url)
-                    );
+                    let dim = bucket_dim(req);
                     s.images.borrow_mut().insert(
-                        ckey,
-                        Some(cov.clone()),
+                        format!(
+                            "rem:{}@{dim:.0}",
+                            remote_art::canonical_cache_key(&cover_url)
+                        ),
+                        Some(cover.clone()),
                         CacheRoom::Library,
-                        cdim,
+                        dim,
                         1.0,
                     );
                 }
-                let hdim = bucket_dim(1920.0);
-                let hkey = format!(
-                    "rem:{}@{hdim:.0}",
-                    remote_art::canonical_cache_key(&hero_url)
-                );
-                s.images
-                    .borrow_mut()
-                    .insert(hkey, Some(hero), CacheRoom::Library, hdim, 1.0);
+                if let Some(hero) = hero {
+                    let dim = bucket_dim(1920.0);
+                    s.images.borrow_mut().insert(
+                        format!(
+                            "rem:{}@{dim:.0}",
+                            remote_art::canonical_cache_key(&hero_url)
+                        ),
+                        Some(hero),
+                        CacheRoom::Library,
+                        dim,
+                        1.0,
+                    );
+                }
+                if let (Some(id), Some(url)) = (app, g.steam_logo_url())
+                    && let Some(logo) = decode(
+                        proof_file(logos_dir.as_deref(), &format!("{id}.png")),
+                        640.0,
+                    )
+                {
+                    let dim = bucket_dim(640.0);
+                    s.images.borrow_mut().insert(
+                        format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&url)),
+                        Some(logo),
+                        CacheRoom::Library,
+                        dim,
+                        1.0,
+                    );
+                }
             }
+            s.games[21].id = "local:no-art".into();
+            s.games[21].title = "Untitled Goose Game".into();
+            s.games[21].cover_url = None;
+            s.games[21].hero_url = None;
+            s.games[2].last_played_utc = Some("2026-11-29T18:00:00Z".into());
+            s.games[0].last_played_utc = Some("2026-11-26T20:00:00Z".into());
+            s.games[5].last_played_utc = Some("2026-11-27T20:00:00Z".into());
+            s.recent_ids = vec![
+                s.games[2].id.clone(),
+                s.games[0].id.clone(),
+                s.games[4].id.clone(),
+                s.games[5].id.clone(),
+                s.games[9].id.clone(),
+                s.games[7].id.clone(),
+                s.games[1].id.clone(),
+                s.games[10].id.clone(),
+            ];
+            s.selected_game_id = Some(s.games[2].id.clone());
             let g0 = s.games[0].id.clone();
-            let g1 = s.games[1].id.clone();
-            let g2 = s.games[2].id.clone();
+            let g4 = s.games[4].id.clone();
+            let g7 = s.games[7].id.clone();
             s.settings.library_folders = vec![LibraryFolder {
                 id: "f1".into(),
-                name: "Favorites".into(),
-                color: Some("blue".into()),
+                name: "Souls-likes".into(),
+                color: Some("orange".into()),
                 sort: Some("folder".into()),
                 art: None,
-                games: vec![g0, g1, g2],
-            }];
-            s.lib.gifts = vec![StoreGift {
-                store: "steam".into(),
-                id: "g1".into(),
-                title: "Hades II".into(),
-                sender: Some("Alex".into()),
-                message: Some("Happy birthday! Let’s play tonight.".into()),
-                ..Default::default()
+                games: vec![g0, g4, g7],
             }];
             s.image_cache = Some(cache);
+            s.bump_library_revision();
             s
         };
 
         let gpu = Gpu::headless();
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
-        let mut capture = |name: String, mut state: AppState, (w, h): (u32, u32), scroll_y: f32| {
-            state.chrome.top_bar_width = w as f32;
-            state.chrome.window_height = h as f32;
+        let mut capture = |name: String,
+                           mut state: AppState,
+                           (lw, lh): (u32, u32),
+                           scale: f32,
+                           act: &dyn Fn(&mut Runtime<AppState>)| {
+            state.chrome.top_bar_width = lw as f32;
+            state.chrome.window_height = lh as f32;
+            let (w, h) = (
+                (lw as f32 * scale).round() as u32,
+                (lh as f32 * scale).round() as u32,
+            );
             let text_sys =
                 rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES);
             let mut rt = Runtime::with_text(
                 state,
                 shell::view,
-                (w as f32, h as f32),
-                Env::new(true, 1.0),
+                (lw as f32, lh as f32),
+                Env::new(true, scale),
                 text_sys,
             );
             exo_kit::proof::as_window(&mut rt);
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
-            if scroll_y > 0.0 {
-                rt.update(|_, tx| {
-                    tx.scroll_to_instant("room-library", 0.0, scroll_y);
-                });
-            }
             rt.frame(2.0 / 60.0);
-            rt.settle_all();
-            rt.frame(3.0 / 60.0);
+            act(&mut rt);
             renderer.set_srgb_blend(rt.srgb_blend());
             renderer.set_fade_stops(rt.fade_stops());
             renderer.set_max_backdrop_blurs(rt.max_backdrop_blurs());
@@ -2766,79 +2872,157 @@ mod tests {
             image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
                 .expect("save proof png");
         };
+        let settle = |rt: &mut Runtime<AppState>| {
+            for i in 3..40 {
+                rt.frame(f64::from(i) / 60.0);
+            }
+            rt.settle_all();
+            rt.frame(1.0);
+        };
+        let scroll = |key: &'static str, y: f32| {
+            move |rt: &mut Runtime<AppState>| {
+                rt.update(|_, tx| tx.scroll_to_instant(key, 0.0, y));
+                for i in 3..40 {
+                    rt.frame(f64::from(i) / 60.0);
+                }
+                rt.settle_all();
+                rt.frame(1.0);
+            }
+        };
 
+        let only = std::env::var("EXO_PROOF_ONLY").ok();
+        let wanted = |name: &str| only.as_deref().is_none_or(|o| name.contains(o));
         for size in [(1920u32, 1080u32), (1280u32, 800u32)] {
             let tag = format!("{}x{}", size.0, size.1);
+            let mut shots: Vec<(&str, AppState, Box<dyn Fn(&mut Runtime<AppState>)>)> = Vec::new();
 
-            capture(format!("proof-lib-home-{tag}.png"), base_state(), size, 0.0);
+            shots.push(("home", base_state(), Box::new(settle)));
 
-            let mut all = base_state();
-            all.library_all_games = true;
-            capture(format!("proof-lib-all-games-{tag}.png"), all, size, 0.0);
+            let mut title = base_state();
+            title.selected_game_id = Some(title.games[3].id.clone());
+            title.recent_ids.insert(0, title.games[3].id.clone());
+            title.bump_library_revision();
+            shots.push(("home-title", title, Box::new(settle)));
+
+            let mut more = base_state();
+            more.library_more_open = true;
+            shots.push(("home-more", more, Box::new(settle)));
+
+            let mut add = base_state();
+            add.library_add_open = true;
+            shots.push(("home-add", add, Box::new(settle)));
+
+            let mut search = base_state();
+            search.library_search_open = true;
+            search.library_search = rune::TextEdit::new("zzq");
+            search.bump_library_revision();
+            shots.push(("home-search-empty", search, Box::new(settle)));
+
+            let mut gifts = base_state();
+            gifts.lib.gifts = vec![StoreGift {
+                store: "steam".into(),
+                id: "g1".into(),
+                title: "Hades II".into(),
+                sender: Some("Mira".into()),
+                message: Some("Happy birthday! Let’s play tonight.".into()),
+                ..Default::default()
+            }];
+            gifts.lib.gifts_open = true;
+            shots.push(("home-gifts", gifts, Box::new(settle)));
+
+            let mut transfer = base_state();
+            transfer.games[2].update_available = true;
+            transfer.install_progress = Some(InstallProgress {
+                game_id: Some(transfer.games[2].id.clone()),
+                phase: "downloading".into(),
+                percent: 42.0,
+                bytes_downloaded: 4_200_000_000,
+                bytes_to_download: 10_000_000_000,
+                bytes_per_second: 48_000_000,
+                can_cancel: true,
+                is_active: true,
+                ..Default::default()
+            });
+            shots.push(("home-transfer", transfer, Box::new(settle)));
+
+            let mut grid = base_state();
+            grid.library_all_games = true;
+            shots.push(("grid", grid, Box::new(settle)));
+
+            let mut scrolled = base_state();
+            scrolled.library_all_games = true;
+            shots.push((
+                "grid-scrolled-hover",
+                scrolled,
+                Box::new(move |rt: &mut Runtime<AppState>| {
+                    scroll("library-all-games", 240.0)(rt);
+                    let (vw, vh) = (rt.state.chrome.top_bar_width, rt.state.chrome.window_height);
+                    rt.pointer_move(vw * 0.47, vh * 0.66);
+                    for _ in 0..30 {
+                        rt.frame(1.0 / 60.0);
+                    }
+                }),
+            ));
+
+            let mut key_focus = base_state();
+            key_focus.library_all_games = true;
+            let focus_key = format!("tile-{}", key_focus.games[5].id);
+
+            shots.push((
+                "grid-key-focus",
+                key_focus,
+                Box::new(move |rt: &mut Runtime<AppState>| {
+                    settle(rt);
+                    rt.update(|_, tx| tx.focus(focus_key.clone(), true));
+                    for _ in 0..30 {
+                        rt.frame(1.0 / 60.0);
+                    }
+                }),
+            ));
+
+            let mut focus = base_state();
+            focus.library_all_games = true;
+            focus.input_mode = crate::state::InputMode::Gamepad;
+            focus.lib.grid_focused_id = Some(focus.games[2].id.clone());
+            shots.push(("grid-pad-focus", focus, Box::new(settle)));
 
             let mut filt = base_state();
             filt.library_all_games = true;
             filt.library_filter_open = true;
             filt.filters.push(crate::state::LibraryChip::Installed);
-            capture(format!("proof-lib-filter-{tag}.png"), filt, size, 0.0);
+            filt.bump_library_revision();
+            shots.push(("grid-filter", filt, Box::new(settle)));
+
+            let mut select = base_state();
+            select.library_all_games = true;
+            select.enter_select_mode();
+            for i in [1usize, 4, 6] {
+                let id = select.games[i].id.clone();
+                select.toggle_pick_game(&id, false);
+            }
+            shots.push(("grid-select", select, Box::new(settle)));
+
+            let mut none = base_state();
+            none.library_all_games = true;
+            none.library_search = rune::TextEdit::new("zzq");
+            none.bump_library_revision();
+            shots.push(("grid-empty", none, Box::new(settle)));
 
             let mut fpanel = base_state();
             fpanel.library_all_games = true;
             fpanel.open_folder_panel("f1", false);
-            capture(
-                format!("proof-lib-folder-panel-{tag}.png"),
-                fpanel,
-                size,
-                0.0,
-            );
+            shots.push(("folder-panel", fpanel, Box::new(settle)));
 
-            let mut fsheet = base_state();
-            fsheet.library_all_games = true;
-            fsheet.open_edit_folder_sheet("f1");
-            capture(
-                format!("proof-lib-folder-sheet-{tag}.png"),
-                fsheet,
-                size,
-                0.0,
-            );
-
-            let mut fcrop = base_state();
-            fcrop.library_all_games = true;
-            fcrop.open_edit_folder_sheet("f1");
-            let fid = fcrop.lib.folder_sheet.as_ref().unwrap().id.clone();
-            let mut crop_rgba = vec![0u8; 400 * 300 * 4];
-            for y in 0..300u32 {
-                for x in 0..400u32 {
-                    let idx = ((y * 400 + x) * 4) as usize;
-                    crop_rgba[idx] = (40 + (x * 180 / 400)) as u8;
-                    crop_rgba[idx + 1] = (60 + (y * 140 / 300)) as u8;
-                    crop_rgba[idx + 2] = 175;
-                    crop_rgba[idx + 3] = 255;
-                }
-            }
-            fcrop.land_folder_cropper_image(fid, Ok((400, 300, crop_rgba)));
-            capture(
-                format!("proof-lib-folder-cropper-{tag}.png"),
-                fcrop,
-                size,
-                0.0,
-            );
-
-            let mut gifts = base_state();
-            gifts.lib.gifts_open = true;
-            capture(format!("proof-lib-gifts-{tag}.png"), gifts, size, 0.0);
-
-            let mut pal = base_state();
-            pal.palette_open = true;
-            capture(format!("proof-lib-palette-{tag}.png"), pal, size, 0.0);
+            let mut game = base_state();
+            game.open_game_page(&game.games[5].id.clone());
+            shots.push(("game", game, Box::new(settle)));
 
             let mut gp = base_state();
             gp.games[0].family_shared = true;
-            gp.games[0].shared_by = Some("Alex".into());
-            gp.games[0].last_played_utc = Some("2026-11-26T18:00:00Z".into());
+            gp.games[0].shared_by = Some("Mira".into());
             gp.games[0].variants = vec![
                 GameVariant {
-                    id: "demo:cyberpunk".into(),
+                    id: gp.games[0].id.clone(),
                     store: "steam".into(),
                     installed: true,
                     owned: true,
@@ -2853,20 +3037,120 @@ mod tests {
                     ..Default::default()
                 },
             ];
-            gp.open_game_page("demo:cyberpunk");
-            capture(format!("proof-lib-game-top-{tag}.png"), gp, size, 0.0);
+            gp.open_game_page(&gp.games[0].id.clone());
+            shots.push((
+                "game-props",
+                gp,
+                Box::new(scroll("room-library-scroll", 420.0)),
+            ));
 
-            let mut gp_props = base_state();
-            gp_props.games[0].family_shared = true;
-            gp_props.games[0].shared_by = Some("Alex".into());
-            gp_props.open_game_page("demo:cyberpunk");
-            gp_props.select_props_section(crate::game_actions::PropsSectionId::Files, 1);
-            capture(
-                format!("proof-lib-game-props-{tag}.png"),
-                gp_props,
-                size,
-                420.0,
-            );
+            let mut gp_files = base_state();
+            gp_files.open_game_page(&gp_files.games[5].id.clone());
+            gp_files.select_props_section(crate::game_actions::PropsSectionId::Files, 1);
+            shots.push((
+                "game-files",
+                gp_files,
+                Box::new(scroll("room-library-scroll", 420.0)),
+            ));
+
+            let mut gtransfer = base_state();
+            gtransfer.install_progress = Some(InstallProgress {
+                game_id: Some(gtransfer.games[8].id.clone()),
+                phase: "downloading".into(),
+                percent: 63.0,
+                bytes_downloaded: 76_000_000_000,
+                bytes_to_download: 120_000_000_000,
+                bytes_per_second: 52_000_000,
+                can_cancel: true,
+                is_active: true,
+                ..Default::default()
+            });
+            gtransfer.open_game_page(&gtransfer.games[8].id.clone());
+            shots.push(("game-transfer", gtransfer, Box::new(settle)));
+
+            let mut gloading = base_state();
+            gloading.open_game_page(&gloading.games[9].id.clone());
+            gloading.game_props = None;
+            gloading.game_extras = None;
+            shots.push(("game-loading", gloading, Box::new(settle)));
+
+            if size.1 == 800 {
+                let mut empty = base_state();
+                empty.games.clear();
+                empty.bump_library_revision();
+                shots.push(("empty", empty, Box::new(settle)));
+
+                let mut err = base_state();
+                err.games.clear();
+                err.lib.library_error = Some("The Exo host stopped answering.".into());
+                err.bump_library_revision();
+                shots.push(("error", err, Box::new(settle)));
+
+                let mut loading = base_state();
+                loading.games.clear();
+                loading.refreshing = true;
+                loading.bump_library_revision();
+                shots.push(("loading", loading, Box::new(settle)));
+            }
+
+            if size.0 == 1920 {
+                let fly = |rt: &mut Runtime<AppState>| {
+                    for _ in 0..40 {
+                        rt.frame(1.0 / 60.0);
+                    }
+                    rt.settle_all();
+                    rt.frame(1.0);
+                    if let Some((x, y)) = rt.find("home-game-details") {
+                        rt.pointer_move(x, y);
+                        rt.pointer_down(x, y);
+                        rt.pointer_up(x, y);
+                    }
+                    for _ in 0..5 {
+                        rt.frame(1.0 / 60.0);
+                    }
+                };
+                shots.push(("flight-mid", base_state(), Box::new(fly)));
+            }
+
+            for (name, state, act) in shots {
+                let file = format!("proof-lib-{name}-{tag}.png");
+                if wanted(&file) {
+                    capture(file, state, size, 1.0, act.as_ref());
+                }
+            }
+
+            if size.1 == 800 && wanted("125") {
+                let large = || {
+                    let mut s = base_state();
+                    s.settings.text_size = Some("large".into());
+                    s
+                };
+                capture(
+                    format!("proof-lib-home-125-{tag}.png"),
+                    large(),
+                    size,
+                    1.25,
+                    &settle,
+                );
+                let mut game = large();
+                game.open_game_page(&game.games[5].id.clone());
+                capture(
+                    format!("proof-lib-game-125-{tag}.png"),
+                    game,
+                    size,
+                    1.25,
+                    &settle,
+                );
+                let mut grid = large();
+                grid.library_all_games = true;
+                capture(
+                    format!("proof-lib-grid-125-{tag}.png"),
+                    grid,
+                    size,
+                    1.25,
+                    &settle,
+                );
+            }
         }
     }
 
@@ -3952,7 +4236,7 @@ mod tests {
 
         let visible_captions = |rt: &Runtime<AppState>, gid: &str| -> Vec<String> {
             let cap = format!("tile-caption-{gid}");
-            let plate = format!("tile-plate-{gid}");
+            let plate = format!("tile-{gid}-veil");
             let elems = rt.elements();
             [cap, plate]
                 .into_iter()
@@ -3972,15 +4256,37 @@ mod tests {
                 .cover_image_sized(&rt.state.games[0], 245.45, 1.0)
                 .map(|i| i.is_ready())
         );
-        assert_eq!(
-            visible_captions(&rt, &cover_uninstalled_id),
-            vec![format!("tile-caption-{cover_uninstalled_id}")],
-            "uninstalled tile with cover should show only normal caption at rest"
+        assert!(
+            visible_captions(&rt, &cover_uninstalled_id).is_empty(),
+            "an uninstalled tile with cover art shows no title at rest: the title lives in the hover veil"
         );
         assert_eq!(
             visible_captions(&rt, &nocover_uninstalled_id),
             vec![format!("tile-caption-{nocover_uninstalled_id}")],
-            "uninstalled tile without cover should show only fallback caption at rest"
+            "a tile without cover art shows its title on the neutral placeholder at rest"
+        );
+        let with_art: Vec<String> = rt
+            .state
+            .games
+            .iter()
+            .filter(|g| g.cover_url.is_some())
+            .map(|g| g.id.clone())
+            .collect();
+        for gid in &with_art {
+            assert!(
+                visible_captions(&rt, gid).is_empty(),
+                "{gid}: covers with art never caption at rest, installed or not"
+            );
+        }
+        let (cap_rect, _) = rt
+            .presented(&format!("tile-caption-text-{nocover_uninstalled_id}"))
+            .expect("placeholder title");
+        let (tile_rect, _) = rt
+            .presented(&format!("tile-{nocover_uninstalled_id}"))
+            .expect("placeholder tile");
+        assert!(
+            ((cap_rect[1] + cap_rect[3] * 0.5) - (tile_rect[1] + tile_rect[3] * 0.5)).abs() < 1.0,
+            "the placeholder title is centred: caption {cap_rect:?} tile {tile_rect:?}"
         );
 
         let mut t = 3.0_f64;
@@ -4003,7 +4309,7 @@ mod tests {
 
             assert_eq!(
                 visible_captions(&rt, gid),
-                vec![format!("tile-plate-{gid}")],
+                vec![format!("tile-{gid}-veil")],
                 "while hovering {gid} only the hover caption plate should be presented visibly"
             );
         }
@@ -4119,50 +4425,88 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let tree = rt.accessibility_tree();
-        for label in [
-            "Filter library",
-            "Open library options",
-            "Add game or folder",
-        ] {
+        let button = |rt: &Runtime<AppState>, label: &str| -> Option<bool> {
+            let tree = rt.accessibility_tree();
             let (_, node) = tree
                 .nodes
                 .iter()
                 .find(|(_, n)| {
                     n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
                 })
-                .unwrap_or_else(|| panic!("missing All games header button {label}"));
+                .unwrap_or_else(|| panic!("missing Library button named {label}"));
             assert!(
                 node.supports_action(rune::accesskit::Action::Click),
                 "{label} must support Click/Invoke"
             );
-            assert!(
-                node.is_expanded().is_none(),
-                "{label} must not set expanded state that suppresses UIA InvokePattern"
+            node.is_expanded()
+        };
+        let menu_buttons: [(&str, fn(&mut AppState)); 3] = [
+            ("Filters", |s| s.library_filter_open = true),
+            ("More", |s| s.library_more_open = true),
+            ("Add a game", |s| s.library_add_open = true),
+        ];
+        for (label, open) in menu_buttons {
+            assert_eq!(
+                button(&rt, label),
+                Some(false),
+                "{label} opens a menu, so it exposes collapsed while closed"
             );
+            rt.update(|s, _| open(s));
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            let tree = rt.accessibility_tree();
+            let trigger = tree.nodes.iter().find(|(_, n)| {
+                n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
+            });
+            match trigger {
+                Some((_, n)) => assert_eq!(
+                    n.is_expanded(),
+                    Some(true),
+                    "{label} exposes expanded while its menu is open"
+                ),
+                None => assert!(
+                    tree.nodes.iter().any(|(_, n)| {
+                        matches!(
+                            n.role(),
+                            rune::accesskit::Role::Dialog | rune::accesskit::Role::Menu
+                        )
+                    }),
+                    "{label} opens a modal menu or popover that takes over the accessibility tree"
+                ),
+            }
+            rt.update(|s, _| {
+                s.library_filter_open = false;
+                s.library_more_open = false;
+                s.library_add_open = false;
+            });
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
         }
+        assert_eq!(
+            button(&rt, "Back to Library"),
+            None,
+            "Back opens no menu and carries no expanded state"
+        );
 
         let mut s_home = AppState::with_demo_games();
         s_home.room = crate::state::Room::Library;
         s_home.library_all_games = false;
+        let total = s_home.games.len();
         let mut rt_home = Runtime::new(s_home, shell::view, (1440.0, 900.0), Env::new(true, 1.0));
         rt_home.frame(0.0);
         rt_home.settle_all();
         rt_home.frame(1.0 / 60.0);
-        let home_tree = rt_home.accessibility_tree();
-        for label in ["Open library options", "Add game or folder"] {
-            let (_, node) = home_tree
-                .nodes
-                .iter()
-                .find(|(_, n)| {
-                    n.role() == rune::accesskit::Role::Button && n.label() == Some(label)
-                })
-                .unwrap_or_else(|| panic!("missing Library home button {label}"));
-            assert!(node.supports_action(rune::accesskit::Action::Click));
-            assert!(node.is_expanded().is_none());
+        for label in ["More", "Add a game"] {
+            assert_eq!(button(&rt_home, label), Some(false));
+        }
+        for label in ["Search", "Game details", &format!("All games, {total}")] {
+            assert_eq!(
+                button(&rt_home, label),
+                None,
+                "{label} opens no menu and carries no expanded state"
+            );
         }
     }
-
     #[test]
     fn library_home_tiles_expose_invoke_pattern_and_select_without_launching() {
         let mut s = AppState::with_demo_games();

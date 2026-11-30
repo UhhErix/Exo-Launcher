@@ -4,18 +4,13 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, CONTROL_GAP, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow, MOTION_IN,
-    MOTION_OUT, Material, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SelectTrigger, Switch,
-    TRANSPARENT, Tone, bad, fg_secondary, focus_ring_color, good, hairline, hover_fill,
-    icon_chevron_right, list_section, modal_host, pressed_fill, scaled, select_trigger,
-    status_text, type_body, type_detail, type_section, type_title,
+    Btn, CONTROL_GAP, DISABLED_ALPHA, FG, LIST_ROW_PAD_X, ListRow, MOTION_IN, MOTION_OUT, Material,
+    PANEL_ROW_PAD_Y, RADIUS_FIELD, ROW_GAP, ROW_MIN_H, ROW_PRESS_SCALE, SelectTrigger, Switch,
+    TRANSPARENT, Tone, bad, fg_secondary, good, hover_fill, icon_chevron_right, list_section,
+    modal_host, pressed_fill, scaled, status_text, type_body, type_detail, type_row_title,
 };
 use exo_rpc::Game;
-use rune::{Cursor, El, SpringPair, Transition, col, el, row, text};
-
-fn game_glass_card() -> El {
-    col().w_full().min_w(0.0).clip_rounded(RADIUS_RAISED)
-}
+use rune::{Cursor, El, SpringPair, Transition, col, row, text};
 
 fn word_color(word: &LineWord) -> rune::Color {
     if word.bad {
@@ -42,7 +37,7 @@ fn word_transition() -> Transition {
 fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El {
     let mut copy = col().grow(1.0).min_w(0.0).gap(3.0).child(
         text(name.to_string())
-            .font(type_section())
+            .font(type_row_title())
             .color(FG)
             .w_full()
             .wrap(),
@@ -59,21 +54,15 @@ fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El
                 .transition(word_transition()),
         );
     }
-    el().w_full()
-        .py(6.0)
-        .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-        .child(
-            row()
-                .w_full()
-                .min_h(49.0)
-                .py(6.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(copy)
-                .children(right),
-        )
+    row()
+        .w_full()
+        .min_h(ROW_MIN_H)
+        .py(PANEL_ROW_PAD_Y)
+        .gap(ROW_GAP)
+        .justify_between()
+        .center_y()
+        .child(copy)
+        .children(right)
 }
 
 struct PerfActionSpec<'a> {
@@ -101,7 +90,7 @@ fn perf_action_row(
     } = spec;
     let mut copy = col().grow(1.0).min_w(0.0).gap(3.0).child(
         text(name.to_string())
-            .font(type_section())
+            .font(type_row_title())
             .color(FG)
             .w_full()
             .wrap(),
@@ -134,13 +123,20 @@ fn perf_action_row(
         .label(name.to_string())
         .grow(1.0)
         .min_w(0.0)
-        .min_h(49.0)
-        .py(6.0)
-        .px(10.0)
-        .gap(12.0)
+        .min_h(ROW_MIN_H - 2.0 * ROW_INSET_Y)
+        .py(PANEL_ROW_PAD_Y - ROW_INSET_Y)
+        .ml(-LIST_ROW_PAD_X)
+        .mr(if control.is_none() {
+            -LIST_ROW_PAD_X
+        } else {
+            0.0
+        })
+        .pl(LIST_ROW_PAD_X)
+        .pr(LIST_ROW_PAD_X)
+        .gap(ROW_GAP)
         .justify_between()
         .center_y()
-        .radius(RADIUS_SMALL)
+        .radius(RADIUS_FIELD)
         .fill(if armed_question.is_some() {
             hover_fill()
         } else {
@@ -156,33 +152,31 @@ fn perf_action_row(
         })
         .motion(MOTION_OUT);
     if !disabled {
-        btn = btn
-            .press_on_down()
-            .press_scale(ROW_PRESS_SCALE)
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .on_press_tx(on_press);
+        btn = exo_kit::focus_rings(
+            btn.press_on_down()
+                .press_scale(ROW_PRESS_SCALE)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(MOTION_IN, MOTION_OUT),
+            RADIUS_FIELD,
+        )
+        .on_press_tx(on_press);
     } else {
         btn = btn.opacity(DISABLED_ALPHA);
     }
     btn = btn.child(copy).children(trailing_icon);
-    el().w_full()
-        .py(6.0)
-        .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .center_y()
-                .child(btn)
-                .children(control),
-        )
+    row()
+        .w_full()
+        .py(ROW_INSET_Y)
+        .gap(ROW_GAP)
+        .center_y()
+        .child(btn)
+        .children(control)
 }
 
-pub fn performance_card(s: &AppState, game: &Game) -> El {
+const ROW_INSET_Y: f32 = 4.0;
+
+pub fn performance_rows(s: &AppState, game: &Game) -> Vec<El> {
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let mut rows: Vec<El> = Vec::new();
 
@@ -249,11 +243,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
     }
 
     if s.game_frame_gen.is_some() || game.installed {
-        rows.push(
-            el().w_full()
-                .min_h(62.0)
-                .child(crate::frame_gen_row::view(s, game)),
-        );
+        rows.push(crate::frame_gen_row::view(s, game));
     } else if let Some(ref fg) = s.game_page.frame_gen {
         if !fg.ok {
             rows.push(perf_reading_row(
@@ -301,6 +291,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
             });
             let right = if off {
                 Btn::quiet("gp-hdr-turn-on", "Turn on HDR")
+                    .ground(exo_kit::Ground::Glass)
                     .compact()
                     .disabled(s.game_page.hdr_busy)
                     .on_press(|st: &mut AppState| st.turn_on_hdr_for_games())
@@ -310,7 +301,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                     "off" => "Never",
                     _ => "Auto",
                 };
-                select_trigger(
+                crate::game_props::glass_select(
                     SelectTrigger::new("gp-hdr-select", "HDR while playing", mode_label)
                         .open(s.open_dropdown == Some(OpenDropdown::GameHdrMode))
                         .disabled(s.game_page.hdr_busy)
@@ -379,7 +370,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                     "borderless" => "Borderless",
                     _ => "Set elsewhere",
                 };
-                select_trigger(
+                crate::game_props::glass_select(
                     SelectTrigger::new("gp-display-mode-select", "Window mode", label)
                         .open(s.open_dropdown == Some(OpenDropdown::GameDisplayMode))
                         .disabled(s.game_page.settings_working || running)
@@ -453,7 +444,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 .gpu_error
                 .as_ref()
                 .map(|e| LineWord::bad(e.clone()));
-            let trigger = select_trigger(
+            let trigger = crate::game_props::glass_select(
                 SelectTrigger::new("gp-intel-fg-select", "XeSS frame generation", label)
                     .open(s.open_dropdown == Some(OpenDropdown::GameIntelFrameGen))
                     .disabled(s.game_page.gpu_busy)
@@ -480,17 +471,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
         };
         rows.push(perf_reading_row(msg, None, None));
     }
-
-    game_glass_card()
-        .key("gp-perf-card")
-        .child(
-            el().w_full().pt(18.0).px(20.0).pb(14.0).child(
-                text("Performance and graphics")
-                    .font(type_title())
-                    .color(FG),
-            ),
-        )
-        .children(rows)
+    rows
 }
 
 pub fn perf_sheet_overlay(s: &AppState, game: &Game) -> Option<El> {

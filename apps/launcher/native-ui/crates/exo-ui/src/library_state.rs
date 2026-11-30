@@ -1106,21 +1106,6 @@ pub fn format_bytes_short(bytes: u64) -> String {
     }
 }
 
-pub fn format_playtime_short(minutes: u64) -> Option<String> {
-    if minutes == 0 {
-        return None;
-    }
-    if minutes < 60 {
-        return Some(format!("{minutes}m"));
-    }
-    let hrs = minutes as f64 / 60.0;
-    if hrs >= 10.0 {
-        Some(format!("{:.0}h", hrs.round()))
-    } else {
-        Some(format!("{hrs:.1}h"))
-    }
-}
-
 pub fn decode_cropper_image(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
     let meta = std::fs::metadata(path)
         .map_err(|_| "Exo couldn’t read that picture. Choose another one.".to_string())?;

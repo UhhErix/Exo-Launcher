@@ -11,8 +11,8 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, Metric, PageHeader, PendingBar, Toast, Tone, empty_state,
-    list_section, metric_row, popover_row, popover_surface, section_head, status_text,
-    toast_action,
+    list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface, section_head,
+    status_text, toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -393,6 +393,30 @@ fn page_column(s: &Gallery) -> El {
                     .build(),
             ],
         ))
+        .child(
+            panel("g-panel", Some("Performance"), ground)
+                .w_full()
+                .child(
+                    ListRow::new("Upscalers")
+                        .key("g-panel-up")
+                        .detail(Some("Up to date · DLSS 310.9, FSR 4.1"))
+                        .interactive(true)
+                        .control(icon_chevron_right(16.0, fg_tertiary()))
+                        .build(),
+                )
+                .child(
+                    ListRow::new("Optimize")
+                        .key("g-panel-opt")
+                        .detail(Some("Applied"))
+                        .divider(false)
+                        .control(
+                            Btn::quiet("g-panel-mode", "Borderless")
+                                .ground(panel_row_ground(ground))
+                                .build(),
+                        )
+                        .build(),
+                ),
+        )
 }
 
 fn art_column(s: &Gallery) -> El {
@@ -429,7 +453,7 @@ fn art_column(s: &Gallery) -> El {
                 .build(),
         )
         .child(label("Covers"))
-        .child(el().h(262.0).w_full().child(shelf(
+        .child(el().key("g-shelf-box").w_full().child(shelf(
             "g-shelf",
             vec![
                     CoverTile::new("g-cover-a", "Elden Ring", cover(0))
@@ -444,7 +468,10 @@ fn art_column(s: &Gallery) -> El {
                         .play(play)
                         .selected(true)
                         .build(),
-                    CoverTile::new("g-cover-c", "Sekiro", cover(2)).width(118.0).build(),
+                    CoverTile::new("g-cover-c", "Sekiro", cover(2))
+                        .width(118.0)
+                        .hover_ring(true)
+                        .build(),
                     CoverTile::new("g-cover-d", "The Witcher 3", cover(3)).width(118.0).build(),
                 ],
         )))

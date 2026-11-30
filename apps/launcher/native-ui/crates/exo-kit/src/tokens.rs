@@ -216,6 +216,18 @@ pub fn header_glass_tint() -> Color {
     srgb(10, 10, 10, 0.72)
 }
 
+pub fn panel_tint() -> Color {
+    FG.alpha(0.07)
+}
+
+pub fn panel_still() -> Color {
+    hex(0x1c1c1c, 0.94)
+}
+
+pub fn panel_highlight() -> Color {
+    FG.alpha(0.10)
+}
+
 pub fn quiet_on_glass() -> Color {
     FG.alpha(0.10)
 }
@@ -462,7 +474,7 @@ pub const CONTROL_PAD_X: f32 = 16.0;
 pub const CONTROL_PAD_X_HERO: f32 = 22.0;
 pub const CONTROL_PAD_X_COMPACT: f32 = 13.0;
 pub const CONTROL_ICON_GAP: f32 = 8.0;
-pub const PRIMARY_HERO_PAD_X: f32 = 36.0;
+pub const PRIMARY_HERO_PAD_X: f32 = 44.0;
 pub const SEGMENT_PAD: f32 = 3.0;
 pub const TAB_H: f32 = 38.0;
 pub const TAB_GAP: f32 = 28.0;
@@ -491,7 +503,17 @@ pub const DIALOG_MAX_W: f32 = 400.0;
 pub const COVER_RATIO: f32 = 1.5;
 pub const COVER_LIFT: f32 = 12.0;
 pub const COVER_LIFT_SCALE: f32 = 1.04;
+pub const COVER_GRID_SCALE: f32 = 1.045;
 pub const SHELF_GAP: f32 = 16.0;
+pub const SHELF_MAX_COVER_H: f32 = 300.0;
+pub const GRID_GAP_X: f32 = 18.0;
+pub const GRID_GAP_Y: f32 = 24.0;
+
+pub const PANEL_PAD_X: f32 = 22.0;
+pub const PANEL_PAD_TOP: f32 = 18.0;
+pub const PANEL_PAD_BOTTOM: f32 = 8.0;
+pub const PANEL_GAP: f32 = 10.0;
+pub const PANEL_ROW_PAD_Y: f32 = 12.0;
 
 pub const SCROLLBAR_W: f32 = 4.0;
 pub const SCROLLBAR_HOVER_W: f32 = 6.0;
@@ -546,6 +568,15 @@ pub fn type_metric() -> TextStyle {
 
 pub fn type_metric_unit() -> TextStyle {
     sans(16.0, 500.0)
+}
+
+pub fn type_metric_compact() -> TextStyle {
+    let s = sans(34.0, 600.0).letter_spacing(-0.03);
+    s.lh(s.size)
+}
+
+pub fn type_panel_title() -> TextStyle {
+    sans(16.0, 650.0).letter_spacing(-0.01)
 }
 
 pub fn type_section() -> TextStyle {
@@ -786,6 +817,8 @@ mod tests {
             (type_body(), 14.0, 400.0),
             (type_detail(), 12.5, 400.0),
             (type_control(), 13.0, 600.0),
+            (type_metric_compact(), 34.0, 600.0),
+            (type_panel_title(), 16.0, 650.0),
         ];
         for (style, size, weight) in cases {
             assert_eq!((style.size, style.weight), (size, weight));

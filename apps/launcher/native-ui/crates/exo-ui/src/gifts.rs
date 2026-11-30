@@ -2,10 +2,9 @@ use crate::image_cache::CacheRoom;
 use crate::library_state::gift_key;
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT,
-    Material, PRESS_SCALE, RADIUS_COVER, RADIUS_RAISED, TOP_BAR_H, Tone, bad, fg_secondary,
-    focus_ring_color, hover_fill, icon_gift, material, popover_transition_for, pressed_fill,
-    scrim_fill, status_dot, type_detail, type_section,
+    BG, Btn, ExoScrollBar, FG, MOTION_IN, Material, RADIUS_COVER, RADIUS_RAISED, TOP_BAR_H,
+    ToolPill, bad, fg_secondary, icon_gift, material, popover_transition_for, scrim_fill,
+    type_detail, type_section,
 };
 use exo_rpc::StoreGift;
 use rune::{Align, Cursor, El, ScrollFade, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
@@ -17,39 +16,17 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
     }
     let count = shown.len();
     let noun = if count == 1 { "gift" } else { "gifts" };
-    let label = format!("Show {count} {noun}");
     let visible_label = format!("{count} {noun}");
-    Some(material(
-        row()
-            .key("home-gifts-pill")
-            .role("button")
-            .label(label.clone())
+    Some(
+        ToolPill::new("home-gifts-pill", visible_label, icon_gift(16.0, FG))
             .expanded(s.lib.gifts_open)
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hit()
-            .press_on_down()
-            .press_scale(PRESS_SCALE)
-            .h(34.0)
-            .px(12.0)
-            .gap(7.0)
-            .center_y()
-            .hover(hover_fill())
-            .press(pressed_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
-            .motion(MOTION_OUT)
+            .ground(crate::shell::top_bar_backdrop(s))
             .on_press(|s: &mut AppState| {
                 s.lib.gifts_open = !s.lib.gifts_open;
                 s.library_more_open = false;
                 s.library_add_open = false;
-            })
-            .child(status_dot(Tone::Good, 6.0, None))
-            .child(icon_gift(14.0, FG))
-            .child(text(visible_label).font(type_detail()).color(FG)),
-        Material::Control,
-        crate::shell::top_bar_backdrop(s),
-    ))
+            }),
+    )
 }
 
 pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {

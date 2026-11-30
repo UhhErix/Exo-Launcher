@@ -2182,7 +2182,7 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
         ));
     }
 
-    let (anchor_key, side) = if s.library_all_games {
+    let (anchor_key, side) = if s.library_all_games || s.library_show_hidden {
         ("all-games-more-btn", Side::Bottom)
     } else {
         ("home-more-btn", Side::Bottom)
@@ -2209,33 +2209,36 @@ pub fn library_more_overlay(s: &AppState) -> Vec<El> {
     )
 }
 
-pub fn library_add_overlay(s: &AppState) -> Vec<El> {
-    if !s.library_add_open {
-        return Vec::new();
-    }
-    let gamepad_focus = s.input_mode == InputMode::Gamepad;
-    let entries = vec![
-        MenuEntry::item(
-            MenuItem::new("lib-add-folder", "New folder")
-                .icon(icon_folder_plus(15.0, FG))
-                .on_select(|s: &mut AppState, _| s.open_new_folder_sheet(Vec::new())),
-        ),
+fn library_add_entries() -> Vec<MenuEntry<AppState>> {
+    vec![
         MenuEntry::item(
             MenuItem::new("lib-add-game", "Add a game")
                 .icon(icon_gamepad(15.0, FG))
                 .on_select(|s: &mut AppState, _| s.add_portable_program()),
         ),
         MenuEntry::item(
+            MenuItem::new("lib-add-folder", "New folder")
+                .icon(icon_folder_plus(15.0, FG))
+                .on_select(|s: &mut AppState, _| s.open_new_folder_sheet(Vec::new())),
+        ),
+        MenuEntry::item(
             MenuItem::new("lib-add-key", "Activate key")
                 .icon(icon_key(15.0, FG))
                 .on_select(|s: &mut AppState, tx| s.open_key_modal(tx)),
         ),
-    ];
+    ]
+}
 
-    let (anchor_key, side) = if s.library_all_games {
-        ("all-games-add-btn", Side::Bottom)
+pub fn library_add_overlay(s: &AppState) -> Vec<El> {
+    if !s.library_add_open {
+        return Vec::new();
+    }
+    let gamepad_focus = s.input_mode == InputMode::Gamepad;
+    let entries = library_add_entries();
+    let anchor_key = if s.library_all_games || s.library_show_hidden {
+        "all-games-add-btn"
     } else {
-        ("home-add-btn", Side::Bottom)
+        "home-add-btn"
     };
 
     context_menu_layers_live(
@@ -2243,7 +2246,7 @@ pub fn library_add_overlay(s: &AppState) -> Vec<El> {
             id: "library-add".into(),
             anchor: MenuAnchor::Element {
                 key: anchor_key.into(),
-                side,
+                side: Side::Bottom,
                 align: Align::End,
                 gap: 8.0,
             },
