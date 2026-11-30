@@ -9,6 +9,6 @@ Exo is one window with five rooms centered along the Bar at the top: Library, St
 | [Discord](discord.md) | Exo's own Discord client: friends, DMs, servers and calls. |
 | [Music](music.md) | Exo's player for Spotify, Apple Music or YouTube Music. |
 | [PC](pc.md) | This PC: drivers, display and HDR, Best settings, upscalers, shaders, apps. |
-| [Devices](devices.md) | Inside the PC room (the **Devices** button on its This PC line): your mouse, what you listen on and your controller. |
+| [Devices](devices.md) | Your mouse, keyboard, headphones or speakers, microphone and controller. |
 
 The full guide is [Getting started and help](../HELP.md). To report a problem, go to [getexo.app/help](https://getexo.app/help).
