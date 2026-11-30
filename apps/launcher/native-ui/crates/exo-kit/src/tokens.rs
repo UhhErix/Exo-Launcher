@@ -444,6 +444,7 @@ pub const CONTROL_GAP: f32 = 8.0;
 pub const LABEL_VALUE_GAP: f32 = 10.0;
 pub const SECTION_HEAD_PAD: f32 = 12.0;
 pub const SECTION_HEAD_TO_ROWS: f32 = 4.0;
+pub const SECTION_STATUS_GAP: f32 = 4.0;
 pub const ROW_PAD_Y: f32 = 15.0;
 pub const ROW_MIN_H: f32 = 58.0;
 pub const ROW_GAP: f32 = 24.0;
@@ -489,6 +490,42 @@ pub const SLIDER_THUMB: f32 = 18.0;
 pub const SLIDER_HIT: f32 = 24.0;
 pub const PROGRESS_H: f32 = 4.0;
 pub const PROGRESS_RADIUS: f32 = 2.0;
+
+pub const ROW_PAD_Y_OPEN: f32 = 16.0;
+pub const ROW_MIN_H_OPEN: f32 = 51.0;
+pub const OPEN_LINE_HEIGHT: f32 = 1.35;
+pub const ROW_VALUE_INSET: f32 = 6.0;
+
+pub const METRIC_PAD_X: f32 = 22.0;
+pub const METRIC_PAD_X_DENSE: f32 = 14.0;
+pub const METRIC_HIT_X: f32 = 10.0;
+pub const METRIC_HIT_Y: f32 = 8.0;
+pub const METRIC_UNIT_GAP: f32 = 3.0;
+pub const METRIC_UNIT_W: f32 = 64.0;
+pub const METRIC_DETAIL_GAP: f32 = 8.0;
+
+pub const CHANGED_DOT: f32 = 6.0;
+pub const CHANGED_DOT_GAP: f32 = 7.0;
+
+pub const STATUS_DOT: f32 = 8.0;
+pub const STATUS_DOT_GAP: f32 = 10.0;
+
+pub const TRACE_W: f32 = 1.5;
+pub const CHART_H: f32 = 72.0;
+pub const CHART_PLOT_H: f32 = 176.0;
+pub const CHART_PLOT_PAD: f32 = 14.0;
+pub const CHART_AXIS_W: f32 = 44.0;
+pub const CHART_POINT: f32 = 9.0;
+pub const CHART_POINT_CORE: f32 = 5.0;
+pub const CHART_POINT_SELECTED: f32 = 12.0;
+
+pub const FACTS_POPOVER_W: f32 = 360.0;
+pub const SHEET_W: f32 = 560.0;
+pub const SHEET_WIDE_W: f32 = 720.0;
+pub const SHEET_PAD_X: f32 = 24.0;
+pub const FACTS_POPOVER_BODY_H: f32 = 480.0;
+pub const SHEET_SLIDER_W: f32 = 180.0;
+pub const SHEET_VALUE_W: f32 = 80.0;
 
 pub const MENU_ROW_H: f32 = 34.0;
 pub const MENU_ROW_PAD_X: f32 = 10.0;

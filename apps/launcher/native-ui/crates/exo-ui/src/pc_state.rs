@@ -275,6 +275,8 @@ pub enum PcPartMenu {
     DisplayLive,
     Fps,
     Sessions,
+    NetworkReview,
+    CpuTuning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -304,25 +306,14 @@ impl AutoTuneStageId {
         Self::Drivers,
     ];
 
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Cooling => "cooling",
-            Self::Graphics => "graphics",
-            Self::System => "system",
-            Self::Bloat => "bloat",
-            Self::Cleanup => "cleanup",
-            Self::Drivers => "drivers",
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
-            Self::Cooling => "Power & Autopilot",
-            Self::Graphics => "Graphics & display",
-            Self::System => "System, interrupts & network",
+            Self::Cooling => "Power and Autopilot",
+            Self::Graphics => "Graphics and display",
+            Self::System => "System, interrupts and network",
             Self::Bloat => "Preinstalled apps",
             Self::Cleanup => "Temporary caches",
-            Self::Drivers => "Drivers & updates",
+            Self::Drivers => "Drivers and updates",
         }
     }
 
@@ -594,6 +585,7 @@ pub struct SettingsAndPcState {
     pub bios_error: Option<String>,
     pub board_restart_error: Option<(String, String)>,
     pub armed_confirm: Option<String>,
+    pub sheet_return: Option<(PcPartMenu, &'static str)>,
     pub autopilot_expanded_report: Option<String>,
     pub autopilot_error: Option<String>,
     pub network_busy: Option<String>,
@@ -1027,6 +1019,7 @@ impl SettingsAndPcState {
             bios_error: None,
             board_restart_error: None,
             armed_confirm: None,
+            sheet_return: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
             network_busy: None,
@@ -1576,6 +1569,7 @@ impl SettingsAndPcState {
             bios_error: None,
             board_restart_error: None,
             armed_confirm: None,
+            sheet_return: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
             network_busy: None,
@@ -1933,23 +1927,23 @@ pub fn compute_initial_auto_tune_stages(
         .map(|l| l.version.as_str());
 
     let cooling_detail = if power_done && fan_ready {
-        "Exo power plan, 0.5 ms timer & Autopilot active".to_string()
+        "Exo power plan, 0.5 ms timer and Autopilot active".to_string()
     } else {
-        "Exo power plan, 0.5 ms timer, standby purge & Autopilot".to_string()
+        "Exo power plan, 0.5 ms timer, standby purge and Autopilot".to_string()
     };
     let graphics_detail = if graphics_pending {
-        "Driver profile, refresh rate, HDR & frame generation".to_string()
+        "Driver profile, refresh rate, HDR and frame generation".to_string()
     } else {
         "Graphics profile and display at best defaults".to_string()
     };
     let system_detail = if system_pending {
-        "Windows 11 gaming tweaks, MSI interrupts & network".to_string()
+        "Windows 11 gaming tweaks, MSI interrupts and network".to_string()
     } else {
-        "Windows 11 tweaks, MSI interrupts & network optimal".to_string()
+        "Windows 11 tweaks, MSI interrupts and network optimal".to_string()
     };
     let drivers_detail = match driver_version {
         Some(v) => format!("Driver update ready ({v})"),
-        None => "Graphics & chipset drivers up to date".to_string(),
+        None => "Graphics and chipset drivers up to date".to_string(),
     };
 
     vec![

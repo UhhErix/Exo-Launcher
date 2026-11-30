@@ -3,12 +3,14 @@ use crate::pc_state::{AutoTuneStageStatus, PcPartMenu, any_restart_required, tri
 use crate::shell::release_slider;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, Btn, BtnKind, CONTROL_GAP, ExoScrollBar, FG, Ground, IconBtn, Material,
-    PAGE_SCROLL_FADE_BOTTOM, PAGE_X, RADIUS_RAISED, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch,
-    TOP_BAR_H, Tone, bad, divider, fg_secondary, good, icon_check, icon_chevron_down, icon_close,
-    icon_cpu, icon_hard_drive, icon_monitor, material, modal_card_transition,
-    popover_transition_for, progress_bar, progress_bar_fill, scaled, scrim_fill, slider_range,
-    status_text, type_body, type_control, type_detail, type_page_title, type_section, type_tabular,
+    Btn, CONTROL_GAP, ExoScrollBar, FACTS_POPOVER_BODY_H, FACTS_POPOVER_W, FG, Ground, IconBtn,
+    ListRow, MENU_PAD, METRIC_UNIT_GAP, Material, Metric, OT_UI, PAGE_SCROLL_FADE_BOTTOM, PAGE_X,
+    RADIUS_RAISED, ROW_GAP, ROW_PAD_Y, SECTION_GAP, SHEET_PAD_X, SHEET_SLIDER_W, SHEET_VALUE_W,
+    SHEET_W, SHEET_WIDE_W, Switch, TOP_BAR_H, Tone, bad, divider, divider_strong, fg_secondary,
+    fg_tertiary, good, icon_check, icon_chevron_down, icon_close, material, modal_card_transition,
+    modal_host, popover_row, popover_transition_for, progress_bar, progress_bar_fill, row_note,
+    scaled, scrim_fill, section_head_keyed, slider_range, status_text, type_body, type_control,
+    type_detail, type_display, type_label, type_metric_unit, type_page_title, type_tabular,
     type_title, warn,
 };
 use exo_rpc::{AutopilotReport, DriverProgress, DriverState, OutputColor};
@@ -18,33 +20,6 @@ use serde_json::json;
 const NVIDIA_LICENSE: &str = "https://www.nvidia.com/en-us/drivers/nvidia-license/";
 const AMD_LICENSE: &str = "https://www.amd.com/en/legal/eula.html";
 
-pub(crate) fn menu_btn_builder(
-    key: String,
-    label: impl Into<String>,
-    primary: bool,
-    danger: bool,
-    disabled: bool,
-) -> Btn {
-    let kind = if danger {
-        BtnKind::Destructive
-    } else if primary {
-        BtnKind::Primary
-    } else {
-        BtnKind::Quiet
-    };
-    Btn::new(kind, key, label).compact().disabled(disabled)
-}
-
-pub(crate) fn menu_btn(
-    key: String,
-    label: impl Into<String>,
-    primary: bool,
-    danger: bool,
-    disabled: bool,
-) -> El {
-    menu_btn_builder(key, label, primary, danger, disabled).build()
-}
-
 fn menu_select_btn(
     key: impl Into<String>,
     label: impl Into<String>,
@@ -52,18 +27,10 @@ fn menu_select_btn(
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
     Btn::quiet(key, label)
-        .compact()
+        .ground(Ground::Raised)
         .disabled(disabled)
+        .trailing(icon_chevron_down(16.0, fg_secondary()))
         .on_press(on_press)
-        .child(icon_chevron_down(12.0, fg_secondary()))
-}
-
-#[allow(dead_code)]
-pub(crate) fn menu_switch(key: String, label: impl Into<String>, on: bool, disabled: bool) -> El {
-    Switch::new(key, label, on)
-        .compact()
-        .disabled(disabled)
-        .build()
 }
 
 pub(crate) fn menu_row(
@@ -72,48 +39,19 @@ pub(crate) fn menu_row(
     error: Option<String>,
     right: El,
 ) -> El {
-    col().w_full().child(divider()).child(
-        row()
-            .w_full()
-            .min_h(ROW_MIN_H)
-            .py(ROW_PAD_Y)
-            .gap(ROW_GAP)
-            .justify_between()
-            .center_y()
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(
-                        text(label.into())
-                            .font(type_control())
-                            .color(FG)
-                            .w_full()
-                            .wrap(),
-                    )
-                    .children(detail.map(|d| {
-                        text(d)
-                            .font(type_detail())
-                            .color(fg_secondary())
-                            .w_full()
-                            .wrap()
-                    }))
-                    .children(
-                        error.map(|e| text(e).font(type_detail()).color(bad()).w_full().wrap()),
-                    ),
-            )
-            .child(row().justify_end().center_y().child(right)),
-    )
+    ListRow::new(label)
+        .open()
+        .detail(detail)
+        .error(error)
+        .control(right)
+        .build()
 }
 
 pub(crate) fn group_head(title: &'static str) -> El {
     el().w_full()
-        .pt(14.0)
-        .pb(6.0)
-        .child(text(title).font(type_section()).color(fg_secondary()))
+        .pt(SECTION_GAP / 2.0)
+        .child(section_head_keyed(format!("pc-group-{title}"), title, None))
 }
-
 fn format_driver_size(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.1} GB", bytes as f64 / 1e9)
@@ -245,15 +183,11 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
             .clone()
             .or_else(|| (!working).then(|| state.blocked.clone()).flatten());
 
-    let goal_word: Option<(String, bool)> =
+    let goal_word: Option<String> =
         if let Some(ref back) = state.advised.as_ref().and_then(|a| a.back.as_ref()) {
-            Some((format!("Go back to {back}"), true))
+            Some(format!("Go back to {back}"))
         } else if state.latest.is_some() {
-            if state.update {
-                Some(("Update".into(), true))
-            } else {
-                Some(("Reinstall".into(), false))
-            }
+            Some(if state.update { "Update" } else { "Reinstall" }.into())
         } else {
             None
         };
@@ -277,20 +211,18 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
     {
         right = right.child(progress_bar(72.0, (p.percent / 100.0) as f32));
     }
-    if let Some((word, primary)) = goal_word {
+    if let Some(word) = goal_word {
         let blocked = state.blocked.is_some();
         right = right.child(
-            menu_btn_builder(
-                "gpu-driver-action".into(),
+            Btn::quiet(
+                "gpu-driver-action",
                 if working {
                     "Updating…"
                 } else {
                     word.as_str()
                 },
-                primary,
-                false,
-                blocked,
             )
+            .disabled(blocked)
             .busy(working)
             .on_press(|s: &mut AppState| {
                 s.pc.gpu_driver_consent_open = true;
@@ -306,8 +238,24 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
     ))
 }
 
+fn cpu_tuning_body(s: &AppState) -> El {
+    let facts = crate::pc_ai::part_facts(s, PcPartMenu::CpuTuning);
+    let mut body = col()
+        .w_full()
+        .children(crate::pc_ai::tune_sheet_row(s, true));
+    for (label, value) in facts.rows {
+        body = body.child(fact_row(label, value));
+    }
+    body.children(facts.note.map(|note| row_note(note, warn())))
+}
+
 fn graphics_menu_body(s: &AppState) -> El {
     let mut body = col().w_full();
+    if let Some(auto) = crate::pc_ai::tune_sheet_row(s, false) {
+        body = body
+            .child(section_head_keyed("pc-group-Auto tune", "Auto tune", None))
+            .child(auto);
+    }
     if let Some(drv) = driver_row_view(s) {
         body = body.child(drv);
     }
@@ -332,7 +280,6 @@ fn graphics_menu_body(s: &AppState) -> El {
                     ),
                     s.pc.afmf3_error.clone().or_else(|| afmf.note.clone()),
                     Switch::new("gpu-afmf3-switch", "Fluid Motion Frames 3 preview", afmf.on)
-                        .compact()
                         .disabled(s.pc.afmf3_busy)
                         .on_press(move |s: &mut AppState| s.toggle_gpu_afmf3(next_on)),
                 ));
@@ -350,8 +297,8 @@ fn graphics_menu_body(s: &AppState) -> El {
                 Some("Open your GPU maker’s own control panel".into()),
                 None,
                 Btn::quiet("gpu-open-panel", "Open")
-                    .aria_label("Open GPU control panel")
-                    .compact()
+                    .ground(Ground::Raised)
+                    .aria_label("Open, GPU control panel")
                     .on_press(|s: &mut AppState| s.open_gpu_control_panel()),
             ));
         }
@@ -360,8 +307,12 @@ fn graphics_menu_body(s: &AppState) -> El {
     body = body
         .child(group_head("Manual tuning"))
         .child(crate::gpu_tuning::view(s))
-        .child(group_head("Power guard"))
-        .child(crate::power_guard::view(s));
+        .child(
+            col()
+                .w_full()
+                .pt(SECTION_GAP / 2.0)
+                .child(crate::power_guard::view(s)),
+        );
 
     if s.settings.frame_gen_everywhere_card {
         let on = s.settings.frame_gen_everywhere;
@@ -374,7 +325,6 @@ fn graphics_menu_body(s: &AppState) -> El {
                 "Frame generation in games without anti-cheat",
                 on,
             )
-            .compact()
             .on_press(move |s: &mut AppState| {
                 s.set_bool_setting("frameGenEverywhere", !on);
             }),
@@ -588,18 +538,21 @@ fn display_menu_body(s: &AppState) -> El {
             let sid = screen.id.clone();
             let next_hdr = !screen.hdr;
             body = body.child(menu_row(
-                "HDR",
+                "HDR on this screen",
                 None,
                 err_for("hdr"),
-                Switch::new(format!("display-hdr-{}", screen.id), "HDR", screen.hdr)
-                    .compact()
-                    .disabled(busy)
-                    .on_press(move |s: &mut AppState| {
-                        let mut m = serde_json::Map::new();
-                        m.insert("display".into(), json!(sid));
-                        m.insert("hdr".into(), json!(next_hdr));
-                        s.run_gpu_display_change("set", "hdr", m);
-                    }),
+                Switch::new(
+                    format!("display-hdr-{}", screen.id),
+                    "HDR on this screen",
+                    screen.hdr,
+                )
+                .disabled(busy)
+                .on_press(move |s: &mut AppState| {
+                    let mut m = serde_json::Map::new();
+                    m.insert("display".into(), json!(sid));
+                    m.insert("hdr".into(), json!(next_hdr));
+                    s.run_gpu_display_change("set", "hdr", m);
+                }),
             ));
         }
 
@@ -622,7 +575,7 @@ fn display_menu_body(s: &AppState) -> El {
                                 s,
                                 "ddc-br-slider",
                                 "Monitor brightness",
-                                180.0,
+                                SHEET_SLIDER_W,
                                 ratio,
                                 busy,
                                 move |s: &mut AppState, r| {
@@ -646,7 +599,7 @@ fn display_menu_body(s: &AppState) -> El {
                             },
                         ))
                         .child(
-                            el().w(40.0).justify_end().child(
+                            el().w(scaled(SHEET_VALUE_W)).justify_end().child(
                                 text(format!("{br}%"))
                                     .font(type_detail())
                                     .color(fg_secondary()),
@@ -672,7 +625,7 @@ fn display_menu_body(s: &AppState) -> El {
                                 s,
                                 "ddc-ct-slider",
                                 "Monitor contrast",
-                                180.0,
+                                SHEET_SLIDER_W,
                                 ratio,
                                 busy,
                                 move |s: &mut AppState, r| {
@@ -696,7 +649,7 @@ fn display_menu_body(s: &AppState) -> El {
                             },
                         ))
                         .child(
-                            el().w(40.0).justify_end().child(
+                            el().w(scaled(SHEET_VALUE_W)).justify_end().child(
                                 text(format!("{ct}%"))
                                     .font(type_detail())
                                     .color(fg_secondary()),
@@ -738,7 +691,7 @@ fn display_menu_body(s: &AppState) -> El {
                                 s,
                                 format!("col-slider-{}", ctrl.key),
                                 ctrl.label.clone(),
-                                180.0,
+                                SHEET_SLIDER_W,
                                 ratio,
                                 busy,
                                 move |s: &mut AppState, r| {
@@ -767,7 +720,7 @@ fn display_menu_body(s: &AppState) -> El {
                             },
                         ))
                         .child(
-                            el().w(40.0)
+                            el().w(scaled(SHEET_VALUE_W))
                                 .justify_end()
                                 .child(text(val_txt).font(type_detail()).color(fg_secondary())),
                         ),
@@ -781,7 +734,7 @@ fn display_menu_body(s: &AppState) -> El {
                     None,
                     err_for("reset"),
                     Btn::quiet("disp-color-reset", "Restore")
-                        .compact()
+                        .ground(Ground::Raised)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {
                             let mut m = serde_json::Map::new();
@@ -911,9 +864,9 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         ((completed as f64 / total as f64) * 100.0).round() as i32
     };
     let stage_counter = if running && let Some(i) = active_idx {
-        format!("Stage {} of {total} · {percent}%", i + 1)
+        format!("Stage {} of {total}", i + 1)
     } else {
-        format!("{completed} of {total} stages · {percent}%")
+        format!("{completed} of {total} stages")
     };
     let headline = if running {
         active_stage
@@ -963,36 +916,29 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         );
     }
 
-    let hero_icon = if finished {
-        el().size(64.0, 64.0)
-            .radius(32.0)
-            .center()
-            .fill(if has_warn {
-                warn().alpha(0.16)
-            } else {
-                good().alpha(0.16)
-            })
-            .child(icon_check(28.0, if has_warn { warn() } else { good() }))
-    } else {
-        let icon = match active_stage.map(|st| st.id.key()) {
-            Some("graphics") => icon_monitor(28.0, FG),
-            Some("cleanup") => icon_hard_drive(28.0, FG),
-            _ => icon_cpu(28.0, FG),
-        };
-        el().size(64.0, 64.0)
-            .radius(32.0)
-            .center()
-            .fill(FG.alpha(0.08))
-            .child(icon)
-    };
+    let share = row()
+        .gap(METRIC_UNIT_GAP)
+        .items_end()
+        .child(
+            text(percent.to_string())
+                .key("exo-at-cinema-percent")
+                .font(type_display().features(OT_UI))
+                .color(FG),
+        )
+        .child(
+            text("%")
+                .font(type_metric_unit())
+                .color(fg_secondary())
+                .pb(CONTROL_GAP),
+        );
 
     let mut card_body = col()
         .w_full()
-        .px(28.0)
-        .py(28.0)
-        .gap(14.0)
+        .px(SHEET_PAD_X)
+        .py(SHEET_PAD_X)
+        .gap(CONTROL_GAP * 1.5)
         .center()
-        .child(hero_icon)
+        .child(share)
         .child(
             text(stage_counter)
                 .font(type_detail())
@@ -1011,42 +957,16 @@ fn auto_tune_cinema_layer(s: &AppState) -> Option<El> {
         .child(milestones);
 
     if finished {
-        let mut summary = col()
-            .w_full()
-            .pt(8.0)
-            .gap(6.0)
-            .px(14.0)
-            .py(14.0)
-            .radius(exo_kit::RADIUS_FIELD)
-            .fill(BG.alpha(0.5));
+        let mut summary = col().w_full().child(divider_strong());
         for st in stages {
             let is_warn = st.status == AutoTuneStageStatus::Warn;
             summary = summary.child(
-                row()
-                    .w_full()
-                    .gap(10.0)
-                    .center_y()
-                    .child(icon_check(14.0, if is_warn { warn() } else { good() }))
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(1.0)
-                            .child(
-                                text(st.label)
-                                    .font(type_control())
-                                    .color(FG)
-                                    .w_full()
-                                    .wrap(),
-                            )
-                            .child(
-                                text(st.detail.clone())
-                                    .font(type_detail())
-                                    .color(if is_warn { warn() } else { fg_secondary() })
-                                    .w_full()
-                                    .wrap(),
-                            ),
-                    ),
+                ListRow::new(st.label)
+                    .compact()
+                    .detail((!is_warn).then(|| st.detail.clone()))
+                    .warning(is_warn.then(|| st.detail.clone()))
+                    .control(icon_check(16.0, if is_warn { warn() } else { good() }))
+                    .build(),
             );
         }
         card_body = card_body.child(summary);
@@ -1461,7 +1381,7 @@ fn driver_install_overlay_layer(s: &AppState) -> Option<El> {
     )
 }
 
-fn popover_series_and_bindings(
+fn popover_series(
     s: &AppState,
     which: PcPartMenu,
 ) -> (
@@ -1533,6 +1453,20 @@ fn popover_series_and_bindings(
     }
 }
 
+fn network_check_button(s: &AppState, key: &'static str) -> Btn {
+    let busy = s.pc.network_busy.is_some();
+    Btn::quiet(
+        key,
+        if busy {
+            "Checking…"
+        } else {
+            "Check connection"
+        },
+    )
+    .busy(busy)
+    .disabled(busy)
+}
+
 fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
     match which {
         PcPartMenu::Cpu => {
@@ -1549,7 +1483,7 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
                     "pop-action-tune-cpu",
                     if armed { "Start CPU test?" } else { "Tune CPU" },
                 )
-                .compact()
+                .ground(Ground::Glass)
                 .on_press_tx(|s: &mut AppState, tx| {
                     if !s.is_confirm_armed("tune:ryzen") {
                         s.arm_confirm_key("tune:ryzen", tx);
@@ -1565,19 +1499,20 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
             let driver_update = s.pc.gpu_driver.as_ref().is_some_and(|d| d.update);
             if driver_update {
                 Some(
-                    Btn::primary("pop-action-gpu-driver", "Update driver")
-                        .compact()
-                        .on_press(|s: &mut AppState| {
+                    Btn::primary("pop-action-gpu-driver", "Update driver").on_press(
+                        |s: &mut AppState| {
                             s.pc.part_menu = None;
                             s.pc.gpu_driver_consent_open = true;
-                        }),
+                        },
+                    ),
                 )
             } else {
                 Some(
                     Btn::quiet("pop-action-gpu-tools", "GPU tuning")
-                        .compact()
+                        .ground(Ground::Glass)
                         .on_press_tx(|s: &mut AppState, tx| {
                             s.pc.part_menu = Some(PcPartMenu::Graphics);
+                            s.pc.sheet_return = None;
                             s.load_gpu_manual_tuning();
                             tx.focus("pc-part-menu-close", false);
                         }),
@@ -1586,33 +1521,21 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
         }
         PcPartMenu::Drives => Some(
             Btn::quiet("pop-action-storage", "Open storage")
-                .compact()
+                .ground(Ground::Glass)
                 .on_press(|s: &mut AppState| {
                     s.pc.part_menu = None;
                     s.pc.exo_ai_storage_open = true;
                     s.scan_storage_space();
                 }),
         ),
-        PcPartMenu::Network => {
-            let busy = s.pc.network_busy.is_some();
-            Some(
-                Btn::quiet(
-                    "pop-action-netcheck",
-                    if busy {
-                        "Checking…"
-                    } else {
-                        "Check connection"
-                    },
-                )
-                .compact()
-                .busy(busy)
-                .disabled(busy)
+        PcPartMenu::Network => Some(
+            network_check_button(s, "pop-action-netcheck")
+                .ground(Ground::Glass)
                 .on_press(|s: &mut AppState| s.run_health_action("netcheck")),
-            )
-        }
+        ),
         PcPartMenu::DisplayLive => Some(
-            Btn::quiet("pop-action-display-tools", "Display & HDR")
-                .compact()
+            Btn::quiet("pop-action-display-tools", "Display and HDR")
+                .ground(Ground::Glass)
                 .on_press_tx(|s: &mut AppState, tx| {
                     s.pc.part_menu = Some(PcPartMenu::Display);
                     s.refresh_hdr_state();
@@ -1626,98 +1549,68 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
 fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> El {
     let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Glass);
     let facts = crate::pc_ai::part_facts(s, which);
-    let (bindings, series, range, graph_label) = popover_series_and_bindings(s, which);
+    let (bindings, series, range, graph_label) = popover_series(s, which);
     let popover_max_w = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 48.0).max(0.0)
+        (s.chrome.top_bar_width - 2.0 * SHEET_PAD_X).max(0.0)
     } else {
-        scaled(420.0)
+        scaled(FACTS_POPOVER_W)
     };
-    let head = col()
+    let head = row()
         .w_full()
+        .pt(MENU_PAD * 1.5)
+        .pl(SHEET_PAD_X - 6.0)
+        .pr(MENU_PAD * 1.5)
+        .justify_between()
+        .center_y()
         .child(
-            row()
-                .w_full()
-                .pt(12.0)
-                .px(16.0)
-                .pb(10.0)
-                .justify_between()
-                .center_y()
-                .child(text(facts.title).font(type_section()).color(FG))
-                .child(
-                    IconBtn::plain(
-                        "pc-part-menu-close",
-                        format!("Close {}", facts.title),
-                        icon_close(14.0, FG),
-                    )
-                    .compact()
-                    .on_press(|s: &mut AppState| {
-                        s.pc.part_menu = None;
-                        s.pc.armed_confirm = None;
-                    })
-                    .autofocus(),
-                ),
+            text(facts.title)
+                .font(TextStyle {
+                    weight: 600.0,
+                    ..type_label()
+                })
+                .color(fg_tertiary()),
         )
-        .child(divider());
+        .child(
+            IconBtn::plain(
+                "pc-part-menu-close",
+                format!("Close {}", facts.title),
+                icon_close(16.0, fg_secondary()),
+            )
+            .ground(Ground::Glass)
+            .compact()
+            .on_press(|s: &mut AppState| {
+                s.pc.part_menu = None;
+                s.pc.armed_confirm = None;
+            })
+            .autofocus(),
+        );
 
-    let mut hero = col()
-        .w_full()
-        .pt(6.0)
-        .pb(2.0)
-        .gap(2.0)
-        .child(
-            text("")
-                .live_text(&bindings.primary)
-                .font(TextStyle::new(scaled(26.0), 650.0).features("'tnum' 1"))
-                .color(bindings.tone.value_color())
-                .min_h(32.0)
-                .w_full()
-                .truncate_fade(),
-        )
-        .child(
-            text("")
-                .live_text(&bindings.secondary_a)
-                .font(type_tabular(type_detail()))
-                .color(fg_secondary())
-                .w_full()
-                .truncate_fade(),
-        );
-    if matches!(
-        which,
-        PcPartMenu::GpuLive | PcPartMenu::Drives | PcPartMenu::Network | PcPartMenu::Fps
-    ) {
-        hero = hero.child(
-            text("")
-                .live_text(&bindings.secondary_b)
-                .font(type_tabular(type_detail()))
-                .color(fg_secondary())
-                .w_full()
-                .truncate_fade(),
-        );
+    let mut hero = col().w_full().gap(CONTROL_GAP / 4.0).child(
+        Metric::live("", &bindings.metric)
+            .key("pc-facts-hero")
+            .value_color(bindings.tone.value_color())
+            .build(),
+    );
+    let headline = bindings.metric.detail.get();
+    for words in [&bindings.secondary_a, &bindings.secondary_b] {
+        let words = words.get();
+        if !words.is_empty() && words != headline {
+            hero = hero.child(
+                text(words.to_string())
+                    .font(type_tabular(type_detail()))
+                    .color(fg_secondary())
+                    .w_full()
+                    .wrap(),
+            );
+        }
     }
 
-    let mut list = col().w_full().gap(0.0);
+    let mut list = col().w_full();
     for (i, (label, value)) in facts.rows.into_iter().enumerate() {
         if i > 0 {
             list = list.child(divider());
         }
-        list = list.child(
-            row()
-                .w_full()
-                .py(6.0)
-                .gap(16.0)
-                .items_start()
-                .justify_between()
-                .child(text(label).font(type_detail()).color(fg_secondary()))
-                .child(
-                    text(value)
-                        .font(type_tabular(type_detail()))
-                        .color(FG)
-                        .align(Align::End)
-                        .wrap()
-                        .min_w(0.0)
-                        .shrink(),
-                ),
-        );
+        list = list.child(popover_row(label, value, None));
     }
 
     let show_graph = match which {
@@ -1738,10 +1631,10 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         .w_full()
         .shrink()
         .min_h(0.0)
-        .max_h(440.0)
-        .px(16.0)
-        .pb(10.0)
-        .gap(8.0)
+        .max_h(FACTS_POPOVER_BODY_H)
+        .px(SHEET_PAD_X - 6.0)
+        .pb(CONTROL_GAP)
+        .gap(CONTROL_GAP * 1.5)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -1751,13 +1644,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         .child(hero);
     if show_graph {
         let interval = s.pc.hw_sensors_ui.live.active_interval_secs.unwrap_or(1.0);
-        body = body.child(five_min_graph_view(
-            &series,
-            graph_label,
-            range,
-            bindings.tone,
-            interval,
-        ));
+        body = body.child(five_min_graph_view(&series, graph_label, range, interval));
     }
 
     if let Some(ref alert) = bindings.alert {
@@ -1773,14 +1660,14 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         && let Some(rem) = s.pc.power_guard_ui.live.shutdown_countdown_secs
     {
         body = body.child(
-            menu_btn(
-                "pop-pg-cancel-shutdown".into(),
-                format!("Cancel shutdown ({rem} s)"),
-                false,
-                true,
-                false,
-            )
-            .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
+            row().w_full().child(
+                Btn::destructive(
+                    "pop-pg-cancel-shutdown",
+                    format!("Cancel shutdown ({rem} s)"),
+                )
+                .ground(Ground::Glass)
+                .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
+            ),
         );
     }
 
@@ -1790,16 +1677,20 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
     body = body.child(list);
 
     let footer = popover_single_action(s, which).map(|action| {
-        col()
-            .w_full()
-            .child(divider())
-            .child(row().w_full().px(16.0).py(8.0).justify_end().child(action))
+        col().w_full().child(divider()).child(
+            row()
+                .w_full()
+                .px(MENU_PAD * 1.5)
+                .py(MENU_PAD * 1.5)
+                .justify_end()
+                .child(action),
+        )
     });
 
     let panel = material(
         col()
             .key("pc-facts-pop")
-            .w(scaled(420.0))
+            .w(scaled(FACTS_POPOVER_W))
             .max_w(popover_max_w)
             .continuous_corners()
             .hit()
@@ -1809,7 +1700,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .label(facts.title)
             .focusable(true)
             .focus_return(anchor)
-            .anchored_fit(anchor, Side::Bottom, Align::Start, 6.0)
+            .anchored_fit(anchor, Side::Bottom, Align::Start, CONTROL_GAP * 1.5)
             .on_key(|s: &mut AppState, ev, _| {
                 if ev.key == Key::Escape {
                     s.pc.part_menu = None;
@@ -1822,7 +1713,7 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
             .child(head)
             .child(body.exo_scroll_bar())
             .children(footer),
-        Material::Smoke.shaped(exo_kit::Shape::Radius(RADIUS_RAISED)),
+        Material::Smoke,
         Ground::Void,
     )
     .raise();
@@ -1837,38 +1728,41 @@ fn live_part_popover(s: &AppState, which: PcPartMenu, anchor: &'static str) -> E
         .child(panel)
 }
 
+fn fact_row(label: &'static str, value: String) -> El {
+    ListRow::new(label)
+        .open()
+        .control(
+            text(value)
+                .font(type_tabular(type_control()))
+                .color(FG)
+                .align(Align::End)
+                .max_w(scaled(FACTS_POPOVER_W - 3.0 * SHEET_PAD_X))
+                .wrap(),
+        )
+        .build()
+}
+
 fn board_menu_body(s: &AppState) -> El {
     let facts = crate::pc_ai::part_facts(s, PcPartMenu::Board);
     let armed = s.pc.armed_confirm.as_deref();
-    let mut body = col().w_full().pt(6.0);
+    let mut body = col().w_full();
 
-    for (i, (label, value)) in facts.rows.into_iter().enumerate() {
-        if i > 0 {
-            body = body.child(divider());
-        }
-        body = body.child(
-            row()
-                .w_full()
-                .py(8.0)
-                .gap(16.0)
-                .items_start()
-                .justify_between()
-                .child(text(label).font(type_detail()).color(fg_secondary()))
-                .child(
-                    text(value)
-                        .font(type_tabular(type_detail()))
-                        .color(FG)
-                        .align(Align::End)
-                        .wrap()
-                        .min_w(0.0)
-                        .shrink(),
-                ),
-        );
+    for (label, value) in facts.rows {
+        body = body.child(fact_row(label, value));
     }
 
     body = body.child(group_head("Restart options"));
 
     let bios_armed = armed == Some("board-bios");
+    let rec_armed = armed == Some("board-recovery");
+    let restart = |key: &'static str, label: &'static str, armed: bool| {
+        if armed {
+            Btn::destructive(key, label)
+        } else {
+            Btn::quiet(key, label)
+        }
+        .ground(Ground::Raised)
+    };
     body = body.child(menu_row(
         "Restart to BIOS",
         Some("Restarts your PC directly into motherboard firmware settings.".into()),
@@ -1876,16 +1770,14 @@ fn board_menu_body(s: &AppState) -> El {
             .as_ref()
             .filter(|(k, _)| k == "bios")
             .map(|(_, e)| e.clone()),
-        menu_btn_builder(
-            "board-restart-bios".into(),
+        restart(
+            "board-restart-bios",
             if bios_armed {
                 "Confirm restart to BIOS?"
             } else {
                 "Restart to BIOS"
             },
-            false,
             bios_armed,
-            false,
         )
         .on_press(|s: &mut AppState| {
             if s.pc.armed_confirm.as_deref() == Some("board-bios") {
@@ -1897,7 +1789,6 @@ fn board_menu_body(s: &AppState) -> El {
         }),
     ));
 
-    let rec_armed = armed == Some("board-recovery");
     body = body.child(menu_row(
         "Restart to Windows Recovery",
         Some("Restarts your PC into Windows recovery tools.".into()),
@@ -1905,16 +1796,14 @@ fn board_menu_body(s: &AppState) -> El {
             .as_ref()
             .filter(|(k, _)| k == "recovery")
             .map(|(_, e)| e.clone()),
-        menu_btn_builder(
-            "board-restart-recovery".into(),
+        restart(
+            "board-restart-recovery",
             if rec_armed {
                 "Confirm restart to Recovery?"
             } else {
                 "Restart to Recovery"
             },
-            false,
             rec_armed,
-            false,
         )
         .on_press(|s: &mut AppState| {
             if s.pc.armed_confirm.as_deref() == Some("board-recovery") {
@@ -1929,6 +1818,155 @@ fn board_menu_body(s: &AppState) -> El {
     body
 }
 
+fn network_menu_body(s: &AppState) -> El {
+    let mut body = col().key("exo-ai-network-body").w_full();
+    let items =
+        s.pc.health
+            .as_ref()
+            .map(|h| h.items.as_slice())
+            .unwrap_or(&[]);
+    for item in items
+        .iter()
+        .filter(|i| matches!(i.key.as_str(), "net-adapter" | "net-dns" | "net-tcp"))
+    {
+        body = body.child(menu_row(
+            item.label.clone(),
+            Some(item.detail.clone()).filter(|d| !d.is_empty()),
+            None,
+            status_text(
+                if item.applied { "On" } else { "Off" }.into(),
+                if item.applied {
+                    Tone::Good
+                } else {
+                    Tone::Neutral
+                },
+            ),
+        ));
+    }
+    let facts = crate::pc_ai::part_facts(s, PcPartMenu::Network);
+    for (label, value) in facts.rows {
+        body = body.child(fact_row(label, value));
+    }
+    if let Some(note) = facts.note {
+        body = body.child(row_note(note, warn()));
+    }
+    body.children(
+        s.pc.network_error
+            .as_ref()
+            .map(|(_, e)| row_note(e.clone(), bad())),
+    )
+    .child(
+        row().w_full().justify_end().pt(ROW_PAD_Y).child(
+            network_check_button(s, "ai-netcheck")
+                .ground(Ground::Raised)
+                .on_press(|s: &mut AppState| s.run_health_action("netcheck")),
+        ),
+    )
+}
+
+fn close_part_menu(s: &mut AppState) {
+    s.pc.part_menu = None;
+    s.pc.armed_confirm = None;
+    s.pc.sheet_return = None;
+    s.disarm_confirm();
+}
+
+fn part_sheet(s: &AppState, which: PcPartMenu) -> El {
+    let (title, close_label, anchor, body) = match which {
+        PcPartMenu::Display => (
+            "Display and HDR",
+            "Close display details",
+            "live-tile-display",
+            display_menu_body(s),
+        ),
+        PcPartMenu::Board => (
+            "Motherboard",
+            "Close motherboard details",
+            "live-tile-cpu",
+            board_menu_body(s),
+        ),
+        PcPartMenu::Sessions => (
+            "Past sessions",
+            "Close sessions",
+            "exo-ai-sessions-btn",
+            sessions_menu_body(s),
+        ),
+        PcPartMenu::NetworkReview => (
+            "Network",
+            "Close network details",
+            "ai-review-network",
+            network_menu_body(s),
+        ),
+        PcPartMenu::CpuTuning => (
+            "CPU tuning",
+            "Close CPU tuning",
+            "live-tile-cpu",
+            cpu_tuning_body(s),
+        ),
+        _ => (
+            "GPU tuning",
+            "Close GPU tuning details",
+            "live-tile-gpu",
+            graphics_menu_body(s),
+        ),
+    };
+    let anchor =
+        s.pc.sheet_return
+            .filter(|(menu, _)| *menu == which)
+            .map_or(anchor, |(_, opener)| opener);
+    let wide = matches!(which, PcPartMenu::Graphics | PcPartMenu::GpuLive);
+    let head = col().w_full().child(
+        row()
+            .w_full()
+            .pt(CONTROL_GAP * 2.0)
+            .pb(CONTROL_GAP * 1.5)
+            .pl(SHEET_PAD_X)
+            .pr(SHEET_PAD_X - CONTROL_GAP)
+            .gap(ROW_GAP)
+            .justify_between()
+            .center_y()
+            .child(
+                text(title)
+                    .font(type_title())
+                    .color(FG)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate(),
+            )
+            .child(
+                IconBtn::plain(
+                    "pc-part-menu-close",
+                    close_label,
+                    icon_close(16.0, fg_secondary()),
+                )
+                .ground(Ground::Raised)
+                .on_press(close_part_menu)
+                .autofocus(),
+            ),
+    );
+    let mut sheet = modal_host("pc-part-menu", close_part_menu)
+        .label(title)
+        .header(head)
+        .width(scaled(if wide { SHEET_WIDE_W } else { SHEET_W }))
+        .body_padding(SHEET_PAD_X, 0.0)
+        .body_gap(0.0)
+        .return_focus(anchor)
+        .child(body)
+        .child(el().w_full().h(SHEET_PAD_X));
+    if wide && let Some(bar) = crate::gpu_tuning::pending_bar(s) {
+        sheet = sheet.footer(
+            row()
+                .key("gpu-tune-pending-dock")
+                .w_full()
+                .px(SHEET_PAD_X)
+                .py(CONTROL_GAP * 1.5)
+                .justify_center()
+                .child(bar),
+        );
+    }
+    sheet.build()
+}
+
 pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     if s.room != Room::ExoAi {
@@ -1936,22 +1974,18 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     }
     let mut layers = Vec::new();
 
-    let sheet = match s.pc.part_menu {
+    match s.pc.part_menu {
         Some(PcPartMenu::Cpu) => {
             layers.push(live_part_popover(s, PcPartMenu::Cpu, "live-tile-cpu"));
-            None
         }
         Some(PcPartMenu::GpuLive) => {
             layers.push(live_part_popover(s, PcPartMenu::GpuLive, "live-tile-gpu"));
-            None
         }
         Some(PcPartMenu::Memory) => {
             layers.push(live_part_popover(s, PcPartMenu::Memory, "live-tile-memory"));
-            None
         }
         Some(PcPartMenu::Drives) => {
             layers.push(live_part_popover(s, PcPartMenu::Drives, "live-tile-drives"));
-            None
         }
         Some(PcPartMenu::Network) => {
             layers.push(live_part_popover(
@@ -1959,7 +1993,6 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
                 PcPartMenu::Network,
                 "live-tile-network",
             ));
-            None
         }
         Some(PcPartMenu::DisplayLive) => {
             layers.push(live_part_popover(
@@ -1967,123 +2000,12 @@ pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
                 PcPartMenu::DisplayLive,
                 "live-tile-display",
             ));
-            None
         }
         Some(PcPartMenu::Fps) => {
             layers.push(live_part_popover(s, PcPartMenu::Fps, "live-tile-fps"));
-            None
         }
-        Some(PcPartMenu::Windows) => None,
-        other => other,
-    };
-
-    if let Some(which) = sheet {
-        let (title, close_label, anchor, body_inner) = match which {
-            PcPartMenu::Display => (
-                "Display & HDR",
-                "Close display details",
-                "live-tile-display",
-                display_menu_body(s),
-            ),
-            PcPartMenu::Board => (
-                "Motherboard",
-                "Close motherboard details",
-                "live-tile-cpu",
-                board_menu_body(s),
-            ),
-            PcPartMenu::Sessions => (
-                "Past sessions",
-                "Close sessions",
-                "exo-ai-sessions-btn",
-                sessions_menu_body(s),
-            ),
-            _ => (
-                "GPU tuning",
-                "Close GPU tuning details",
-                "live-tile-gpu",
-                graphics_menu_body(s),
-            ),
-        };
-        let head = col()
-            .w_full()
-            .child(
-                row()
-                    .w_full()
-                    .pt(14.0)
-                    .px(20.0)
-                    .pb(10.0)
-                    .justify_between()
-                    .center_y()
-                    .child(text(title).font(type_section()).color(FG))
-                    .child(
-                        IconBtn::plain("pc-part-menu-close", close_label, icon_close(15.0, FG))
-                            .compact()
-                            .on_press(|s: &mut AppState| {
-                                s.pc.part_menu = None;
-                                s.pc.armed_confirm = None;
-                            })
-                            .autofocus(),
-                    ),
-            )
-            .child(divider());
-        let body = col()
-            .key("pc-part-menu-scroll")
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .max_h(620.0)
-            .px(20.0)
-            .pb(20.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .scroll_fade(
-                ScrollFade::strength(0.0).with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
-            )
-            .child(body_inner)
-            .exo_scroll_bar();
-        let card = material(
-            col()
-                .key("pc-part-menu")
-                .w_full()
-                .max_w(580.0)
-                .shrink()
-                .min_h(0.0)
-                .continuous_corners()
-                .hit()
-                .cursor(Cursor::Default)
-                .role("dialog")
-                .label(title)
-                .transition(modal_card_transition())
-                .modal(true, |s: &mut AppState| {
-                    s.pc.part_menu = None;
-                    s.pc.armed_confirm = None;
-                })
-                .modal_scrim(scrim_fill())
-                .modal_live(["top-bar"])
-                .focus_return(anchor)
-                .on_key(|s: &mut AppState, ev, _| {
-                    if ev.key == Key::Escape {
-                        s.pc.part_menu = None;
-                        s.pc.armed_confirm = None;
-                        true
-                    } else {
-                        false
-                    }
-                })
-                .child(head)
-                .child(body),
-            Material::Raised,
-            Ground::Void,
-        );
-        layers.push(
-            col()
-                .key("pc-part-menu-host")
-                .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
-                .padding(PAGE_X)
-                .center()
-                .child(card),
-        );
+        Some(PcPartMenu::Windows) | None => {}
+        Some(which) => layers.push(part_sheet(s, which)),
     }
 
     if let Some(cine) = auto_tune_cinema_layer(s) {

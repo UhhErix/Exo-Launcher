@@ -1,16 +1,13 @@
 use crate::events::HostEventKind;
 use crate::pc_menus::menu_row;
 use crate::state::{AppState, HostStatus};
-use exo_kit::{
-    Btn, CONTROL_GAP, FG, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch, Tone, divider, status_text,
-    type_control, type_detail, warn,
-};
+use exo_kit::{Btn, CONTROL_GAP, Ground, ListRow, Switch, Tone, status_text};
 use exo_rpc::{
     HdrAutoHdr, HdrCalibrateResult, HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo,
     HdrGame, HdrLaptopCheckItem, HdrLaptopChecks, HdrPeakHealth, HdrState, HostEvent,
     METHOD_HDR_CALIBRATE, METHOD_HDR_STATE,
 };
-use rune::{El, col, row, text};
+use rune::{El, col, row};
 use serde_json::json;
 
 #[derive(Default)]
@@ -268,34 +265,12 @@ impl AppState {
 }
 
 fn warn_row(label: impl Into<String>, detail: Option<String>, right: El) -> El {
-    col().w_full().child(divider()).child(
-        row()
-            .w_full()
-            .min_h(ROW_MIN_H)
-            .py(ROW_PAD_Y)
-            .gap(ROW_GAP)
-            .justify_between()
-            .center_y()
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(
-                        text(label.into())
-                            .font(type_control())
-                            .color(FG)
-                            .w_full()
-                            .wrap(),
-                    )
-                    .children(
-                        detail.map(|d| text(d).font(type_detail()).color(warn()).w_full().wrap()),
-                    ),
-            )
-            .child(row().justify_end().center_y().child(right)),
-    )
+    ListRow::new(label)
+        .open()
+        .warning(detail)
+        .control(right)
+        .build()
 }
-
 pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
     let hdr = s.pc.hdr.as_ref()?;
     if !hdr.supported {
@@ -314,7 +289,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         verdict_text(hdr.verdict.as_deref()).into(),
         if good_hdr { Tone::Good } else { Tone::Neutral },
     ));
-    body = body.child(menu_row("HDR", None, None, hdr_right));
+    body = body.child(menu_row("HDR brightness", None, None, hdr_right));
 
     if let Some(ref health) = hdr.peak_health
         && let Some(summary) = format_peak_summary(health.edid_nits, health.dxgi_nits)
@@ -326,7 +301,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         };
         let badge = status_text(summary, tone);
         body = body.child(if let Some(ref w) = health.warning {
-            warn_row("Peak brightness", Some(w.clone()), badge)
+            ListRow::new("Peak brightness")
+                .open()
+                .warning(Some(w.clone()))
+                .below(Some(row().w_full().pt(CONTROL_GAP).child(badge)))
+                .build()
         } else {
             menu_row("Peak brightness", None, None, badge)
         });
@@ -337,11 +316,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         "Auto-enable HDR for HDR games",
         None,
         None,
-        Switch::new("set-hdr-games", "Auto-enable HDR for HDR games", hdr_games)
-            .compact()
-            .on_press(move |s: &mut AppState| {
+        Switch::new("set-hdr-games", "Auto-enable HDR for HDR games", hdr_games).on_press(
+            move |s: &mut AppState| {
                 s.set_bool_setting("hdrForGames", !hdr_games);
-            }),
+            },
+        ),
     ));
 
     if hdr.internal {
@@ -396,22 +375,21 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                     .child(
                         Switch::new(
                             "hdr-laptop-cal-toggle",
-                            "Use the calibrated brightness when HDR games open",
+                            "Laptop HDR calibration, use the calibrated brightness when HDR games open",
                             c.enabled,
                         )
-                        .compact()
                         .on_press(move |s: &mut AppState| {
                             s.run_hdr_calibrate("toggle", Some(next_en));
                         }),
                     )
                     .child(
                         Btn::quiet("hdr-laptop-recal", "Recalibrate")
-                            .compact()
+                            .ground(Ground::Raised)
                             .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None)),
                     )
                     .child(
                         Btn::quiet("hdr-laptop-undo", "Undo")
-                            .compact()
+                            .ground(Ground::Raised)
                             .on_press(|s: &mut AppState| s.run_hdr_calibrate("undo", None)),
                     )
             } else {
@@ -421,11 +399,10 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                     .is_some_and(|h| h.status == "mismatch");
                 if is_mismatch {
                     Btn::primary("hdr-laptop-cal-run", "Calibrate")
-                        .compact()
                         .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
                 } else {
                     Btn::quiet("hdr-laptop-cal-run", "Calibrate")
-                        .compact()
+                        .ground(Ground::Raised)
                         .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
                 }
             };
@@ -447,7 +424,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             status_text("Calibrated".into(), Tone::Good)
         } else {
             Btn::quiet("disp-hdr-cal", "Calibrate")
-                .compact()
+                .ground(Ground::Raised)
                 .on_press(|s: &mut AppState| {
                     s.open_external_url("ms-windows-store://pdp/?productid=9N7F2SM5D1LR");
                 })

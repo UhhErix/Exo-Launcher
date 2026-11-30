@@ -5,23 +5,19 @@ use std::thread;
 
 use exo_gpu::{GpuControlReadonlyOverview, read_gpu_control_overview};
 use exo_kit::{
-    FG, MOTION_OUT, Tone, bad, fg_secondary, good as good_color, hairline, icon_check, status_text,
-    type_control, type_detail, warn,
+    Btn, CONTROL_GAP, FG, ListRow, LiveMetric, MOTION_OUT, ROW_VALUE_INSET, Tone, bad,
+    fg_secondary, fg_tertiary, row_note, section_head_status, section_status, spinner, status_text,
+    trace_chart, type_body, type_detail, warn,
 };
 use exo_sensors::adaptive::{HardwareAudit, PollMode, run_full_hardware_audit};
 use exo_sensors::sentinel::{SentinelFinding, SentinelKind, SentinelSeverity};
-use rune::{
-    Color, El, LineCap, Live, LiveText, Shape, SpringPair, Transition, canvas, col, el, row, text,
-};
+use rune::{Color, El, LiveText, SpringPair, Transition, col, row, text};
 
-use crate::pc_ai::{card_head, card_title, exo_card};
-use crate::pc_menus::{menu_btn, menu_row};
+use crate::pc_menus::menu_row;
 use crate::pc_storage::format_gb_short;
 use crate::state::{AppState, Room};
 
-pub const LIVE_SPARK_LEN: usize = 60;
 pub const LIVE_HISTORY_CAP: usize = 300;
-pub const LIVE_SPARK_H: f32 = 28.0;
 
 #[derive(Debug, Clone)]
 pub struct LiveRing<const N: usize> {
@@ -85,21 +81,6 @@ impl<const N: usize> LiveRing<N> {
         }
         out
     }
-
-    pub fn recent_into(&self, out: &mut [Option<f64>]) {
-        for slot in out.iter_mut() {
-            *slot = None;
-        }
-        let count = self.len.min(out.len());
-        if count == 0 || N == 0 {
-            return;
-        }
-        let dst_start = out.len() - count;
-        let src_start = (self.head + N - count) % N;
-        for i in 0..count {
-            out[dst_start + i] = self.buf[(src_start + i) % N];
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,14 +92,6 @@ pub enum LiveTone {
 }
 
 impl LiveTone {
-    pub fn spark_color(self) -> Color {
-        match self {
-            Self::Normal => FG.alpha(0.5),
-            Self::Warn => warn(),
-            Self::Bad => bad(),
-        }
-    }
-
     pub fn value_color(self) -> Color {
         match self {
             Self::Normal => FG,
@@ -162,17 +135,30 @@ pub struct LiveTelemetrySample {
 }
 
 pub struct LiveTileBindings {
-    pub primary: LiveText,
+    pub metric: LiveMetric,
     pub secondary_a: LiveText,
     pub secondary_b: LiveText,
-    pub spark_color: Live<Color>,
-    pub spark_offsets: Vec<Live<[f32; 2]>>,
     pub tone: LiveTone,
     pub alert: Option<String>,
 }
 
-pub(crate) const MIN_LIVE_SPARK_POINTS: usize = 5;
+impl LiveTileBindings {
+    fn new(placeholder: &str) -> Self {
+        Self {
+            metric: LiveMetric::new(placeholder),
+            secondary_a: LiveText::new(""),
+            secondary_b: LiveText::new(""),
+            tone: LiveTone::Normal,
+            alert: None,
+        }
+    }
+}
 
+pub(crate) const MIN_CHART_POINTS: usize = 5;
+
+fn split_unit(words: &str) -> (&str, &str) {
+    words.rsplit_once(' ').unwrap_or((words, ""))
+}
 pub(crate) fn format_pcie_link_label(
     gen_current: Option<u32>,
     gen_max: Option<u32>,
@@ -199,64 +185,6 @@ pub(crate) fn format_pcie_link_label(
         (Some(g), None) => Some(format!("PCIe {g}.0")),
         (None, Some(w)) => Some(format!("PCIe x{w}")),
         (None, None) => None,
-    }
-}
-
-impl LiveTileBindings {
-    fn new(placeholder: &str) -> Self {
-        let mut spark_offsets = Vec::with_capacity(LIVE_SPARK_LEN);
-        for _ in 0..LIVE_SPARK_LEN {
-            spark_offsets.push(Live::new([0.0, LIVE_SPARK_H]));
-        }
-        Self {
-            primary: LiveText::new(placeholder),
-            secondary_a: LiveText::new(""),
-            secondary_b: LiveText::new(""),
-            spark_color: Live::new(LiveTone::Normal.spark_color()),
-            spark_offsets,
-            tone: LiveTone::Normal,
-            alert: None,
-        }
-    }
-
-    fn apply_spark(
-        &self,
-        ring: &LiveRing<LIVE_HISTORY_CAP>,
-        fixed_max: Option<f64>,
-        min_span: f64,
-    ) {
-        let mut slice = [None; LIVE_SPARK_LEN];
-        ring.recent_into(&mut slice);
-        let valid_count = slice
-            .iter()
-            .filter(|v| v.is_some_and(f64::is_finite))
-            .count();
-        if valid_count < MIN_LIVE_SPARK_POINTS {
-            for slot in &self.spark_offsets {
-                slot.set([0.0, LIVE_SPARK_H]);
-            }
-            return;
-        }
-        let peak = fixed_max.unwrap_or_else(|| {
-            let max_v = slice.iter().flatten().copied().fold(0.0_f64, f64::max);
-            max_v.max(min_span)
-        });
-        let denom = peak.max(f64::EPSILON);
-        for (slot, val) in self.spark_offsets.iter().zip(slice.iter()) {
-            let y = match val {
-                Some(v) if v.is_finite() && *v > 0.0 => {
-                    let norm = (*v / denom).clamp(0.0, 1.0) as f32;
-                    if norm <= 0.0001 {
-                        LIVE_SPARK_H
-                    } else {
-                        let bar_h = (norm * (LIVE_SPARK_H - 3.0)).max(2.0);
-                        (LIVE_SPARK_H - bar_h).clamp(1.0, LIVE_SPARK_H - 2.0)
-                    }
-                }
-                _ => LIVE_SPARK_H,
-            };
-            slot.set([0.0, y]);
-        }
     }
 }
 
@@ -412,6 +340,7 @@ pub struct HwSensorsUiState {
     pub audit: Option<HardwareAudit>,
     pub gpu_overview: Option<GpuControlReadonlyOverview>,
     pub busy: bool,
+    pub fix_open: Option<&'static str>,
     pub last_poll_at: f64,
     pub live: LiveHubState,
     slot: Arc<Mutex<AuditSlot>>,
@@ -423,6 +352,7 @@ impl Default for HwSensorsUiState {
             audit: None,
             gpu_overview: None,
             busy: false,
+            fix_open: None,
             last_poll_at: -60.0,
             live: LiveHubState::default(),
             slot: Arc::new(Mutex::new(AuditSlot::default())),
@@ -647,7 +577,7 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         live.fps_ring.push(sample.fps);
     }
 
-    let mut structural = false;
+    let mut structural = live.sample_count == 1;
 
     let cpu_tone = match (sample.cpu_temp_c, sample.cpu_load_pct) {
         (Some(t), _) if t >= 95.0 => LiveTone::Bad,
@@ -655,10 +585,9 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         (_, Some(l)) if l >= 95.0 => LiveTone::Warn,
         _ => LiveTone::Normal,
     };
-    let cpu_primary = sample
+    let cpu_load = sample
         .cpu_load_pct
-        .map(|v| format!("{:.0}%", v.clamp(0.0, 100.0)))
-        .unwrap_or_else(|| "—".into());
+        .map(|v| format!("{:.0}", v.clamp(0.0, 100.0)));
     let mut cpu_sec_a = Vec::new();
     if let Some(ghz) = sample.cpu_clock_ghz {
         cpu_sec_a.push(format!("{ghz:.2} GHz"));
@@ -666,11 +595,13 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
     if let Some(t) = sample.cpu_temp_c {
         cpu_sec_a.push(format!("{t:.0} °C"));
     }
-    live.cpu.primary.set(cpu_primary);
-    live.cpu.secondary_a.set(cpu_sec_a.join(" · "));
+    let cpu_detail = cpu_sec_a.join(" · ");
+    match cpu_load {
+        Some(load) => live.cpu.metric.set(&load, "%", &cpu_detail),
+        None => live.cpu.metric.set("—", "", &cpu_detail),
+    }
+    live.cpu.secondary_a.set(cpu_detail);
     live.cpu.secondary_b.set("");
-    live.cpu.spark_color.set(cpu_tone.spark_color());
-    live.cpu.apply_spark(&live.cpu_ring, Some(100.0), 100.0);
     if live.cpu.tone != cpu_tone {
         live.cpu.tone = cpu_tone;
         structural = true;
@@ -692,11 +623,6 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
     } else {
         (LiveTone::Normal, None)
     };
-    let gpu_primary = sample
-        .gpu_load_pct
-        .map(|v| format!("{:.0}%", v.clamp(0.0, 100.0)))
-        .or_else(|| sample.gpu_temp_c.map(|t| format!("{t:.0} °C")))
-        .unwrap_or_else(|| "—".into());
     let mut gpu_sec_a = Vec::new();
     if let Some(t) = sample.gpu_temp_c {
         gpu_sec_a.push(format!("{t:.0} °C"));
@@ -711,11 +637,25 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         (Some(u), None) => format!("{} GB VRAM", format_gb_one_dec(u)),
         _ => String::new(),
     };
-    live.gpu.primary.set(gpu_primary);
-    live.gpu.secondary_a.set(gpu_sec_a.join(" · "));
+    let gpu_detail = gpu_sec_a.join(" · ");
+    match (sample.gpu_load_pct, sample.gpu_temp_c) {
+        (Some(load), _) => {
+            live.gpu
+                .metric
+                .set(&format!("{:.0}", load.clamp(0.0, 100.0)), "%", &gpu_detail)
+        }
+        (None, Some(t)) => live.gpu.metric.set(
+            &format!("{t:.0}"),
+            "°C",
+            &sample
+                .gpu_power_w
+                .map(|w| format!("{w:.0} W"))
+                .unwrap_or_default(),
+        ),
+        (None, None) => live.gpu.metric.set("—", "", &gpu_detail),
+    }
+    live.gpu.secondary_a.set(gpu_detail);
     live.gpu.secondary_b.set(gpu_sec_b);
-    live.gpu.spark_color.set(gpu_tone.spark_color());
-    live.gpu.apply_spark(&live.gpu_ring, Some(100.0), 100.0);
     if live.gpu.tone != gpu_tone || live.gpu.alert != gpu_alert {
         live.gpu.tone = gpu_tone;
         live.gpu.alert = gpu_alert;
@@ -727,20 +667,25 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         Some(p) if p >= 85.0 => LiveTone::Warn,
         _ => LiveTone::Normal,
     };
-    let mem_primary = match (sample.mem_used_gb, sample.mem_total_gb) {
-        (Some(u), Some(t)) if t > 0.0 => format!("{} / {:.0} GB", format_gb_one_dec(u), t),
-        (Some(u), None) => format!("{} GB", format_gb_one_dec(u)),
-        _ => "—".into(),
-    };
+    let mem_total = sample
+        .mem_total_gb
+        .filter(|&t| t > 0.0)
+        .map(|t| format!("of {t:.0} GB"))
+        .unwrap_or_default();
     let mem_sec_a = match sample.mem_top_app.as_ref() {
         Some((name, gb)) if *gb >= 1.0 => format!("{name} · {gb:.1} GB"),
         Some((name, gb)) => format!("{name} · {:.0} MB", gb * 1024.0),
         None => mem_pct.map(|p| format!("{p:.0}% used")).unwrap_or_default(),
     };
-    live.memory.primary.set(mem_primary);
+    match sample.mem_used_gb {
+        Some(u) => live
+            .memory
+            .metric
+            .set(&format_gb_one_dec(u), "GB", &mem_total),
+        None => live.memory.metric.set("—", "", &mem_total),
+    }
     live.memory.secondary_a.set(mem_sec_a);
     live.memory.secondary_b.set("");
-    live.memory.spark_color.set(mem_tone.spark_color());
     if live.memory.tone != mem_tone {
         live.memory.tone = mem_tone;
         structural = true;
@@ -768,27 +713,28 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
     } else {
         (LiveTone::Normal, None)
     };
-    let drive_primary = match sample.drive_free_gb {
-        Some(f) => format!("{} free", format_gb_short(f)),
-        None => "—".into(),
+    let drive_free = sample.drive_free_gb.map(format_gb_short);
+    let drive_detail = match sample.drive_total_gb {
+        Some(t) => format!("free of {}", format_gb_short(t)),
+        None if drive_free.is_some() => "free".into(),
+        None => String::new(),
     };
-    let mut drive_sec_a = Vec::new();
-    if let Some(t) = sample.drive_total_gb {
-        drive_sec_a.push(format!("of {}", format_gb_short(t)));
-    }
-    if let Some(c) = sample.drive_temp_c {
-        drive_sec_a.push(format!("{c:.0} °C"));
-    }
+    let drive_sec_a: Vec<String> = sample
+        .drive_temp_c
+        .map(|c| format!("{c:.0} °C"))
+        .into_iter()
+        .collect();
     let drive_sec_b = match (sample.drive_read_mbs, sample.drive_write_mbs) {
         (Some(r), Some(w)) if r + w >= 0.5 => format!("R {r:.0} · W {w:.0} MB/s"),
         (Some(_), Some(_)) => "Idle".into(),
         _ => String::new(),
     };
-    live.drives.primary.set(drive_primary);
+    match drive_free.as_deref().map(split_unit) {
+        Some((value, unit)) => live.drives.metric.set(value, unit, &drive_detail),
+        None => live.drives.metric.set("—", "", &drive_detail),
+    }
     live.drives.secondary_a.set(drive_sec_a.join(" · "));
     live.drives.secondary_b.set(drive_sec_b);
-    live.drives.spark_color.set(drive_tone.spark_color());
-    live.drives.apply_spark(&live.drive_ring, None, 25.0);
     if live.drives.tone != drive_tone || live.drives.alert != drive_alert {
         live.drives.tone = drive_tone;
         live.drives.alert = drive_alert;
@@ -800,10 +746,7 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         Some(ms) if ms >= 25.0 => LiveTone::Warn,
         _ => LiveTone::Normal,
     };
-    let net_primary = match sample.net_down_mbps {
-        Some(d) => format!("↓ {}", LiveHubState::format_rate_mbps(d)),
-        None => "—".into(),
-    };
+    let net_down = sample.net_down_mbps.map(LiveHubState::format_rate_mbps);
     let mut net_sec_a = Vec::new();
     if let Some(u) = sample.net_up_mbps {
         net_sec_a.push(format!("↑ {}", LiveHubState::format_rate_mbps(u)));
@@ -823,34 +766,41 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
             }
         })
         .unwrap_or_default();
-    live.network.primary.set(net_primary);
-    live.network.secondary_a.set(net_sec_a.join(" · "));
+    let net_a = net_sec_a.join(" · ");
+    let net_detail = if net_sec_b.is_empty() {
+        net_a.clone()
+    } else {
+        net_sec_b.clone()
+    };
+    match net_down.as_deref().map(split_unit) {
+        Some((value, unit)) => live.network.metric.set(value, unit, &net_detail),
+        None => live.network.metric.set("—", "", &net_detail),
+    }
+    live.network.secondary_a.set(net_a);
     live.network.secondary_b.set(net_sec_b);
-    live.network.spark_color.set(net_tone.spark_color());
-    live.network.apply_spark(&live.net_ring, None, 10.0);
     if live.network.tone != net_tone {
         live.network.tone = net_tone;
         structural = true;
     }
 
-    let disp_primary = match (sample.display_width, sample.display_height) {
-        (Some(w), Some(h)) if w > 0 && h > 0 => format!("{w} × {h}"),
-        _ => "—".into(),
+    let resolution = match (sample.display_width, sample.display_height) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => Some(format!("{w} × {h}")),
+        _ => None,
     };
-    let mut disp_sec_a = Vec::new();
-    if let Some(hz) = sample.display_hz
-        && hz > 0
-    {
-        disp_sec_a.push(format!("{hz} Hz"));
+    let hdr_word = sample
+        .display_hdr
+        .map(|hdr| String::from(if hdr { "HDR on" } else { "HDR off" }));
+    let disp_detail = [resolution, hdr_word]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    match sample.display_hz.filter(|&hz| hz > 0) {
+        Some(hz) => live.display.metric.set(&hz.to_string(), "Hz", &disp_detail),
+        None => live.display.metric.set("—", "", &disp_detail),
     }
-    if let Some(hdr) = sample.display_hdr {
-        disp_sec_a.push(if hdr { "HDR on" } else { "HDR off" }.into());
-    }
-    live.display.primary.set(disp_primary);
-    live.display.secondary_a.set(disp_sec_a.join(" · "));
+    live.display.secondary_a.set(disp_detail);
     live.display.secondary_b.set("");
-    live.display.spark_color.set(LiveTone::Normal.spark_color());
-
     let fps_shown = gaming && sample.fps.is_some();
     if fps_shown {
         let fps_val = sample.fps.unwrap_or(0.0);
@@ -861,14 +811,15 @@ fn apply_live_sample_to_state(s: &mut AppState, mut sample: LiveTelemetrySample)
         } else {
             LiveTone::Normal
         };
-        live.fps.primary.set(format!("{:.0} fps", fps_val.round()));
-        live.fps.secondary_a.set(match sample.fps_low1 {
+        let low = match sample.fps_low1 {
             Some(low) => format!("1% low {:.0}", low.round()),
             None => String::new(),
-        });
+        };
+        live.fps
+            .metric
+            .set(&format!("{:.0}", fps_val.round()), "fps", &low);
+        live.fps.secondary_a.set(low);
         live.fps.secondary_b.set(game_title.unwrap_or_default());
-        live.fps.spark_color.set(fps_tone.spark_color());
-        live.fps.apply_spark(&live.fps_ring, None, 60.0);
         if live.fps.tone != fps_tone {
             live.fps.tone = fps_tone;
             structural = true;
@@ -1042,55 +993,14 @@ pub(crate) fn five_min_graph_view(
     series: &[Option<f64>],
     label: &str,
     range: (f64, f64),
-    tone: LiveTone,
     interval_secs: f64,
 ) -> El {
     let valid_count = series
         .iter()
         .filter(|v| v.is_some_and(f64::is_finite))
         .count();
-    if valid_count < MIN_LIVE_SPARK_POINTS {
-        return el().key("five-min-graph-waiting").h(0.0);
-    }
-    let n = series.len().max(2);
-    let x_of = |i: usize| i as f32;
-    let span = (range.1 - range.0).max(f64::EPSILON);
-    let y_of = |v: f64| (0.9 - ((v - range.0) / span).clamp(0.0, 1.0) * 0.8) as f32;
-    let stroke_color = match tone {
-        LiveTone::Normal => FG,
-        LiveTone::Warn => warn(),
-        LiveTone::Bad => bad(),
-    };
-    let mut shape = Shape::new().view_box((n - 1) as f32, 1.0);
-    shape = shape.line(
-        [0.0, 0.92],
-        [(n - 1) as f32, 0.92],
-        1.0,
-        LineCap::Butt,
-        hairline(),
-    );
-    let mut run: Vec<[f32; 2]> = Vec::new();
-    for (i, v) in series.iter().enumerate() {
-        match v {
-            Some(v) if v.is_finite() => run.push([x_of(i), y_of(*v)]),
-            _ => {
-                if run.len() >= 2 {
-                    shape = shape.stroke(std::mem::take(&mut run), 1.75, stroke_color);
-                } else {
-                    run.clear();
-                }
-            }
-        }
-    }
-    if run.len() >= 2 {
-        let last = *run.last().unwrap();
-        shape = shape.stroke(run, 1.75, stroke_color).line(
-            last,
-            last,
-            4.5,
-            LineCap::Round,
-            stroke_color,
-        );
+    if valid_count < MIN_CHART_POINTS {
+        return col().key("five-min-graph-waiting");
     }
     let step = if interval_secs.is_finite() && interval_secs > 0.0 {
         interval_secs
@@ -1103,14 +1013,8 @@ pub(crate) fn five_min_graph_view(
     let oldest_label = format_chart_age(oldest_secs);
     col()
         .w_full()
-        .gap(4.0)
-        .child(
-            canvas(shape)
-                .key("five-min-graph-canvas")
-                .label(label.to_string())
-                .w_full()
-                .h(62.0),
-        )
+        .gap(CONTROL_GAP / 2.0)
+        .child(trace_chart("five-min-graph-canvas", label, series, range))
         .child(
             row()
                 .w_full()
@@ -1119,12 +1023,11 @@ pub(crate) fn five_min_graph_view(
                     text(oldest_label)
                         .key("five-min-graph-age")
                         .font(type_detail())
-                        .color(fg_secondary()),
+                        .color(fg_tertiary()),
                 )
-                .child(text("Now").font(type_detail()).color(fg_secondary())),
+                .child(text("Now").font(type_detail()).color(fg_tertiary())),
         )
 }
-
 fn sanitize_plain_hint(raw: &str) -> String {
     let mut s = raw.to_string();
     for term in ["NVAPI", "NVML", "SMBIOS", "WHEA", "PDH", "DXGI", "PawnIO"] {
@@ -1133,59 +1036,59 @@ fn sanitize_plain_hint(raw: &str) -> String {
     s
 }
 
-fn health_check_cell(
+struct HealthIssue {
+    critical: bool,
+    words: String,
+    fix: Option<String>,
+}
+
+fn health_check_row(
     key: &'static str,
     label: &'static str,
-    finding: Option<&SentinelFinding>,
-    extra_issue: Option<(bool, String)>,
+    issue: Option<HealthIssue>,
+    open: bool,
 ) -> El {
-    let issue = finding
-        .map(|f| {
-            let critical = f.severity == SentinelSeverity::Critical;
-            let raw = if f.fix_hint.is_empty() {
-                f.title.clone()
-            } else {
-                format!("{} · {}", f.title, f.fix_hint)
-            };
-            (critical, sanitize_plain_hint(&raw))
-        })
-        .or(extra_issue);
-
-    let (mark, line, tone) = match issue {
-        Some((critical, msg)) => {
-            let tone = if critical { bad() } else { warn() };
-            (el().size(7.0, 7.0).radius(3.5).fill(tone), msg, tone)
-        }
-        None => (
-            icon_check(13.0, good_color()),
-            "Fine".to_string(),
-            fg_secondary(),
-        ),
+    let line = ListRow::new(label).open().key(key);
+    let Some(issue) = issue else {
+        return line
+            .control(
+                text("Fine")
+                    .font(type_detail())
+                    .color(fg_tertiary())
+                    .mr(ROW_VALUE_INSET),
+            )
+            .build();
     };
-    row()
-        .key(key)
-        .grow(1.0)
-        .min_w(0.0)
-        .py(6.0)
-        .gap(9.0)
-        .items_start()
-        .child(el().size(14.0, 16.0).center().child(mark))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(1.0)
-                .child(text(label).font(type_control()).color(FG))
-                .child(
-                    text(line.clone())
-                        .key(format!("{key}-line-{line}"))
-                        .transition(swap())
-                        .font(type_detail())
-                        .color(tone)
-                        .w_full()
-                        .wrap(),
-                ),
+    let line = if issue.critical {
+        line.error(Some(issue.words))
+    } else {
+        line.warning(Some(issue.words))
+    };
+    let Some(fix) = issue.fix else {
+        return line.build();
+    };
+    let below = open.then(|| {
+        col().w_full().mt(CONTROL_GAP).child(
+            text(fix)
+                .key(format!("{key}-fix-words"))
+                .transition(swap())
+                .font(type_body())
+                .color(fg_secondary())
+                .w_full()
+                .wrap(),
         )
+    });
+    line.control(
+        Btn::quiet(format!("{key}-fix"), "How to fix")
+            .aria_label(format!("How to fix, {label}"))
+            .expanded(open)
+            .on_press(move |s: &mut AppState| {
+                let open = &mut s.pc.hw_sensors_ui.fix_open;
+                *open = if *open == Some(key) { None } else { Some(key) };
+            }),
+    )
+    .below(below)
+    .build()
 }
 
 fn swap() -> Transition {
@@ -1197,115 +1100,67 @@ fn recheck_control(busy: bool) -> El {
         return row()
             .key("exo-ai-health-running")
             .transition(swap())
-            .h(28.0)
-            .gap(8.0)
+            .gap(CONTROL_GAP)
             .center_y()
             .busy(true)
-            .child(exo_kit::spinner("exo-ai-health-spin", 12.0, FG))
+            .child(spinner("exo-ai-health-spin", 12.0, FG))
             .child(text("Checking").font(type_detail()).color(fg_secondary()));
     }
-    menu_btn(
-        "exo-ai-health-recheck".into(),
-        "Check again",
-        false,
-        false,
-        false,
-    )
-    .transition(swap())
-    .on_press(|s: &mut AppState| s.refresh_hw_sensors_async())
+    Btn::quiet("exo-ai-health-recheck", "Check again")
+        .on_press(|s: &mut AppState| s.refresh_hw_sensors_async())
+        .transition(swap())
 }
 
-fn health_extra_rows_view(s: &AppState) -> Option<El> {
-    let ov_health = crate::pc_state::overview_health_items(s.pc.health.as_ref());
-    if ov_health.is_empty() {
-        return None;
-    }
-    let mut h_col = col()
-        .key("exo-ai-health-rows")
-        .w_full()
-        .pt(4.0)
-        .child(el().w_full().h(1.0).fill(hairline()));
-    for item in ov_health {
-        let ctrl = match item.key.as_str() {
-            "gpupref" => {
-                if item.applied && item.can_undo {
-                    menu_btn("ov-hp-gpupref-undo".into(), "Undo", false, false, false)
-                        .on_press(|s: &mut AppState| s.run_health_action("gpupref-undo"))
-                } else if !item.applied {
-                    menu_btn(
-                        "ov-hp-gpupref".into(),
-                        "Use the fast card",
-                        true,
-                        false,
-                        false,
-                    )
-                    .on_press(|s: &mut AppState| s.run_health_action("gpupref"))
-                } else {
-                    row()
+fn health_extra_rows(s: &AppState) -> Vec<El> {
+    crate::pc_state::overview_health_items(s.pc.health.as_ref())
+        .into_iter()
+        .map(|item| {
+            let ctrl = match item.key.as_str() {
+                "gpupref" => {
+                    if item.applied && item.can_undo {
+                        Some(
+                            Btn::quiet("ov-hp-gpupref-undo", "Undo")
+                                .on_press(|s: &mut AppState| s.run_health_action("gpupref-undo")),
+                        )
+                    } else if !item.applied {
+                        Some(
+                            Btn::quiet("ov-hp-gpupref", "Use the fast card")
+                                .on_press(|s: &mut AppState| s.run_health_action("gpupref")),
+                        )
+                    } else {
+                        None
+                    }
                 }
+                "cpumicrocode" => item.url.clone().map(|url| {
+                    Btn::quiet("ov-hp-cpumicrocode", "BIOS page")
+                        .on_press(move |s: &mut AppState| s.open_external_url(&url))
+                }),
+                "ryzenbranch" => Some(
+                    Btn::quiet("ov-hp-winupdate", "Windows Update")
+                        .on_press(|s: &mut AppState| s.run_health_action("winupdate")),
+                ),
+                "gpusched" => Some(
+                    Btn::quiet("ov-hp-gpusched", "Open Settings")
+                        .on_press(|s: &mut AppState| s.run_health_action("gpusched")),
+                ),
+                _ => None,
+            };
+            let mut line = ListRow::new(item.label.clone())
+                .open()
+                .key(format!("ov-hp-row-{}", item.key))
+                .warning(Some(item.detail.clone()));
+            if let Some(ctrl) = ctrl {
+                line = line.control(ctrl);
             }
-            "cpumicrocode" => {
-                if let Some(url) = item.url.clone() {
-                    menu_btn(
-                        "ov-hp-cpumicrocode".into(),
-                        "BIOS page",
-                        false,
-                        false,
-                        false,
-                    )
-                    .on_press(move |s: &mut AppState| s.open_external_url(&url))
-                } else {
-                    row()
-                }
-            }
-            "ryzenbranch" => menu_btn(
-                "ov-hp-winupdate".into(),
-                "Windows Update",
-                false,
-                false,
-                false,
-            )
-            .on_press(|s: &mut AppState| s.run_health_action("winupdate")),
-            "gpusched" => menu_btn(
-                "ov-hp-gpusched".into(),
-                "Open Settings",
-                false,
-                false,
-                false,
-            )
-            .on_press(|s: &mut AppState| s.run_health_action("gpusched")),
-            _ => row(),
-        };
-        h_col = h_col.child(
-            row()
-                .w_full()
-                .py(8.0)
-                .gap(12.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(item.label.clone()).font(type_control()).color(FG))
-                        .children((!item.detail.is_empty()).then(|| {
-                            text(item.detail.clone())
-                                .font(type_detail())
-                                .color(warn())
-                                .w_full()
-                                .wrap()
-                        })),
-                )
-                .child(ctrl),
-        );
-    }
-    Some(h_col)
+            line.build()
+        })
+        .collect()
 }
 
 pub(crate) fn health_card_view(s: &AppState) -> El {
     let hw = &s.pc.hw_sensors_ui;
-    let extra_rows = health_extra_rows_view(s);
+    let extra_rows = health_extra_rows(s);
+    let extra_count = extra_rows.len();
     let health_detail = |key: &str| -> Option<String> {
         s.pc.health
             .as_ref()
@@ -1330,30 +1185,32 @@ pub(crate) fn health_card_view(s: &AppState) -> El {
         })
     });
 
+    let extra_group = (!extra_rows.is_empty()).then(|| {
+        col()
+            .key("exo-ai-health-rows")
+            .w_full()
+            .children(extra_rows)
+    });
+
     let Some(ref a) = hw.audit else {
-        return exo_card("exo-ai-health-card")
-            .gap(8.0)
-            .child(card_head(
-                card_title("exo-ai-health-title", "Health"),
-                recheck_control(true),
+        return col()
+            .key("exo-ai-health-card")
+            .w_full()
+            .child(section_head_status(
+                "exo-ai-health-title",
+                "Health",
+                None,
+                Some(recheck_control(true)),
             ))
+            .children(extra_group)
             .child(
-                row()
-                    .key("exo-ai-health-checking")
-                    .w_full()
-                    .py(4.0)
-                    .gap(8.0)
-                    .center_y()
-                    .busy(true)
-                    .child(
-                        text("Checking memory, drives, graphics link and stability")
-                            .font(type_detail())
-                            .color(fg_secondary())
-                            .w_full()
-                            .wrap(),
-                    ),
-            )
-            .children(extra_rows);
+                row_note(
+                    "Checking memory, drives, graphics link and stability",
+                    fg_secondary(),
+                )
+                .key("exo-ai-health-checking")
+                .busy(true),
+            );
     };
 
     let find = |kinds: &[SentinelKind]| {
@@ -1362,97 +1219,105 @@ pub(crate) fn health_card_view(s: &AppState) -> El {
             .filter(|f| kinds.contains(&f.kind))
             .max_by_key(|f| f.severity)
     };
-    let mem_f = find(&[SentinelKind::XmpExpoOff, SentinelKind::SingleChannelRam]);
-    let drv_f = find(&[
-        SentinelKind::NvmeThrottling,
-        SentinelKind::NvmeCriticalHealth,
-    ]);
-    let lnk_f = find(&[SentinelKind::PcieLinkDrop]);
-    let stb_f = find(&[SentinelKind::WheaErrors, SentinelKind::GpuTdrBurst]);
+    let issue = |finding: Option<&SentinelFinding>, extra: Option<(bool, String)>| {
+        finding
+            .map(|f| HealthIssue {
+                critical: f.severity == SentinelSeverity::Critical,
+                words: sanitize_plain_hint(&f.title),
+                fix: (!f.fix_hint.is_empty()).then(|| sanitize_plain_hint(&f.fix_hint)),
+            })
+            .or_else(|| {
+                extra.map(|(critical, words)| HealthIssue {
+                    critical,
+                    words: sanitize_plain_hint(&words),
+                    fix: None,
+                })
+            })
+    };
+    let checks = [
+        (
+            "exo-ai-health-memory",
+            "Memory",
+            issue(
+                find(&[SentinelKind::XmpExpoOff, SentinelKind::SingleChannelRam]),
+                mem_extra,
+            ),
+        ),
+        (
+            "exo-ai-health-drives",
+            "Drives",
+            issue(
+                find(&[
+                    SentinelKind::NvmeThrottling,
+                    SentinelKind::NvmeCriticalHealth,
+                ]),
+                drive_extra,
+            ),
+        ),
+        (
+            "exo-ai-health-link",
+            "Graphics link",
+            issue(find(&[SentinelKind::PcieLinkDrop]), link_extra),
+        ),
+        (
+            "exo-ai-health-stability",
+            "Stability",
+            issue(
+                find(&[SentinelKind::WheaErrors, SentinelKind::GpuTdrBurst]),
+                None,
+            ),
+        ),
+    ];
 
-    let issue_count = usize::from(mem_f.is_some() || mem_extra.is_some())
-        + usize::from(drv_f.is_some() || drive_extra.is_some())
-        + usize::from(lnk_f.is_some() || link_extra.is_some())
-        + usize::from(stb_f.is_some());
-    let any_critical = [mem_f, drv_f, lnk_f, stb_f]
-        .into_iter()
-        .flatten()
-        .any(|f| f.severity == SentinelSeverity::Critical)
-        || drive_extra.as_ref().is_some_and(|(bad, _)| *bad);
-
+    let issue_count = checks.iter().filter(|(_, _, i)| i.is_some()).count() + extra_count;
+    let any_critical = checks
+        .iter()
+        .any(|(_, _, i)| i.as_ref().is_some_and(|i| i.critical));
     let summary_word = match issue_count {
         0 => "All good".to_string(),
         1 => "1 issue".to_string(),
         n => format!("{n} issues"),
     };
-    let summary_color = if issue_count == 0 {
-        good_color()
-    } else if any_critical {
-        bad()
-    } else {
-        warn()
-    };
+    let summary = section_status(
+        format!("exo-ai-health-summary-{summary_word}"),
+        &summary_word,
+    )
+    .transition(swap())
+    .color(if any_critical { bad() } else { fg_secondary() });
 
-    exo_card("exo-ai-health-card")
-        .gap(6.0)
-        .child(card_head(
-            card_title("exo-ai-health-title", "Health"),
-            row()
-                .gap(10.0)
-                .center_y()
-                .child(
-                    text(summary_word.clone())
-                        .key(format!("exo-ai-health-summary-{summary_word}"))
-                        .transition(swap())
-                        .font(type_detail())
-                        .color(summary_color),
-                )
-                .child(recheck_control(hw.busy)),
+    let mut ordered: Vec<_> = checks.into_iter().collect();
+    ordered.sort_by_key(|(_, _, i)| match i {
+        Some(i) if i.critical => 0,
+        Some(_) => 1,
+        None => 2,
+    });
+    let fine_from = ordered
+        .iter()
+        .position(|(_, _, i)| i.is_none())
+        .unwrap_or(ordered.len());
+    let mut rows: Vec<El> = ordered
+        .into_iter()
+        .map(|(key, label, issue)| health_check_row(key, label, issue, hw.fix_open == Some(key)))
+        .collect();
+    let fine = rows.split_off(fine_from);
+
+    col()
+        .key("exo-ai-health-card")
+        .w_full()
+        .child(section_head_status(
+            "exo-ai-health-title",
+            "Health",
+            Some(summary),
+            Some(recheck_control(hw.busy)),
         ))
-        .child(el().w_full().h(1.0).fill(hairline()))
         .child(
             col()
                 .key("exo-ai-health")
                 .w_full()
-                .pt(2.0)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .items_start()
-                        .child(health_check_cell(
-                            "exo-ai-health-memory",
-                            "Memory",
-                            mem_f,
-                            mem_extra,
-                        ))
-                        .child(health_check_cell(
-                            "exo-ai-health-drives",
-                            "Drives",
-                            drv_f,
-                            drive_extra,
-                        )),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .items_start()
-                        .child(health_check_cell(
-                            "exo-ai-health-link",
-                            "Graphics link",
-                            lnk_f,
-                            link_extra,
-                        ))
-                        .child(health_check_cell(
-                            "exo-ai-health-stability",
-                            "Stability",
-                            stb_f,
-                            None,
-                        )),
-                ),
+                .children(rows)
+                .children(extra_group)
+                .children(fine),
         )
-        .children(extra_rows)
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -2347,12 +2212,7 @@ mod tests {
             vec![Some(3.0), Some(4.0), Some(5.0), Some(6.0)]
         );
         assert_eq!(ring.recent(2), vec![Some(5.0), Some(6.0)]);
-        let mut out = [None; 6];
-        ring.recent_into(&mut out);
-        assert_eq!(
-            out,
-            [None, None, Some(3.0), Some(4.0), Some(5.0), Some(6.0)]
-        );
+        assert_eq!(ring.recent(6).len(), 4);
     }
 
     #[test]
@@ -2460,35 +2320,33 @@ mod tests {
     }
 
     #[test]
-    fn live_sparkline_waits_for_five_points_and_leaves_gaps_blank() {
-        let bindings = LiveTileBindings::new("—");
-        let mut ring = LiveRing::<LIVE_HISTORY_CAP>::new();
-        for i in 0..4 {
-            ring.push(Some(20.0 + i as f64 * 10.0));
-        }
-        bindings.apply_spark(&ring, Some(100.0), 10.0);
+    fn live_graph_waits_for_five_points_and_leaves_gaps_blank() {
+        let drawn = |series: Vec<Option<f64>>| {
+            let mut rt = rune::Runtime::new(
+                series,
+                |series, _| five_min_graph_view(series, "Processor load", (0.0, 100.0), 1.0),
+                (400.0, 160.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.find("five-min-graph-canvas").is_some()
+        };
+        let mut series: Vec<Option<f64>> = (0..4).map(|i| Some(20.0 + f64::from(i))).collect();
         assert!(
-            bindings
-                .spark_offsets
-                .iter()
-                .all(|slot| (slot.get()[1] - LIVE_SPARK_H).abs() < 0.01),
-            "sparkline must stay hidden until at least {MIN_LIVE_SPARK_POINTS} valid points exist"
+            !drawn(series.clone()),
+            "the graph must stay hidden until at least {MIN_CHART_POINTS} valid points exist"
         );
-
-        ring.push(None);
-        ring.push(Some(70.0));
-        bindings.apply_spark(&ring, Some(100.0), 10.0);
-        let len = bindings.spark_offsets.len();
-        assert!(
-            bindings.spark_offsets[len - 1].get()[1] < LIVE_SPARK_H - 1.0,
-            "newest valid point should draw once 5 points exist"
-        );
-        assert!(
-            (bindings.spark_offsets[len - 2].get()[1] - LIVE_SPARK_H).abs() < 0.01,
-            "None gap must stay completely blank rather than drawing a stub"
+        series.push(None);
+        series.push(Some(70.0));
+        assert!(drawn(series.clone()));
+        series.push(Some(72.0));
+        let runs = exo_kit::chart_runs(&series);
+        assert_eq!(
+            runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![4, 2],
+            "a missing sample must split the trace rather than draw across the gap"
         );
     }
-
     #[test]
     fn exo_ai_chart_labels_real_oldest_sample_age_and_spans_available_samples() {
         assert_eq!(format_chart_age(1), "1 s ago");
@@ -2499,15 +2357,7 @@ mod tests {
         let partial: Vec<Option<f64>> = (0..45).map(|i| Some(20.0 + (i as f64) * 0.5)).collect();
         let mut rt = rune::Runtime::new(
             partial,
-            |series, _| {
-                five_min_graph_view(
-                    series,
-                    "Processor load",
-                    (0.0, 100.0),
-                    LiveTone::Normal,
-                    1.0,
-                )
-            },
+            |series, _| five_min_graph_view(series, "Processor load", (0.0, 100.0), 1.0),
             (400.0, 160.0),
             rune::Env::new(true, 1.0),
         );
@@ -2525,15 +2375,7 @@ mod tests {
         let full: Vec<Option<f64>> = (0..301).map(|i| Some(30.0 + (i % 20) as f64)).collect();
         let mut rt_full = rune::Runtime::new(
             full,
-            |series, _| {
-                five_min_graph_view(
-                    series,
-                    "Processor load",
-                    (0.0, 100.0),
-                    LiveTone::Normal,
-                    1.0,
-                )
-            },
+            |series, _| five_min_graph_view(series, "Processor load", (0.0, 100.0), 1.0),
             (400.0, 160.0),
             rune::Env::new(true, 1.0),
         );

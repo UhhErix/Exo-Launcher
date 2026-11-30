@@ -1,9 +1,10 @@
 use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row};
-use crate::controls::{Switch, search_field};
+use crate::controls::{Segmented, Switch, search_field};
 use crate::gallery::{Gallery, GalleryGround, gallery_view};
 use crate::icons::{icon_check, icon_play, icon_refresh, icon_search, icon_trash};
 use crate::layout::{
-    EmptyTone, ListRow, empty_state, list_section, modal_host, page_frame, section_head,
+    EmptyTone, ListRow, LiveMetric, Metric, PendingBar, empty_state, list_section, metric_row,
+    modal_host, page_frame, section_head,
 };
 use crate::material::{EXO_GLASS_POLICY, Ground, Material, material};
 use crate::menu::{ContextMenuSpec, MenuAnchor, MenuEntry, MenuItem, context_menu_layers};
@@ -1218,7 +1219,16 @@ fn page_header_lays_out_the_compact_title_once_content_scrolls_under_it() {
 #[test]
 fn gallery_emits_no_border_outside_rings_and_dividers() {
     for ground in [GalleryGround::Void, GalleryGround::Art] {
-        let rt = gallery_runtime(ground, (1920, 1200));
+        let rt = gallery_runtime(ground, (1920, 1720));
+        for key in [
+            "g-open-warning",
+            "g-live-metric",
+            "g-trace",
+            "g-seg-off",
+            "g-pending-off-apply",
+        ] {
+            assert!(rt.presented(key).is_some(), "{ground:?}: missing {key}");
+        }
         let rings: Vec<[f32; 4]> = ["g-cover-a-tile", "g-cover-b-tile", "g-cover-c-tile"]
             .iter()
             .map(|k| ring_around(rect(&rt, k), ART_RING_GAP, ART_RING_WIDTH))
@@ -1285,7 +1295,7 @@ fn render_kit_gallery() {
         (GalleryGround::Void, "kit-gallery-void"),
         (GalleryGround::Art, "kit-gallery-art"),
     ] {
-        for size in [(1920u32, 1200u32)] {
+        for size in [(1920u32, 1200u32), (1920, 1720)] {
             let mut g = Gallery::new(ground);
             g.height = size.1 as f32;
             g.art = if ground == GalleryGround::Art {
@@ -1926,4 +1936,120 @@ fn row_hover_highlight_keeps_its_place_and_an_even_inset() {
             "{outer:?} {after:?}"
         );
     }
+}
+
+struct StageProbe {
+    live: LiveMetric,
+    opened: u32,
+    picked: u32,
+    applied: u32,
+    discarded: u32,
+}
+
+fn stage_view(s: &StageProbe, _: &mut Cx<StageProbe>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .fill(BG)
+        .padding(24.0)
+        .gap(16.0)
+        .child(metric_row(vec![
+            Metric::live("Graphics", &s.live)
+                .key("sp-live")
+                .pressable("Graphics, show details", false)
+                .build()
+                .on_press(|s: &mut StageProbe| s.opened += 1),
+            Metric::new("Network", "12")
+                .key("sp-selected")
+                .pressable("Network, show details", true)
+                .build(),
+        ]))
+        .child(
+            ListRow::new("Graphics link")
+                .open()
+                .key("sp-row")
+                .warning(Some("Running below its top speed"))
+                .below(Some(el().key("sp-below").w_full().h(20.0)))
+                .build(),
+        )
+        .child(
+            Segmented::new("sp-seg", "Fan mode", "auto", |s: &mut StageProbe, _, _| {
+                s.picked += 1
+            })
+            .option("auto", "Auto")
+            .option("manual", "Manual")
+            .disabled(true)
+            .build(),
+        )
+        .child(
+            PendingBar::new(
+                "sp-pending",
+                "1 change",
+                |s: &mut StageProbe, _| s.discarded += 1,
+                |s: &mut StageProbe, _| s.applied += 1,
+            )
+            .disabled(true)
+            .bar(),
+        )
+}
+
+fn stage_runtime() -> Runtime<StageProbe> {
+    let live = LiveMetric::new("—");
+    live.set("61", "°C", "142 W");
+    let probe = StageProbe {
+        live,
+        opened: 0,
+        picked: 0,
+        applied: 0,
+        discarded: 0,
+    };
+    runtime(probe, stage_view, (600.0, 420.0))
+}
+
+fn click(rt: &mut Runtime<StageProbe>, key: &str, at: f64) {
+    let r = rect(rt, key);
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(at);
+}
+
+#[test]
+fn live_metric_is_a_named_button_and_its_unit_follows_the_value() {
+    let mut rt = stage_runtime();
+    assert!(has_a11y(&rt, "Graphics, show details", "Button"));
+    click(&mut rt, "sp-live", 1.0);
+    assert_eq!(rt.state.opened, 1);
+    assert!((fill_of(&rt, "sp-selected").a - selected_fill().a).abs() < 0.005);
+    assert!(fill_of(&rt, "sp-live").a < 0.005);
+
+    let short = rt.state.live.unit_x();
+    rt.state.live.set("1043", "°C", "142 W");
+    assert!(rt.state.live.unit_x() > short + 10.0);
+    let value = rect(&rt, "sp-live-value");
+    assert!(value[3] >= type_metric().size);
+}
+
+#[test]
+fn open_rows_say_the_warning_in_amber_with_the_extra_line_below() {
+    let rt = stage_runtime();
+    let row_rect = rect(&rt, "sp-row");
+    assert!(row_rect[3] >= ROW_MIN_H_OPEN);
+    let warning = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("sp-row-warning"))
+        .expect("warning line");
+    assert!(warning.rect[1] > rect(&rt, "sp-row-label")[1]);
+    assert!(rect(&rt, "sp-below")[1] >= warning.rect[1] + warning.rect[3] - 0.5);
+}
+
+#[test]
+fn disabled_segments_and_a_disabled_apply_never_fire() {
+    let mut rt = stage_runtime();
+    click(&mut rt, "sp-seg-manual", 1.0);
+    click(&mut rt, "sp-pending-apply", 1.1);
+    assert_eq!((rt.state.picked, rt.state.applied), (0, 0));
+    click(&mut rt, "sp-pending-discard", 1.2);
+    assert_eq!(rt.state.discarded, 1);
 }

@@ -1,5 +1,6 @@
 pub mod art;
 pub mod button;
+pub mod chart;
 pub mod components;
 pub mod controls;
 pub mod focus;
@@ -21,6 +22,7 @@ pub mod ui_theme;
 
 pub use art::*;
 pub use button::*;
+pub use chart::*;
 pub use components::*;
 pub use controls::*;
 pub use focus::*;
