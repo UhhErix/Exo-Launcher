@@ -2,6 +2,7 @@ use crate::shaders_board::{
     SHADER_PROGRESS_BAR_H, ShaderAddonNotice, ShaderBoardCore, ShaderBoardView, ShaderLiveDisplay,
     ShaderProgressUpdate, ShaderRebuildNotice, ShaderSnapshot, ShaderUpdateResult,
 };
+use exo_kit::LiveMetric;
 use exo_rpc::{
     Afmf3State, AppFind, AppsListReply, AudioEndpoint, AudioReadReply, AudioVoiceInfo,
     AutoTuneState, AutopilotLive, AutopilotMemoryIntegrity, AutopilotReport, AutopilotState,
@@ -18,6 +19,7 @@ use exo_rpc::{
     UpdateProgress, WebClientOptions, WindowsApp,
 };
 use rune::{Live, LiveText, TextEdit};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 pub struct ShaderLiveBindings {
@@ -667,6 +669,7 @@ pub struct SettingsAndPcState {
     pub device_card_order: Vec<String>,
     pub device_images: HashMap<String, String>,
     pub eq_headphone: Option<EqHeadphone>,
+    pub device_figures: RefCell<HashMap<(String, usize), LiveMetric>>,
     pub selected_device_id: Option<String>,
     pub mouse_panel_open: bool,
     pub mouse_panel_loading: bool,
@@ -1432,6 +1435,7 @@ impl SettingsAndPcState {
             devices_error: None,
             device_card_order: Vec::new(),
             device_images: HashMap::new(),
+            device_figures: RefCell::default(),
             eq_headphone: None,
             selected_device_id: None,
             mouse_panel_open: false,
@@ -1646,6 +1650,7 @@ impl SettingsAndPcState {
             devices_error: None,
             device_card_order: Vec::new(),
             device_images: HashMap::new(),
+            device_figures: RefCell::default(),
             eq_headphone: None,
             selected_device_id: None,
             mouse_panel_open: false,

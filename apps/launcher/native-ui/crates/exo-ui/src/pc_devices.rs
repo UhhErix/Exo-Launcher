@@ -1,26 +1,26 @@
 use crate::devices_audio::{format_local_datetime, format_thousands, port_short, port_words};
 use crate::devices_stage::{
-    DetailPage, detail_page, detail_section, device_row, device_switch_press, footnote, note_row,
-    port_advice, port_advice_row, product_bounds, product_element, row_below, segmented,
-    slider_width, status_row, value_words, viewport,
+    DetailPage, Section, detail_page, detail_section, device_row, device_switch_press, footnote,
+    note_row, port_advice, port_advice_row, row_below, segmented, slider_width, status_line,
+    value_words, viewport,
 };
 use crate::shell::release_slider;
-use crate::state::AppState;
+use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, DETAIL_SECTIONS_TOP, DETAIL_TOP,
-    DEVICE_ACTION_GAP, DEVICE_BASELINE_PAD, DEVICE_CAPTION_GAP, DEVICE_COLUMN_MIN_W,
-    DEVICE_COLUMNS, DEVICE_FALLBACK_ICON, DEVICE_GRID_LIFT, DEVICE_HEADER_BOTTOM, DEVICE_LEADING,
-    DEVICE_LINE_GAP, DEVICE_LINE_H, DEVICE_NAME_GAP, DEVICE_PRODUCT_MAX_W, DEVICE_ROW_GAP,
-    DEVICE_SHARE_AUDIO, DEVICE_SHARE_KEYBOARD, DEVICE_SHARE_MIC, DEVICE_SHARE_MOUSE,
-    DEVICE_SHARE_PAD, DEVICE_STAGE_MAX_H, DEVICE_STAGE_MIN_H, DEVICE_STAGE_ROWS_SHARE,
-    DEVICE_STAGE_SHARE, EmptyTone, FG, KEY_LED_H, KEY_LED_W, KEY_NOTE_MIN_H, KEYCAP_GAP, KEYCAP_H,
-    LABEL_VALUE_GAP, ListRow, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Metric, PAGE_BOTTOM, PAGE_TOP,
-    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, SPINNER_PAGE, SPINNER_ROW,
-    Segmented, Tone, back_pill, empty_state, fg_secondary, fg_tertiary, focus_rings, hover_fill,
-    icon_external, icon_gamepad, icon_headphones, icon_heart, icon_keyboard, icon_mic, icon_mouse,
-    icon_refresh, page_frame, placeholder_fill, pressed_fill, progress_bar_fill, scaled,
-    segment_selected, slider_range, slider_with_value, spinner, track_fill, type_body,
-    type_control, type_detail, type_label, type_title, value_button,
+    BG, Btn, CONTROL_GAP, DETAIL_KEYMAP_WEIGHT, DETAIL_SECTIONS_TOP, DETAIL_TITLE_LINES,
+    DETAIL_TOP, DEVICE_ACTION_DROP, DEVICE_ACTION_W, DEVICE_CATEGORY_LH, DEVICE_EMPTY_MIN_H,
+    DEVICE_FIGURE_DROP, DEVICE_FIGURE_LEAD, DEVICE_HEADER_BOTTOM, DEVICE_LIST_GAP, DEVICE_LIST_TOP,
+    DEVICE_MEDIUM_W, DEVICE_METRIC_W, DEVICE_NAME_GAP, DEVICE_NAME_LH, DEVICE_ROW_PAD_Y,
+    DEVICE_SKELETON_ROWS, DEVICE_STATUS_GAP, DEVICE_WIDE_W, EmptyTone, FG, KEY_LED_H, KEY_LED_W,
+    KEY_NOTE_MIN_H, KEYCAP_GAP, KEYCAP_H, LABEL_VALUE_GAP, ListRow, LiveMetric,
+    METRIC_LIST_DETAIL_GAP, MOTION_IN, MOTION_OUT, Metric, PAGE_BOTTOM, PAGE_X, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, RADIUS_TAG, SKELETON_ACTION, SKELETON_CATEGORY,
+    SKELETON_FIGURE, SKELETON_LABEL, SKELETON_NAME, SKELETON_STATUS, SPINNER_ROW, STATUS_ROW_H,
+    Segmented, Tone, back_pill, divider, empty_state, fg_secondary, fg_tertiary, focus_rings,
+    hover_fill, icon_external, icon_heart, icon_refresh, open_row, page_frame, placeholder_fill,
+    pressed_fill, progress_bar_fill, scaled, segment_selected, slider_range, slider_with_value,
+    spinner, track_fill, type_body, type_control, type_detail, type_label, type_metric_compact,
+    type_section, type_title, value_field,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
@@ -46,28 +46,6 @@ pub(crate) fn connection_line(dev: &PeripheralCard) -> String {
     match dev.port.as_ref() {
         Some(port) if port.hubs > 0 => format!("{label} · through a USB hub"),
         _ => label.to_string(),
-    }
-}
-
-fn device_fallback_icon_name(kind: &str, role: Option<&str>) -> &'static str {
-    match (kind, role) {
-        ("mouse", _) => "mouse",
-        ("keyboard", _) => "keyboard",
-        ("controller", _) => "gamepad",
-        (_, Some("input")) => "mic",
-        _ => "headphones",
-    }
-}
-
-pub(crate) fn device_fallback_icon(kind: &str, role: Option<&str>) -> El {
-    let size = DEVICE_FALLBACK_ICON;
-    let ink = fg_tertiary();
-    match device_fallback_icon_name(kind, role) {
-        "mouse" => icon_mouse(size, ink),
-        "keyboard" => icon_keyboard(size, ink),
-        "gamepad" => icon_gamepad(size, ink),
-        "mic" => icon_mic(size, ink),
-        _ => icon_headphones(size, ink),
     }
 }
 
@@ -175,7 +153,7 @@ fn format_battery_pct(b: f64) -> i32 {
     }
 }
 
-fn kind_label(dev: &PeripheralCard, s: &AppState) -> &'static str {
+pub(crate) fn kind_label(dev: &PeripheralCard, s: &AppState) -> &'static str {
     match (dev.kind.as_str(), dev.role.as_deref()) {
         ("mouse", _) => "Mouse",
         ("keyboard", _) => "Keyboard",
@@ -192,125 +170,138 @@ fn kind_label(dev: &PeripheralCard, s: &AppState) -> &'static str {
     }
 }
 
-fn device_card_status_line(dev: &PeripheralCard, s: &AppState) -> String {
-    if let Some((advice, _)) = dev.port.as_ref().and_then(port_advice) {
-        return advice.into();
+const FIGURES: usize = 3;
+
+struct Figure {
+    label: String,
+    value: String,
+    unit: String,
+}
+
+impl Figure {
+    fn new(label: impl Into<String>, value: impl Into<String>, unit: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            unit: unit.into(),
+        }
     }
-    let battery = dev
-        .battery
-        .map(|b| format!("Battery {}%", format_battery_pct(b)));
-    let with_battery = |parts: Vec<String>| {
-        battery
-            .clone()
-            .into_iter()
-            .chain(parts)
-            .collect::<Vec<_>>()
-            .join(" · ")
+}
+
+fn mouse_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
+    let sample = (s.status != HostStatus::Connected)
+        .then(|| s.pc.mouse_ui.active_device())
+        .flatten();
+    let polling = dev
+        .polling_hz
+        .filter(|hz| *hz > 0)
+        .map(|hz| hz as usize)
+        .or_else(|| sample.map(|m| usize::from(m.config.polling_hz)));
+    [
+        dev.battery
+            .map(|b| Figure::new("Battery", format_battery_pct(b).to_string(), "%")),
+        sample.map(|m| {
+            Figure::new(
+                format!("Stage {}", u16::from(m.config.active_dpi_stage) + 1),
+                format_thousands(m.config.active_dpi() as usize),
+                "DPI",
+            )
+        }),
+        polling.map(|hz| Figure::new("Polling", format_thousands(hz), "Hz")),
+    ]
+}
+
+fn keyboard_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
+    let read = s.pc.keyboard.as_ref().filter(|k| {
+        k.ok && dev.lab
+            && s.pc
+                .keyboard_id
+                .as_deref()
+                .is_none_or(|id| id == dev.id.as_str())
+    });
+    let Some(kb) = read else {
+        return [None, None, None];
     };
-    match dev.kind.as_str() {
-        "audio" => {
-            if let Some(ref eq) = s.pc.audio_ui.eq
-                && (eq.apo.system_eq_enabled || (eq.apo.installed && eq.apo.on_output))
-            {
-                if eq.comparing {
-                    return "System EQ bypassed".into();
-                }
-                if eq.headphone.is_some() {
-                    return "System EQ on · Correction active".into();
-                }
-                return "System EQ on".into();
-            }
-            let out_ep = s.pc.audio.as_ref().and_then(|a| a.output.as_ref());
-            if dev.role.as_deref() != Some("input")
-                && let Some(ep) = out_ep
-            {
-                if ep.muted == Some(true) {
-                    return "Output muted".into();
-                }
-                if let (Some(fmt), Some(vol)) = (ep.format.as_ref(), ep.volume) {
-                    return with_battery(vec![format!("{} · {vol}% volume", fmt.rate_khz())]);
-                }
-                if let Some(vol) = ep.volume {
-                    return with_battery(vec![format!("{vol}% volume")]);
-                }
-            }
-            if dev.role.as_deref() == Some("input") {
-                "Volume and noise suppression".into()
-            } else {
-                "Open for EQ and volume".into()
-            }
-        }
-        "keyboard" => {
-            if let Some(kb) = s.pc.keyboard.as_ref().filter(|k| k.ok) {
-                let mut parts = Vec::new();
-                if let Some(a) = kb.actuation_mm {
-                    parts.push(format!("{a:.1} mm actuation"));
-                }
-                if kb.has_rapid_trigger && kb.rapid_trigger == Some(true) {
-                    parts.push("Rapid Trigger on".into());
-                }
-                if !parts.is_empty() {
-                    return parts.join(" · ");
-                }
-            }
-            if let Some(hz) = dev.polling_hz
-                && hz > 0
-            {
-                return format!(
-                    "{} Hz · Actuation and Rapid Trigger",
-                    format_thousands(hz as usize)
-                );
-            }
-            if let Some(ref lay) = dev.layout
-                && !lay.is_empty()
-            {
-                return format!("{lay} · Actuation and Rapid Trigger");
-            }
-            "Actuation, Rapid Trigger, and profiles".into()
-        }
-        "mouse" => {
-            let mut parts = Vec::new();
-            if let Some(hz) = dev.polling_hz
-                && hz > 0
-            {
-                parts.push(format!("{} Hz polling", format_thousands(hz as usize)));
-            }
-            let line = with_battery(parts);
-            if !line.is_empty() {
-                return line;
-            }
-            if let Some(short) = dev.port.as_ref().and_then(port_short) {
-                return format!("{short} · DPI and polling");
-            }
-            "DPI, polling, and profiles".into()
-        }
-        "controller" => {
-            let profiles =
-                s.pc.controller_ui
-                    .game_profiles
-                    .as_ref()
-                    .map_or(0, Vec::len);
-            let measured =
-                s.pc.controller_ui
-                    .polling
-                    .as_ref()
-                    .map(|p| p.rate.round() as usize);
-            let reported = dev.polling_hz.filter(|hz| *hz > 0).map(|hz| hz as usize);
-            let mut parts = Vec::new();
-            if profiles > 0 {
-                let word = if profiles == 1 { "profile" } else { "profiles" };
-                parts.push(format!("{profiles} {word}"));
-            } else if let Some(hz) = measured.or(reported) {
-                parts.push(format!("{} Hz polling", format_thousands(hz)));
-            }
-            let line = with_battery(parts);
-            if line.is_empty() {
-                "Sticks, triggers, and game profiles".into()
-            } else {
-                line
-            }
-        }
-        _ => connection_label(dev.connection.as_deref()).to_string(),
+    let rapid = kb
+        .has_rapid_trigger
+        .then_some(kb.rapid_trigger)
+        .flatten()
+        .map(|on| match (on, kb.rapid_trigger_mm) {
+            (true, Some(mm)) => Figure::new("Rapid Trigger", format!("{mm:.2}"), "mm"),
+            (true, None) => Figure::new("Rapid Trigger", "On", ""),
+            (false, _) => Figure::new("Rapid Trigger", "Off", ""),
+        });
+    [
+        kb.actuation_mm
+            .map(|mm| Figure::new("Actuation", format!("{mm:.1}"), "mm")),
+        rapid,
+        kb.max_scan_hz
+            .filter(|hz| *hz > 0)
+            .map(|hz| Figure::new("Scan rate", format_thousands(hz as usize), "Hz")),
+    ]
+}
+
+fn audio_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
+    let audio = s.pc.audio.as_ref();
+    let input = dev.role.as_deref() == Some("input");
+    let output = audio.and_then(|a| a.output.as_ref()).filter(|_| !input);
+    let mic = audio.and_then(|a| a.mic.as_ref());
+    let shown = if input { mic } else { output };
+    let format = shown.and_then(|ep| ep.format.as_ref()).map(|fmt| {
+        let words = fmt.rate_khz();
+        let (value, unit) = words.split_once(' ').unwrap_or((words.as_str(), ""));
+        Figure::new("Format", value, unit)
+    });
+    [
+        output
+            .and_then(|ep| ep.volume)
+            .map(|v| Figure::new("Volume", v.to_string(), "%")),
+        format,
+        mic.and_then(|ep| ep.volume)
+            .map(|v| Figure::new("Microphone", v.to_string(), "%")),
+    ]
+}
+
+fn controller_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
+    let ui = &s.pc.controller_ui;
+    let battery = dev.battery.map(format_battery_pct).or_else(|| {
+        ui.live
+            .as_ref()
+            .filter(|live| live.id == dev.id)
+            .and_then(|live| live.battery)
+    });
+    let polling = ui
+        .polling
+        .as_ref()
+        .filter(|_| ui.polling_id.as_deref() == Some(dev.id.as_str()))
+        .map(|p| p.rate.round() as usize)
+        .or_else(|| dev.polling_hz.filter(|hz| *hz > 0).map(|hz| hz as usize));
+    [
+        battery.map(|pct| Figure::new("Battery", pct.to_string(), "%")),
+        polling.map(|hz| Figure::new("Polling", format_thousands(hz), "Hz")),
+        None,
+    ]
+}
+
+fn device_figures(s: &AppState, dev: &PeripheralCard) -> Option<[Option<Figure>; FIGURES]> {
+    let figures = match dev.kind.as_str() {
+        "mouse" => mouse_figures(s, dev),
+        "keyboard" => keyboard_figures(s, dev),
+        "audio" => audio_figures(s, dev),
+        "controller" => controller_figures(s, dev),
+        _ => return None,
+    };
+    figures.iter().any(Option::is_some).then_some(figures)
+}
+
+impl AppState {
+    pub(crate) fn device_figure(&self, id: &str, slot: usize) -> LiveMetric {
+        self.pc
+            .device_figures
+            .borrow_mut()
+            .entry((id.to_owned(), slot))
+            .or_insert_with(|| LiveMetric::compact(""))
+            .clone()
     }
 }
 
@@ -354,134 +345,6 @@ fn open_device(s: &mut AppState, id: String) {
             }
         }
     }
-}
-
-pub(crate) fn product_picture_url<'a>(s: &'a AppState, dev: &PeripheralCard) -> Option<&'a String> {
-    if dev.kind == "audio" && dev.role.as_deref() != Some("input") {
-        s.pc.device_images
-            .get("audio:worn")
-            .or_else(|| s.pc.device_images.get(&dev.id))
-    } else {
-        s.pc.device_images.get(&dev.id)
-    }
-}
-
-fn product_limits(dev: &PeripheralCard, column: f32, height: f32, crowded: bool) -> (f32, f32) {
-    let (across, up) = match (dev.kind.as_str(), dev.role.as_deref()) {
-        ("mouse", _) => DEVICE_SHARE_MOUSE,
-        ("keyboard", _) if crowded => (1.0, DEVICE_SHARE_KEYBOARD.1),
-        ("keyboard", _) => DEVICE_SHARE_KEYBOARD,
-        (_, Some("input")) => DEVICE_SHARE_MIC,
-        ("audio", _) => DEVICE_SHARE_AUDIO,
-        _ => DEVICE_SHARE_PAD,
-    };
-    ((column * across).min(DEVICE_PRODUCT_MAX_W), height * up)
-}
-
-fn caption(style: TextStyle) -> TextStyle {
-    style.lh(style.size * DEVICE_LEADING)
-}
-
-fn info_height() -> f32 {
-    let line = |style: TextStyle| style.size * DEVICE_LEADING;
-    DEVICE_CAPTION_GAP
-        + line(type_label())
-        + DEVICE_NAME_GAP
-        + line(type_title())
-        + LABEL_VALUE_GAP
-        + line(type_control())
-        + DEVICE_LINE_GAP
-        + scaled(DEVICE_LINE_H)
-        + DEVICE_ACTION_GAP
-        + CONTROL_H
-}
-
-fn device_column(
-    s: &AppState,
-    dev: &PeripheralCard,
-    scale: f32,
-    (width, stage_h): (f32, f32),
-    crowded: bool,
-) -> El {
-    let name = clean_device_name(dev, s);
-    let id = dev.id.clone();
-    let (max_w, max_h) = product_limits(dev, width, stage_h - DEVICE_BASELINE_PAD, crowded);
-    let picture = product_picture_url(s, dev).and_then(|u| s.product_picture(u, scale));
-    let media = product_element(
-        format!("dev-product-{}", dev.id),
-        picture,
-        device_fallback_icon(&dev.kind, dev.role.as_deref()),
-        max_w,
-        max_h,
-        &[],
-    )
-    .matched(format!("device-media-{}", dev.id))
-    .motion(MOTION_FLIGHT);
-    let warned = dev.port.as_ref().and_then(port_advice).is_some();
-    let action = device_action_label(dev);
-    let action_id = dev.id.clone();
-    col()
-        .key(format!("dev-card-{}", dev.id))
-        .role("group")
-        .label(format!("{}, {name}", kind_label(dev, s)))
-        .w(width)
-        .hit()
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| open_device(s, id.clone()))
-        .child(
-            col()
-                .key(format!("dev-stage-{}", dev.id))
-                .w_full()
-                .h(stage_h)
-                .pb(DEVICE_BASELINE_PAD)
-                .justify_end()
-                .items_center()
-                .child(media),
-        )
-        .child(
-            text(kind_label(dev, s))
-                .font(caption(type_label()))
-                .color(fg_tertiary())
-                .mt(DEVICE_CAPTION_GAP),
-        )
-        .child(
-            text(name.clone())
-                .key(format!("dev-name-{}", dev.id))
-                .font(caption(type_title()))
-                .color(FG)
-                .w_full()
-                .mt(DEVICE_NAME_GAP)
-                .truncate(),
-        )
-        .child(
-            el().w_full()
-                .mt(LABEL_VALUE_GAP)
-                .child(status_row(device_tone(dev), connection_line(dev))),
-        )
-        .child(
-            el().key(format!("dev-line-{}", dev.id))
-                .w_full()
-                .h(scaled(DEVICE_LINE_H))
-                .mt(DEVICE_LINE_GAP)
-                .child(
-                    text(device_card_status_line(dev, s))
-                        .font(caption(type_detail()))
-                        .color(if warned {
-                            Tone::Warn.color()
-                        } else {
-                            fg_tertiary()
-                        })
-                        .w_full()
-                        .truncate(),
-                ),
-        )
-        .child(
-            row().w_full().mt(DEVICE_ACTION_GAP).child(
-                Btn::quiet(format!("dev-action-{}", dev.id), action)
-                    .aria_label(format!("{action}, {name}"))
-                    .on_press(move |s: &mut AppState| open_device(s, action_id.clone())),
-            ),
-        )
 }
 
 fn render_key_section(
@@ -568,7 +431,7 @@ fn format_backup_time(iso: &str) -> String {
     format_local_datetime(iso)
 }
 
-fn wooting_key_map(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -> El {
+fn wooting_key_map(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -> Section {
     let spec = build_keyboard_layout(
         kb.form_factor.as_deref(),
         kb.layout_code.as_deref(),
@@ -724,17 +587,7 @@ fn wooting_key_map(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -
     .key("kb-matrix")
 }
 
-fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -> Vec<El> {
-    let min_act = kb.min_actuation_mm.unwrap_or(0.1);
-    let max_act = kb.max_actuation_mm.unwrap_or(4.0);
-    let act = kb.actuation_mm.unwrap_or(min_act).clamp(min_act, max_act);
-    let rt_on = kb.has_rapid_trigger && kb.rapid_trigger.unwrap_or(false);
-    let rt_mm = kb.rapid_trigger_mm.unwrap_or(0.15).clamp(0.10, 2.35);
-    let rgb = kb.rgb_brightness.unwrap_or(100).clamp(0, 100);
-    let can_write = kb.can_write;
-    let track_w = slider_width(s);
-    let mut out = Vec::new();
-
+fn keyboard_alerts(s: &AppState, kb: &KeyboardReadReply) -> Vec<El> {
     let mut alerts = Vec::new();
     if s.pc.keyboard_error.is_some() {
         alerts.push(
@@ -750,7 +603,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
                 .build(),
         );
     }
-    if !can_write {
+    if !kb.can_write {
         alerts.push(
             note_row(
                 kb.message
@@ -760,9 +613,19 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
             .key("kb-readonly-banner"),
         );
     }
-    if !alerts.is_empty() {
-        out.push(col().w_full().children(alerts));
-    }
+    alerts
+}
+
+fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) -> Vec<Section> {
+    let min_act = kb.min_actuation_mm.unwrap_or(0.1);
+    let max_act = kb.max_actuation_mm.unwrap_or(4.0);
+    let act = kb.actuation_mm.unwrap_or(min_act).clamp(min_act, max_act);
+    let rt_on = kb.has_rapid_trigger && kb.rapid_trigger.unwrap_or(false);
+    let rt_mm = kb.rapid_trigger_mm.unwrap_or(0.15).clamp(0.10, 2.35);
+    let rgb = kb.rgb_brightness.unwrap_or(100).clamp(0, 100);
+    let can_write = kb.can_write;
+    let track_w = slider_width(s);
+    let mut out = Vec::new();
 
     if !kb.profiles.is_empty() {
         let active = kb.active_profile;
@@ -838,16 +701,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
                 s.update_keyboard_settings(Some(stepped), None, None, None, None);
             },
         );
-        let act_readout = value_button(
-            "kb-act-up",
-            format!("{act:.1} mm, increase actuation point"),
-            format!("{act:.1}"),
-            Some("mm"),
-            !can_write,
-            move |s: &mut AppState| {
-                s.update_keyboard_settings(Some((act + 0.1).min(max_act)), None, None, None, None);
-            },
-        );
+        let act_readout = value_field(format!("{act:.1}"), Some("mm"));
 
         let presets: &'static [(f64, &'static str)] = if min_act >= 1.0 {
             &[
@@ -952,22 +806,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
                     s.update_keyboard_settings(None, None, Some(stepped), None, None);
                 },
             );
-            let rt_readout = value_button(
-                "kb-rt-up",
-                format!("{rt_mm:.2} mm, increase Rapid Trigger sensitivity"),
-                format!("{rt_mm:.2}"),
-                Some("mm"),
-                !can_write,
-                move |s: &mut AppState| {
-                    s.update_keyboard_settings(
-                        None,
-                        None,
-                        Some((rt_mm + 0.05).min(2.35)),
-                        None,
-                        None,
-                    );
-                },
-            );
+            let rt_readout = value_field(format!("{rt_mm:.2}"), Some("mm"));
             rt_rows.push(device_row(
                 "Sensitivity",
                 Some("How far a key moves before it resets".into()),
@@ -1003,22 +842,6 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
                 s.update_keyboard_settings(None, None, None, None, Some(stepped));
             },
         );
-        let rgb_down = Btn::quiet("kb-rgb-down", "−5")
-            .aria_label("−5, decrease RGB brightness")
-            .disabled(!can_write)
-            .on_press(move |s: &mut AppState| {
-                s.update_keyboard_settings(None, None, None, None, Some((rgb - 5).max(0)));
-            });
-        let rgb_up = value_button(
-            "kb-rgb-up",
-            format!("{rgb}%, increase RGB brightness"),
-            rgb.to_string(),
-            Some("%"),
-            !can_write,
-            move |s: &mut AppState| {
-                s.update_keyboard_settings(None, None, None, None, Some((rgb + 5).min(100)));
-            },
-        );
         out.push(detail_section(
             "Lighting",
             None,
@@ -1026,18 +849,15 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
                 "RGB brightness",
                 None,
                 None,
-                Some(
-                    row()
-                        .gap(CONTROL_GAP)
-                        .center_y()
-                        .child(rgb_down)
-                        .child(slider_with_value(rgb_slider, rgb_up)),
-                ),
+                Some(slider_with_value(
+                    rgb_slider,
+                    value_field(rgb.to_string(), Some("%")),
+                )),
             )],
         ));
     }
 
-    out.push(wooting_key_map(s, dev, kb));
+    out.push(wooting_key_map(s, dev, kb).weigh(DETAIL_KEYMAP_WEIGHT));
 
     let mut perf_rows = Vec::new();
     if let Some(tach) = kb.tachyon {
@@ -1174,12 +994,7 @@ fn wooting_metrics(kb: &KeyboardReadReply) -> Vec<Metric> {
     metrics
 }
 
-fn wooting_keyboard_page(
-    s: &AppState,
-    dev: &PeripheralCard,
-    display_name: String,
-    scale: f32,
-) -> El {
+fn wooting_keyboard_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> El {
     let kb_opt = s.pc.keyboard.as_ref().filter(|k| k.ok);
     let mut meta = vec![connection_line(dev)];
     if let Some(kb) = kb_opt {
@@ -1191,8 +1006,7 @@ fn wooting_keyboard_page(
         }
     }
 
-    let mut sections: Vec<El> = port_advice_row(dev.port.as_ref()).into_iter().collect();
-    sections.extend(match kb_opt {
+    let sections = match kb_opt {
         Some(kb) => wooting_sections(s, dev, kb),
         None if s.pc.keyboard.is_some() || s.pc.keyboard_error.is_some() => vec![
             detail_section(
@@ -1219,21 +1033,21 @@ fn wooting_keyboard_page(
                     .build(),
             ],
         )],
-    });
-
-    let metrics = kb_opt.map(wooting_metrics).unwrap_or_default();
-    let name = kb_opt.and_then(|k| k.model.clone()).unwrap_or(display_name);
-    let product = hero_product(s, dev, &name, !metrics.is_empty(), scale);
+    };
 
     detail_page(
         s,
         DetailPage {
             key: "room-devices-detail",
-            name,
+            category: kind_label(dev, s),
+            name: kb_opt.and_then(|k| k.model.clone()).unwrap_or(display_name),
             tone: device_tone(dev),
             meta: meta.join(" · "),
-            metrics,
-            product,
+            metrics: kb_opt.map(wooting_metrics).unwrap_or_default(),
+            advice: port_advice_row("dev-port-advice", dev.port.as_ref(), None)
+                .into_iter()
+                .chain(kb_opt.map(|kb| keyboard_alerts(s, kb)).unwrap_or_default())
+                .collect(),
             sections,
             footnote: Some(footnote(
                 "Connected directly to the Wooting keyboard",
@@ -1246,26 +1060,6 @@ fn wooting_keyboard_page(
     )
 }
 
-fn hero_product(
-    s: &AppState,
-    dev: &PeripheralCard,
-    name: &str,
-    has_metrics: bool,
-    scale: f32,
-) -> El {
-    let (max_w, max_h) = product_bounds(s, name, has_metrics);
-    product_element(
-        "dev-hero".into(),
-        product_picture_url(s, dev).and_then(|u| s.product_picture(u, scale)),
-        device_fallback_icon(&dev.kind, dev.role.as_deref()),
-        max_w,
-        max_h,
-        &[],
-    )
-    .matched(format!("device-media-{}", dev.id))
-    .motion(MOTION_FLIGHT)
-}
-
 pub(crate) fn device_tone(dev: &PeripheralCard) -> Tone {
     if dev.port.as_ref().and_then(port_advice).is_some() {
         Tone::Warn
@@ -1274,7 +1068,7 @@ pub(crate) fn device_tone(dev: &PeripheralCard) -> Tone {
     }
 }
 
-fn generic_device_page(s: &AppState, dev: &PeripheralCard, display_name: String, scale: f32) -> El {
+fn generic_device_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> El {
     let mut metrics = Vec::new();
     if let Some(b) = dev.battery {
         metrics.push(Metric::new("Battery", format_battery_pct(b).to_string()).unit("%"));
@@ -1325,21 +1119,19 @@ fn generic_device_page(s: &AppState, dev: &PeripheralCard, display_name: String,
         ));
     }
 
-    let product = hero_product(s, dev, &display_name, !metrics.is_empty(), scale);
-    let mut sections = Vec::new();
-    sections.extend(port_advice_row(dev.port.as_ref()));
-    sections.push(detail_section("Details", None, detail_rows));
-
     detail_page(
         s,
         DetailPage {
             key: "room-devices-detail",
+            category: kind_label(dev, s),
             name: display_name,
             tone: device_tone(dev),
             meta: connection_line(dev),
             metrics,
-            product,
-            sections,
+            advice: port_advice_row("dev-port-advice", dev.port.as_ref(), None)
+                .into_iter()
+                .collect(),
+            sections: vec![detail_section("Details", None, detail_rows)],
             footnote: None,
             pending: None,
             layers: Vec::new(),
@@ -1445,54 +1237,225 @@ fn listed_devices<'a>(s: &AppState, devices: &'a [PeripheralCard]) -> Vec<&'a Pe
     ordered
 }
 
-pub(crate) fn grid_columns(window_w: f32) -> (usize, f32) {
-    let usable = (window_w - 2.0 * PAGE_X).max(DEVICE_COLUMN_MIN_W);
-    let cols = (((usable + COLUMN_GAP) / (DEVICE_COLUMN_MIN_W + COLUMN_GAP)).floor() as usize)
-        .clamp(1, DEVICE_COLUMNS);
-    let width = (usable - (cols - 1) as f32 * COLUMN_GAP) / cols as f32;
-    (cols, width.floor())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListTier {
+    Wide,
+    Medium,
+    Narrow,
 }
 
-fn devices_home(s: &AppState, devices: &[PeripheralCard], scale: f32) -> El {
+impl ListTier {
+    fn of(window_w: f32) -> Self {
+        if window_w >= DEVICE_WIDE_W {
+            Self::Wide
+        } else if window_w >= DEVICE_MEDIUM_W {
+            Self::Medium
+        } else {
+            Self::Narrow
+        }
+    }
+}
+
+struct ListParts {
+    identity: El,
+    figures: Option<El>,
+    action: El,
+}
+
+fn list_layout(tier: ListTier, parts: ListParts) -> El {
+    let ListParts {
+        identity,
+        figures,
+        action,
+    } = parts;
+    let beside_name = |action: El| {
+        col()
+            .w(scaled(DEVICE_ACTION_W))
+            .child(el().h(scaled(DEVICE_CATEGORY_LH) + DEVICE_NAME_GAP + DEVICE_ACTION_DROP))
+            .child(
+                row()
+                    .w_full()
+                    .h(scaled(DEVICE_NAME_LH))
+                    .justify_end()
+                    .center_y()
+                    .child(action),
+            )
+    };
+    let body = row()
+        .w_full()
+        .gap(DEVICE_LIST_GAP)
+        .items_start()
+        .py(DEVICE_ROW_PAD_Y);
+    match tier {
+        ListTier::Wide => body.child(identity.grow(1.0)).child(
+            row()
+                .items_start()
+                .children(figures.map(|f| f.mt(DEVICE_FIGURE_LEAD)))
+                .child(beside_name(action)),
+        ),
+        ListTier::Medium => body
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(identity.w_full())
+                    .children(figures.map(|f| f.mt(DEVICE_FIGURE_DROP))),
+            )
+            .child(beside_name(action)),
+        ListTier::Narrow => col()
+            .w_full()
+            .py(DEVICE_ROW_PAD_Y)
+            .child(identity.w_full())
+            .children(figures.map(|f| f.mt(DEVICE_FIGURE_DROP)))
+            .child(row().w_full().mt(DEVICE_FIGURE_DROP).child(action)),
+    }
+}
+
+fn figure_cells(cells: Vec<El>) -> El {
+    row().items_start().children(cells)
+}
+
+fn figure_cell(key: String) -> El {
+    col().key(key).w(scaled(DEVICE_METRIC_W)).min_w(0.0)
+}
+
+fn device_list_row(s: &AppState, dev: &PeripheralCard, tier: ListTier) -> El {
+    let name = clean_device_name(dev, s);
+    let category = kind_label(dev, s);
+    let advice = dev.port.as_ref().and_then(port_advice);
+    let words = advice.map_or_else(|| connection_line(dev), |(title, _)| title.to_string());
+    let ink = if advice.is_some() {
+        Tone::Warn.color()
+    } else {
+        fg_secondary()
+    };
+    let line = |style: TextStyle, height: f32| style.lh(scaled(height));
+    let identity = col()
+        .key(format!("dev-identity-{}", dev.id))
+        .min_w(0.0)
+        .child(
+            text(category)
+                .font(line(type_section(), DEVICE_CATEGORY_LH))
+                .color(fg_secondary()),
+        )
+        .child(
+            text(name.clone())
+                .key(format!("dev-name-{}", dev.id))
+                .font(line(type_title(), DEVICE_NAME_LH))
+                .color(FG)
+                .w_full()
+                .mt(DEVICE_NAME_GAP)
+                .wrap()
+                .max_lines(DETAIL_TITLE_LINES),
+        )
+        .child(el().w_full().mt(DEVICE_STATUS_GAP).child(status_line(
+            device_tone(dev),
+            words.clone(),
+            ink,
+        )));
+    let figures = device_figures(s, dev).map(|figures| {
+        let cells = figures
+            .into_iter()
+            .enumerate()
+            .map(|(slot, figure)| {
+                figure_cell(format!("dev-cell-{}-{slot}", dev.id)).children(figure.map(|f| {
+                    let live = s.device_figure(&dev.id, slot);
+                    live.set(&f.value, &f.unit, &f.label);
+                    Metric::live("", &live)
+                        .key(format!("dev-figure-{}-{slot}", dev.id))
+                        .build()
+                }))
+            })
+            .collect();
+        figure_cells(cells)
+    });
+    let action = device_action_label(dev);
+    let action_id = dev.id.clone();
+    let id = dev.id.clone();
+    let parts = ListParts {
+        identity,
+        figures,
+        action: Btn::quiet(format!("dev-action-{}", dev.id), action)
+            .ground(exo_kit::Ground::Glass)
+            .aria_label(format!("{action}, {name}"))
+            .on_press(move |s: &mut AppState| open_device(s, action_id.clone())),
+    };
+    open_row(
+        format!("dev-card-{}", dev.id),
+        format!("{category}, {name}, {words}"),
+        list_layout(tier, parts),
+        move |s: &mut AppState| open_device(s, id.clone()),
+    )
+}
+
+fn skeleton_rows(tier: ListTier) -> El {
+    let block = |(w, h): (f32, f32)| el().size(w, h).radius(RADIUS_TAG).fill(placeholder_fill());
+    let line =
+        |height: f32, size: (f32, f32)| row().h(scaled(height)).center_y().child(block(size));
+    let rows = (0..DEVICE_SKELETON_ROWS).map(|at| {
+        let identity = col()
+            .child(line(DEVICE_CATEGORY_LH, SKELETON_CATEGORY))
+            .child(line(DEVICE_NAME_LH, SKELETON_NAME).mt(DEVICE_NAME_GAP))
+            .child(line(STATUS_ROW_H, SKELETON_STATUS).mt(DEVICE_STATUS_GAP));
+        let cells = (0..FIGURES)
+            .map(|slot| {
+                figure_cell(format!("dev-skeleton-{at}-{slot}")).child(
+                    col()
+                        .child(line(type_metric_compact().size, SKELETON_FIGURE))
+                        .child(line(DEVICE_CATEGORY_LH, SKELETON_LABEL).mt(METRIC_LIST_DETAIL_GAP)),
+                )
+            })
+            .collect();
+        let parts = ListParts {
+            identity,
+            figures: Some(figure_cells(cells)),
+            action: block(SKELETON_ACTION).radius(RADIUS_PILL),
+        };
+        col()
+            .key(format!("dev-skeleton-{at}"))
+            .w_full()
+            .child(list_layout(tier, parts))
+    });
+    ruled(rows.collect())
+        .key("devices-scanning")
+        .role("group")
+        .label("Scanning connected devices")
+}
+
+fn ruled(rows: Vec<El>) -> El {
+    let mut list = col().w_full().child(divider());
+    for row in rows {
+        list = list.child(row).child(divider());
+    }
+    list
+}
+
+fn devices_home(s: &AppState, devices: &[PeripheralCard]) -> El {
     let ordered = listed_devices(s, devices);
     let (window_w, window_h) = viewport(s);
-    let (cols, width) = grid_columns(window_w);
-    let one_row = ordered.len() <= cols;
-    let share = if one_row {
-        DEVICE_STAGE_SHARE
-    } else {
-        DEVICE_STAGE_ROWS_SHARE
-    };
-    let stage_h = (window_h * share)
-        .clamp(DEVICE_STAGE_MIN_H, DEVICE_STAGE_MAX_H)
-        .round();
+    let tier = ListTier::of(window_w);
+    let scanning = ordered.is_empty() && s.pc.devices_loading;
 
     let mut body = Vec::new();
-    if s.pc.devices_error.is_some() && !s.pc.devices_loading && !devices.is_empty() {
+    if s.pc.devices_error.is_some() && !s.pc.devices_loading && !ordered.is_empty() {
         body.push(
             ListRow::new("Couldn’t refresh devices")
                 .key("devices-error-banner")
                 .detail(Some("Showing the last devices Exo found."))
                 .error(Some("Check your connections and try again."))
+                .divider(false)
                 .control(
-                    Btn::quiet("devices-retry", "Try again")
+                    Btn::quiet("devices-banner-retry", "Try again")
                         .on_press(|s: &mut AppState| s.load_pc_devices()),
                 )
                 .build(),
         );
     }
 
-    if ordered.is_empty() {
-        let empty_body = if s.pc.devices_loading {
-            empty_state(
-                "Scanning connected devices…",
-                Some("Looking for connected mice, keyboards, audio gear, and controllers."),
-                None,
-                EmptyTone::Neutral,
-                vec![spinner("devices-scan-busy", SPINNER_PAGE, FG)],
-            )
-            .key("devices-scanning")
-        } else if s.pc.devices_error.is_some() {
+    if scanning {
+        body.push(skeleton_rows(tier));
+    } else if ordered.is_empty() {
+        let empty_body = if s.pc.devices_error.is_some() {
             empty_state(
                 "Couldn’t load devices",
                 Some("Exo couldn’t read your connected devices. Try again."),
@@ -1519,45 +1482,30 @@ fn devices_home(s: &AppState, devices: &[PeripheralCard], scale: f32) -> El {
             col()
                 .key("devices-empty")
                 .w_full()
-                .h((window_h - DEVICE_HEADER_BOTTOM - PAGE_BOTTOM).max(DEVICE_STAGE_MIN_H))
+                .h((window_h - DEVICE_HEADER_BOTTOM - PAGE_BOTTOM).max(DEVICE_EMPTY_MIN_H))
                 .center()
                 .child(empty_body),
         );
     } else {
-        let mut grid = col().key("dev-grid").w_full().gap(DEVICE_ROW_GAP);
-        for (row_idx, chunk) in ordered.chunks(cols).enumerate() {
-            let mut line = row()
-                .key(format!("dev-grid-row-{row_idx}"))
-                .w_full()
-                .gap(COLUMN_GAP)
-                .items_start();
-            for (at, dev) in chunk.iter().enumerate() {
-                let crowded = [at.checked_sub(1), Some(at + 1)]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|n| chunk.get(n))
-                    .any(|other| other.kind == "keyboard");
-                line = line.child(device_column(s, dev, scale, (width, stage_h), crowded));
-            }
-            grid = grid.child(line);
-        }
-        let middle = (window_h - PAGE_BOTTOM - DEVICE_GRID_LIFT + PAGE_TOP + CONTROL_H) * 0.5;
-        let lead = if one_row && body.is_empty() {
-            (middle - (stage_h + info_height()) * 0.5 - DEVICE_HEADER_BOTTOM).max(0.0)
-        } else {
-            0.0
-        };
-        body.push(el().w_full().pt(lead.round()).child(grid));
+        let rows = ordered
+            .iter()
+            .map(|dev| device_list_row(s, dev, tier))
+            .collect();
+        body.push(ruled(rows).key("dev-list"));
     }
 
     let mut frame = page_frame("Devices").key("room-devices").gap(0.0);
-    if !ordered.is_empty() {
-        let count = ordered.len();
+    let count = match ordered.len() {
+        0 if scanning => Some("Scanning…".to_string()),
+        0 => None,
+        n => Some(format!("{n} connected")),
+    };
+    if let Some(count) = count {
         frame = frame.action(
-            text(format!("{count} connected"))
+            text(count)
                 .key("devices-count")
                 .font(type_control())
-                .color(fg_tertiary())
+                .color(fg_secondary())
                 .mr(CONTROL_GAP),
         );
     }
@@ -1569,11 +1517,11 @@ fn devices_home(s: &AppState, devices: &[PeripheralCard], scale: f32) -> El {
                 .busy(s.pc.devices_loading)
                 .on_press(|s: &mut AppState| s.load_pc_devices()),
         )
-        .children(body)
+        .child(col().w_full().mt(DEVICE_LIST_TOP).children(body))
         .build()
 }
 
-pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
+pub(crate) fn devices_room(s: &AppState) -> El {
     if s.pc.mouse_panel_open {
         return mouse_panel_room(s);
     }
@@ -1590,7 +1538,7 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
         let display_name = clean_device_name(dev, s);
 
         if dev.kind == "mouse" {
-            return crate::devices_mouse::mouse_page(s, dev, display_name, scale);
+            return crate::devices_mouse::mouse_page(s, dev, display_name);
         }
 
         if dev.kind == "audio" {
@@ -1605,21 +1553,21 @@ pub(crate) fn devices_room(s: &AppState, scale: f32) -> El {
             let mic = devices
                 .iter()
                 .find(|d| d.kind == "audio" && d.role.as_deref() == Some("input"));
-            return crate::devices_audio::audio_page(s, output, mic, display_name, scale);
+            return crate::devices_audio::audio_page(s, output, mic, display_name);
         }
 
         if dev.kind == "controller" && dev.lab {
-            return crate::devices_controller::controller_page(s, dev, display_name, scale);
+            return crate::devices_controller::controller_page(s, dev, display_name);
         }
 
         if dev.kind == "keyboard" && dev.lab {
-            return wooting_keyboard_page(s, dev, display_name, scale);
+            return wooting_keyboard_page(s, dev, display_name);
         }
 
-        return generic_device_page(s, dev, display_name, scale);
+        return generic_device_page(s, dev, display_name);
     }
 
-    devices_home(s, devices, scale)
+    devices_home(s, devices)
 }
 
 #[cfg(test)]
@@ -1653,108 +1601,113 @@ mod tests {
     }
 
     #[test]
-    fn microphone_uses_mic_fallback_icon() {
-        assert_eq!(device_fallback_icon_name("audio", Some("input")), "mic");
-        assert_eq!(
-            device_fallback_icon_name("audio", Some("output")),
-            "headphones"
-        );
-        assert_eq!(device_fallback_icon_name("audio", None), "headphones");
-        assert_eq!(device_fallback_icon_name("mouse", None), "mouse");
-        assert_eq!(device_fallback_icon_name("keyboard", None), "keyboard");
-        assert_eq!(device_fallback_icon_name("controller", None), "gamepad");
-    }
-
-    #[test]
-    fn device_card_status_uses_real_data_not_filler() {
-        let s = AppState::default();
-        let mouse = PeripheralCard {
-            id: "dev:mouse".into(),
-            kind: "mouse".into(),
-            name: "Viper V3 Pro".into(),
-            connection: Some("wireless".into()),
-            battery: Some(0.84),
-            polling_hz: Some(4000),
-            ..Default::default()
+    fn home_figures_come_from_what_exo_has_read() {
+        let mut s = showcase(showcase_cards());
+        let card = |s: &AppState, id: &str| {
+            s.pc.devices
+                .as_ref()
+                .and_then(|l| l.devices.iter().find(|d| d.id == id))
+                .cloned()
+                .expect("card")
         };
-        let line = device_card_status_line(&mouse, &s);
-        assert!(!line.contains("Ready to configure"));
-        assert!(!line.contains("Optimization available"));
-        assert!(line.contains("4,000 Hz polling"));
+        let shown = |s: &AppState, id: &str| -> Option<Vec<Option<String>>> {
+            device_figures(s, &card(s, id)).map(|figures| {
+                figures
+                    .iter()
+                    .map(|f| {
+                        f.as_ref()
+                            .map(|f| format!("{} {} {}", f.label, f.value, f.unit))
+                    })
+                    .collect()
+            })
+        };
+        s.status = HostStatus::Connected;
+        assert_eq!(
+            shown(&s, "dev:mouse"),
+            Some(vec![
+                Some("Battery 76 %".into()),
+                None,
+                Some("Polling 4,000 Hz".into())
+            ]),
+            "no DPI is invented for a mouse Exo has not read"
+        );
+        assert_eq!(
+            shown(&s, "dev:wooting"),
+            Some(vec![
+                Some("Actuation 0.4 mm".into()),
+                Some("Rapid Trigger 0.15 mm".into()),
+                Some("Scan rate 8,000 Hz".into())
+            ])
+        );
+        s.pc.keyboard = None;
+        assert_eq!(
+            shown(&s, "dev:wooting"),
+            None,
+            "an unread keyboard has no cells"
+        );
+        let audio = shown(&s, "dev:out").expect("audio figures");
+        assert!(audio.iter().all(Option::is_some), "{audio:?}");
+        assert_eq!(shown(&s, "dev:pad").expect("pad")[2], None);
+        s.pc.audio = None;
+        assert_eq!(shown(&s, "dev:out"), None);
+        assert_eq!(kind_label(&card(&s, "dev:out"), &s), "In-ear monitors");
     }
 
     #[test]
-    fn keyboard_readout_buttons_drop_handlers_when_read_only() {
-        use crate::shell;
-        use crate::state::Room;
-        use rune::{Env, Runtime};
-
-        let mut s = AppState::default();
-        s.switch_room(Room::Devices);
-        s.pc.selected_device_id = Some("dev:wooting".into());
-        if let Some(ref mut kb) = s.pc.keyboard {
-            kb.actuation_mm = Some(1.0);
-            kb.rapid_trigger = Some(true);
-            kb.rapid_trigger_mm = Some(0.15);
-            kb.rgb_brightness = Some(70);
-            kb.can_write = false;
-        }
-        let mut rt = Runtime::new(s, shell::view, (1280.0, 1400.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-
-        for key in ["kb-act-up", "kb-rt-up", "kb-rgb-down", "kb-rgb-up"] {
-            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1.0 / 60.0);
-        }
-        let kb = rt.state.pc.keyboard.as_ref().unwrap();
-        assert_eq!(kb.actuation_mm, Some(1.0));
-        assert_eq!(kb.rapid_trigger_mm, Some(0.15));
-        assert_eq!(kb.rgb_brightness, Some(70));
-    }
-
-    fn proof_pictures() -> Option<std::path::PathBuf> {
-        let dir = std::env::var_os("EXO_DEVICE_IMAGES")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("LOCALAPPDATA").map(|root| {
-                    std::path::PathBuf::from(root)
-                        .join("ExoLauncher")
-                        .join("device-images")
-                })
-            })?;
-        dir.is_dir().then_some(dir)
-    }
-
-    const PROOF_MOUSE: &str = "v2-a197c78b74351e75110dd2d4.png";
-    const PROOF_KEYBOARD: &str = "v2-984d33176a414e4719416225.png";
-    const PROOF_IEM: &str = "v2-478983cdc71967415a6b34db.png";
-    const PROOF_PAD_BLACK: &str = "v2-ca23f1c2669c3103708b4a91.png";
-    const PROOF_PAD_WHITE: &str = "v2-cdfbb03ffaf204b54abfb45a.png";
-
-    fn with_pictures(mut s: AppState, pad: &str) -> AppState {
-        s.image_cache = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
-        if let Some(dir) = proof_pictures() {
-            s.art_base.devices_dir = Some(dir.to_string_lossy().into_owned());
-            for (id, file) in [
-                ("dev:mouse", PROOF_MOUSE),
-                ("dev:mouse2", PROOF_MOUSE),
-                ("dev:wooting", PROOF_KEYBOARD),
-                ("dev:wooting2", PROOF_KEYBOARD),
-                ("dev:out", PROOF_IEM),
-                ("audio:worn", PROOF_IEM),
-                ("dev:pad", pad),
-                ("dev:pad2", PROOF_PAD_BLACK),
-                ("dev:pad3", PROOF_PAD_WHITE),
-            ] {
-                s.pc.device_images.insert(
-                    id.into(),
-                    format!("https://devices.exo-launcher.local/{file}"),
-                );
+    fn read_only_keyboard_sliders_write_nothing_and_writable_ones_step_both_ways() {
+        let keyboard = |can_write: bool| {
+            walked("dev:wooting", |s| {
+                let kb = s.pc.keyboard.as_mut().expect("demo keyboard");
+                kb.actuation_mm = Some(1.0);
+                kb.rapid_trigger = Some(true);
+                kb.rapid_trigger_mm = Some(0.5);
+                kb.rgb_brightness = Some(70);
+                kb.can_write = can_write;
+            })
+        };
+        let read = |rt: &rune::Runtime<AppState>| {
+            let kb = rt.state.pc.keyboard.as_ref().expect("keyboard");
+            (
+                kb.actuation_mm.expect("act"),
+                kb.rapid_trigger_mm.expect("rt"),
+                kb.rgb_brightness.expect("rgb"),
+            )
+        };
+        let press = |rt: &mut rune::Runtime<AppState>, slider: &str, key: rune::Key| {
+            let id = slider.to_string();
+            rt.update(move |_, tx| tx.focus(id, true));
+            rt.frame(1.0);
+            rt.key(rune::KeyEvent {
+                key,
+                mods: rune::Mods::default(),
+            });
+            rt.frame(2.0);
+        };
+        for can_write in [false, true] {
+            let mut rt = rune::Runtime::new(
+                keyboard(can_write),
+                crate::shell::view,
+                (1280.0, 2200.0),
+                rune::Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            for gone in ["kb-act-up", "kb-rt-up", "kb-rgb-up", "kb-rgb-down"] {
+                assert!(rt.find(gone).is_none(), "{gone}");
+            }
+            for slider in ["kb-act-slider", "kb-rt-slider", "kb-rgb-slider"] {
+                let start = read(&rt);
+                press(&mut rt, slider, rune::Key::Right);
+                let up = read(&rt);
+                press(&mut rt, slider, rune::Key::Left);
+                if can_write {
+                    assert_ne!(up, start, "{slider} steps up");
+                    assert_ne!(read(&rt), up, "{slider} steps down");
+                } else {
+                    assert_eq!(up, start, "{slider}");
+                    assert_eq!(read(&rt), start, "{slider}");
+                }
             }
         }
-        s
     }
 
     fn showcase_cards() -> Vec<PeripheralCard> {
@@ -1772,12 +1725,7 @@ mod tests {
             ..card("dev:mouse", "mouse", "Starlight X", "wireless")
         };
         let keyboard = PeripheralCard {
-            port: Some(exo_rpc::PeripheralPort {
-                r#where: Some("chipset".into()),
-                hubs: 1,
-                better: Some("free".into()),
-                ..Default::default()
-            }),
+            port: Some(advised_port("free")),
             ..card("dev:wooting", "keyboard", "Wooting 60HE v2", "usb")
         };
         let audio = PeripheralCard {
@@ -1786,10 +1734,20 @@ mod tests {
         };
         let pad = PeripheralCard {
             battery: Some(0.92),
+            polling_hz: Some(1000),
             model: Some("dualsense-edge".into()),
             ..card("dev:pad", "controller", "DualSense Edge", "bluetooth")
         };
         vec![mouse, keyboard, audio, pad]
+    }
+
+    fn advised_port(better: &str) -> exo_rpc::PeripheralPort {
+        exo_rpc::PeripheralPort {
+            r#where: Some("chipset".into()),
+            hubs: 1,
+            better: Some(better.into()),
+            ..Default::default()
+        }
     }
 
     fn showcase(devices: Vec<PeripheralCard>) -> AppState {
@@ -1797,7 +1755,6 @@ mod tests {
         s.switch_room(crate::state::Room::Devices);
         s.pc.devices = Some(exo_rpc::DevicesListReply { ok: true, devices });
         s.pc.device_card_order.clear();
-        s.pc.keyboard = None;
         let mut eq = crate::devices_audio::AudioEqUiState::demo();
         if let Some(ref mut state) = eq.eq {
             state.apo.system_eq_enabled = true;
@@ -1809,21 +1766,541 @@ mod tests {
             source: "crinacle".into(),
             form: "in-ear".into(),
         });
-        s.pc.controller_ui.game_profiles = Some(vec![
-            exo_rpc::ControllerGameProfile {
-                id: "gp-1".into(),
-                name: "Shooters".into(),
-                games: Vec::new(),
-                settings: Default::default(),
-            },
-            exo_rpc::ControllerGameProfile {
-                id: "gp-2".into(),
-                name: "Racing".into(),
-                games: Vec::new(),
-                settings: Default::default(),
-            },
-        ]);
-        with_pictures(s, PROOF_PAD_WHITE)
+        s
+    }
+
+    fn home_of(count: usize) -> AppState {
+        let base = showcase_cards();
+        let mut cards = base.clone();
+        for (from, id, name) in [
+            (
+                0,
+                "dev:mouse2",
+                "Logitech G PRO X SUPERLIGHT 2 DEX Limited Edition",
+            ),
+            (1, "dev:wooting2", "Wooting 80HE"),
+            (3, "dev:pad2", "DualSense"),
+            (3, "dev:pad3", "DualSense Edge White"),
+            (0, "dev:mouse3", "Razer Viper V3 Pro"),
+        ] {
+            let mut extra = base[from].clone();
+            extra.id = id.into();
+            extra.name = name.into();
+            extra.port = None;
+            cards.push(extra);
+        }
+        cards.truncate(count);
+        showcase(cards)
+    }
+
+    fn usb_mic() -> AppState {
+        walked("dev:out", |s| {
+            let mut cards = showcase_cards();
+            cards[2].port = Some(advised_port("free"));
+            cards.push(PeripheralCard {
+                id: "dev:mic".into(),
+                kind: "audio".into(),
+                role: Some("input".into()),
+                name: "Blue Yeti X".into(),
+                connection: Some("usb".into()),
+                port: Some(advised_port("hub")),
+                lab: true,
+                ..Default::default()
+            });
+            s.pc.devices = Some(exo_rpc::DevicesListReply {
+                ok: true,
+                devices: cards,
+            });
+        })
+    }
+
+    fn generic() -> AppState {
+        let mut cards = showcase_cards();
+        cards[1].lab = false;
+        let mut s = showcase(cards);
+        s.pc.selected_device_id = Some("dev:wooting".into());
+        s
+    }
+
+    fn real_runtime(mut s: AppState, size: (f32, f32), large: bool) -> rune::Runtime<AppState> {
+        if large {
+            s.settings.text_size = Some("large".into());
+        }
+        let mut rt = rune::Runtime::with_text(
+            s,
+            crate::shell::view,
+            size,
+            rune::Env::new(true, 1.0),
+            rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES),
+        );
+        for frame in 0..3 {
+            rt.frame(f64::from(frame) / 60.0);
+            rt.settle_all();
+        }
+        rt
+    }
+
+    fn rect_of(rt: &rune::Runtime<AppState>, key: &str) -> [f32; 4] {
+        rt.presented(key)
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .0
+    }
+
+    fn within(elements: &[rune::ElementInfo], mut i: usize, root: usize) -> bool {
+        while let Some(up) = elements[i].parent {
+            if up == root {
+                return true;
+            }
+            i = up;
+        }
+        false
+    }
+
+    fn keyed(elements: &[rune::ElementInfo], key: &str) -> Option<usize> {
+        elements.iter().position(|e| e.key.as_deref() == Some(key))
+    }
+
+    fn extent(elements: &[rune::ElementInfo], root: usize) -> [f32; 4] {
+        let mut out = elements[root].rect;
+        let (mut right, mut bottom) = (out[0] + out[2], out[1] + out[3]);
+        for (i, e) in elements.iter().enumerate() {
+            if e.text.is_some() && within(elements, i, root) {
+                out[0] = out[0].min(e.rect[0]);
+                out[1] = out[1].min(e.rect[1]);
+                right = right.max(e.rect[0] + e.rect[2]);
+                bottom = bottom.max(e.rect[1] + e.rect[3]);
+            }
+        }
+        [out[0], out[1], right - out[0], bottom - out[1]]
+    }
+
+    fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
+        a[0] + a[2] > b[0] + 0.5
+            && b[0] + b[2] > a[0] + 0.5
+            && a[1] + a[3] > b[1] + 0.5
+            && b[1] + b[3] > a[1] + 0.5
+    }
+
+    const SIZES: [(f32, f32); 3] = [(1280.0, 800.0), (1920.0, 1080.0), (1040.0, 660.0)];
+
+    #[test]
+    fn header_band_metrics_and_dividers_never_overlap() {
+        let pages: [(fn() -> AppState, &str); 5] = [
+            (|| walked("dev:mouse", |_| {}), "room-devices-mouse"),
+            (|| walked("dev:wooting", |_| {}), "room-devices-detail"),
+            (|| walked("dev:out", |_| {}), "room-devices-audio"),
+            (|| walked("dev:pad", |_| {}), "room-devices-controller"),
+            (generic, "room-devices-detail"),
+        ];
+        let mut cells = 0;
+        let mut strips = 0;
+        for size in SIZES {
+            for large in [false, true] {
+                for (state, page) in pages {
+                    let rt = real_runtime(state(), size, large);
+                    let at = format!("{page} {size:?} large {large}");
+                    let elements = rt.elements();
+                    let Some(strip) = keyed(&elements, &format!("{page}-metrics")) else {
+                        continue;
+                    };
+                    strips += 1;
+                    let metrics: Vec<[f32; 4]> = (0..3)
+                        .filter_map(|i| keyed(&elements, &format!("{page}-metric-{i}")))
+                        .map(|i| extent(&elements, i))
+                        .collect();
+                    let rules: Vec<[f32; 4]> = elements
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, e)| {
+                            e.rect[2] <= 1.5 && e.rect[3] > 10.0 && within(&elements, *i, strip)
+                        })
+                        .map(|(_, e)| e.rect)
+                        .collect();
+                    assert_eq!(rules.len() + 1, metrics.len(), "{at}");
+                    let identity = keyed(&elements, &format!("{page}-identity")).expect("name");
+                    let identity = extent(&elements, identity);
+                    let rule = rect_of(&rt, &format!("{page}-rule"));
+                    for (i, a) in metrics.iter().enumerate() {
+                        cells += 1;
+                        assert!(
+                            a[0] >= exo_kit::PAGE_X - 0.5
+                                && a[0] + a[2] <= size.0 - exo_kit::PAGE_X + 0.5,
+                            "{at}: {a:?}"
+                        );
+                        assert!(
+                            !overlap(*a, identity),
+                            "{at}: {a:?} on the name {identity:?}"
+                        );
+                        assert!(a[1] + a[3] <= rule[1] + 0.5, "{at}: {a:?} past {rule:?}");
+                        for b in &metrics[i + 1..] {
+                            assert!(!overlap(*a, *b), "{at}: {a:?} {b:?}");
+                        }
+                        for line in &rules {
+                            assert!(!overlap(*a, *line), "{at}: {a:?} crosses {line:?}");
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(strips, SIZES.len() * 2 * 4, "{cells}");
+        assert!(cells >= strips * 2, "{cells}");
+    }
+
+    #[test]
+    fn home_rows_line_up_their_figures_and_keep_names_whole() {
+        for size in [
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+            (1040.0, 660.0),
+            (900.0, 700.0),
+        ] {
+            for large in [false, true] {
+                let rt = real_runtime(home_of(9), size, large);
+                let at = format!("{size:?} large {large}");
+                let elements = rt.elements();
+                let mut columns: [Option<f32>; 3] = [None; 3];
+                let mut figures = 0;
+                for dev in &rt.state.pc.devices.as_ref().expect("devices").devices {
+                    let row = keyed(&elements, &format!("dev-card-{}-row", dev.id))
+                        .unwrap_or_else(|| panic!("{at}: row {}", dev.id));
+                    let name = keyed(&elements, &format!("dev-name-{}", dev.id)).expect("name");
+                    let name = elements[name].rect;
+                    let (twenty, _) = rune::text::measure(
+                        "Razer Viper V3 Pro X",
+                        &[],
+                        exo_kit::type_title(),
+                        None,
+                    );
+                    assert!(name[2] >= twenty - 0.5, "{at}: name room {name:?}");
+                    let action = rect_of(&rt, &format!("dev-action-{}", dev.id));
+                    assert!(!overlap(name, action), "{at}: {name:?} {action:?}");
+                    let mut cells = Vec::new();
+                    for (slot, column) in columns.iter_mut().enumerate() {
+                        let Some(cell) = keyed(&elements, &format!("dev-cell-{}-{slot}", dev.id))
+                        else {
+                            continue;
+                        };
+                        let rect = elements[cell].rect;
+                        let x = *column.get_or_insert(rect[0]);
+                        assert!((x - rect[0]).abs() < 0.5, "{at}: column {slot} {rect:?}");
+                        let words = |part: &str| {
+                            let key = format!("dev-figure-{}-{slot}-{part}", dev.id);
+                            keyed(&elements, &key).map(|i| &elements[i])
+                        };
+                        if let (Some(value), Some(unit)) = (words("value"), words("unit")) {
+                            let figure = rune::text::advance(
+                                value.text.as_deref().unwrap_or_default(),
+                                exo_kit::type_metric_compact(),
+                            );
+                            let (unit_w, _) = rune::text::measure(
+                                unit.text.as_deref().unwrap_or_default(),
+                                &[],
+                                exo_kit::type_metric_unit(),
+                                None,
+                            );
+                            let ends = unit.rect[0] + unit_w;
+                            assert!(
+                                figure <= value.rect[2] + 0.5 && ends <= rect[0] + rect[2] + 0.5,
+                                "{at}: {} figure {figure} in {:?}, unit ends {ends} in {rect:?}",
+                                dev.id,
+                                value.rect
+                            );
+                        }
+                        let mut drawn = extent(&elements, cell);
+                        drawn[2] = drawn[2].min(rect[2]);
+                        assert!(!overlap(drawn, action) && !overlap(drawn, name), "{at}");
+                        cells.push(drawn);
+                        figures += 1;
+                    }
+                    for (i, a) in cells.iter().enumerate() {
+                        assert!(cells[i + 1..].iter().all(|b| !overlap(*a, *b)), "{at}");
+                    }
+                    let bounds = elements[row].rect;
+                    assert!(
+                        action[0] + action[2] <= bounds[0] + bounds[2] + 0.5,
+                        "{at}: {action:?} in {bounds:?}"
+                    );
+                    let beside = (action[1] + action[3] * 0.5 - name[1] - name[3] * 0.5).abs();
+                    if size.0 >= exo_kit::DEVICE_MEDIUM_W && name[3] < 40.0 {
+                        assert!(
+                            beside < DEVICE_ACTION_DROP + 0.5,
+                            "{at}: action on the name line {beside}"
+                        );
+                    }
+                }
+                assert!(figures >= 20, "{at}: {figures}");
+            }
+        }
+    }
+
+    #[test]
+    fn skeleton_rows_have_the_shape_of_the_rows_that_replace_them() {
+        for size in [(1280.0, 800.0), (1040.0, 660.0), (900.0, 700.0)] {
+            let mut scanning = showcase(Vec::new());
+            scanning.pc.devices_loading = true;
+            let skeleton = real_runtime(scanning, size, false);
+            let mut loaded = showcase(showcase_cards());
+            loaded.pc.devices.as_mut().expect("devices").devices[1].port = None;
+            let rows = real_runtime(loaded, size, false);
+            let first = rect_of(&skeleton, "dev-skeleton-0");
+            let second = rect_of(&skeleton, "dev-skeleton-1");
+            let real = rect_of(&rows, "dev-card-dev:mouse-row");
+            let next = rect_of(&rows, "dev-card-dev:wooting-row");
+            assert!(
+                (first[1] - real[1]).abs() < 1.0,
+                "{size:?} {first:?} {real:?}"
+            );
+            assert!(
+                ((second[1] - first[1]) - (next[1] - real[1])).abs() <= 3.0,
+                "{size:?} {first:?} {second:?} vs {real:?} {next:?}"
+            );
+            for slot in 0..3 {
+                let a = rect_of(&skeleton, &format!("dev-skeleton-0-{slot}"));
+                let b = rect_of(&rows, &format!("dev-cell-dev:mouse-{slot}"));
+                assert!(
+                    (a[0] - b[0]).abs() < 1.0 && (a[2] - b[2]).abs() < 0.5,
+                    "{size:?} {a:?} {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn nine_devices_scroll_under_a_glass_header() {
+        let mut rt = real_runtime(home_of(9), (1280.0, 800.0), false);
+        let before = rect_of(&rt, "dev-card-dev:mouse-row");
+        rt.pointer_move(640.0, 400.0);
+        rt.wheel(640.0, 400.0, -300.0);
+        for frame in 3..6 {
+            rt.frame(f64::from(frame));
+            rt.settle_all();
+        }
+        assert!(rect_of(&rt, "dev-card-dev:mouse-row")[1] < before[1] - 100.0);
+        let glass = rt.presented("room-devices-header-glass").expect("glass");
+        assert!(glass.1 > 0.9, "scrolled header is glass: {glass:?}");
+    }
+
+    #[test]
+    fn a_row_opens_its_device_and_a_port_warning_offers_to_show_how() {
+        for key in ["dev-name-dev:wooting", "dev-action-dev:wooting"] {
+            let mut rt = real_runtime(showcase(showcase_cards()), (1280.0, 800.0), false);
+            let names = rt.a11y_json();
+            assert!(names.contains("Show me how, Wooting 60HE v2"));
+            assert!(names.contains("Keyboard, Wooting 60HE v2, Plug into a motherboard USB port"));
+            let (x, y) = rt.find(key).expect(key);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for frame in 3..6 {
+                rt.frame(f64::from(frame));
+                rt.settle_all();
+            }
+            assert_eq!(
+                rt.state.pc.selected_device_id.as_deref(),
+                Some("dev:wooting"),
+                "{key}"
+            );
+            let advice = rect_of(&rt, "dev-port-advice");
+            let rule = rect_of(&rt, "room-devices-detail-rule");
+            assert!(
+                advice[1] >= rule[1] && advice[1] - rule[1] < 4.0,
+                "{advice:?} {rule:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_filtered_devices_show_one_state_and_one_retry() {
+        let hidden = |error: bool| {
+            let mut cards = showcase_cards();
+            cards.retain(|d| d.kind == "keyboard" || d.kind == "controller");
+            for card in &mut cards {
+                card.lab = false;
+            }
+            let mut s = showcase(cards);
+            s.pc.devices_error = error.then(|| "pipe".into());
+            real_runtime(s, (1280.0, 800.0), false)
+        };
+        for error in [true, false] {
+            let rt = hidden(error);
+            let keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+            let count = |key: &str| keys.iter().filter(|k| *k == key).count();
+            assert_eq!(count("devices-error-banner"), 0);
+            assert_eq!(count("devices-banner-retry"), 0);
+            assert_eq!(count("devices-retry"), 1);
+            assert_eq!(count("devices-empty"), 1);
+            assert_eq!(rt.a11y_json().contains("Couldn’t load devices"), error);
+        }
+        let mut stale = showcase(showcase_cards());
+        stale.pc.devices_error = Some("pipe".into());
+        let rt = real_runtime(stale, (1280.0, 800.0), false);
+        assert!(rt.find("devices-banner-retry").is_some());
+        assert!(rt.find("devices-retry").is_none() && rt.find("devices-empty").is_none());
+    }
+
+    #[test]
+    fn every_audio_device_with_port_advice_gets_its_own_named_row() {
+        let rt = real_runtime(usb_mic(), (1280.0, 2000.0), false);
+        let words = rt.a11y_json();
+        for key in ["dev-port-advice", "dev-port-advice-mic"] {
+            assert!(rt.find(key).is_some(), "{key}");
+        }
+        assert!(words.contains("Headphones: Move to a processor USB port"));
+        assert!(words.contains("Blue Yeti X: Plug straight into the PC"));
+
+        let mut only_mic = usb_mic();
+        only_mic.pc.devices.as_mut().expect("devices").devices[2].port = None;
+        let rt = real_runtime(only_mic, (1280.0, 2000.0), false);
+        assert!(rt.find("dev-port-advice").is_none());
+        assert!(rt.find("dev-port-advice-mic").is_some());
+    }
+
+    #[test]
+    fn device_select_menus_use_the_pad_focus_ring() {
+        use rune::render::KIND_RECT;
+        let reach = |state: AppState, focus: &'static str, pad: bool| -> f32 {
+            let mut s = state;
+            if pad {
+                s.input_mode = crate::state::InputMode::Gamepad;
+            }
+            let mut rt = real_runtime(s, (1280.0, 3200.0), false);
+            rt.update(move |_, tx| tx.focus(focus, true));
+            for frame in 3..6 {
+                rt.frame(f64::from(frame));
+                rt.settle_all();
+            }
+            let rect = rect_of(&rt, focus);
+            let ink = exo_kit::focus_ring_color();
+            rt.instances
+                .iter()
+                .filter(|i| {
+                    i.params[1] == KIND_RECT
+                        && i.params[0] > 0.0
+                        && i.border[3] > 0.5
+                        && (i.border[0] / i.border[3] - ink.r).abs() < 0.02
+                        && (i.rect[1] - rect[1]).abs() < 12.0
+                        && (i.rect[0] - rect[0]).abs() < 12.0
+                })
+                .map(|i| rect[0] - i.rect[0])
+                .fold(0.0, f32::max)
+        };
+        let audio = || walked("dev:out", |_| {});
+        let menu = || {
+            walked("dev:out", |s| {
+                s.pc.audio_ui.open_picker = Some("audio-fmt-out".into());
+            })
+        };
+        let pad = || walked("dev:pad", |_| {});
+        for (state, focus) in [
+            (&audio as &dyn Fn() -> AppState, "aud-fmt-btn-out"),
+            (&menu, "aud-fmt-out-opt-2-96000-24"),
+            (&pad, "ctl-ch-light"),
+        ] {
+            let (pointer, gamepad) = (reach(state(), focus, false), reach(state(), focus, true));
+            assert!(pointer > 0.0, "{focus} shows a ring");
+            assert!(
+                (gamepad - pointer - (3.0 - exo_kit::FOCUS_RING_OFFSET)).abs() < 0.25,
+                "{focus}: {pointer} then {gamepad}"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_stay_inside_their_column_and_clear_of_words() {
+        let mut checked = 0;
+        for size in [
+            (1120.0, 800.0),
+            (1280.0, 800.0),
+            (1920.0, 1080.0),
+            (1040.0, 660.0),
+        ] {
+            for large in [false, true] {
+                for (scene, state) in walk_scenes() {
+                    if scene.starts_with("home")
+                        || scene.ends_with("-menu")
+                        || scene.contains("calibrate")
+                        || scene.ends_with("-editor")
+                        || scene.ends_with("controller-picker")
+                    {
+                        continue;
+                    }
+                    let rt = real_runtime(state(), (size.0, 4200.0), large);
+                    let elements = rt.elements();
+                    for column in ["detail-col-0", "detail-col-1"] {
+                        let Some(root) = keyed(&elements, column) else {
+                            continue;
+                        };
+                        let bounds = elements[root].rect;
+                        let controls: Vec<(usize, [f32; 4])> = elements
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, e)| e.focusable && !e.inert && within(&elements, *i, root))
+                            .map(|(i, e)| (i, e.rect))
+                            .collect();
+                        for (i, rect) in &controls {
+                            checked += 1;
+                            let key = &elements[*i].key;
+                            assert!(
+                                rect[0] >= bounds[0] - 12.5
+                                    && rect[0] + rect[2] <= bounds[0] + bounds[2] + 12.5,
+                                "{scene} {size:?} {large}: {key:?} {rect:?} in {bounds:?}"
+                            );
+                            for (j, words) in elements.iter().enumerate() {
+                                let free = words.text.is_some()
+                                    && within(&elements, j, root)
+                                    && j != *i
+                                    && !within(&elements, j, *i)
+                                    && !within(&elements, *i, j)
+                                    && !controls
+                                        .iter()
+                                        .any(|(c, _)| *c == j || within(&elements, j, *c));
+                                assert!(
+                                    !(free && overlap(words.rect, *rect)),
+                                    "{scene} {size:?} {large}: {key:?} {rect:?} covers {:?} {:?}",
+                                    words.text,
+                                    words.rect
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 500, "{checked}");
+    }
+
+    #[test]
+    fn wide_pages_use_two_columns_and_narrow_ones_one() {
+        for (id, page) in [
+            ("dev:mouse", "room-devices-mouse"),
+            ("dev:wooting", "room-devices-detail"),
+            ("dev:out", "room-devices-audio"),
+            ("dev:pad", "room-devices-controller"),
+        ] {
+            for (width, two) in [(1920.0, true), (1120.0, true), (1100.0, false)] {
+                let mut rt = real_runtime(walked(id, |_| {}), (width, 480.0), false);
+                let first = rect_of(&rt, "detail-col-0");
+                assert!((first[0] - exo_kit::PAGE_X).abs() < 0.5, "{id} {first:?}");
+                match rt.presented("detail-col-1") {
+                    Some((second, _)) => {
+                        assert!(two, "{id} {width}");
+                        let gap = second[0] - first[0] - first[2];
+                        assert!((gap - exo_kit::DETAIL_COLUMN_GAP).abs() < 0.5, "{id} {gap}");
+                        assert!((second[2] - first[2]).abs() < 1.0);
+                    }
+                    None => {
+                        assert!(!two, "{id} {width}");
+                        assert!((first[2] - (width - 2.0 * exo_kit::PAGE_X)).abs() < 1.0);
+                    }
+                }
+                let band = rect_of(&rt, &format!("{page}-band"));
+                rt.pointer_move(width * 0.5, 300.0);
+                rt.wheel(width * 0.5, 300.0, -200.0);
+                rt.frame(4.0);
+                rt.settle_all();
+                rt.frame(5.0);
+                assert!(rect_of(&rt, &format!("{page}-band"))[1] < band[1] - 50.0);
+            }
+        }
     }
 
     #[test]
@@ -1840,31 +2317,22 @@ mod tests {
     type Act = fn(&mut rune::Runtime<AppState>);
 
     fn render_devices_proof_inner() {
-        use crate::devices_audio::AudioEqUiState;
-        use crate::devices_controller::{CalibrationPhase, ControllerLabState};
-        use crate::shell;
-        use crate::state::{HostStatus, Room};
+        use crate::devices_controller::CalibrationPhase;
         use rune::Runtime;
 
-        let out_dir = std::path::PathBuf::from(
-            std::env::var("EXO_PROOF_DIR")
-                .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
-        );
-        std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
+        let out_dir = exo_kit::proof::out_dir("exo-devices-proof");
         let only = std::env::var("EXO_PROOF_ONLY").unwrap_or_default();
         let mut proof = exo_kit::proof::Proof::new();
-
         let mut capture =
             |name: String, (w, h): (u32, u32), dpi: f32, s: AppState, act: Option<Act>| {
                 if !only.is_empty() && !only.split(',').any(|part| name.contains(part)) {
                     return;
                 }
                 let logical = (w as f32 / dpi, h as f32 / dpi);
-                let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, logical, dpi);
+                let mut rt = exo_kit::proof::Proof::runtime(s, crate::shell::view, logical, dpi);
                 let step = |rt: &mut Runtime<AppState>, from: f64| {
                     for tick in 1..=3 {
                         rt.frame(from + f64::from(tick) / 60.0);
-                        rt.state.images.borrow().wait_pending();
                         rt.settle_all();
                     }
                 };
@@ -1874,357 +2342,175 @@ mod tests {
                     step(&mut rt, 10.0);
                     step(&mut rt, 11.0);
                 }
-                let pixels = proof.render(&mut rt, (w, h));
-                image::save_buffer(out_dir.join(name), &pixels, w, h, image::ColorType::Rgba8)
-                    .expect("save proof png");
+                proof.save(&mut rt, (w, h), &out_dir.join(name));
             };
 
-        let selected = |id: &str| {
-            let mut s = AppState::default();
-            s.switch_room(Room::Devices);
-            s.pc.selected_device_id = Some(id.to_string());
-            with_pictures(s, PROOF_PAD_BLACK)
-        };
-
-        let audio = || {
-            let mut s = selected("dev:out");
-            s.pc.audio_ui = AudioEqUiState::demo();
-            if let Some(ref mut eq) = s.pc.audio_ui.eq {
-                eq.apo.system_eq_enabled = true;
-            }
-            s.pc.eq_headphone = Some(exo_rpc::EqHeadphone {
-                id: "ziigaat-lush".into(),
-                name: "Lush".into(),
-                source: "crinacle".into(),
-                form: "in-ear".into(),
-            });
-            if let Some(ref mut eq) = s.pc.audio_ui.eq {
-                eq.headphone = s.pc.eq_headphone.clone();
-            }
-            s
-        };
-        let audio_disclosure = || {
-            let mut s = selected("dev:out");
-            s.pc.audio_ui = AudioEqUiState::demo();
-            s.pc.audio_ui.system_eq_disclosure_open = true;
-            s.pc.audio_ui.eq_row_error = Some((
-                "headphone".into(),
-                "This long description checks that wrapping rows on Devices > Audio never collide with right-hand controls at 1920x1080 or 1280x800."
-                    .into(),
-            ));
-            s
-        };
-        let audio_picker = || {
-            let mut s = audio();
-            s.pc.audio_ui.headphone_picker_open = true;
-            s.pc.audio_ui.headphones_list = Some(vec![
-                exo_rpc::EqHeadphone {
-                    id: "sennheiser-hd-600".into(),
-                    name: "Sennheiser HD 600".into(),
-                    source: "oratory1990".into(),
-                    form: "over-ear".into(),
-                },
-                exo_rpc::EqHeadphone {
-                    id: "sennheiser-hd-660s2".into(),
-                    name: "Sennheiser HD 660S2 Reference Open-Back Monitoring Headphones".into(),
-                    source: "oratory1990".into(),
-                    form: "over-ear".into(),
-                },
-            ]);
-            s.pc.audio_ui.headphone_query = rune::TextEdit::new("hd");
-            s
-        };
-        let audio_format_menu = || {
-            let mut s = audio();
-            s.pc.audio_ui.open_picker = Some("audio-fmt-out".into());
-            s
-        };
-
-        let controller = || {
-            let mut s = selected("dev:pad");
-            s.pc.controller_ui = ControllerLabState::demo();
-            s
-        };
-        let controller_error = || {
-            let mut s = controller();
-            s.pc.controller_ui.pad_settings_error = Some(
-                "Couldn’t update vibration on the controller. Check the cable and try again."
-                    .into(),
-            );
-            s.pc.controller_ui.pad_settings_error_row = Some("vibration".into());
-            if let Some(ref mut live) = s.pc.controller_ui.live {
-                live.extras = 0x10;
-                live.lx = 190;
-                live.ly = 80;
-                live.l2 = 180;
-            }
-            s
-        };
-
-        let calibrate = || {
-            let mut s = controller();
-            s.open_calibrate_dialog();
-            s
-        };
-        let calibrate_range = || {
-            let mut s = controller();
-            s.open_calibrate_dialog();
-            s.pc.controller_ui.calibrate_dialog.phase = CalibrationPhase::Range;
-            s.pc.controller_ui.calibrate_dialog.swept_left = (0..20).collect();
-            s
-        };
-        let editor = || {
-            let mut s = controller();
-            s.open_profile_editor(None);
-            s
-        };
-        let picker = || {
-            let mut s = AppState::with_demo_games();
-            s.switch_room(Room::Devices);
-            s.pc.selected_device_id = Some("dev:pad".into());
-            s.pc.controller_ui = ControllerLabState::demo();
-            s.open_profile_editor(None);
-            if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
-                e.game_picker_open = true;
-            }
-            with_pictures(s, PROOF_PAD_BLACK)
-        };
-
-        let mouse = || selected("dev:mouse");
-        let mouse_dirty = || {
-            let mut s = selected("dev:mouse");
-            s.pc.mouse_ui.apply_edit(
-                std::time::Instant::now(),
-                exo_hid_devices::drivers::WritePersistence::VolatileRam,
-                |c| {
-                    c.polling_hz = 8000;
-                    c.click_mode_left = exo_hid_devices::drivers::ClickMode::UltraClick;
-                    c.motion_sync = !c.motion_sync;
-                },
-            );
-            s
-        };
-        let mouse_error = || {
-            let mut s = mouse_dirty();
-            s.pc.mouse_ui.write_error = Some(
-                "Couldn’t save your mouse profiles because the wireless receiver was busy. Wait a moment and try saving again."
-                    .into(),
-            );
-            s
-        };
-        let mouse_panel = || {
-            let mut s = selected("dev:mouse");
-            s.status = HostStatus::Connected;
-            s.pc.mouse_panel_open = true;
-            s.pc.mouse_panel_loading = true;
-            s
-        };
-        let mouse_panel_error = || {
-            let mut s = mouse_panel();
-            s.pc.mouse_panel_loading = false;
-            s.pc.mouse_panel_error = Some("pipe".into());
-            s
-        };
-
-        let keyboard = || selected("dev:wooting");
-        let keyboard_error = || {
-            let mut s = selected("dev:wooting");
-            s.pc.keyboard_error = Some("rejected".into());
-            if let Some(ref mut kb) = s.pc.keyboard {
-                kb.can_write = false;
-                kb.message = Some("Close Wootility to edit.".into());
-            }
-            s.pc.keyboard_selected_key = Some("w".into());
-            s
-        };
-        let keyboard_unread = || {
-            let mut s = selected("dev:wooting");
-            s.pc.keyboard = None;
-            s.pc.keyboard_error = Some("gone".into());
-            s
-        };
-        let generic = || {
-            let mut cards = showcase_cards();
-            cards[1].lab = false;
-            let mut s = showcase(cards);
-            s.pc.selected_device_id = Some("dev:wooting".into());
-            s
-        };
-
-        let home = || showcase(showcase_cards());
-        let home_demo = || {
-            let mut s = AppState::default();
-            s.switch_room(Room::Devices);
-            with_pictures(s, PROOF_PAD_BLACK)
-        };
-        let home_count = |count: usize| {
-            let base = showcase_cards();
-            let mut cards = base.clone();
-            for (from, id, name) in [
-                (
-                    0,
-                    "dev:mouse2",
-                    "Logitech G PRO X SUPERLIGHT 2 DEX Limited Edition",
-                ),
-                (1, "dev:wooting2", "Wooting 80HE"),
-                (3, "dev:pad2", "DualSense"),
-                (3, "dev:pad3", "DualSense Edge"),
-            ] {
-                let mut extra = base[from].clone();
-                extra.id = id.into();
-                extra.name = name.into();
-                extra.port = None;
-                cards.push(extra);
-            }
-            cards.truncate(count);
-            showcase(cards)
-        };
-        let home_empty = || showcase(Vec::new());
-        let home_scanning = || {
-            let mut s = showcase(Vec::new());
-            s.pc.devices_loading = true;
-            s
-        };
-        let home_error = || {
-            let mut s = showcase(Vec::new());
-            s.pc.devices_error = Some("pipe".into());
-            s
-        };
-        let home_stale = || {
-            let mut s = showcase(showcase_cards());
-            s.pc.devices_error = Some("pipe".into());
-            s
-        };
-        let home_busy = || {
-            let mut s = showcase(showcase_cards());
-            s.pc.devices_loading = true;
-            s
-        };
-        let home_no_pictures = || {
-            let mut s = showcase(showcase_cards());
-            s.pc.device_images.clear();
-            s
-        };
-
-        let hover_action: Act = |rt| {
-            let (x, y) = rt.find("dev-action-dev:mouse").expect("action");
+        let hover_row: Act = |rt| {
+            let (x, y) = rt.find("dev-name-dev:out").expect("row");
             rt.pointer_move(x, y);
         };
-        let press_action: Act = |rt| {
-            let (x, y) = rt.find("dev-rescan").expect("rescan");
-            rt.pointer_move(x, y);
-            rt.pointer_down(x, y);
+        let focus_row: Act = |rt| {
+            rt.update(|_, tx| tx.focus("dev-card-dev:wooting", true));
         };
         let focus_action: Act = |rt| {
-            for _ in 0..40 {
-                rt.key(rune::KeyEvent {
-                    key: rune::Key::Tab,
-                    mods: rune::Mods::default(),
-                });
-                rt.frame(1.0);
-                let tree = rt.accessibility_tree();
-                if tree.nodes.iter().any(|(id, node)| {
-                    *id == tree.focus && node.label() == Some("Customize, Starlight X")
-                }) {
-                    break;
-                }
-            }
+            rt.update(|_, tx| tx.focus("dev-action-dev:mouse", true));
         };
-        let focus_key: Act = |rt| {
-            for _ in 0..240 {
-                rt.key(rune::KeyEvent {
-                    key: rune::Key::Tab,
-                    mods: rune::Mods::default(),
-                });
-                rt.frame(1.0);
-                if rt.elements().iter().any(|e| {
-                    e.focused && e.key.as_deref().is_some_and(|k| k.starts_with("kb-key-"))
-                }) {
-                    break;
-                }
-            }
-        };
-        let scroll_down: Act = |rt| {
+        let scroll: Act = |rt| {
             let (w, h) = (rt.state.chrome.top_bar_width, rt.state.chrome.window_height);
-            rt.pointer_move(w * 0.75, h * 0.5);
-            rt.wheel(w * 0.75, h * 0.5, -620.0);
-        };
-        let scroll_far: Act = |rt| {
-            let (w, h) = (rt.state.chrome.top_bar_width, rt.state.chrome.window_height);
-            rt.pointer_move(w * 0.75, h * 0.5);
-            rt.wheel(w * 0.75, h * 0.5, -1500.0);
+            rt.pointer_move(w * 0.5, h * 0.5);
+            rt.wheel(w * 0.5, h * 0.5, -420.0);
         };
         let scroll_end: Act = |rt| {
             let (w, h) = (rt.state.chrome.top_bar_width, rt.state.chrome.window_height);
-            rt.pointer_move(w * 0.75, h * 0.5);
-            rt.wheel(w * 0.75, h * 0.5, -12000.0);
+            rt.pointer_move(w * 0.5, h * 0.5);
+            rt.wheel(w * 0.5, h * 0.5, -12000.0);
         };
 
-        let open_light: Act = |rt| {
-            let (w, h) = (rt.state.chrome.top_bar_width, rt.state.chrome.window_height);
-            rt.pointer_move(w * 0.75, h * 0.5);
-            rt.wheel(w * 0.75, h * 0.5, -1500.0);
-            rt.frame(2.0);
-            rt.settle_all();
-            let (x, y) = rt.find("ctl-ch-light").expect("light bar select");
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-        };
-
-        type Scene<'a> = (&'a str, &'a dyn Fn() -> AppState, Option<Act>);
-        let home_six = || home_count(6);
-        let home_eight = || home_count(8);
-        let home_one = || home_count(1);
-        let home_two = || home_count(2);
-        let scenes: Vec<Scene> = vec![
-            ("home", &home, None),
-            ("home-demo", &home_demo, None),
-            ("home-one", &home_one, None),
-            ("home-two", &home_two, None),
-            ("home-six", &home_six, None),
-            ("home-eight", &home_eight, None),
-            ("home-eight-scrolled", &home_eight, Some(scroll_down)),
-            ("home-empty", &home_empty, None),
-            ("home-scanning", &home_scanning, None),
-            ("home-error", &home_error, None),
-            ("home-stale", &home_stale, None),
-            ("home-busy", &home_busy, None),
-            ("home-no-pictures", &home_no_pictures, None),
-            ("home-hover", &home, Some(hover_action)),
-            ("home-pressed", &home, Some(press_action)),
-            ("home-focus", &home, Some(focus_action)),
-            ("mouse", &mouse, None),
-            ("mouse-changed", &mouse_dirty, None),
-            ("mouse-changed-scrolled", &mouse_dirty, Some(scroll_down)),
-            ("mouse-changed-lower", &mouse_dirty, Some(scroll_far)),
-            ("mouse-end", &mouse_dirty, Some(scroll_end)),
-            ("mouse-error", &mouse_error, None),
-            ("mouse-panel", &mouse_panel, None),
-            ("mouse-panel-error", &mouse_panel_error, None),
-            ("keyboard", &keyboard, None),
-            ("keyboard-scrolled", &keyboard, Some(scroll_down)),
-            ("keyboard-key-focus", &keyboard, Some(focus_key)),
-            ("keyboard-end", &keyboard, Some(scroll_end)),
-            ("keyboard-error", &keyboard_error, None),
-            ("keyboard-error-map", &keyboard_error, Some(scroll_down)),
-            ("keyboard-unread", &keyboard_unread, None),
-            ("audio", &audio, None),
-            ("audio-scrolled", &audio, Some(scroll_down)),
-            ("audio-end", &audio, Some(scroll_end)),
-            ("audio-disclosure", &audio_disclosure, None),
-            ("audio-picker", &audio_picker, None),
-            ("audio-format-menu", &audio_format_menu, Some(scroll_down)),
-            ("controller", &controller, None),
-            ("controller-live", &controller_error, None),
-            ("controller-scrolled", &controller, Some(scroll_down)),
-            ("controller-lower", &controller, Some(scroll_far)),
-            ("controller-error-end", &controller_error, Some(scroll_end)),
-            ("controller-menu", &controller, Some(open_light)),
-            ("controller-calibrate", &calibrate, None),
-            ("controller-calibrate-range", &calibrate_range, None),
-            ("controller-editor", &editor, None),
-            ("controller-picker", &picker, None),
-            ("generic", &generic, None),
+        let scenes: Vec<(&str, fn() -> AppState, Option<Act>)> = vec![
+            ("home-1", || home_of(1), None),
+            ("home-4", || home_of(4), None),
+            ("home-9", || home_of(9), None),
+            ("home-9-scrolled", || home_of(9), Some(scroll)),
+            ("home-warning", || home_of(4), None),
+            ("home-demo", || walked_home(|_| {}), None),
+            ("home-hover", || home_of(4), Some(hover_row)),
+            ("home-focus-row", || home_of(4), Some(focus_row)),
+            ("home-focus-action", || home_of(4), Some(focus_action)),
+            ("home-empty", || showcase(Vec::new()), None),
+            (
+                "home-scanning",
+                || {
+                    let mut s = showcase(Vec::new());
+                    s.pc.devices_loading = true;
+                    s
+                },
+                None,
+            ),
+            (
+                "home-error",
+                || {
+                    let mut s = showcase(Vec::new());
+                    s.pc.devices_error = Some("pipe".into());
+                    s
+                },
+                None,
+            ),
+            (
+                "home-stale",
+                || walked_home(|s| s.pc.devices_error = Some("pipe".into())),
+                None,
+            ),
+            (
+                "home-rescanning",
+                || walked_home(|s| s.pc.devices_loading = true),
+                None,
+            ),
+            ("mouse", || walked("dev:mouse", |_| {}), None),
+            ("mouse-changed", mouse_changed, None),
+            ("mouse-changed-end", mouse_changed, Some(scroll_end)),
+            ("keyboard", || walked("dev:wooting", |_| {}), None),
+            (
+                "keyboard-scrolled",
+                || walked("dev:wooting", |_| {}),
+                Some(scroll),
+            ),
+            (
+                "keyboard-end",
+                || walked("dev:wooting", |_| {}),
+                Some(scroll_end),
+            ),
+            (
+                "keyboard-warning",
+                || {
+                    let mut s = showcase(showcase_cards());
+                    s.pc.selected_device_id = Some("dev:wooting".into());
+                    s
+                },
+                None,
+            ),
+            (
+                "keyboard-readonly",
+                || {
+                    walked("dev:wooting", |s| {
+                        s.pc.keyboard_error = Some("rejected".into());
+                        if let Some(ref mut kb) = s.pc.keyboard {
+                            kb.can_write = false;
+                            kb.message = Some("Close Wootility to edit.".into());
+                        }
+                    })
+                },
+                None,
+            ),
+            (
+                "keyboard-unread",
+                || {
+                    walked("dev:wooting", |s| {
+                        s.pc.keyboard = None;
+                        s.pc.keyboard_error = Some("gone".into());
+                    })
+                },
+                None,
+            ),
+            ("audio", || walked("dev:out", |_| {}), None),
+            ("audio-end", || walked("dev:out", |_| {}), Some(scroll_end)),
+            ("audio-usb-mic", usb_mic, None),
+            (
+                "audio-format-menu",
+                || {
+                    walked("dev:out", |s| {
+                        s.pc.audio_ui.open_picker = Some("audio-fmt-out".into());
+                    })
+                },
+                Some(scroll),
+            ),
+            ("controller", || walked("dev:pad", |_| {}), None),
+            (
+                "controller-live",
+                || {
+                    walked("dev:pad", |s| {
+                        if let Some(ref mut live) = s.pc.controller_ui.live {
+                            live.extras = 0x10;
+                            live.lx = 190;
+                            live.ly = 80;
+                            live.l2 = 180;
+                        }
+                    })
+                },
+                None,
+            ),
+            (
+                "controller-live-held",
+                || {
+                    walked("dev:pad", |s| {
+                        if let Some(ref mut live) = s.pc.controller_ui.live {
+                            live.extras = 0x10;
+                        }
+                    })
+                },
+                Some(scroll),
+            ),
+            (
+                "controller-end",
+                || walked("dev:pad", |_| {}),
+                Some(scroll_end),
+            ),
+            (
+                "controller-calibrate",
+                || {
+                    walked("dev:pad", |s| {
+                        s.open_calibrate_dialog();
+                        s.pc.controller_ui.calibrate_dialog.phase = CalibrationPhase::Range;
+                        s.pc.controller_ui.calibrate_dialog.swept_left = (0..20).collect();
+                    })
+                },
+                None,
+            ),
+            (
+                "controller-editor",
+                || walked("dev:pad", |s| s.open_profile_editor(None)),
+                None,
+            ),
+            ("generic", generic, None),
         ];
 
         for (tag, dims) in [("1920x1080", (1920, 1080)), ("1280x800", (1280, 800))] {
@@ -2237,54 +2523,73 @@ mod tests {
                     *act,
                 );
             }
+            for (name, state) in [
+                ("home-9", (|| home_of(9)) as fn() -> AppState),
+                ("keyboard", || walked("dev:wooting", |_| {})),
+                ("mouse-changed", mouse_changed),
+            ] {
+                let mut large = state();
+                large.settings.text_size = Some("large".into());
+                capture(
+                    format!("devices-{name}-large-text-{tag}.png"),
+                    dims,
+                    1.0,
+                    large,
+                    None,
+                );
+                capture(
+                    format!("devices-{name}-scale125-{tag}.png"),
+                    dims,
+                    1.25,
+                    state(),
+                    None,
+                );
+            }
         }
         for (name, state) in [
-            ("home", &home as &dyn Fn() -> AppState),
-            ("home-eight", &home_eight),
-            ("mouse-changed", &mouse_dirty),
-            ("keyboard", &keyboard),
-            ("controller", &controller),
+            ("home-9", (|| home_of(9)) as fn() -> AppState),
+            ("mouse-changed", mouse_changed),
+            ("keyboard", || walked("dev:wooting", |_| {})),
+            ("controller", || walked("dev:pad", |_| {})),
         ] {
+            capture(
+                format!("devices-{name}-small-1040x660.png"),
+                (1040, 660),
+                1.0,
+                state(),
+                None,
+            );
             let mut large = state();
             large.settings.text_size = Some("large".into());
             capture(
-                format!("devices-{name}-large-text-1280x800.png"),
-                (1280, 800),
+                format!("devices-{name}-small-large-text-1040x660.png"),
+                (1040, 660),
                 1.0,
                 large,
                 None,
             );
-            capture(
-                format!("devices-{name}-dpi125-1600x1000.png"),
-                (1600, 1000),
-                1.25,
-                state(),
-                None,
-            );
-            let mut still = state();
-            still.settings.reduce_motion = true;
-            capture(
-                format!("devices-{name}-reduced-motion-1280x800.png"),
-                (1280, 800),
-                1.0,
-                still,
-                None,
-            );
         }
         capture(
-            "devices-home-small-1040x660.png".into(),
-            (1040, 660),
+            "devices-home-9-narrow-900x700.png".into(),
+            (900, 700),
             1.0,
-            home(),
+            home_of(9),
             None,
         );
-        capture(
-            "devices-mouse-small-1040x660.png".into(),
-            (1040, 660),
-            1.0,
-            mouse_dirty(),
-            None,
-        );
+    }
+
+    fn mouse_changed() -> AppState {
+        walked("dev:mouse", |s| {
+            s.pc.mouse_ui.apply_edit(
+                std::time::Instant::now(),
+                exo_hid_devices::drivers::WritePersistence::VolatileRam,
+                |c| {
+                    c.polling_hz = 8000;
+                    c.click_mode_left = exo_hid_devices::drivers::ClickMode::UltraClick;
+                    c.motion_sync = !c.motion_sync;
+                },
+            );
+        })
     }
 
     type Scene = (&'static str, fn() -> AppState);
@@ -2374,6 +2679,24 @@ mod tests {
                 })
             }),
             ("controller", || walked("dev:pad", |_| {})),
+            ("mouse-everything", || {
+                walked("dev:mouse", |s| {
+                    for mouse in &mut s.pc.mouse_ui.devices {
+                        mouse.capabilities.has_sensor_rotation = true;
+                        mouse.capabilities.has_debounce_ms = true;
+                        mouse.capabilities.has_receiver_led = true;
+                        mouse.capabilities.has_tmr_ds_click_modes = true;
+                    }
+                })
+            }),
+            ("audio-usb-mic", usb_mic),
+            ("generic", generic),
+            ("home-nine", || home_of(9)),
+            ("home-scanning", || {
+                let mut s = showcase(Vec::new());
+                s.pc.devices_loading = true;
+                s
+            }),
             ("controller-light-menu", || {
                 walked("dev:pad", |s| {
                     s.pc.controller_ui.open_choice = Some("light".into());
@@ -2453,59 +2776,6 @@ mod tests {
     }
 
     #[test]
-    fn detail_metrics_stay_inside_the_aside() {
-        let mut checked = 0;
-        for (text_size, window) in [
-            (None, (1280.0, 800.0)),
-            (Some("large"), (1280.0, 800.0)),
-            (None, (1920.0, 1080.0)),
-            (Some("large"), (1920.0, 1080.0)),
-            (None, (1040.0, 660.0)),
-        ] {
-            for id in ["dev:mouse", "dev:wooting", "dev:out", "dev:pad"] {
-                let mut s = walked(id, |_| {});
-                s.settings.text_size = text_size.map(str::to_string);
-                let mut rt = rune::Runtime::with_text(
-                    s,
-                    crate::shell::view,
-                    window,
-                    rune::Env::new(true, 1.0),
-                    rune::text::TextSystem::for_window(exo_kit::FONTS, exo_kit::FONT_FAMILIES),
-                );
-                rt.frame(0.0);
-                rt.settle_all();
-                rt.frame(1.0 / 60.0);
-                let elements = rt.elements();
-                let Some(strip) = elements.iter().position(|e| {
-                    e.key
-                        .as_deref()
-                        .is_some_and(|k| k.starts_with("room-devices-") && k.ends_with("-metrics"))
-                }) else {
-                    continue;
-                };
-                let edge = elements[strip].rect[0] + elements[strip].rect[2];
-                for e in &elements {
-                    let mut up = e.parent;
-                    while up.is_some_and(|i| i != strip) {
-                        up = up.and_then(|i| elements[i].parent);
-                    }
-                    if up.is_none() || e.text.is_none() {
-                        continue;
-                    }
-                    checked += 1;
-                    assert!(
-                        e.rect[0] + e.rect[2] <= edge + 0.5,
-                        "{id} {text_size:?} {window:?} {:?} ends at {} past {edge}",
-                        e.text,
-                        e.rect[0] + e.rect[2]
-                    );
-                }
-            }
-        }
-        assert!(checked > 30, "checked {checked} metric words");
-    }
-
-    #[test]
     fn devices_names_start_with_their_visible_words() {
         let mut off = Vec::new();
         for (scene, state) in walk_scenes() {
@@ -2555,205 +2825,6 @@ mod tests {
             }
         }
         assert!(off.is_empty(), "{}", off.join("\n"));
-    }
-
-    fn fixture_pictures() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("exo-device-fixtures-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("fixture dir");
-        for (file, solid) in [
-            ("tall.png", [90, 8, 150, 150]),
-            ("wide.png", [12, 60, 228, 120]),
-        ] {
-            let [x0, y0, x1, y1] = solid;
-            image::RgbaImage::from_fn(240, 160, |x, y| {
-                if x >= x0 && x < x1 && y >= y0 && y < y1 {
-                    image::Rgba([180, 180, 180, 255])
-                } else {
-                    image::Rgba([0, 0, 0, 0])
-                }
-            })
-            .save(dir.join(file))
-            .expect("fixture png");
-        }
-        dir
-    }
-
-    fn home_runtime(count: usize, size: (f32, f32)) -> rune::Runtime<AppState> {
-        let mut cards = showcase_cards();
-        for index in 4..count {
-            let mut extra = cards[index % 2].clone();
-            extra.id = format!("dev:extra{index}");
-            extra.port = None;
-            cards.push(extra);
-        }
-        cards.truncate(count);
-        let mut s = showcase(cards.clone());
-        s.art_base.devices_dir = Some(fixture_pictures().to_string_lossy().into_owned());
-        s.pc.device_images = cards
-            .iter()
-            .map(|card| {
-                let file = if card.kind == "mouse" {
-                    "tall.png"
-                } else {
-                    "wide.png"
-                };
-                (
-                    card.id.clone(),
-                    format!("https://devices.exo-launcher.local/{file}"),
-                )
-            })
-            .collect();
-        let mut rt = rune::Runtime::new(s, crate::shell::view, size, rune::Env::new(true, 1.0));
-        for frame in 0..3 {
-            rt.frame(f64::from(frame) / 60.0);
-            rt.state.images.borrow().wait_pending();
-            rt.settle_all();
-        }
-        rt
-    }
-
-    fn rect_of(rt: &rune::Runtime<AppState>, key: &str) -> [f32; 4] {
-        rt.presented(key)
-            .unwrap_or_else(|| panic!("missing {key}"))
-            .0
-    }
-
-    #[test]
-    fn products_stand_on_one_baseline_and_wrap_to_a_second_row() {
-        for (count, size) in [
-            (1, (1280.0, 800.0)),
-            (4, (1920.0, 1080.0)),
-            (7, (1280.0, 800.0)),
-        ] {
-            let rt = home_runtime(count, size);
-            let ids: Vec<String> = rt
-                .state
-                .pc
-                .devices
-                .as_ref()
-                .expect("devices")
-                .devices
-                .iter()
-                .map(|d| d.id.clone())
-                .collect();
-            let mut rows: std::collections::BTreeMap<i32, Vec<f32>> = Default::default();
-            for id in &ids {
-                let product = rect_of(&rt, &format!("dev-product-{id}"));
-                let stage = rect_of(&rt, &format!("dev-stage-{id}"));
-                assert!(
-                    product[3] > 40.0,
-                    "{id} product stays readable: {product:?}"
-                );
-                rows.entry(stage[1].round() as i32)
-                    .or_default()
-                    .push(product[1] + product[3]);
-                assert!(
-                    (stage[1] + stage[3]
-                        - exo_kit::DEVICE_BASELINE_PAD
-                        - (product[1] + product[3]))
-                        .abs()
-                        < 0.6,
-                    "{id} stands on the baseline: {product:?} in {stage:?}"
-                );
-            }
-            assert_eq!(rows.len(), count.div_ceil(4), "{count} devices");
-            for bottoms in rows.values() {
-                assert!(bottoms.iter().all(|b| (b - bottoms[0]).abs() < 0.6));
-            }
-        }
-    }
-
-    #[test]
-    fn columns_never_shrink_below_a_readable_width() {
-        for width in [900.0, 1040.0, 1280.0, 1920.0, 3440.0] {
-            let (cols, column) = grid_columns(width);
-            assert!((1..=exo_kit::DEVICE_COLUMNS).contains(&cols));
-            assert!(column >= exo_kit::DEVICE_COLUMN_MIN_W, "{width}: {column}");
-        }
-        assert_eq!(grid_columns(1280.0).0, 4);
-        assert_eq!(grid_columns(1040.0).0, 3);
-    }
-
-    #[test]
-    fn a_second_row_peeks_and_the_header_turns_to_glass_as_it_scrolls() {
-        let mut rt = home_runtime(8, (1280.0, 800.0));
-        let second = rect_of(&rt, "dev-grid-row-1");
-        assert!(
-            second[1] < 800.0 && second[1] + second[3] > 800.0,
-            "{second:?}"
-        );
-        let before = rect_of(&rt, "dev-grid-row-0");
-        rt.pointer_move(640.0, 400.0);
-        rt.wheel(640.0, 400.0, -300.0);
-        for frame in 3..6 {
-            rt.frame(f64::from(frame));
-            rt.settle_all();
-        }
-        assert!(rect_of(&rt, "dev-grid-row-0")[1] < before[1] - 100.0);
-        let glass = rt.presented("room-devices-header-glass").expect("glass");
-        assert!(glass.1 > 0.9, "scrolled header is glass: {glass:?}");
-    }
-
-    #[test]
-    fn a_port_warning_offers_to_show_how() {
-        let mut rt = home_runtime(4, (1280.0, 800.0));
-        let (x, y) = rt.find("dev-action-dev:wooting").expect("show me how");
-        assert!(rt.a11y_json().contains("Show me how, Wooting 60HE v2"));
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for frame in 3..6 {
-            rt.frame(f64::from(frame));
-            rt.settle_all();
-        }
-        assert_eq!(
-            rt.state.pc.selected_device_id.as_deref(),
-            Some("dev:wooting")
-        );
-        assert!(rt.find("dev-port-advice").is_some());
-    }
-
-    #[test]
-    fn detail_pages_scroll_their_rows_beside_a_still_product() {
-        for (id, page) in [
-            ("dev:mouse", "room-devices-mouse"),
-            ("dev:wooting", "room-devices-detail"),
-            ("dev:out", "room-devices-audio"),
-            ("dev:pad", "room-devices-controller"),
-        ] {
-            let mut s = AppState::default();
-            s.switch_room(crate::state::Room::Devices);
-            s.pc.selected_device_id = Some(id.into());
-            s.pc.audio_ui = crate::devices_audio::AudioEqUiState::demo();
-            s.pc.controller_ui = crate::devices_controller::ControllerLabState::demo();
-            let mut rt = rune::Runtime::new(
-                s,
-                crate::shell::view,
-                (1280.0, 800.0),
-                rune::Env::new(true, 1.0),
-            );
-            rt.frame(0.0);
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            let title = rect_of(&rt, &format!("{page}-title"));
-            let rows = rect_of(&rt, &format!("{page}-sections"));
-            assert!(
-                title[1] + title[3] <= 800.0,
-                "{id}: title in view {title:?}"
-            );
-            assert!(
-                rows[0] > title[0] + title[2],
-                "{id}: rows beside the product"
-            );
-            assert!(rows[3] > 800.0, "{id}: more rows than fit");
-            rt.pointer_move(960.0, 400.0);
-            rt.wheel(960.0, 400.0, -400.0);
-            rt.frame(1.0);
-            rt.settle_all();
-            rt.frame(2.0);
-            assert!(rect_of(&rt, &format!("{page}-sections"))[1] < rows[1] - 100.0);
-            assert_eq!(rect_of(&rt, &format!("{page}-title")), title);
-            assert!(rt.find("dev-back").is_some());
-        }
     }
 
     #[test]
@@ -2993,9 +3064,9 @@ mod tests {
         }
         let late_rect = layout_rect(&rt, "dev-card-dev:pad");
         assert!(
-            late_rect[0] > before[2].1[0] + before[2].1[2] * 0.5
-                && (late_rect[1] - before[2].1[1]).abs() <= 0.5,
-            "late device card must append into row 1 col 1: {late_rect:?} vs {:?}",
+            late_rect[1] >= before[2].1[1] + before[2].1[3]
+                && (late_rect[0] - before[2].1[0]).abs() <= 0.5,
+            "a late device is the next row down: {late_rect:?} vs {:?}",
             before[2].1
         );
     }

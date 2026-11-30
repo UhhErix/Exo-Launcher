@@ -2,19 +2,18 @@ use crate::devices_audio::{
     format_local_date, format_local_datetime, format_thousands, port_words,
 };
 use crate::devices_stage::{
-    DetailPage, Marker, detail_page, detail_section, device_row, device_switch_press,
-    port_advice_row, product_bounds, product_element, row_below, segmented, slider_width,
-    value_words,
+    DetailPage, Section, detail_page, detail_section, device_row, device_switch_press,
+    port_advice_row, row_below, segmented, slider_width, value_words,
 };
-use crate::state::{AppState, HostStatus, Room};
+use crate::state::{AppState, HostStatus, InputMode, Room};
 use exo_kit::{
-    Btn, COLUMN_GAP, CONTROL_GAP, DIALOG_CALIBRATE_W, DIALOG_EDITOR_W, FG, FIELD_MIN_W, Ground,
-    INSET_GAP, INSET_X, INSET_Y, IconBtn, ListRow, MOTION_FLIGHT, Material, Metric, NUMBER_BADGE,
+    Btn, COLUMN_GAP, CONTROL_GAP, DETAIL_SCOPE_WEIGHT, DIALOG_CALIBRATE_W, DIALOG_EDITOR_W, FG,
+    FIELD_MIN_W, Ground, INSET_GAP, INSET_X, INSET_Y, IconBtn, ListRow, Material, Metric,
     RADIUS_PILL, ROW_GAP, SCOPE_SIZE, SELECT_MENU_W, SPINNER_ROW, SelectMenuSpec, SelectOption,
     SelectTrigger, Tone, bad, controls, dialog_footer, divider, fg_secondary, hairline_strong,
-    icon_close, modal_host, modal_host_tx, number_badge, progress_bar, progress_bar_fill, raised,
-    scaled, search_field, select_menu_layers, select_trigger, slider_with_value, spinner,
-    text_field_on, type_body, type_detail, type_dialog_title, type_row_title,
+    icon_close, modal_host, modal_host_tx, progress_bar, progress_bar_fill, raised, scaled,
+    search_field, select_menu_layers, select_trigger, slider_with_value, spinner, text_field_on,
+    type_body, type_detail, type_dialog_title, type_row_title,
 };
 use exo_rpc::{
     ButtonCheck, ControllerCalibrateReply, ControllerGameProfile, ControllerGameProfilesReply,
@@ -100,8 +99,6 @@ const PAD_KEYS: &[(u32, &str)] = &[
     (0x10, "Left Fn"),
     (0x20, "Right Fn"),
 ];
-
-const EDGE_MARKERS: &[(usize, u32, f32, f32)] = &[(1, 0x10, 0.341, 0.668), (2, 0x20, 0.657, 0.668)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StickTestStep {
@@ -1311,7 +1308,7 @@ fn sticks_panel(
     sony: bool,
     usb: bool,
     edge: bool,
-) -> El {
+) -> Section {
     let ui = &s.pc.controller_ui;
     let live = ui.live.as_ref();
     let tested = read.and_then(|r| r.tested.as_ref());
@@ -1496,7 +1493,7 @@ fn sticks_panel(
     detail_section("Sticks", None, rows)
 }
 
-fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
+fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> Section {
     let ui = &s.pc.controller_ui;
     let l2 = ui.live.as_ref().map(|l| l.l2).unwrap_or(0);
     let r2 = ui.live.as_ref().map(|l| l.r2).unwrap_or(0);
@@ -1590,7 +1587,7 @@ fn triggers_panel(s: &AppState, card: &PeripheralCard, edge: bool) -> El {
     detail_section("Triggers", None, rows)
 }
 
-fn buttons_panel(s: &AppState, card: &PeripheralCard) -> El {
+fn buttons_panel(s: &AppState, card: &PeripheralCard) -> Section {
     let ui = &s.pc.controller_ui;
     let id_btn = card.id.clone();
     let mut rows = vec![device_row(
@@ -1693,19 +1690,7 @@ fn held_state(held: bool) -> El {
     }
 }
 
-fn edge_markers(extras: u32) -> Vec<Marker> {
-    EDGE_MARKERS
-        .iter()
-        .map(|&(number, bit, x, y)| Marker {
-            number,
-            x,
-            y,
-            held: extras & bit != 0,
-        })
-        .collect()
-}
-
-fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>, marked: bool) -> Vec<El> {
+fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>) -> Vec<Section> {
     let extras =
         s.pc.controller_ui
             .live
@@ -1713,40 +1698,18 @@ fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>, marked: bool) -
             .map(|l| l.extras)
             .unwrap_or(0);
     let active_profile = s.pc.controller_ui.live.as_ref().and_then(|l| l.profile);
-    let mut keys: Vec<(Option<usize>, u32, &str)> = PAD_KEYS
+    let key_rows = PAD_KEYS
         .iter()
         .map(|&(bit, label)| {
-            let number = EDGE_MARKERS
-                .iter()
-                .find(|m| m.1 == bit)
-                .map(|m| m.0)
-                .filter(|_| marked);
-            (number, bit, label)
-        })
-        .collect();
-    keys.sort_by_key(|(number, ..)| number.unwrap_or(usize::MAX));
-    let key_rows = keys
-        .into_iter()
-        .map(|(number, bit, label)| {
-            let mut item = ListRow::new(label)
+            ListRow::new(label)
                 .key(format!("ctl-key-{bit}"))
                 .compact()
-                .control(held_state(extras & bit != 0));
-            if marked {
-                item = item.icon(match number {
-                    Some(n) => number_badge(n),
-                    None => el().size(NUMBER_BADGE, NUMBER_BADGE),
-                });
-            }
-            item.build()
+                .control(held_state(extras & bit != 0))
+                .build()
         })
         .collect();
 
-    let mut out = vec![detail_section(
-        "Back and Fn buttons",
-        marked.then(|| "Numbers match the picture".to_string()),
-        key_rows,
-    )];
+    let mut out = vec![detail_section("Back and Fn buttons", None, key_rows)];
     if let Some(slots) = read.and_then(|r| r.slots.as_ref()) {
         let slot_rows = slots
             .iter()
@@ -1783,7 +1746,7 @@ fn edge_panels(s: &AppState, read: Option<&ControllerReadReply>, marked: bool) -
     out
 }
 
-fn polling_panel(s: &AppState, card: &PeripheralCard) -> El {
+fn polling_panel(s: &AppState, card: &PeripheralCard) -> Section {
     let ui = &s.pc.controller_ui;
     let id_m = card.id.clone();
     let mut ctl_items = Vec::new();
@@ -1897,6 +1860,7 @@ struct ChoiceMenu {
     id: String,
     selected: String,
     choices: Vec<(String, String)>,
+    gamepad_focus: bool,
 }
 
 fn choice_menu(
@@ -1915,7 +1879,7 @@ fn choice_menu(
             .collect(),
         width: SELECT_MENU_W,
         align: Align::End,
-        gamepad_focus: false,
+        gamepad_focus: menu.gamepad_focus,
         on_select: Rc::new(move |s: &mut AppState, value: &str, _| on_select(s, value)),
         on_dismiss: Rc::new(move |s: &mut AppState, _| on_dismiss(s)),
     })
@@ -1938,7 +1902,8 @@ fn pad_select_row(
             choice_label(spec.choices, spec.current_val),
         )
         .open(open)
-        .disabled(busy),
+        .disabled(busy)
+        .gamepad_focus(s.input_mode == InputMode::Gamepad),
         move |s: &mut AppState, _| {
             s.pc.controller_ui.open_choice = (!open).then(|| row_key.to_string());
         },
@@ -1951,6 +1916,7 @@ fn pad_select_row(
                 id: format!("ctl-opt-{row_key}"),
                 selected: spec.current_val.to_string(),
                 choices: owned_choices(spec.choices),
+                gamepad_focus: s.input_mode == InputMode::Gamepad,
             },
             move |s, value| {
                 let mut next = s.pc.controller_ui.pad_settings.clone();
@@ -1974,7 +1940,7 @@ fn lights_and_sound_panel(
     sony: bool,
     usb: bool,
     layers: &mut Vec<El>,
-) -> El {
+) -> Section {
     let ui = &s.pc.controller_ui;
     let cur = &ui.pad_settings;
     let busy = ui.pad_settings_busy;
@@ -2104,7 +2070,7 @@ fn lights_and_sound_panel(
     detail_section("Lights and sound", None, rows)
 }
 
-fn game_profiles_panel(s: &AppState) -> El {
+fn game_profiles_panel(s: &AppState) -> Section {
     let ui = &s.pc.controller_ui;
     let Some(profiles) = ui.game_profiles.as_ref() else {
         return detail_section(
@@ -2171,7 +2137,7 @@ fn game_profiles_panel(s: &AppState) -> El {
     detail_section("Game profiles", None, rows)
 }
 
-fn memory_panel(read: &ControllerReadReply, usb: bool) -> El {
+fn memory_panel(read: &ControllerReadReply, usb: bool) -> Section {
     if !read.remembered.unwrap_or(false) {
         return detail_section(
             "What Exo remembers",
@@ -2231,7 +2197,7 @@ fn memory_panel(read: &ControllerReadReply, usb: bool) -> El {
     detail_section("What Exo remembers", None, rows)
 }
 
-fn port_panel(port: &exo_rpc::PeripheralPort) -> El {
+fn port_panel(port: &exo_rpc::PeripheralPort) -> Section {
     let good_port = port.r#where.as_deref() == Some("cpu") && port.hubs == 0;
     let mut rows = vec![device_row(
         "Port",
@@ -2285,7 +2251,7 @@ fn steam_input_translated_detail(translated: i32) -> Option<String> {
     }
 }
 
-fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> El {
+fn layers_panel(s: &AppState, layers: &exo_rpc::ControllerLayers) -> Section {
     let mut rows = Vec::new();
     if let Some(ref si) = s.pc.controller_ui.steam_input
         && si.steam
@@ -2508,6 +2474,7 @@ struct ProfileChoice {
 
 fn profile_choice_row(
     ed: &ProfileEditorState,
+    pad: bool,
     choice: ProfileChoice,
     on_pick: impl Fn(&mut PadOverrides, &str) + 'static,
     layers: &mut Vec<El>,
@@ -2528,6 +2495,7 @@ fn profile_choice_row(
         SelectTrigger::new(trigger_key.clone(), label, shown)
             .open(open)
             .disabled(ed.busy)
+            .gamepad_focus(pad)
             .ground(Ground::Raised),
         move |s: &mut AppState, _| {
             if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
@@ -2542,6 +2510,7 @@ fn profile_choice_row(
                 id: format!("gp-opt-{row_key}"),
                 selected: current,
                 choices,
+                gamepad_focus: pad,
             },
             move |s, value| {
                 if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
@@ -2559,6 +2528,7 @@ fn profile_choice_row(
 }
 
 fn profile_editor_overlay(s: &AppState) -> Vec<El> {
+    let pad = s.input_mode == InputMode::Gamepad;
     let _ground = exo_kit::GroundScope::enter(exo_kit::Ground::Raised);
     let Some(ed) = s.pc.controller_ui.profile_editor.as_ref() else {
         return Vec::new();
@@ -2732,6 +2702,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     )];
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "light",
             label: "Light bar",
@@ -2743,6 +2714,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     ));
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "playerLight",
             label: "Player light",
@@ -2754,6 +2726,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     ));
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "micOff",
             label: "Microphone",
@@ -2765,6 +2738,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     ));
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "speakerOff",
             label: "Speaker",
@@ -2776,6 +2750,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     ));
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "vibration",
             label: "Vibration",
@@ -2787,6 +2762,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     ));
     rows.push(profile_choice_row(
         ed,
+        pad,
         ProfileChoice {
             row_key: "triggerEffects",
             label: "Trigger effects",
@@ -2956,12 +2932,7 @@ fn profile_editor_overlay(s: &AppState) -> Vec<El> {
     out
 }
 
-pub fn controller_page(
-    s: &AppState,
-    card: &PeripheralCard,
-    display_name: String,
-    scale: f32,
-) -> El {
+pub fn controller_page(s: &AppState, card: &PeripheralCard, display_name: String) -> El {
     let ui = &s.pc.controller_ui;
     let read = ui
         .read
@@ -3004,35 +2975,13 @@ pub fn controller_page(
         meta.push(format!("Firmware {}", fw.version));
     }
 
-    let (max_w, max_h) = product_bounds(s, &display_name, !metrics.is_empty());
-    let picture =
-        crate::pc_devices::product_picture_url(s, card).and_then(|u| s.product_picture(u, scale));
-    let marked = edge && picture.is_some();
-    let extras = ui.live.as_ref().map(|l| l.extras).unwrap_or(0);
-    let markers = if marked {
-        edge_markers(extras)
-    } else {
-        Vec::new()
-    };
-    let product = product_element(
-        "dev-hero".into(),
-        picture,
-        crate::pc_devices::device_fallback_icon("controller", None),
-        max_w,
-        max_h,
-        &markers,
-    )
-    .matched(format!("device-media-{}", card.id))
-    .motion(MOTION_FLIGHT);
-
     let mut menus = Vec::new();
     let mut sections = Vec::new();
-    sections.extend(port_advice_row(card.port.as_ref()));
-    sections.push(sticks_panel(s, card, read, sony, usb, edge));
+    sections.push(sticks_panel(s, card, read, sony, usb, edge).weigh(DETAIL_SCOPE_WEIGHT));
     sections.push(triggers_panel(s, card, edge));
     sections.push(buttons_panel(s, card));
     if edge {
-        sections.extend(edge_panels(s, read, marked));
+        sections.extend(edge_panels(s, read));
     }
     sections.push(polling_panel(s, card));
     if sony {
@@ -3078,11 +3027,14 @@ pub fn controller_page(
         s,
         DetailPage {
             key: "room-devices-controller",
+            category: "Controller",
             name: display_name,
             tone: crate::pc_devices::device_tone(card),
             meta: meta.join(" · "),
             metrics,
-            product,
+            advice: port_advice_row("dev-port-advice", card.port.as_ref(), None)
+                .into_iter()
+                .collect(),
             sections,
             footnote: None,
             pending: None,
@@ -3324,13 +3276,5 @@ mod tests {
         rt.pointer_up(lx, ly);
         rt.frame(4.0 / 60.0);
         assert!(rt.state.pc.controller_ui.open_choice.is_none());
-    }
-
-    #[test]
-    fn edge_markers_number_only_the_buttons_the_front_picture_shows() {
-        let marks = edge_markers(0x10);
-        assert_eq!(marks.len(), 2);
-        assert!(marks[0].held && !marks[1].held);
-        assert!(marks.iter().all(|m| m.x > 0.0 && m.x < 1.0 && m.y > 0.5));
     }
 }

@@ -201,37 +201,6 @@ pub fn value_field_on(value: impl Into<String>, unit: Option<&str>, ground: Grou
     )
 }
 
-pub fn value_button<S: 'static>(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    value: impl Into<String>,
-    unit: Option<&str>,
-    disabled: bool,
-    on_press: impl Fn(&mut S) + 'static,
-) -> El {
-    let ground = Ground::current();
-    let node = value_field_on(value, unit, ground)
-        .key(key)
-        .role("button")
-        .label(label.into())
-        .hit()
-        .disabled(disabled)
-        .focusable(!disabled)
-        .motion(MOTION_OUT);
-    if disabled {
-        return node.cursor(Cursor::NotAllowed).opacity(DISABLED_ALPHA);
-    }
-    let node = node
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .hover(ground.control_hover())
-        .press(ground.control_pressed())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .on_press(on_press);
-    crate::focus::focus_rings(node, RADIUS_FIELD)
-}
-
 pub struct SearchField<'a> {
     key: String,
     clear_key: Option<String>,
@@ -762,10 +731,12 @@ pub fn detail_text(words: impl Into<String>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::button::Btn;
     use crate::button::back_pill;
-    use crate::components::number_badge;
-    use crate::layout::{ListRow, Metric, PendingBar, metric_row_fit};
-    use crate::tokens::NAV_PILL_H;
+    use crate::layout::{
+        ListRow, LiveMetric, Metric, PendingBar, metric_hug_width, metric_row_hug, open_row,
+    };
+    use crate::tokens::{CHANGED_INLINE_GAP, METRIC_PAD_X, NAV_PILL_H};
     use rune::{Cx, Env, Runtime, col};
 
     #[derive(Default)]
@@ -789,21 +760,13 @@ mod tests {
                 .disabled(s.off)
                 .build(),
             )
-            .child(value_button(
-                "value",
-                "0.4 mm, increase actuation point",
-                "0.4",
-                Some("mm"),
-                s.off,
-                |s: &mut Probe| s.presses += 1,
-            ))
             .child(back_pill("back", "Devices", |s: &mut Probe| {
                 s.presses += 10
             }))
             .child(
                 ListRow::new("Back side button")
                     .key("inline")
-                    .icon(number_badge(5))
+                    .detail(Some("Goes back a page"))
                     .changed_inline(Some("Changed"))
                     .build(),
             )
@@ -837,58 +800,124 @@ mod tests {
     fn new_controls_press_name_themselves_and_stay_quiet_when_disabled() {
         let mut rt = runtime(false);
         press(&mut rt, "seg-off");
-        press(&mut rt, "value");
         press(&mut rt, "back");
         assert_eq!(rt.state.picked, "off");
-        assert_eq!(rt.state.presses, 11);
+        assert_eq!(rt.state.presses, 10);
         let names = rt.a11y_json();
-        for name in [
-            "Off, vibration",
-            "0.4 mm, increase actuation point",
-            "Save to mouse",
-        ] {
+        for name in ["Off, vibration", "Save to mouse"] {
             assert!(names.contains(name), "{name}");
         }
         assert_eq!(rt.presented("back").expect("back").0[3], NAV_PILL_H);
 
         let mut rt = runtime(true);
         press(&mut rt, "seg-off");
-        press(&mut rt, "value");
         assert_eq!(rt.state.picked, "");
         assert_eq!(rt.state.presses, 0);
     }
 
     #[test]
-    fn fitted_metrics_take_their_own_width_and_stay_inside_the_row() {
+    fn hugged_metrics_sit_side_by_side_at_their_own_width() {
         fn figures(_: &(), _: &mut Cx<()>) -> El {
             let cell = |key: &'static str, value: &'static str| {
-                Metric::new("", value).unit("Hz").compact().key(key).build()
+                Metric::new("Scan rate", value).unit("Hz").key(key).build()
             };
-            el().child(el().w(398.0).key("figures").child(metric_row_fit(vec![
-                cell("one", "4"),
-                cell("two", "8,000"),
-                cell("three", "8,000"),
-            ])))
+            el().child(
+                metric_row_hug(vec![
+                    cell("one", "4"),
+                    cell("two", "8,000"),
+                    cell("three", "8,000"),
+                ])
+                .key("figures"),
+            )
         }
-        let mut rt = Runtime::new((), figures, (600.0, 300.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new((), figures, (900.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.0);
         let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
-        let (row, one, two, three) = (rect("figures"), rect("one"), rect("two"), rect("three"));
-        assert!(one[2] < two[2], "{one:?} {two:?}");
-        assert!(one[0] + one[2] < two[0] && two[0] + two[2] < three[0]);
-        let unit = rect("three-unit");
-        assert!(
-            unit[0] + unit[2] <= row[0] + row[2] + 0.5,
-            "{unit:?} {row:?}"
-        );
+        let (one, two, three) = (rect("one"), rect("two"), rect("three"));
+        assert!(one[2] <= two[2] && two[0] >= one[0] + one[2] + 2.0 * METRIC_PAD_X);
+        assert!(three[0] >= two[0] + two[2] + 2.0 * METRIC_PAD_X);
+        let measured = metric_hug_width(&[
+            Metric::new("Scan rate", "4").unit("Hz"),
+            Metric::new("Scan rate", "8,000").unit("Hz"),
+            Metric::new("Scan rate", "8,000").unit("Hz"),
+        ]);
+        let row = rect("figures");
+        assert!((row[2] - measured).abs() < 4.0, "{row:?} {measured}");
     }
 
     #[test]
-    fn an_inline_change_sits_on_the_title_line() {
+    fn a_live_metric_changes_its_figure_without_a_new_view() {
+        fn figure(live: &LiveMetric, _: &mut Cx<LiveMetric>) -> El {
+            Metric::live("", live).key("figure").build()
+        }
+        let live = LiveMetric::compact("0");
+        let mut rt = Runtime::new(live.clone(), figure, (300.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        live.set("8,000", "Hz", "Scan rate");
+        rt.frame(1.0 / 60.0);
+        let shown = |rt: &Runtime<LiveMetric>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .and_then(|e| e.text)
+        };
+        assert_eq!(shown(&rt, "figure-value").as_deref(), Some("8,000"));
+        assert_eq!(shown(&rt, "figure-detail").as_deref(), Some("Scan rate"));
+    }
+
+    #[test]
+    fn an_open_row_opens_from_anywhere_but_its_own_buttons() {
+        #[derive(Default)]
+        struct Row {
+            opened: u32,
+            acted: u32,
+        }
+        fn view(_: &Row, _: &mut Cx<Row>) -> El {
+            let content = row()
+                .py(20.0)
+                .justify_between()
+                .child(text("Starlight X").font(type_control()).key("name"))
+                .child(Btn::quiet("act", "Customize").on_press(|s: &mut Row| s.acted += 1));
+            el().padding(40.0).w_full().child(open_row(
+                "open",
+                "Mouse, Starlight X",
+                content,
+                |s: &mut Row| s.opened += 1,
+            ))
+        }
+        let mut rt = Runtime::new(Row::default(), view, (600.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        for (key, opened, acted) in [("name", 1, 0), ("act", 1, 1), ("open", 2, 1)] {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0);
+            assert_eq!((rt.state.opened, rt.state.acted), (opened, acted), "{key}");
+        }
+        let hovered = |rt: &mut Runtime<Row>, key: &str| {
+            let (x, y) = rt.find(key).expect("target");
+            rt.pointer_move(x, y);
+            rt.frame(2.0);
+            rt.settle_all();
+            rt.frame(3.0);
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("open-row"))
+                .expect("row")
+                .hover
+        };
+        assert!(hovered(&mut rt, "name") > 0.99);
+        assert!(hovered(&mut rt, "act") > 0.99);
+    }
+
+    #[test]
+    fn an_inline_change_sits_on_the_title_line_and_keeps_the_detail() {
         let rt = runtime(false);
         let title = rt.presented("inline-label").expect("title").0;
-        let mark = rt.presented("inline-sub").expect("mark").0;
-        assert!(mark[0] > title[0] + title[2]);
+        let mark = rt.presented("inline-changed").expect("mark").0;
+        assert!(mark[0] >= title[0] + title[2] + CHANGED_INLINE_GAP);
         assert!((mark[1] + mark[3] * 0.5 - title[1] - title[3] * 0.5).abs() < 3.0);
+        let detail = rt.presented("inline-sub").expect("detail").0;
+        assert!(detail[1] >= title[1] + title[3]);
     }
 }

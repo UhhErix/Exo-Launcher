@@ -1,8 +1,7 @@
 use crate::devices_audio::format_thousands;
 use crate::devices_stage::{
-    DetailPage, Marker, detail_page, detail_section, device_row, device_switch_press, port_advice,
-    port_advice_row, product_bounds, product_element, row_below, segmented, slider_width,
-    value_words,
+    DetailPage, detail_page, detail_section, device_row, device_switch_press, narrow_column,
+    port_advice, port_advice_row, row_below, segmented, slider_width, value_words,
 };
 use crate::shell::release_slider;
 use crate::state::{AppState, HostStatus};
@@ -19,19 +18,17 @@ use exo_hid_devices::{
     dev_mock_devices,
 };
 use exo_kit::{
-    Btn, Chip, ListRow, MOTION_FLIGHT, Metric, PendingBar, Tone, chip_row, controls, divider,
-    number_badge, slider_range, slider_with_value, value_field,
+    Btn, Chip, ListRow, Metric, PendingBar, Tone, chip_row, controls, divider, slider_range,
+    slider_with_value, value_field,
 };
 use exo_rpc::{
     ActionResult, METHOD_MOUSE_PROFILES_GET, METHOD_MOUSE_PROFILES_SET, MouseDataReply,
     PeripheralCard,
 };
-use rune::{El, col};
+use rune::El;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-const TOP_DOWN_ASPECT: f32 = 0.7;
-const MOUSE_MARKERS: &[(usize, f32, f32)] = &[(1, 0.24, 0.24), (2, 0.76, 0.24)];
 const RECEIVER_LED_CHOICES: &[(&str, &str)] = &[
     ("#FFFFFF", "White"),
     ("#3DD68C", "Green"),
@@ -530,44 +527,25 @@ fn set_active_dpi(config: &mut MouseConfig, change: impl FnOnce(u32) -> u32) {
     }
 }
 
-pub(crate) fn mouse_page(
-    s: &AppState,
-    dev: &PeripheralCard,
-    display_name: String,
-    scale: f32,
-) -> El {
+pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> El {
     let ui = &s.pc.mouse_ui;
     let is_standalone = s.status == HostStatus::Standalone;
-    let picture =
-        crate::pc_devices::product_picture_url(s, dev).and_then(|u| s.product_picture(u, scale));
-    let top_down = picture
-        .as_ref()
-        .is_some_and(|p| p.aspect() <= TOP_DOWN_ASPECT);
     let Some(active) = ui.active_device() else {
         let empty_detail = if is_standalone {
             "Connect a supported mouse or pick a sample mouse."
         } else {
             "Connect a supported mouse to configure it here."
         };
-        let (max_w, max_h) = product_bounds(s, &display_name, false);
         return detail_page(
             s,
             DetailPage {
                 key: "room-devices-mouse",
+                category: "Mouse",
                 name: display_name,
                 tone: crate::pc_devices::device_tone(dev),
                 meta: crate::pc_devices::connection_line(dev),
                 metrics: Vec::new(),
-                product: product_element(
-                    "dev-hero".into(),
-                    picture,
-                    crate::pc_devices::device_fallback_icon("mouse", None),
-                    max_w,
-                    max_h,
-                    &[],
-                )
-                .matched(format!("device-media-{}", dev.id))
-                .motion(MOTION_FLIGHT),
+                advice: Vec::new(),
                 sections: vec![detail_section(
                     "Mouse",
                     None,
@@ -596,10 +574,10 @@ pub(crate) fn mouse_page(
     };
 
     let mut sections = Vec::new();
-    let mut alerts = Vec::new();
-    alerts.extend(port_advice_row(dev.port.as_ref()));
+    let mut advice = Vec::new();
+    advice.extend(port_advice_row("dev-port-advice", dev.port.as_ref(), None));
     if let Some(ref err) = ui.write_error {
-        alerts.push(
+        advice.push(
             ListRow::new("Changes paused")
                 .key("mouse-write-error")
                 .error(Some(err.clone()))
@@ -617,17 +595,13 @@ pub(crate) fn mouse_page(
         } else {
             "Updated"
         };
-        alerts.push(
+        advice.push(
             ListRow::new(note.clone())
                 .key("mouse-notice")
                 .control(value_words(badge, Tone::Good))
                 .build(),
         );
     }
-    if !alerts.is_empty() {
-        sections.push(col().w_full().children(alerts));
-    }
-
     let sample = if is_standalone && active.is_mock {
         let models = chip_row(ui.devices.iter().enumerate().map(|(idx, m)| {
             let is_selected = idx == ui.selected_index;
@@ -861,27 +835,28 @@ pub(crate) fn mouse_page(
             ])),
         ),
     ];
-    let mut motion_rows = vec![
-        ListRow::new("Polling rate")
-            .changed(was(&|c| Some(format_hz(c.polling_hz))))
-            .control(segmented(
-                "mouse-poll",
-                "Polling rate",
-                cfg.polling_hz.to_string(),
-                caps.polling_rates_hz
-                    .iter()
-                    .map(|&hz| (hz.to_string(), format_hz(hz)))
-                    .collect(),
-                false,
-                |s, value| {
-                    if let Ok(hz) = value.parse() {
-                        edit_ram(s, |c| c.polling_hz = hz);
-                        s.pc.mouse_ui.run_mock_polling_sample();
-                    }
-                },
-            ))
-            .build(),
-    ];
+    let polling = segmented(
+        "mouse-poll",
+        "Polling rate",
+        cfg.polling_hz.to_string(),
+        caps.polling_rates_hz
+            .iter()
+            .map(|&hz| (hz.to_string(), format_hz(hz)))
+            .collect(),
+        false,
+        |s, value| {
+            if let Ok(hz) = value.parse() {
+                edit_ram(s, |c| c.polling_hz = hz);
+                s.pc.mouse_ui.run_mock_polling_sample();
+            }
+        },
+    );
+    let polling_row = ListRow::new("Polling rate").changed(was(&|c| Some(format_hz(c.polling_hz))));
+    let mut motion_rows = vec![if narrow_column(s) {
+        polling_row.below(Some(polling)).build()
+    } else {
+        polling_row.control(polling).build()
+    }];
 
     if caps.has_lod {
         let selected = match cfg.lod {
@@ -976,7 +951,7 @@ pub(crate) fn mouse_page(
                     step_button(
                         "mouse-rot-minus",
                         "−1°".into(),
-                        "Decrease sensor rotation by one degree".into(),
+                        "−1°, decrease sensor rotation".into(),
                         deg <= caps.rotation_min_deg,
                         |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_sub(1),
                     ),
@@ -984,7 +959,7 @@ pub(crate) fn mouse_page(
                     step_button(
                         "mouse-rot-plus",
                         "+1°".into(),
-                        "Increase sensor rotation by one degree".into(),
+                        "+1°, increase sensor rotation".into(),
                         deg >= caps.rotation_max_deg,
                         |c| c.sensor_rotation_deg = c.sensor_rotation_deg.saturating_add(1),
                     ),
@@ -1018,9 +993,8 @@ pub(crate) fn mouse_page(
                 .build(),
         );
     }
-    let marked = caps.has_tmr_ds_click_modes && top_down;
     if caps.has_tmr_ds_click_modes {
-        let mode_row = |number: usize, key: &'static str, title: &'static str, left: bool| {
+        let mode_row = |key: &'static str, title: &'static str, left: bool| {
             let current = if left {
                 cfg.click_mode_left
             } else {
@@ -1031,48 +1005,48 @@ pub(crate) fn mouse_page(
                 ClickMode::IntentTrigger,
                 ClickMode::UltraClick,
             ];
-            let mut item = ListRow::new(title)
-                .changed_inline(was(&|c| {
-                    let mode = if left {
-                        c.click_mode_left
-                    } else {
-                        c.click_mode_right
-                    };
-                    Some(mode.label().to_string())
-                }))
-                .control(segmented(
-                    key,
-                    &format!("{title} click mode"),
-                    format!("{current:?}"),
-                    modes
-                        .iter()
-                        .map(|m| (format!("{m:?}"), m.label().to_string()))
-                        .collect(),
-                    false,
-                    move |s, value| {
-                        if let Some(mode) = modes.iter().find(|m| format!("{m:?}") == value) {
-                            let mode = *mode;
-                            edit_ram(s, |c| {
-                                if left {
-                                    c.click_mode_left = mode;
-                                } else {
-                                    c.click_mode_right = mode;
-                                }
-                            });
-                        }
-                    },
-                ));
-            if marked {
-                item = item.icon(number_badge(number));
+            let item = ListRow::new(title).changed_inline(was(&|c| {
+                let mode = if left {
+                    c.click_mode_left
+                } else {
+                    c.click_mode_right
+                };
+                Some(mode.label().to_string())
+            }));
+            let picker = segmented(
+                key,
+                &format!("{title} click mode"),
+                format!("{current:?}"),
+                modes
+                    .iter()
+                    .map(|m| (format!("{m:?}"), m.label().to_string()))
+                    .collect(),
+                false,
+                move |s, value| {
+                    if let Some(mode) = modes.iter().find(|m| format!("{m:?}") == value) {
+                        let mode = *mode;
+                        edit_ram(s, |c| {
+                            if left {
+                                c.click_mode_left = mode;
+                            } else {
+                                c.click_mode_right = mode;
+                            }
+                        });
+                    }
+                },
+            );
+            if narrow_column(s) {
+                item.below(Some(picker)).build()
+            } else {
+                item.control(picker).build()
             }
-            item.build()
         };
         sections.push(detail_section(
             "Buttons",
-            marked.then(|| "Numbers match the picture".to_string()),
+            None,
             vec![
-                mode_row(1, "mouse-tmr-l", "Left button", true),
-                mode_row(2, "mouse-tmr-r", "Right button", false),
+                mode_row("mouse-tmr-l", "Left button", true),
+                mode_row("mouse-tmr-r", "Right button", false),
             ],
         ));
     }
@@ -1279,35 +1253,11 @@ pub(crate) fn mouse_page(
     }
     meta.push(port_label.to_string());
 
-    let markers = if marked {
-        MOUSE_MARKERS
-            .iter()
-            .map(|&(number, x, y)| Marker {
-                number,
-                x,
-                y,
-                held: false,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     let name = if active.is_mock {
         active.model_name.clone()
     } else {
         display_name
     };
-    let (max_w, max_h) = product_bounds(s, &name, true);
-    let product = product_element(
-        "dev-hero".into(),
-        picture,
-        crate::pc_devices::device_fallback_icon("mouse", None),
-        max_w,
-        max_h,
-        &markers,
-    )
-    .matched(format!("device-media-{}", dev.id))
-    .motion(MOTION_FLIGHT);
 
     let pending = ui.dirty_flash.then(|| {
         let count = saved.map_or(0, |saved| changed_fields(cfg, saved));
@@ -1330,6 +1280,7 @@ pub(crate) fn mouse_page(
         s,
         DetailPage {
             key: "room-devices-mouse",
+            category: "Mouse",
             name,
             tone: if dev.port.as_ref().and_then(port_advice).is_some() {
                 Tone::Warn
@@ -1338,7 +1289,7 @@ pub(crate) fn mouse_page(
             },
             meta: meta.join(" · "),
             metrics,
-            product,
+            advice,
             sections,
             footnote: None,
             pending,

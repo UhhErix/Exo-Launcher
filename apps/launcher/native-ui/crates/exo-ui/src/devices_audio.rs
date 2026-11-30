@@ -1,22 +1,21 @@
 use crate::devices_stage::{
-    DetailPage, detail_page, detail_section, device_row, device_switch_press, footnote, note_row,
-    port_advice_row, product_bounds, product_element, slider_width, value_words,
+    DetailPage, Section, detail_page, detail_section, device_row, device_switch_press, footnote,
+    note_row, port_advice, port_advice_row, slider_width, value_words,
 };
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
-use crate::state::{AppState, HostStatus, NoticeTone};
+use crate::state::{AppState, HostStatus, InputMode, NoticeTone};
 use exo_kit::{
-    Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN,
-    MOTION_OUT, Metric, RADIUS_MENU_ROW, ROW_PRESS_SCALE, SELECT_MENU_W, SearchField,
-    SelectMenuSpec, SelectOption, SelectTrigger, TRANSPARENT, Tone, controls, fg_secondary,
-    fg_tertiary, focus_rings, hover_fill, icon_heart, pressed_fill, select_menu_layers,
-    select_trigger, slider_drag_fraction, slider_range, slider_track, slider_with_value, type_body,
-    type_detail, value_field,
+    Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, Metric,
+    RADIUS_MENU_ROW, ROW_PRESS_SCALE, SELECT_MENU_W, SearchField, SelectMenuSpec, SelectOption,
+    SelectTrigger, TRANSPARENT, Tone, controls, fg_secondary, fg_tertiary, focus_rings, hover_fill,
+    icon_heart, pressed_fill, select_menu_layers, select_trigger, slider_drag_fraction,
+    slider_range, slider_track, slider_with_value, type_body, type_detail, value_field,
 };
 use exo_rpc::{
-    ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, DevicesImageReply,
-    EqHeadphone, EqHeadphonesReply, EqStateReply, METHOD_AUDIO_FORMATS, METHOD_AUDIO_READ,
-    METHOD_AUDIO_SET_FORMAT, METHOD_AUDIO_SET_MUTE, METHOD_AUDIO_SET_VOLUME, METHOD_DEVICES_IMAGE,
-    METHOD_EQ, METHOD_EQ_HEADPHONES, PeripheralCard, PeripheralPort,
+    ActionResult, AudioFormatOption, AudioFormatsReply, AudioReadReply, EqHeadphone,
+    EqHeadphonesReply, EqStateReply, METHOD_AUDIO_FORMATS, METHOD_AUDIO_READ,
+    METHOD_AUDIO_SET_FORMAT, METHOD_AUDIO_SET_MUTE, METHOD_AUDIO_SET_VOLUME, METHOD_EQ,
+    METHOD_EQ_HEADPHONES, PeripheralCard, PeripheralPort,
 };
 use rune::{Align, Cursor, El, Key, Phase, TextEdit, col, row, text};
 use serde_json::{Map, Value, json};
@@ -692,37 +691,11 @@ impl AppState {
             if let Some(o) = out_id {
                 body.insert("output".into(), Value::String(o));
             }
-            let rpc_img = rpc.clone();
             rpc.call::<_, EqStateReply>(METHOD_EQ, &Value::Object(body), move |res| match res {
                 Ok(eq) => {
-                    let hp = eq.headphone.clone();
-                    let h_img = handle.clone();
                     handle.update(move |s, _| {
                         s.apply_eq_state(eq);
                     });
-                    if let Some(hp) = hp {
-                        let look = if hp.form == "over-ear" {
-                            "headphones"
-                        } else {
-                            "iem"
-                        };
-                        rpc_img.call::<_, DevicesImageReply>(
-                            METHOD_DEVICES_IMAGE,
-                            &json!({ "kind": "audio", "model": look, "name": hp.name }),
-                            move |img_res| {
-                                if let Ok(reply) = img_res
-                                    && let Some(url) = reply.url
-                                {
-                                    h_img.update(move |s, _| {
-                                        if let Some(oid) = s.pc.audio_output_id.clone() {
-                                            s.pc.device_images.insert(oid, url.clone());
-                                        }
-                                        s.pc.device_images.insert("audio:worn".into(), url);
-                                    });
-                                }
-                            },
-                        );
-                    }
                 }
                 Err(_) => {
                     handle.update(|s, _| {
@@ -875,10 +848,7 @@ impl AppState {
 
         #[cfg(windows)]
         if let (Some(rpc), Some(handle)) = (self.rpc.clone(), self.handle.clone()) {
-            let rpc_img = rpc.clone();
             rpc.call::<_, EqStateReply>(METHOD_EQ, &Value::Object(payload), move |res| {
-                let hp_for_img = res.as_ref().ok().and_then(|e| e.headphone.clone());
-                let h_img = handle.clone();
                 handle.update(move |s, _| {
                     match res {
                         Ok(next) => {
@@ -905,31 +875,6 @@ impl AppState {
                         s.pc.audio_ui.eq_busy_row = None;
                     }
                 });
-                if action == "headphone"
-                    && let Some(hp) = hp_for_img
-                {
-                    let look = if hp.form == "over-ear" {
-                        "headphones"
-                    } else {
-                        "iem"
-                    };
-                    rpc_img.call::<_, DevicesImageReply>(
-                        METHOD_DEVICES_IMAGE,
-                        &json!({ "kind": "audio", "model": look, "name": hp.name }),
-                        move |img_res| {
-                            if let Ok(reply) = img_res
-                                && let Some(url) = reply.url
-                            {
-                                h_img.update(move |s, _| {
-                                    if let Some(oid) = s.pc.audio_output_id.clone() {
-                                        s.pc.device_images.insert(oid, url.clone());
-                                    }
-                                    s.pc.device_images.insert("audio:worn".into(), url);
-                                });
-                            }
-                        },
-                    );
-                }
             });
         }
         #[cfg(not(windows))]
@@ -1554,7 +1499,7 @@ fn endpoint_section(
     is_output: bool,
     ep: &exo_rpc::AudioEndpoint,
     layers: &mut Vec<El>,
-) -> El {
+) -> Section {
     let prefix = if is_output { "out" } else { "mic" };
     let formats = if is_output {
         s.pc.audio_ui.output_formats.as_ref()
@@ -1662,7 +1607,8 @@ fn endpoint_section(
                 format!("Format, {}", title.to_lowercase()),
                 current_label,
             )
-            .open(picker_open),
+            .open(picker_open)
+            .gamepad_focus(s.input_mode == InputMode::Gamepad),
             move |s: &mut AppState, _| {
                 s.pc.audio_ui.open_picker = if picker_open { None } else { Some(pk.clone()) };
             },
@@ -1680,7 +1626,7 @@ fn endpoint_section(
                     .collect(),
                 width: SELECT_MENU_W,
                 align: Align::End,
-                gamepad_focus: false,
+                gamepad_focus: s.input_mode == InputMode::Gamepad,
                 on_select: Rc::new(move |s: &mut AppState, key: &str, _| {
                     s.set_audio_format(is_output, key.to_string());
                 }),
@@ -1714,7 +1660,7 @@ fn endpoint_section(
     detail_section(title, device_name, rows)
 }
 
-fn voice_section(s: &AppState) -> Option<El> {
+fn voice_section(s: &AppState) -> Option<Section> {
     let voice = &s.pc.audio.as_ref()?.voice;
     let rows = vec![
         device_row(
@@ -1778,12 +1724,27 @@ fn audio_metrics(s: &AppState, has_output: bool, has_mic: bool) -> Vec<Metric> {
     metrics
 }
 
+fn audio_advice(output: Option<&PeripheralCard>, mic: Option<&PeripheralCard>) -> Vec<El> {
+    let advised = |card: &PeripheralCard| card.port.as_ref().and_then(port_advice);
+    let same_device = matches!(
+        (output, mic),
+        (Some(o), Some(m)) if o.name == m.name && advised(o) == advised(m)
+    );
+    [("dev-port-advice", output), ("dev-port-advice-mic", mic)]
+        .into_iter()
+        .take(if same_device { 1 } else { 2 })
+        .filter_map(|(key, card)| {
+            let card = card?;
+            port_advice_row(key, card.port.as_ref(), Some(&card.name))
+        })
+        .collect()
+}
+
 pub fn audio_page(
     s: &AppState,
     output: Option<&PeripheralCard>,
     mic: Option<&PeripheralCard>,
     display_name: String,
-    scale: f32,
 ) -> El {
     let shown = output.or(mic);
     let worn = output.is_some_and(|o| {
@@ -1791,7 +1752,6 @@ pub fn audio_page(
     });
 
     let mut sections = Vec::new();
-    sections.extend(port_advice_row(shown.and_then(|d| d.port.as_ref())));
     if let Some(rows) = apo_rows(s) {
         sections.push(detail_section("Equalizer", None, rows));
     }
@@ -1827,23 +1787,6 @@ pub fn audio_page(
     sections.extend(voice_section(s));
 
     let metrics = audio_metrics(s, output.is_some(), mic.is_some());
-    let (max_w, max_h) = product_bounds(s, &display_name, !metrics.is_empty());
-    let picture = shown
-        .and_then(|d| crate::pc_devices::product_picture_url(s, d))
-        .and_then(|u| s.product_picture(u, scale));
-    let mut product = product_element(
-        "dev-hero".into(),
-        picture,
-        crate::pc_devices::device_fallback_icon("audio", shown.and_then(|d| d.role.as_deref())),
-        max_w,
-        max_h,
-        &[],
-    );
-    if let Some(card) = shown {
-        product = product
-            .matched(format!("device-media-{}", card.id))
-            .motion(MOTION_FLIGHT);
-    }
 
     let meta = shown
         .map(|d| {
@@ -1860,11 +1803,12 @@ pub fn audio_page(
         s,
         DetailPage {
             key: "room-devices-audio",
+            category: shown.map_or("Audio", |d| crate::pc_devices::kind_label(d, s)),
             name: display_name,
             tone: shown.map_or(Tone::Good, crate::pc_devices::device_tone),
             meta,
             metrics,
-            product,
+            advice: audio_advice(output, mic),
             sections,
             footnote: Some(footnote(
                 "Corrections by AutoEq, sound by Equalizer APO",

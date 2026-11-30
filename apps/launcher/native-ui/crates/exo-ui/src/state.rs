@@ -1660,13 +1660,6 @@ impl AppState {
                 }
             }
         }
-        if self.room == Room::Devices {
-            for url in self.pc.device_images.values() {
-                if let Some(picture) = self.product_picture(url, scale) {
-                    images.push(picture.image);
-                }
-            }
-        }
         if self.room == Room::Apps {
             for app_id in self.pc.app_icons.keys().take(48) {
                 if let Some(img) = self.app_icon_image(app_id) {

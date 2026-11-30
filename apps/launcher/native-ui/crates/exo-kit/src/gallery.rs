@@ -2,8 +2,6 @@ use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, shelf};
 use crate::button::{Btn, Chip, IconBtn, ToolPill, back_pill, chip_row, discount_tag, was_price};
 use crate::chart::trace_chart;
 use crate::components::{bar_capsule, top_tab};
-use crate::components::{number_badge, product_marker};
-use crate::controls::value_button;
 use crate::controls::{
     Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
 };
@@ -14,8 +12,9 @@ use crate::icons::{
 };
 use crate::layout::{
     ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
-    empty_state, list_section, metric_row, metric_row_fit, panel, panel_row_ground, popover_row,
-    popover_surface, section_head, section_head_status, section_status, status_text, toast_action,
+    empty_state, list_section, metric_row, metric_row_hug, open_row, panel, panel_row_ground,
+    popover_row, popover_surface, section_head, section_head_status, section_status, status_text,
+    toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -311,17 +310,6 @@ fn controls_column(s: &Gallery) -> El {
                 .gap(CONTROL_GAP)
                 .center_y()
                 .child(back_pill("g-back", "Devices", |_: &mut Gallery| {}))
-                .child(number_badge(1))
-                .child(product_marker(2, false))
-                .child(product_marker(3, true))
-                .child(value_button(
-                    "g-value",
-                    "0.4 mm, increase actuation point",
-                    "0.4",
-                    Some("mm"),
-                    false,
-                    |_: &mut Gallery| {},
-                ))
                 .child(
                     Segmented::new(
                         "g-seg-off",
@@ -340,15 +328,10 @@ fn controls_column(s: &Gallery) -> El {
                 ListRow::new("Back side button")
                     .key("g-row-inline")
                     .compact()
-                    .icon(number_badge(5))
                     .changed_inline(Some("Changed"))
                     .build(),
             ),
         )
-        .child(metric_row_fit(vec![
-            Metric::new("", "0.4").unit("mm").compact().build(),
-            Metric::new("", "8,000").unit("Hz").compact().build(),
-        ]))
 }
 
 fn page_column(s: &Gallery) -> El {
@@ -535,6 +518,24 @@ fn art_column(s: &Gallery) -> El {
                     .build(),
             ],
         ))
+        .child(metric_row_hug(vec![
+            Metric::new("Rate", "8,000").unit("Hz").compact().build(),
+            Metric::new("Travel", "0.15").unit("mm").compact().build(),
+        ]))
+        .child(
+            el().w_full().child(open_row(
+                "g-open-row",
+                "Mouse, Starlight X",
+                row()
+                    .w_full()
+                    .py(CONTROL_GAP)
+                    .justify_between()
+                    .center_y()
+                    .child(text("Starlight X").font(type_control()).color(FG))
+                    .child(Btn::quiet("g-open-row-act", "Customize").build()),
+                |_: &mut Gallery| {},
+            )),
+        )
 }
 
 fn open_rows_column(s: &Gallery) -> El {
