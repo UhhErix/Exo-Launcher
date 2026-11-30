@@ -6,21 +6,20 @@ use crate::discord_md;
 use crate::discord_threads::{dc_drawer_transition, dc_scroll_fade, dc_window_bounds};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK, bad,
-    chip_row, fg_muted, focus_ring_color, glass_control_fill, glass_rim, glass_rim_bottom,
-    glass_rim_top, good, hairline, hover_fill, icon_bookmark, icon_check, icon_close, icon_filter,
-    icon_hash, icon_pin, icon_search, pressed_fill, subtle_fill, type_label, type_section,
-    type_small,
+    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT,
+    PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, bad,
+    chip_row, fg_secondary, focus_ring_color, good, hover_fill, icon_bookmark, icon_check,
+    icon_close, icon_filter, icon_hash, icon_pin, icon_search, on_art_fill, placeholder_fill,
+    pressed_fill, type_detail, type_label, type_section,
 };
 use exo_rpc::{DiscordMessage, DiscordPlaceRef};
 use rune::{Cursor, El, Key, ScrollSpec, col, edit_access, el, row, text, text_input};
 
 fn tiny_btn(key: String, label: &'static str, danger: bool, icon: El) -> IconBtn {
     if danger {
-        IconBtn::danger(key, label, icon).compact()
+        IconBtn::destructive(key, label, icon).compact()
     } else {
-        IconBtn::quiet(key, label, icon).compact()
+        IconBtn::plain(key, label, icon).compact()
     }
 }
 
@@ -60,15 +59,19 @@ fn result_message_card(
         ))
         .child(
             text(m.display_name().to_string())
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(text(m.time_short()).font(type_label()).color(fg_muted()))
         .child(
-            Btn::secondary(format!("dc-res-jump-{}", m.id), "Jump")
+            text(m.time_short())
+                .font(type_label())
+                .color(fg_secondary()),
+        )
+        .child(
+            Btn::quiet(format!("dc-res-jump-{}", m.id), "Jump")
                 .aria_label("Jump to message")
                 .compact()
                 .on_press(move |s: &mut AppState| {
@@ -94,16 +97,15 @@ fn result_message_card(
         .px(10.0)
         .py(8.0)
         .gap(6.0)
-        .radius(RADIUS_CARD)
-        .fill(BG)
-        .border(1.0, hairline());
+        .radius(RADIUS_COVER)
+        .fill(BG);
 
     if let Some(p) = place {
         let place_text = match p.guild.as_deref() {
             Some(g) => format!("{g} · #{}", p.name),
             None => format!("#{}", p.name),
         };
-        card = card.child(text(place_text).font(type_label()).color(fg_muted()));
+        card = card.child(text(place_text).font(type_label()).color(fg_secondary()));
     }
 
     let no_ch = |_: &str| None;
@@ -131,7 +133,7 @@ fn result_message_card(
                 if m.attachments.len() == 1 { "" } else { "s" }
             ))
             .font(type_label())
-            .color(fg_muted()),
+            .color(fg_secondary()),
         );
     }
 
@@ -141,12 +143,16 @@ fn result_message_card(
 pub fn pins_drawer(s: &AppState, scale: f32) -> El {
     let mut list = col().w_full().gap(8.0).pb(76.0);
     if s.discord.chat.pins_loading {
-        list = list.child(text("Loading pins…").font(type_small()).color(fg_muted()));
+        list = list.child(
+            text("Loading pins…")
+                .font(type_detail())
+                .color(fg_secondary()),
+        );
     } else if s.discord.chat.pins.is_empty() {
         list = list.child(
             text("No pinned messages in this channel.")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -179,9 +185,8 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
         .px(10.0)
         .py(10.0)
         .gap(10.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, glass_rim())
         .transition(dc_drawer_transition())
         .on_visible(|_: &mut AppState, vis, tx| {
             if vis {
@@ -205,7 +210,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                         "dc-drawer-close".into(),
                         "Close drawer",
                         false,
-                        icon_close(13.0, fg_muted()),
+                        icon_close(13.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                 ),
@@ -250,7 +255,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                                 if s.discord.chat.search.show_filters {
                                     good()
                                 } else {
-                                    fg_muted()
+                                    fg_secondary()
                                 },
                             ),
                         )
@@ -264,7 +269,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             "dc-drawer-close".into(),
                             "Close drawer",
                             false,
-                            icon_close(13.0, fg_muted()),
+                            icon_close(13.0, fg_secondary()),
                         )
                         .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                     ),
@@ -279,16 +284,15 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             .gap(6.0)
             .center_y()
             .radius(RADIUS_SMALL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(on_art_fill())
             .child(
-                text_input(&s.discord.chat.search_input, type_small())
+                text_input(&s.discord.chat.search_input, type_detail())
                     .key("dc-chat-search-input")
                     .label("Search messages")
                     .grow(1.0)
                     .single_line()
                     .color(FG)
-                    .placeholder("Search or use has:, pinned:, before:…", fg_muted())
+                    .placeholder("Search or use has:, pinned:, before:…", fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         &mut s.discord.chat.search_input
                     }))
@@ -315,8 +319,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                     .gap(4.0)
                     .center_y()
                     .radius(RADIUS_PILL)
-                    .fill(subtle_fill())
-                    .border(1.0, glass_rim())
+                    .fill(placeholder_fill())
                     .child(
                         text(format!("{neg}{}: {}", chip.key.as_str(), chip.label))
                             .font(type_label())
@@ -332,15 +335,15 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             .radius(RADIUS_PILL)
                             .hover(hover_fill())
                             .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
-                            .motion(SPRING_QUICK)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
+                            .motion(MOTION_OUT)
                             .center()
                             .cursor(Cursor::Pointer)
                             .hit()
                             .press_on_down()
                             .press_scale(PRESS_SCALE)
                             .on_press(move |s: &mut AppState| s.remove_search_chip(idx))
-                            .child(icon_close(10.0, fg_muted())),
+                            .child(icon_close(10.0, fg_secondary())),
                     ),
             );
         }
@@ -352,10 +355,13 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             .w_full()
             .padding(8.0)
             .gap(6.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .fill(BG)
-            .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
-            .child(text("Quick filters").font(type_label()).color(fg_muted()));
+            .child(
+                text("Quick filters")
+                    .font(type_label())
+                    .color(fg_secondary()),
+            );
 
         let has_row = row().w_full().gap(4.0).flex_wrap().children(
             ["link", "image", "file", "video", "embed", "poll", "sticker"].map(|kind| {
@@ -449,14 +455,14 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
     if let Some(ref err) = s.discord.chat.search.error {
         list = list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
         );
     }
     if s.discord.chat.search_loading {
-        list = list.child(text("Searching…").font(type_small()).color(fg_muted()));
+        list = list.child(text("Searching…").font(type_detail()).color(fg_secondary()));
     } else if s.discord.chat.search_results.is_empty() {
         let msg = if s.discord.chat.search_input.text.trim().is_empty()
             && s.discord.chat.search.chips.is_empty()
@@ -467,8 +473,8 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         };
         list = list.child(
             text(msg)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -480,7 +486,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 if total == 1 { "result" } else { "results" }
             ))
             .font(type_label())
-            .color(fg_muted()),
+            .color(fg_secondary()),
         );
         for m in &s.discord.chat.search_results {
             let place = s
@@ -498,7 +504,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             if offset > 0 {
                 let prev = offset.saturating_sub(25);
                 pager = pager.child(
-                    Btn::secondary("dc-search-prev", "Previous")
+                    Btn::quiet("dc-search-prev", "Previous")
                         .compact()
                         .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
@@ -509,12 +515,12 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             pager = pager.child(
                 text(format!("Page {}", offset / 25 + 1))
                     .font(type_label())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
             if offset + 25 < total {
                 let next = offset + 25;
                 pager = pager.child(
-                    Btn::secondary("dc-search-next", "Next")
+                    Btn::quiet("dc-search-next", "Next")
                         .compact()
                         .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(next)),
@@ -538,9 +544,8 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
         .px(10.0)
         .py(10.0)
         .gap(10.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, glass_rim())
         .transition(dc_drawer_transition())
         .on_visible(|_: &mut AppState, vis, tx| {
             if vis {
@@ -597,9 +602,8 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
         .px(12.0)
         .py(12.0)
         .gap(10.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, glass_rim())
         .transition(dc_drawer_transition())
         .modal(true, |s: &mut AppState| s.discord.inbox_open = false)
         .modal_live(["top-bar", "dc-band-inbox"])
@@ -619,7 +623,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         "dc-inbox-close".into(),
                         "Close inbox",
                         false,
-                        icon_close(13.0, fg_muted()),
+                        icon_close(13.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.inbox_open = false),
                 ),
@@ -633,7 +637,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
     if let Some(ref err) = s.discord.chat.inbox.for_you_error {
         list = list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -642,14 +646,14 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
     if s.discord.chat.inbox.for_you_loading && s.discord.chat.inbox.for_you.is_empty() {
         list = list.child(
             text("Loading updates…")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else if s.discord.chat.inbox.for_you.is_empty() {
         list = list.child(
             text("No updates here. Check again later.")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else {
         for item in &s.discord.chat.inbox.for_you {
@@ -668,9 +672,8 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .padding(10.0)
                 .gap(10.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(BG)
-                .border(1.0, hairline())
                 .child(avatar_box(
                     s,
                     pic.as_deref(),
@@ -715,8 +718,8 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .cursor(Cursor::Pointer)
                     .hit()
                     .press_on_down()
@@ -739,7 +742,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
             && let Some(last_id) = s.discord.chat.inbox.for_you.last().map(|i| i.id.clone())
         {
             list = list.child(
-                Btn::secondary("dc-fy-more", "Load more")
+                Btn::quiet("dc-fy-more", "Load more")
                     .compact()
                     .busy(s.discord.chat.inbox.for_you_loading)
                     .on_press(move |s: &mut AppState| s.load_discord_for_you(Some(&last_id))),
@@ -760,7 +763,11 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
 fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
     let mut list = col().w_full().gap(10.0).pb(76.0);
     if s.discord.unreads.is_empty() {
-        list = list.child(text("All caught up.").font(type_small()).color(fg_muted()));
+        list = list.child(
+            text("All caught up.")
+                .font(type_detail())
+                .color(fg_secondary()),
+        );
     } else {
         let mut grouped: Vec<(String, String, Vec<&exo_rpc::DiscordUnreadChannel>)> = Vec::new();
         for ch in &s.discord.unreads {
@@ -777,13 +784,13 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .child(text(gname).font(type_small()).color(FG))
+                    .child(text(gname).font(type_detail()).color(FG))
                     .child(
                         tiny_btn(
                             format!("dc-un-gread-{gid}"),
                             "Mark server read",
                             false,
-                            icon_check(13.0, fg_muted()),
+                            icon_check(13.0, fg_secondary()),
                         )
                         .on_press(move |s: &mut AppState| s.mark_unread_server_read(&gid_read)),
                     ),
@@ -797,9 +804,8 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                     .w_full()
                     .padding(8.0)
                     .gap(6.0)
-                    .radius(RADIUS_CARD)
+                    .radius(RADIUS_COVER)
                     .fill(BG)
-                    .border(1.0, hairline())
                     .child(
                         row()
                             .w_full()
@@ -823,8 +829,8 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                     .radius(RADIUS_SMALL)
                                     .hover(hover_fill())
                                     .press(pressed_fill())
-                                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                    .motion(SPRING_QUICK)
+                                    .hover_motion(MOTION_IN, MOTION_OUT)
+                                    .motion(MOTION_OUT)
                                     .cursor(Cursor::Pointer)
                                     .hit()
                                     .press_on_down()
@@ -834,15 +840,15 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                         s.open_discord_guild(&gid_open);
                                         s.open_discord_channel(&cid_open);
                                     })
-                                    .child(icon_hash(13.0, fg_muted()))
-                                    .child(text(ch.name.clone()).font(type_small()).color(FG)),
+                                    .child(icon_hash(13.0, fg_secondary()))
+                                    .child(text(ch.name.clone()).font(type_detail()).color(FG)),
                             )
                             .child(
                                 tiny_btn(
                                     format!("dc-un-cread-{}", ch.channel_id),
                                     "Mark channel read",
                                     false,
-                                    icon_check(12.0, fg_muted()),
+                                    icon_check(12.0, fg_secondary()),
                                 )
                                 .on_press(
                                     move |s: &mut AppState| s.mark_unread_channel_read(&cid_read),
@@ -871,8 +877,8 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                 .radius(RADIUS_SMALL)
                                 .hover(hover_fill())
                                 .press(pressed_fill())
-                                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                .motion(SPRING_QUICK)
+                                .hover_motion(MOTION_IN, MOTION_OUT)
+                                .motion(MOTION_OUT)
                                 .cursor(Cursor::Pointer)
                                 .hit()
                                 .press_on_down()
@@ -902,7 +908,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                         }
                                     ))
                                     .font(type_label())
-                                    .color(fg_muted())
+                                    .color(fg_secondary())
                                     .grow(1.0)
                                     .min_w(0.0)
                                     .truncate(),
@@ -969,7 +975,7 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
     if let Some(ref err) = s.discord.chat.inbox.mentions_error {
         list = list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -978,11 +984,15 @@ fn inbox_mentions_list(s: &AppState, scale: f32) -> El {
     if s.discord.chat.inbox.mentions_loading && s.discord.chat.inbox.mentions.is_empty() {
         list = list.child(
             text("Loading mentions…")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     } else if s.discord.chat.inbox.mentions.is_empty() {
-        list = list.child(text("All caught up.").font(type_small()).color(fg_muted()));
+        list = list.child(
+            text("All caught up.")
+                .font(type_detail())
+                .color(fg_secondary()),
+        );
     } else {
         for m in &s.discord.chat.inbox.mentions {
             let place = s
@@ -1035,7 +1045,7 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
     if let Some(ref err) = s.discord.chat.inbox.saved_error {
         list = list.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -1048,8 +1058,8 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
             } else {
                 "Loading bookmarks…"
             })
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
         );
     } else if items.is_empty() {
         list = list.child(
@@ -1058,8 +1068,8 @@ fn inbox_saved_list(s: &AppState, reminders: bool, scale: f32) -> El {
             } else {
                 "Bookmark a message from its menu to find it here."
             })
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
         );

@@ -5,8 +5,8 @@ use std::thread;
 
 use exo_gpu::{GpuControlReadonlyOverview, read_gpu_control_overview};
 use exo_kit::{
-    BadgeTone, FG, SPRING_QUICK, bad, card_border, fg_muted, float_line, good as good_color,
-    icon_check, status_badge, type_control, type_small, warn,
+    FG, MOTION_OUT, Tone, bad, fg_secondary, good as good_color, hairline, icon_check, status_text,
+    type_control, type_detail, warn,
 };
 use exo_sensors::adaptive::{HardwareAudit, PollMode, run_full_hardware_audit};
 use exo_sensors::sentinel::{SentinelFinding, SentinelKind, SentinelSeverity};
@@ -14,7 +14,7 @@ use rune::{
     Color, El, LineCap, Live, LiveText, Shape, SpringPair, Transition, canvas, col, el, row, text,
 };
 
-use crate::pc_ai::{card_head, card_title, exo_card, spinner};
+use crate::pc_ai::{card_head, card_title, exo_card};
 use crate::pc_menus::{menu_btn, menu_row};
 use crate::pc_storage::format_gb_short;
 use crate::state::{AppState, Room};
@@ -116,14 +116,6 @@ impl LiveTone {
             Self::Normal => FG.alpha(0.5),
             Self::Warn => warn(),
             Self::Bad => bad(),
-        }
-    }
-
-    pub fn border_color(self) -> Color {
-        match self {
-            Self::Normal => card_border(),
-            Self::Warn => warn().alpha(0.75),
-            Self::Bad => bad().alpha(0.85),
         }
     }
 
@@ -1075,7 +1067,7 @@ pub(crate) fn five_min_graph_view(
         [(n - 1) as f32, 0.92],
         1.0,
         LineCap::Butt,
-        float_line(),
+        hairline(),
     );
     let mut run: Vec<[f32; 2]> = Vec::new();
     for (i, v) in series.iter().enumerate() {
@@ -1126,10 +1118,10 @@ pub(crate) fn five_min_graph_view(
                 .child(
                     text(oldest_label)
                         .key("five-min-graph-age")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
-                .child(text("Now").font(type_small()).color(fg_muted())),
+                .child(text("Now").font(type_detail()).color(fg_secondary())),
         )
 }
 
@@ -1167,7 +1159,7 @@ fn health_check_cell(
         None => (
             icon_check(13.0, good_color()),
             "Fine".to_string(),
-            fg_muted(),
+            fg_secondary(),
         ),
     };
     row()
@@ -1188,7 +1180,7 @@ fn health_check_cell(
                     text(line.clone())
                         .key(format!("{key}-line-{line}"))
                         .transition(swap())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(tone)
                         .w_full()
                         .wrap(),
@@ -1197,7 +1189,7 @@ fn health_check_cell(
 }
 
 fn swap() -> Transition {
-    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
 }
 
 fn recheck_control(busy: bool) -> El {
@@ -1209,8 +1201,8 @@ fn recheck_control(busy: bool) -> El {
             .gap(8.0)
             .center_y()
             .busy(true)
-            .child(spinner("exo-ai-health-spin".into(), 12.0))
-            .child(text("Checking").font(type_small()).color(fg_muted()));
+            .child(exo_kit::spinner("exo-ai-health-spin", 12.0, FG))
+            .child(text("Checking").font(type_detail()).color(fg_secondary()));
     }
     menu_btn(
         "exo-ai-health-recheck".into(),
@@ -1232,7 +1224,7 @@ fn health_extra_rows_view(s: &AppState) -> Option<El> {
         .key("exo-ai-health-rows")
         .w_full()
         .pt(4.0)
-        .child(el().w_full().h(1.0).fill(float_line()));
+        .child(el().w_full().h(1.0).fill(hairline()));
     for item in ov_health {
         let ctrl = match item.key.as_str() {
             "gpupref" => {
@@ -1299,7 +1291,7 @@ fn health_extra_rows_view(s: &AppState) -> Option<El> {
                         .child(text(item.label.clone()).font(type_control()).color(FG))
                         .children((!item.detail.is_empty()).then(|| {
                             text(item.detail.clone())
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(warn())
                                 .w_full()
                                 .wrap()
@@ -1355,8 +1347,8 @@ pub(crate) fn health_card_view(s: &AppState) -> El {
                     .busy(true)
                     .child(
                         text("Checking memory, drives, graphics link and stability")
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .w_full()
                             .wrap(),
                     ),
@@ -1412,12 +1404,12 @@ pub(crate) fn health_card_view(s: &AppState) -> El {
                     text(summary_word.clone())
                         .key(format!("exo-ai-health-summary-{summary_word}"))
                         .transition(swap())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(summary_color),
                 )
                 .child(recheck_control(hw.busy)),
         ))
-        .child(el().w_full().h(1.0).fill(float_line()))
+        .child(el().w_full().h(1.0).fill(hairline()))
         .child(
             col()
                 .key("exo-ai-health")
@@ -1476,7 +1468,7 @@ pub(crate) fn graphics_drs_view(s: &AppState) -> El {
             "Graphics driver settings",
             Some("Current settings reported by your graphics driver".into()),
             None,
-            status_badge("Idle".into(), BadgeTone::Neutral),
+            status_text("Idle".into(), Tone::Neutral),
         ));
     };
 
@@ -1486,12 +1478,12 @@ pub(crate) fn graphics_drs_view(s: &AppState) -> El {
                 item.label,
                 None,
                 None,
-                status_badge(
+                status_text(
                     item.display_value.clone(),
                     if item.is_user_override {
-                        BadgeTone::Good
+                        Tone::Good
                     } else {
-                        BadgeTone::Neutral
+                        Tone::Neutral
                     },
                 ),
             ));

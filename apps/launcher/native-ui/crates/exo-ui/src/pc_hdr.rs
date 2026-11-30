@@ -2,8 +2,8 @@ use crate::events::HostEventKind;
 use crate::pc_menus::menu_row;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BadgeTone, Btn, FG, ROW_CONTROL_GAP, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch, divider,
-    status_badge, type_control, type_small, warn,
+    Btn, CONTROL_GAP, FG, ROW_GAP, ROW_MIN_H, ROW_PAD_Y, Switch, Tone, divider, status_text,
+    type_control, type_detail, warn,
 };
 use exo_rpc::{
     HdrAutoHdr, HdrCalibrateResult, HdrCalibration, HdrCalibrationProgress, HdrDisplayInfo,
@@ -289,7 +289,7 @@ fn warn_row(label: impl Into<String>, detail: Option<String>, right: El) -> El {
                             .wrap(),
                     )
                     .children(
-                        detail.map(|d| text(d).font(type_small()).color(warn()).w_full().wrap()),
+                        detail.map(|d| text(d).font(type_detail()).color(warn()).w_full().wrap()),
                     ),
             )
             .child(row().justify_end().center_y().child(right)),
@@ -305,19 +305,14 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
     let mut body = col().key("pc-hdr-rows").w_full();
 
     let good_hdr = hdr.verdict.as_deref() != Some("weak");
-    let mut hdr_right = row().gap(ROW_CONTROL_GAP).center_y();
+    let mut hdr_right = row().gap(CONTROL_GAP).center_y();
     if hdr.internal {
-        hdr_right = hdr_right.child(
-            status_badge("Internal panel".into(), BadgeTone::Neutral).key("hdr-internal-badge"),
-        );
+        hdr_right = hdr_right
+            .child(status_text("Internal panel".into(), Tone::Neutral).key("hdr-internal-badge"));
     }
-    hdr_right = hdr_right.child(status_badge(
+    hdr_right = hdr_right.child(status_text(
         verdict_text(hdr.verdict.as_deref()).into(),
-        if good_hdr {
-            BadgeTone::Good
-        } else {
-            BadgeTone::Neutral
-        },
+        if good_hdr { Tone::Good } else { Tone::Neutral },
     ));
     body = body.child(menu_row("HDR", None, None, hdr_right));
 
@@ -325,11 +320,11 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         && let Some(summary) = format_peak_summary(health.edid_nits, health.dxgi_nits)
     {
         let tone = match health.status.as_str() {
-            "ok" => BadgeTone::Good,
-            "mismatch" => BadgeTone::Warn,
-            _ => BadgeTone::Neutral,
+            "ok" => Tone::Good,
+            "mismatch" => Tone::Warn,
+            _ => Tone::Neutral,
         };
-        let badge = status_badge(summary, tone);
+        let badge = status_text(summary, tone);
         body = body.child(if let Some(ref w) = health.warning {
             warn_row("Peak brightness", Some(w.clone()), badge)
         } else {
@@ -358,7 +353,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                         .into(),
                 ),
                 None,
-                status_badge("Skipped".into(), BadgeTone::Neutral),
+                status_text("Skipped".into(), Tone::Neutral),
             ));
         } else {
             let ui = &s.pc.hdr_ui;
@@ -389,14 +384,14 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             };
 
             let right = if ui.calibrating {
-                status_badge(
+                status_text(
                     calibration_progress_text(ui.progress.as_deref()),
-                    BadgeTone::Neutral,
+                    Tone::Neutral,
                 )
             } else if let Some(c) = cal {
                 let next_en = !c.enabled;
                 row()
-                    .gap(ROW_CONTROL_GAP)
+                    .gap(CONTROL_GAP)
                     .center_y()
                     .child(
                         Switch::new(
@@ -410,12 +405,12 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                         }),
                     )
                     .child(
-                        Btn::secondary("hdr-laptop-recal", "Recalibrate")
+                        Btn::quiet("hdr-laptop-recal", "Recalibrate")
                             .compact()
                             .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None)),
                     )
                     .child(
-                        Btn::secondary("hdr-laptop-undo", "Undo")
+                        Btn::quiet("hdr-laptop-undo", "Undo")
                             .compact()
                             .on_press(|s: &mut AppState| s.run_hdr_calibrate("undo", None)),
                     )
@@ -429,7 +424,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                         .compact()
                         .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
                 } else {
-                    Btn::secondary("hdr-laptop-cal-run", "Calibrate")
+                    Btn::quiet("hdr-laptop-cal-run", "Calibrate")
                         .compact()
                         .on_press(|s: &mut AppState| s.run_hdr_calibrate("run", None))
                 }
@@ -449,9 +444,9 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         None,
         None,
         if hdr.calibrated {
-            status_badge("Calibrated".into(), BadgeTone::Good)
+            status_text("Calibrated".into(), Tone::Good)
         } else {
-            Btn::secondary("disp-hdr-cal", "Calibrate")
+            Btn::quiet("disp-hdr-cal", "Calibrate")
                 .compact()
                 .on_press(|s: &mut AppState| {
                     s.open_external_url("ms-windows-store://pdp/?productid=9N7F2SM5D1LR");
@@ -465,7 +460,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         body = body.child(warn_row(
             "Brightness changed",
             Some(bw.clone()),
-            status_badge("Notice".into(), BadgeTone::Warn),
+            status_text("Notice".into(), Tone::Warn),
         ));
     }
 
@@ -484,12 +479,12 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
             "Color mode",
             auto_hdr_detail,
             None,
-            status_badge(
+            status_text(
                 color_mode_txt.unwrap_or("Unavailable").into(),
                 if hdr.color_mode.as_deref() == Some("hdr") {
-                    BadgeTone::Good
+                    Tone::Good
                 } else {
-                    BadgeTone::Neutral
+                    Tone::Neutral
                 },
             ),
         ));
@@ -499,13 +494,13 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
         for item in &checks.items {
             let status_lbl = laptop_check_status_label(&item.status, item.warn);
             let tone = if item.status == "off" {
-                BadgeTone::Good
+                Tone::Good
             } else if item.warn {
-                BadgeTone::Warn
+                Tone::Warn
             } else {
-                BadgeTone::Neutral
+                Tone::Neutral
             };
-            let badge = status_badge(status_lbl.into(), tone);
+            let badge = status_text(status_lbl.into(), tone);
             body = body.child(if item.warn {
                 warn_row(item.label.clone(), Some(item.detail.clone()), badge)
             } else {

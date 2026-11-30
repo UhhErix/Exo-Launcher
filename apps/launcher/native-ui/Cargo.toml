@@ -32,7 +32,6 @@ license = "MIT"
 rune = { git = "https://github.com/UhhErix/rune", rev = "cf1bda482232ec05949c1d5dcde673b6d1d264b4", default-features = false, features = ["accessibility"] }
 rune-kit = { git = "https://github.com/UhhErix/rune", rev = "cf1bda482232ec05949c1d5dcde673b6d1d264b4", default-features = false }
 rune-media = { git = "https://github.com/UhhErix/rune", rev = "cf1bda482232ec05949c1d5dcde673b6d1d264b4", default-features = false }
-rune-ui = { git = "https://github.com/UhhErix/rune", rev = "cf1bda482232ec05949c1d5dcde673b6d1d264b4" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 
@@ -61,8 +60,6 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.rune-edit]
 opt-level = 3
-[profile.release.package.rune-fx]
-opt-level = 3
 [profile.release.package.rune-gpu]
 opt-level = 3
 [profile.release.package.rune-image]
@@ -82,8 +79,6 @@ opt-level = 3
 [profile.release.package.rune-text]
 opt-level = 3
 [profile.release.package.rune-tiny-skia-path]
-opt-level = 3
-[profile.release.package.rune-ui]
 opt-level = 3
 [profile.release.package.taffy]
 opt-level = 3

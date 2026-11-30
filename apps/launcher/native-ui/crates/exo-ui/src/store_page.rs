@@ -9,13 +9,12 @@ use crate::store_media::{
     media_viewer, media_wait, remote_image_status,
 };
 use exo_kit::{
-    BG, BadgeTone, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, bad, card_border, divider, fg_muted, focus_ring_color,
-    glass_still_control_fill, good, hover_fill, icon_arrow_right, icon_bookmark, icon_check,
-    icon_chevron_left, icon_close, icon_external, page_card, pressed_fill, primary_hover_fill,
-    primary_press_fill, scaled, spinner, status_badge, subtle_fill, type_body, type_control,
-    type_page, type_read, type_section, type_small, type_title,
+    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT,
+    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, TOP_BAR_H, Tone, bad, control_fill,
+    divider, fg_secondary, focus_ring_color, good, hover_fill, icon_arrow_right, icon_bookmark,
+    icon_check, icon_chevron_left, icon_close, icon_external, placeholder_fill, pressed_fill,
+    primary_hover_fill, primary_press_fill, scaled, section, spinner, status_text, type_body,
+    type_control, type_detail, type_page_title, type_read, type_section, type_title,
 };
 #[cfg(windows)]
 use exo_rpc::{
@@ -1072,7 +1071,7 @@ impl AppState {
     }
 
     fn store_shelf_fallback_viewport(&self) -> f32 {
-        (self.store_viewport_width() - PAGE_GUTTER * 2.0).max(320.0)
+        (self.store_viewport_width() - PAGE_X * 2.0).max(320.0)
     }
 
     pub fn store_any_shelf_can_page(&self, idx: usize, count: usize) -> (bool, bool) {
@@ -1121,7 +1120,7 @@ impl AppState {
         if self.settings.reduce_motion {
             tx.scroll_to_instant(key, next, 0.0);
         } else {
-            tx.scroll_to_with(key, next, 0.0, SPRING_MOVE);
+            tx.scroll_to_with(key, next, 0.0, MOTION_IN);
         }
     }
 
@@ -1146,7 +1145,7 @@ impl AppState {
         if self.settings.reduce_motion {
             tx.scroll_to_instant("store-shelf-track-more", next, 0.0);
         } else {
-            tx.scroll_to_with("store-shelf-track-more", next, 0.0, SPRING_MOVE);
+            tx.scroll_to_with("store-shelf-track-more", next, 0.0, MOTION_IN);
         }
     }
 
@@ -2337,7 +2336,11 @@ fn game_title_slot(app_id: &str, name: &str, compact: bool) -> El {
     col().w_full().min_w(0.0).child(
         text(name.to_string())
             .key(format!("sg-title-{app_id}"))
-            .font(if compact { type_title() } else { type_page() })
+            .font(if compact {
+                type_title()
+            } else {
+                type_page_title()
+            })
             .color(FG)
             .w_full()
             .max_lines(2),
@@ -2348,7 +2351,7 @@ fn tag_pills_row(tags: Option<&[String]>) -> Option<El> {
     let list = tags.filter(|list| !list.is_empty())?;
     let mut bar = row().w_full().gap(6.0).flex_wrap().center_y();
     for tag in list.iter().take(8) {
-        bar = bar.child(status_badge(tag.clone(), BadgeTone::Neutral));
+        bar = bar.child(status_text(tag.clone(), Tone::Neutral));
     }
     Some(bar)
 }
@@ -2443,7 +2446,7 @@ fn offer_row_button(
         .gap(12.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .child(
             text(visible_label)
                 .font(type_control())
@@ -2471,18 +2474,15 @@ fn offer_row_button(
             btn = btn
                 .hover(primary_hover_fill())
                 .press(primary_press_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE);
+                .hover_motion(MOTION_IN, MOTION_OUT);
         }
     } else {
-        btn = btn
-            .grow(1.0)
-            .fill(glass_still_control_fill())
-            .border(1.0, card_border());
+        btn = btn.grow(1.0).fill(control_fill());
         if interactive {
             btn = btn
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE);
+                .hover_motion(MOTION_IN, MOTION_OUT);
         }
     }
 
@@ -2500,7 +2500,7 @@ fn offer_row_button(
         col().w_full().min_w(0.0).gap(4.0).child(btn).child(
             text(msg)
                 .role("alert")
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -2524,7 +2524,7 @@ fn buy_panel(
     let wish_next = !wished;
     let wish_retry_tile = seed.clone();
 
-    let wish_btn = Btn::secondary(
+    let wish_btn = Btn::quiet(
         "sg-wishlist",
         if wished { "On wishlist" } else { "Wishlist" },
     )
@@ -2550,14 +2550,14 @@ fn buy_panel(
             .child(
                 col().grow(1.0).min_w(0.0).child(
                     text(msg.clone())
-                        .font(type_small())
+                        .font(type_detail())
                         .color(bad())
                         .w_full()
                         .wrap(),
                 ),
             )
             .child(
-                Btn::secondary("sg-wishlist-retry", "Try again")
+                Btn::quiet("sg-wishlist-retry", "Try again")
                     .compact()
                     .busy(s.store_ext.wishlist_busy)
                     .on_press(move |s: &mut AppState| {
@@ -2590,8 +2590,8 @@ fn buy_panel(
             .fill(FG)
             .hover(primary_hover_fill())
             .press(primary_press_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press_tx(move |s: &mut AppState, tx| {
                 s.store_open_owned_in_library(&gid, tx);
             })
@@ -2617,7 +2617,7 @@ fn buy_panel(
     let gg_url = gg_deals_url(game_name);
     let gg_retry_url = gg_url.clone();
 
-    let gg_btn = Btn::secondary(
+    let gg_btn = Btn::quiet(
         "sg-ggdeals",
         if s.store_ext.gg_opening {
             "Opening GG.deals…"
@@ -2650,7 +2650,7 @@ fn buy_panel(
             .w_full()
             .gap(8.0)
             .flex_wrap()
-            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+            .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
         for off in others {
             others_row = others_row.child(offer_row_button(s, off, false, false, soon, gamepad));
         }
@@ -2677,14 +2677,14 @@ fn buy_panel(
                 .child(
                     col().grow(1.0).min_w(0.0).child(
                         text(msg.clone())
-                            .font(type_small())
+                            .font(type_detail())
                             .color(bad())
                             .w_full()
                             .wrap(),
                     ),
                 )
                 .child(
-                    Btn::secondary("sg-ggdeals-retry", "Try again")
+                    Btn::quiet("sg-ggdeals-retry", "Try again")
                         .compact()
                         .busy(s.store_ext.gg_opening)
                         .disabled(!gg_valid)
@@ -2699,9 +2699,9 @@ fn buy_panel(
 }
 
 fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
-    let mut card = page_card(Some("About"), None)
+    let mut card = section(Some("About"), None)
         .key("sg-about")
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)));
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)));
     match game {
         None => {
             card = card.child(
@@ -2710,7 +2710,7 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                     .w_full()
                     .h(56.0)
                     .radius(RADIUS_SMALL)
-                    .fill(subtle_fill()),
+                    .fill(placeholder_fill()),
             );
         }
         Some(g) => {
@@ -2810,7 +2810,7 @@ fn about_card(s: &AppState, game: Option<&StoreGame>, scale: f32) -> El {
                                     .w_full()
                                     .h(120.0)
                                     .radius(RADIUS_SMALL)
-                                    .fill(subtle_fill()),
+                                    .fill(placeholder_fill()),
                             );
                         }
                     }
@@ -2911,8 +2911,8 @@ fn facts_card(
                 .gap(4.0);
             cell = cell.child(
                 text(*k)
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -2925,11 +2925,11 @@ fn facts_card(
                             .max_w(96.0)
                             .h(scaled(14.0))
                             .radius(RADIUS_SMALL)
-                            .fill(subtle_fill()),
+                            .fill(placeholder_fill()),
                     );
                 }
                 Some(val) if val.trim().is_empty() => {
-                    cell = cell.child(text("—").font(type_body()).color(fg_muted()));
+                    cell = cell.child(text("—").font(type_body()).color(fg_secondary()));
                 }
                 Some(val) => {
                     cell = cell.child(
@@ -2949,9 +2949,9 @@ fn facts_card(
         grid = grid.child(r);
     }
 
-    page_card(Some("Details"), None)
+    section(Some("Details"), None)
         .key("sg-facts")
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
         .child(grid)
 }
 
@@ -3026,9 +3026,9 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     });
 
     let verdict_badge = reconcile_spec_fit(fit, specs, show_recommended).and_then(|v| match v {
-        "recommended" => Some(status_badge("Runs at recommended".into(), BadgeTone::Good)),
-        "minimum" => Some(status_badge("Meets minimum".into(), BadgeTone::Neutral)),
-        "below" => Some(status_badge("Below minimum".into(), BadgeTone::Bad)),
+        "recommended" => Some(status_text("Runs at recommended".into(), Tone::Good)),
+        "minimum" => Some(status_text("Meets minimum".into(), Tone::Neutral)),
+        "below" => Some(status_text("Below minimum".into(), Tone::Bad)),
         _ => None,
     });
 
@@ -3040,12 +3040,17 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
         .gap(col_gap)
         .pb(4.0)
         .items_start()
-        .child(text("Part").font(type_small()).color(fg_muted()).w(part_w))
+        .child(
+            text("Part")
+                .font(type_detail())
+                .color(fg_secondary())
+                .w(part_w),
+        )
         .child(
             col().grow(1.0).min_w(0.0).child(
                 text("Minimum")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             ),
@@ -3058,8 +3063,8 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 .min_w(0.0)
                 .child(
                     text("Recommended")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 ),
@@ -3068,8 +3073,8 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     header_row = header_row.child(
         col().grow(1.0).min_w(0.0).child(
             text("This PC")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         ),
@@ -3093,7 +3098,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                         .max_w(88.0)
                         .h(scaled(14.0))
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill()),
+                        .fill(placeholder_fill()),
                 )
             };
             let mut r = row()
@@ -3104,8 +3109,8 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 .items_start()
                 .child(
                     text(*display_part)
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w(part_w)
                         .wrap(),
                 )
@@ -3155,7 +3160,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                         .color(FG)
                         .w_full()
                         .wrap(),
-                    None => text("—").font(type_body()).color(fg_muted()),
+                    None => text("—").font(type_body()).color(fg_secondary()),
                 })
             };
 
@@ -3182,7 +3187,7 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 None => col()
                     .grow(1.0)
                     .min_w(0.0)
-                    .child(text("—").font(type_body()).color(fg_muted())),
+                    .child(text("—").font(type_body()).color(fg_secondary())),
             };
 
             let mut r = row()
@@ -3193,8 +3198,8 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
                 .items_start()
                 .child(
                     text(*display_part)
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w(part_w)
                         .wrap(),
                 )
@@ -3212,14 +3217,14 @@ fn specs_card(game: Option<&StoreGame>, narrow: bool) -> El {
     let body = if specs.is_some() && visible_rows == 0 {
         text("No system requirements listed.")
             .font(type_body())
-            .color(fg_muted())
+            .color(fg_secondary())
     } else {
         rows
     };
 
-    page_card(Some("System requirements"), verdict_badge)
+    section(Some("System requirements"), verdict_badge)
         .key("sg-specs")
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
         .child(body)
 }
 
@@ -3291,7 +3296,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let right_w = (page_w * 0.30).clamp(380.0, 520.0);
     let stack_cols = page_w < 860.0;
 
-    let back_btn = Btn::quiet("sg-back", "Back to Store")
+    let back_btn = Btn::plain("sg-back", "Back to Store")
         .compact()
         .icon(icon_chevron_left(14.0, FG))
         .on_press_tx(|s: &mut AppState, tx| {
@@ -3301,7 +3306,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let has_thumbs = game.is_none()
         || game.is_some_and(|g| g.media.iter().any(media_has_source) || !g.screenshots.is_empty());
     let max_stage_h = media_stage_max_height(s.chrome.window_height, has_thumbs);
-    let left_avail_w = (page_w - PAGE_GUTTER * 2.0 - 20.0 - right_w).max(320.0);
+    let left_avail_w = (page_w - PAGE_X * 2.0 - 20.0 - right_w).max(320.0);
     let est_stage_h = (left_avail_w * 9.0 / 16.0).min(max_stage_h);
     let media_col_h = est_stage_h + if has_thumbs { MEDIA_STRIP_RESERVE } else { 0.0 };
     let right_max_h = media_col_h.max(360.0);
@@ -3312,7 +3317,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         && game.is_none()
     {
         let retry_id = app_id.to_string();
-        page_card(None, None)
+        section(None, None)
             .key("sg-error")
             .role("alert")
             .min_h(280.0)
@@ -3327,7 +3332,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     .wrap(),
             )
             .child(
-                Btn::secondary("sg-retry", "Try again")
+                Btn::quiet("sg-retry", "Try again")
                     .on_press(move |s: &mut AppState| s.store_load_game_full(&retry_id)),
             )
     } else if let Some(g) = game {
@@ -3358,7 +3363,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let top_row = if stack_cols {
         col()
             .w_full()
-            .px(PAGE_GUTTER)
+            .px(PAGE_X)
             .gap(16.0)
             .child(right_col.w_full())
             .child(left_block)
@@ -3367,7 +3372,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .pin(None, Some(0.0), Some(0.0), None)
             .w(right_w)
             .max_h(right_max_h)
-            .child(exo_kit::ExoScrollBar::amoled_scroll_bar(
+            .child(exo_kit::ExoScrollBar::exo_scroll_bar(
                 right_col
                     .w_full()
                     .max_h(right_max_h)
@@ -3385,14 +3390,14 @@ pub fn view(s: &AppState, scale: f32) -> El {
         if !terminal_error {
             inner = inner.min_h(right_max_h);
         }
-        el().w_full().px(PAGE_GUTTER).child(inner)
+        el().w_full().px(PAGE_X).child(inner)
     };
 
     let mut page = col()
         .key(format!("store-game-page-{app_id}"))
         .w_full()
         .fill(BG)
-        .pt(TITLEBAR_HEIGHT + 12.0)
+        .pt(TOP_BAR_H + 12.0)
         .pb(34.0)
         .gap(16.0)
         .on_key(|s: &mut AppState, ev, tx| {
@@ -3430,7 +3435,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         page = page.child(
             col()
                 .w_full()
-                .px(PAGE_GUTTER)
+                .px(PAGE_X)
                 .gap(16.0)
                 .child(facts_card(
                     game,
@@ -3919,7 +3924,7 @@ mod tests {
                 .expect("media stage presented");
             assert!(
                 stage_rect[0] >= 0.0
-                    && stage_rect[1] >= TITLEBAR_HEIGHT
+                    && stage_rect[1] >= TOP_BAR_H
                     && stage_rect[0] + stage_rect[2] <= win_w
                     && stage_rect[1] + stage_rect[3] <= win_h,
                 "media stage must fit inside window without scrolling at {win_w}x{win_h}: {stage_rect:?}"
@@ -3930,7 +3935,7 @@ mod tests {
                 .expect("primary buy button presented");
             assert!(
                 buy_rect[0] >= 0.0
-                    && buy_rect[1] >= TITLEBAR_HEIGHT
+                    && buy_rect[1] >= TOP_BAR_H
                     && buy_rect[0] + buy_rect[2] <= win_w
                     && buy_rect[1] + buy_rect[3] <= win_h,
                 "primary buy button must fit inside window without scrolling at {win_w}x{win_h}: {buy_rect:?}"
@@ -3938,7 +3943,7 @@ mod tests {
 
             let (title_rect, _) = rt.presented("sg-title-555111").expect("title presented");
             assert!(
-                title_rect[1] >= TITLEBAR_HEIGHT && title_rect[1] + title_rect[3] <= win_h,
+                title_rect[1] >= TOP_BAR_H && title_rect[1] + title_rect[3] <= win_h,
                 "title must fit inside window without scrolling at {win_w}x{win_h}: {title_rect:?}"
             );
 
@@ -4744,7 +4749,7 @@ mod tests {
         assert!(fade_rect[1].abs() <= 1.0);
         assert!(fade_rect[2] >= 1295.0);
         assert!(
-            fade_rect[3] >= TITLEBAR_HEIGHT,
+            fade_rect[3] >= TOP_BAR_H,
             "top bar backing must cover full titlebar height: {fade_rect:?}"
         );
 
@@ -4755,7 +4760,7 @@ mod tests {
         assert!(solid_rect[0].abs() <= 1.0);
         assert!(solid_rect[1].abs() <= 1.0);
         assert!(solid_rect[2] >= 1295.0);
-        assert!((solid_rect[3] - TITLEBAR_HEIGHT).abs() <= 0.5);
+        assert!((solid_rect[3] - TOP_BAR_H).abs() <= 0.5);
 
         let (tools_rect, _) = rt
             .presented("titlebar-tools")
@@ -4768,7 +4773,7 @@ mod tests {
                 inst.rect[0] <= 1.0
                     && inst.rect[1] <= 1.0
                     && inst.rect[2] >= 1295.0
-                    && (inst.rect[3] - TITLEBAR_HEIGHT).abs() <= 1.0
+                    && (inst.rect[3] - TOP_BAR_H).abs() <= 1.0
                     && inst.fill[0] <= 0.01
                     && inst.fill[1] <= 0.01
                     && inst.fill[2] <= 0.01
@@ -4800,9 +4805,10 @@ mod tests {
             .instances
             .iter()
             .rposition(|inst| {
-                (inst.rect[0] - about_rect[0]).abs() <= 2.0
-                    && (inst.rect[1] - about_rect[1]).abs() <= 2.0
-                    && (inst.rect[2] - about_rect[2]).abs() <= 2.0
+                inst.rect[0] >= about_rect[0] - 2.0
+                    && inst.rect[1] >= about_rect[1].max(TOP_BAR_H) - 2.0
+                    && inst.rect[0] + inst.rect[2] <= about_rect[0] + about_rect[2] + 2.0
+                    && inst.rect[1] + inst.rect[3] <= about_rect[1] + about_rect[3] + 2.0
             })
             .expect("sg-about draw instance");
         assert!(
@@ -4813,7 +4819,7 @@ mod tests {
             .instances
             .iter()
             .take(fade_idx)
-            .any(|inst| inst.rect[1] < TITLEBAR_HEIGHT - 4.0 && inst.rect[0] > 40.0);
+            .any(|inst| inst.rect[1] < TOP_BAR_H - 4.0 && inst.rect[0] > 40.0);
         assert!(
             scrolled_under_bar,
             "scrolled Store content must actually pass beneath the top bar in this test"
@@ -4826,7 +4832,7 @@ mod tests {
             .instances
             .iter()
             .skip(fade_idx + 1)
-            .any(|inst| inst.rect[1] > TITLEBAR_HEIGHT + 4.0);
+            .any(|inst| inst.rect[1] > TOP_BAR_H + 4.0);
         assert!(
             !page_content_after_fade,
             "only top-bar elements may paint after shell-top-fade"

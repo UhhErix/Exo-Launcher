@@ -9,15 +9,14 @@ use crate::music::{
 use crate::state::AppState;
 use exo_kit::{
     Btn, Chip, ContextMenuSpec, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, ListRow,
-    MenuAnchor, MenuDismissCb, MenuEntry, MenuItem, MenuSubmenuCb, PRESS_SCALE, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE,
-    SPRING_QUICK, SPRING_SMOOTH, SelectTrigger, TRANSPARENT, bad, card_border, chip_row,
-    context_menu_layers, divider, fg_faint, fg_muted, focus_ring_color, glass_still_control_fill,
-    good, hover_fill, icon_chevron_down, icon_chevron_up, icon_close, icon_link, icon_maximize,
-    pressed_fill, qr_code_view, row_extra, scaled, select_trigger, selected_fill,
-    slider_drag_fraction, slider_drag_fraction_vertical, slider_track, slider_track_vertical,
-    subtle_fill, surface_card, switch_pill, type_body, type_control, type_page, type_small,
-    type_title,
+    MOTION_IN, MOTION_OUT, MenuAnchor, MenuDismissCb, MenuEntry, MenuItem, MenuSubmenuCb,
+    PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE,
+    SelectTrigger, TRANSPARENT, bad, chip_row, context_menu_layers, control_fill, divider,
+    fg_secondary, fg_tertiary, focus_ring_color, good, hover_fill, icon_chevron_down,
+    icon_chevron_up, icon_close, icon_link, icon_maximize, placeholder_fill, pressed_fill,
+    qr_code_view, row_extra, scaled, select_trigger, selected_fill, slider_drag_fraction,
+    slider_drag_fraction_vertical, slider_track, slider_track_vertical, switch_pill, type_body,
+    type_control, type_detail, type_page_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerTrack, SpotifyAudio};
 use rune::{
@@ -56,8 +55,8 @@ fn inline_link_btn(label: String, child: El, on_press: impl Fn(&mut AppState) + 
         .center_y()
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .on_press(on_press)
         .child(child)
@@ -100,11 +99,9 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
         .grow(1.0)
         .min_h(0.0)
         .padding(16.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .fill(surface_card())
-        .border(1.0, card_border());
+        .clip_rounded(RADIUS_RAISED);
 
     if let Some(heading) = title {
         panel_col = panel_col.child(
@@ -120,10 +117,10 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
         .key(format!("music-panel-body-{panel:?}"))
         .w_full()
         .pb(24.0)
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)))
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
         .child(content);
 
-    let panel_col = panel_col.child(exo_kit::ExoScrollBar::amoled_scroll_bar(
+    let panel_col = panel_col.child(exo_kit::ExoScrollBar::exo_scroll_bar(
         col()
             .key("music-panel-scroll")
             .grow(1.0)
@@ -145,7 +142,7 @@ pub(crate) fn side_panel(s: &AppState, panel: MusicPanel, scale: f32) -> El {
         .transition(
             Transition::offset(24.0, 0.0)
                 .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
         )
         .child(panel_col)
 }
@@ -159,9 +156,9 @@ fn now_playing_panel(s: &AppState, scale: f32) -> El {
         .or_else(|| pb.map(|p| p.title.as_str()))
         .unwrap_or("Nothing playing");
     let art = if let Some(ref url) = s.media.music_player_image {
-        render_art(s, url, None, RADIUS_CARD, false, scale)
+        render_art(s, url, None, RADIUS_COVER, false, scale)
     } else {
-        render_art_image(s.current_playback_art(scale), None, RADIUS_CARD, false)
+        render_art_image(s.current_playback_art(scale), None, RADIUS_COVER, false)
     };
 
     let mut head_text = col()
@@ -172,10 +169,11 @@ fn now_playing_panel(s: &AppState, scale: f32) -> El {
     head_text = head_text.child(song_artists_row(s, pb, false, false));
 
     let head = row().w_full().gap(10.0).center_y().child(head_text).child(
-        IconBtn::secondary("music-now-immersive", "Immersive", icon_maximize(15.0, FG))
-            .on_press_tx(|s: &mut AppState, tx| {
+        IconBtn::quiet("music-now-immersive", "Immersive", icon_maximize(15.0, FG)).on_press_tx(
+            |s: &mut AppState, tx| {
                 open_music_immersion(s, tx, "music-now-immersive");
-            }),
+            },
+        ),
     );
 
     let mut body = col().w_full().gap(14.0).child(art).child(head);
@@ -211,7 +209,7 @@ fn now_playing_panel(s: &AppState, scale: f32) -> El {
                     ))
                     .w_full()
                     .transition(
-                        Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                        Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
                     )
                     .child(tab_body),
             );
@@ -231,7 +229,7 @@ pub(crate) fn song_artists_row(
     let ink = if on_glass {
         glass_secondary()
     } else {
-        fg_muted()
+        fg_secondary()
     };
     if !s.media.music_player_artists.is_empty() {
         let mut r = row().gap(2.0).flex_wrap().center_y();
@@ -274,15 +272,15 @@ fn related_view(s: &AppState, scale: f32) -> El {
     if s.media.music_related_loading {
         return text("Loading related music…")
             .font(type_body())
-            .color(fg_muted());
+            .color(fg_secondary());
     }
     if s.media.music_related_sections.is_empty() {
         if let Some(ref err) = s.media.music_related_error {
-            return text(err.clone()).font(type_small()).color(bad()).wrap();
+            return text(err.clone()).font(type_detail()).color(bad()).wrap();
         }
         return text("Nothing related to this song")
             .font(type_body())
-            .color(fg_muted());
+            .color(fg_secondary());
     }
     col().w_full().gap(12.0).children(
         s.media
@@ -294,7 +292,11 @@ fn related_view(s: &AppState, scale: f32) -> El {
 }
 
 pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
-    let muted_ink = if large { glass_secondary() } else { fg_muted() };
+    let muted_ink = if large {
+        glass_secondary()
+    } else {
+        fg_secondary()
+    };
     if s.media.music_lyrics_loading {
         return text("Loading lyrics…")
             .font(type_body())
@@ -303,7 +305,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
     }
     if s.media.music_lyrics_lines.is_empty() {
         if let Some(ref err) = s.media.music_lyrics_error {
-            return text(err.clone()).font(type_small()).color(bad()).wrap();
+            return text(err.clone()).font(type_detail()).color(bad()).wrap();
         }
         return text("No lyrics for this song")
             .font(type_body())
@@ -321,7 +323,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
         vec![None; lines.len()]
     };
     let lead_agent = lines.iter().find_map(|l| l.agent.as_deref());
-    let active_large_font = type_page();
+    let active_large_font = type_page_title();
     let idle_large_font = type_title();
     let reduced = s.effective_reduce_motion();
 
@@ -363,7 +365,7 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                         } else {
                             0.85
                         })
-                        .motion(SPRING_SMOOTH)
+                        .motion(MOTION_IN)
                 }));
             list = list.child(dots);
         }
@@ -386,9 +388,9 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
             let c = if !synced || is_active {
                 FG
             } else if is_past {
-                fg_muted()
+                fg_secondary()
             } else {
-                fg_faint()
+                fg_tertiary()
             };
             (c, type_body())
         };
@@ -454,12 +456,12 @@ pub(crate) fn lyrics_view(s: &AppState, large: bool) -> El {
                 .min_h(24.0)
                 .px(if large { 14.0 } else { 6.0 })
                 .py(if large { 8.0 } else { 4.0 })
-                .radius(if large { RADIUS_CARD } else { RADIUS_SMALL })
+                .radius(if large { RADIUS_COVER } else { RADIUS_SMALL })
                 .fill(TRANSPARENT)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_SMOOTH)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_IN)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| s.music_seek_ms(start))
                 .child(line_el);
@@ -496,12 +498,12 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
     let svc = s.media.music_service;
     let mut body = col().w_full().gap(6.0);
     if let Some(ref err) = s.media.music_queue_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        body = body.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     if s.media.music_queue_failed {
         body = body.child(
             text("Couldn’t update the queue. Try again.")
-                .font(type_small())
+                .font(type_detail())
                 .color(bad()),
         );
     }
@@ -511,7 +513,7 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
             body = body.child(
                 text("Loading the queue…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(20.0),
             );
         }
@@ -522,8 +524,8 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
         body = body
             .child(
                 text("Now playing")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .mb(2.0),
             )
             .child(queue_compact_row(s, "music-q-cur", cur, None, scale));
@@ -544,12 +546,12 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
                 } else {
                     "Playing next"
                 })
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
             );
         if moves || can_dequeue {
             head = head.child(
-                Btn::quiet("music-q-clear", "Clear")
+                Btn::plain("music-q-clear", "Clear")
                     .compact()
                     .on_press(|s: &mut AppState| s.music_queue_edit("clearQueue", json!({}))),
             );
@@ -625,8 +627,8 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
     if (autoplay || !switchable) && !q.next.is_empty() {
         body = body.child(
             text("Next up")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .mt(10.0)
                 .mb(2.0),
         );
@@ -685,8 +687,8 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
     if autoplay && !q.autoplayed.is_empty() {
         body = body.child(
             text("Autoplay")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .mt(10.0)
                 .mb(2.0),
         );
@@ -746,7 +748,7 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
         body = body.child(
             text("Nothing queued")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(20.0),
         );
     }
@@ -754,8 +756,8 @@ pub(crate) fn queue_panel(s: &AppState, scale: f32) -> El {
     if svc.has_history() && !s.media.music_queue_history.is_empty() {
         body = body.child(
             text("History")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .mt(14.0)
                 .mb(2.0),
         );
@@ -837,10 +839,10 @@ fn queued_track_row(
         let d_uid = track.uid.clone();
         tools = tools
             .child(
-                IconBtn::quiet(
+                IconBtn::plain(
                     format!("music-q-up-{i}"),
                     format!("Move {} up", track.title),
-                    icon_chevron_up(13.0, fg_muted()),
+                    icon_chevron_up(13.0, fg_secondary()),
                 )
                 .compact()
                 .disabled(up_disabled)
@@ -852,10 +854,10 @@ fn queued_track_row(
                 }),
             )
             .child(
-                IconBtn::quiet(
+                IconBtn::plain(
                     format!("music-q-dn-{i}"),
                     format!("Move {} down", track.title),
-                    icon_chevron_down(13.0, fg_muted()),
+                    icon_chevron_down(13.0, fg_secondary()),
                 )
                 .compact()
                 .disabled(down_disabled)
@@ -871,10 +873,10 @@ fn queued_track_row(
         let rm_uri = track.uri.clone();
         let rm_uid = track.uid.clone();
         tools = tools.child(
-            IconBtn::quiet(
+            IconBtn::plain(
                 format!("music-q-rm-{i}"),
                 format!("Remove {} from the queue", track.title),
-                icon_close(12.0, fg_muted()),
+                icon_close(12.0, fg_secondary()),
             )
             .compact()
             .on_press(move |s: &mut AppState| {
@@ -899,8 +901,8 @@ fn queued_track_row(
         .radius(RADIUS_SMALL)
         .justify_center()
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .on_press(move |s: &mut AppState| {
             s.music_queue_edit("skipTo", json!({ "uri": skip_uri, "uid": skip_uid }));
@@ -913,8 +915,8 @@ fn queued_track_row(
         )
         .child(
             text(track.artist_line())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
         );
 
@@ -932,8 +934,8 @@ fn queued_track_row(
         .gap(6.0)
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_MOVE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_IN)
         .center_y()
         .child(song_btn)
         .child(tools.hover_alone())
@@ -977,8 +979,8 @@ fn queue_compact_row(
                 )
                 .child(
                     text(track.artist_line())
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .truncate(),
                 ),
         );
@@ -993,8 +995,8 @@ fn queue_compact_row(
             .press_scale(ROW_PRESS_SCALE)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .on_press(move |s: &mut AppState| cb(s));
     }
@@ -1004,13 +1006,13 @@ fn queue_compact_row(
 pub(crate) fn devices_panel(s: &AppState) -> El {
     let mut body = col().w_full().gap(6.0);
     if let Some(ref err) = s.media.music_devices_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        body = body.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     if !s.media.music_devices_loaded && s.media.music_devices_error.is_none() {
         return body.child(
             text("Finding devices…")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(20.0),
         );
     }
@@ -1018,7 +1020,7 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
         return body.child(
             text("No devices found")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(20.0),
         );
     }
@@ -1050,13 +1052,13 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
             .py(8.0)
             .radius(RADIUS_SMALL)
             .hover(if dev.active {
-                subtle_fill()
+                placeholder_fill()
             } else {
                 hover_fill()
             })
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .on_press(move |s: &mut AppState| s.music_transfer_device(&id))
             .child(
@@ -1070,7 +1072,12 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
                             .color(if dev.active { good() } else { FG })
                             .truncate(),
                     )
-                    .child(text(sub).font(type_small()).color(fg_muted()).truncate()),
+                    .child(
+                        text(sub)
+                            .font(type_detail())
+                            .color(fg_secondary())
+                            .truncate(),
+                    ),
             );
         if dev.active {
             r = r.fill(selected_fill());
@@ -1083,13 +1090,13 @@ pub(crate) fn devices_panel(s: &AppState) -> El {
 fn friends_panel(s: &AppState, scale: f32) -> El {
     let mut body = col().w_full().gap(8.0);
     if let Some(ref err) = s.media.music_friends_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        body = body.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     if !s.media.music_friends_loaded && s.media.music_friends_error.is_none() {
         return body.child(
             text("Loading friend activity…")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(20.0),
         );
     }
@@ -1097,7 +1104,7 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
         return body.child(
             text("No friend activity")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(20.0),
         );
     }
@@ -1123,25 +1130,25 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
                         .color(FG)
                         .truncate(),
                 )
-                .child(text(when).font(type_small()).color(if is_now {
+                .child(text(when).font(type_detail()).color(if is_now {
                     good()
                 } else {
-                    fg_muted()
+                    fg_secondary()
                 })),
         );
 
         let mut track_row = row().gap(2.0).flex_wrap().center_y().child(inline_link_btn(
             f.track.title.clone(),
             text(f.track.title.clone())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
             move |s: &mut AppState| {
                 s.music_play_uri(&track_uri, ctx_uri.as_deref(), None);
             },
         ));
         if let Some(ref artist) = f.track.artist {
-            track_row = track_row.child(text("·").font(type_small()).color(fg_faint()));
+            track_row = track_row.child(text("·").font(type_detail()).color(fg_tertiary()));
             if !artist.uri.is_empty() {
                 let a_uri = artist.uri.clone();
                 let a_name = artist.name.clone();
@@ -1149,8 +1156,8 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
                 track_row = track_row.child(inline_link_btn(
                     a_name,
                     text(artist.name.clone())
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .truncate(),
                     move |s: &mut AppState| {
                         s.music_open_nav(MusicNav::Collection {
@@ -1164,8 +1171,8 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
             } else {
                 track_row = track_row.child(
                     text(artist.name.clone())
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .truncate(),
                 );
             }
@@ -1186,8 +1193,8 @@ fn friends_panel(s: &AppState, scale: f32) -> El {
             text_col = text_col.child(inline_link_btn(
                 c_name,
                 text(ctx.name.clone())
-                    .font(type_small())
-                    .color(fg_faint())
+                    .font(type_detail())
+                    .color(fg_tertiary())
                     .truncate(),
                 move |s: &mut AppState| {
                     s.music_open_nav(MusicNav::Collection {
@@ -1233,10 +1240,10 @@ fn jam_panel(s: &AppState, scale: f32) -> El {
 fn spotify_jam_section(s: &AppState, scale: f32) -> El {
     let mut c = col().w_full().gap(10.0);
     if let Some(ref err) = s.media.music_jam_error {
-        c = c.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        c = c.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     if !s.media.music_jam_loaded && s.media.music_jam_error.is_none() {
-        return c.child(text("Loading Jam…").font(type_body()).color(fg_muted()));
+        return c.child(text("Loading Jam…").font(type_body()).color(fg_secondary()));
     }
 
     if let Some(ref session) = s.media.music_jam_session {
@@ -1245,7 +1252,7 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
         if !session.link.is_empty() {
             let link = session.link.clone();
             actions = actions.child(
-                Btn::secondary(
+                Btn::quiet(
                     "music-jam-copy",
                     if copied { "Copied" } else { "Copy invite link" },
                 )
@@ -1259,20 +1266,20 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
         if session.owner {
             if s.media.music_jam_end_armed {
                 actions = actions.child(
-                    Btn::danger("music-jam-end-confirm", "End it for everyone?")
+                    Btn::destructive("music-jam-end-confirm", "End it for everyone?")
                         .disabled(s.media.music_jam_busy)
                         .on_press(|s: &mut AppState| s.music_jam_action("jamEnd", json!({}))),
                 );
             } else {
                 actions = actions.child(
-                    Btn::secondary("music-jam-end", "End")
+                    Btn::quiet("music-jam-end", "End")
                         .disabled(s.media.music_jam_busy)
                         .on_press(|s: &mut AppState| s.media.music_jam_end_armed = true),
                 );
             }
         } else {
             actions = actions.child(
-                Btn::secondary("music-jam-leave", "Leave")
+                Btn::quiet("music-jam-leave", "Leave")
                     .disabled(s.media.music_jam_busy)
                     .on_press(|s: &mut AppState| s.music_jam_action("jamLeave", json!({}))),
             );
@@ -1333,7 +1340,12 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
         } else {
             format!("{} listening", session.members.len())
         };
-        c = c.child(text(count_lbl).font(type_small()).color(fg_muted()).mt(4.0));
+        c = c.child(
+            text(count_lbl)
+                .font(type_detail())
+                .color(fg_secondary())
+                .mt(4.0),
+        );
         for (i, m) in session.members.iter().enumerate() {
             let role = if m.host {
                 "Host"
@@ -1361,15 +1373,15 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .child(text(m.name.clone()).font(type_body()).color(FG).truncate())
-                        .child(text(role).font(type_small()).color(fg_muted())),
+                        .child(text(role).font(type_detail()).color(fg_secondary())),
                 );
             if session.can_remove && !m.me && !m.host {
                 let mid = m.id.clone();
                 mrow = mrow.child(
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         format!("music-jam-rm-{i}"),
                         format!("Remove {}", m.name),
-                        icon_close(13.0, fg_muted()),
+                        icon_close(13.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(move |s: &mut AppState| {
@@ -1383,7 +1395,7 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
         c = c.child(
             text("Not available on this account")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     } else {
         c = c
@@ -1394,8 +1406,8 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
             )
             .child(
                 text("Join a Jam")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .mt(6.0),
             )
             .child(
@@ -1411,10 +1423,9 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
                             .gap(6.0)
                             .cursor(Cursor::Text)
                             .radius(RADIUS_PILL)
-                            .fill(glass_still_control_fill())
-                            .border(1.0, card_border())
+                            .fill(control_fill())
                             .center_y()
-                            .child(icon_link(14.0, fg_muted()))
+                            .child(icon_link(14.0, fg_secondary()))
                             .child(
                                 text_input(&s.media.music_jam_join_edit, type_body())
                                     .key("music-jam-join-input")
@@ -1422,7 +1433,7 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
                                     .grow(1.0)
                                     .single_line()
                                     .color(FG)
-                                    .placeholder("Paste a Jam link", fg_muted())
+                                    .placeholder("Paste a Jam link", fg_secondary())
                                     .on_edit(edit_access(|s: &mut AppState| {
                                         s.media.music_jam_join_wrong = false;
                                         &mut s.media.music_jam_join_edit
@@ -1431,7 +1442,7 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
                             ),
                     )
                     .child(
-                        Btn::secondary("music-jam-join-btn", "Join")
+                        Btn::quiet("music-jam-join-btn", "Join")
                             .disabled(
                                 s.media.music_jam_busy
                                     || s.media.music_jam_join_edit.text.trim().is_empty(),
@@ -1442,7 +1453,7 @@ fn spotify_jam_section(s: &AppState, scale: f32) -> El {
         if s.media.music_jam_join_wrong {
             c = c.child(
                 text("That isn’t a Jam link. Paste the whole link someone shared.")
-                    .font(type_small())
+                    .font(type_detail())
                     .color(bad())
                     .wrap(),
             );
@@ -1456,8 +1467,8 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
     if titled {
         c = c.child(
             text("Listen along")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .mt(4.0),
         );
     }
@@ -1512,17 +1523,17 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
                         )
                         .child(
                             text(status_text)
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(if along.status == ListenAlongStatus::Failed {
                                     bad()
                                 } else {
-                                    fg_muted()
+                                    fg_secondary()
                                 })
                                 .wrap(),
                         ),
                 )
                 .child(
-                    Btn::secondary("music-listen-along-stop", "Stop listening along")
+                    Btn::quiet("music-listen-along-stop", "Stop listening along")
                         .compact()
                         .on_press(|s: &mut AppState| s.stop_listen_along(None)),
                 ),
@@ -1572,14 +1583,14 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
         c = c.child(
             text("Sign in to Discord in Exo to listen along with friends")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .wrap(),
         );
     } else if others.is_empty() && along.status == ListenAlongStatus::Off {
         c = c.child(
             text("No friends are listening right now")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .wrap(),
         );
     } else {
@@ -1620,10 +1631,15 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
                                     .color(FG)
                                     .truncate(),
                             )
-                            .child(text(sub).font(type_small()).color(fg_muted()).truncate()),
+                            .child(
+                                text(sub)
+                                    .font(type_detail())
+                                    .color(fg_secondary())
+                                    .truncate(),
+                            ),
                     )
                     .child(
-                        Btn::secondary(format!("music-along-listen-{i}"), "Listen")
+                        Btn::quiet(format!("music-along-listen-{i}"), "Listen")
                             .compact()
                             .on_press(move |s: &mut AppState| {
                                 s.start_listen_along(f_click.clone(), r_click.clone());
@@ -1638,13 +1654,13 @@ fn listen_along_section(s: &AppState, titled: bool, scale: f32) -> El {
 fn credits_panel(s: &AppState) -> El {
     let mut body = col().w_full().gap(12.0);
     if let Some(ref err) = s.media.music_credits_error {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        body = body.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     if s.media.music_credits_loading {
         return body.child(
             text("Loading credits…")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(16.0),
         );
     }
@@ -1652,27 +1668,27 @@ fn credits_panel(s: &AppState) -> El {
         return body.child(
             text("No credits for this song")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .py(16.0),
         );
     };
     if let Some(ref t) = data.title
         && !t.is_empty()
     {
-        body = body.child(text(t.clone()).font(type_small()).color(fg_muted()));
+        body = body.child(text(t.clone()).font(type_detail()).color(fg_secondary()));
     }
     if data.groups.is_empty() {
         body = body.child(
             text("No credits for this song")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     }
     for group in &data.groups {
         let mut sec = col().w_full().gap(4.0).child(
             text(group.role.clone())
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
         for p in &group.people {
             let mut r = row().w_full().gap(4.0).flex_wrap().center_y();
@@ -1700,8 +1716,8 @@ fn credits_panel(s: &AppState) -> El {
             {
                 r = r.child(
                     text(format!("· {roles}"))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 );
             }
             sec = sec.child(r);
@@ -1713,8 +1729,8 @@ fn credits_panel(s: &AppState) -> El {
     {
         body = body.child(
             text(format!("Sources: {src}"))
-                .font(type_small())
-                .color(fg_faint())
+                .font(type_detail())
+                .color(fg_tertiary())
                 .wrap(),
         );
     }
@@ -1725,7 +1741,7 @@ fn sound_panel(s: &AppState) -> El {
     let svc = s.media.music_service;
     let mut body = col().w_full();
     if let Some(ref err) = s.media.music_sound_failed {
-        body = body.child(text(err.clone()).font(type_small()).color(bad()).mb(6.0));
+        body = body.child(text(err.clone()).font(type_detail()).color(bad()).mb(6.0));
     }
     let mut rows: Vec<El> = Vec::new();
     if svc.has_audio() {
@@ -1781,11 +1797,11 @@ fn sound_panel(s: &AppState) -> El {
 fn service_quality_section(s: &AppState) -> El {
     if s.media.music_sound_qualities.is_empty() {
         if let Some(ref err) = s.media.music_sound_error {
-            return text(err.clone()).font(type_small()).color(bad()).wrap();
+            return text(err.clone()).font(type_detail()).color(bad()).wrap();
         }
         return text("Loading audio quality…")
             .font(type_body())
-            .color(fg_muted())
+            .color(fg_secondary())
             .py(8.0);
     }
     let cur = s
@@ -1810,12 +1826,12 @@ fn service_quality_section(s: &AppState) -> El {
 fn collect_spotify_sound_rows(s: &AppState, rows: &mut Vec<El>) {
     let Some(ref audio) = s.media.music_sound_spotify else {
         if let Some(ref err) = s.media.music_sound_error {
-            rows.push(text(err.clone()).font(type_small()).color(bad()).wrap());
+            rows.push(text(err.clone()).font(type_detail()).color(bad()).wrap());
         } else if s.media.music_sound_loading {
             rows.push(
                 text("Loading sound settings…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(8.0),
             );
         }
@@ -1885,9 +1901,7 @@ fn collect_spotify_sound_rows(s: &AppState, rows: &mut Vec<El>) {
         cf_block = cf_block.child(
             row_extra(crossfade_slider(s, cf_sec))
                 .key("music-sound-crossfade-extra")
-                .transition(
-                    Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
-                ),
+                .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT))),
         );
     }
     rows.push(cf_block);
@@ -1997,7 +2011,7 @@ fn collect_spotify_sound_rows(s: &AppState, rows: &mut Vec<El>) {
                 row_extra(spotify_eq_bands(s, audio, filters))
                     .key("music-sound-eq-extra")
                     .transition(
-                        Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                        Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
                     ),
             );
         }
@@ -2075,7 +2089,7 @@ fn spotify_eq_bands(
                 .key(format!("music-eq-band-{i}"))
                 .items_center()
                 .gap(6.0)
-                .child(text(gain_txt).font(type_small()).color(fg_muted()))
+                .child(text(gain_txt).font(type_detail()).color(fg_secondary()))
                 .child(exo_kit::slider_range(
                     slider_track_vertical(
                         slider_key.clone(),
@@ -2121,7 +2135,7 @@ fn spotify_eq_bands(
                         );
                     },
                 ))
-                .child(text(hz_txt).font(type_small()).color(fg_muted()))
+                .child(text(hz_txt).font(type_detail()).color(fg_secondary()))
         }))
 }
 
@@ -2132,9 +2146,7 @@ fn choice_btn(s: &AppState, key: &str, aria_label: &str, label: &str, menu: Musi
         .as_ref()
         .is_some_and(|m| std::mem::discriminant(m) == std::mem::discriminant(&menu));
     select_trigger(
-        SelectTrigger::new(key, aria_label, label)
-            .flat(true)
-            .open(is_open),
+        SelectTrigger::new(key, aria_label, label).open(is_open),
         move |s: &mut AppState, _| {
             if s.media
                 .music_menu
@@ -2147,7 +2159,7 @@ fn choice_btn(s: &AppState, key: &str, aria_label: &str, label: &str, menu: Musi
             }
         },
     )
-    .hover_motion(SPRING_QUICK, SPRING_BASE)
+    .hover_motion(MOTION_IN, MOTION_OUT)
     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
 }
 

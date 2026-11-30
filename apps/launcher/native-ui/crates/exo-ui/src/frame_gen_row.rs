@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use exo_kit::{
-    Btn, Chip, FG, RADIUS_CARD, RADIUS_PILL, ROW_GAP, ROW_INNER_MIN_H, ROW_PAD_Y, SPRING_QUICK,
-    bad, card_border, chip_row, fg_muted, float_line, glass_still_panel_fill, good, icon_check,
-    subtle_fill, type_control, type_section, type_small, warn,
+    Btn, CONTROL_H, Chip, FG, MOTION_OUT, RADIUS_COVER, RADIUS_PILL, ROW_GAP, ROW_PAD_Y, bad,
+    chip_row, fg_secondary, good, hairline, icon_check, placeholder_fill, raised, type_control,
+    type_detail, type_section, warn,
 };
 use exo_rpc::{FrameGenRoute, Game, GameFrameGen};
 use rune::{El, SpringPair, Transition, col, el, row, text};
@@ -61,7 +61,7 @@ pub fn route_short_label(route: Option<&FrameGenRoute>) -> String {
 
 pub fn summary_for(state: Option<&GameFrameGen>) -> (String, rune::Color) {
     let Some(fg) = state else {
-        return ("Checking frame generation…".into(), fg_muted());
+        return ("Checking frame generation…".into(), fg_secondary());
     };
     if !fg.ok && fg.routes.is_empty() {
         let msg = fg
@@ -88,7 +88,7 @@ pub fn summary_for(state: Option<&GameFrameGen>) -> (String, rune::Color) {
     } else if fg.good {
         good()
     } else {
-        fg_muted()
+        fg_secondary()
     };
     (curly(word), color)
 }
@@ -197,20 +197,18 @@ pub fn view(s: &AppState, game: &Game) -> El {
         .child(
             text(display_sub_text)
                 .key("gp-fg-word")
-                .font(type_small())
+                .font(type_detail())
                 .color(sub_color)
                 .w_full()
                 .wrap()
-                .transition(
-                    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
-                ),
+                .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))),
         );
     if let Some(note) = offline_note {
         left = left.child(
             text(note)
                 .key("gp-fg-note")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -219,7 +217,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
         left = left.child(
             text(curly(err))
                 .key("gp-fg-error")
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -234,9 +232,8 @@ pub fn view(s: &AppState, game: &Game) -> El {
             .gap(6.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_panel_fill())
-            .border(1.0, card_border())
-            .transition(Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)))
+            .fill(raised())
+            .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
             .child(icon_check(12.0, good()))
             .child(text(label).font(type_control()).color(FG))
     });
@@ -293,13 +290,12 @@ pub fn view(s: &AppState, game: &Game) -> El {
             .px(12.0)
             .py(10.0)
             .gap(10.0)
-            .radius(RADIUS_CARD)
-            .fill(subtle_fill())
-            .border(1.0, card_border())
+            .radius(RADIUS_COVER)
+            .fill(placeholder_fill())
             .child(
                 text(curly(&pending.warning))
                     .key("gp-fg-risk-warning")
-                    .font(type_small())
+                    .font(type_detail())
                     .color(warn())
                     .w_full()
                     .wrap(),
@@ -311,14 +307,13 @@ pub fn view(s: &AppState, game: &Game) -> El {
                     .flex_wrap()
                     .center_y()
                     .child(
-                        Btn::secondary("gp-fg-risk-cancel", "Cancel")
+                        Btn::quiet("gp-fg-risk-cancel", "Cancel")
                             .compact()
                             .disabled(s.frame_gen_busy)
                             .on_press(|st: &mut AppState| st.cancel_game_frame_gen_risk()),
                     )
                     .child(
-                        Btn::danger("gp-fg-risk-confirm", "Turn on frame generation")
-                            .armed(true)
+                        Btn::destructive("gp-fg-risk-confirm", "Turn on frame generation")
                             .compact()
                             .disabled(s.frame_gen_busy)
                             .on_press(|st: &mut AppState| st.confirm_game_frame_gen_risk()),
@@ -331,11 +326,11 @@ pub fn view(s: &AppState, game: &Game) -> El {
         .w_full()
         .py(ROW_PAD_Y)
         .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .child(
             row()
                 .w_full()
-                .min_h(ROW_INNER_MIN_H)
+                .min_h(CONTROL_H)
                 .gap(ROW_GAP)
                 .justify_between()
                 .center_y()

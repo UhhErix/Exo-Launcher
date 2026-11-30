@@ -4,8 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use exo_kit::{
-    BadgeTone, FG, SPRING_BASE, SPRING_QUICK, bad, fg_muted, status_badge, type_small, type_title,
-    warn,
+    FG, MOTION_IN, MOTION_OUT, Tone, bad, fg_secondary, status_text, type_detail, type_title, warn,
 };
 use exo_power_guard::backends::nvidia::try_set_nvidia_power_limit_w;
 use exo_power_guard::guard::{
@@ -631,32 +630,32 @@ fn format_headline_metrics(snap: &GpuSnapshot) -> String {
     parts.join(" · ")
 }
 
-fn format_throttle_badge(flags: u32) -> (String, BadgeTone) {
+fn format_throttle_badge(flags: u32) -> (String, Tone) {
     if flags & THROTTLE_HW_POWER_BRAKE != 0 {
-        return ("Power brake".into(), BadgeTone::Bad);
+        return ("Power brake".into(), Tone::Bad);
     }
     if flags & THROTTLE_HW_THERMAL != 0 {
-        return ("Thermal limit".into(), BadgeTone::Bad);
+        return ("Thermal limit".into(), Tone::Bad);
     }
     if flags & THROTTLE_CURRENT_LIMIT != 0 {
-        return ("Current limit".into(), BadgeTone::Warn);
+        return ("Current limit".into(), Tone::Warn);
     }
     if flags & THROTTLE_SW_THERMAL != 0 {
-        return ("Warm".into(), BadgeTone::Warn);
+        return ("Warm".into(), Tone::Warn);
     }
     if flags & THROTTLE_SW_POWER_CAP != 0 {
-        return ("Power cap".into(), BadgeTone::Neutral);
+        return ("Power cap".into(), Tone::Neutral);
     }
-    ("None".into(), BadgeTone::Good)
+    ("None".into(), Tone::Good)
 }
 
-fn power_guard_status(pg: &PowerGuardUiState) -> (&'static str, BadgeTone) {
+fn power_guard_status(pg: &PowerGuardUiState) -> (&'static str, Tone) {
     match pg.live.evaluation.as_ref().map(|e| e.severity) {
-        Some(Severity::Warning) => ("Warning", BadgeTone::Warn),
-        Some(Severity::Critical) => ("Critical", BadgeTone::Bad),
-        Some(Severity::Normal) if pg.live.sidecar_running => ("Watching", BadgeTone::Good),
-        _ if pg.sidecar_missing => ("Unavailable", BadgeTone::Warn),
-        _ => ("On", BadgeTone::Good),
+        Some(Severity::Warning) => ("Warning", Tone::Warn),
+        Some(Severity::Critical) => ("Critical", Tone::Bad),
+        Some(Severity::Normal) if pg.live.sidecar_running => ("Watching", Tone::Good),
+        _ if pg.sidecar_missing => ("Unavailable", Tone::Warn),
+        _ => ("On", Tone::Good),
     }
 }
 
@@ -840,7 +839,7 @@ fn trace_shape(series: &[Option<f64>], (lo, hi): (f64, f64), marks: &[usize]) ->
 
 #[cfg_attr(not(test), allow(dead_code))]
 fn swap_value() -> Transition {
-    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -852,8 +851,8 @@ fn reading_view(r: Reading) -> El {
         .gap(4.0)
         .child(
             text(r.label)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
         )
         .child(
@@ -870,8 +869,8 @@ fn reading_view(r: Reading) -> El {
                 )
                 .children(r.note.map(|n| {
                     text(n)
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .truncate()
                         .min_w(0.0)
                         .pb(2.0)
@@ -913,17 +912,17 @@ pub(crate) fn gpu_tile_warning(pg: &PowerGuardUiState) -> Option<(bool, String)>
     }
     if let Some(ref snap) = pg.live.snapshot {
         let (word, tone) = format_throttle_badge(snap.throttle_flags);
-        if matches!(tone, BadgeTone::Bad) {
+        if matches!(tone, Tone::Bad) {
             return Some((true, format!("{word} active")));
         }
-        if matches!(tone, BadgeTone::Warn) {
+        if matches!(tone, Tone::Warn) {
             return Some((false, format!("{word} active")));
         }
     }
     None
 }
 
-pub(crate) fn status_summary(pg: &PowerGuardUiState) -> (&'static str, BadgeTone) {
+pub(crate) fn status_summary(pg: &PowerGuardUiState) -> (&'static str, Tone) {
     power_guard_status(pg)
 }
 
@@ -936,18 +935,16 @@ pub(crate) fn card_view(s: &AppState) -> El {
         .snapshot
         .as_ref()
         .map(|snap| format_throttle_badge(snap.throttle_flags))
-        .filter(|(_, tone)| !matches!(tone, BadgeTone::Good));
+        .filter(|(_, tone)| !matches!(tone, Tone::Good));
 
     let mut badges = row().gap(6.0).center_y();
     if let Some((word, tone)) = throttle {
-        badges = badges.child(status_badge(word, tone));
+        badges = badges.child(status_text(word, tone));
     }
     badges = badges.child(
-        status_badge(status_word.into(), status_tone)
+        status_text(status_word.into(), status_tone)
             .key(format!("exo-ai-power-guard-status-{status_word}"))
-            .transition(
-                Transition::scale(0.94).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
-            ),
+            .transition(Transition::scale(0.94).springs(SpringPair::new(MOTION_IN, MOTION_OUT))),
     );
 
     let mut card = exo_card("exo-ai-power-guard-card")
@@ -959,8 +956,8 @@ pub(crate) fn card_view(s: &AppState) -> El {
         .child(
             text(POWER_GUARD_PROMISE)
                 .key("exo-ai-power-guard-what")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap(),
         );
 
@@ -983,7 +980,7 @@ pub(crate) fn card_view(s: &AppState) -> El {
     {
         card = card.child(
             text(first.message.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(if ev.severity == Severity::Critical {
                     bad()
                 } else {
@@ -1007,7 +1004,7 @@ pub(crate) fn card_view(s: &AppState) -> El {
     }
 
     if let Some(ref note) = pg.live.last_action_note {
-        card = card.child(text(note.clone()).font(type_small()).color(FG).wrap());
+        card = card.child(text(note.clone()).font(type_detail()).color(FG).wrap());
     }
 
     card
@@ -1026,12 +1023,12 @@ pub(crate) fn view(s: &AppState) -> El {
         "Power guard",
         detail,
         None,
-        status_badge(status_word.into(), status_tone),
+        status_text(status_word.into(), status_tone),
     ));
     if let Some((critical, msg)) = gpu_tile_warning(pg) {
         wrap = wrap.child(
             text(msg)
-                .font(type_small())
+                .font(type_detail())
                 .color(if critical { bad() } else { warn() })
                 .w_full()
                 .wrap()
@@ -1055,7 +1052,7 @@ pub(crate) fn view(s: &AppState) -> El {
     if let Some(ref note) = pg.live.last_action_note {
         wrap = wrap.child(
             text(note.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
                 .w_full()
                 .wrap()

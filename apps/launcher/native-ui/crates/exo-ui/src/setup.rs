@@ -6,15 +6,14 @@ use crate::settings_state::{
 };
 use crate::state::{AppState, HostStatus, Room};
 use exo_kit::{
-    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    Switch, TRANSPARENT, amoled_card, bad, exo_mark, fg_faint, fg_muted, focus_ring_color,
-    glass_control_fill, glass_panel, glass_rim_bottom, glass_rim_top, good, hairline, hover_fill,
-    icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad, icon_headphones,
-    icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music, icon_search,
-    icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition, pressed_fill,
-    progress_bar_fill, scaled, scrim_fill, store_logo_or_fallback, subtle_fill, type_body,
-    type_first_run, type_page, type_small, type_title,
+    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT, PRESS_SCALE,
+    PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, Switch, TRANSPARENT, bad,
+    exo_mark, fg_secondary, fg_tertiary, floating_panel, focus_ring_color, good, hairline,
+    hover_fill, icon_chat, icon_check, icon_chevron_left, icon_close, icon_gamepad,
+    icon_headphones, icon_keyboard, icon_library, icon_microphone, icon_mouse, icon_music,
+    icon_search, icon_settings, icon_shield, icon_sparkles, icon_store, modal_card_transition,
+    on_art_fill, placeholder_fill, pressed_fill, progress_bar_fill, scaled, scrim_fill,
+    store_logo_or_fallback, type_body, type_detail, type_page_title, type_title,
 };
 use rune::{
     Align, Color, Cursor, El, ScrollFade, ScrollSpec, Side, SpringPair, SurfaceFit, Transition,
@@ -662,14 +661,14 @@ fn track_cell(s: &AppState, i: usize) -> El {
     } else {
         match state {
             StageState::Done => Some(("Done", good().alpha(0.16), good())),
-            StageState::Skipped => Some(("Skipped", fg_faint().alpha(0.2), fg_muted())),
+            StageState::Skipped => Some(("Skipped", fg_tertiary().alpha(0.2), fg_secondary())),
             StageState::Pending => None,
         }
     };
     let (dot_fill, dot_text) = match state {
         StageState::Done => (good(), BG),
         _ if current => (FG, PRIMARY_FG),
-        _ => (fg_faint().alpha(0.18), fg_muted()),
+        _ => (fg_tertiary().alpha(0.18), fg_secondary()),
     };
     let dot = el()
         .size(22.0, 22.0)
@@ -680,13 +679,13 @@ fn track_cell(s: &AppState, i: usize) -> El {
             icon_check(12.0, dot_text)
         } else {
             text(format!("{}", i + 1))
-                .font(type_small())
+                .font(type_detail())
                 .color(dot_text)
         });
     let title_color = if current || state == StageState::Done {
         FG
     } else {
-        fg_muted()
+        fg_secondary()
     };
     let mut title_row = row().w_full().min_w(0.0).gap(6.0).center_y().child(
         text(STAGE_TITLES[i])
@@ -703,7 +702,7 @@ fn track_cell(s: &AppState, i: usize) -> El {
                 .radius(RADIUS_PILL)
                 .fill(fill)
                 .center_y()
-                .child(text(label).font(type_small()).color(color)),
+                .child(text(label).font(type_detail()).color(color)),
         );
     }
     let labels = col()
@@ -714,8 +713,8 @@ fn track_cell(s: &AppState, i: usize) -> El {
         .child(title_row)
         .child(
             text(stage_sub(s, i))
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
         );
     let content = row()
@@ -739,7 +738,7 @@ fn track_cell(s: &AppState, i: usize) -> El {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .fill(FG)
                 .matched("setup-stage-underline")
-                .motion(SPRING_MOVE),
+                .motion(MOTION_IN),
         );
     }
     col()
@@ -760,8 +759,8 @@ fn track_cell(s: &AppState, i: usize) -> El {
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(move |s: &mut AppState| s.setup_go(i))
         .child(content)
         .child(underline)
@@ -794,11 +793,11 @@ fn track(s: &AppState) -> El {
                 .center_y()
                 .child(exo_mark(18.0, FG))
                 .child(text("Exo").font(type_body()).color(FG))
-                .child(text("Setup").font(type_body()).color(fg_muted())),
+                .child(text("Setup").font(type_body()).color(fg_secondary())),
         )
         .child(tabs)
         .child(
-            Btn::secondary("setup-track-skip", "Skip setup")
+            Btn::quiet("setup-track-skip", "Skip setup")
                 .on_press(|s: &mut AppState| s.setup_skip_all())
                 .ml(12.0),
         );
@@ -816,17 +815,17 @@ fn pill(label: impl Into<String>, tint: Color, color: Color) -> El {
             .radius(RADIUS_PILL)
             .fill(tint)
             .center_y()
-            .child(text(label.into()).font(type_small()).color(color)),
+            .child(text(label.into()).font(type_detail()).color(color)),
     )
 }
 
 fn device_glyph(dev: &exo_rpc::PeripheralCard, size: f32) -> El {
     match dev.kind.as_str() {
-        "keyboard" => icon_keyboard(size, fg_muted()),
-        "controller" => icon_gamepad(size, fg_muted()),
-        "audio" if is_microphone(dev) => icon_microphone(size, fg_muted()),
-        "audio" => icon_headphones(size, fg_muted()),
-        _ => icon_mouse(size, fg_muted()),
+        "keyboard" => icon_keyboard(size, fg_secondary()),
+        "controller" => icon_gamepad(size, fg_secondary()),
+        "audio" if is_microphone(dev) => icon_microphone(size, fg_secondary()),
+        "audio" => icon_headphones(size, fg_secondary()),
+        _ => icon_mouse(size, fg_secondary()),
     }
 }
 
@@ -884,8 +883,13 @@ fn stat_cell(value: String, caption: String) -> El {
         .px(18.0)
         .py(14.0)
         .gap(4.0)
-        .child(text(value).font(type_page()).color(FG).wrap())
-        .child(text(caption).font(type_small()).color(fg_muted()).wrap())
+        .child(text(value).font(type_page_title()).color(FG).wrap())
+        .child(
+            text(caption)
+                .font(type_detail())
+                .color(fg_secondary())
+                .wrap(),
+        )
 }
 
 fn cover_pool(s: &AppState, scale: f32, installed_only: bool) -> Vec<rune::Image> {
@@ -916,7 +920,7 @@ fn mosaic(s: &AppState, scale: f32) -> El {
                 .w_full()
                 .h(380.0)
                 .radius(RADIUS_SMALL)
-                .fill(fg_faint().alpha(0.12));
+                .fill(fg_tertiary().alpha(0.12));
             if !covers.is_empty() {
                 cover = cover.pixels_fit(covers[idx % covers.len()].pixels(), SurfaceFit::Fill);
             }
@@ -992,11 +996,11 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .child(exo_mark(26.0, FG))
                 .child(pill("Local scan complete", good().alpha(0.16), good())),
         )
-        .child(text("Welcome to Exo").font(type_first_run()).color(FG))
+        .child(text("Welcome to Exo").font(type_page_title()).color(FG))
         .child(
             text("Your installed games, store accounts, connected gear and PC defaults, ready in one continuous flow.")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .wrap(),
         )
         .child(stats)
@@ -1009,7 +1013,7 @@ fn welcome(s: &AppState, scale: f32) -> El {
                         .on_press(|s: &mut AppState| s.setup_next()),
                 )
                 .child(
-                    Btn::secondary("setup-welcome-skip", "Skip setup")
+                    Btn::quiet("setup-welcome-skip", "Skip setup")
                         .on_press(|s: &mut AppState| s.setup_skip_all()),
                 ),
         );
@@ -1023,7 +1027,7 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .gap(6.0)
                 .center_y()
                 .radius(RADIUS_PILL)
-                .fill(glass_control_fill())
+                .fill(on_art_fill())
                 .child(store_logo_or_fallback(id, 14.0))
                 .child(
                     text(format!(
@@ -1031,7 +1035,7 @@ fn welcome(s: &AppState, scale: f32) -> El {
                         exo_rpc::types::store_label(id),
                         store_count(s, id)
                     ))
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG),
                 ),
         );
@@ -1060,12 +1064,12 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .padding(10.0)
                 .gap(6.0)
                 .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
+                .fill(on_art_fill())
                 .child(media)
-                .child(text(dev.name.clone()).font(type_small()).color(FG).wrap()),
+                .child(text(dev.name.clone()).font(type_detail()).color(FG).wrap()),
         );
     }
-    let found = glass_panel("setup-found", 470.0)
+    let found = floating_panel("setup-found", 470.0)
         .pin(None, None, Some(24.0), Some(24.0))
         .padding(20.0)
         .gap(14.0)
@@ -1075,7 +1079,7 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .justify_between()
                 .center_y()
                 .child(text("Found on this PC").font(type_body()).color(FG))
-                .child(pill("Read-only", fg_faint().alpha(0.2), fg_muted())),
+                .child(pill("Read-only", fg_tertiary().alpha(0.2), fg_secondary())),
         )
         .child(found_chips)
         .child(device_row)
@@ -1088,8 +1092,8 @@ fn welcome(s: &AppState, scale: f32) -> El {
                 .child(icon_shield(14.0, good()))
                 .child(
                     text("Nothing downloads, installs, or changes on your PC or hardware until you confirm.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .wrap()
                         .grow(1.0)
                         .min_w(0.0),
@@ -1116,7 +1120,11 @@ fn store_row(s: &AppState, id: &str) -> El {
             good(),
         )
     } else {
-        pill("Not found on this PC", fg_faint().alpha(0.2), fg_muted())
+        pill(
+            "Not found on this PC",
+            fg_tertiary().alpha(0.2),
+            fg_secondary(),
+        )
     };
     row()
         .w_full()
@@ -1144,8 +1152,8 @@ fn store_row(s: &AppState, id: &str) -> El {
                     } else {
                         "Install or sign in there, then run setup again".into()
                     })
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .wrap(),
                 ),
         )
@@ -1158,7 +1166,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
     let day = backup_day_label(&offer.day, &today);
     let busy = s.wp4.restore_busy;
     let held = s.wp4.restore_held;
-    let mut card = amoled_card(RADIUS_CARD)
+    let mut card = col()
         .key("setup-restore-card")
         .w_full()
         .padding(18.0)
@@ -1168,8 +1176,8 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
             text(format!(
                 "Exo found a backup from {day}: your settings, library folders, collections, custom covers, playtime and notes. You sign in again afterward."
             ))
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .wrap(),
         );
     let mut actions = row().gap(8.0).center_y();
@@ -1182,7 +1190,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
     actions = actions.child(restore_btn);
     if !held {
         actions = actions.child(
-            Btn::secondary("setup-restore-decline", "Start fresh")
+            Btn::quiet("setup-restore-decline", "Start fresh")
                 .disabled(busy)
                 .on_press(|s: &mut AppState| s.wp4_decline_backup_offer()),
         );
@@ -1191,8 +1199,8 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
     if let Some(ref msg) = s.wp4.restore_message {
         card = card.child(
             text(msg.text.clone())
-                .font(type_small())
-                .color(if msg.error { bad() } else { fg_muted() })
+                .font(type_detail())
+                .color(if msg.error { bad() } else { fg_secondary() })
                 .wrap(),
         );
     }
@@ -1218,7 +1226,7 @@ fn setup_apps_card(s: &AppState) -> El {
         let btn = if selected {
             Btn::primary(format!("setup-music-{id}"), label)
         } else {
-            Btn::secondary(format!("setup-music-{id}"), label)
+            Btn::quiet(format!("setup-music-{id}"), label)
         }
         .icon(store_logo_or_fallback(logo, 15.0))
         .checked(selected)
@@ -1227,7 +1235,7 @@ fn setup_apps_card(s: &AppState) -> El {
         .grow(1.0);
         tiles = tiles.child(btn);
     }
-    let mut card = amoled_card(RADIUS_CARD)
+    let mut card = col()
         .key("setup-apps-card")
         .w_full()
         .padding(18.0)
@@ -1235,7 +1243,7 @@ fn setup_apps_card(s: &AppState) -> El {
         .child(text("Music").font(type_body()).color(FG))
         .child(tiles);
     if let Some(ref err) = s.wp4.web_prefs_error {
-        card = card.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        card = card.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
     card
 }
@@ -1252,7 +1260,7 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
     if shown.is_empty() && !has_junk {
         return None;
     }
-    let mut card = amoled_card(RADIUS_CARD)
+    let mut card = col()
         .key("setup-cleanup-card")
         .w_full()
         .padding(18.0)
@@ -1276,7 +1284,7 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
         let id = app.id.clone();
         let name = app.name.clone();
         let ctrl = if gone {
-            text("Removed").font(type_small()).color(good())
+            text("Removed").font(type_detail()).color(good())
         } else if confirming {
             let question = if app.installed {
                 "Remove app?"
@@ -1287,13 +1295,12 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
                 .gap(6.0)
                 .center_y()
                 .child(
-                    Btn::secondary(format!("setup-clean-cancel-{id}"), "Cancel")
+                    Btn::quiet(format!("setup-clean-cancel-{id}"), "Cancel")
                         .on_press(|s: &mut AppState| s.wp4.replaced_confirm = None),
                 )
                 .child(
-                    Btn::danger(format!("setup-clean-go-{id}"), question)
+                    Btn::destructive(format!("setup-clean-go-{id}"), question)
                         .aria_label(format!("{question} {}", app.name))
-                        .armed(true)
                         .disabled(busy_other)
                         .on_press(move |s: &mut AppState| {
                             s.wp4_remove_replaced_app(id.clone(), name.clone())
@@ -1307,10 +1314,10 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
             };
             let mut r = row().gap(8.0).center_y();
             if app.installed && !amount.is_empty() {
-                r = r.child(text(amount).font(type_small()).color(fg_muted()));
+                r = r.child(text(amount).font(type_detail()).color(fg_secondary()));
             }
             r.child(
-                Btn::danger(format!("setup-clean-{id}"), label)
+                Btn::destructive(format!("setup-clean-{id}"), label)
                     .aria_label(format!("{label} {}", app.name))
                     .disabled(busy_other)
                     .on_press(move |s: &mut AppState| {
@@ -1322,12 +1329,12 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
             .grow(1.0)
             .min_w(0.0)
             .gap(2.0)
-            .child(text(app.name.clone()).font(type_small()).color(FG));
+            .child(text(app.name.clone()).font(type_detail()).color(FG));
         if let Some(d) = detail {
-            left = left.child(text(d).font(type_small()).color(fg_muted()).wrap());
+            left = left.child(text(d).font(type_detail()).color(fg_secondary()).wrap());
         }
         if let Some(e) = err {
-            left = left.child(text(e.clone()).font(type_small()).color(bad()).wrap());
+            left = left.child(text(e.clone()).font(type_detail()).color(bad()).wrap());
         }
         card = card.child(
             row()
@@ -1346,31 +1353,34 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
             .grow(1.0)
             .min_w(0.0)
             .gap(2.0)
-            .child(text("Junk files").font(type_small()).color(FG));
+            .child(text("Junk files").font(type_detail()).color(FG));
         if s.wp4.junk_done.is_none() {
-            left = left.child(text(total.clone()).font(type_small()).color(fg_muted()));
+            left = left.child(
+                text(total.clone())
+                    .font(type_detail())
+                    .color(fg_secondary()),
+            );
         }
         if let Some(ref err) = s.wp4.junk_error {
-            left = left.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+            left = left.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
         }
         let ctrl = if let Some(ref done) = s.wp4.junk_done {
-            text(done.clone()).font(type_small()).color(good())
+            text(done.clone()).font(type_detail()).color(good())
         } else if s.wp4.junk_confirm {
             row()
                 .gap(6.0)
                 .center_y()
                 .child(
-                    Btn::secondary("setup-junk-cancel", "Cancel")
+                    Btn::quiet("setup-junk-cancel", "Cancel")
                         .on_press(|s: &mut AppState| s.wp4.junk_confirm = false),
                 )
                 .child(
-                    Btn::danger("setup-junk-go", format!("Delete {total}?"))
-                        .armed(true)
+                    Btn::destructive("setup-junk-go", format!("Delete {total}?"))
                         .disabled(s.wp4.junk_busy)
                         .on_press(|s: &mut AppState| s.wp4_clean_setup_junk()),
                 )
         } else {
-            Btn::danger("setup-junk-clean", "Clean")
+            Btn::destructive("setup-junk-clean", "Clean")
                 .disabled(s.wp4.junk_busy)
                 .on_press(|s: &mut AppState| s.wp4.junk_confirm = true)
         };
@@ -1412,7 +1422,7 @@ fn accounts(s: &AppState) -> El {
         })
         .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(
-            amoled_card(RADIUS_CARD)
+            col()
                 .key("setup-account-card")
                 .w_full()
                 .padding(18.0)
@@ -1427,7 +1437,7 @@ fn accounts(s: &AppState) -> El {
 
     if clients_offered(s.pc.clients.as_ref(), s.wp4.clients_failed) {
         side = side.child(
-            amoled_card(RADIUS_CARD)
+            col()
                 .key("setup-clients-card")
                 .w_full()
                 .padding(18.0)
@@ -1463,11 +1473,11 @@ fn accounts(s: &AppState) -> El {
                     stick_bottom: false,
                 })
                 .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
-                .child(text("Accounts & stores").font(type_page()).color(FG))
+                .child(text("Accounts & stores").font(type_page_title()).color(FG))
                 .child(
                     text("Exo reads each store’s library from this PC. Sign-ins happen only when you press their button.")
                         .font(type_body())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .wrap(),
                 )
                 .child(list),
@@ -1504,18 +1514,18 @@ fn bay(s: &AppState, i: usize, dev: &exo_rpc::PeripheralCard, fact_rows: usize, 
                 .justify_between()
                 .gap(12.0)
                 .center_y()
-                .child(text(label).font(type_small()).color(fg_muted()))
-                .child(text(value).font(type_small()).color(FG)),
+                .child(text(label).font(type_detail()).color(fg_secondary()))
+                .child(text(value).font(type_detail()).color(FG)),
         );
     }
     let maker_model = device_maker_model(dev);
     let mut head = row().w_full().justify_between().center_y().child(
         text(format!("{:02} · {}", i + 1, dev.kind))
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
     );
     if let Some(conn) = dev.connection.clone().filter(|c| !c.is_empty()) {
-        head = head.child(pill(conn, fg_faint().alpha(0.2), fg_muted()));
+        head = head.child(pill(conn, fg_tertiary().alpha(0.2), fg_secondary()));
     }
     let id = dev.id.clone();
     col()
@@ -1532,13 +1542,12 @@ fn bay(s: &AppState, i: usize, dev: &exo_rpc::PeripheralCard, fact_rows: usize, 
         .min_w(0.0)
         .padding(18.0)
         .gap(10.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .fill(BG)
-        .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(move |s: &mut AppState| s.setup_open_device(id.clone()))
         .child(head)
         .child(media)
@@ -1546,8 +1555,8 @@ fn bay(s: &AppState, i: usize, dev: &exo_rpc::PeripheralCard, fact_rows: usize, 
         .child(text(dev.name.clone()).font(type_body()).color(FG).wrap())
         .child(
             text(maker_model)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap()
                 .min_h(18.0),
         )
@@ -1568,7 +1577,7 @@ fn devices(s: &AppState, scale: f32) -> El {
                 "No devices found on this PC yet. Connect one, then press Continue."
             })
             .font(type_body())
-            .color(fg_muted()),
+            .color(fg_secondary()),
         )
     } else {
         let mut bays = row().w_full().grow(1.0).gap(16.0);
@@ -1590,11 +1599,11 @@ fn devices(s: &AppState, scale: f32) -> El {
         .pt(28.0)
         .pb(24.0)
         .gap(18.0)
-        .child(text("Devices").font(type_page()).color(FG))
+        .child(text("Devices").font(type_page_title()).color(FG))
         .child(
             text("Exo checked these on this PC. Each one opens its own settings, where nothing is written until you confirm.")
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .wrap(),
         )
         .child(body)
@@ -1605,7 +1614,11 @@ fn fact(label: &str, value: String) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(3.0)
-        .child(text(label.to_string()).font(type_small()).color(fg_muted()))
+        .child(
+            text(label.to_string())
+                .font(type_detail())
+                .color(fg_secondary()),
+        )
         .child(text(value).font(type_body()).color(FG).wrap())
 }
 
@@ -1620,9 +1633,9 @@ fn spec_card(key: &'static str, title: &str, name: String, tag: String, facts: V
         .center_y()
         .child(text(title.to_string()).font(type_body()).color(FG));
     if !tag.is_empty() {
-        head = head.child(pill(tag, fg_faint().alpha(0.2), fg_muted()));
+        head = head.child(pill(tag, fg_tertiary().alpha(0.2), fg_secondary()));
     }
-    amoled_card(RADIUS_CARD)
+    col()
         .key(key)
         .grow(1.0)
         .min_w(0.0)
@@ -1722,9 +1735,9 @@ fn pc_cards(s: &AppState) -> El {
         .center_y()
         .child(text("Storage").font(type_body()).color(FG));
     if !disk_tag.is_empty() {
-        disk_head = disk_head.child(pill(disk_tag, fg_faint().alpha(0.2), fg_muted()));
+        disk_head = disk_head.child(pill(disk_tag, fg_tertiary().alpha(0.2), fg_secondary()));
     }
-    let mut disk = amoled_card(RADIUS_CARD)
+    let mut disk = col()
         .key("setup-card-disk")
         .grow(1.0)
         .min_w(0.0)
@@ -1737,8 +1750,8 @@ fn pc_cards(s: &AppState) -> El {
         disk = disk.child(
             text(format!("{free:.0} GB free of {total:.0} GB"))
                 .key("setup-disk-free")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     let net_name = about
@@ -1788,8 +1801,8 @@ fn pc_defaults(s: &AppState) -> El {
     if tuning_items.is_empty() {
         list = list.child(
             text("Checking Windows settings…")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
     for item in tuning_items.iter() {
@@ -1809,8 +1822,8 @@ fn pc_defaults(s: &AppState) -> El {
                         .child(text(item.label.clone()).font(type_body()).color(FG).wrap())
                         .child(
                             text(item.detail.clone())
-                                .font(type_small())
-                                .color(fg_muted())
+                                .font(type_detail())
+                                .color(fg_secondary())
                                 .wrap(),
                         ),
                 )
@@ -1823,7 +1836,7 @@ fn pc_defaults(s: &AppState) -> El {
     }
     let count = picks.len();
     let total = tuning_items.len();
-    let panel = glass_panel("setup-picks", 560.0)
+    let panel = floating_panel("setup-picks", 560.0)
         .padding(22.0)
         .gap(12.0)
         .child(
@@ -1834,14 +1847,14 @@ fn pc_defaults(s: &AppState) -> El {
                 .child(text("Selected optimizations").font(type_body()).color(FG))
                 .child(pill(
                     format!("{count} of {total}"),
-                    fg_faint().alpha(0.2),
+                    fg_tertiary().alpha(0.2),
                     FG,
                 )),
         )
         .child(
             text("Toggle each item. Nothing runs until you click Apply.")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap(),
         )
         .child(list)
@@ -1852,7 +1865,7 @@ fn pc_defaults(s: &AppState) -> El {
                 .justify_between()
                 .center_y()
                 .child(
-                    Btn::secondary("setup-picks-later", "Skip for now")
+                    Btn::quiet("setup-picks-later", "Skip for now")
                         .on_press(|s: &mut AppState| s.setup_skip_stage()),
                 )
                 .child(
@@ -1874,13 +1887,13 @@ fn pc_defaults(s: &AppState) -> El {
                 .gap(16.0)
                 .child(
                     text("Best defaults for this PC")
-                        .font(type_page())
+                        .font(type_page_title())
                         .color(FG),
                 )
                 .child(
                     text("Live readings from this PC. Every change is reversible in Exo AI.")
                         .font(type_body())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .wrap(),
                 )
                 .child(pc_cards(s)),
@@ -1903,7 +1916,7 @@ fn tour_stage(s: &AppState, scale: f32) -> El {
                 .min_w(0.0)
                 .h_full()
                 .radius(RADIUS_SMALL)
-                .fill(fg_faint().alpha(0.12));
+                .fill(fg_tertiary().alpha(0.12));
             if !covers.is_empty() {
                 let img = &covers[(line_idx * 8 + col_idx) % covers.len()];
                 cover = cover.pixels_fit(img.pixels(), SurfaceFit::Fill);
@@ -1929,18 +1942,18 @@ fn tour_stage(s: &AppState, scale: f32) -> El {
                             .radius(RADIUS_PILL)
                             .fill(FG)
                             .center_y()
-                            .child(text("Last played").font(type_small()).color(BG)),
+                            .child(text("Last played").font(type_detail()).color(BG)),
                     ),
                 )
-                .child(text(hero_name).font(type_first_run()).color(FG))
+                .child(text(hero_name).font(type_page_title()).color(FG))
                 .child(
                     text(format!(
                         "{} installed · {}",
                         installed_count(s),
                         count_word(stores_count(s), "store", "stores"),
                     ))
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
                 ),
         )
         .child(
@@ -1954,35 +1967,40 @@ fn tour_stage(s: &AppState, scale: f32) -> El {
                 .child(grid),
         );
     let first = TOUR_STEPS[0];
-    let card = glass_panel("setup-tour-coach", 408.0)
+    let card = floating_panel("setup-tour-coach", 408.0)
         .pin(None, Some(20.0), Some(24.0), None)
         .padding(20.0)
         .gap(14.0)
-        .child(text(first.title).font(type_page()).color(FG).wrap())
-        .child(text(first.body).font(type_body()).color(fg_muted()).wrap())
+        .child(text(first.title).font(type_page_title()).color(FG).wrap())
+        .child(
+            text(first.body)
+                .font(type_body())
+                .color(fg_secondary())
+                .wrap(),
+        )
         .child(
             row()
                 .w_full()
                 .h(40.0)
                 .px(12.0)
                 .radius(RADIUS_SMALL)
-                .fill(glass_control_fill())
+                .fill(on_art_fill())
                 .center_y()
                 .justify_between()
                 .child(
                     text("Interactive room tour")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
                 .child(pill(
                     format!("1 / {}", TOUR_STEPS.len()),
-                    fg_faint().alpha(0.2),
-                    fg_muted(),
+                    fg_tertiary().alpha(0.2),
+                    fg_secondary(),
                 )),
         )
         .child(
             row().w_full().justify_end().center_y().child(
-                Btn::secondary("setup-tour-skip", "Skip tour")
+                Btn::quiet("setup-tour-skip", "Skip tour")
                     .on_press(|s: &mut AppState| s.setup_skip_stage()),
             ),
         );
@@ -2002,7 +2020,11 @@ fn done_fact(label: &str, value: String) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(6.0)
-        .child(text(label.to_string()).font(type_small()).color(fg_muted()))
+        .child(
+            text(label.to_string())
+                .font(type_detail())
+                .color(fg_secondary()),
+        )
         .child(
             row()
                 .w_full()
@@ -2054,7 +2076,7 @@ fn done(s: &AppState, scale: f32) -> El {
                 .min_w(0.0),
         );
         if let Some(conn) = dev.connection.clone().filter(|c| !c.is_empty()) {
-            name_row = name_row.child(pill(conn, fg_faint().alpha(0.2), fg_muted()));
+            name_row = name_row.child(pill(conn, fg_tertiary().alpha(0.2), fg_secondary()));
         }
         let maker_model = device_maker_model(dev);
         let sub = if maker_model.is_empty() {
@@ -2068,15 +2090,14 @@ fn done(s: &AppState, scale: f32) -> El {
                 .min_w(0.0)
                 .padding(16.0)
                 .gap(8.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(BG)
-                .border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
                 .child(media)
                 .child(name_row)
-                .child(text(sub).font(type_small()).color(fg_muted()).wrap()),
+                .child(text(sub).font(type_detail()).color(fg_secondary()).wrap()),
         );
     }
-    let facts = glass_panel("setup-done-facts", 470.0)
+    let facts = floating_panel("setup-done-facts", 470.0)
         .padding(20.0)
         .gap(18.0)
         .child(
@@ -2128,11 +2149,11 @@ fn done(s: &AppState, scale: f32) -> El {
             good().alpha(0.16),
             good(),
         ))
-        .child(text(title).font(type_first_run()).color(FG))
+        .child(text(title).font(type_page_title()).color(FG))
         .child(
             text(done_summary(s))
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .wrap(),
         )
         .child(
@@ -2144,7 +2165,7 @@ fn done(s: &AppState, scale: f32) -> El {
                         .on_press(|s: &mut AppState| s.setup_finish(Room::Library)),
                 )
                 .child(
-                    Btn::secondary("setup-done-devices", "Open Devices")
+                    Btn::quiet("setup-done-devices", "Open Devices")
                         .on_press(|s: &mut AppState| s.setup_finish(Room::Devices)),
                 ),
         );
@@ -2170,25 +2191,25 @@ fn done(s: &AppState, scale: f32) -> El {
             } else {
                 "Nothing is left to set up. Settings › Setup stays available."
             })
-            .font(type_small())
-            .color(fg_muted()),
+            .font(type_detail())
+            .color(fg_secondary()),
         )
         .child(
             row()
                 .gap(10.0)
                 .center_y()
                 .child(
-                    Btn::secondary("setup-done-replay", "Replay interactive tour")
+                    Btn::quiet("setup-done-replay", "Replay interactive tour")
                         .on_press(|s: &mut AppState| s.start_tour()),
                 )
                 .child(
-                    Btn::secondary("setup-done-settings", "Settings › Setup")
+                    Btn::quiet("setup-done-settings", "Settings › Setup")
                         .on_press(|s: &mut AppState| s.setup_finish(Room::Settings)),
                 ),
         );
     if has_skipped {
         footer = footer.child(
-            Btn::secondary("setup-done-resume", "Resume skipped steps")
+            Btn::quiet("setup-done-resume", "Resume skipped steps")
                 .on_press(|s: &mut AppState| s.setup_resume()),
         );
     }
@@ -2261,19 +2282,18 @@ fn footer(s: &AppState) -> El {
     };
     let mut actions = row().gap(10.0).center_y();
     if stage > 0 && stage < DONE_STAGE {
-        actions = actions.child(
-            Btn::secondary("setup-back", "Go back").on_press(|s: &mut AppState| s.setup_back()),
-        );
+        actions = actions
+            .child(Btn::quiet("setup-back", "Go back").on_press(|s: &mut AppState| s.setup_back()));
     }
     if stage < TOUR_STAGE {
         actions = actions.child(
-            Btn::secondary("setup-skip-step", "Skip step")
+            Btn::quiet("setup-skip-step", "Skip step")
                 .on_press(|s: &mut AppState| s.setup_skip_stage()),
         );
     }
     if stage == TOUR_STAGE {
         actions = actions.child(
-            Btn::secondary("setup-skip-tour-step", "Skip live tour")
+            Btn::quiet("setup-skip-tour-step", "Skip live tour")
                 .on_press(|s: &mut AppState| s.setup_skip_stage()),
         );
     }
@@ -2298,7 +2318,7 @@ fn footer(s: &AppState) -> El {
             row()
                 .gap(8.0)
                 .center_y()
-                .child(text(note).font(type_small()).color(fg_muted())),
+                .child(text(note).font(type_detail()).color(fg_secondary())),
         )
         .child(actions)
 }
@@ -2323,7 +2343,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
                     .w_full()
                     .h_full()
                     .transition(
-                        Transition::opacity().springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                        Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
                     )
                     .child(body),
             ),
@@ -2374,9 +2394,13 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         .center()
         .child(tour_step_icon(spec.icon));
 
-    let close_btn = IconBtn::quiet("exo-tour-close", "Skip tour", icon_close(14.0, fg_muted()))
-        .compact()
-        .on_press(|s: &mut AppState| s.finish_tour());
+    let close_btn = IconBtn::plain(
+        "exo-tour-close",
+        "Skip tour",
+        icon_close(14.0, fg_secondary()),
+    )
+    .compact()
+    .on_press(|s: &mut AppState| s.finish_tour());
 
     let header = row()
         .w_full()
@@ -2393,12 +2417,15 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         )
         .child(
             text(format!("{} / {}", step_idx + 1, total))
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
         .child(close_btn);
 
-    let body = text(spec.body).font(type_body()).color(fg_muted()).wrap();
+    let body = text(spec.body)
+        .font(type_body())
+        .color(fg_secondary())
+        .wrap();
 
     let meta = (spec.shortcut.is_some() || spec.hint.is_some()).then(|| {
         let mut r = row().w_full().gap(8.0).center_y();
@@ -2407,17 +2434,16 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
                 el().h(24.0)
                     .px(8.0)
                     .radius(RADIUS_PILL)
-                    .fill(subtle_fill())
-                    .border(1.0, hairline())
+                    .fill(placeholder_fill())
                     .center()
-                    .child(text(sc).font(type_small()).color(FG)),
+                    .child(text(sc).font(type_detail()).color(FG)),
             );
         }
         if let Some(hint) = spec.hint {
             r = r.child(
                 text(hint)
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .grow(1.0)
                     .min_w(0.0)
                     .wrap(),
@@ -2456,8 +2482,8 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
                 .fill(TRANSPARENT)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .on_press(move |s: &mut AppState| s.tour_go(idx))
                 .child(
                     el().size(dot_sz, dot_sz)
@@ -2467,14 +2493,14 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         );
     }
 
-    let skip_btn = Btn::secondary("exo-tour-skip", "Skip tour")
+    let skip_btn = Btn::quiet("exo-tour-skip", "Skip tour")
         .compact()
         .on_press(|s: &mut AppState| s.finish_tour());
 
     let mut actions = row().gap(8.0).center_y();
     if !is_first {
         actions = actions.child(
-            Btn::secondary("exo-tour-back", "Go back")
+            Btn::quiet("exo-tour-back", "Go back")
                 .compact()
                 .icon(icon_chevron_left(14.0, FG))
                 .on_press(|s: &mut AppState| s.tour_back()),
@@ -2501,20 +2527,20 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
         .child(skip_btn)
         .child(actions);
 
-    let mut card = exo_kit::apply_glass_over(
+    let mut card = exo_kit::material(
         col()
             .key("exo-tour-card")
             .w(scaled(408.0))
             .role("dialog")
             .label(spec.title)
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
+            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .padding(20.0)
             .gap(14.0)
-            .motion(SPRING_MOVE)
+            .motion(MOTION_IN)
             .transition(modal_card_transition())
             .modal(false, |s: &mut AppState| s.finish_tour())
             .modal_scrim(scrim_color)
@@ -2523,8 +2549,8 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
             .children(meta)
             .child(dots)
             .child(footer),
-        exo_kit::ExoGlass::Panel,
-        exo_kit::GlassBackdrop::Black,
+        exo_kit::Material::Raised,
+        exo_kit::Ground::Void,
     );
 
     let positioned = if let Some((anchor_key, align)) = spec.anchor {
@@ -2542,7 +2568,7 @@ pub fn tour_layers(s: &AppState) -> Vec<El> {
 
 pub fn return_bar(s: &AppState) -> El {
     let stage = s.setup.return_to.unwrap_or(2).min(STAGES - 1);
-    glass_panel("setup-return", 300.0)
+    floating_panel("setup-return", 300.0)
         .pin(None, Some(76.0), Some(24.0), None)
         .h(48.0)
         .px(16.0)
@@ -2551,11 +2577,11 @@ pub fn return_bar(s: &AppState) -> El {
         .transition(
             Transition::offset(0.0, 8.0)
                 .combined(Transition::opacity())
-                .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
         )
         .child(
             text(format!("Setup paused on {}", STAGE_TITLES[stage]))
-                .font(type_small())
+                .font(type_detail())
                 .color(FG),
         )
         .child(

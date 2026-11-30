@@ -4,20 +4,17 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, InputMode, OpenDropdown};
 use exo_kit::{
-    BadgeTone, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow,
-    RADIUS_PANEL, RADIUS_SMALL, ROW_CONTROL_GAP, ROW_PRESS_SCALE, SPRING_BASE, SPRING_QUICK,
-    SelectTrigger, Switch, TRANSPARENT, bad, fg_muted, float_line, focus_ring_color, good,
-    hover_fill, icon_chevron_right, list_card, modal_host, pressed_fill, scaled, select_trigger,
-    status_badge, type_body, type_section, type_small, type_title,
+    Btn, CONTROL_GAP, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ListRow, MOTION_IN,
+    MOTION_OUT, Material, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SelectTrigger, Switch,
+    TRANSPARENT, Tone, bad, fg_secondary, focus_ring_color, good, hairline, hover_fill,
+    icon_chevron_right, list_section, modal_host, pressed_fill, scaled, select_trigger,
+    status_text, type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::Game;
 use rune::{Cursor, El, SpringPair, Transition, col, el, row, text};
 
 fn game_glass_card() -> El {
-    exo_kit::amoled_card(RADIUS_PANEL)
-        .w_full()
-        .min_w(0.0)
-        .clip_rounded(RADIUS_PANEL)
+    col().w_full().min_w(0.0).clip_rounded(RADIUS_RAISED)
 }
 
 fn word_color(word: &LineWord) -> rune::Color {
@@ -26,7 +23,7 @@ fn word_color(word: &LineWord) -> rune::Color {
     } else if word.good {
         good()
     } else {
-        fg_muted()
+        fg_secondary()
     }
 }
 
@@ -39,7 +36,7 @@ fn word_text(word: &LineWord) -> String {
 }
 
 fn word_transition() -> Transition {
-    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
 }
 
 fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El {
@@ -55,7 +52,7 @@ fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El
         copy = copy.child(
             text(txt.clone())
                 .key(format!("{name}-word-{txt}"))
-                .font(type_small())
+                .font(type_detail())
                 .color(word_color(&w))
                 .w_full()
                 .wrap()
@@ -65,7 +62,7 @@ fn perf_reading_row(name: &str, word: Option<LineWord>, right: Option<El>) -> El
     el().w_full()
         .py(6.0)
         .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .child(
             row()
                 .w_full()
@@ -113,7 +110,7 @@ fn perf_action_row(
         copy = copy.child(
             text(q.to_string())
                 .key(format!("{key}-word-armed"))
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
                 .w_full()
                 .wrap()
@@ -124,7 +121,7 @@ fn perf_action_row(
         copy = copy.child(
             text(txt.clone())
                 .key(format!("{key}-word-{txt}"))
-                .font(type_small())
+                .font(type_detail())
                 .color(word_color(&w))
                 .w_full()
                 .wrap()
@@ -157,14 +154,14 @@ fn perf_action_row(
         } else {
             Cursor::Pointer
         })
-        .motion(SPRING_QUICK);
+        .motion(MOTION_OUT);
     if !disabled {
         btn = btn
             .press_on_down()
             .press_scale(ROW_PRESS_SCALE)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .on_press_tx(on_press);
     } else {
@@ -174,7 +171,7 @@ fn perf_action_row(
     el().w_full()
         .py(6.0)
         .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], float_line())
+        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .child(
             row()
                 .w_full()
@@ -197,7 +194,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 word: Some(LineWord::working("Checking")),
                 disabled: false,
                 armed_question: None,
-                trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
+                trailing_icon: Some(icon_chevron_right(14.0, fg_secondary())),
                 control: None,
             },
             |st, _| st.open_game_perf_sheet(GamePerfSheet::Upscalers),
@@ -223,7 +220,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 word: Some(word),
                 disabled: false,
                 armed_question: None,
-                trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
+                trailing_icon: Some(icon_chevron_right(14.0, fg_secondary())),
                 control: None,
             },
             |st, _| st.open_game_perf_sheet(GamePerfSheet::Upscalers),
@@ -244,7 +241,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 word: shader_word(sh),
                 disabled: false,
                 armed_question: None,
-                trailing_icon: Some(icon_chevron_right(14.0, fg_muted())),
+                trailing_icon: Some(icon_chevron_right(14.0, fg_secondary())),
                 control: None,
             },
             |st, _| st.open_game_perf_sheet(GamePerfSheet::Shaders),
@@ -303,7 +300,7 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 }
             });
             let right = if off {
-                Btn::secondary("gp-hdr-turn-on", "Turn on HDR")
+                Btn::quiet("gp-hdr-turn-on", "Turn on HDR")
                     .compact()
                     .disabled(s.game_page.hdr_busy)
                     .on_press(|st: &mut AppState| st.turn_on_hdr_for_games())
@@ -317,7 +314,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                     SelectTrigger::new("gp-hdr-select", "HDR while playing", mode_label)
                         .open(s.open_dropdown == Some(OpenDropdown::GameHdrMode))
                         .disabled(s.game_page.hdr_busy)
-                        .flat(true)
                         .gamepad_focus(gamepad_focus),
                     |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameHdrMode),
                 )
@@ -461,7 +457,6 @@ pub fn performance_card(s: &AppState, game: &Game) -> El {
                 SelectTrigger::new("gp-intel-fg-select", "XeSS frame generation", label)
                     .open(s.open_dropdown == Some(OpenDropdown::GameIntelFrameGen))
                     .disabled(s.game_page.gpu_busy)
-                    .flat(true)
                     .gamepad_focus(gamepad_focus),
                 |st: &mut AppState, _| st.toggle_dropdown(OpenDropdown::GameIntelFrameGen),
             );
@@ -517,8 +512,8 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
 
     let mut body_items: Vec<El> = vec![
         text(game.title.clone())
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
     ];
@@ -527,7 +522,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
         body_items.push(
             text("Checking upscaler files in this game…")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         );
     } else if let Some(d) = dlss {
         if d.ok == Some(false) {
@@ -537,12 +532,12 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
             } else {
                 msg
             };
-            body_items.push(text(err).font(type_small()).color(bad()).w_full().wrap());
+            body_items.push(text(err).font(type_detail()).color(bad()).w_full().wrap());
         } else if d.items.is_empty() {
             body_items.push(
                 text("No upscaler files were found in this game.")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -611,7 +606,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                                     m.file_name
                                 ),
                             };
-                            (explain, "Mod in use", BadgeTone::Neutral)
+                            (explain, "Mod in use", Tone::Neutral)
                         }
                         (Some(m), None) => {
                             let mod_name = crate::game_actions::plain_upscaler_mod_name(
@@ -622,7 +617,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                                 Some(mn) => format!("{cur} · {} · Provided by {mn}", m.file_name),
                                 None => format!("{cur} · {}", m.file_name),
                             };
-                            (explain, "Mod", BadgeTone::Neutral)
+                            (explain, "Mod", Tone::Neutral)
                         }
                         _ => {
                             let detail =
@@ -634,26 +629,26 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                                     _ => format!("{cur} · {}", primary.file_name),
                                 };
                             let (badge_text, tone) = match primary.state.as_deref() {
-                                Some("outdated") => ("Update available", BadgeTone::Warn),
-                                Some("current" | "newer") => ("Up to date", BadgeTone::Good),
-                                _ => ("Found", BadgeTone::Neutral),
+                                Some("outdated") => ("Update available", Tone::Warn),
+                                Some("current" | "newer") => ("Up to date", Tone::Good),
+                                _ => ("Found", Tone::Neutral),
                             };
                             (detail, badge_text, tone)
                         }
                     };
                     ListRow::new(name)
                         .detail(Some(&detail))
-                        .control(status_badge(badge_text.into(), tone))
+                        .control(status_text(badge_text.into(), tone))
                         .build()
                 })
                 .collect();
-            body_items.push(list_card(None, None, rows));
+            body_items.push(list_section(None, None, rows));
         }
 
         if view.locked && view.consent.as_deref() != Some("never") {
             let ac = view.anti_cheat_name.as_deref().unwrap_or("anti-cheat");
             let gid_allow = gid.clone();
-            body_items.push(list_card(
+            body_items.push(list_section(
                 None,
                 None,
                 vec![
@@ -662,7 +657,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
                             "Exo leaves upscaler files untouched in protected games unless you allow updates.",
                         ))
                         .control(
-                            Btn::secondary("gp-upscalers-allow", "Allow upscaler updates")
+                            Btn::quiet("gp-upscalers-allow", "Allow upscaler updates")
                                 .compact()
                                 .disabled(game.is_running || busy.is_some())
                                 .busy(consenting)
@@ -682,7 +677,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
         {
             body_items.push(
                 text(note.text.clone())
-                    .font(type_small())
+                    .font(type_detail())
                     .color(if note.bad { bad() } else { good() })
                     .w_full()
                     .wrap(),
@@ -696,20 +691,20 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
         .w_full()
         .px(20.0)
         .py(14.0)
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .justify_end()
         .center_y();
     if can_restore {
         let gid_r = gid.clone();
         footer = footer.child(
-            Btn::secondary("gp-upscalers-restore", "Restore original files")
+            Btn::quiet("gp-upscalers-restore", "Restore original files")
                 .disabled(game.is_running || busy.is_some())
                 .busy(restoring)
                 .on_press(move |st: &mut AppState| st.dlss_restore_game(&gid_r)),
         );
     }
     footer = footer.child(
-        Btn::secondary("gp-upscalers-done", "Close upscaler settings")
+        Btn::quiet("gp-upscalers-done", "Close upscaler settings")
             .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
     );
     if can_update {
@@ -727,7 +722,7 @@ fn upscalers_sheet(s: &AppState, game: &Game) -> El {
     })
     .title("Upscalers")
     .return_focus("gp-perf-upscalers")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(scaled(540.0))
     .max_h(scaled(620.0))
     .footer(footer);
@@ -747,10 +742,10 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
         .map(|w| w.text)
         .unwrap_or_else(|| "Checking…".into());
     let badge_tone = match sh.map(|x| x.state.as_str()) {
-        Some("warmed") => BadgeTone::Good,
-        Some("stale") => BadgeTone::Warn,
-        Some("error") => BadgeTone::Bad,
-        _ => BadgeTone::Neutral,
+        Some("warmed") => Tone::Good,
+        Some("stale") => Tone::Warn,
+        Some("error") => Tone::Bad,
+        _ => Tone::Neutral,
     };
     let estimate =
         s.pc.shader_games
@@ -787,17 +782,17 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
 
     let mut body_items: Vec<El> = vec![
         text(game.title.clone())
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .wrap(),
-        list_card(
+        list_section(
             None,
             None,
             vec![
                 ListRow::new("Shader cache")
                     .detail(Some(&detail))
-                    .control(status_badge(status_word, badge_tone))
+                    .control(status_text(status_word, badge_tone))
                     .build(),
             ],
         ),
@@ -808,7 +803,7 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
     {
         body_items.push(
             text(note.text.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(if note.bad { bad() } else { good() })
                 .w_full()
                 .wrap(),
@@ -820,11 +815,11 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
         .w_full()
         .px(20.0)
         .py(14.0)
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .justify_end()
         .center_y()
         .child(
-            Btn::secondary("gp-shaders-done", "Close shader settings")
+            Btn::quiet("gp-shaders-done", "Close shader settings")
                 .on_press(|st: &mut AppState| st.close_game_perf_sheet()),
         );
     if can_compile {
@@ -841,7 +836,7 @@ fn shaders_sheet(s: &AppState, game: &Game) -> El {
     })
     .title("Shaders")
     .return_focus("gp-perf-shaders")
-    .surface(ExoGlass::Sheet)
+    .material(Material::Raised)
     .width(scaled(500.0))
     .max_h(scaled(520.0))
     .footer(footer);
@@ -932,7 +927,7 @@ mod tests {
     #[test]
     #[ignore]
     fn render_qa_d_proofs() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
 
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
@@ -940,12 +935,11 @@ mod tests {
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
             let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

@@ -1,8 +1,8 @@
 use crate::pc_state::SettingsSection;
 use crate::state::{AppState, Room};
 use exo_kit::{
-    ExoGlass, FG, GAP, RADIUS_PILL, RADIUS_SMALL, SPRING_BASE, SPRING_QUICK, fg_muted,
-    icon_gamepad, selected_fill, type_small,
+    FG, GAP, MOTION_IN, MOTION_OUT, Material, RADIUS_PILL, RADIUS_SMALL, fg_secondary,
+    icon_gamepad, selected_fill, type_detail,
 };
 use rune::{El, SpringPair, Transition, el, row, text};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -251,11 +251,11 @@ pub fn bar_view(s: &AppState) -> El {
 
     let bar_transition = Transition::offset(0.0, 8.0)
         .combined(Transition::opacity())
-        .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK));
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT));
 
     let backdrop = crate::shell::top_bar_backdrop(s);
     if s.chrome.gamepad_paused {
-        return exo_kit::apply_glass_over(
+        return exo_kit::material(
             row()
                 .key("gamepad-bar")
                 .role("complementary")
@@ -270,10 +270,10 @@ pub fn bar_view(s: &AppState) -> El {
                 .child(icon_gamepad(14.0, FG))
                 .child(
                     text("Controller Lab · navigation paused · Esc to exit")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
-            ExoGlass::Bar,
+            Material::Bar,
             backdrop,
         );
     }
@@ -294,7 +294,7 @@ pub fn bar_view(s: &AppState) -> El {
         s.room
     };
     let hints = hints_for(detected, room, overlay_open);
-    exo_kit::apply_glass_over(
+    exo_kit::material(
         row()
             .key("gamepad-bar")
             .role("complementary")
@@ -317,11 +317,11 @@ pub fn bar_view(s: &AppState) -> El {
                             .radius(RADIUS_SMALL)
                             .fill(selected_fill())
                             .center()
-                            .child(text(keys).font(type_small()).color(FG)),
+                            .child(text(keys).font(type_detail()).color(FG)),
                     )
-                    .child(text(label).font(type_small()).color(fg_muted()))
+                    .child(text(label).font(type_detail()).color(fg_secondary()))
             })),
-        ExoGlass::Bar,
+        Material::Bar,
         backdrop,
     )
 }

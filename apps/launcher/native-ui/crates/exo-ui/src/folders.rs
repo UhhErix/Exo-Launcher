@@ -5,15 +5,14 @@ use crate::library_state::{
 };
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort};
 use exo_kit::{
-    BG, Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, FOLDER_COLOR_IDS, IconBtn,
-    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET,
-    RADIUS_SMALL, SPRING_BASE, SPRING_FLIGHT, SPRING_MOVE, SPRING_QUICK, SelectOption,
-    SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, bad, card_border, fg_muted, focus_ring_color,
-    folder_color_label, folder_color_mix_black, folder_color_swatch, glass_control_fill,
-    glass_panel_fill, glass_rim, hover_fill, icon_check, icon_edit, icon_image_upload,
-    icon_zoom_in, icon_zoom_out, modal_card_transition, modal_scrim_transition, pressed_fill,
-    scrim_fill, search_field, select_menu_layers, select_trigger, slider_drag_fraction,
-    slider_range, slider_track, status_dot_color, type_body, type_section, type_small, type_title,
+    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, FOLDER_COLOR_IDS, IconBtn, MOTION_FLIGHT,
+    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, RADIUS_SMALL, SelectOption, SelectTrigger, TOP_BAR_H, bad, fg_secondary,
+    focus_ring_color, folder_color_label, folder_color_mix_black, folder_color_swatch, hover_fill,
+    icon_check, icon_edit, icon_image_upload, icon_zoom_in, icon_zoom_out, modal_card_transition,
+    modal_scrim_transition, on_art_fill, pressed_fill, scrim_fill, search_field,
+    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
+    smoke_tint, status_dot_color, type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::Game;
 use rune::{
@@ -36,9 +35,9 @@ fn folder_art_el_refs(
 ) -> El {
     let mut art = el()
         .size(w, h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD);
+        .clip_rounded(RADIUS_COVER);
 
     if let Some(art_url) = art_url
         && let Some(img) = s.folder_art_image(art_url, scale)
@@ -49,8 +48,7 @@ fn folder_art_el_refs(
         let bot = folder_color_mix_black(color, 0.34);
         art = art.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .linear_gradient(std::f32::consts::PI, [(0.0, top), (1.0, bot)])
-                .border(1.0, card_border()),
+                .linear_gradient(std::f32::consts::PI, [(0.0, top), (1.0, bot)]),
         );
 
         let count = papers.len();
@@ -64,19 +62,18 @@ fn folder_art_el_refs(
             let dy = if hovered { -20.0 } else { 0.0 };
             let paper = cover_surface(game, s, scale, [paper_w, paper_h], false, true, false)
                 .radius(RADIUS_SMALL)
-                .clip_rounded(RADIUS_SMALL)
-                .border(1.0, card_border());
+                .clip_rounded(RADIUS_SMALL);
             art = art.child(
                 el().pin(Some(base_left), None, None, Some(base_bottom))
                     .offset(dx, dy)
-                    .offset_motion(SPRING_MOVE)
+                    .offset_motion(MOTION_IN)
                     .child(paper),
             );
         }
     }
 
     let flap_h = h * 0.58;
-    let mut flap = exo_kit::apply_glass_over(
+    let mut flap = exo_kit::material(
         col()
             .pin(Some(0.0), None, Some(0.0), Some(0.0))
             .h(flap_h)
@@ -84,11 +81,11 @@ fn folder_art_el_refs(
             .pb(12.0)
             .justify_end()
             .gap(2.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD),
-        ExoGlass::Control,
-        exo_kit::GlassBackdrop::from_media(art_url.is_some()),
+            .clip_rounded(RADIUS_COVER),
+        Material::Control,
+        exo_kit::Ground::from_media(art_url.is_some()),
     );
 
     if art_url.is_none() {
@@ -101,7 +98,7 @@ fn folder_art_el_refs(
             ],
         );
     } else {
-        flap = flap.fill(glass_control_fill());
+        flap = flap.fill(on_art_fill());
     }
 
     flap = flap.child(
@@ -175,15 +172,15 @@ fn folder_card_inner(
         .hover_group()
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .size(card_w, card_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
         .opacity(if is_open { 0.0 } else { 1.0 })
         .scale(if is_dragging { 0.94 } else { 1.0 })
         .offset(0.0, if hovered && !is_dragging { -3.0 } else { 0.0 })
-        .offset_motion(SPRING_MOVE)
-        .motion(SPRING_MOVE)
+        .offset_motion(MOTION_IN)
+        .motion(MOTION_IN)
         .on_hover_change(move |s: &mut AppState, inside, _| {
             if inside {
                 s.hovered_cover_key = Some(hover_key_cb.clone());
@@ -204,10 +201,9 @@ fn folder_card_inner(
         .child(art)
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
                 .fill(hover_fill())
-                .border(1.0, FG.alpha(0.18))
                 .group_opacity(0.0, 1.0)
                 .inert(),
         );
@@ -219,10 +215,9 @@ fn folder_card_inner(
             })
             .drag_preview(move |_: &AppState| {
                 el().size(card_w * 0.72, card_h * 0.72)
-                    .radius(RADIUS_CARD)
-                    .clip_rounded(RADIUS_CARD)
+                    .radius(RADIUS_COVER)
+                    .clip_rounded(RADIUS_COVER)
                     .fill(folder_color_mix_black(preview_color, 0.55))
-                    .border(1.5, folder_color_swatch(preview_color, 0.9))
                     .px(10.0)
                     .pb(10.0)
                     .child(
@@ -394,12 +389,12 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let (card_w, card_h) = whole_px_tile(ALL_CARD_W, scale);
     let panel_w = (cols as f32 * card_w) + ((cols.saturating_sub(1)) as f32 * 12.0) + 64.0;
     let max_panel_w = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - PAGE_GUTTER * 2.0).max(320.0)
+        (s.chrome.top_bar_width - PAGE_X * 2.0).max(320.0)
     } else {
         1040.0
     };
     let max_panel_h = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - PAGE_GUTTER * 2.0).max(320.0)
+        (s.chrome.window_height - TOP_BAR_H - PAGE_X * 2.0).max(320.0)
     } else {
         700.0
     };
@@ -418,8 +413,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .px(12.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_control_fill())
-            .border(1.0, glass_rim())
+            .fill(on_art_fill())
             .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .child(
                 text_input(&s.lib.folder_rename_input, type_title())
@@ -451,8 +445,8 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.lib.folder_renaming = true;
                 if let Some(f) = s.open_folder_view() {
@@ -473,12 +467,11 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let sort_trigger = select_trigger(
         SelectTrigger::new("folder-panel-sort", "Sort folder", sort_label)
             .open(s.lib.folder_sort_open)
-            .gamepad_focus(s.input_mode == InputMode::Gamepad)
-            .flat(true),
+            .gamepad_focus(s.input_mode == InputMode::Gamepad),
         |s: &mut AppState, _| s.lib.folder_sort_open = !s.lib.folder_sort_open,
     );
 
-    let edit_btn = IconBtn::secondary("folder-panel-edit", "Edit folder", icon_edit(15.0, FG))
+    let edit_btn = IconBtn::quiet("folder-panel-edit", "Edit folder", icon_edit(15.0, FG))
         .on_press(move |s: &mut AppState| s.open_edit_folder_sheet(&folder_id_edit));
 
     let head = row()
@@ -519,7 +512,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     let max_grid_h = (clamped_panel_h - 140.0).clamp(200.0, 560.0);
     let grid_h = (row_count as f32 * card_h + row_count.saturating_sub(1) as f32 * 12.0 + 16.0)
         .min(max_grid_h);
-    let grid = exo_kit::ExoScrollBar::amoled_scroll_bar(
+    let grid = exo_kit::ExoScrollBar::exo_scroll_bar(
         col()
             .w_full()
             .h(grid_h)
@@ -532,7 +525,7 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .children(rows),
     );
 
-    let panel = exo_kit::apply_glass_over(
+    let panel = exo_kit::material(
         col()
             .key("folder-panel")
             .role("dialog")
@@ -543,21 +536,21 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .pt(26.0)
             .pb(32.0)
             .gap(20.0)
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
+            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(modal_card_transition())
             .child(head)
             .child(grid),
-        exo_kit::ExoGlass::Panel,
-        exo_kit::GlassBackdrop::Black,
+        exo_kit::Material::Raised,
+        exo_kit::Ground::Void,
     );
 
     let mut layers = vec![
         el().key("folder-panel-scrim")
-            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
             .fill(scrim_fill())
             .center()
             .transition(modal_scrim_transition())
@@ -610,7 +603,7 @@ fn folder_panel_game_tile(
     let (card_w, card_h) = whole_px_tile(ALL_CARD_W, scale);
     let art = cover_surface(game, s, scale, [card_w, card_h], false, true, false)
         .matched(flight_id.clone())
-        .motion(SPRING_FLIGHT);
+        .motion(MOTION_FLIGHT);
     let preview_title = game.title.clone();
 
     let mut tile = el()
@@ -625,11 +618,11 @@ fn folder_panel_game_tile(
         .press_scale(PRESS_SCALE)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .size(card_w, card_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .motion(SPRING_MOVE)
+        .motion(MOTION_IN)
         .on_press_tx(move |s: &mut AppState, tx| {
             s.input_mode = InputMode::Pointer;
             s.open_game_page_from(&gid, Some(flight_id.clone()), tx);
@@ -650,12 +643,11 @@ fn folder_panel_game_tile(
             })
             .drag_preview(move |_: &AppState| {
                 el().size(card_w * 0.72, card_h * 0.72)
-                    .radius(RADIUS_CARD)
-                    .fill(glass_panel_fill())
-                    .border(1.0, glass_rim())
+                    .radius(RADIUS_COVER)
+                    .fill(smoke_tint())
                     .center()
                     .px(8.0)
-                    .child(text(preview_title.clone()).font(type_small()).color(FG))
+                    .child(text(preview_title.clone()).font(type_detail()).color(FG))
             })
             .accepts_drop(move |_: &AppState, payload: &LibraryDragPayload| {
                 matches!(
@@ -719,8 +711,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
         folder_color_swatch(sheet.color, 1.0)
     };
 
-    let body_transition =
-        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK));
+    let body_transition = Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT));
     let body = if let Some(crop) = s.lib.folder_cropper.as_ref() {
         folder_cropper_body(s, crop, sheet.name.text.trim())
             .key("folder-sheet-cropper-body")
@@ -732,17 +723,17 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
     };
 
     let max_w = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - PAGE_GUTTER * 2.0).max(320.0)
+        (s.chrome.top_bar_width - PAGE_X * 2.0).max(320.0)
     } else {
         860.0
     };
     let max_h = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - PAGE_GUTTER * 2.0).max(320.0)
+        (s.chrome.window_height - TOP_BAR_H - PAGE_X * 2.0).max(320.0)
     } else {
         700.0
     };
 
-    let mut panel = exo_kit::apply_glass_over(
+    let mut panel = exo_kit::material(
         el().key("folder-sheet-dialog")
             .role("dialog")
             .label(if s.lib.folder_cropper.is_some() {
@@ -757,9 +748,9 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .px(32.0)
             .pt(26.0)
             .pb(24.0)
-            .radius(RADIUS_SHEET)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
+            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default)
             .transition(modal_card_transition())
@@ -775,8 +766,8 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .modal_live(["top-bar"])
             .modal_scrim(scrim_fill())
             .child(body),
-        exo_kit::ExoGlass::Panel,
-        exo_kit::GlassBackdrop::Black,
+        exo_kit::Material::Raised,
+        exo_kit::Ground::Void,
     );
 
     if s.lib.folder_cropper.is_none() {
@@ -808,7 +799,7 @@ pub fn folder_sheet_overlay(s: &AppState, scale: f32) -> Vec<El> {
 
     vec![
         el().key("folder-sheet-host")
-            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
             .center()
             .child(panel),
     ]
@@ -862,8 +853,8 @@ fn folder_sheet_body(
                 .fill(folder_color_swatch(cid, 1.0))
                 .hover(FG.alpha(0.16))
                 .press(BG.alpha(0.18))
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_IN)
                 .on_press(move |s: &mut AppState| {
                     if let Some(sh) = s.lib.folder_sheet.as_mut() {
                         sh.color = cid;
@@ -883,8 +874,7 @@ fn folder_sheet_body(
         .px(12.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .fill(glass_control_fill())
-        .border(1.0, glass_rim())
+        .fill(on_art_fill())
         .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(
             text_input(&sheet.name, type_body())
@@ -893,7 +883,7 @@ fn folder_sheet_body(
                 .grow(1.0)
                 .single_line()
                 .color(FG)
-                .placeholder("Folder name", fg_muted())
+                .placeholder("Folder name", fg_secondary())
                 .on_edit(edit_access(|s: &mut AppState| {
                     match s.lib.folder_sheet.as_mut() {
                         Some(sheet) => &mut sheet.name,
@@ -936,7 +926,7 @@ fn folder_sheet_body(
         "Add picture"
     };
     pic_row = pic_row.child(
-        Btn::secondary("folder-sheet-pick-pic", pic_btn_label)
+        Btn::quiet("folder-sheet-pick-pic", pic_btn_label)
             .icon(icon_image_upload(15.0, FG))
             .on_press_tx(|_: &mut AppState, tx| {
                 let opts = FileDialogOptions::default()
@@ -955,17 +945,15 @@ fn folder_sheet_body(
     );
     if sheet.art.is_some() {
         pic_row = pic_row.child(
-            Btn::secondary("folder-sheet-remove-pic", "Remove picture").on_press(
-                |s: &mut AppState| {
-                    if let Some(sh) = s.lib.folder_sheet.as_mut() {
-                        sh.art = None;
-                    }
-                },
-            ),
+            Btn::quiet("folder-sheet-remove-pic", "Remove picture").on_press(|s: &mut AppState| {
+                if let Some(sh) = s.lib.folder_sheet.as_mut() {
+                    sh.art = None;
+                }
+            }),
         );
     }
     if let Some(err) = sheet.picture_error.as_deref() {
-        pic_row = pic_row.child(text(err.to_string()).font(type_small()).color(bad()));
+        pic_row = pic_row.child(text(err.to_string()).font(type_detail()).color(bad()));
     }
 
     let search_bar = el().grow(1.0).min_w(0.0).child(
@@ -982,7 +970,7 @@ fn folder_sheet_body(
         let toggle_ids = not_installed;
         let remove = all_not_installed;
         tools_row = tools_row.child(
-            Btn::secondary(
+            Btn::quiet(
                 "folder-sheet-toggle-not-installed",
                 if remove {
                     "Deselect uninstalled games"
@@ -1013,7 +1001,7 @@ fn folder_sheet_body(
         col().w_full().py(32.0).center().child(
             text("No games match the search")
                 .font(type_body())
-                .color(fg_muted()),
+                .color(fg_secondary()),
         )
     } else {
         let rows: Vec<El> = shown
@@ -1037,11 +1025,11 @@ fn folder_sheet_body(
                             .press_scale(PRESS_SCALE)
                             .hover(hover_fill())
                             .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
                             .size(pick_w, pick_h)
                             .radius(RADIUS_SMALL)
                             .continuous_corners()
-                            .motion(SPRING_QUICK)
+                            .motion(MOTION_OUT)
                             .on_press(move |s: &mut AppState| {
                                 if let Some(sh) = s.lib.folder_sheet.as_mut() {
                                     if let Some(pos) = sh.picked.iter().position(|id| id == &gid) {
@@ -1093,9 +1081,9 @@ fn folder_sheet_body(
     };
     let cancel_armed = s.is_confirm_armed("folder-sheet-discard");
     let cancel_btn = if cancel_armed {
-        Btn::danger("folder-sheet-cancel", "Discard changes").armed(true)
+        Btn::destructive("folder-sheet-cancel", "Discard changes")
     } else {
-        Btn::secondary("folder-sheet-cancel", "Cancel")
+        Btn::quiet("folder-sheet-cancel", "Cancel")
     }
     .on_press_tx(|s: &mut AppState, tx| s.request_close_folder_sheet(tx));
 
@@ -1115,7 +1103,7 @@ fn folder_sheet_body(
         .gap(8.0)
         .child(
             el().grow(1.0)
-                .child(text(count_text).font(type_body()).color(fg_muted())),
+                .child(text(count_text).font(type_body()).color(fg_secondary())),
         )
         .child(cancel_btn)
         .child(save_btn);
@@ -1168,9 +1156,8 @@ fn folder_cropper_body(
         .px(14.0)
         .pb(14.0)
         .justify_end()
-        .radius(RADIUS_CARD)
-        .fill(glass_control_fill())
-        .border_gradient(1.0, FG.alpha(0.22), TRANSPARENT)
+        .radius(RADIUS_COVER)
+        .fill(on_art_fill())
         .inert()
         .child(
             text(label.to_string())
@@ -1182,9 +1169,9 @@ fn folder_cropper_body(
     let crop_frame = el()
         .key("folder-crop-frame")
         .size(frame_w, frame_h)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD)
+        .clip_rounded(RADIUS_COVER)
         .border(1.0, FG.alpha(0.70))
         .child(
             el().pin(Some(img_left), Some(img_top), None, None)
@@ -1202,8 +1189,8 @@ fn folder_cropper_body(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .radius(RADIUS_CARD)
-        .clip_rounded(RADIUS_CARD)
+        .radius(RADIUS_COVER)
+        .clip_rounded(RADIUS_COVER)
         .fill(BG.alpha(0.60))
         .center()
         .cursor(if crop.busy {
@@ -1336,7 +1323,7 @@ fn folder_cropper_body(
         .center_y()
         .gap(12.0)
         .child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "folder-crop-zoom-out",
                 "Zoom out of picture",
                 icon_zoom_out(14.0, FG),
@@ -1355,7 +1342,7 @@ fn folder_cropper_body(
             |s: &mut AppState, v| set_crop_zoom(s, v as f32),
         ))
         .child(
-            IconBtn::secondary(
+            IconBtn::quiet(
                 "folder-crop-zoom-in",
                 "Zoom into picture",
                 icon_zoom_in(16.0, FG),
@@ -1369,14 +1356,14 @@ fn folder_cropper_body(
     if let Some(err) = crop.error.as_deref() {
         foot = foot.child(
             el().grow(1.0)
-                .child(text(err.to_string()).font(type_small()).color(bad())),
+                .child(text(err.to_string()).font(type_detail()).color(bad())),
         );
     } else {
         foot = foot.child(el().grow(1.0));
     }
     foot = foot
         .child(
-            Btn::secondary("folder-crop-cancel", "Cancel")
+            Btn::quiet("folder-crop-cancel", "Cancel")
                 .disabled(crop.busy)
                 .on_press(|s: &mut AppState| s.lib.folder_cropper = None),
         )

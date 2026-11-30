@@ -15,14 +15,13 @@ use crate::shaders_board::{
 };
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    ACTIVITY_PERIOD, BG, BadgeTone, Btn, CARD_PAD_Y, ExoScrollBar, FG, GAP, PAGE_GUTTER,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE,
-    SPRING_PRESS, SPRING_QUICK, SPRING_SMOOTH, STAGGER_STEP, TITLEBAR_HEIGHT, art_ring, bad,
-    card_border, fg_faint, fg_muted, float_line, glass_rim, glass_still_control_fill, good,
+    ACTIVITY_PERIOD, BG, Btn, ExoScrollBar, FG, GAP, INSET_Y, MOTION_IN, MOTION_OUT, MOTION_PRESS,
+    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, STAGGER_STEP,
+    TOP_BAR_H, Tone, art_ring, bad, control_fill, fg_secondary, fg_tertiary, good, hairline,
     hover_fill, icon_check, icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link,
-    icon_monitor, icon_server, icon_zap, pressed_fill, primary_button, progress_bar, scaled,
-    scrim_fill, selected_fill, status_badge, subtle_fill, surface_card, track_fill, type_body,
-    type_control, type_page, type_section, type_small, type_stat_num, type_title, warn,
+    icon_monitor, icon_server, icon_zap, placeholder_fill, pressed_fill, primary_button,
+    progress_bar, scaled, scrim_fill, selected_fill, status_text, track_fill, type_body,
+    type_control, type_detail, type_page_title, type_section, type_title, warn,
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
@@ -164,7 +163,7 @@ fn exo_ai_stacks(window_w: f32) -> bool {
 }
 
 const LEFT_COL_GROW: f32 = 1.12;
-pub(crate) const CARD_PAD_X: f32 = 20.0;
+pub(crate) const INSET_X: f32 = 20.0;
 const SHADER_TILE_MIN_W: f32 = 150.0;
 const SHADER_TILE_GAP: f32 = 14.0;
 const SHADER_ROWS: usize = 2;
@@ -173,13 +172,13 @@ fn shader_columns(window_w: f32) -> usize {
     if window_w <= 0.0 {
         return 5;
     }
-    let page = (window_w - 2.0 * PAGE_GUTTER).max(0.0);
+    let page = (window_w - 2.0 * PAGE_X).max(0.0);
     let card = if exo_ai_stacks(window_w) {
         page
     } else {
         (page - GAP) / (LEFT_COL_GROW + 1.0)
     };
-    let inner = card - 2.0 * CARD_PAD_X;
+    let inner = card - 2.0 * INSET_X;
     let fit = ((inner + SHADER_TILE_GAP) / (SHADER_TILE_MIN_W + SHADER_TILE_GAP)).floor();
     (fit.max(0.0) as usize).clamp(3, 8)
 }
@@ -189,7 +188,7 @@ fn rise() -> Transition {
         Transition::offset(0.0, 10.0).combined(Transition::opacity()),
         Transition::opacity(),
     )
-    .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+    .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn enters(node: El, step: f32) -> El {
@@ -197,34 +196,13 @@ fn enters(node: El, step: f32) -> El {
 }
 
 fn swap() -> Transition {
-    Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+    Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
 }
 
 fn pop() -> Transition {
     Transition::scale(0.6)
         .allow_small_scale()
-        .springs(SpringPair::new(SPRING_BASE, SPRING_PRESS))
-}
-
-pub(crate) fn spinner(key: String, size: f32) -> El {
-    let dot = 3.0;
-    el().key(key)
-        .size(size, size)
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(size / 2.0)
-                .border(1.5, track_fill()),
-        )
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .looping(LoopSpec::rotation(f64::from(ACTIVITY_PERIOD)))
-                .child(
-                    el().pin(Some((size - dot) / 2.0), Some(0.0), None, None)
-                        .size(dot, dot)
-                        .radius(dot / 2.0)
-                        .fill(FG),
-                ),
-        )
+        .springs(SpringPair::new(MOTION_IN, MOTION_PRESS))
 }
 
 fn activity_bar(key: String, fraction: Option<f32>) -> El {
@@ -239,14 +217,8 @@ fn activity_bar(key: String, fraction: Option<f32>) -> El {
         Some(f) => {
             let f = f.clamp(0.0, 1.0);
             track
-                .child(
-                    el().grow(f)
-                        .h_full()
-                        .radius(1.5)
-                        .fill(FG)
-                        .motion(SPRING_MOVE),
-                )
-                .child(el().grow(1.0 - f).h_full().motion(SPRING_MOVE))
+                .child(el().grow(f).h_full().radius(1.5).fill(FG).motion(MOTION_IN))
+                .child(el().grow(1.0 - f).h_full().motion(MOTION_IN))
         }
         None => track.child(el().w_frac(0.3).h_full().radius(1.5).fill(FG).looping(
             LoopSpec::slide(f64::from(ACTIVITY_PERIOD), [-1.0, 0.0], [3.4, 0.0]),
@@ -259,12 +231,10 @@ pub(crate) fn exo_card(key: &'static str) -> El {
         .key(key)
         .w_full()
         .pt(16.0)
-        .px(CARD_PAD_X)
+        .px(INSET_X)
         .pb(16.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .fill(surface_card())
-        .border(1.0, card_border())
 }
 
 pub(crate) fn card_title(key: &'static str, title: impl Into<String>) -> El {
@@ -305,9 +275,7 @@ pub(crate) struct PartFacts {
     pub note: Option<String>,
 }
 
-pub(crate) fn tune_part_state_info(
-    part: &TunePart,
-) -> Option<(&'static str, &'static str, BadgeTone)> {
+pub(crate) fn tune_part_state_info(part: &TunePart) -> Option<(&'static str, &'static str, Tone)> {
     match part.state.as_str() {
         "tuned" => Some((
             "Tuned",
@@ -316,19 +284,19 @@ pub(crate) fn tune_part_state_info(
             } else {
                 "Tuned"
             },
-            BadgeTone::Good,
+            Tone::Good,
         )),
-        "testing" => Some(("Testing", "Testing now", BadgeTone::Warn)),
-        "ready" => Some(("Not tuned yet", "Not tuned yet", BadgeTone::Neutral)),
+        "testing" => Some(("Testing", "Testing now", Tone::Warn)),
+        "ready" => Some(("Not tuned yet", "Not tuned yet", Tone::Neutral)),
         "crashed" => Some((
             "Back to stock",
             "Back to stock after instability",
-            BadgeTone::Warn,
+            Tone::Warn,
         )),
         "needs-driver" => Some((
             "Needs support",
             "Needs signed sensor support",
-            BadgeTone::Neutral,
+            Tone::Neutral,
         )),
         _ => None,
     }
@@ -817,7 +785,7 @@ fn live_sparkline_view(key: &'static str, bindings: &LiveTileBindings) -> El {
             .w_full()
             .h(LIVE_SPARK_H)
             .radius(1.0)
-            .fill(fg_faint())
+            .fill(fg_tertiary())
             .live_offset(slot);
         if matches!(bindings.tone, LiveTone::Warn | LiveTone::Bad) {
             bar = bar.live_fill(&bindings.spark_color);
@@ -861,21 +829,20 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
         .press_scale(PRESS_SCALE)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .grow(1.0)
         .min_w(0.0)
         .px(16.0)
-        .py(CARD_PAD_Y)
+        .py(INSET_Y)
         .gap(6.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
         .fill(if open {
             selected_fill()
         } else {
-            surface_card()
+            placeholder_fill()
         })
-        .border(1.0, bindings.tone.border_color())
         .on_press_tx(move |s: &mut AppState, tx| toggle_part_menu(s, menu, tx))
         .on_key(move |s: &mut AppState, ev, tx| {
             let activate = ev.mods == rune::Mods::default()
@@ -904,19 +871,22 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
                             text(title)
                                 .font(TextStyle {
                                     weight: 500.0,
-                                    ..type_small()
+                                    ..type_detail()
                                 })
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .truncate(),
                         ),
                 )
-                .child(icon_chevron_right(13.0, if open { FG } else { fg_faint() })),
+                .child(icon_chevron_right(
+                    13.0,
+                    if open { FG } else { fg_tertiary() },
+                )),
         )
         .child(
             text("")
                 .key(format!("{key}-val"))
                 .live_text(&bindings.primary)
-                .font(type_stat_num())
+                .font(type_title())
                 .color(bindings.tone.value_color())
                 .w_full()
                 .truncate_fade(),
@@ -929,8 +899,8 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
             text("")
                 .key(format!("{key}-sub-a"))
                 .live_text(&bindings.secondary_a)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate_fade(),
         )
@@ -938,8 +908,8 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
             text("")
                 .key(format!("{key}-sub-b"))
                 .live_text(&bindings.secondary_b)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate_fade(),
         );
@@ -953,7 +923,7 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
         card = card.child(
             text(alert.clone())
                 .key(format!("{key}-alert"))
-                .font(type_small())
+                .font(type_detail())
                 .color(bindings.tone.value_color())
                 .w_full()
                 .truncate(),
@@ -991,7 +961,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-cpu",
             title: "Processor",
-            icon: icon_cpu(15.0, fg_muted()),
+            icon: icon_cpu(15.0, fg_secondary()),
             bindings: &live.cpu,
             menu: PcPartMenu::Cpu,
             open: open(PcPartMenu::Cpu),
@@ -1001,7 +971,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-gpu",
             title: "Graphics",
-            icon: icon_gamepad(15.0, fg_muted()),
+            icon: icon_gamepad(15.0, fg_secondary()),
             bindings: &live.gpu,
             menu: PcPartMenu::GpuLive,
             open: open(PcPartMenu::GpuLive) || open(PcPartMenu::Graphics),
@@ -1011,7 +981,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-memory",
             title: "Memory",
-            icon: icon_server(15.0, fg_muted()),
+            icon: icon_server(15.0, fg_secondary()),
             bindings: &live.memory,
             menu: PcPartMenu::Memory,
             open: open(PcPartMenu::Memory),
@@ -1021,7 +991,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-drives",
             title: "Drives",
-            icon: icon_hard_drive(15.0, fg_muted()),
+            icon: icon_hard_drive(15.0, fg_secondary()),
             bindings: &live.drives,
             menu: PcPartMenu::Drives,
             open: open(PcPartMenu::Drives),
@@ -1031,7 +1001,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-network",
             title: "Network",
-            icon: icon_link(15.0, fg_muted()),
+            icon: icon_link(15.0, fg_secondary()),
             bindings: &live.network,
             menu: PcPartMenu::Network,
             open: open(PcPartMenu::Network),
@@ -1041,7 +1011,7 @@ fn live_strip_view(s: &AppState) -> El {
         live_tile_view(LiveTileSpec {
             key: "live-tile-display",
             title: "Display",
-            icon: icon_monitor(15.0, fg_muted()),
+            icon: icon_monitor(15.0, fg_secondary()),
             bindings: &live.display,
             menu: PcPartMenu::DisplayLive,
             open: open(PcPartMenu::DisplayLive) || open(PcPartMenu::Display),
@@ -1054,7 +1024,7 @@ fn live_strip_view(s: &AppState) -> El {
         Some(live_tile_view(LiveTileSpec {
             key: "live-tile-fps",
             title: "Game",
-            icon: icon_zap(15.0, fg_muted()),
+            icon: icon_zap(15.0, fg_secondary()),
             bindings: &live.fps,
             menu: PcPartMenu::Fps,
             open: open(PcPartMenu::Fps),
@@ -1071,7 +1041,7 @@ fn live_strip_view(s: &AppState) -> El {
         .key("exo-ai-live-strip")
         .w_full()
         .gap(10.0)
-        .child(text("Live").font(type_section()).color(fg_muted()));
+        .child(text("Live").font(type_section()).color(fg_secondary()));
 
     let mut row_idx = 0usize;
     if let Some(game_tile) = fps_tile {
@@ -1434,9 +1404,9 @@ struct ShaderTile<'a> {
 fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> El {
     let art = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD);
+        .clip_rounded(RADIUS_COVER);
     let art = match tile.game.and_then(|g| s.cover_image(g, scale)) {
         Some(img) => art.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => {
@@ -1453,9 +1423,9 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
         poster = poster.child(
             el().key(format!("shader-fill-{}", tile.id))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
+                .clip_rounded(RADIUS_COVER)
                 .inert()
                 .on_layout_tx(|s: &mut AppState, rect, tx| {
                     s.pc.shaders_board.set_poster_size(rect[2], rect[3]);
@@ -1473,17 +1443,17 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             col()
                 .key(format!("shader-fill-{}", tile.id))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
+                .clip_rounded(RADIUS_COVER)
                 .inert()
                 .child(
                     el().w_full()
                         .grow(1.0 - done)
                         .fill(scrim_fill())
-                        .motion(SPRING_MOVE),
+                        .motion(MOTION_IN),
                 )
-                .child(el().w_full().grow(done).motion(SPRING_MOVE)),
+                .child(el().w_full().grow(done).motion(MOTION_IN)),
         );
     }
     if tile.live_active || !tile.pill.is_empty() {
@@ -1491,13 +1461,13 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             text("")
                 .key(format!("shader-pill-text-{}", tile.id))
                 .live_text(&s.pc.shaders_board.live.active_pill)
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
         } else {
             text(tile.pill.clone())
                 .key(format!("shader-pill-text-{}-{}", tile.id, tile.pill))
                 .transition(swap())
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
         };
         let mut pill = row()
@@ -1507,8 +1477,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             .px(10.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(glass_still_control_fill())
-            .border(1.0, glass_rim())
+            .fill(control_fill())
             .inert()
             .child(pill_text);
         if !busy && !tile.queued && !tile.stalled && tile.interactive {
@@ -1521,7 +1490,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
     if tile.interactive {
         let ring = el()
             .pin(Some(-4.0), Some(-4.0), Some(-4.0), Some(-4.0))
-            .radius(RADIUS_CARD + 4.0)
+            .radius(RADIUS_COVER + 4.0)
             .continuous_corners()
             .border(2.0, art_ring())
             .group_opacity(0.0, 1.0)
@@ -1533,16 +1502,16 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
         text("")
             .key(format!("shader-sub-{}", tile.id))
             .live_text(&s.pc.shaders_board.live.active_sub)
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .w_full()
             .truncate_fade()
     } else {
         text(tile.sub.clone())
             .key(format!("shader-sub-{}-{}", tile.id, tile.sub))
             .transition(swap())
-            .font(type_small())
-            .color(if tile.stalled { warn() } else { fg_muted() })
+            .font(type_detail())
+            .color(if tile.stalled { warn() } else { fg_secondary() })
             .truncate()
     };
     let info = col()
@@ -1587,8 +1556,8 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             .press_on_down()
             .press_scale(PRESS_SCALE)
             .hover_group()
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| {
                 if stalled {
                     s.retry_stalled_shaders();
@@ -1689,7 +1658,7 @@ fn auto_tune_hardware_row(
 
     let mut actions = row().gap(6.0).center_y();
     if let Some((badge_word, _, badge_tone)) = tune_part_state_info(part) {
-        actions = actions.child(status_badge(badge_word.into(), badge_tone));
+        actions = actions.child(status_text(badge_word.into(), badge_tone));
     }
     if ready {
         let blocked = part.blocked.is_some();
@@ -1716,7 +1685,7 @@ fn auto_tune_hardware_row(
         let mut btn = if is_armed {
             Btn::primary(tune_key, lbl)
         } else {
-            Btn::secondary(tune_key, lbl)
+            Btn::quiet(tune_key, lbl)
         }
         .disabled(blocked)
         .on_press_tx(move |s: &mut AppState, tx| {
@@ -1793,9 +1762,9 @@ fn auto_tune_hardware_row(
                     .min_w(0.0)
                     .grow(1.0)
                     .child(el().size(16.0, 16.0).center().child(if is_cpu {
-                        icon_cpu(15.0, fg_muted())
+                        icon_cpu(15.0, fg_secondary())
                     } else {
-                        icon_gamepad(15.0, fg_muted())
+                        icon_gamepad(15.0, fg_secondary())
                     }))
                     .child(
                         col()
@@ -1803,7 +1772,12 @@ fn auto_tune_hardware_row(
                             .min_w(0.0)
                             .grow(1.0)
                             .child(text(role_label).font(type_section()).color(FG))
-                            .child(text(name).font(type_small()).color(fg_muted()).truncate()),
+                            .child(
+                                text(name)
+                                    .font(type_detail())
+                                    .color(fg_secondary())
+                                    .truncate(),
+                            ),
                     ),
             )
             .child(actions),
@@ -1834,8 +1808,8 @@ fn auto_tune_hardware_row(
                     text(lbl.clone())
                         .key(format!("tune-progress-text-{}-{lbl}", part.id))
                         .transition(swap())
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
         );
     } else if part.state == "tuned" {
@@ -1847,8 +1821,8 @@ fn auto_tune_hardware_row(
                     row()
                         .gap(5.0)
                         .center_y()
-                        .child(text(k).font(type_small()).color(fg_muted()))
-                        .child(text(v).font(type_small()).color(FG)),
+                        .child(text(k).font(type_detail()).color(fg_secondary()))
+                        .child(text(v).font(type_detail()).color(FG)),
                 );
             }
             row_wrap = row_wrap.child(mrow);
@@ -1857,8 +1831,8 @@ fn auto_tune_hardware_row(
         row_wrap = row_wrap.child(
             text("CPU undervolting isn’t available on this PC without a signed sensor driver. Graphics tuning and Windows optimizations still work.")
                 .key(format!("tune-needs-driver-{}", part.id))
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap(),
         );
     } else {
@@ -1867,12 +1841,12 @@ fn auto_tune_hardware_row(
             .as_deref()
             .or_else(|| (part.state == "crashed").then_some("Returned to stock after instability"));
         if let Some(d) = detail {
-            row_wrap = row_wrap.child(text(d.to_string()).font(type_small()).color(warn()).wrap());
+            row_wrap = row_wrap.child(text(d.to_string()).font(type_detail()).color(warn()).wrap());
         }
     }
 
     if let Some(err) = error {
-        row_wrap = row_wrap.child(text(err.clone()).font(type_small()).color(bad()).wrap());
+        row_wrap = row_wrap.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
     }
 
     row_wrap
@@ -1925,7 +1899,7 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
         .w_full()
         .pt(14.0)
         .gap(6.0)
-        .child(el().w_full().h(1.0).fill(float_line()))
+        .child(el().w_full().h(1.0).fill(hairline()))
         .child(
             el().w_full()
                 .pt(8.0)
@@ -1947,7 +1921,7 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(4.0)
-                .child(text(words).font(type_small()).color(fg_muted()).wrap())
+                .child(text(words).font(type_detail()).color(fg_secondary()).wrap())
                 .child(progress_bar(360.0, share.unwrap_or(0.35))),
         );
         if downloading {
@@ -1992,7 +1966,7 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                 .justify_between()
                 .center_y()
                 .gap(8.0)
-                .child(text(status_txt).font(type_small()).color(fg_muted()))
+                .child(text(status_txt).font(type_detail()).color(fg_secondary()))
                 .child(
                     row()
                         .gap(6.0)
@@ -2011,8 +1985,8 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
     if let Some((ref note, is_err)) = s.pc.runtimes_note {
         sec = sec.child(
             text(note.clone())
-                .font(type_small())
-                .color(if is_err { bad() } else { fg_muted() })
+                .font(type_detail())
+                .color(if is_err { bad() } else { fg_secondary() })
                 .wrap(),
         );
     }
@@ -2037,12 +2011,12 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                 "restart" => "Restart to finish",
                 _ => "Failed",
             };
-            status_badge(
+            status_text(
                 word.into(),
                 if res.outcome == "failed" {
-                    BadgeTone::Bad
+                    Tone::Bad
                 } else {
-                    BadgeTone::Good
+                    Tone::Good
                 },
             )
         });
@@ -2055,7 +2029,7 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                 item.latest
             )
         };
-        sec = sec.child(el().w_full().h(1.0).fill(float_line())).child(
+        sec = sec.child(el().w_full().h(1.0).fill(hairline())).child(
             row()
                 .w_full()
                 .min_h(58.0)
@@ -2068,7 +2042,7 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                         .min_w(0.0)
                         .gap(2.0)
                         .child(text(item.name.clone()).font(type_control()).color(FG))
-                        .child(text(detail).font(type_small()).color(fg_muted())),
+                        .child(text(detail).font(type_detail()).color(fg_secondary())),
                 )
                 .children(right),
         );
@@ -2145,7 +2119,7 @@ fn updates_card_view(s: &AppState) -> El {
     };
     let mut head_right = row().gap(10.0).center_y();
     if checking {
-        head_right = head_right.child(spinner("updates-check-spin".into(), 12.0));
+        head_right = head_right.child(exo_kit::spinner("updates-check-spin", 12.0, FG));
     }
     if !status_word.is_empty() {
         head_right = head_right.child(
@@ -2156,7 +2130,7 @@ fn updates_card_view(s: &AppState) -> El {
                 .color(if waiting > 0 && !checking {
                     warn()
                 } else {
-                    fg_muted()
+                    fg_secondary()
                 }),
         );
     }
@@ -2208,7 +2182,7 @@ fn updates_card_view(s: &AppState) -> El {
                         .font(type_control())
                         .color(if restart { warn() } else { FG }),
                 )
-                .children(blocked_err.map(|e| text(e).font(type_small()).color(bad()).wrap())),
+                .children(blocked_err.map(|e| text(e).font(type_detail()).color(bad()).wrap())),
         );
     }
 
@@ -2224,7 +2198,7 @@ fn updates_card_view(s: &AppState) -> El {
             menu_btn("chipset-url".into(), "Update", false, false, false)
                 .on_press(move |s: &mut AppState| s.open_external_url(&u))
         } else if chip.applied {
-            status_badge("Restart to finish".into(), BadgeTone::Warn)
+            status_text("Restart to finish".into(), Tone::Warn)
         } else {
             menu_btn("chipset-upd".into(), "Update", false, false, false)
                 .on_press(|s: &mut AppState| s.run_health_action("chipset"))
@@ -2232,7 +2206,7 @@ fn updates_card_view(s: &AppState) -> El {
         card = card.child(
             col()
                 .w_full()
-                .child(el().w_full().h(1.0).fill(float_line()))
+                .child(el().w_full().h(1.0).fill(hairline()))
                 .child(
                     row()
                         .w_full()
@@ -2249,8 +2223,8 @@ fn updates_card_view(s: &AppState) -> El {
                                     ((chip.busy || chip.applied) && !chip.detail.is_empty()).then(
                                         || {
                                             text(chip.detail.clone())
-                                                .font(type_small())
-                                                .color(fg_muted())
+                                                .font(type_detail())
+                                                .color(fg_secondary())
                                                 .wrap()
                                         },
                                     ),
@@ -2323,7 +2297,7 @@ fn updates_card_view(s: &AppState) -> El {
             card = card.child(
                 col()
                     .w_full()
-                    .child(el().w_full().h(1.0).fill(float_line()))
+                    .child(el().w_full().h(1.0).fill(hairline()))
                     .child(
                         row()
                             .w_full()
@@ -2338,10 +2312,10 @@ fn updates_card_view(s: &AppState) -> El {
                                     .gap(2.0)
                                     .child(text("BIOS").font(type_control()).color(FG))
                                     .children((!det.is_empty()).then(|| {
-                                        text(det).font(type_small()).color(fg_muted()).wrap()
+                                        text(det).font(type_detail()).color(fg_secondary()).wrap()
                                     }))
                                     .children(s.pc.bios_error.as_ref().map(|e| {
-                                        text(e.clone()).font(type_small()).color(bad()).wrap()
+                                        text(e.clone()).font(type_detail()).color(bad()).wrap()
                                     })),
                             )
                             .child(ctrl),
@@ -2443,7 +2417,7 @@ fn updates_card_view(s: &AppState) -> El {
         card = card.child(
             col()
                 .w_full()
-                .child(el().w_full().h(1.0).fill(float_line()))
+                .child(el().w_full().h(1.0).fill(hairline()))
                 .child(
                     row()
                         .w_full()
@@ -2457,13 +2431,11 @@ fn updates_card_view(s: &AppState) -> El {
                                 .min_w(0.0)
                                 .gap(2.0)
                                 .child(text(driver_row_name(item)).font(type_control()).color(FG))
+                                .children(detail.map(|d| {
+                                    text(d).font(type_detail()).color(fg_secondary()).wrap()
+                                }))
                                 .children(
-                                    detail.map(|d| {
-                                        text(d).font(type_small()).color(fg_muted()).wrap()
-                                    }),
-                                )
-                                .children(
-                                    err.map(|e| text(e).font(type_small()).color(bad()).wrap()),
+                                    err.map(|e| text(e).font(type_detail()).color(bad()).wrap()),
                                 ),
                         )
                         .child(ctrl),
@@ -2477,7 +2449,7 @@ fn updates_card_view(s: &AppState) -> El {
             card = card.child(
                 col()
                     .w_full()
-                    .child(el().w_full().h(1.0).fill(float_line()))
+                    .child(el().w_full().h(1.0).fill(hairline()))
                     .child(
                         row()
                             .w_full()
@@ -2514,7 +2486,7 @@ fn updates_card_view(s: &AppState) -> El {
         card = card.child(
             col()
                 .w_full()
-                .child(el().w_full().h(1.0).fill(float_line()))
+                .child(el().w_full().h(1.0).fill(hairline()))
                 .child(
                     row()
                         .w_full()
@@ -2606,7 +2578,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .gap(12.0)
         .justify_between()
         .center_y()
-        .child(text("Exo AI").font(type_page()).color(FG))
+        .child(text("Exo AI").font(type_page_title()).color(FG))
         .child(
             row()
                 .gap(12.0)
@@ -2622,33 +2594,31 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                             } else if autopilot_on {
                                 good()
                             } else {
-                                fg_faint()
+                                fg_tertiary()
                             },
                         ))
                         .child(
                             text(autopilot_line.clone())
                                 .key(format!("exo-ai-live-text-{autopilot_line}"))
                                 .transition(swap())
-                                .font(type_small())
-                                .color(fg_muted()),
+                                .font(type_detail())
+                                .color(fg_secondary()),
                         ),
                 )
                 .child(
-                    Btn::secondary("exo-ai-sessions-btn", "Sessions")
+                    Btn::quiet("exo-ai-sessions-btn", "Sessions")
                         .compact()
                         .on_press_tx(|s: &mut AppState, tx| {
                             toggle_part_menu(s, PcPartMenu::Sessions, tx);
                         }),
                 )
-                .child(
-                    Btn::secondary("pc-tab-storage", "Storage")
-                        .compact()
-                        .on_press(|s: &mut AppState| {
-                            s.pc.part_menu = None;
-                            s.pc.exo_ai_storage_open = true;
-                            s.scan_storage_space();
-                        }),
-                ),
+                .child(Btn::quiet("pc-tab-storage", "Storage").compact().on_press(
+                    |s: &mut AppState| {
+                        s.pc.part_menu = None;
+                        s.pc.exo_ai_storage_open = true;
+                        s.scan_storage_space();
+                    },
+                )),
         );
 
     let live_strip = live_strip_view(s);
@@ -2688,10 +2658,9 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .gap(8.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(subtle_fill())
-            .border(1.0, float_line())
+            .fill(placeholder_fill())
             .busy(true)
-            .child(spinner("ai-run-auto-tune-spin".into(), 13.0))
+            .child(exo_kit::spinner("ai-run-auto-tune-spin", 13.0, FG))
             .child(
                 text(progress.clone())
                     .key(format!("ai-run-auto-tune-{progress}"))
@@ -2700,7 +2669,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     .color(FG),
             )
     } else if is_complete {
-        Btn::secondary("ai-run-again", "Run again")
+        Btn::quiet("ai-run-again", "Run again")
             .aria_label("Run auto tune again")
             .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     } else {
@@ -2754,7 +2723,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     if !s.pc.auto_tune_running && has_auto_tune_undo(s) {
         let undo_armed = s.is_confirm_armed("auto-tune:undo");
         tune_actions = tune_actions.child(
-            Btn::secondary(
+            Btn::quiet(
                 "ai-undo-auto-tune",
                 if undo_armed {
                     "Put everything back?"
@@ -2813,8 +2782,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         .child(
             text(last_run_line)
                 .key("exo-ai-auto-tune-summary")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -2833,10 +2802,10 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .key("exo-ai-tune-hw-wrap")
             .w_full()
             .pt(2.0)
-            .child(el().w_full().h(1.0).fill(float_line()));
+            .child(el().w_full().h(1.0).fill(hairline()));
         for (idx, part) in tune.parts.iter().enumerate() {
             if idx > 0 {
-                hw_wrap = hw_wrap.child(el().w_full().h(1.0).fill(float_line()));
+                hw_wrap = hw_wrap.child(el().w_full().h(1.0).fill(hairline()));
             }
             let name = if part.id == "ryzen" {
                 cpu_name.to_string()
@@ -3110,8 +3079,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             text("")
                 .key("exo-ai-shaders-summary")
                 .live_text(&s.pc.shaders_board.live.summary)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate_fade(),
         ),
@@ -3119,8 +3088,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             text(shader_summary.clone())
                 .key(format!("exo-ai-shaders-summary-{shader_summary}"))
                 .transition(swap())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
         ),
         ShaderSummaryView::None => None,
@@ -3135,15 +3104,15 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .children(summary_node),
             shader_actions,
         ))
-        .child(el().w_full().mt(10.0).h(1.0).fill(float_line()));
+        .child(el().w_full().mt(10.0).h(1.0).fill(hairline()));
 
     if let Some(reduced_line) = board.reduced_line {
         shaders_card = shaders_card.child(
             el().w_full().py(8.0).child(
                 text(reduced_line)
                     .key("exo-ai-shaders-reduced")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .wrap(),
             ),
         );
@@ -3153,7 +3122,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             el().w_full().py(8.0).child(
                 text(stalled_line)
                     .key("exo-ai-shaders-stalled")
-                    .font(type_small())
+                    .font(type_detail())
                     .color(warn())
                     .wrap(),
             ),
@@ -3166,7 +3135,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                 .py(8.0)
                 .justify_between()
                 .center_y()
-                .child(text(off_msg).font(type_small()).color(warn()).wrap())
+                .child(text(off_msg).font(type_detail()).color(warn()).wrap())
                 .child(
                     menu_btn_builder(
                         "shaders-cache-unlimited".into(),
@@ -3205,7 +3174,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             el().w_full().py(4.0).child(
                 text(err)
                     .key("exo-ai-shaders-error")
-                    .font(type_small())
+                    .font(type_detail())
                     .color(bad())
                     .wrap(),
             ),
@@ -3218,7 +3187,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     text(msg)
                         .key("exo-ai-shaders-missing")
                         .font(type_body())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .wrap(),
                 ),
             );
@@ -3228,7 +3197,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             shaders_card = shaders_card.child(
                 el().w_full()
                     .py(16.0)
-                    .child(text(msg).font(type_body()).color(fg_muted())),
+                    .child(text(msg).font(type_body()).color(fg_secondary())),
             );
         }
     } else {
@@ -3249,8 +3218,8 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .pt(TITLEBAR_HEIGHT + 12.0)
-            .px(PAGE_GUTTER)
+            .pt(TOP_BAR_H + 12.0)
+            .px(PAGE_X)
             .pb(20.0)
             .gap(12.0)
             .scroll(ScrollSpec {
@@ -3278,7 +3247,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
                     .child(left_col)
                     .child(right_col)
             })
-            .amoled_page_scroll_bar(),
+            .exo_page_scroll_bar(),
     )
 }
 
@@ -3319,7 +3288,7 @@ mod tests {
             .expect("exo-ai-updates-card");
         assert!((upd_rect[0] - health_rect[0]).abs() < 1.0);
         assert!(upd_rect[1] > health_rect[1] + health_rect[3] - 1.0);
-        assert!((health_rect[0] - exo_kit::PAGE_GUTTER).abs() < 1.0);
+        assert!((health_rect[0] - exo_kit::PAGE_X).abs() < 1.0);
         assert!(rt.presented("exo-ai-live-strip").is_some());
         assert!(rt.find("shaders-get").is_none());
         assert!(rt.presented("exo-ai-shaders-missing").is_some());
@@ -3544,20 +3513,19 @@ mod tests {
     }
 
     fn render_exo_ai_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture_with =
             |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
                 let mut rt =
                     Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
@@ -5366,7 +5334,7 @@ mod tests {
     }
 
     fn render_toggles_d_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir =
             std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
                 std::env::temp_dir()
@@ -5377,12 +5345,11 @@ mod tests {
             }));
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
             let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -6110,7 +6077,7 @@ mod tests {
     }
 
     fn render_exo_ai_hub_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir =
             std::path::PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
                 std::env::temp_dir()
@@ -6121,12 +6088,11 @@ mod tests {
             }));
         std::fs::create_dir_all(&out_dir).expect("create proof-exo-ai-hub dir");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
             let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

@@ -1,12 +1,16 @@
+pub mod art;
 pub mod button;
 pub mod components;
-pub mod glass;
+pub mod controls;
+pub mod gallery;
 pub mod icons;
 #[cfg(test)]
 mod kit_proof;
 pub mod layout;
 pub mod logos;
+pub mod material;
 pub mod menu;
+pub mod proof;
 pub mod qr;
 pub mod scrollbar;
 pub mod select;
@@ -14,15 +18,16 @@ pub mod slider;
 pub mod tokens;
 pub mod ui_theme;
 
+pub use art::*;
 pub use button::*;
 pub use components::*;
-pub use glass::*;
+pub use controls::*;
 pub use icons::*;
 pub use layout::*;
 pub use logos::*;
+pub use material::*;
 pub use menu::*;
 pub use qr::*;
-pub use rune_ui;
 pub use scrollbar::*;
 pub use select::*;
 pub use slider::*;

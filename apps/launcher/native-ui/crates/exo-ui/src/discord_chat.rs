@@ -11,19 +11,18 @@ use crate::discord_search;
 use crate::discord_threads;
 use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    GlassBackdrop, IconBtn, MENU_ROW_GAP, MENU_ROW_MIN_H, MENU_ROW_PAD_X, MENU_SURFACE_GAP,
-    MENU_SURFACE_PAD, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL,
-    RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_FLIGHT, SPRING_QUICK, TITLEBAR_HEIGHT,
-    apply_glass_over, art_surface_fill, bad, fg_faint, fg_muted, focus_ring_color,
-    glass_button_opt, glass_rim, glass_rim_bottom, glass_rim_top, good, hairline, hex, hover_fill,
-    icon_arrow_up, icon_bell_off, icon_bookmark, icon_bookmark_filled, icon_check,
-    icon_chevron_down, icon_chevron_left, icon_chevron_right, icon_chevron_up, icon_close,
-    icon_copy, icon_download, icon_edit, icon_external, icon_hash, icon_more_horiz, icon_paperclip,
-    icon_phone, icon_pin, icon_plus, icon_reply, icon_search, icon_smile, icon_sparkles,
-    icon_trash, popover_transition_from, pressed_fill, primary_button, primary_hover_fill,
-    primary_press_fill, scrim_fill, selected_fill, subtle_fill, surface_card, surface_elevated_hi,
-    text_scale, type_body, type_control, type_label, type_page, type_section, type_small,
+    BG, Btn, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground,
+    IconBtn, MENU_PAD, MENU_ROW_GAP, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_FLIGHT, MOTION_IN,
+    MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED,
+    RADIUS_SMALL, ROW_PRESS_SCALE, TOP_BAR_H, bad, fg_secondary, fg_tertiary, focus_ring_color,
+    good, hairline, hex, hover_fill, icon_arrow_up, icon_bell_off, icon_bookmark,
+    icon_bookmark_filled, icon_check, icon_chevron_down, icon_chevron_left, icon_chevron_right,
+    icon_chevron_up, icon_close, icon_copy, icon_download, icon_edit, icon_external, icon_hash,
+    icon_more_horiz, icon_paperclip, icon_phone, icon_pin, icon_plus, icon_reply, icon_search,
+    icon_smile, icon_sparkles, icon_trash, material, placeholder_fill, popover_transition_from,
+    pressed_fill, primary_button, primary_hover_fill, primary_press_fill, quiet_button, raised,
+    scrim_fill, selected_fill, text_scale, type_body, type_control, type_detail, type_label,
+    type_page_title, type_section,
 };
 use exo_rpc::local_time::{LocalDate, to_local_date};
 use exo_rpc::{DiscordAppComponent, DiscordAttachment, DiscordEmbed, DiscordMessage};
@@ -182,7 +181,7 @@ fn reply_elbow() -> El {
             [17.0, 3.0],
         ],
         1.5,
-        fg_faint(),
+        fg_tertiary(),
     );
     canvas(shape).size(18.0, 12.0)
 }
@@ -194,7 +193,7 @@ fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
         .label_static(label)
         .focusable(true)
         .w_full()
-        .min_h(MENU_ROW_MIN_H)
+        .min_h(MENU_ROW_H)
         .px(MENU_ROW_PAD_X)
         .gap(MENU_ROW_GAP)
         .center_y()
@@ -204,8 +203,8 @@ fn menu_item_row(key: impl Into<String>, label: &'static str, icon: El) -> El {
         .press(pressed_fill())
         .focus_fill(selected_fill())
         .press_scale(ROW_PRESS_SCALE)
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .cursor(Cursor::Pointer)
         .hit()
@@ -307,22 +306,22 @@ fn find_component_by_idx(
 fn inline_bar_transition(dy: f32) -> Transition {
     let enter = Transition::offset(0.0, dy).combined(Transition::opacity());
     Transition::asymmetric(enter, Transition::opacity())
-        .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn send_with_launch(s: &mut AppState, tx: &mut Tx) {
     if let Some(local_id) = s.send_discord_message() {
-        tx.motion(SPRING_FLIGHT);
+        tx.motion(MOTION_FLIGHT);
         tx.launch("dc-composer-input", format!("dc-msg-body-{local_id}"));
     }
 }
 
 fn pane_surface() -> Color {
-    exo_kit::surface_elevated()
+    exo_kit::BG
 }
 
 fn card_surface() -> Color {
-    exo_kit::surface_elevated_hi()
+    exo_kit::raised()
 }
 
 fn format_bytes(bytes: u64) -> String {
@@ -368,8 +367,8 @@ fn tiny_action(key: String, label: &'static str, danger: bool, icon: El) -> El {
             hover_fill()
         })
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .center()
         .child(icon)
@@ -525,8 +524,7 @@ fn render_inline_gif_tile(
         .radius(RADIUS_SMALL)
         .continuous_corners()
         .clip_rounded(RADIUS_SMALL)
-        .fill(art_surface_fill())
-        .border(1.0, hairline())
+        .fill(placeholder_fill())
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .cursor(Cursor::Pointer)
         .hit()
@@ -705,7 +703,7 @@ fn render_inline_gif_tile(
                                 .color(FG),
                         )
                         .child(
-                            Btn::secondary(format!("dc-gif-retry-{gif_key}"), "Retry").on_press(
+                            Btn::quiet(format!("dc-gif-retry-{gif_key}"), "Retry").on_press(
                                 move |s: &mut AppState| {
                                     s.retry_discord_gif(
                                         &retry_key,
@@ -726,14 +724,13 @@ fn render_inline_gif_tile(
                 .py(2.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG.alpha(0.84))
-                .border(1.0, glass_rim())
                 .child(text("GIF").font(type_label()).color(FG)),
         );
         if !rendered_media {
             tile = tile.center().child(
                 text(gif.title.clone())
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .px(12.0)
                     .truncate(),
             );
@@ -741,7 +738,7 @@ fn render_inline_gif_tile(
     } else if !rendered_media {
         tile = tile
             .center()
-            .child(text("GIF").font(type_label()).color(fg_muted()));
+            .child(text("GIF").font(type_label()).color(fg_secondary()));
     }
 
     tile
@@ -911,11 +908,10 @@ fn embed_card(
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .w(mw)
                 .h(mh)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
-                .fill(subtle_fill())
-                .border(1.0, hairline())
+                .clip_rounded(RADIUS_COVER)
+                .fill(placeholder_fill())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .on_press(move |s: &mut AppState| {
@@ -964,7 +960,7 @@ fn embed_card(
         .color
         .filter(|&c| c != 0)
         .map(|c| hex(c, 1.0))
-        .unwrap_or_else(glass_rim);
+        .unwrap_or(exo_kit::TRANSPARENT);
 
     let mut inner = col().grow(1.0).min_w(0.0).gap(6.0);
     if let Some(author) = embed
@@ -982,7 +978,7 @@ fn embed_card(
             &sc_lookup,
             &emoji_resolver,
             type_label(),
-            fg_muted(),
+            fg_secondary(),
             msg_id,
             true,
             false,
@@ -1019,7 +1015,7 @@ fn embed_card(
                 .min_h(24.0)
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -1056,7 +1052,7 @@ fn embed_card(
                     &sc_lookup,
                     &emoji_resolver,
                     type_label(),
-                    fg_muted(),
+                    fg_secondary(),
                     msg_id,
                     true,
                     false,
@@ -1248,7 +1244,7 @@ fn embed_card(
                     &sc_lookup,
                     &emoji_resolver,
                     type_label(),
-                    fg_faint(),
+                    fg_tertiary(),
                     msg_id,
                     true,
                     false,
@@ -1264,7 +1260,6 @@ fn embed_card(
         .py(8.0)
         .gap(10.0)
         .radius(RADIUS_SMALL)
-        .fill(surface_card())
         .child(el().w(3.0).radius(2.0).fill(accent))
         .child(inner)
 }
@@ -1306,13 +1301,12 @@ fn render_attachment(
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .w(box_w)
                 .h(box_h)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .fill(subtle_fill())
+                .fill(placeholder_fill())
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .border(1.0, glass_rim())
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .center()
                 .cursor(Cursor::Pointer)
                 .hit()
@@ -1325,12 +1319,11 @@ fn render_attachment(
                         .insert(reveal_id.clone());
                 })
                 .child(
-                    el().px(14.0)
-                        .py(6.0)
-                        .radius(RADIUS_PILL)
-                        .fill(BG)
-                        .border(1.0, glass_rim())
-                        .child(text("Spoiler · Click to show").font(type_small()).color(FG)),
+                    el().px(14.0).py(6.0).radius(RADIUS_PILL).fill(BG).child(
+                        text("Spoiler · Click to show")
+                            .font(type_detail())
+                            .color(FG),
+                    ),
                 );
         }
 
@@ -1360,11 +1353,10 @@ fn render_attachment(
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .w(box_w)
                 .h(box_h)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD)
-                .fill(subtle_fill())
-                .border(1.0, hairline())
+                .clip_rounded(RADIUS_COVER)
+                .fill(placeholder_fill())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .on_press(move |s: &mut AppState| {
@@ -1440,8 +1432,8 @@ fn render_attachment(
             } else {
                 img_frame = img_frame.center().child(
                     text(att.filename.clone())
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 );
             }
             img_frame
@@ -1463,11 +1455,10 @@ fn render_attachment(
                     .center()
                     .radius(RADIUS_SMALL)
                     .fill(BG.alpha(0.82))
-                    .border(1.0, glass_rim())
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
@@ -1485,12 +1476,11 @@ fn render_attachment(
                         .px(10.0)
                         .py(6.0)
                         .radius(RADIUS_SMALL)
-                        .fill(subtle_fill())
-                        .border(1.0, hairline())
+                        .fill(placeholder_fill())
                         .child(
                             text(desc.clone())
                                 .font(type_label())
-                                .color(fg_muted())
+                                .color(fg_secondary())
                                 .w_full()
                                 .wrap(),
                         ),
@@ -1505,9 +1495,8 @@ fn render_attachment(
             .key(format!("dc-att-txt-{}", att.id))
             .w(460.0)
             .max_w(520.0)
-            .radius(RADIUS_CARD)
-            .fill(card_surface())
-            .border(1.0, hairline());
+            .radius(RADIUS_COVER)
+            .fill(card_surface());
         match s.discord.chat.links.file_texts.get(&att.url) {
             Some(FileTextEntry::Loaded {
                 text: body_txt,
@@ -1557,7 +1546,7 @@ fn render_attachment(
                             .py(6.0)
                             .hover(hover_fill())
                             .press(pressed_fill())
-                            .hover_motion(SPRING_QUICK, SPRING_BASE)
+                            .hover_motion(MOTION_IN, MOTION_OUT)
                             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                             .cursor(Cursor::Pointer)
                             .hit()
@@ -1584,7 +1573,7 @@ fn render_attachment(
                     el().px(12.0).py(8.0).child(
                         text("Loading preview…")
                             .font(type_label())
-                            .color(fg_faint()),
+                            .color(fg_tertiary()),
                     ),
                 );
             }
@@ -1598,21 +1587,21 @@ fn render_attachment(
                 .py(8.0)
                 .gap(8.0)
                 .center_y()
-                .child(icon_paperclip(14.0, fg_muted()))
+                .child(icon_paperclip(14.0, fg_secondary()))
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
                         .child(
                             text(att.filename.clone())
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(FG)
                                 .truncate(),
                         )
                         .child(
                             text(format_bytes(att.size))
                                 .font(type_label())
-                                .color(fg_faint()),
+                                .color(fg_tertiary()),
                         ),
                 )
                 .child(
@@ -1620,7 +1609,7 @@ fn render_attachment(
                         format!("dc-att-dl-{}", att.id),
                         "Open file",
                         false,
-                        icon_download(14.0, fg_muted()),
+                        icon_download(14.0, fg_secondary()),
                     )
                     .on_press(move |s: &mut AppState| s.open_external_url(&open_u)),
                 ),
@@ -1639,20 +1628,19 @@ fn render_attachment(
         .center_y()
         .radius(RADIUS_SMALL)
         .fill(card_surface())
-        .border(1.0, hairline())
         .hover(hover_fill())
         .cursor(Cursor::Pointer)
         .hit()
         .press_on_down()
         .on_press(move |s: &mut AppState| s.open_external_url(&open_u))
-        .child(icon_paperclip(14.0, fg_muted()))
-        .child(text(att.filename.clone()).font(type_small()).color(FG))
+        .child(icon_paperclip(14.0, fg_secondary()))
+        .child(text(att.filename.clone()).font(type_detail()).color(FG))
         .child(
             text(format_bytes(att.size))
                 .font(type_label())
-                .color(fg_faint()),
+                .color(fg_tertiary()),
         )
-        .child(icon_external(12.0, fg_faint()))
+        .child(icon_external(12.0, fg_tertiary()))
 }
 
 fn render_message_components(
@@ -1715,7 +1703,7 @@ fn render_component_node(
                 1 => FG,
                 3 => good().alpha(0.22),
                 4 => bad().alpha(0.22),
-                _ => subtle_fill(),
+                _ => placeholder_fill(),
             };
             let hover_c = match style {
                 1 => FG.alpha(0.92),
@@ -1741,7 +1729,6 @@ fn render_component_node(
                 .center_y()
                 .radius(RADIUS_SMALL)
                 .fill(fill)
-                .border(1.0, glass_rim())
                 .opacity(if inactive { DISABLED_ALPHA } else { 1.0 })
                 .cursor(if inactive {
                     Cursor::NotAllowed
@@ -1751,7 +1738,7 @@ fn render_component_node(
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit();
             if busy {
-                btn = btn.child(text("Sending…").font(type_small()).color(fg_c));
+                btn = btn.child(text("Sending…").font(type_detail()).color(fg_c));
             } else {
                 if let Some(ref em) = comp.emoji {
                     btn = btn.child(discord_pickers::discord_emoji_el(
@@ -1763,7 +1750,7 @@ fn render_component_node(
                     ));
                 }
                 if !label.is_empty() {
-                    btn = btn.child(text(label).font(type_small()).color(fg_c));
+                    btn = btn.child(text(label).font(type_detail()).color(fg_c));
                 }
             }
             if !inactive {
@@ -1772,8 +1759,8 @@ fn render_component_node(
                     .press(pressed_fill())
                     .press_on_down()
                     .press_scale(PRESS_SCALE)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK);
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT);
             }
             if is_link {
                 btn = btn.child(icon_external(12.0, fg_c));
@@ -1828,8 +1815,7 @@ fn render_component_node(
                 .justify_between()
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, glass_rim())
+                .fill(placeholder_fill())
                 .opacity(if inactive { DISABLED_ALPHA } else { 1.0 })
                 .cursor(if inactive {
                     Cursor::NotAllowed
@@ -1838,11 +1824,11 @@ fn render_component_node(
                 })
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
-                .child(text(placeholder).font(type_small()).color(fg_muted()))
+                .child(text(placeholder).font(type_detail()).color(fg_secondary()))
                 .child(if is_open {
-                    icon_chevron_up(13.0, fg_faint())
+                    icon_chevron_up(13.0, fg_tertiary())
                 } else {
-                    icon_chevron_down(13.0, fg_faint())
+                    icon_chevron_down(13.0, fg_tertiary())
                 });
             if !inactive {
                 trigger = trigger
@@ -1850,8 +1836,8 @@ fn render_component_node(
                     .press(pressed_fill())
                     .press_on_down()
                     .press_scale(ROW_PRESS_SCALE)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press_tx(move |s: &mut AppState, tx| {
                         if s.discord.chat.apps.open_select_id.as_deref()
                             == Some(sid_toggle.as_str())
@@ -1916,7 +1902,7 @@ fn render_component_node(
                 .accent_color
                 .filter(|&c| c != 0)
                 .map(|c| hex(c, 1.0))
-                .unwrap_or_else(glass_rim);
+                .unwrap_or(exo_kit::TRANSPARENT);
             let mut inner = col().grow(1.0).min_w(0.0).gap(6.0);
             for (ci, child) in comp.components.iter().enumerate() {
                 inner = inner.child(render_component_node(
@@ -1933,9 +1919,8 @@ fn render_component_node(
                 .max_w(520.0)
                 .padding(12.0)
                 .gap(10.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(BG)
-                .border(1.0, hairline())
                 .child(el().w(3.0).radius(2.0).fill(accent))
                 .child(inner)
         }
@@ -1965,13 +1950,12 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                 .w(380.0)
                 .padding(12.0)
                 .gap(8.0)
-                .radius(RADIUS_CARD)
+                .radius(RADIUS_COVER)
                 .fill(card_surface())
-                .border(1.0, glass_rim())
                 .child(
                     text("Invite to a Spotify Jam")
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 )
                 .child(
                     row()
@@ -1982,7 +1966,9 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             col()
                                 .child(text("Spotify Jam").font(type_section()).color(FG))
                                 .child(
-                                    text("Listen together").font(type_small()).color(fg_muted()),
+                                    text("Listen together")
+                                        .font(type_detail())
+                                        .color(fg_secondary()),
                                 ),
                         )
                         .child(
@@ -2022,9 +2008,8 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(8.0)
-                            .radius(RADIUS_CARD)
+                            .radius(RADIUS_COVER)
                             .fill(card_surface())
-                            .border(1.0, glass_rim())
                             .child(
                                 text(if is_mine {
                                     "Invite sent to join a server"
@@ -2032,7 +2017,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                     "Invite received to join a server"
                                 })
                                 .font(type_label())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                             )
                             .child(
                                 row()
@@ -2060,11 +2045,13 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                                     .truncate(),
                                             )
                                             .child(
-                                                text(subtitle).font(type_label()).color(fg_muted()),
+                                                text(subtitle)
+                                                    .font(type_label())
+                                                    .color(fg_secondary()),
                                             ),
                                     )
                                     .child(if joined {
-                                        glass_button_opt("dc-inv-go", "Joined", None, false)
+                                        quiet_button("dc-inv-go", "Joined", None, false)
                                             .key(format!("dc-inv-go-{code}"))
                                             .on_press(move |s: &mut AppState| {
                                                 if let Some(ref g) = gid_c {
@@ -2090,13 +2077,12 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(4.0)
-                            .radius(RADIUS_CARD)
+                            .radius(RADIUS_COVER)
                             .fill(card_surface())
-                            .border(1.0, hairline())
                             .child(
                                 text("This invite link isn’t valid.")
                                     .font(type_control())
-                                    .color(fg_muted()),
+                                    .color(fg_secondary()),
                             )
                             .child(
                                 text(if is_mine {
@@ -2105,7 +2091,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                     "Ask for a new invite."
                                 })
                                 .font(type_label())
-                                .color(fg_faint()),
+                                .color(fg_tertiary()),
                             ),
                     );
                 }
@@ -2127,9 +2113,8 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(8.0)
-                            .radius(RADIUS_CARD)
+                            .radius(RADIUS_COVER)
                             .fill(card_surface())
-                            .border(1.0, glass_rim())
                             .child(
                                 text(match gift.gifter.as_deref() {
                                     Some(g) => format!("{g} sent a gift"),
@@ -2137,7 +2122,7 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                     None => "Gift received".into(),
                                 })
                                 .font(type_label())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                             )
                             .child(
                                 row()
@@ -2162,11 +2147,11 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                                                     "Ready to claim"
                                                 })
                                                 .font(type_label())
-                                                .color(fg_muted()),
+                                                .color(fg_secondary()),
                                             ),
                                     )
                                     .child(if claimed {
-                                        glass_button_opt("dc-gift-done", "Claimed", None, false)
+                                        quiet_button("dc-gift-done", "Claimed", None, false)
                                             .key(format!("dc-gift-done-{code}"))
                                     } else {
                                         primary_button("dc-gift-claim", "Accept", None)
@@ -2184,18 +2169,17 @@ fn render_link_cards(s: &AppState, msg: &DiscordMessage, is_mine: bool, scale: f
                             .w(400.0)
                             .padding(12.0)
                             .gap(4.0)
-                            .radius(RADIUS_CARD)
+                            .radius(RADIUS_COVER)
                             .fill(card_surface())
-                            .border(1.0, hairline())
                             .child(
                                 text("This gift expired or isn’t valid")
                                     .font(type_control())
-                                    .color(fg_muted()),
+                                    .color(fg_secondary()),
                             )
                             .child(
                                 text("This gift code can no longer be claimed.")
                                     .font(type_label())
-                                    .color(fg_faint()),
+                                    .color(fg_tertiary()),
                             ),
                     );
                 }
@@ -2220,7 +2204,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
             Some(at) => text(format_message_time(at, hour_cycle))
                 .label(full_local_datetime_label(at, hour_cycle))
                 .font(type_label())
-                .color(fg_faint()),
+                .color(fg_tertiary()),
             None => el(),
         }
     };
@@ -2254,7 +2238,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .gap(8.0)
                     .center_y()
                     .child(icon_phone(14.0, if missed { bad() } else { good() }))
-                    .child(text(line).font(type_small()).color(fg_muted()))
+                    .child(text(line).font(type_detail()).color(fg_secondary()))
                     .child(ts_el()),
             )
         }
@@ -2273,11 +2257,11 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .py(row_py)
                 .gap(8.0)
                 .center_y()
-                .child(icon_hash(14.0, fg_muted()))
+                .child(icon_hash(14.0, fg_secondary()))
                 .child(
                     text(format!("{name} started a thread: {thread_name}"))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
                 .child(ts_el());
             if let Some(ref th) = msg.thread {
@@ -2290,7 +2274,7 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .continuous_corners()
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
@@ -2344,7 +2328,12 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                     .gap(8.0)
                     .center_y()
                     .child(icon_check(14.0, good()))
-                    .child(text(summary).font(type_small()).color(fg_muted()).wrap())
+                    .child(
+                        text(summary)
+                            .font(type_detail())
+                            .color(fg_secondary())
+                            .wrap(),
+                    )
                     .child(ts_el()),
             )
         }
@@ -2357,11 +2346,11 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .py(row_py)
                 .gap(8.0)
                 .center_y()
-                .child(icon_pin(13.0, fg_muted()))
+                .child(icon_pin(13.0, fg_secondary()))
                 .child(
                     text(format!("{name} pinned a message to this channel."))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
                 .child(ts_el()),
         ),
@@ -2377,8 +2366,8 @@ fn system_message_row(s: &AppState, msg: &DiscordMessage) -> Option<El> {
                 .child(icon_check(14.0, good()))
                 .child(
                     text(format!("{name} accepted your friend request."))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 )
                 .child(ts_el()),
         ),
@@ -3096,9 +3085,13 @@ fn message_row(
                 .w_full()
                 .gap(6.0)
                 .center_y()
-                .child(icon_sparkles(11.0, fg_faint()))
-                .child(text(who.to_string()).font(type_label()).color(fg_muted()))
-                .child(text(cmd_str).font(type_label()).color(fg_faint())),
+                .child(icon_sparkles(11.0, fg_tertiary()))
+                .child(
+                    text(who.to_string())
+                        .font(type_label())
+                        .color(fg_secondary()),
+                )
+                .child(text(cmd_str).font(type_label()).color(fg_tertiary())),
         );
     }
 
@@ -3125,7 +3118,7 @@ fn message_row(
             .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Pointer)
             .hit()
@@ -3151,12 +3144,12 @@ fn message_row(
                 .child(
                     text(r.display_name().to_string())
                         .font(type_label())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 )
                 .child(
                     text(preview)
                         .font(type_label())
-                        .color(fg_faint())
+                        .color(fg_tertiary())
                         .grow(1.0)
                         .truncate(),
                 ),
@@ -3184,7 +3177,7 @@ fn message_row(
                 format!("dc-msg-react-{}", msg.id),
                 "React",
                 false,
-                icon_smile(13.0, fg_faint()),
+                icon_smile(13.0, fg_tertiary()),
             )
             .expanded(show_emoji_bar)
             .on_press_tx(move |s: &mut AppState, tx| {
@@ -3206,7 +3199,7 @@ fn message_row(
                 format!("dc-msg-reply-{}", msg.id),
                 "Reply",
                 false,
-                icon_reply(13.0, fg_faint()),
+                icon_reply(13.0, fg_tertiary()),
             )
             .on_press_tx(move |s: &mut AppState, tx| {
                 s.discord.chat.reply_to = Some((mid_r.clone(), name_r.clone()));
@@ -3223,7 +3216,7 @@ fn message_row(
                 format!("dc-msg-pin-{}", msg.id),
                 if is_pinned { "Unpin" } else { "Pin" },
                 false,
-                icon_pin(13.0, if is_pinned { good() } else { fg_faint() }),
+                icon_pin(13.0, if is_pinned { good() } else { fg_tertiary() }),
             )
             .checked(is_pinned)
             .on_press(move |s: &mut AppState| s.toggle_discord_pin(&cid_p, &mid_p, is_pinned)),
@@ -3245,7 +3238,7 @@ fn message_row(
                 if bookmarked {
                     icon_bookmark_filled(13.0, good())
                 } else {
-                    icon_bookmark(13.0, fg_faint())
+                    icon_bookmark(13.0, fg_tertiary())
                 },
             )
             .checked(bookmarked)
@@ -3266,7 +3259,7 @@ fn message_row(
                 format!("dc-msg-edit-{}", msg.id),
                 "Edit",
                 false,
-                icon_edit(13.0, fg_faint()),
+                icon_edit(13.0, fg_tertiary()),
             )
             .on_press(move |s: &mut AppState| s.begin_edit_discord_message(&mid_ed, &content_ed)),
         );
@@ -3277,7 +3270,7 @@ fn message_row(
                 format!("dc-msg-del-{}", msg.id),
                 "Delete",
                 true,
-                icon_trash(13.0, fg_faint()),
+                icon_trash(13.0, fg_tertiary()),
             )
             .on_press(move |s: &mut AppState| s.delete_discord_message(&cid_d, &mid_d)),
         );
@@ -3292,7 +3285,7 @@ fn message_row(
                 more_key,
                 "More actions",
                 false,
-                icon_more_horiz(13.0, fg_faint()),
+                icon_more_horiz(13.0, fg_tertiary()),
             )
             .on_press(move |s: &mut AppState| {
                 if let Some(target) = build_message_ctx_target(s, &cid_m, &mid_m) {
@@ -3318,7 +3311,7 @@ fn message_row(
         None
     };
     let name_color = if is_mine {
-        fg_muted()
+        fg_secondary()
     } else if role_style == "username" {
         role_color.unwrap_or(FG)
     } else {
@@ -3359,7 +3352,7 @@ fn message_row(
             .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .cursor(Cursor::Pointer)
             .hit()
@@ -3500,14 +3493,13 @@ fn message_row(
                     tile = tile.child(
                         el().size(112.0, 112.0)
                             .radius(RADIUS_SMALL)
-                            .fill(subtle_fill())
-                            .border(1.0, hairline())
+                            .fill(placeholder_fill())
                             .center()
                             .px(8.0)
                             .child(
                                 text(st.name.clone())
                                     .font(type_label())
-                                    .color(fg_muted())
+                                    .color(fg_secondary())
                                     .truncate(),
                             ),
                     );
@@ -3544,14 +3536,13 @@ fn message_row(
                     tile = tile.child(
                         el().size(96.0, 96.0)
                             .radius(RADIUS_SMALL)
-                            .fill(subtle_fill())
-                            .border(1.0, hairline())
+                            .fill(placeholder_fill())
                             .center()
                             .px(6.0)
                             .child(
                                 text(st.name.clone())
                                     .font(type_label())
-                                    .color(fg_muted())
+                                    .color(fg_secondary())
                                     .truncate(),
                             ),
                     );
@@ -3605,10 +3596,9 @@ fn message_row(
             .max_w(520.0)
             .padding(10.0)
             .gap(4.0)
-            .radius(RADIUS_CARD)
-            .fill(subtle_fill())
-            .border(1.0, hairline())
-            .child(text("Forwarded").font(type_label()).color(fg_muted()));
+            .radius(RADIUS_COVER)
+            .fill(placeholder_fill())
+            .child(text("Forwarded").font(type_label()).color(fg_secondary()));
         if !snap.message.content.is_empty() {
             fwd = fwd.child(discord_md::render_markdown_full(
                 &snap.message.content,
@@ -3638,27 +3628,26 @@ fn message_row(
                 .gap(8.0)
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, hairline())
+                .fill(placeholder_fill())
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .press_scale(ROW_PRESS_SCALE)
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .cursor(Cursor::Pointer)
                 .hit()
                 .press_on_down()
                 .on_press(move |s: &mut AppState| s.open_discord_channel(&tid))
-                .child(icon_hash(13.0, fg_muted()))
-                .child(text(th.name.clone()).font(type_small()).color(FG))
+                .child(icon_hash(13.0, fg_secondary()))
+                .child(text(th.name.clone()).font(type_detail()).color(FG))
                 .child(
                     text(format!(
                         "{cnt} {}",
                         if cnt == 1 { "message" } else { "messages" }
                     ))
                     .font(type_label())
-                    .color(fg_faint()),
+                    .color(fg_tertiary()),
                 ),
         );
     }
@@ -3673,7 +3662,7 @@ fn message_row(
                 .child(
                     text("Only you can see this ·")
                         .font(type_label())
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 )
                 .child(
                     el().key(format!("dc-ephemeral-dismiss-{mid_dis}"))
@@ -3686,7 +3675,7 @@ fn message_row(
                         .radius(RADIUS_SMALL)
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
                         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
@@ -3739,13 +3728,12 @@ fn message_row(
                         .fill(if mine {
                             good().alpha(0.16)
                         } else {
-                            subtle_fill()
+                            placeholder_fill()
                         })
-                        .border(1.0, if mine { good().alpha(0.45) } else { hairline() })
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
-                        .motion(SPRING_QUICK)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
+                        .motion(MOTION_OUT)
                         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
@@ -3768,7 +3756,7 @@ fn message_row(
                         .child(text(cnt.to_string()).font(type_label()).color(if mine {
                             good()
                         } else {
-                            fg_muted()
+                            fg_secondary()
                         })),
                 );
             }
@@ -3803,8 +3791,7 @@ fn message_row(
                 .gap(6.0)
                 .padding(8.0)
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, glass_rim())
+                .fill(placeholder_fill())
                 .child(auto_grow(
                     text_input(edit_buf, type_body())
                         .key(format!("dc-edit-in-{}", msg.id))
@@ -3830,7 +3817,7 @@ fn message_row(
                                 .on_press(|s: &mut AppState| s.save_discord_edit()),
                         )
                         .child(
-                            glass_button_opt("dc-edit-cancel", "Cancel", None, false)
+                            quiet_button("dc-edit-cancel", "Cancel", None, false)
                                 .key(format!("dc-edit-cancel-{}", msg.id))
                                 .on_press(|s: &mut AppState| s.cancel_edit_discord_message()),
                         ),
@@ -3868,7 +3855,7 @@ fn message_row(
                 .key(format!("dc-msg-ts-{}", msg.id))
                 .label(full_local_datetime_label(at, hour_cycle))
                 .font(type_label())
-                .color(fg_faint());
+                .color(fg_tertiary());
             if grouped {
                 ts_txt = ts_txt.group_opacity(0.0, 1.0);
             }
@@ -3889,7 +3876,7 @@ fn message_row(
             .fill(row_fill)
             .hover(row_hover)
             .hover_group()
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
+            .hover_motion(MOTION_IN, MOTION_OUT)
             .hit()
             .on_secondary_press(move |s: &mut AppState, p, _| {
                 if let Some(target) = build_message_ctx_target(s, &cid_ctx, &mid_ctx) {
@@ -3925,19 +3912,19 @@ fn message_row(
                         .gap(3.0)
                         .center_y()
                         .radius(4.0)
-                        .fill(subtle_fill())
+                        .fill(placeholder_fill())
                         .child(icon_check(9.0, FG))
                         .child(text("App").font(type_label()).color(FG)),
                 );
             }
             if msg.pending {
                 author_prefix =
-                    author_prefix.child(text("Sending…").font(type_label()).color(fg_faint()));
+                    author_prefix.child(text("Sending…").font(type_label()).color(fg_tertiary()));
             }
             if (msg.flags & 4096) != 0 {
                 author_prefix = author_prefix.child(
                     el().label_static("Silent message")
-                        .child(icon_bell_off(11.0, fg_faint())),
+                        .child(icon_bell_off(11.0, fg_tertiary())),
                 );
             }
             if msg.pinned {
@@ -3954,8 +3941,8 @@ fn message_row(
             main_row = main_row.child(
                 col().grow(1.0).min_w(0.0).pt(1.0).child(
                     text(format!("{author_name} is thinking…"))
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
             );
         } else if let Some(md) = md_el {
@@ -3965,7 +3952,7 @@ fn message_row(
                     text("(edited)")
                         .label_static("Edited")
                         .font(type_label())
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 );
             }
             main_row = main_row.child(content_col);
@@ -3982,7 +3969,7 @@ fn message_row(
                     text("(edited)")
                         .label_static("Edited")
                         .font(type_label())
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 ),
             );
         } else {
@@ -4005,7 +3992,6 @@ fn message_row(
                 .px(2.0)
                 .radius(RADIUS_SMALL)
                 .fill(BG.alpha(0.92))
-                .border(1.0, hairline())
                 .child(act);
             if !show_emoji_bar {
                 pill = pill.group_opacity(0.0, 1.0);
@@ -4033,7 +4019,7 @@ fn message_row(
                         .gap(3.0)
                         .center_y()
                         .radius(4.0)
-                        .fill(subtle_fill())
+                        .fill(placeholder_fill())
                         .child(icon_check(10.0, FG))
                         .child(text("App").font(type_label()).color(FG)),
                 );
@@ -4044,25 +4030,25 @@ fn message_row(
                         .key(format!("dc-msg-ts-{}", msg.id))
                         .label(full_local_datetime_label(at, hour_cycle))
                         .font(type_label())
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 );
             }
             if msg.pending {
                 header_left =
-                    header_left.child(text("Sending…").font(type_label()).color(fg_faint()));
+                    header_left.child(text("Sending…").font(type_label()).color(fg_tertiary()));
             }
             if msg.edited_timestamp.is_some() {
                 header_left = header_left.child(
                     text("(edited)")
                         .label_static("Edited")
                         .font(type_label())
-                        .color(fg_faint()),
+                        .color(fg_tertiary()),
                 );
             }
             if (msg.flags & 4096) != 0 {
                 header_left = header_left.child(
                     el().label_static("Silent message")
-                        .child(icon_bell_off(11.0, fg_faint())),
+                        .child(icon_bell_off(11.0, fg_tertiary())),
                 );
             }
             if msg.pinned {
@@ -4089,8 +4075,8 @@ fn message_row(
         } else if (msg.flags & 128) != 0 {
             body = body.child(
                 text(format!("{author_name} is thinking…"))
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             );
         } else if let Some(md) = md_el {
             if let Some(act) = actions.take() {
@@ -4126,7 +4112,7 @@ fn message_row(
                 .fill(row_fill)
                 .hover(row_hover)
                 .hover_group()
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .hit()
                 .on_secondary_press(move |s: &mut AppState, p, _| {
                     if let Some(target) = build_message_ctx_target(s, &cid_ctx, &mid_ctx) {
@@ -4159,7 +4145,7 @@ fn message_row(
                 .fill(row_fill)
                 .hover(row_hover)
                 .hover_group()
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .hit()
                 .on_secondary_press(move |s: &mut AppState, p, _| {
                     if let Some(target) = build_message_ctx_target(s, &cid_ctx, &mid_ctx) {
@@ -4243,7 +4229,7 @@ fn message_row(
                     .child(
                         text(local_day_label(at))
                             .font(type_label())
-                            .color(fg_faint()),
+                            .color(fg_tertiary()),
                     )
                     .child(el().grow(1.0).h(1.0).fill(hairline())),
             )
@@ -4284,7 +4270,7 @@ pub fn timeline_and_composer(
         let cid_more = channel_id.to_string();
         feed = feed.child(
             el().w_full().py(10.0).center().child(
-                glass_button_opt(
+                quiet_button(
                     "dc-load-older",
                     if loading {
                         "Loading older…"
@@ -4307,11 +4293,11 @@ pub fn timeline_and_composer(
                 .pt(22.0)
                 .pb(12.0)
                 .gap(4.0)
-                .child(text(welcome_title).font(type_page()).color(FG))
+                .child(text(welcome_title).font(type_page_title()).color(FG))
                 .child(
                     text(welcome_sub)
                         .font(type_body())
-                        .color(fg_muted())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 ),
@@ -4370,8 +4356,8 @@ pub fn timeline_and_composer(
     } else if loading {
         feed = feed.child(
             text("Loading messages…")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .px(16.0)
                 .py(12.0),
         );
@@ -4384,7 +4370,7 @@ pub fn timeline_and_composer(
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
         .child(feed)
-        .amoled_scroll_bar();
+        .exo_scroll_bar();
 
     let mut composer_wrap = col().w_full().px(14.0).pb(12.0).pt(6.0).gap(6.0);
 
@@ -4406,8 +4392,7 @@ pub fn timeline_and_composer(
                 .justify_between()
                 .center_y()
                 .radius(RADIUS_SMALL)
-                .fill(subtle_fill())
-                .border(1.0, hairline())
+                .fill(placeholder_fill())
                 .transition(inline_bar_transition(6.0))
                 .child(
                     row()
@@ -4416,7 +4401,7 @@ pub fn timeline_and_composer(
                         .child(icon_reply(12.0, good()))
                         .child(
                             text(format!("Replying to {author}"))
-                                .font(type_small())
+                                .font(type_detail())
                                 .color(FG),
                         ),
                 )
@@ -4438,18 +4423,10 @@ pub fn timeline_and_composer(
                                 } else {
                                     card_surface()
                                 })
-                                .border(
-                                    1.0,
-                                    if ping_on {
-                                        good().alpha(0.45)
-                                    } else {
-                                        hairline()
-                                    },
-                                )
                                 .hover(hover_fill())
                                 .press(pressed_fill())
-                                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                                .motion(SPRING_QUICK)
+                                .hover_motion(MOTION_IN, MOTION_OUT)
+                                .motion(MOTION_OUT)
                                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                                 .center()
                                 .cursor(Cursor::Pointer)
@@ -4461,7 +4438,7 @@ pub fn timeline_and_composer(
                                 .child(
                                     text(if ping_on { "Mention on" } else { "Mention off" })
                                         .font(type_label())
-                                        .color(if ping_on { good() } else { fg_muted() }),
+                                        .color(if ping_on { good() } else { fg_secondary() }),
                                 ),
                         )
                         .child(
@@ -4469,7 +4446,7 @@ pub fn timeline_and_composer(
                                 "dc-reply-cancel".into(),
                                 "Cancel reply",
                                 false,
-                                icon_close(12.0, fg_muted()),
+                                icon_close(12.0, fg_secondary()),
                             )
                             .on_press(|s: &mut AppState| s.discord.chat.reply_to = None),
                         ),
@@ -4517,12 +4494,12 @@ pub fn timeline_and_composer(
             .py(6.0)
             .gap(8.0)
             .center_y()
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .fill(card_surface());
         composer = if s.discord.chat.drop_hover {
-            composer.border(1.0, good())
+            composer.outline(2.0, 2.0, FG)
         } else {
-            composer.border_gradient(1.0, glass_rim_top(), glass_rim_bottom())
+            composer
         };
 
         let middle = if let Some(cmd_form) = discord_pickers::slash_command_form(s) {
@@ -4535,7 +4512,7 @@ pub fn timeline_and_composer(
                     .cursor(Cursor::Text)
                     .grow(1.0)
                     .color(FG)
-                    .placeholder(placeholder, fg_muted())
+                    .placeholder(placeholder, fg_secondary())
                     .on_edit(edit_access(|s: &mut AppState| {
                         s.notify_discord_typing();
                         &mut s.discord.chat.composer
@@ -4554,7 +4531,7 @@ pub fn timeline_and_composer(
                     "dc-composer-plus".into(),
                     "Upload a file or create a poll",
                     false,
-                    icon_plus(14.0, fg_muted()),
+                    icon_plus(14.0, fg_secondary()),
                 )
                 .expanded(s.discord.chat.plus_menu_open)
                 .on_press_tx(|s: &mut AppState, tx| {
@@ -4572,7 +4549,7 @@ pub fn timeline_and_composer(
                     "dc-composer-emoji".into(),
                     "Emoji, GIFs, and stickers",
                     false,
-                    icon_smile(15.0, fg_muted()),
+                    icon_smile(15.0, fg_secondary()),
                 )
                 .expanded(s.discord.chat.picker.open_for_composer)
                 .on_press(|s: &mut AppState| {
@@ -4593,7 +4570,6 @@ pub fn timeline_and_composer(
                     .size(30.0, 30.0)
                     .radius(RADIUS_PILL)
                     .fill(if ready { FG } else { Color::TRANSPARENT })
-                    .border(1.0, if ready { FG } else { glass_rim() })
                     .hover(if ready {
                         primary_hover_fill()
                     } else {
@@ -4604,14 +4580,14 @@ pub fn timeline_and_composer(
                     } else {
                         pressed_fill()
                     })
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .center()
-                    .motion(SPRING_QUICK)
+                    .motion(MOTION_OUT)
                     .on_press_tx(send_with_launch)
                     .child(icon_arrow_up(
                         14.0,
-                        if ready { PRIMARY_FG } else { fg_muted() },
+                        if ready { PRIMARY_FG } else { fg_secondary() },
                     ))
             });
         composer_wrap = composer_wrap.child(composer);
@@ -4631,7 +4607,7 @@ pub fn timeline_and_composer(
             foot = foot.child(
                 text(typing.unwrap_or_default())
                     .font(type_label())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             );
             let mut right_foot = row().gap(8.0).center_y();
             if s.discord.chat.too_long_prompt || left < 0 {
@@ -4646,7 +4622,7 @@ pub fn timeline_and_composer(
                         .radius(RADIUS_SMALL)
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
                         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                         .cursor(Cursor::Pointer)
                         .hit()
@@ -4659,7 +4635,7 @@ pub fn timeline_and_composer(
                 right_foot = right_foot.child(
                     text(left.to_string())
                         .font(type_label())
-                        .color(if left < 0 { bad() } else { fg_muted() }),
+                        .color(if left < 0 { bad() } else { fg_secondary() }),
                 );
             }
             composer_wrap = composer_wrap.child(foot.child(right_foot));
@@ -4671,12 +4647,12 @@ pub fn timeline_and_composer(
                 .h(40.0)
                 .px(14.0)
                 .center_y()
-                .radius(RADIUS_CARD)
-                .fill(subtle_fill())
+                .radius(RADIUS_COVER)
+                .fill(placeholder_fill())
                 .child(
                     text("You can’t send messages in this channel.")
-                        .font(type_small())
-                        .color(fg_muted()),
+                        .font(type_detail())
+                        .color(fg_secondary()),
                 ),
         );
     }
@@ -4685,16 +4661,8 @@ pub fn timeline_and_composer(
         .grow(1.0)
         .w_full()
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .fill(pane_surface())
-        .border(
-            1.0,
-            if s.discord.chat.drop_hover {
-                good()
-            } else {
-                hairline()
-            },
-        )
         .on_drop_hover(|s: &mut AppState, over, _| s.discord.chat.drop_hover = over)
         .on_drop_files(|s: &mut AppState, files, _| s.attach_discord_files(files))
         .child(timeline)
@@ -4728,25 +4696,15 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
         .center_y()
         .radius(RADIUS_SMALL)
         .fill(card_surface())
-        .border(
-            1.0,
-            if u.error.is_some() {
-                bad().alpha(0.5)
-            } else if u.spoiler {
-                good().alpha(0.45)
-            } else {
-                glass_rim()
-            },
-        )
-        .child(icon_paperclip(12.0, fg_muted()))
-        .child(text(u.name.clone()).font(type_small()).color(FG))
-        .child(text(status_txt).font(type_label()).color(fg_faint()))
+        .child(icon_paperclip(12.0, fg_secondary()))
+        .child(text(u.name.clone()).font(type_detail()).color(FG))
+        .child(text(status_txt).font(type_label()).color(fg_tertiary()))
         .child(
             tiny_action(
                 format!("dc-up-ed-{}", u.local_id),
                 "Modify attachment",
                 false,
-                icon_edit(11.0, fg_muted()),
+                icon_edit(11.0, fg_secondary()),
             )
             .on_press(move |s: &mut AppState| s.open_modify_attachment(&lid_mod)),
         )
@@ -4763,12 +4721,12 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 .fill(if u.spoiler {
                     good().alpha(0.2)
                 } else {
-                    subtle_fill()
+                    placeholder_fill()
                 })
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
                 .cursor(Cursor::Pointer)
@@ -4778,7 +4736,7 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 .child(text("Spoiler").font(type_label()).color(if u.spoiler {
                     good()
                 } else {
-                    fg_muted()
+                    fg_secondary()
                 })),
         )
         .child(
@@ -4786,7 +4744,7 @@ fn pending_upload_chip(u: &PendingAttachment) -> El {
                 format!("dc-up-rm-{}", u.local_id),
                 "Remove attachment",
                 false,
-                icon_close(11.0, fg_muted()),
+                icon_close(11.0, fg_secondary()),
             )
             .on_press(move |s: &mut AppState| s.remove_pending_upload(&lid_rm)),
         )
@@ -4880,7 +4838,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         800.0
     };
     let avail_w = (win_w - 48.0).max(320.0);
-    let avail_h = (win_h - TITLEBAR_HEIGHT - 32.0).max(260.0);
+    let avail_h = (win_h - TOP_BAR_H - 32.0).max(260.0);
     let viewer_w = avail_w.min(1360.0);
     let viewer_h = avail_h.min(960.0);
     let measured_stage = s.discord.chat.links.lightbox_stage_size;
@@ -4910,7 +4868,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         None => (0.0, 0.0, (zoom * 100.0).round() as i32),
     };
 
-    let zoom_out_btn = Btn::secondary("dc-lightbox-zoom-out", "−")
+    let zoom_out_btn = Btn::quiet("dc-lightbox-zoom-out", "−")
         .aria_label("Zoom out")
         .compact()
         .disabled(!can_zoom_out)
@@ -4921,7 +4879,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             }
         });
 
-    let zoom_reset_btn = Btn::secondary("dc-lightbox-zoom-reset", format!("{zoom_pct}%"))
+    let zoom_reset_btn = Btn::quiet("dc-lightbox-zoom-reset", format!("{zoom_pct}%"))
         .aria_label(format!("Reset zoom, {zoom_pct}%"))
         .compact()
         .on_press(|st: &mut AppState| {
@@ -4929,7 +4887,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             st.wake_top_bar_from_input();
         });
 
-    let zoom_in_btn = Btn::secondary("dc-lightbox-zoom-in", "+")
+    let zoom_in_btn = Btn::quiet("dc-lightbox-zoom-in", "+")
         .aria_label("Zoom in")
         .compact()
         .disabled(!can_zoom_in)
@@ -4940,7 +4898,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             }
         });
 
-    let close_btn = IconBtn::secondary("dc-lightbox-close", "Close viewer", icon_close(14.0, FG))
+    let close_btn = IconBtn::quiet("dc-lightbox-close", "Close viewer", icon_close(14.0, FG))
         .compact()
         .on_press(|st: &mut AppState| {
             st.close_discord_lightbox();
@@ -4952,20 +4910,19 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             .px(10.0)
             .h(26.0)
             .radius(RADIUS_PILL)
-            .fill(subtle_fill())
-            .border(1.0, hairline())
+            .fill(placeholder_fill())
             .center()
             .child(
                 text(format!("{} / {}", active_idx + 1, total))
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG),
             ),
     );
     if !active.caption.is_empty() {
         top_left = top_left.child(
             text(active.caption.clone())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
@@ -4980,7 +4937,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .gap(12.0)
         .center_y()
         .justify_between()
-        .fill(surface_elevated_hi())
+        .fill(raised())
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .hit()
         .child(top_left)
@@ -5037,9 +4994,9 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             .child(
                 text("Image couldn’t load.")
                     .font(type_body())
-                    .color(fg_muted()),
+                    .color(fg_secondary()),
             )
-            .child(Btn::secondary("dc-lightbox-retry", "Try again").on_press(
+            .child(Btn::quiet("dc-lightbox-retry", "Try again").on_press(
                 move |st: &mut AppState| {
                     st.retry_remote_image(&retry_src, 1400.0);
                 },
@@ -5050,7 +5007,11 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
             .gap(8.0)
             .center()
             .hit()
-            .child(text("Loading image…").font(type_body()).color(fg_muted()))
+            .child(
+                text("Loading image…")
+                    .font(type_body())
+                    .color(fg_secondary()),
+            )
     };
 
     let stage = el()
@@ -5100,10 +5061,10 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .fill(BG);
 
     if total > 1 {
-        let prev_btn = IconBtn::secondary(
+        let prev_btn = IconBtn::quiet(
             "dc-lightbox-prev",
             "Previous image",
-            icon_chevron_left(16.0, if can_prev { FG } else { fg_faint() }),
+            icon_chevron_left(16.0, if can_prev { FG } else { fg_tertiary() }),
         )
         .disabled(!can_prev)
         .on_press(move |st: &mut AppState| {
@@ -5118,10 +5079,10 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
     middle = middle.child(stage);
 
     if total > 1 {
-        let next_btn = IconBtn::secondary(
+        let next_btn = IconBtn::quiet(
             "dc-lightbox-next",
             "Next image",
-            icon_chevron_right(16.0, if can_next { FG } else { fg_faint() }),
+            icon_chevron_right(16.0, if can_next { FG } else { fg_tertiary() }),
         )
         .disabled(!can_next)
         .on_press(move |st: &mut AppState| {
@@ -5150,11 +5111,11 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .gap(8.0)
         .center_y()
         .justify_center()
-        .fill(surface_elevated_hi())
+        .fill(raised())
         .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
         .hit()
         .child(
-            Btn::secondary("dc-lb-copy", "Copy image")
+            Btn::quiet("dc-lb-copy", "Copy image")
                 .icon(icon_copy(13.0, FG))
                 .compact()
                 .disabled(orig_copy.is_empty())
@@ -5163,7 +5124,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
                 }),
         )
         .child(
-            Btn::secondary("dc-lb-save", "Save image")
+            Btn::quiet("dc-lb-save", "Save image")
                 .icon(icon_download(13.0, FG))
                 .compact()
                 .disabled(orig_save.is_empty())
@@ -5172,7 +5133,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
                 }),
         )
         .child(
-            Btn::secondary("dc-lb-open", "Open original")
+            Btn::quiet("dc-lb-open", "Open original")
                 .icon(icon_external(13.0, FG))
                 .compact()
                 .disabled(orig_open.is_empty())
@@ -5190,11 +5151,10 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
         .autofocus()
         .w(viewer_w)
         .h(viewer_h)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
+        .clip_rounded(RADIUS_RAISED)
         .fill(BG)
-        .border(1.0, glass_rim())
         .hit()
         .child(top_bar)
         .child(middle)
@@ -5202,7 +5162,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
 
     let frame = el()
         .key("dc-lightbox-frame")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
         .center()
         .modal_tx(true, |st: &mut AppState, tx| {
             if st.discord.chat.links.lightbox.handle_escape() {
@@ -5267,7 +5227,7 @@ fn discord_lightbox_layers(s: &AppState, scale: f32) -> Vec<El> {
     vec![
         el().key("dc-lightbox-titlebar-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), None)
-            .h(TITLEBAR_HEIGHT)
+            .h(TOP_BAR_H)
             .fill(scrim_fill())
             .inert(),
         frame,
@@ -5311,7 +5271,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
     }
     if s.discord.chat.plus_menu_open {
         let has_text = !s.discord.chat.composer.text.trim().is_empty();
-        let mut pmenu = apply_glass_over(
+        let mut pmenu = material(
             col()
                 .key("dc-plus-menu")
                 .role("menu")
@@ -5324,15 +5284,14 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     6.0,
                 )
                 .w(232.0)
-                .padding(MENU_SURFACE_PAD)
-                .gap(MENU_SURFACE_GAP)
-                .radius(RADIUS_CARD + 2.0)
+                .padding(MENU_PAD)
+                .radius(RADIUS_COVER + 2.0)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD + 2.0)
+                .clip_rounded(RADIUS_COVER + 2.0)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 1.0))),
-            ExoGlass::Menu,
-            GlassBackdrop::Black,
+            Material::Smoke,
+            Ground::Void,
         )
         .raise()
         .child(
@@ -5359,7 +5318,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         );
         out.push(
             el().key("dc-plus-menu-modal")
-                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
                 .modal(true, |s: &mut AppState| {
                     s.discord.chat.plus_menu_open = false;
                 })
@@ -5388,7 +5347,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             && !comp.options.is_empty()
         {
             let trigger_key = format!("dc-comp-sel-{open_sid}");
-            let mut opts = apply_glass_over(
+            let mut opts = material(
                 col()
                     .key(format!("dc-comp-smenu-{open_sid}"))
                     .role("listbox")
@@ -5405,15 +5364,14 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                         4.0,
                     )
                     .w(300.0)
-                    .padding(MENU_SURFACE_PAD)
-                    .gap(MENU_SURFACE_GAP)
-                    .radius(RADIUS_CARD + 2.0)
+                    .padding(MENU_PAD)
+                    .radius(RADIUS_COVER + 2.0)
                     .continuous_corners()
-                    .clip_rounded(RADIUS_CARD + 2.0)
+                    .clip_rounded(RADIUS_COVER + 2.0)
                     .hit()
                     .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
-                ExoGlass::Menu,
-                GlassBackdrop::Black,
+                Material::Smoke,
+                Ground::Void,
             )
             .raise();
             for (oi, opt) in comp.options.iter().enumerate() {
@@ -5433,7 +5391,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .label(opt.label.clone())
                     .focusable(true)
                     .w_full()
-                    .min_h(MENU_ROW_MIN_H)
+                    .min_h(MENU_ROW_H)
                     .px(MENU_ROW_PAD_X)
                     .py(6.0)
                     .gap(2.0)
@@ -5444,8 +5402,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .press(pressed_fill())
                     .focus_fill(selected_fill())
                     .press_scale(ROW_PRESS_SCALE)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .hit()
@@ -5474,13 +5432,13 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                             .child(text(opt.label.clone()).font(type_control()).color(FG))
                     });
                 if let Some(ref d) = opt.description {
-                    item = item.child(text(d.clone()).font(type_label()).color(fg_faint()));
+                    item = item.child(text(d.clone()).font(type_label()).color(fg_tertiary()));
                 }
                 opts = opts.child(item);
             }
             out.push(
                 el().key(format!("dc-comp-smenu-modal-{open_sid}"))
-                    .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                    .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
                     .modal(true, |s: &mut AppState| {
                         s.discord.chat.apps.open_select_id = None;
                     })
@@ -5500,7 +5458,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             .get(&cid)
             .and_then(|list| list.iter().find(|m| m.id == *mid));
         let trigger_key = format!("dc-msg-react-{mid}");
-        let mut bar = apply_glass_over(
+        let mut bar = material(
             row()
                 .key(format!("dc-emoji-bar-{mid}"))
                 .role("menu")
@@ -5508,14 +5466,14 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .focus_group()
                 .anchored_fit(trigger_key.clone(), rune::Side::Top, rune::Align::End, 6.0)
                 .h(38.0)
-                .px(MENU_SURFACE_PAD)
+                .px(MENU_PAD)
                 .gap(4.0)
                 .center_y()
                 .radius(RADIUS_PILL)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(1.0, 1.0))),
-            ExoGlass::Menu,
-            GlassBackdrop::Black,
+            Material::Smoke,
+            Ground::Void,
         )
         .raise();
         for &(em, em_name) in QUICK_EMOJIS {
@@ -5541,8 +5499,8 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                     .press(pressed_fill())
                     .focus_fill(selected_fill())
                     .press_scale(PRESS_SCALE)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                     .cursor(Cursor::Pointer)
                     .center()
@@ -5553,12 +5511,12 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                         s.discord.chat.emoji_picker_for = None;
                         s.discord.chat.picker.open_for_reaction = None;
                     })
-                    .child(text(em).font(type_small()).color(FG)),
+                    .child(text(em).font(type_detail()).color(FG)),
             );
         }
         out.push(
             el().key(format!("dc-emoji-bar-modal-{mid}"))
-                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
                 .modal(true, |s: &mut AppState| {
                     s.discord.chat.emoji_picker_for = None;
                     s.discord.chat.picker.open_for_reaction = None;
@@ -5578,7 +5536,7 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
             im.x.round() as i32,
             im.y.round() as i32
         );
-        let menu = apply_glass_over(
+        let menu = material(
             col()
                 .key("dc-image-menu")
                 .role("menu")
@@ -5586,15 +5544,14 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
                 .focus_group()
                 .anchored_fit(pt_key.clone(), rune::Side::Bottom, rune::Align::Start, 1.0)
                 .w(196.0)
-                .padding(MENU_SURFACE_PAD)
-                .gap(MENU_SURFACE_GAP)
-                .radius(RADIUS_CARD + 2.0)
+                .padding(MENU_PAD)
+                .radius(RADIUS_COVER + 2.0)
                 .continuous_corners()
-                .clip_rounded(RADIUS_CARD + 2.0)
+                .clip_rounded(RADIUS_COVER + 2.0)
                 .hit()
                 .transition(popover_transition_from(rune::Vec2::new(0.0, 0.0))),
-            ExoGlass::Menu,
-            GlassBackdrop::Black,
+            Material::Smoke,
+            Ground::Void,
         )
         .raise()
         .child(
@@ -5633,14 +5590,14 @@ pub fn chat_overlay_layers(s: &AppState, scale: f32) -> Vec<El> {
         );
         out.push(
             el().key("dc-image-menu-scrim")
-                .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+                .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
                 .modal(true, |s: &mut AppState| {
                     s.discord.chat.links.image_menu = None
                 })
                 .modal_live(["top-bar"])
                 .child(
                     el().key(pt_key)
-                        .absolute(im.x, (im.y - TITLEBAR_HEIGHT).max(0.0))
+                        .absolute(im.x, (im.y - TOP_BAR_H).max(0.0))
                         .size(0.0, 0.0),
                 )
                 .child(menu),
@@ -5668,18 +5625,21 @@ pub fn header_tools(s: &AppState) -> El {
                 .size(32.0, 32.0)
                 .radius(RADIUS_PILL)
                 .fill(if search_open {
-                    subtle_fill()
+                    placeholder_fill()
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
-                .motion(SPRING_QUICK)
+                .motion(MOTION_OUT)
                 .on_press(|s: &mut AppState| s.toggle_discord_search_drawer())
-                .child(icon_search(16.0, if search_open { FG } else { fg_muted() })),
+                .child(icon_search(
+                    16.0,
+                    if search_open { FG } else { fg_secondary() },
+                )),
         )
         .child(
             el().key("dc-hdr-pins")
@@ -5694,20 +5654,20 @@ pub fn header_tools(s: &AppState) -> El {
                 .size(32.0, 32.0)
                 .radius(RADIUS_PILL)
                 .fill(if pins_open {
-                    subtle_fill()
+                    placeholder_fill()
                 } else {
                     Color::TRANSPARENT
                 })
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .center()
-                .motion(SPRING_QUICK)
+                .motion(MOTION_OUT)
                 .on_press(|s: &mut AppState| s.toggle_discord_pins_drawer())
                 .child(icon_more_horiz(
                     16.0,
-                    if pins_open { FG } else { fg_muted() },
+                    if pins_open { FG } else { fg_secondary() },
                 )),
         )
 }
@@ -5983,7 +5943,7 @@ mod tests {
             .presented("dc-lightbox-frame")
             .expect("dc-lightbox-frame");
         assert!(
-            (frame_rect[1] - exo_kit::TITLEBAR_HEIGHT).abs() <= 1.0,
+            (frame_rect[1] - exo_kit::TOP_BAR_H).abs() <= 1.0,
             "lightbox frame should sit below titlebar, got {frame_rect:?}"
         );
         assert!(
@@ -7584,7 +7544,7 @@ mod tests {
             DiscordShopCatalog, DiscordShopCategory, DiscordShopItem, DiscordShopProduct,
             DiscordShopStyles,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use rune::{Env, Runtime};
 
         let out_dir = std::path::PathBuf::from(
@@ -7637,7 +7597,7 @@ mod tests {
         write_gradient_png(&em_star, 48, 48, [255, 210, 70], [240, 110, 60]);
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut render_shot = |s: AppState, w: u32, h: u32, filename: &str| {
             let text_sys =
@@ -7655,8 +7615,7 @@ mod tests {
                 notices || art
             });
             rt.set_system_reduced_motion(true);
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             for _ in 0..24 {
                 rt.frame(1.0 / 60.0);
@@ -7970,7 +7929,7 @@ mod tests {
     fn render_discord_compact_proof_inner() {
         use crate::shell;
         use crate::state::Room;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use rune::{Env, Runtime};
 
         let out_dir = std::path::PathBuf::from(
@@ -7979,7 +7938,7 @@ mod tests {
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         for (tag, (w, h)) in [("1280x800", (1280u32, 800u32)), ("1920x1080", (1920, 1080))] {
             for (mode, compact) in [("default", false), ("compact", true)] {
@@ -7995,8 +7954,7 @@ mod tests {
                 let mut rt =
                     Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
                 rt.set_system_reduced_motion(true);
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+                exo_kit::proof::as_window(&mut rt);
                 for step in 0..5 {
                     rt.frame(step as f64 / 60.0);
                     rt.settle_all();
@@ -8489,7 +8447,7 @@ mod tests {
         s.open_discord_channel("ch-bench");
 
         let gpu = rune::render::Gpu::headless();
-        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let (pw, ph) = (
             (1296.0_f32 * 1.5).round() as u32,
             (808.0_f32 * 1.5).round() as u32,
@@ -8504,8 +8462,7 @@ mod tests {
             rune::Env::new(true, 1.5),
             text_sys,
         );
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+        exo_kit::proof::as_window(&mut rt);
         rt.poll = Some(crate::poll_state);
         rt.set_system_reduced_motion(false);
 

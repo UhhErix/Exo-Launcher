@@ -1,12 +1,11 @@
 use crate::image_cache::bucket_dim;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, Btn, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG,
-    RADIUS_SMALL, ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, TRANSPARENT, bad,
-    card_border, chip_row, fg_muted, focus_ring_color, folder_color_swatch, glass_rim_top,
-    glass_still_panel_fill, good, hairline, hover_fill, icon_notes, icon_scissors, icon_sliders,
-    icon_sparkles, pressed_fill, scaled, scrim_fill, selected_fill, spinner, subtle_fill,
-    type_body, type_small,
+    BG, Btn, CONTROL_GAP, Chip, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT,
+    PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_SMALL, TOP_BAR_H, TRANSPARENT, bad, chip_row,
+    fg_secondary, focus_ring_color, folder_color_swatch, good, hairline, hover_fill, icon_notes,
+    icon_scissors, icon_sliders, icon_sparkles, placeholder_fill, pressed_fill, raised, scaled,
+    scrim_fill, selected_fill, spinner, type_body, type_detail,
 };
 use exo_rpc::{
     ArtBase, CaptureItem, CaptureSaveImageReply, CaptureTextReply, METHOD_CAPTURE_SAVE_IMAGE,
@@ -29,7 +28,7 @@ fn highlight_yellow() -> Color {
 }
 
 fn blur_tint() -> Color {
-    glass_still_panel_fill()
+    raised()
 }
 
 fn crop_scrim() -> Color {
@@ -990,8 +989,8 @@ fn fallback_canvas_size(s: &AppState, inspector_w: f32) -> [f32; 2] {
     } else {
         800.0
     };
-    let sheet_w = 1280.0_f32.min((win_w - 2.0 * PAGE_GUTTER).max(360.0));
-    let sheet_h = 900.0_f32.min((win_h - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(280.0));
+    let sheet_w = 1280.0_f32.min((win_w - 2.0 * PAGE_X).max(360.0));
+    let sheet_h = 900.0_f32.min((win_h - TOP_BAR_H - 2.0 * PAGE_X).max(280.0));
     let w = (sheet_w - inspector_w - 24.0).max(240.0);
     let h = (sheet_h - 56.0 - 28.0).max(200.0);
     [w, h]
@@ -1011,12 +1010,12 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
         .w_full()
         .px(20.0)
         .py(12.0)
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .center_y()
         .flex_wrap()
         .border_sides([0.0, 0.0, 1.0, 0.0], hairline())
         .child(
-            Btn::secondary("snip-revert", "Revert")
+            Btn::quiet("snip-revert", "Revert")
                 .disabled(!dirty || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
@@ -1025,7 +1024,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 }),
         )
         .child(
-            Btn::secondary("snip-undo", "Undo")
+            Btn::quiet("snip-undo", "Undo")
                 .disabled(!can_undo || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
@@ -1034,7 +1033,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 }),
         )
         .child(
-            Btn::secondary("snip-redo", "Redo")
+            Btn::quiet("snip-redo", "Redo")
                 .disabled(!can_redo || ed.busy)
                 .on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.media.snip_editor {
@@ -1044,12 +1043,12 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            Btn::secondary("snip-cancel", "Close editor")
+            Btn::quiet("snip-cancel", "Close editor")
                 .disabled(ed.busy)
                 .on_press(|s: &mut AppState| s.close_snip_editor()),
         )
         .child(
-            Btn::danger(
+            Btn::destructive(
                 "snip-delete",
                 if ed.confirm_delete {
                     "Delete snip?"
@@ -1061,12 +1060,12 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             .on_press(|s: &mut AppState| s.snip_delete()),
         )
         .child(
-            Btn::secondary("snip-copy", "Copy snip")
+            Btn::quiet("snip-copy", "Copy snip")
                 .disabled(!can_save)
                 .on_press_tx(|s: &mut AppState, tx| s.snip_copy(tx)),
         )
         .child(
-            Btn::secondary(
+            Btn::quiet(
                 "snip-export-svg",
                 if ed.vectorizing {
                     "Finding shapes…"
@@ -1135,7 +1134,11 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             .center()
             .gap(12.0)
             .child(spinner("snip-loading-spinner", 22.0, FG))
-            .child(text("Loading snip…").font(type_body()).color(fg_muted()))
+            .child(
+                text("Loading snip…")
+                    .font(type_body())
+                    .color(fg_secondary()),
+            )
     } else {
         col()
             .key("snip-error-stage")
@@ -1158,7 +1161,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                 .wrap(),
             )
             .child(
-                Btn::secondary("snip-retry-load", "Try again")
+                Btn::quiet("snip-retry-load", "Try again")
                     .on_press(|s: &mut AppState| s.retry_snip_load()),
             )
     };
@@ -1232,15 +1235,15 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             };
             panel = panel.child(shapes).child(
                 text(hint)
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
             if ed.canvas.crop().is_some() {
                 panel = panel.child(
                     row().child(
-                        Btn::secondary("snip-crop-reset", "Whole picture")
+                        Btn::quiet("snip-crop-reset", "Whole picture")
                             .compact()
                             .on_press(|s: &mut AppState| {
                                 if let Some(ref mut e) = s.media.snip_editor {
@@ -1272,11 +1275,10 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                     .center()
                     .radius(RADIUS_SMALL)
                     .fill(if on { selected_fill() } else { TRANSPARENT })
-                    .border(1.0, if on { glass_rim_top() } else { card_border() })
-                    .hover(if on { subtle_fill() } else { hover_fill() })
+                    .hover(if on { placeholder_fill() } else { hover_fill() })
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press(move |s: &mut AppState| {
                         if let Some(ref mut e) = s.media.snip_editor {
                             e.markup = tool;
@@ -1284,7 +1286,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
                             e.sync_tool();
                         }
                     })
-                    .child(text(label).font(type_small()).color(FG))
+                    .child(text(label).font(type_detail()).color(FG))
             };
             let tools = col()
                 .w_full()
@@ -1313,8 +1315,8 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             };
             panel = panel.child(tools).child(
                 text(hint)
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -1322,8 +1324,8 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
         SnipTab::Blur => {
             panel = panel.child(
                 text("Drag over names, chat or anything else to hide. What’s under it can’t be read back.")
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .w_full()
                     .wrap(),
             );
@@ -1332,23 +1334,23 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
             panel = panel
                 .child(
                     text("Drag over words to copy them. Windows reads them on this PC.")
-                        .font(type_small())
-                        .color(fg_muted())
+                        .font(type_detail())
+                        .color(fg_secondary())
                         .w_full()
                         .wrap(),
                 )
                 .child(
                     row()
-                        .gap(ROW_CONTROL_GAP)
+                        .gap(CONTROL_GAP)
                         .flex_wrap()
                         .child(
-                            Btn::secondary("snip-ocr-all", "Copy all text")
+                            Btn::quiet("snip-ocr-all", "Copy all text")
                                 .disabled(ed.pixels.is_none())
                                 .busy(ed.reading_text)
                                 .on_press(|s: &mut AppState| s.snip_copy_text(false)),
                         )
                         .children(ed.canvas.crop().map(|_| {
-                            Btn::secondary("snip-ocr-area", "Copy selected area")
+                            Btn::quiet("snip-ocr-area", "Copy selected area")
                                 .disabled(ed.pixels.is_none())
                                 .busy(ed.reading_text)
                                 .on_press(|s: &mut AppState| s.snip_copy_text(true))
@@ -1360,7 +1362,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
     if let Some(ref said) = ed.said {
         panel = panel.child(
             text(said.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(good())
                 .w_full()
                 .wrap(),
@@ -1371,7 +1373,7 @@ pub fn view(s: &AppState, _item: &CaptureItem) -> El {
     {
         panel = panel.child(
             text(err.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),

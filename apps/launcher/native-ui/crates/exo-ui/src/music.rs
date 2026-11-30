@@ -12,20 +12,18 @@ use crate::music_sound::{
 };
 use crate::state::{AppState, Room};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
-    GLASS_CONTAINER_SPACING, GlassBackdrop, IconBtn, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD,
-    RADIUS_PANEL, RADIUS_PILL, RADIUS_SHEET, RADIUS_SMALL, ROW_PRESS_SCALE, SEARCH_FIELD_H,
-    SLIDER_HIT, SLIDER_THUMB, SLIDER_THUMB_REST_SCALE, SLIDER_TRACK, SPRING_BASE, SPRING_FLIGHT,
-    SPRING_QUICK, SPRING_SMOOTH, SelectTrigger, TITLEBAR_HEIGHT, TRANSPARENT, apply_glass_over,
-    art_surface_fill, bad, card_border, fg_faint, fg_muted, float_line, focus_ring_color,
-    glass_capsule_over, glass_rim_top, good, hover_fill, icon_back, icon_chevron_left, icon_close,
-    icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_home, icon_list_music,
-    icon_maximize, icon_monitor, icon_more_horiz, icon_music, icon_pause, icon_pin, icon_play,
-    icon_plus, icon_queue, icon_radio, icon_repeat, icon_shuffle, icon_skip_back,
-    icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off, pressed_fill,
-    scrim_fill, search_field, section_head, select_trigger, selected_fill, slider_drag_fraction,
-    slider_track, surface_card, text_field, track_fill, type_body, type_control, type_label,
-    type_page, type_small, type_title,
+    BG, Btn, CONTROL_H, DISABLED_ALPHA, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
+    Ground, IconBtn, MOTION_FLIGHT, MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, RADIUS_SMALL, ROW_PRESS_SCALE, SLIDER_HIT,
+    SLIDER_THUMB, SLIDER_TRACK, SelectTrigger, TOP_BAR_H, TRANSPARENT, bad, bar_capsule,
+    fg_secondary, fg_tertiary, focus_ring_color, good, hover_fill, icon_back, icon_chevron_left,
+    icon_close, icon_compass, icon_disc, icon_folder, icon_four_point_sparkle, icon_home,
+    icon_list_music, icon_maximize, icon_monitor, icon_more_horiz, icon_music, icon_pause,
+    icon_pin, icon_play, icon_plus, icon_queue, icon_radio, icon_repeat, icon_shuffle,
+    icon_skip_back, icon_skip_forward, icon_video, icon_volume, icon_volume_low, icon_volume_off,
+    material, placeholder_fill, pressed_fill, scrim_fill, search_field, section_head,
+    select_trigger, selected_fill, slider_drag_fraction, slider_track, text_field, track_fill,
+    type_body, type_control, type_detail, type_label, type_page_title, type_title,
 };
 use exo_rpc::{PlayerCard, PlayerLink, PlayerSection, PlayerTrack};
 use rune::{
@@ -195,9 +193,9 @@ pub(crate) fn render_art_image(
             true,
         ))
     } else {
-        box_el.fill(art_surface_fill()).center().child(icon_music(
+        box_el.fill(placeholder_fill()).center().child(icon_music(
             size.map_or(20.0, |v| (v * 0.36).clamp(14.0, 22.0)),
-            fg_faint(),
+            fg_tertiary(),
         ))
     }
 }
@@ -224,8 +222,8 @@ fn nav_row(key: &str, label: &str, icon: El, active: bool, target: MusicNav) -> 
         .fill(if active { selected_fill() } else { TRANSPARENT })
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .center_y()
         .on_press(move |s: &mut AppState| s.music_reset_nav(target.clone()))
         .child(el().size(36.0, 36.0).center().child(icon))
@@ -306,7 +304,7 @@ fn mini_seek_track(
     let fill = el()
         .radius(RADIUS_PILL)
         .fill(FG)
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .w(filled)
         .h(MINI_SEEK_TRACK);
     let bar = el()
@@ -348,16 +346,15 @@ fn mini_seek_track(
         .size(MINI_SEEK_THUMB, MINI_SEEK_THUMB)
         .radius(RADIUS_PILL)
         .fill(FG)
-        .border(1.0, float_line())
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
-        .live_scale(growth.smooth_with(Anim::INSTANT).rest(SPRING_BASE));
+        .live_scale(growth.smooth_with(Anim::INSTANT).rest(MOTION_IN));
 
     root.hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .on_hover_change_any(move |inside, tx| {
             if inside && !reduced_motion {
-                growth.pulse(SLIDER_THUMB_REST_SCALE, 1.0, Duration::ZERO);
+                growth.pulse(0.6, 1.0, Duration::ZERO);
             }
             tx.live_only();
         })
@@ -395,9 +392,9 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
     let art_el = if is_folder {
         el().size(36.0, 36.0)
             .radius(RADIUS_SMALL)
-            .fill(art_surface_fill())
+            .fill(placeholder_fill())
             .center()
-            .child(icon_folder(16.0, fg_muted()))
+            .child(icon_folder(16.0, fg_secondary()))
     } else {
         el().size(36.0, 36.0)
             .radius(art_r)
@@ -427,8 +424,8 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
                     .press(pressed_fill())
                     .center()
                     .group_opacity(0.0, 1.0)
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-                    .motion(SPRING_QUICK)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+                    .motion(MOTION_OUT)
                     .on_press(move |s: &mut AppState| s.music_play_card(&card_play))
                     .child(icon_play(13.0, FG)),
             )
@@ -447,8 +444,8 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
     if !is_artist && !card.subtitle.is_empty() {
         text_col = text_col.child(
             text(card.subtitle.clone())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .truncate(),
         );
     }
@@ -456,7 +453,7 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
     let mut item_row = row()
         .key(format!("music-lib-{i}"))
         .hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .role("button")
         .label(card.title.clone())
         .checked(selected)
@@ -481,7 +478,7 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
         .hover(hover_fill())
         .press(pressed_fill())
         .center_y()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(move |s: &mut AppState| {
             s.music_open_card(uri.clone(), kind.clone(), title.clone());
         })
@@ -489,7 +486,7 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
         .child(text_col);
 
     if card.pinned {
-        item_row = item_row.child(icon_pin(12.0, fg_muted()));
+        item_row = item_row.child(icon_pin(12.0, fg_secondary()));
     }
 
     if svc.has_folders() {
@@ -508,10 +505,10 @@ fn library_item_row(s: &AppState, i: usize, scale: f32) -> El {
                 });
             })
             .child(
-                IconBtn::quiet(
+                IconBtn::plain(
                     more_key.clone(),
                     format!("Open options for {}", card.title),
-                    icon_more_horiz(14.0, fg_muted()),
+                    icon_more_horiz(14.0, fg_secondary()),
                 )
                 .compact()
                 .expanded(more_open)
@@ -604,7 +601,6 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
             "Show and sort your library",
             filter_label,
         )
-        .flat(true)
         .open(filter_open),
         |s: &mut AppState, _| {
             s.media.music_menu = if matches!(s.media.music_menu, Some(MusicMenu::LibraryShowSort)) {
@@ -617,7 +613,7 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
     .max_w(204.0);
 
     let create_open = matches!(s.media.music_menu, Some(MusicMenu::LibraryCreate));
-    let mut plus_btn = IconBtn::secondary(
+    let mut plus_btn = IconBtn::quiet(
         "music-lib-create",
         if svc.has_folders() {
             "Create"
@@ -660,9 +656,9 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
                 .px(8.0)
                 .py(6.0)
                 .gap(6.0)
-                .child(text(err.clone()).font(type_small()).color(bad()).wrap())
+                .child(text(err.clone()).font(type_detail()).color(bad()).wrap())
                 .child(
-                    Btn::secondary("music-lib-retry", "Try again")
+                    Btn::quiet("music-lib-retry", "Try again")
                         .compact()
                         .on_press(|s: &mut AppState| s.load_music_library()),
                 ),
@@ -670,7 +666,7 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
     } else if let Some(ref fail) = s.media.music_library_failed {
         lib_top.push(
             text(fail.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .px(8.0)
                 .py(4.0)
@@ -679,7 +675,7 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
     } else if let Some((ref said, _)) = s.media.music_library_said {
         lib_top.push(
             text(said.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(good())
                 .px(8.0)
                 .py(4.0),
@@ -713,8 +709,8 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
                 .radius(RADIUS_SMALL)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .center_y()
                 .on_press(|s: &mut AppState| s.music_folder_back())
                 .child(icon_chevron_left(16.0, FG))
@@ -753,18 +749,16 @@ fn library_sidebar(s: &AppState, scale: f32) -> El {
         })
         .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
         .child(scroll_inner)
-        .amoled_scroll_bar();
+        .exo_scroll_bar();
 
     col()
         .key("music-sidebar")
         .w(SIDEBAR_W)
         .h_full()
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .fill(surface_card())
-        .border(1.0, card_border())
+        .clip_rounded(RADIUS_RAISED)
         .px(8.0)
         .pt(12.0)
         .gap(8.0)
@@ -784,9 +778,9 @@ fn folder_name_row(s: &AppState, key: &str) -> El {
         .child(
             el().size(36.0, 36.0)
                 .radius(RADIUS_SMALL)
-                .fill(art_surface_fill())
+                .fill(placeholder_fill())
                 .center()
-                .child(icon_folder(16.0, fg_muted())),
+                .child(icon_folder(16.0, fg_secondary())),
         )
         .child(
             el().grow(1.0).min_w(0.0).child(text_field(
@@ -805,7 +799,7 @@ fn folder_name_row(s: &AppState, key: &str) -> El {
 
 fn card_play_button(key: String, card: &PlayerCard) -> El {
     let play = card.clone();
-    IconBtn::secondary(
+    IconBtn::quiet(
         key,
         format!("Play {}", card.title),
         el().pl(1.5).child(icon_play(13.0, FG)),
@@ -845,7 +839,7 @@ fn recent_grid(s: &AppState, scale: f32) -> El {
             let title = card.title.clone();
             let card_menu = card.clone();
             el().hover_group()
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
+                .hover_motion(MOTION_IN, MOTION_OUT)
                 .w_full()
                 .min_w(0.0)
                 .h(56.0)
@@ -867,15 +861,13 @@ fn recent_grid(s: &AppState, scale: f32) -> El {
                         .pr(50.0)
                         .py(6.0)
                         .gap(12.0)
-                        .radius(RADIUS_CARD)
+                        .radius(RADIUS_COVER)
                         .continuous_corners()
-                        .fill(surface_card())
-                        .border(1.0, card_border())
                         .hover(hover_fill())
                         .press(pressed_fill())
-                        .hover_motion(SPRING_QUICK, SPRING_BASE)
+                        .hover_motion(MOTION_IN, MOTION_OUT)
                         .center_y()
-                        .motion(SPRING_QUICK)
+                        .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| {
                             s.music_open_card(uri.clone(), kind.clone(), title.clone());
                         })
@@ -914,7 +906,7 @@ pub(crate) fn shelf_section(s: &AppState, idx: usize, section: &PlayerSection, s
         let uri = more.uri.clone();
         let kind = more.kind.clone();
         let title = section.title.clone();
-        Btn::quiet(format!("music-shelf-more-{idx}"), "Show all")
+        Btn::plain(format!("music-shelf-more-{idx}"), "Show all")
             .compact()
             .on_press(move |s: &mut AppState| {
                 s.music_open_card(uri.clone(), kind.clone(), title.clone());
@@ -962,7 +954,7 @@ pub(crate) fn shelf_grid(
             let uri = m.uri.clone();
             let kind = m.kind.clone();
             let t = title.to_string();
-            Btn::quiet(format!("music-grid-more-{idx}"), "Show all")
+            Btn::plain(format!("music-grid-more-{idx}"), "Show all")
                 .compact()
                 .on_press(move |s: &mut AppState| {
                     s.music_open_card(uri.clone(), kind.clone(), t.clone());
@@ -981,7 +973,7 @@ pub(crate) fn shelf_grid(
 fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32) -> El {
     let is_artist = card.kind == "artist";
     let is_liked = card.kind == "collection" || card.title == s.media.music_service.liked_name();
-    let art_r = if is_artist { RADIUS_PILL } else { RADIUS_CARD };
+    let art_r = if is_artist { RADIUS_PILL } else { RADIUS_COVER };
     let uri = card.uri.clone();
     let kind = card.kind.clone();
     let title = card.title.clone();
@@ -1022,16 +1014,21 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
                 .truncate(),
         );
     if !sub.is_empty() {
-        meta = meta.child(text(sub).font(type_small()).color(fg_muted()).truncate());
+        meta = meta.child(
+            text(sub)
+                .font(type_detail())
+                .color(fg_secondary())
+                .truncate(),
+        );
     }
     col()
         .key(format!("music-card-{idx}-{j}"))
         .hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .w_full()
         .min_w(0.0)
         .gap(8.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .child(
             el().w_full()
                 .child(
@@ -1046,7 +1043,7 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
                         .w_full()
                         .radius(art_r)
                         .press(pressed_fill())
-                        .motion(SPRING_QUICK)
+                        .motion(MOTION_OUT)
                         .on_press(move |s: &mut AppState| {
                             s.music_open_card(uri.clone(), kind.clone(), title.clone());
                         })
@@ -1064,9 +1061,8 @@ fn shelf_card(s: &AppState, idx: usize, j: usize, card: &PlayerCard, scale: f32)
                                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                                 .radius(art_r)
                                 .fill(hover_fill())
-                                .border(1.0, glass_rim_top())
                                 .group_opacity(0.0, 1.0)
-                                .hover_motion(SPRING_QUICK, SPRING_BASE),
+                                .hover_motion(MOTION_IN, MOTION_OUT),
                         ),
                 )
                 .child(
@@ -1122,10 +1118,10 @@ fn main_panel_body(s: &AppState, scale: f32) -> El {
                         .child(
                             text(empty_msg.to_string())
                                 .font(type_body())
-                                .color(fg_muted()),
+                                .color(fg_secondary()),
                         )
                         .child(
-                            Btn::secondary("music-home-retry", "Try again")
+                            Btn::quiet("music-home-retry", "Try again")
                                 .compact()
                                 .on_press(|s: &mut AppState| s.refresh_music_home()),
                         ),
@@ -1136,58 +1132,58 @@ fn main_panel_body(s: &AppState, scale: f32) -> El {
         MusicNav::Songs => songs_page(s, scale),
         MusicNav::Search => {
             if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_small()).color(bad()).py(16.0);
+                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
             }
             if let Some(ref data) = s.media.music_page_data {
                 search_page(s, data, scale)
             } else if s.media.music_search_edit.text.trim().is_empty() {
                 text(format!("Search {}", s.media.music_service.label()))
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(24.0)
             } else {
                 text("Searching…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(24.0)
             }
         }
         MusicNav::Explore | MusicNav::Browse { .. } | MusicNav::Radio => {
             if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_small()).color(bad()).py(16.0);
+                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
             }
             if let Some(ref data) = s.media.music_page_data {
                 browse_page(s, data, scale)
             } else {
                 text("Loading…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(24.0)
             }
         }
         MusicNav::Discography { .. } => {
             if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_small()).color(bad()).py(16.0);
+                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
             }
             if let Some(ref data) = s.media.music_page_data {
                 discography_page(s, data, scale)
             } else {
                 text("Loading…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(24.0)
             }
         }
         MusicNav::Collection { .. } => {
             if let Some(ref err) = s.media.music_page_error {
-                return text(err.clone()).font(type_small()).color(bad()).py(16.0);
+                return text(err.clone()).font(type_detail()).color(bad()).py(16.0);
             }
             if let Some(ref data) = s.media.music_page_data {
                 list_page(s, data, scale)
             } else {
                 text("Loading…")
                     .font(type_body())
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .py(24.0)
             }
         }
@@ -1232,15 +1228,10 @@ fn main_panel(s: &AppState, scale: f32) -> El {
     )
     .key("music-search-box");
 
-    let mut head = row()
-        .w_full()
-        .h(SEARCH_FIELD_H)
-        .mb(18.0)
-        .gap(12.0)
-        .center_y();
+    let mut head = row().w_full().h(CONTROL_H).mb(18.0).gap(12.0).center_y();
     if !s.media.music_history.is_empty() {
         head = head.child(
-            IconBtn::secondary("music-back-btn", "Go back", icon_back(16.0, FG))
+            IconBtn::quiet("music-back-btn", "Go back", icon_back(16.0, FG))
                 .on_press(|s: &mut AppState| s.music_go_back()),
         );
     }
@@ -1260,11 +1251,9 @@ fn main_panel(s: &AppState, scale: f32) -> El {
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .radius(RADIUS_PANEL)
+        .radius(RADIUS_RAISED)
         .continuous_corners()
-        .clip_rounded(RADIUS_PANEL)
-        .fill(surface_card())
-        .border(1.0, card_border())
+        .clip_rounded(RADIUS_RAISED)
         .child(
             col()
                 .key("music-main-scroll")
@@ -1286,7 +1275,7 @@ fn main_panel(s: &AppState, scale: f32) -> El {
                         .child(head)
                         .child(main_panel_body(s, scale)),
                 )
-                .amoled_scroll_bar(),
+                .exo_scroll_bar(),
         )
 }
 
@@ -1299,7 +1288,7 @@ fn bar_icon_btn(
     disabled: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let mut b = IconBtn::quiet(key, label, icon).disabled(disabled);
+    let mut b = IconBtn::plain(key, label, icon).disabled(disabled);
     if compact {
         b = b.compact();
     }
@@ -1323,7 +1312,7 @@ fn bar_icon_btn_tx(
     disabled: bool,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let mut b = IconBtn::quiet(key, label, icon).disabled(disabled);
+    let mut b = IconBtn::plain(key, label, icon).disabled(disabled);
     if compact {
         b = b.compact();
     }
@@ -1346,7 +1335,7 @@ fn bar_menu_btn(
     expanded: bool,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let node = IconBtn::quiet(key, label, icon)
+    let node = IconBtn::plain(key, label, icon)
         .expanded(expanded)
         .on_press(on_press);
     if active || expanded {
@@ -1460,12 +1449,11 @@ fn live_seek_track(
         .size(SLIDER_THUMB, SLIDER_THUMB)
         .radius(RADIUS_PILL)
         .fill(FG)
-        .border(1.0, float_line())
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0);
 
     root.hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .child(bar)
         .child(thumb)
@@ -1686,8 +1674,8 @@ fn playback_controls(s: &AppState, prefix: &str) -> El {
     if let Some(ref dev_id) = s.media.music_elsewhere_device_id {
         let id = dev_id.clone();
         center = center.child(
-            Btn::secondary(format!("{prefix}-play-here"), "Play here")
-                .glass(s.media.music_immersion && !crate::shell::modal_scrim_active(s))
+            Btn::quiet(format!("{prefix}-play-here"), "Play here")
+                .on_art(s.media.music_immersion && !crate::shell::modal_scrim_active(s))
                 .on_press(move |s: &mut AppState| s.music_transfer_device(&id)),
         );
     }
@@ -1707,11 +1695,16 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         .min_w(0.0)
         .child(text(title).font(type_control()).color(FG).truncate());
     if let Some((ref err, _)) = s.media.music_bar_failed {
-        song_text = song_text.child(text(err.clone()).font(type_small()).color(bad()).truncate());
+        song_text = song_text.child(
+            text(err.clone())
+                .font(type_detail())
+                .color(bad())
+                .truncate(),
+        );
     } else if !artist.is_empty() {
         song_text = song_text.child(
             text(artist)
-                .font(type_small())
+                .font(type_detail())
                 .color(glass_secondary())
                 .truncate(),
         );
@@ -1735,7 +1728,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
                 .continuous_corners()
                 .clip_rounded(RADIUS_SMALL)
                 .matched(format!("music-now-playing-art-{bar_track_key}"))
-                .motion(SPRING_FLIGHT)
+                .motion(MOTION_FLIGHT)
                 .child(render_art_image(
                     s.current_playback_art(scale),
                     Some(48.0),
@@ -1749,7 +1742,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
     let pos_ms = s.media.current_position_ms();
     let dur_ms = pb.and_then(|p| p.duration_ms);
     let can_seek = pb.is_some_and(|p| p.can_seek);
-    let time_font = type_small().features("'tnum' 1");
+    let time_font = type_detail().features("'tnum' 1");
     let bar_progress = row()
         .gap(8.0)
         .center_y()
@@ -1926,7 +1919,7 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
         .child(immerse_btn)
         .child(more_btn);
 
-    let pill = apply_glass_over(
+    let pill = material(
         row()
             .key("music-transport-bar")
             .w_full()
@@ -1935,14 +1928,14 @@ fn transport_bar(s: &AppState, scale: f32) -> El {
             .pl(14.0)
             .pr(16.0)
             .gap(18.0)
-            .radius(RADIUS_SHEET)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
             .center_y()
             .child(left)
             .child(center)
             .child(right),
-        ExoGlass::Bar,
-        GlassBackdrop::Black,
+        Material::Bar,
+        Ground::Void,
     );
 
     row()
@@ -1999,10 +1992,9 @@ fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) ->
             .h(54.0)
             .px(10.0)
             .gap(10.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
             .fill(BG.alpha(0.34))
-            .border(1.0, FG.alpha(0.12))
             .center_y()
             .child(render_art(
                 s,
@@ -2026,7 +2018,7 @@ fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) ->
                     )
                     .child(
                         text(track.artist_line())
-                            .font(type_small())
+                            .font(type_detail())
                             .color(glass_secondary())
                             .w_full()
                             .truncate(),
@@ -2043,8 +2035,8 @@ fn immersion_up_next_strip(s: &AppState, tracks: &[&PlayerTrack], scale: f32) ->
                 .press_scale(ROW_PRESS_SCALE)
                 .hover(hover_fill())
                 .press(pressed_fill())
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .on_press(move |s: &mut AppState| {
                     s.wake_immersion_controls(None);
@@ -2081,16 +2073,16 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
     };
     let drawer_h = (avail_h - 24.0).clamp(240.0, 420.0);
 
-    apply_glass_over(
+    material(
         col()
             .key("music-immersion-drawer")
             .w(360.0)
             .h(drawer_h)
             .padding(14.0)
             .gap(10.0)
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
+            .clip_rounded(RADIUS_RAISED)
             .child(
                 row()
                     .w_full()
@@ -2098,7 +2090,7 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                     .center_y()
                     .child(text(title).font(type_title()).color(FG))
                     .child(
-                        IconBtn::quiet(
+                        IconBtn::plain(
                             "music-immersion-drawer-close",
                             "Close panel",
                             icon_close(14.0, FG.alpha(0.86)),
@@ -2121,15 +2113,15 @@ fn immersion_drawer_panel(s: &AppState, panel: MusicPanel, avail_h: f32, scale: 
                     })
                     .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(20.0)))
                     .child(body)
-                    .amoled_scroll_bar(),
+                    .exo_scroll_bar(),
             ),
-        ExoGlass::ClearMedia,
-        GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s)),
+        Material::Control,
+        Ground::from_media(!crate::shell::modal_scrim_active(s)),
     )
     .transition(
         Transition::offset(0.0, 16.0)
             .combined(Transition::opacity())
-            .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)),
+            .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
     )
 }
 
@@ -2181,7 +2173,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     let stacked = has_lyrics && vp_w < 900.0;
     let stage_px = if vp_w < 1100.0 { 28.0 } else { 56.0 };
     let stage_gap = if vp_w < 1100.0 { 32.0 } else { 64.0 };
-    let stage_pt = TITLEBAR_HEIGHT + 16.0;
+    let stage_pt = TOP_BAR_H + 16.0;
     let dock_h = 104.0;
     let dock_bottom = 20.0;
     let stage_pb = dock_h + dock_bottom + 24.0;
@@ -2215,9 +2207,9 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     let title_font = if avail_h < 500.0 {
         type_title()
     } else {
-        type_page()
+        type_page_title()
     };
-    let time_font = type_small().features("'tnum' 1");
+    let time_font = type_detail().features("'tnum' 1");
 
     let mut bg_field = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -2285,10 +2277,10 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .key(format!("music-immerse-bg-{track_key}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_rounded(0.0)
-        .transition(Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_SMOOTH)))
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_IN)))
         .child(bg_field);
 
-    let art_radius = RADIUS_SHEET;
+    let art_radius = RADIUS_RAISED;
     let art_content = if art_img.is_some() {
         render_art_image(art_img, Some(art_size), art_radius, false)
     } else {
@@ -2304,7 +2296,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
     };
 
     let cover_transition = if reduced {
-        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK))
+        Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
     } else {
         Transition::asymmetric(
             Transition::offset(42.0, 0.0)
@@ -2314,7 +2306,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 .combined(Transition::scale(0.92))
                 .combined(Transition::opacity()),
         )
-        .springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK))
+        .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
     };
 
     let mut art_card = el()
@@ -2323,9 +2315,8 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .radius(art_radius)
         .continuous_corners()
         .clip_rounded(art_radius)
-        .border(1.0, FG.alpha(0.14))
         .matched(format!("music-now-playing-art-{track_key}"))
-        .motion(SPRING_FLIGHT)
+        .motion(MOTION_FLIGHT)
         .transition(cover_transition)
         .child(art_content);
     if !s.media.music_track_uri.is_empty() {
@@ -2348,7 +2339,6 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
                 .size(art_frame_size, art_frame_size)
                 .radius(art_radius + 5.0)
                 .continuous_corners()
-                .border(1.5, palette.accent.alpha(0.55))
                 .fill(palette.accent.alpha(0.18))
                 .shadow(0.0, 44.0, palette.accent.alpha(0.72))
                 .origin(0.5, 0.5)
@@ -2368,7 +2358,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         if !album.is_empty() {
             meta_col = meta_col.child(
                 text(album)
-                    .font(type_small())
+                    .font(type_detail())
                     .color(FG.alpha(0.68))
                     .w_full()
                     .truncate(),
@@ -2603,8 +2593,8 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
         .child(playback_controls(s, "music-immersion"))
         .child(right_tools);
 
-    let imm_backdrop = GlassBackdrop::from_media(!crate::shell::modal_scrim_active(s));
-    let transport_dock = apply_glass_over(
+    let imm_backdrop = Ground::from_media(!crate::shell::modal_scrim_active(s));
+    let transport_dock = material(
         col()
             .key("music-immersion-dock")
             .hit()
@@ -2616,24 +2606,24 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             .px(20.0)
             .py(10.0)
             .gap(6.0)
-            .radius(RADIUS_SHEET)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
+            .clip_rounded(RADIUS_RAISED)
             .justify_center()
             .child(progress)
             .child(controls_row),
-        ExoGlass::ClearMedia,
+        Material::Control,
         imm_backdrop,
     );
 
     let mut dock_layer = row()
         .pin(Some(stage_px), None, Some(stage_px), Some(dock_bottom))
         .justify_center();
-    if imm_backdrop.is_media() {
-        dock_layer = dock_layer.glass_container(GLASS_CONTAINER_SPACING);
+    if imm_backdrop.is_art() {
+        dock_layer = dock_layer.glass_group();
     }
     let dock_layer = dock_layer
-        .live_opacity(s.media.music_live_imm_chrome_opacity.smooth(SPRING_SMOOTH))
+        .live_opacity(s.media.music_live_imm_chrome_opacity.smooth(MOTION_IN))
         .child(transport_dock);
 
     let mut root = el()
@@ -2652,7 +2642,7 @@ fn immersion_view(s: &AppState, scale: f32) -> El {
             s.wake_top_bar_from_input();
             false
         })
-        .transition(Transition::scale(0.97).springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK)))
+        .transition(Transition::scale(0.97).springs(SpringPair::new(MOTION_IN, MOTION_OUT)))
         .child(backdrop)
         .child(stage)
         .child(dock_layer);
@@ -2685,7 +2675,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
             .key("music-room")
             .w_full()
             .h_full()
-            .pt(TITLEBAR_HEIGHT)
+            .pt(TOP_BAR_H)
             .fill(BG)
             .child(screen);
     }
@@ -2707,7 +2697,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
     let mut columns = row()
         .w_full()
         .h_full()
-        .pt(TITLEBAR_HEIGHT)
+        .pt(TOP_BAR_H)
         .px(GAP)
         .pb(GAP)
         .gap(GAP)
@@ -2782,7 +2772,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     } else {
         el().pl(1.0).child(icon_play(14.0, FG))
     };
-    let mut toggle_btn = IconBtn::quiet(
+    let mut toggle_btn = IconBtn::plain(
         toggle_key,
         if playing { "Pause music" } else { "Play music" },
         toggle_icon,
@@ -2796,7 +2786,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     if step == MiniStep::Tiny {
         return Some(
-            glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
+            bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
                 .w(MINI_TINY_MIN_W)
                 .px(4.0)
                 .gap(0.0)
@@ -2819,9 +2809,9 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     } else {
         el().size(MINI_ART_SIZE, MINI_ART_SIZE)
             .radius(RADIUS_SMALL)
-            .fill(art_surface_fill())
+            .fill(placeholder_fill())
             .center()
-            .child(icon_music(14.0, fg_muted()))
+            .child(icon_music(14.0, fg_secondary()))
     };
 
     let open_label = if !track.artist.is_empty() {
@@ -2845,7 +2835,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     };
 
     let full = step == MiniStep::Full;
-    let mut mute_btn = IconBtn::quiet(
+    let mut mute_btn = IconBtn::plain(
         "mini-mute",
         if muted { "Unmute music" } else { "Mute music" },
         vol_icon,
@@ -2896,8 +2886,8 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .center()
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| {
                 s.switch_room(Room::Music);
                 s.music_open_panel(MusicPanel::NowPlaying);
@@ -2905,7 +2895,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(thumb);
 
         return Some(
-            glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
+            bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
                 .w(pill_w)
                 .px(3.0)
                 .gap(if show_mute { 1.0 } else { 2.0 })
@@ -2946,12 +2936,12 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     let seek_w = (text_w - 8.0).max(MINI_SEEK_THUMB);
 
     let controls = if show_skip {
-        let prev_btn = IconBtn::quiet("mini-prev", "Previous song", icon_skip_back(14.0, FG))
+        let prev_btn = IconBtn::plain("mini-prev", "Previous song", icon_skip_back(14.0, FG))
             .compact()
             .disabled(!can_prev)
             .on_press(|s: &mut AppState| s.music_control("previous"));
 
-        let next_btn = IconBtn::quiet("mini-next", "Next song", icon_skip_forward(14.0, FG))
+        let next_btn = IconBtn::plain("mini-next", "Next song", icon_skip_forward(14.0, FG))
             .compact()
             .disabled(!can_next)
             .on_press(|s: &mut AppState| s.music_control("next"));
@@ -3004,11 +2994,11 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
 
     let title_style = TextStyle {
         weight: 500.0,
-        ..type_small().lh(12.5)
+        ..type_detail().lh(12.5)
     };
     let single_title_style = TextStyle {
         weight: 500.0,
-        ..type_small().lh(15.0)
+        ..type_detail().lh(15.0)
     };
     let artist_style = type_label().lh(10.5);
 
@@ -3029,8 +3019,8 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .radius(RADIUS_SMALL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.switch_room(Room::Music));
 
     if full && !track.artist.is_empty() {
@@ -3045,7 +3035,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
             .child(
                 text(track.artist.clone())
                     .font(artist_style)
-                    .color(fg_muted())
+                    .color(fg_secondary())
                     .w_full()
                     .truncate(),
             );
@@ -3069,7 +3059,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         .size(MINI_ART_SIZE, MINI_ART_SIZE)
         .radius(RADIUS_SMALL)
         .center()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.switch_room(Room::Music))
         .child(thumb);
 
@@ -3088,7 +3078,7 @@ pub fn mini_player(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
     };
 
     Some(
-        glass_capsule_over("music-mini-player", crate::shell::top_bar_backdrop(s))
+        bar_capsule("music-mini-player", crate::shell::top_bar_backdrop(s))
             .w(pill_w)
             .pl(pad_l)
             .pr(pad_r)
@@ -4049,7 +4039,7 @@ mod tests {
             assert!(
                 lyrics[0] >= 0.0
                     && lyrics[0] + lyrics[2] <= w + 0.5
-                    && lyrics[1] >= TITLEBAR_HEIGHT
+                    && lyrics[1] >= TOP_BAR_H
                     && lyrics[1] + lyrics[3] <= dock[1] + 0.5
                     && lyrics[3] >= 360.0,
                 "{w}x{h}: lyrics viewport mis-sized or clipped: lyrics={lyrics:?} dock={dock:?}"
@@ -4103,7 +4093,7 @@ mod tests {
     #[ignore = "writes real GPU proof PNGs to EXO_PROOF_DIR when requested"]
     fn render_visual_proof_screenshots() {
         use exo_rpc::{LyricsLine, LyricsWord, MusicPlayback};
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::path::PathBuf;
 
         let out_dir = PathBuf::from(
@@ -4113,7 +4103,7 @@ mod tests {
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, state: AppState, w: u32, h: u32| {
             let mut rt = Runtime::new(
@@ -4122,8 +4112,7 @@ mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -4908,7 +4897,7 @@ mod tests {
             PlayerDevice, PlayerFriend, PlayerFriendContext, PlayerFriendTrack, PlayerFriendUser,
             PlayerHeader, PlayerTrack, PlayerViewData, SpotifyAudio, SpotifyEq, SpotifyEqFilter,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::path::PathBuf;
 
         let out_dir = PathBuf::from(
@@ -4918,7 +4907,7 @@ mod tests {
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture =
             |name: &str, state: Box<AppState>, w: u32, h: u32, scroll_bottom: bool| {
@@ -4928,8 +4917,7 @@ mod tests {
                     (w as f32, h as f32),
                     Env::new(true, 1.0),
                 );
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
@@ -5420,7 +5408,7 @@ mod tests {
 
     fn render_topbar_mini_player_proof_inner() {
         use exo_rpc::MusicPlayback;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::io::Cursor as IoCursor;
         use std::path::PathBuf;
 
@@ -5454,7 +5442,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, state: AppState, w: u32, h: u32| {
             let mut rt = Runtime::new(
@@ -5463,8 +5451,7 @@ mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -5575,9 +5562,11 @@ mod tests {
     fn top_bar_mini_player_layout_steps_and_non_overlap_across_widths() {
         let mut pill_w_1920 = 0.0_f32;
         let mut pill_w_2560 = 0.0_f32;
+        let mut seen = Vec::new();
 
         for (vw, vh) in [
-            (1280.0_f32, 800.0_f32),
+            (1180.0_f32, 800.0_f32),
+            (1280.0, 800.0),
             (1440.0, 900.0),
             (1920.0, 1080.0),
             (2560.0, 1440.0),
@@ -5649,7 +5638,9 @@ mod tests {
                 "volume percentage text must not appear in top bar mini player at {vw}"
             );
 
-            if vw >= 1920.0 {
+            let step = MiniStep::from_available(tools[0] - (nav[0] + nav[2]) - 12.0 - GAP);
+            seen.push(step);
+            if step == MiniStep::Full {
                 let (title, _) = rt.presented("mini-open-music").expect("mini-open-music");
                 let (seek, _) = rt.presented("mini-seek").expect("mini-seek");
                 assert!(
@@ -5673,7 +5664,7 @@ mod tests {
                     Some("Volume 78%"),
                     "volume slider tooltip must report percent at {vw}"
                 );
-            } else if vw >= 1440.0 {
+            } else if step == MiniStep::Medium {
                 let (title, _) = rt.presented("mini-open-music").expect("mini-open-music");
                 let (seek, _) = rt.presented("mini-seek").expect("mini-seek");
                 assert!(
@@ -5709,6 +5700,9 @@ mod tests {
             }
         }
 
+        for want in [MiniStep::Full, MiniStep::Medium, MiniStep::Small] {
+            assert!(seen.contains(&want), "no width reached {want:?}: {seen:?}");
+        }
         assert!(
             pill_w_1920 > 400.0,
             "1920 pill width {pill_w_1920} must be wider than old fixed pill (~398px)"
@@ -5721,35 +5715,40 @@ mod tests {
 
     #[test]
     fn top_bar_mini_player_tiny_hidden_nothing_playing_and_art_click() {
-        let mut rt_tiny = Runtime::new(
-            sample_playing_state(),
-            shell::view,
-            (1140.0, 800.0),
-            Env::new(true, 1.0),
-        );
-        rt_tiny.frame(0.0);
-        rt_tiny.frame(1.0 / 60.0);
-        rt_tiny.settle_all();
-        rt_tiny.frame(1.0);
-        let (nav, _) = rt_tiny.presented("nav-capsule").expect("nav");
-        let (mini, _) = rt_tiny.presented("music-mini-player").expect("tiny mini");
-        let (tools, _) = rt_tiny.presented("titlebar-tools").expect("tools");
-        assert!(!rects_intersect(nav, mini));
-        assert!(!rects_intersect(mini, tools));
-        assert!(rt_tiny.presented("mini-toggle-compact").is_some());
-        assert!(rt_tiny.presented("mini-open-music").is_none());
-
-        let mut rt_hidden = Runtime::new(
-            sample_playing_state(),
-            shell::view,
-            (1100.0, 800.0),
-            Env::new(true, 1.0),
-        );
-        rt_hidden.frame(0.0);
-        rt_hidden.frame(1.0 / 60.0);
-        rt_hidden.settle_all();
-        rt_hidden.frame(1.0);
-        assert!(rt_hidden.presented("music-mini-player").is_none());
+        let mut tiny_at = None;
+        let mut hidden_below = None;
+        for vw in (880..=1260).rev().step_by(20) {
+            let vw = vw as f32;
+            let mut rt = Runtime::new(
+                sample_playing_state(),
+                shell::view,
+                (vw, 800.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0);
+            let Some((mini, _)) = rt.presented("music-mini-player") else {
+                hidden_below.get_or_insert(vw);
+                continue;
+            };
+            assert!(
+                hidden_below.is_none(),
+                "mini reappeared at {vw} after hiding at {hidden_below:?}"
+            );
+            let (nav, _) = rt.presented("nav-capsule").expect("nav");
+            let (tools, _) = rt.presented("titlebar-tools").expect("tools");
+            assert!(!rects_intersect(nav, mini), "nav/mini overlap at {vw}");
+            assert!(!rects_intersect(mini, tools), "mini/tools overlap at {vw}");
+            if rt.presented("mini-toggle-compact").is_some()
+                && rt.presented("mini-open-music").is_none()
+            {
+                tiny_at.get_or_insert(vw);
+            }
+        }
+        assert!(tiny_at.is_some(), "no width showed the tiny mini player");
+        assert!(hidden_below.is_some(), "no width hid the mini player");
 
         let mut idle = sample_playing_state();
         idle.media.playback = None;
@@ -6190,7 +6189,7 @@ mod tests {
         use exo_rpc::{
             LyricsLine, LyricsWord, MusicPlayback, PlayerArtist, PlayerTrack, PlayerViewData,
         };
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::io::Cursor as IoCursor;
         use std::path::PathBuf;
 
@@ -6507,7 +6506,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut render_rt = |name: &str, rt: &mut Runtime<AppState>, w: u32, h: u32| {
             renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
@@ -6549,8 +6548,7 @@ mod tests {
                     (w as f32, h as f32),
                     Env::new(true, 1.0),
                 );
-                rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-                rt.set_glass_policy(rune::GlassPolicy::Glass);
+                exo_kit::proof::as_window(&mut rt);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
@@ -6564,8 +6562,7 @@ mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -6798,8 +6795,8 @@ mod tests {
             "immersive dock must be a single ClearMedia glass surface, not stacked pills"
         );
         assert!(
-            dock_shapes[0].radii[0] <= exo_kit::RADIUS_SHEET + 0.5,
-            "immersive dock radius must be RADIUS_SHEET, not RADIUS_PILL: {:?}",
+            dock_shapes[0].radii[0] <= exo_kit::RADIUS_RAISED + 0.5,
+            "immersive dock radius must be RADIUS_RAISED, not RADIUS_PILL: {:?}",
             dock_shapes[0].radii
         );
     }
@@ -7421,7 +7418,7 @@ mod tests {
         let _ = cover_img.wait();
 
         let gpu = rune::render::Gpu::headless();
-        let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let (pw, ph) = (
             (1296.0_f32 * 1.5).round() as u32,
             (808.0_f32 * 1.5).round() as u32,
@@ -7492,8 +7489,7 @@ mod tests {
                 rune::Env::new(true, 1.5),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             rt.poll = Some(crate::poll_state);
             rt.set_system_reduced_motion(false);
 

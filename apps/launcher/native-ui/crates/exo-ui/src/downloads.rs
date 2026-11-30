@@ -1,12 +1,12 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::AppState;
 use exo_kit::{
-    Btn, DISABLED_ALPHA, EmptyTone, ExoGlass, ExoScrollBar, FG, GlassBackdrop, IconBtn,
-    PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PRIMARY_FG, RADIUS_SHEET,
-    ROW_CONTROL_GAP, SPRING_BASE, SPRING_QUICK, TITLEBAR_HEIGHT, apply_glass_over, bad, card_of,
-    divider, empty_state, fg_muted, icon_chevron_down, icon_chevron_up, icon_close, icon_pause,
-    icon_play, modal_card_transition, progress_bar_fill, scaled, scrim_fill, section_head, spinner,
-    switch_pill_keyed, type_body, type_section, type_small, type_title,
+    Btn, CONTROL_GAP, DISABLED_ALPHA, EmptyTone, ExoScrollBar, FG, Ground, IconBtn, MOTION_IN,
+    MOTION_OUT, Material, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_X, PRIMARY_FG,
+    RADIUS_RAISED, TOP_BAR_H, bad, divider, empty_state, fg_secondary, icon_chevron_down,
+    icon_chevron_up, icon_close, icon_pause, icon_play, material, modal_card_transition,
+    progress_bar_fill, rows_of, scaled, scrim_fill, section_head, spinner, switch_pill_keyed,
+    type_body, type_detail, type_section, type_title,
 };
 use exo_rpc::{ActionResult, HostEvent, InstallProgress};
 use rune::{Cursor, El, ScrollFade, ScrollSpec, Transition, col, row, text};
@@ -365,8 +365,8 @@ fn download_row(
         )
         .child(
             text(detail)
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate(),
         );
@@ -405,15 +405,15 @@ fn download_row(
         .center_y()
         .child(
             text("Update automatically")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         )
         .child(toggle);
 
     let act_col = row()
         .justify_end()
         .center_y()
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .children(actions);
 
     row()
@@ -425,7 +425,7 @@ fn download_row(
         .gap(16.0)
         .center_y()
         .flex_wrap()
-        .motion(SPRING_QUICK)
+        .motion(MOTION_OUT)
         .child(info)
         .child(auto_col)
         .child(act_col)
@@ -436,17 +436,17 @@ fn group_section(title: &'static str, rows: Vec<El>) -> El {
         .w_full()
         .gap(8.0)
         .child(section_head(title, None))
-        .child(card_of(rows))
+        .child(rows_of(rows))
 }
 
 fn sheet_bounds(s: &AppState) -> (f32, f32) {
     let w_room = if s.chrome.top_bar_width > 0.0 {
-        (s.chrome.top_bar_width - 2.0 * PAGE_GUTTER).max(320.0)
+        (s.chrome.top_bar_width - 2.0 * PAGE_X).max(320.0)
     } else {
         f32::MAX
     };
     let h_room = if s.chrome.window_height > 0.0 {
-        (s.chrome.window_height - TITLEBAR_HEIGHT - 2.0 * PAGE_GUTTER).max(240.0)
+        (s.chrome.window_height - TOP_BAR_H - 2.0 * PAGE_X).max(240.0)
     } else {
         f32::MAX
     };
@@ -470,7 +470,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         )
     } else {
         Some(
-            Btn::secondary("dl-pause-all", "Pause all downloads")
+            Btn::quiet("dl-pause-all", "Pause all downloads")
                 .icon(icon_pause(14.0, FG))
                 .disabled(busy_all)
                 .busy(busy_all)
@@ -478,7 +478,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         )
     };
 
-    let close_btn = IconBtn::quiet("dl-close", "Close downloads", icon_close(16.0, FG))
+    let close_btn = IconBtn::plain("dl-close", "Close downloads", icon_close(16.0, FG))
         .on_press(|s: &mut AppState| s.close_downloads())
         .autofocus();
 
@@ -492,7 +492,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         .child(text("Downloads").font(type_title()).color(FG))
         .child(
             row()
-                .gap(ROW_CONTROL_GAP)
+                .gap(CONTROL_GAP)
                 .center_y()
                 .children(head_btn)
                 .child(close_btn),
@@ -515,7 +515,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                         .wrap(),
                 )
                 .child(
-                    Btn::secondary("dl-retry", "Try again")
+                    Btn::quiet("dl-retry", "Try again")
                         .compact()
                         .on_press(|s: &mut AppState| s.load_downloads()),
                 ),
@@ -529,7 +529,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
         body = body.child(
             text(held.to_string())
                 .font(type_body())
-                .color(fg_muted())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -547,7 +547,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 .child(
                     text("Loading downloads…")
                         .font(type_body())
-                        .color(fg_muted()),
+                        .color(fg_secondary()),
                 ),
         );
     } else if list.is_some() && lines.is_empty() {
@@ -577,7 +577,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 if line.can_pause {
                     let gid = line.game_id.clone();
                     acts.push(
-                        Btn::secondary(format!("dl-pause-{}", line.game_id), "Pause download")
+                        Btn::quiet(format!("dl-pause-{}", line.game_id), "Pause download")
                             .aria_label(format!("Pause {}", line.title))
                             .icon(icon_pause(14.0, FG))
                             .compact()
@@ -587,7 +587,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 }
                 let gid_stop = line.game_id.clone();
                 acts.push(
-                    Btn::secondary(format!("dl-stop-{}", line.game_id), "Cancel download")
+                    Btn::quiet(format!("dl-stop-{}", line.game_id), "Cancel download")
                         .aria_label(format!("Cancel {}", line.title))
                         .compact()
                         .disabled(busy)
@@ -610,7 +610,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 let gid_dn = line.game_id.clone();
                 let gid_rm = line.game_id.clone();
                 let acts = vec![
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         format!("dl-up-{}", line.game_id),
                         format!("Move {} up in the queue", line.title),
                         icon_chevron_up(16.0, FG),
@@ -618,7 +618,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     .compact()
                     .disabled(i == 0 || busy)
                     .on_press(move |s: &mut AppState| s.downloads_move(gid_up.clone(), -1)),
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         format!("dl-dn-{}", line.game_id),
                         format!("Move {} down in the queue", line.title),
                         icon_chevron_down(16.0, FG),
@@ -626,7 +626,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     .compact()
                     .disabled(i + 1 == total || busy)
                     .on_press(move |s: &mut AppState| s.downloads_move(gid_dn.clone(), 1)),
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         format!("dl-rm-{}", line.game_id),
                         format!("Remove {} from the queue", line.title),
                         icon_close(15.0, FG),
@@ -649,13 +649,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 let gid_res = line.game_id.clone();
                 let gid_rm = line.game_id.clone();
                 let acts = vec![
-                    Btn::secondary(format!("dl-resume-{}", line.game_id), "Resume download")
+                    Btn::quiet(format!("dl-resume-{}", line.game_id), "Resume download")
                         .aria_label(format!("Resume {}", line.title))
                         .icon(icon_play(14.0, FG))
                         .compact()
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| s.downloads_resume(gid_res.clone())),
-                    IconBtn::quiet(
+                    IconBtn::plain(
                         format!("dl-prm-{}", line.game_id),
                         format!("Remove {} from the queue", line.title),
                         icon_close(15.0, FG),
@@ -672,22 +672,22 @@ pub fn layers(s: &AppState) -> Vec<El> {
 
     let (card_w, card_h) = sheet_bounds(s);
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("downloads-sheet")
             .w(card_w)
             .role("dialog")
             .label("Downloads")
             .max_h(card_h)
-            .radius(RADIUS_SHEET)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_SHEET)
+            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Sheet,
-        GlassBackdrop::Black,
+        Material::Raised,
+        Ground::Void,
     )
-    .motion(SPRING_BASE)
+    .motion(MOTION_IN)
     .transition(modal_card_transition())
     .modal(true, |s: &mut AppState| s.close_downloads())
     .modal_live(["top-bar"])
@@ -709,13 +709,13 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
             )
             .child(body)
-            .amoled_scroll_bar(),
+            .exo_scroll_bar(),
     );
 
     let host = col()
         .key("downloads-host")
-        .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
-        .padding(PAGE_GUTTER)
+        .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
+        .padding(PAGE_X)
         .center()
         .transition(Transition::none())
         .child(card);

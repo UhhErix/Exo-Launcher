@@ -2,11 +2,10 @@ use crate::image_cache::CacheRoom;
 use crate::library_state::gift_key;
 use crate::state::AppState;
 use exo_kit::{
-    BG, BadgeTone, Btn, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
-    PRESS_SCALE, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE, SPRING_MOVE, SPRING_QUICK,
-    TITLEBAR_HEIGHT, apply_glass_over, bad, card_border, fg_muted, focus_ring_color, hover_fill,
-    icon_gift, popover_transition_for, pressed_fill, scrim_fill, status_dot, surface_card,
-    type_section, type_small,
+    BG, Btn, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT,
+    Material, PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, TOP_BAR_H, Tone, bad,
+    fg_secondary, focus_ring_color, hover_fill, icon_gift, material, popover_transition_for,
+    pressed_fill, scrim_fill, status_dot, type_detail, type_section,
 };
 use exo_rpc::StoreGift;
 use rune::{Align, Cursor, El, ScrollFade, ScrollSpec, Side, SurfaceFit, Tx, col, el, row, text};
@@ -20,7 +19,7 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
     let noun = if count == 1 { "gift" } else { "gifts" };
     let label = format!("Show {count} {noun}");
     let visible_label = format!("{count} {noun}");
-    Some(apply_glass_over(
+    Some(material(
         row()
             .key("home-gifts-pill")
             .role("button")
@@ -39,17 +38,17 @@ pub fn gifts_pill(s: &AppState) -> Option<El> {
             .radius(RADIUS_PILL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| {
                 s.lib.gifts_open = !s.lib.gifts_open;
                 s.library_more_open = false;
                 s.library_add_open = false;
             })
-            .child(status_dot(BadgeTone::Good, 6.0, None))
+            .child(status_dot(Tone::Good, 6.0, None))
             .child(icon_gift(14.0, FG))
-            .child(text(visible_label).font(type_small()).color(FG)),
-        ExoGlass::Control,
+            .child(text(visible_label).font(type_detail()).color(FG)),
+        Material::Control,
         crate::shell::top_bar_backdrop(s),
     ))
 }
@@ -68,19 +67,19 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
         .map(|gift| gift_card_row(gift, s, scale))
         .collect();
 
-    let panel = apply_glass_over(
+    let panel = material(
         col()
             .key("gifts-popover-panel")
             .role("dialog")
             .label("Gifts waiting")
             .w(560.0)
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .continuous_corners()
-            .clip_rounded(RADIUS_PANEL)
+            .clip_rounded(RADIUS_RAISED)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Popover,
-        exo_kit::GlassBackdrop::Black,
+        Material::Smoke,
+        exo_kit::Ground::Void,
     )
     .raise()
     .max_h(520.0)
@@ -92,7 +91,11 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
     .pt(10.0)
     .pb(12.0)
     .gap(8.0)
-    .child(text("Gifts waiting").font(type_small()).color(fg_muted()))
+    .child(
+        text("Gifts waiting")
+            .font(type_detail())
+            .color(fg_secondary()),
+    )
     .child(
         col()
             .w_full()
@@ -102,12 +105,12 @@ pub fn gifts_popover_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .scroll_fade(ScrollFade::strength(12.0).with_end(ScrollFade::strength(18.0)))
             .gap(8.0)
             .children(rows)
-            .amoled_scroll_bar(),
+            .exo_scroll_bar(),
     );
 
     vec![
         el().key("gifts-popover-root")
-            .pin(Some(0.0), Some(TITLEBAR_HEIGHT), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(TOP_BAR_H), Some(0.0), Some(0.0))
             .modal_tx(true, |s: &mut AppState, _: &mut Tx| {
                 s.lib.gifts_open = false
             })
@@ -128,18 +131,17 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         && let Some(img) = s.remote_image_in_room(url, 224.0, scale, CacheRoom::Library)
     {
         el().size(112.0, 63.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
+            .clip_rounded(RADIUS_COVER)
             .pixels_fit(img.pixels(), SurfaceFit::Fill)
     } else {
         el().size(112.0, 63.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
             .center()
             .fill(BG)
-            .border(1.0, card_border())
-            .child(icon_gift(24.0, fg_muted()))
+            .child(icon_gift(24.0, fg_secondary()))
     };
 
     let mut copy = col().grow(1.0).min_w(0.0).gap(2.0).child(
@@ -152,8 +154,8 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     if let Some(sender) = gift.sender.as_deref().filter(|v| !v.trim().is_empty()) {
         copy = copy.child(
             text(format!("From {sender}"))
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .truncate(),
         );
@@ -161,8 +163,8 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     if let Some(msg) = gift.message.as_deref().filter(|v| !v.trim().is_empty()) {
         copy = copy.child(
             text(msg.to_string())
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .w_full()
                 .wrap(),
         );
@@ -170,7 +172,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     if let Some(error_text) = err {
         copy = copy.child(
             text(error_text.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -188,8 +190,7 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     } else {
         "Decline gift"
     };
-    let decline_btn = Btn::danger(format!("gift-decline-{key}"), decline_label)
-        .armed(decline_armed)
+    let decline_btn = Btn::destructive(format!("gift-decline-{key}"), decline_label)
         .disabled(busy)
         .on_press_tx(move |s: &mut AppState, tx| {
             if s.is_confirm_armed(&confirm_key_cb) {
@@ -219,11 +220,9 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
         .py(8.0)
         .gap(12.0)
         .center_y()
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .fill(surface_card())
-        .border(1.0, card_border())
-        .motion(SPRING_MOVE)
+        .motion(MOTION_IN)
         .child(art)
         .child(copy)
         .child(

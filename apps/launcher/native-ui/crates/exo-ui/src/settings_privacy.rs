@@ -1,11 +1,8 @@
-use crate::settings_shell::{
-    Group, SetRow, card_block, card_note, controls, divider, settings_card,
-};
+use crate::settings_shell::{Group, SetRow, controls, divider, row_block, row_note, settings_card};
 use crate::settings_state::{BackupOp, backup_day_label, today_utc_ymd};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, card_border, fg_muted,
-    type_small,
+    BG, Btn, ExoScrollBar, FG, PAGE_SCROLL_FADE_BOTTOM, RADIUS_SMALL, fg_secondary, type_detail,
 };
 use rune::{ScrollFade, ScrollSpec, col, text};
 
@@ -31,7 +28,7 @@ pub fn backup_section(s: &AppState) -> Group {
     let hi = |id: &str| s.wp4.highlight_row.is_some_and(|(rid, _)| rid == id);
 
     let now_disabled = held.is_some() || busy.is_some_and(|b| b != BackupOp::Now);
-    let now_btn = Btn::secondary(
+    let now_btn = Btn::quiet(
         "set-backup-now",
         if busy == Some(BackupOp::Now) {
             "Backing up…"
@@ -42,7 +39,7 @@ pub fn backup_section(s: &AppState) -> Group {
     .disabled(now_disabled)
     .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Now));
 
-    let export_btn = Btn::secondary(
+    let export_btn = Btn::quiet(
         "set-backup-export",
         if busy == Some(BackupOp::Export) {
             "Exporting…"
@@ -55,15 +52,14 @@ pub fn backup_section(s: &AppState) -> Group {
 
     let import_ctrl = if s.wp4.backup_confirm_import {
         controls(vec![
-            Btn::secondary("set-backup-import-cancel", "Cancel")
+            Btn::quiet("set-backup-import-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.backup_confirm_import = false),
-            Btn::danger("set-backup-import-confirm", "Replace data and restart?")
-                .armed(true)
+            Btn::destructive("set-backup-import-confirm", "Replace data and restart?")
                 .disabled(locked)
                 .on_press(|s: &mut AppState| s.wp4_run_backup(BackupOp::Import)),
         ])
     } else {
-        Btn::secondary(
+        Btn::quiet(
             "set-backup-import",
             if busy == Some(BackupOp::Import) {
                 "Importing…"
@@ -82,7 +78,7 @@ pub fn backup_section(s: &AppState) -> Group {
                 .error(failed(BackupOp::Now))
                 .highlight(hi("general-last-backup"))
                 .control(controls(vec![
-                    text(last_label).font(type_small()).color(fg_muted()),
+                    text(last_label).font(type_detail()).color(fg_secondary()),
                     now_btn,
                 ]))
                 .build(),
@@ -110,14 +106,14 @@ pub fn backup_section(s: &AppState) -> Group {
         .filter(|n| !n.is_empty());
 
     if let Some(line) = note {
-        card = card.child(divider()).child(card_note(line, FG));
+        card = card.child(divider()).child(row_note(line, FG));
     }
     if let Some(line) = held {
-        card = card.child(divider()).child(card_note(line, FG));
+        card = card.child(divider()).child(row_note(line, FG));
     } else if let Some(out) = s.wp4.backup_outcome.as_ref().filter(|o| o.ok) {
         card = card
             .child(divider())
-            .child(card_note(out.text.clone(), fg_muted()));
+            .child(row_note(out.text.clone(), fg_secondary()));
     }
 
     Group::card("Backups", None, card)
@@ -132,7 +128,7 @@ pub fn privacy_section(s: &AppState) -> Group {
             .key("about-privacy-sent")
             .highlight(hi("about-privacy-sent"))
             .control(
-                Btn::secondary(
+                Btn::quiet(
                     "set-privacy-view",
                     if viewing {
                         "Hide what’s sent"
@@ -148,17 +144,17 @@ pub fn privacy_section(s: &AppState) -> Group {
     if viewing {
         let body = if s.wp4.privacy_failed {
             text("Exo couldn’t read what was sent. Try again.")
-                .font(type_small())
-                .color(fg_muted())
+                .font(type_detail())
+                .color(fg_secondary())
                 .wrap()
         } else {
             match s.wp4.privacy_payloads.as_ref() {
                 None => text("Reading what was sent…")
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
                 Some(list) if list.is_empty() => text("Nothing has been sent from this PC.")
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
                 Some(list) => {
                     let mut items = col().w_full().min_w(0.0).gap(8.0);
                     for (idx, payload) in list.iter().enumerate() {
@@ -170,12 +166,11 @@ pub fn privacy_section(s: &AppState) -> Group {
                                 .padding(10.0)
                                 .radius(RADIUS_SMALL)
                                 .fill(BG)
-                                .border(1.0, card_border())
                                 .child(
                                     text(payload.clone())
                                         .w_full()
-                                        .font(type_small())
-                                        .color(fg_muted())
+                                        .font(type_detail())
+                                        .color(fg_secondary())
                                         .wrap_anywhere(),
                                 ),
                         );
@@ -193,23 +188,22 @@ pub fn privacy_section(s: &AppState) -> Group {
                                 .with_end(ScrollFade::strength(PAGE_SCROLL_FADE_BOTTOM)),
                         )
                         .child(items)
-                        .amoled_scroll_bar()
+                        .exo_scroll_bar()
                 }
             }
         };
-        card = card.child(divider()).child(card_block(body));
+        card = card.child(divider()).child(row_block(body));
     }
 
     let delete_ctrl = if s.wp4.privacy_confirming {
         controls(vec![
-            Btn::secondary("set-privacy-cancel", "Cancel")
+            Btn::quiet("set-privacy-cancel", "Cancel")
                 .on_press(|s: &mut AppState| s.wp4.privacy_confirming = false),
-            Btn::danger("set-privacy-delete-go", "Delete data")
-                .armed(true)
+            Btn::destructive("set-privacy-delete-go", "Delete data")
                 .on_press(|s: &mut AppState| s.wp4_delete_telemetry_data()),
         ])
     } else {
-        Btn::secondary("set-privacy-delete", "Delete data")
+        Btn::quiet("set-privacy-delete", "Delete data")
             .on_press(|s: &mut AppState| s.wp4.privacy_confirming = true)
     };
 
@@ -224,7 +218,7 @@ pub fn privacy_section(s: &AppState) -> Group {
     if let Some(ref msg) = s.wp4.privacy_message {
         card = card
             .child(divider())
-            .child(card_note(msg.clone(), fg_muted()));
+            .child(row_note(msg.clone(), fg_secondary()));
     }
 
     Group::card("Privacy", None, card)

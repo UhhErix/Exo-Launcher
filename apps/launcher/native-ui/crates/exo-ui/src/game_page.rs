@@ -7,15 +7,14 @@ use crate::game_perf::performance_card;
 use crate::game_props::{artwork_tools, properties_card};
 use crate::state::{AppState, InputMode, title_hue};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GlassBackdrop,
-    PAGE_GUTTER, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PANEL, RADIUS_PILL, SPRING_BASE,
-    SPRING_FLIGHT, SPRING_QUICK, SPRING_SMOOTH, TRANSPARENT, apply_glass_over, bad, control_border,
-    danger_armed_hover_fill, danger_armed_press_fill, fg_muted, float_line, focus_ring_color,
-    glass_control_fill, glass_icon_circle_opt, hover_fill, icon_chevron_left, icon_download,
-    icon_external, icon_folder, icon_pause, icon_play, icon_stop, icon_users, pressed_fill,
-    primary_hover_fill, primary_press_fill, progress_bar, store_logo, store_logo_mono,
-    store_logo_or_fallback, surface_card, type_control, type_first_run, type_section, type_small,
-    type_tabular, type_title, warn, warn_border,
+    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, MOTION_FLIGHT,
+    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    RADIUS_RAISED, TRANSPARENT, control_fill, control_hover, control_pressed, fg_secondary,
+    focus_ring_color, hairline, hover_fill, icon_chevron_left, icon_download, icon_external,
+    icon_folder, icon_pause, icon_play, icon_stop, icon_users, material, on_art_fill, pressed_fill,
+    primary_hover_fill, primary_press_fill, progress_bar, quiet_icon_button, store_logo,
+    store_logo_mono, store_logo_or_fallback, type_control, type_detail, type_page_title,
+    type_section, type_tabular, type_title, warn,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
 use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text};
@@ -37,7 +36,7 @@ fn store_display_name(store: &str) -> String {
     }
 }
 
-fn game_shared_badge(game: &Game, backdrop: GlassBackdrop) -> Option<El> {
+fn game_shared_badge(game: &Game, backdrop: Ground) -> Option<El> {
     if !game.family_shared {
         return None;
     }
@@ -45,7 +44,7 @@ fn game_shared_badge(game: &Game, backdrop: GlassBackdrop) -> Option<El> {
         Some(who) => format!("Shared by {who}"),
         None => "Steam Family".into(),
     };
-    Some(apply_glass_over(
+    Some(material(
         row()
             .key("gp-shared-badge")
             .h(30.0)
@@ -54,8 +53,8 @@ fn game_shared_badge(game: &Game, backdrop: GlassBackdrop) -> Option<El> {
             .center_y()
             .radius(RADIUS_PILL)
             .child(icon_users(12.0, FG))
-            .child(text(label).font(type_small()).color(FG)),
-        ExoGlass::Control,
+            .child(text(label).font(type_detail()).color(FG)),
+        Material::Control,
         backdrop,
     ))
 }
@@ -64,7 +63,7 @@ fn game_store_pill(
     game: &Game,
     variants: &[GameVariant],
     locked: bool,
-    backdrop: GlassBackdrop,
+    backdrop: Ground,
 ) -> Option<El> {
     if variants.len() > 1 {
         let pills = variants.iter().map(|v| {
@@ -93,7 +92,7 @@ fn game_store_pill(
                 } else {
                     Cursor::Pointer
                 })
-                .motion(SPRING_QUICK);
+                .motion(MOTION_OUT);
             if !locked {
                 btn = btn.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
             } else {
@@ -105,7 +104,7 @@ fn game_store_pill(
                     .press_scale(PRESS_SCALE)
                     .hover(hover_fill())
                     .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
+                    .hover_motion(MOTION_IN, MOTION_OUT)
                     .on_press(move |st: &mut AppState| st.select_game_source(&vid));
             }
             let logo = if is_on {
@@ -118,7 +117,7 @@ fn game_store_pill(
             }
             btn = btn.child(
                 text(store_display_name(&v.store))
-                    .font(type_small())
+                    .font(type_detail())
                     .color(if is_on { PRIMARY_FG } else { FG }),
             );
             if v.update_available {
@@ -130,7 +129,7 @@ fn game_store_pill(
             }
             btn
         });
-        return Some(apply_glass_over(
+        return Some(material(
             row()
                 .key("gp-sources-pill")
                 .role("tablist")
@@ -142,7 +141,7 @@ fn game_store_pill(
                 .center_y()
                 .radius(RADIUS_PILL)
                 .children(pills),
-            ExoGlass::Control,
+            Material::Control,
             backdrop,
         ));
     }
@@ -151,7 +150,7 @@ fn game_store_pill(
         return None;
     }
 
-    Some(apply_glass_over(
+    Some(material(
         row()
             .h(34.0)
             .px(12.0)
@@ -160,7 +159,7 @@ fn game_store_pill(
             .radius(RADIUS_PILL)
             .child(store_logo_or_fallback(&game.store, 15.0))
             .child(text(game.store_display()).font(type_control()).color(FG)),
-        ExoGlass::Control,
+        Material::Control,
         backdrop,
     ))
 }
@@ -187,13 +186,13 @@ fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
         .fill(FG)
         .hover(primary_hover_fill())
         .press(primary_press_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK);
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT);
     if let Some(ic) = icon {
         btn = btn.child(ic);
     }
     if has_icon {
-        btn = btn.pl(exo_kit::pill_icon_pad(44.0, 14.0));
+        btn = btn.pl(exo_kit::CONTROL_PAD_X_HERO - 4.0);
     }
     btn.child(text(label).font(type_section()).color(PRIMARY_FG))
 }
@@ -323,18 +322,21 @@ fn primary_action_view(
             .gap(8.0)
             .center()
             .radius(RADIUS_PILL)
-            .fill(glass_control_fill())
-            .border(1.0, control_border())
+            .fill(on_art_fill())
             .opacity(DISABLED_ALPHA)
             .cursor(Cursor::NotAllowed)
-            .child(text(label.clone()).font(type_control()).color(fg_muted()))
+            .child(
+                text(label.clone())
+                    .font(type_control())
+                    .color(fg_secondary()),
+            )
     } else {
         let mut btn = primary_pill(btn_key, label.clone(), icon);
         if danger_fill {
             btn = btn
-                .fill(bad())
-                .hover(danger_armed_hover_fill())
-                .press(danger_armed_press_fill());
+                .fill(control_fill())
+                .hover(control_hover())
+                .press(control_pressed());
         }
         btn = btn.on_press_tx(move |st: &mut AppState, tx| {
             if has_prog {
@@ -385,7 +387,7 @@ fn primary_action_view(
                     .h(3.0)
                     .radius(RADIUS_PILL)
                     .fill(PRIMARY_FG)
-                    .motion(SPRING_QUICK),
+                    .motion(MOTION_OUT),
             );
         primary_btn = el()
             .clip_rounded(RADIUS_PILL)
@@ -400,7 +402,7 @@ fn primary_action_view(
         && prog.can_cancel
     {
         let gid_pause = game.id.clone();
-        let pause_btn = glass_icon_circle_opt(
+        let pause_btn = quiet_icon_button(
             "gp-pause-transfer",
             if action == PrimaryActionKind::Update {
                 "Pause update"
@@ -417,7 +419,7 @@ fn primary_action_view(
 
     if game.installed && !game.is_add_portable {
         let id_folder = game.id.clone();
-        let folder_btn = glass_icon_circle_opt(
+        let folder_btn = quiet_icon_button(
             "gp-folder",
             "Open game folder",
             44.0,
@@ -436,8 +438,8 @@ fn primary_action_view(
             stack = stack.child(
                 text(meta)
                     .key("gp-transfer-meta")
-                    .font(type_small())
-                    .color(fg_muted()),
+                    .font(type_detail())
+                    .color(fg_secondary()),
             );
         }
     } else if !waiting
@@ -448,8 +450,8 @@ fn primary_action_view(
         stack = stack.child(
             text(reason)
                 .key("gp-action-reason")
-                .font(type_small())
-                .color(fg_muted()),
+                .font(type_detail())
+                .color(fg_secondary()),
         );
     }
 
@@ -539,10 +541,10 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         );
 
     let hero_glass = !crate::shell::modal_scrim_active(s);
-    let hero_backdrop = GlassBackdrop::from_media(hero_glass);
-    let back_btn = Btn::secondary("gp-back", "Back to Library")
+    let hero_backdrop = Ground::from_media(hero_glass);
+    let back_btn = Btn::quiet("gp-back", "Back to Library")
         .icon(icon_chevron_left(16.0, FG))
-        .glass(hero_glass)
+        .on_art(hero_glass)
         .on_press_tx(|st: &mut AppState, tx| {
             st.input_mode = InputMode::Pointer;
             st.close_game_page_tx(tx);
@@ -576,24 +578,19 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     let mut poster = el()
         .key(format!("gp-poster-{}", base_game.id))
         .matched(flight_id)
-        .motion(SPRING_FLIGHT)
+        .motion(MOTION_FLIGHT)
         .w(148.0)
         .h(222.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_COVER)
         .continuous_corners()
-        .clip_rounded(RADIUS_CARD);
+        .clip_rounded(RADIUS_COVER);
     if let Some(ref img) = cover {
-        if !img.is_ready() {
-            poster = poster.fill(surface_card());
-        }
         poster = poster.child(crate::library::cover_picture(img.pixels(), 148.0, 222.0));
     } else {
-        poster = poster
-            .linear_gradient(
-                0.35,
-                [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
-            )
-            .border(1.0, exo_kit::card_border());
+        poster = poster.linear_gradient(
+            0.35,
+            [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
+        );
     }
 
     let mut cover_col = col().gap(10.0).child(poster);
@@ -644,7 +641,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 text(game.title.clone())
                     .key("gp-hero-title")
                     .role("heading")
-                    .font(type_first_run())
+                    .font(type_page_title())
                     .color(FG)
                     .w_full()
                     .max_lines(2),
@@ -703,13 +700,13 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 row()
                     .h(16.0)
                     .center_y()
-                    .child(text(label).font(type_small()).color(FG.alpha(0.84))),
+                    .child(text(label).font(type_detail()).color(FG.alpha(0.84))),
             );
         if let Some(p) = bar {
             c = c.child(el().mt(4.0).child(progress_bar(82.0, p)));
         }
         if divider {
-            c = c.border_sides([0.0, 0.0, 0.0, 1.0], float_line());
+            c = c.border_sides([0.0, 0.0, 0.0, 1.0], hairline());
         }
         c
     };
@@ -737,18 +734,18 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     let stats_area = if !stat_items.is_empty() || drive_slowed {
         let mut c = col().gap(10.0).items_end();
         if !stat_items.is_empty() {
-            c = c.child(apply_glass_over(
+            c = c.child(material(
                 row()
                     .key("gp-stats-pill")
                     .pt(13.0)
                     .pb(15.0)
                     .px(4.0)
                     .items_start()
-                    .radius(RADIUS_PANEL)
+                    .radius(RADIUS_RAISED)
                     .continuous_corners()
-                    .clip_rounded(RADIUS_PANEL)
+                    .clip_rounded(RADIUS_RAISED)
                     .children(stat_items),
-                ExoGlass::Control,
+                Material::Control,
                 hero_backdrop,
             ));
         }
@@ -757,16 +754,15 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 row()
                     .key("gp-drive-heat")
                     .transition(
-                        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                        Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)),
                     )
                     .py(6.0)
                     .px(12.0)
                     .radius(RADIUS_PILL)
                     .fill(warn().alpha(0.14))
-                    .border(1.0, warn_border())
                     .child(
                         text("Your drive ran hot and slowed this game.")
-                            .font(type_small())
+                            .font(type_detail())
                             .color(warn()),
                     ),
             );
@@ -802,7 +798,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 .h_full()
                 .min_h(HERO_MIN_H)
                 .pt(56.0)
-                .px(PAGE_GUTTER)
+                .px(PAGE_X)
                 .pb(20.0)
                 .justify_between()
                 .gap(16.0)
@@ -839,8 +835,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     page = page.child(dismiss_slot).child(stage);
 
     if installed_actions {
-        let card_enter =
-            Transition::opacity().springs(SpringPair::new(SPRING_SMOOTH, SPRING_QUICK));
+        let card_enter = Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT));
         let left_col = col()
             .key("gp-lower-left")
             .transition(card_enter)
@@ -852,7 +847,7 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         let props_card = properties_card(s, &game).transition(card_enter);
         let lower_cards = row()
             .w_full()
-            .px(PAGE_GUTTER)
+            .px(PAGE_X)
             .gap(12.0)
             .items_start()
             .flex_wrap()
@@ -870,15 +865,14 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
                 row()
                     .key("gp-live-status")
                     .transition(
-                        Transition::opacity().springs(SpringPair::new(SPRING_QUICK, SPRING_QUICK)),
+                        Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)),
                     )
                     .max_w(480.0)
                     .py(8.0)
                     .px(16.0)
                     .radius(RADIUS_PILL)
-                    .fill(glass_control_fill())
-                    .border(1.0, control_border())
-                    .child(text(msg.clone()).font(type_small()).color(FG).truncate()),
+                    .fill(on_art_fill())
+                    .child(text(msg.clone()).font(type_detail()).color(FG).truncate()),
             ),
         );
     }
@@ -1961,7 +1955,7 @@ mod tests {
         use crate::state::light_logo_rgba;
         use exo_rpc::{GameVariant, remote_art};
         use rune::ImageCache;
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
 
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
@@ -2114,7 +2108,7 @@ mod tests {
         };
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let mut capture = |name: String, mut state: AppState, (w, h): (u32, u32)| {
             state.chrome.top_bar_width = w as f32;
             state.chrome.window_height = h as f32;
@@ -2127,8 +2121,7 @@ mod tests {
                 Env::new(true, 1.0),
                 text_sys,
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(exo_kit::EXO_GLASS_POLICY);
+            exo_kit::proof::as_window(&mut rt);
             for i in 0..90 {
                 rt.frame(i as f64 / 60.0);
                 rt.settle_all();

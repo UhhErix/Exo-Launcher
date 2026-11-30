@@ -1,15 +1,15 @@
 use crate::settings_state::{clients_fix_copy, clients_heading};
 use crate::state::AppState;
 use exo_kit::{
-    BG, Btn, FG, PAGE_BOTTOM, PAGE_GUTTER, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP,
-    RADIUS_CARD, RADIUS_PANEL, amoled_card, bad, divider, fg_muted, good, icon_check,
-    modal_card_transition, store_logo_or_fallback, type_body, type_page, type_small, warn,
+    BG, Btn, FG, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM, PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, bad,
+    divider, fg_secondary, good, icon_check, modal_card_transition, store_logo_or_fallback,
+    type_body, type_detail, type_page_title, warn,
 };
 use exo_rpc::ClientsStatus;
 use rune::{El, ScrollFade, ScrollSpec, col, el, row, text};
 
 fn client_tile(store: &str, name: &str, status_text: &str, ready: bool) -> El {
-    amoled_card(RADIUS_CARD)
+    col()
         .grow(1.0)
         .min_w(0.0)
         .padding(16.0)
@@ -30,7 +30,7 @@ fn client_tile(store: &str, name: &str, status_text: &str, ready: bool) -> El {
         )
         .child(
             text(status_text.to_string())
-                .font(type_small())
+                .font(type_detail())
                 .color(if ready { good() } else { warn() })
                 .w_full()
                 .wrap(),
@@ -88,7 +88,7 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
     if status.epic.old_still_there {
         out = out.child(
             text("The old Epic launcher is still installed. Epic’s installer should have removed it; remove it in Windows Settings if you no longer use it.")
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
                 .w_full()
                 .wrap(),
@@ -98,7 +98,7 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
     if let Some(prob) = unreadable {
         out = out.child(
             text(prob.to_string())
-                .font(type_small())
+                .font(type_detail())
                 .color(bad())
                 .w_full()
                 .wrap(),
@@ -106,7 +106,7 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
     } else if let Some(n) = note {
         out = out.child(
             text(n.text.clone())
-                .font(type_small())
+                .font(type_detail())
                 .color(if n.error { bad() } else { FG })
                 .w_full()
                 .wrap(),
@@ -116,7 +116,7 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
     if installing {
         out = out.child(
             text("Finish Epic’s installer. Exo checks again when it closes.")
-                .font(type_small())
+                .font(type_detail())
                 .color(FG)
                 .w_full()
                 .wrap(),
@@ -127,7 +127,7 @@ pub fn clients_card_view(s: &AppState, status: &ClientsStatus, allow_later: bool
         let mut actions = row().w_full().justify_end().center_y().gap(10.0);
         if offer_later {
             actions = actions.child(
-                Btn::secondary("clients-continue-later", "Continue for now")
+                Btn::quiet("clients-continue-later", "Continue for now")
                     .disabled(busy)
                     .on_press(|s: &mut AppState| s.wp4.clients_deferred = true),
             );
@@ -165,7 +165,7 @@ pub fn clients_step_view(s: &AppState) -> El {
     if !s.wp4.clients_failed {
         return text("Checking your stores…")
             .font(type_body())
-            .color(fg_muted());
+            .color(fg_secondary());
     }
     let checking = s.wp4.clients_checking;
     let msg = if s.wp4.clients_failures > 1 {
@@ -213,17 +213,23 @@ pub fn clients_start_view(s: &AppState) -> El {
                 .grow(1.0)
                 .center()
                 .pt(PAGE_TOP)
-                .px(PAGE_GUTTER)
+                .px(PAGE_X)
                 .pb(PAGE_BOTTOM)
                 .child(
-                    amoled_card(RADIUS_PANEL)
+                    col()
                         .key("clients-start-card")
                         .w_full()
                         .max_w(600.0)
                         .padding(28.0)
                         .gap(16.0)
                         .transition(modal_card_transition())
-                        .child(text(heading).font(type_page()).color(FG).w_full().wrap())
+                        .child(
+                            text(heading)
+                                .font(type_page_title())
+                                .color(FG)
+                                .w_full()
+                                .wrap(),
+                        )
                         .child(divider())
                         .child(clients_card_view(s, status, true)),
                 ),
@@ -269,7 +275,7 @@ mod tests {
             .presented("clients-start-card")
             .expect("clients start card");
         assert!(
-            card_rect[2] <= 520.0 - exo_kit::PAGE_GUTTER * 2.0 + 1.0,
+            card_rect[2] <= 520.0 - exo_kit::PAGE_X * 2.0 + 1.0,
             "clients-start-card should clamp inside 520px viewport: {card_rect:?}"
         );
 

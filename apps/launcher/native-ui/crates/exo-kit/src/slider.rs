@@ -1,40 +1,21 @@
+use crate::controls::knob_shadow;
 use crate::tokens::{
-    DISABLED_ALPHA, FG, RADIUS_PILL, SLIDER_HIT, SLIDER_THUMB, SLIDER_THUMB_REST_SCALE,
-    SLIDER_TRACK, SPRING_BASE, SPRING_QUICK, float_line, track_fill,
+    DISABLED_ALPHA, FG, MOTION_IN, MOTION_OUT, RADIUS_PILL, SLIDER_HIT, SLIDER_THUMB, SLIDER_TRACK,
+    track_fill,
 };
-use rune::{Anim, Cursor, Drag, El, Live, Phase, el};
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::time::Duration;
-
-const THUMB_GROWTH_KEYS: usize = 128;
+use rune::{Cursor, Drag, El, Phase, el};
+use std::cell::Cell;
 
 thread_local! {
     static MOTION_REDUCED: Cell<bool> = const { Cell::new(false) };
-    static THUMB_GROWTH: RefCell<HashMap<String, Live<f32>>> = RefCell::new(HashMap::new());
 }
 
 pub fn set_motion_reduced(on: bool) {
     MOTION_REDUCED.with(|cell| cell.set(on));
 }
 
-fn motion_reduced() -> bool {
+pub fn motion_reduced() -> bool {
     MOTION_REDUCED.with(Cell::get)
-}
-
-fn thumb_growth(key: &str) -> Live<f32> {
-    THUMB_GROWTH.with(|cell| {
-        let mut map = cell.borrow_mut();
-        if let Some(live) = map.get(key) {
-            return live.clone();
-        }
-        if map.len() >= THUMB_GROWTH_KEYS {
-            map.clear();
-        }
-        let live = Live::new(1.0);
-        map.insert(key.to_owned(), live.clone());
-        live
-    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,6 +71,27 @@ pub fn slider_track(
         dragging,
         disabled,
         Axis::Across,
+        false,
+    )
+}
+
+pub fn slider_bar(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    width: f32,
+    fraction: f32,
+    dragging: bool,
+    disabled: bool,
+) -> El {
+    slider_body(
+        key.into(),
+        label.into(),
+        width,
+        fraction,
+        dragging,
+        disabled,
+        Axis::Across,
+        true,
     )
 }
 
@@ -109,9 +111,11 @@ pub fn slider_track_vertical(
         dragging,
         disabled,
         Axis::Up,
+        false,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn slider_body(
     key: String,
     label: String,
@@ -120,6 +124,7 @@ fn slider_body(
     dragging: bool,
     disabled: bool,
     axis: Axis,
+    reveal: bool,
 ) -> El {
     let len = len.max(SLIDER_THUMB);
     let filled = len * unit(fraction);
@@ -128,7 +133,7 @@ fn slider_body(
     let thumb_side = (SLIDER_HIT - SLIDER_THUMB) * 0.5;
     let across = axis == Axis::Across;
 
-    let fill = el().radius(RADIUS_PILL).fill(FG).motion(SPRING_QUICK);
+    let fill = el().radius(RADIUS_PILL).fill(FG).motion(MOTION_OUT);
     let fill = if across {
         fill.w(filled).h(SLIDER_TRACK)
     } else {
@@ -170,7 +175,6 @@ fn slider_body(
         return root.child(bar.dim(DISABLED_ALPHA));
     }
 
-    let growth = thumb_growth(&key);
     let (x, y) = if across {
         (thumb_at, thumb_side)
     } else {
@@ -183,19 +187,17 @@ fn slider_body(
         .size(SLIDER_THUMB, SLIDER_THUMB)
         .radius(RADIUS_PILL)
         .fill(FG)
-        .border(1.0, float_line())
-        .motion(SPRING_QUICK)
-        .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
-        .live_scale(growth.smooth_with(Anim::INSTANT).rest(SPRING_BASE));
+        .box_shadow(knob_shadow())
+        .scale(if dragging { 1.08 } else { 1.0 })
+        .motion(MOTION_OUT);
+    let thumb = if reveal {
+        thumb.group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
+    } else {
+        thumb
+    };
 
     root.hover_group()
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .on_hover_change_any(move |inside, tx| {
-            if inside && !motion_reduced() {
-                growth.pulse(SLIDER_THUMB_REST_SCALE, 1.0, Duration::ZERO);
-            }
-            tx.live_only();
-        })
+        .hover_motion(MOTION_IN, MOTION_OUT)
         .child(bar)
         .child(thumb)
 }
@@ -306,56 +308,31 @@ mod tests {
     }
 
     #[test]
-    fn at_rest_the_bar_shows_and_the_thumb_does_not() {
+    fn at_rest_the_bar_and_the_thumb_both_show() {
         let rt = runtime(half());
-        assert_eq!(thumb_opacity(&rt), 0.0);
+        assert!((thumb_opacity(&rt) - 1.0).abs() < 1e-3);
         let bar = rt.presented("probe/bar").expect("bar").0;
         assert_eq!(bar[3], SLIDER_TRACK);
         assert_eq!(bar[2], W);
         assert_eq!(slider_rect(&rt)[3], SLIDER_HIT);
+        let thumb = rt.presented("probe/thumb").expect("thumb").0;
+        assert_eq!(thumb[2], SLIDER_THUMB);
     }
 
     #[test]
-    fn hover_reveals_the_thumb_without_moving_the_layout() {
+    fn hover_does_not_move_the_layout() {
         let mut rt = runtime(half());
         let before = slider_rect(&rt);
         let (x, y) = rt.find("probe").expect("slider");
         rt.pointer_move(x - 60.0, y);
         settle(&mut rt);
-        assert!((thumb_opacity(&rt) - 1.0).abs() < 1e-3);
+        assert_eq!(slider_rect(&rt), before);
         let pose = rt.presented_pose("probe/thumb").expect("thumb pose");
         assert!((pose.scale() - 1.0).abs() < 1e-3);
-        assert_eq!(slider_rect(&rt), before);
-        let thumb = rt.presented("probe/thumb").expect("thumb").0;
-        assert_eq!(thumb[2], SLIDER_THUMB);
-
-        rt.pointer_leave();
-        settle(&mut rt);
-        assert_eq!(thumb_opacity(&rt), 0.0);
     }
 
     #[test]
-    fn hover_grows_the_thumb_from_its_rest_scale() {
-        let mut rt = runtime(half());
-        let (x, y) = rt.find("probe").expect("slider");
-        rt.pointer_move(x - 60.0, y);
-        rt.frame(1.0 / 60.0);
-        rt.frame(1.0 / 60.0);
-        let early = rt
-            .presented_pose("probe/thumb")
-            .expect("thumb pose")
-            .scale();
-        assert!((SLIDER_THUMB_REST_SCALE - 1e-3..1.0).contains(&early));
-        settle(&mut rt);
-        let rested = rt
-            .presented_pose("probe/thumb")
-            .expect("thumb pose")
-            .scale();
-        assert!((rested - 1.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn keyboard_focus_reveals_the_thumb_and_arrows_step() {
+    fn keyboard_arrows_step() {
         let mut rt = runtime(half());
         let tab = || KeyEvent {
             key: Key::Tab,
@@ -364,7 +341,6 @@ mod tests {
         rt.key(tab());
         rt.key(tab());
         settle(&mut rt);
-        assert!((thumb_opacity(&rt) - 1.0).abs() < 1e-3);
         rt.key(KeyEvent {
             key: Key::Right,
             mods: Mods::default(),
@@ -374,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn dragging_keeps_the_thumb_and_tracks_the_pointer() {
+    fn dragging_tracks_the_pointer_and_lifts_the_thumb() {
         let mut rt = runtime(half());
         let [left, top, _, h] = slider_rect(&rt);
         let y = top + h * 0.5;
@@ -387,12 +363,15 @@ mod tests {
         settle(&mut rt);
         assert!((rt.state.value - 0.6).abs() < 1e-4);
         assert!(rt.state.dragging);
-        assert!((thumb_opacity(&rt) - 1.0).abs() < 1e-3);
+        let lifted = rt
+            .presented_pose("probe/thumb")
+            .expect("thumb pose")
+            .scale();
+        assert!(lifted > 1.0);
         rt.pointer_up(on_thumb + 20.0, y + 80.0);
         rt.pointer_move(on_thumb + 20.0, y + 80.0);
         settle(&mut rt);
         assert!(!rt.state.dragging);
-        assert_eq!(thumb_opacity(&rt), 0.0);
 
         let on_track = left + W * 0.2;
         rt.pointer_move(on_track, y);
@@ -414,22 +393,6 @@ mod tests {
         settle(&mut rt);
         assert!(rt.presented("probe/thumb").is_none());
         assert!(rt.presented("probe/bar").is_some());
-    }
-
-    #[test]
-    fn reduced_motion_reveals_the_thumb_at_full_size() {
-        set_motion_reduced(true);
-        let mut rt = runtime(half());
-        rt.set_system_reduced_motion(true);
-        let (x, y) = rt.find("probe").expect("slider");
-        rt.pointer_move(x - 60.0, y);
-        rt.frame(1.0 / 60.0);
-        let scale = rt
-            .presented_pose("probe/thumb")
-            .expect("thumb pose")
-            .scale();
-        set_motion_reduced(false);
-        assert!((scale - 1.0).abs() < 1e-3);
     }
 
     #[test]

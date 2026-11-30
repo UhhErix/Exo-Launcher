@@ -1,4 +1,4 @@
-use exo_kit::{Btn, FG, RADIUS_CARD, amoled_card, bad, fg_muted, type_body, type_small};
+use exo_kit::{Btn, FG, bad, fg_secondary, type_body, type_detail};
 use rune::{El, col, row, text};
 use serde_json::Value;
 
@@ -185,7 +185,7 @@ pub(crate) fn card_view(s: &AppState) -> Option<El> {
     if state.missing.is_empty() && state.note.is_none() {
         return None;
     }
-    let mut card = amoled_card(RADIUS_CARD)
+    let mut card = col()
         .key("setup-runtimes-card")
         .w_full()
         .padding(18.0)
@@ -210,8 +210,8 @@ pub(crate) fn card_view(s: &AppState) -> Option<El> {
                 if n == 1 { "" } else { "s" }
             ))
             .key("setup-runtimes-missing")
-            .font(type_small())
-            .color(fg_muted())
+            .font(type_detail())
+            .color(fg_secondary())
             .wrap(),
         );
     }
@@ -235,8 +235,8 @@ pub(crate) fn card_view(s: &AppState) -> Option<El> {
             text(note.clone())
                 .key("setup-runtimes-note")
                 .role(if *is_error { "alert" } else { "status" })
-                .font(type_small())
-                .color(if *is_error { bad() } else { fg_muted() })
+                .font(type_detail())
+                .color(if *is_error { bad() } else { fg_secondary() })
                 .wrap(),
         );
     }
@@ -356,14 +356,14 @@ mod tests {
     #[test]
     #[ignore = "writes a real GPU proof PNG to EXO_PROOF_DIR when requested"]
     fn render_setup_runtimes_proof() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         let out_dir = std::path::PathBuf::from(
             std::env::var("EXO_PROOF_DIR")
                 .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().into_owned()),
         );
         std::fs::create_dir_all(&out_dir).expect("create EXO_PROOF_DIR");
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
         let (w, h) = (1600u32, 960u32);
         let mut capture = |name: &str, runtimes: SetupRuntimes| {
             let mut s = AppState::default();
@@ -376,8 +376,7 @@ mod tests {
                 (w as f32, h as f32),
                 rune::Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

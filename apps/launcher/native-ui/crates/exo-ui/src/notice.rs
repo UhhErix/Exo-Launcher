@@ -1,11 +1,10 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, MAX_NOTICES, NoticeItem, NoticeTone, Room};
 use exo_kit::{
-    Btn, ExoGlass, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, RADIUS_CARD, RADIUS_PILL,
-    RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE, SPRING_MOVE, SPRING_QUICK, activity_bar,
-    apply_glass_over, bad, fg_muted, focus_ring_color, good, hover_fill, icon_alert, icon_bell,
-    icon_check, icon_close, pressed_fill, scaled, selected_fill, type_body, type_section,
-    type_small,
+    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, IconBtn, MOTION_IN, MOTION_OUT, Material,
+    RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL, ROW_PRESS_SCALE, activity_bar, bad, fg_secondary,
+    focus_ring_color, good, hover_fill, icon_alert, icon_bell, icon_check, icon_close, material,
+    pressed_fill, scaled, selected_fill, type_body, type_detail, type_section,
 };
 use exo_rpc::HostEvent;
 use rune::{Cursor, El, Phase, Spring, SpringPair, SurfaceFit, Transition, col, el, row, text};
@@ -876,7 +875,7 @@ impl AppState {
 fn toast_transition() -> Transition {
     let enter = Transition::offset(0.0, 8.0);
     let exit = Transition::offset(0.0, 4.0);
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_BASE))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_IN))
 }
 
 fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
@@ -904,7 +903,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         let icon = match item.tone {
             NoticeTone::Good => icon_check(17.0, good()),
             NoticeTone::Bad => icon_alert(17.0, bad()),
-            NoticeTone::Neutral => icon_bell(17.0, fg_muted()),
+            NoticeTone::Neutral => icon_bell(17.0, fg_secondary()),
         };
         el().size(20.0, 20.0).center().child(icon)
     };
@@ -920,15 +919,15 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         if item.count > 1 {
             head = head.child(
                 text(format!("{} new", item.count))
-                    .font(type_small().features("'tnum' 1"))
-                    .color(fg_muted()),
+                    .font(type_detail().features("'tnum' 1"))
+                    .color(fg_secondary()),
             );
         }
         if let Some(ref wh) = item.where_label {
             head = head.child(
                 text(wh.clone())
-                    .font(type_small())
-                    .color(fg_muted())
+                    .font(type_detail())
+                    .color(fg_secondary())
                     .grow(1.0)
                     .min_w(0.0)
                     .truncate(),
@@ -940,7 +939,7 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
     let body_color = if item.tone == NoticeTone::Bad {
         bad()
     } else if item.title.is_some() {
-        fg_muted()
+        fg_secondary()
     } else {
         FG
     };
@@ -977,8 +976,8 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
             .radius(RADIUS_SMALL)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(move |s: &mut AppState| s.execute_notice_open(id, okind.clone()));
     }
 
@@ -994,11 +993,11 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         let act_kind = action.kind.clone();
         let has_confirm = action.confirm.is_some();
         let act_btn = if action.danger {
-            Btn::danger(confirm_key.clone(), label)
+            Btn::destructive(confirm_key.clone(), label)
         } else if action.primary || armed {
             Btn::primary(confirm_key.clone(), label)
         } else {
-            Btn::secondary(confirm_key.clone(), label)
+            Btn::quiet(confirm_key.clone(), label)
         }
         .compact()
         .busy(action.busy)
@@ -1016,10 +1015,10 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
     }
 
     if !item.lasting {
-        let close_btn = IconBtn::quiet(
+        let close_btn = IconBtn::plain(
             format!("notice-close-{id}"),
             "Dismiss notice",
-            icon_close(13.0, fg_muted()),
+            icon_close(13.0, fg_secondary()),
         )
         .compact()
         .on_press_tx(move |s: &mut AppState, tx| {
@@ -1050,15 +1049,15 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
         );
     }
 
-    let mut card = apply_glass_over(
+    let mut card = material(
         col()
             .key(format!("notice-{id}"))
             .w(TOAST_WIDTH)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
+            .clip_rounded(RADIUS_COVER)
             .hit(),
-        ExoGlass::Notice,
+        Material::Smoke,
         crate::shell::top_bar_backdrop(s),
     )
     .role(if item.tone == NoticeTone::Bad {
@@ -1076,13 +1075,13 @@ fn toast_card(s: &AppState, item: &NoticeItem, scale: f32) -> El {
     .offset_motion(if item.dragging {
         Spring::NONE
     } else {
-        SPRING_MOVE
+        MOTION_IN
     })
     .opacity(drag_opacity)
     .opacity_motion(if item.dragging {
         Spring::NONE
     } else {
-        SPRING_BASE
+        MOTION_IN
     })
     .transition(toast_transition())
     .on_hover_change(move |s: &mut AppState, hovering, tx| {
@@ -1126,7 +1125,7 @@ pub fn view(s: &AppState, scale: f32) -> El {
         .pin(None, None, Some(20.0), Some(bottom_inset))
         .w(TOAST_WIDTH)
         .gap(8.0)
-        .motion(SPRING_MOVE)
+        .motion(MOTION_IN)
         .children(s.notices.iter().map(|item| toast_card(s, item, scale)))
 }
 

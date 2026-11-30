@@ -1,10 +1,10 @@
 use crate::events::{EventRegistry, HostEventKind};
 use crate::state::{AppState, HostStatus, NoticeTone};
 use exo_kit::{
-    BG, Btn, FG, RADIUS_PANEL, RADIUS_PILL, SPRING_FLIGHT, SPRING_INTRO, SPRING_MOVE, bad,
-    exo_app_icon, fg_muted, glass_button_opt, glass_panel, good, icon_alert, icon_check, icon_cpu,
-    icon_monitor, primary_button, progress_bar, scaled, track_fill, type_body, type_small,
-    type_title,
+    BG, Btn, FG, MOTION_FLIGHT, MOTION_IN, MOTION_INTRO, RADIUS_PILL, RADIUS_RAISED, bad,
+    exo_app_icon, fg_secondary, floating_panel, good, icon_alert, icon_check, icon_cpu,
+    icon_monitor, primary_button, progress_bar, quiet_button, scaled, track_fill, type_body,
+    type_detail, type_title,
 };
 use exo_rpc::HostEvent;
 use rune::{Color, El, SpringPair, Transition, col, el, row, text};
@@ -580,10 +580,10 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
     }
     if let HostStatus::Error(ref err) = s.status {
         let err_copy = err.clone();
-        let card = glass_panel("boot-error-card", scaled(448.0))
+        let card = floating_panel("boot-error-card", scaled(448.0))
             .role("alert")
             .label("Settings could not be loaded")
-            .radius(RADIUS_PANEL)
+            .radius(RADIUS_RAISED)
             .px(24.0)
             .py(24.0)
             .child(
@@ -598,8 +598,8 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                     )
                     .child(
                         text(err.clone())
-                            .font(type_small())
-                            .color(fg_muted())
+                            .font(type_detail())
+                            .color(fg_secondary())
                             .wrap(),
                     )
                     .child(
@@ -612,14 +612,15 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                                     .on_press(|s: &mut AppState| s.retry_boot_bootstrap()),
                             )
                             .child(
-                                glass_button_opt("boot-open-logs", "Open logs", None, false)
+                                quiet_button("boot-open-logs", "Open logs", None, false)
                                     .on_press(|s: &mut AppState| s.open_app_logs()),
                             )
                             .child(
-                                glass_button_opt("boot-copy-logs", "Copy logs", None, false)
-                                    .on_press(move |s: &mut AppState| {
+                                quiet_button("boot-copy-logs", "Copy logs", None, false).on_press(
+                                    move |s: &mut AppState| {
                                         s.copy_error_logs(err_copy.clone(), "Boot".into());
-                                    }),
+                                    },
+                                ),
                             ),
                     ),
             );
@@ -646,9 +647,9 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
         } else {
             (
                 Transition::asymmetric(Transition::none(), Transition::opacity())
-                    .springs(SpringPair::new(SPRING_FLIGHT, SPRING_FLIGHT)),
+                    .springs(SpringPair::new(MOTION_FLIGHT, MOTION_FLIGHT)),
                 Transition::asymmetric(Transition::opacity(), Transition::opacity())
-                    .springs(SpringPair::new(SPRING_FLIGHT, SPRING_MOVE)),
+                    .springs(SpringPair::new(MOTION_FLIGHT, MOTION_IN)),
                 Transition::asymmetric(
                     Transition::offset(0.0, 8.0)
                         .combined(Transition::scale(0.94))
@@ -657,7 +658,7 @@ pub fn boot_splash_if_needed(s: &AppState) -> Option<El> {
                         .combined(Transition::scale(0.86))
                         .combined(Transition::opacity()),
                 )
-                .springs(SpringPair::new(SPRING_INTRO, SPRING_FLIGHT)),
+                .springs(SpringPair::new(MOTION_INTRO, MOTION_FLIGHT)),
             )
         };
         let splash = col()
@@ -737,7 +738,7 @@ pub fn error_boundary_card(label: &str, message: &str) -> El {
                 .font(type_title())
                 .color(FG),
         )
-        .child(text(body).font(type_body()).color(fg_muted()))
+        .child(text(body).font(type_body()).color(fg_secondary()))
         .child(
             row()
                 .mt(8.0)
@@ -751,11 +752,11 @@ pub fn error_boundary_card(label: &str, message: &str) -> El {
                     ),
                 )
                 .child(
-                    glass_button_opt("boundary-logs", "Open logs", None, false)
+                    quiet_button("boundary-logs", "Open logs", None, false)
                         .on_press(|s: &mut AppState| s.open_app_logs()),
                 )
                 .child(
-                    glass_button_opt("boundary-copy-logs", "Copy logs", None, false).on_press(
+                    quiet_button("boundary-copy-logs", "Copy logs", None, false).on_press(
                         move |s: &mut AppState| {
                             s.copy_error_logs(err_for_copy.clone(), area.clone());
                         },
@@ -819,7 +820,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
         };
         body = body
             .child(text(title).font(type_title()).color(FG))
-            .child(text(step_words).font(type_body()).color(fg_muted()))
+            .child(text(step_words).font(type_body()).color(fg_secondary()))
             .child(
                 el().w_full()
                     .mt(8.0)
@@ -855,13 +856,13 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             } else {
                 track_fill()
             };
-            let label_color = if done || active { FG } else { fg_muted() };
+            let label_color = if done || active { FG } else { fg_secondary() };
             rail = rail.child(
                 row()
                     .gap(6.0)
                     .center_y()
                     .child(el().size(7.0, 7.0).radius(3.5).fill(dot_color))
-                    .child(text(m_label).font(type_small()).color(label_color)),
+                    .child(text(m_label).font(type_detail()).color(label_color)),
             );
         }
         body = body.child(rail);
@@ -878,7 +879,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
         };
         body = body.child(text(title).font(type_title()).color(FG));
         if !named.is_empty() {
-            body = body.child(text(named).font(type_body()).color(fg_muted()));
+            body = body.child(text(named).font(type_body()).color(fg_secondary()));
         }
         body = body.child(
             text(
@@ -901,7 +902,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
         };
         body = body.child(text(title).font(type_title()).color(FG));
         if !named.is_empty() {
-            body = body.child(text(named).font(type_body()).color(fg_muted()));
+            body = body.child(text(named).font(type_body()).color(fg_secondary()));
         }
         let settings_line = if install.restored.is_empty() {
             None
@@ -914,7 +915,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             Some(s) => format!("{s} Restart your PC to finish."),
             None => "Restart your PC to finish.".into(),
         };
-        body = body.child(text(summary).font(type_body()).color(fg_muted()).wrap());
+        body = body.child(text(summary).font(type_body()).color(fg_secondary()).wrap());
 
         if !install.not_restored.is_empty() {
             let mut missed_col = col().w_full().gap(8.0).mt(4.0);
@@ -936,7 +937,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
     match install.phase {
         DriverInstallPhase::Waiting => {
             foot = foot.child(
-                glass_button_opt("driver-hide", "Hide until it installs", None, false)
+                quiet_button("driver-hide", "Hide until it installs", None, false)
                     .on_press(|s: &mut AppState| s.hide_driver_install_while_waiting()),
             );
         }
@@ -945,7 +946,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
                 body = body.child(text(err.clone()).font(type_body()).color(bad()).wrap());
             }
             let busy = install.restart_busy;
-            let not_now = Btn::secondary("driver-not-now", "Not now")
+            let not_now = Btn::quiet("driver-not-now", "Not now")
                 .disabled(busy)
                 .on_press(|s: &mut AppState| s.dismiss_driver_install());
             let restart = Btn::primary(
@@ -962,7 +963,7 @@ pub fn driver_install_overlay(s: &AppState) -> Option<El> {
             });
             foot = foot
                 .child(
-                    glass_button_opt("driver-copy-logs", "Copy logs", None, false).on_press(
+                    quiet_button("driver-copy-logs", "Copy logs", None, false).on_press(
                         move |s: &mut AppState| {
                             s.copy_error_logs(err_copy.clone(), "Driver install".into());
                         },

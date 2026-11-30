@@ -1,9 +1,9 @@
 use crate::state::AppState;
 use exo_kit::{
-    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, RADIUS_SMALL, ROW_PRESS_SCALE, SPRING_BASE,
-    SPRING_QUICK, fg_faint, fg_muted, focus_ring_color, glass_rim, hover_fill, md_code_bg,
-    md_mention_bg, md_mention_fg, md_quote_bar, md_spoiler_hidden_bg, pressed_fill, subtle_fill,
-    type_body, type_label, type_section, type_small, type_title,
+    FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, RADIUS_SMALL, ROW_PRESS_SCALE,
+    fg_secondary, fg_tertiary, focus_ring_color, hover_fill, md_code_bg, md_mention_bg,
+    md_mention_fg, md_quote_bar, md_spoiler_hidden_bg, placeholder_fill, pressed_fill, type_body,
+    type_detail, type_label, type_section, type_title,
 };
 pub(crate) use exo_kit::{md_code_block_bg, md_code_fg, md_link_fg as link_fg};
 use exo_rpc::DiscordUser;
@@ -238,7 +238,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                             let end = out.plain.len();
                             let mut sp = Span::new(start, end).bg(md_code_bg(), 2.0);
                             sp.mono = true;
-                            sp.size = Some(type_small().size);
+                            sp.size = Some(type_detail().size);
                             sp.color = Some(md_code_fg());
                             out.spans.push(sp);
                             i = i + 2 + end_rel;
@@ -257,7 +257,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                             let inner = &input[i + 2..i + 2 + end_rel];
                             if cx.reveal_spoilers {
                                 parse_styled(inner, cx, out, |sp| {
-                                    sp.bg = Some(subtle_fill());
+                                    sp.bg = Some(placeholder_fill());
                                     sp.bg_pad = 2.0;
                                     sp.color = Some(FG);
                                 });
@@ -266,7 +266,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                 out.plain.push_str(" spoiler ");
                                 let end = out.plain.len();
                                 let mut sp = Span::new(start, end).bg(md_spoiler_hidden_bg(), 2.0);
-                                sp.color = Some(fg_faint());
+                                sp.color = Some(fg_tertiary());
                                 out.spans.push(sp);
                             }
                             i = i + 4 + end_rel;
@@ -326,7 +326,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                         Some(end_rel) if end_rel > 0 => {
                             let inner = &input[i + 2..i + 2 + end_rel];
                             let range =
-                                parse_styled(inner, cx, out, |sp| sp.color = Some(fg_muted()));
+                                parse_styled(inner, cx, out, |sp| sp.color = Some(fg_secondary()));
                             out.strikes.push(range);
                             i = i + 4 + end_rel;
                             continue;
@@ -421,7 +421,7 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                     out.plain.push_str(" #channel ");
                                 }
                                 let end = out.plain.len();
-                                let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
+                                let mut sp = Span::new(start, end).bg(placeholder_fill(), 2.0);
                                 sp.color = Some(FG);
                                 sp.weight = Some(540.0);
                                 out.spans.push(sp);
@@ -474,8 +474,8 @@ fn parse_into(input: &str, cx: &InlineCx<'_, '_, '_>, out: &mut ParsedInline) {
                                     out.plain.push_str(&formatted);
                                     out.plain.push(' ');
                                     let end = out.plain.len();
-                                    let mut sp = Span::new(start, end).bg(subtle_fill(), 2.0);
-                                    sp.color = Some(fg_muted());
+                                    let mut sp = Span::new(start, end).bg(placeholder_fill(), 2.0);
+                                    sp.color = Some(fg_secondary());
                                     out.spans.push(sp);
                                     i = i + 2 + close_rel;
                                     continue;
@@ -760,8 +760,8 @@ fn render_inline_text<'a>(
                 InlineImage::new(pixels, emoji_px, ascent, descent),
             ));
         } else {
-            let mut sp = Span::new(em.start, em.end).bg(subtle_fill(), 2.0);
-            sp.color = Some(fg_muted());
+            let mut sp = Span::new(em.start, em.end).bg(placeholder_fill(), 2.0);
+            sp.color = Some(fg_secondary());
             parsed.spans.push(sp);
         }
     }
@@ -800,8 +800,8 @@ fn render_inline_text<'a>(
             .hover(hover_fill())
             .press(pressed_fill())
             .press_scale(ROW_PRESS_SCALE)
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .press_on_down()
@@ -955,18 +955,17 @@ pub(crate) fn render_markdown_full<'a>(
                 .py(10.0)
                 .gap(6.0)
                 .radius(RADIUS_SMALL)
-                .fill(md_code_block_bg())
-                .border(1.0, glass_rim());
+                .fill(md_code_block_bg());
             if !lang.is_empty() {
-                slab = slab.child(text(lang).font(type_label()).color(fg_faint()));
+                slab = slab.child(text(lang).font(type_label()).color(fg_tertiary()));
             }
             let mut mono_sp = Span::new(0, code_body.len());
             mono_sp.mono = true;
-            mono_sp.size = Some(type_small().size);
+            mono_sp.size = Some(type_detail().size);
             mono_sp.color = Some(md_code_fg());
             slab = slab.child(
                 text(code_body)
-                    .font(type_small())
+                    .font(type_detail())
                     .color(md_code_fg())
                     .spans(vec![mono_sp])
                     .w_full()
@@ -997,7 +996,7 @@ pub(crate) fn render_markdown_full<'a>(
                         shortcode_lookup,
                         emoji_resolver,
                         type_body(),
-                        fg_muted(),
+                        fg_secondary(),
                         msg_id,
                         reveal_spoilers,
                         false,
@@ -1016,7 +1015,7 @@ pub(crate) fn render_markdown_full<'a>(
                 shortcode_lookup,
                 emoji_resolver,
                 type_label(),
-                fg_faint(),
+                fg_tertiary(),
                 msg_id,
                 reveal_spoilers,
                 false,
@@ -1200,7 +1199,7 @@ mod tests {
                 s.underline.is_some() && s.color.is_none()
             }),
             ("~~[Docs](https://getexo.app/help)~~", |s| {
-                s.color == Some(fg_muted())
+                s.color == Some(fg_secondary())
             }),
         ];
         for (src, style) in cases {

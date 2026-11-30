@@ -1,4 +1,40 @@
+use crate::tokens::icon_stroke;
 use rune::{Color, El, Icon, Shape, canvas, icon};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+thread_local! {
+    static WEIGHTED: RefCell<HashMap<(&'static str, u32), &'static Icon>> = RefCell::new(HashMap::new());
+}
+
+pub fn weighted(glyph: &'static Icon, size: f32) -> &'static Icon {
+    const KEY: &str = "stroke-width=\"";
+    let Some(at) = glyph.body.find(KEY) else {
+        return glyph;
+    };
+    let start = at + KEY.len();
+    let Some(len) = glyph.body[start..].find('"') else {
+        return glyph;
+    };
+    let hundredths = (icon_stroke(size) * glyph.view / size.max(1.0) * 100.0).round() as u32;
+    WEIGHTED.with(|cell| {
+        *cell
+            .borrow_mut()
+            .entry((glyph.name, hundredths))
+            .or_insert_with(|| {
+                let old = &glyph.body[start..start + len];
+                let w = hundredths as f32 / 100.0;
+                let body = glyph
+                    .body
+                    .replace(&format!("{KEY}{old}\""), &format!("{KEY}{w}\""));
+                Box::leak(Box::new(Icon {
+                    name: Box::leak(format!("{}@{hundredths}", glyph.name).into_boxed_str()),
+                    view: glyph.view,
+                    body: Box::leak(body.into_boxed_str()),
+                }))
+            })
+    })
+}
 
 pub fn exo_mark(size: f32, color: Color) -> El {
     let slant = 1.75;
@@ -19,28 +55,13 @@ pub fn exo_mark(size: f32, color: Color) -> El {
 }
 
 pub fn exo_app_icon(size: f32) -> El {
-    let r = size * 0.3;
-    let full = || rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     rune::el()
         .size(size, size)
-        .radius(r)
+        .radius(size * 0.3)
         .continuous_corners()
-        .clip_rounded(r)
-        .linear_gradient(
-            std::f32::consts::PI,
-            [
-                (0.0, crate::app_icon_top()),
-                (0.45, crate::app_icon_mid()),
-                (1.0, crate::app_icon_bottom()),
-            ],
-        )
-        .border_gradient(1.0, Color::WHITE.alpha(0.47), Color::WHITE.alpha(0.16))
-        .child(full().radial_gradient(
-            [0.5, -0.1],
-            size * 0.75,
-            [(0.0, Color::WHITE.alpha(0.12)), (1.0, Color::TRANSPARENT)],
-        ))
-        .child(full().center().child(exo_mark(size, Color::WHITE)))
+        .fill(crate::tokens::app_icon_fill())
+        .center()
+        .child(exo_mark(size, Color::WHITE))
 }
 
 const ICON_MICROPHONE_SM: Icon = Icon {
@@ -60,7 +81,7 @@ pub fn icon_microphone(size: f32, color: Color) -> El {
     } else {
         &ICON_MICROPHONE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_GRID_SM: Icon = Icon {
@@ -80,7 +101,7 @@ pub fn icon_grid(size: f32, color: Color) -> El {
     } else {
         &ICON_GRID_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SEARCH_SM: Icon = Icon {
@@ -100,7 +121,7 @@ pub fn icon_search(size: f32, color: Color) -> El {
     } else {
         &ICON_SEARCH_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PLAY_SOLID: Icon = Icon {
@@ -110,7 +131,7 @@ const ICON_PLAY_SOLID: Icon = Icon {
 };
 
 pub fn icon_play(size: f32, color: Color) -> El {
-    icon(&ICON_PLAY_SOLID, size).color(color)
+    icon(weighted(&ICON_PLAY_SOLID, size), size).color(color)
 }
 
 const ICON_STOP_SOLID: Icon = Icon {
@@ -120,7 +141,7 @@ const ICON_STOP_SOLID: Icon = Icon {
 };
 
 pub fn icon_stop(size: f32, color: Color) -> El {
-    icon(&ICON_STOP_SOLID, size).color(color)
+    icon(weighted(&ICON_STOP_SOLID, size), size).color(color)
 }
 
 const ICON_REFRESH_SM: Icon = Icon {
@@ -140,7 +161,7 @@ pub fn icon_refresh(size: f32, color: Color) -> El {
     } else {
         &ICON_REFRESH_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_STORE_SM: Icon = Icon {
@@ -160,7 +181,7 @@ pub fn icon_store(size: f32, color: Color) -> El {
     } else {
         &ICON_STORE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHAT_SM: Icon = Icon {
@@ -180,7 +201,7 @@ pub fn icon_chat(size: f32, color: Color) -> El {
     } else {
         &ICON_CHAT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MUSIC_SM: Icon = Icon {
@@ -200,7 +221,7 @@ pub fn icon_music(size: f32, color: Color) -> El {
     } else {
         &ICON_MUSIC_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CPU_SM: Icon = Icon {
@@ -220,7 +241,7 @@ pub fn icon_cpu(size: f32, color: Color) -> El {
     } else {
         &ICON_CPU_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SETTINGS_SM: Icon = Icon {
@@ -240,7 +261,7 @@ pub fn icon_settings(size: f32, color: Color) -> El {
     } else {
         &ICON_SETTINGS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CLOSE_SM: Icon = Icon {
@@ -260,7 +281,7 @@ pub fn icon_close(size: f32, color: Color) -> El {
     } else {
         &ICON_CLOSE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_BACK_SM: Icon = Icon {
@@ -280,7 +301,7 @@ pub fn icon_back(size: f32, color: Color) -> El {
     } else {
         &ICON_BACK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FOLDER_SM: Icon = Icon {
@@ -300,7 +321,7 @@ pub fn icon_folder(size: f32, color: Color) -> El {
     } else {
         &ICON_FOLDER_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_KEY_SM: Icon = Icon {
@@ -320,7 +341,7 @@ pub fn icon_key(size: f32, color: Color) -> El {
     } else {
         &ICON_KEY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_DOWNLOAD_SM: Icon = Icon {
@@ -340,7 +361,7 @@ pub fn icon_download(size: f32, color: Color) -> El {
     } else {
         &ICON_DOWNLOAD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_WRENCH_SM: Icon = Icon {
@@ -360,7 +381,7 @@ pub fn icon_wrench(size: f32, color: Color) -> El {
     } else {
         &ICON_WRENCH_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_TRASH_SM: Icon = Icon {
@@ -380,7 +401,7 @@ pub fn icon_trash(size: f32, color: Color) -> El {
     } else {
         &ICON_TRASH_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SLIDERS_SM: Icon = Icon {
@@ -400,7 +421,7 @@ pub fn icon_sliders(size: f32, color: Color) -> El {
     } else {
         &ICON_SLIDERS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_EXTERNAL_SM: Icon = Icon {
@@ -420,7 +441,7 @@ pub fn icon_external(size: f32, color: Color) -> El {
     } else {
         &ICON_EXTERNAL_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SPARKLES_SM: Icon = Icon {
@@ -440,7 +461,7 @@ pub fn icon_sparkles(size: f32, color: Color) -> El {
     } else {
         &ICON_SPARKLES_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_GAMEPAD_SM: Icon = Icon {
@@ -460,7 +481,7 @@ pub fn icon_gamepad(size: f32, color: Color) -> El {
     } else {
         &ICON_GAMEPAD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_TROPHY_SM: Icon = Icon {
@@ -480,7 +501,7 @@ pub fn icon_trophy(size: f32, color: Color) -> El {
     } else {
         &ICON_TROPHY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SHIELD_SM: Icon = Icon {
@@ -500,7 +521,7 @@ pub fn icon_shield(size: f32, color: Color) -> El {
     } else {
         &ICON_SHIELD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HARD_DRIVE_SM: Icon = Icon {
@@ -520,7 +541,7 @@ pub fn icon_hard_drive(size: f32, color: Color) -> El {
     } else {
         &ICON_HARD_DRIVE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_KEYBOARD_SM: Icon = Icon {
@@ -540,7 +561,7 @@ pub fn icon_keyboard(size: f32, color: Color) -> El {
     } else {
         &ICON_KEYBOARD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_VOLUME_SM: Icon = Icon {
@@ -560,7 +581,7 @@ pub fn icon_volume(size: f32, color: Color) -> El {
     } else {
         &ICON_VOLUME_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_VOLUME_OFF_SM: Icon = Icon {
@@ -580,7 +601,7 @@ pub fn icon_volume_off(size: f32, color: Color) -> El {
     } else {
         &ICON_VOLUME_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ZAP_SM: Icon = Icon {
@@ -600,7 +621,7 @@ pub fn icon_zap(size: f32, color: Color) -> El {
     } else {
         &ICON_ZAP_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MONITOR_SM: Icon = Icon {
@@ -620,7 +641,7 @@ pub fn icon_monitor(size: f32, color: Color) -> El {
     } else {
         &ICON_MONITOR_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHECK_SM: Icon = Icon {
@@ -640,7 +661,7 @@ pub fn icon_check(size: f32, color: Color) -> El {
     } else {
         &ICON_CHECK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_USER_SM: Icon = Icon {
@@ -660,7 +681,7 @@ pub fn icon_user(size: f32, color: Color) -> El {
     } else {
         &ICON_USER_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_APP_WINDOW_SM: Icon = Icon {
@@ -680,7 +701,7 @@ pub fn icon_app_window(size: f32, color: Color) -> El {
     } else {
         &ICON_APP_WINDOW_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PAUSE_SM: Icon = Icon {
@@ -700,7 +721,7 @@ pub fn icon_pause(size: f32, color: Color) -> El {
     } else {
         &ICON_PAUSE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SKIP_BACK_SM: Icon = Icon {
@@ -720,7 +741,7 @@ pub fn icon_skip_back(size: f32, color: Color) -> El {
     } else {
         &ICON_SKIP_BACK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SKIP_FORWARD_SM: Icon = Icon {
@@ -740,7 +761,7 @@ pub fn icon_skip_forward(size: f32, color: Color) -> El {
     } else {
         &ICON_SKIP_FORWARD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FILM_SM: Icon = Icon {
@@ -760,7 +781,7 @@ pub fn icon_film(size: f32, color: Color) -> El {
     } else {
         &ICON_FILM_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CAMERA_SM: Icon = Icon {
@@ -780,7 +801,7 @@ pub fn icon_camera(size: f32, color: Color) -> El {
     } else {
         &ICON_CAMERA_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_STAR_SM: Icon = Icon {
@@ -800,7 +821,7 @@ pub fn icon_star(size: f32, color: Color) -> El {
     } else {
         &ICON_STAR_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SCISSORS_SM: Icon = Icon {
@@ -820,7 +841,7 @@ pub fn icon_scissors(size: f32, color: Color) -> El {
     } else {
         &ICON_SCISSORS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HASH_SM: Icon = Icon {
@@ -840,7 +861,7 @@ pub fn icon_hash(size: f32, color: Color) -> El {
     } else {
         &ICON_HASH_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MEGAPHONE_SM: Icon = Icon {
@@ -860,7 +881,7 @@ pub fn icon_megaphone(size: f32, color: Color) -> El {
     } else {
         &ICON_MEGAPHONE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MIC_SM: Icon = Icon {
@@ -880,7 +901,7 @@ pub fn icon_mic(size: f32, color: Color) -> El {
     } else {
         &ICON_MIC_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MIC_OFF_SM: Icon = Icon {
@@ -900,7 +921,7 @@ pub fn icon_mic_off(size: f32, color: Color) -> El {
     } else {
         &ICON_MIC_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HEADPHONES_SM: Icon = Icon {
@@ -920,7 +941,7 @@ pub fn icon_headphones(size: f32, color: Color) -> El {
     } else {
         &ICON_HEADPHONES_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HEADPHONES_OFF_SM: Icon = Icon {
@@ -940,7 +961,7 @@ pub fn icon_headphones_off(size: f32, color: Color) -> El {
     } else {
         &ICON_HEADPHONES_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_USERS_SM: Icon = Icon {
@@ -960,7 +981,7 @@ pub fn icon_users(size: f32, color: Color) -> El {
     } else {
         &ICON_USERS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_USER_PLUS_SM: Icon = Icon {
@@ -980,7 +1001,7 @@ pub fn icon_user_plus(size: f32, color: Color) -> El {
     } else {
         &ICON_USER_PLUS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PHONE_SM: Icon = Icon {
@@ -1000,7 +1021,7 @@ pub fn icon_phone(size: f32, color: Color) -> El {
     } else {
         &ICON_PHONE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PHONE_OFF_SM: Icon = Icon {
@@ -1020,7 +1041,7 @@ pub fn icon_phone_off(size: f32, color: Color) -> El {
     } else {
         &ICON_PHONE_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_LOCK_SM: Icon = Icon {
@@ -1040,7 +1061,7 @@ pub fn icon_lock(size: f32, color: Color) -> El {
     } else {
         &ICON_LOCK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HOME_SM: Icon = Icon {
@@ -1060,7 +1081,7 @@ pub fn icon_home(size: f32, color: Color) -> El {
     } else {
         &ICON_HOME_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SERVER_SM: Icon = Icon {
@@ -1080,7 +1101,7 @@ pub fn icon_server(size: f32, color: Color) -> El {
     } else {
         &ICON_SERVER_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_BELL_OFF_SM: Icon = Icon {
@@ -1100,7 +1121,7 @@ pub fn icon_bell_off(size: f32, color: Color) -> El {
     } else {
         &ICON_BELL_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHEVRON_DOWN_SM: Icon = Icon {
@@ -1120,7 +1141,7 @@ pub fn icon_chevron_down(size: f32, color: Color) -> El {
     } else {
         &ICON_CHEVRON_DOWN_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHEVRON_RIGHT_SM: Icon = Icon {
@@ -1140,7 +1161,7 @@ pub fn icon_chevron_right(size: f32, color: Color) -> El {
     } else {
         &ICON_CHEVRON_RIGHT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SEND_SM: Icon = Icon {
@@ -1160,7 +1181,7 @@ pub fn icon_send(size: f32, color: Color) -> El {
     } else {
         &ICON_SEND_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_REPLY_SM: Icon = Icon {
@@ -1180,7 +1201,7 @@ pub fn icon_reply(size: f32, color: Color) -> El {
     } else {
         &ICON_REPLY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PIN_SM: Icon = Icon {
@@ -1200,7 +1221,7 @@ pub fn icon_pin(size: f32, color: Color) -> El {
     } else {
         &ICON_PIN_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SMILE_SM: Icon = Icon {
@@ -1220,7 +1241,7 @@ pub fn icon_smile(size: f32, color: Color) -> El {
     } else {
         &ICON_SMILE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PAPERCLIP_SM: Icon = Icon {
@@ -1240,7 +1261,7 @@ pub fn icon_paperclip(size: f32, color: Color) -> El {
     } else {
         &ICON_PAPERCLIP_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_EDIT_SM: Icon = Icon {
@@ -1260,7 +1281,7 @@ pub fn icon_edit(size: f32, color: Color) -> El {
     } else {
         &ICON_EDIT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_PLUS_SM: Icon = Icon {
@@ -1280,7 +1301,7 @@ pub fn icon_plus(size: f32, color: Color) -> El {
     } else {
         &ICON_PLUS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SCREEN_SHARE_SM: Icon = Icon {
@@ -1300,7 +1321,7 @@ pub fn icon_screen_share(size: f32, color: Color) -> El {
     } else {
         &ICON_SCREEN_SHARE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_VIDEO_SM: Icon = Icon {
@@ -1320,7 +1341,7 @@ pub fn icon_video(size: f32, color: Color) -> El {
     } else {
         &ICON_VIDEO_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HAND_SM: Icon = Icon {
@@ -1340,7 +1361,7 @@ pub fn icon_hand(size: f32, color: Color) -> El {
     } else {
         &ICON_HAND_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MAXIMIZE_SM: Icon = Icon {
@@ -1360,7 +1381,7 @@ pub fn icon_maximize(size: f32, color: Color) -> El {
     } else {
         &ICON_MAXIMIZE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_LIBRARY_SM: Icon = Icon {
@@ -1380,7 +1401,7 @@ pub fn icon_library(size: f32, color: Color) -> El {
     } else {
         &ICON_LIBRARY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MOUSE_SM: Icon = Icon {
@@ -1400,7 +1421,7 @@ pub fn icon_mouse(size: f32, color: Color) -> El {
     } else {
         &ICON_MOUSE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MORE_HORIZ_SM: Icon = Icon {
@@ -1420,7 +1441,7 @@ pub fn icon_more_horiz(size: f32, color: Color) -> El {
     } else {
         &ICON_MORE_HORIZ_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FILTER_SM: Icon = Icon {
@@ -1440,7 +1461,7 @@ pub fn icon_filter(size: f32, color: Color) -> El {
     } else {
         &ICON_FILTER_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHEVRON_LEFT_SM: Icon = Icon {
@@ -1460,7 +1481,7 @@ pub fn icon_chevron_left(size: f32, color: Color) -> El {
     } else {
         &ICON_CHEVRON_LEFT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_REPLAY_SM: Icon = Icon {
@@ -1480,7 +1501,7 @@ pub fn icon_replay(size: f32, color: Color) -> El {
     } else {
         &ICON_REPLAY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_RECORD_DOT_SOLID: Icon = Icon {
@@ -1490,7 +1511,7 @@ const ICON_RECORD_DOT_SOLID: Icon = Icon {
 };
 
 pub fn icon_record_dot(size: f32, color: Color) -> El {
-    icon(&ICON_RECORD_DOT_SOLID, size).color(color)
+    icon(weighted(&ICON_RECORD_DOT_SOLID, size), size).color(color)
 }
 
 const ICON_BOOKMARK_SM: Icon = Icon {
@@ -1510,7 +1531,7 @@ pub fn icon_bookmark(size: f32, color: Color) -> El {
     } else {
         &ICON_BOOKMARK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_MINIMIZE_SM: Icon = Icon {
@@ -1530,7 +1551,7 @@ pub fn icon_minimize(size: f32, color: Color) -> El {
     } else {
         &ICON_MINIMIZE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_WIN_MAXIMIZE_SM: Icon = Icon {
@@ -1550,7 +1571,7 @@ pub fn icon_win_maximize(size: f32, color: Color) -> El {
     } else {
         &ICON_WIN_MAXIMIZE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_WIN_RESTORE_SM: Icon = Icon {
@@ -1570,7 +1591,7 @@ pub fn icon_win_restore(size: f32, color: Color) -> El {
     } else {
         &ICON_WIN_RESTORE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_INFO_SM: Icon = Icon {
@@ -1590,7 +1611,7 @@ pub fn icon_info(size: f32, color: Color) -> El {
     } else {
         &ICON_INFO_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_COPY_SM: Icon = Icon {
@@ -1610,7 +1631,7 @@ pub fn icon_copy(size: f32, color: Color) -> El {
     } else {
         &ICON_COPY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_LINK_SM: Icon = Icon {
@@ -1630,7 +1651,7 @@ pub fn icon_link(size: f32, color: Color) -> El {
     } else {
         &ICON_LINK_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FLAG_SM: Icon = Icon {
@@ -1650,7 +1671,7 @@ pub fn icon_flag(size: f32, color: Color) -> El {
     } else {
         &ICON_FLAG_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FORWARD_SM: Icon = Icon {
@@ -1670,7 +1691,7 @@ pub fn icon_forward(size: f32, color: Color) -> El {
     } else {
         &ICON_FORWARD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_CHEVRON_UP_SM: Icon = Icon {
@@ -1690,7 +1711,7 @@ pub fn icon_chevron_up(size: f32, color: Color) -> El {
     } else {
         &ICON_CHEVRON_UP_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ALERT_SM: Icon = Icon {
@@ -1710,7 +1731,7 @@ pub fn icon_alert(size: f32, color: Color) -> El {
     } else {
         &ICON_ALERT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_BELL_SM: Icon = Icon {
@@ -1730,7 +1751,7 @@ pub fn icon_bell(size: f32, color: Color) -> El {
     } else {
         &ICON_BELL_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_GIFT_SM: Icon = Icon {
@@ -1750,7 +1771,7 @@ pub fn icon_gift(size: f32, color: Color) -> El {
     } else {
         &ICON_GIFT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_VOLUME_LOW_SM: Icon = Icon {
@@ -1770,7 +1791,7 @@ pub fn icon_volume_low(size: f32, color: Color) -> El {
     } else {
         &ICON_VOLUME_LOW_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FOLDER_PLUS_SM: Icon = Icon {
@@ -1790,7 +1811,7 @@ pub fn icon_folder_plus(size: f32, color: Color) -> El {
     } else {
         &ICON_FOLDER_PLUS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_NOTES_SM: Icon = Icon {
@@ -1810,7 +1831,7 @@ pub fn icon_notes(size: f32, color: Color) -> El {
     } else {
         &ICON_NOTES_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_EYE_SM: Icon = Icon {
@@ -1830,7 +1851,7 @@ pub fn icon_eye(size: f32, color: Color) -> El {
     } else {
         &ICON_EYE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_EYE_OFF_SM: Icon = Icon {
@@ -1850,7 +1871,7 @@ pub fn icon_eye_off(size: f32, color: Color) -> El {
     } else {
         &ICON_EYE_OFF_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_IMAGE_UPLOAD_SM: Icon = Icon {
@@ -1870,7 +1891,7 @@ pub fn icon_image_upload(size: f32, color: Color) -> El {
     } else {
         &ICON_IMAGE_UPLOAD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ZOOM_IN_SM: Icon = Icon {
@@ -1890,7 +1911,7 @@ pub fn icon_zoom_in(size: f32, color: Color) -> El {
     } else {
         &ICON_ZOOM_IN_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ZOOM_OUT_SM: Icon = Icon {
@@ -1910,7 +1931,7 @@ pub fn icon_zoom_out(size: f32, color: Color) -> El {
     } else {
         &ICON_ZOOM_OUT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SELECT_MANY_SM: Icon = Icon {
@@ -1930,7 +1951,7 @@ pub fn icon_select_many(size: f32, color: Color) -> El {
     } else {
         &ICON_SELECT_MANY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_UPLOAD_SM: Icon = Icon {
@@ -1950,7 +1971,7 @@ pub fn icon_upload(size: f32, color: Color) -> El {
     } else {
         &ICON_UPLOAD_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ARROW_RIGHT_SM: Icon = Icon {
@@ -1970,7 +1991,7 @@ pub fn icon_arrow_right(size: f32, color: Color) -> El {
     } else {
         &ICON_ARROW_RIGHT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ARROW_UP_SM: Icon = Icon {
@@ -1990,7 +2011,7 @@ pub fn icon_arrow_up(size: f32, color: Color) -> El {
     } else {
         &ICON_ARROW_UP_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_ROTATE_CCW_SM: Icon = Icon {
@@ -2010,7 +2031,7 @@ pub fn icon_rotate_ccw(size: f32, color: Color) -> El {
     } else {
         &ICON_ROTATE_CCW_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_BOOKMARK_FILLED_SOLID: Icon = Icon {
@@ -2020,7 +2041,7 @@ const ICON_BOOKMARK_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_bookmark_filled(size: f32, color: Color) -> El {
-    icon(&ICON_BOOKMARK_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_BOOKMARK_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_LIST_MUSIC_SM: Icon = Icon {
@@ -2040,7 +2061,7 @@ pub fn icon_list_music(size: f32, color: Color) -> El {
     } else {
         &ICON_LIST_MUSIC_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_RADIO_SM: Icon = Icon {
@@ -2060,7 +2081,7 @@ pub fn icon_radio(size: f32, color: Color) -> El {
     } else {
         &ICON_RADIO_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_COMPASS_SM: Icon = Icon {
@@ -2080,7 +2101,7 @@ pub fn icon_compass(size: f32, color: Color) -> El {
     } else {
         &ICON_COMPASS_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_SHUFFLE_SM: Icon = Icon {
@@ -2100,7 +2121,7 @@ pub fn icon_shuffle(size: f32, color: Color) -> El {
     } else {
         &ICON_SHUFFLE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_REPEAT_SM: Icon = Icon {
@@ -2120,7 +2141,7 @@ pub fn icon_repeat(size: f32, color: Color) -> El {
     } else {
         &ICON_REPEAT_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_DISC_SM: Icon = Icon {
@@ -2140,7 +2161,7 @@ pub fn icon_disc(size: f32, color: Color) -> El {
     } else {
         &ICON_DISC_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_QUEUE_SM: Icon = Icon {
@@ -2160,7 +2181,7 @@ pub fn icon_queue(size: f32, color: Color) -> El {
     } else {
         &ICON_QUEUE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_HEART_SOLID: Icon = Icon {
@@ -2170,7 +2191,7 @@ const ICON_HEART_SOLID: Icon = Icon {
 };
 
 pub fn icon_heart(size: f32, color: Color) -> El {
-    icon(&ICON_HEART_SOLID, size).color(color)
+    icon(weighted(&ICON_HEART_SOLID, size), size).color(color)
 }
 
 const ICON_GALLERY_SM: Icon = Icon {
@@ -2190,7 +2211,7 @@ pub fn icon_gallery(size: f32, color: Color) -> El {
     } else {
         &ICON_GALLERY_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_FOUR_POINT_SPARKLE_SM: Icon = Icon {
@@ -2210,7 +2231,7 @@ pub fn icon_four_point_sparkle(size: f32, color: Color) -> El {
     } else {
         &ICON_FOUR_POINT_SPARKLE_LG
     };
-    icon(glyph, size).color(color)
+    icon(weighted(glyph, size), size).color(color)
 }
 
 const ICON_LIBRARY_FILLED_SOLID: Icon = Icon {
@@ -2220,7 +2241,7 @@ const ICON_LIBRARY_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_library_filled(size: f32, color: Color) -> El {
-    icon(&ICON_LIBRARY_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_LIBRARY_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_STORE_FILLED_SOLID: Icon = Icon {
@@ -2230,7 +2251,7 @@ const ICON_STORE_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_store_filled(size: f32, color: Color) -> El {
-    icon(&ICON_STORE_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_STORE_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_CHAT_FILLED_SOLID: Icon = Icon {
@@ -2240,7 +2261,7 @@ const ICON_CHAT_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_chat_filled(size: f32, color: Color) -> El {
-    icon(&ICON_CHAT_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_CHAT_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_MUSIC_FILLED_SOLID: Icon = Icon {
@@ -2250,7 +2271,7 @@ const ICON_MUSIC_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_music_filled(size: f32, color: Color) -> El {
-    icon(&ICON_MUSIC_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_MUSIC_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_MOUSE_FILLED_SOLID: Icon = Icon {
@@ -2260,7 +2281,7 @@ const ICON_MOUSE_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_mouse_filled(size: f32, color: Color) -> El {
-    icon(&ICON_MOUSE_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_MOUSE_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_SPARKLES_FILLED_SOLID: Icon = Icon {
@@ -2270,7 +2291,7 @@ const ICON_SPARKLES_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_sparkles_filled(size: f32, color: Color) -> El {
-    icon(&ICON_SPARKLES_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_SPARKLES_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_GRID_FILLED_SOLID: Icon = Icon {
@@ -2280,7 +2301,7 @@ const ICON_GRID_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_grid_filled(size: f32, color: Color) -> El {
-    icon(&ICON_GRID_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_GRID_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_SETTINGS_FILLED_SOLID: Icon = Icon {
@@ -2290,7 +2311,7 @@ const ICON_SETTINGS_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_settings_filled(size: f32, color: Color) -> El {
-    icon(&ICON_SETTINGS_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_SETTINGS_FILLED_SOLID, size), size).color(color)
 }
 
 const ICON_STAR_FILLED_SOLID: Icon = Icon {
@@ -2300,7 +2321,7 @@ const ICON_STAR_FILLED_SOLID: Icon = Icon {
 };
 
 pub fn icon_star_filled(size: f32, color: Color) -> El {
-    icon(&ICON_STAR_FILLED_SOLID, size).color(color)
+    icon(weighted(&ICON_STAR_FILLED_SOLID, size), size).color(color)
 }
 
 #[cfg(test)]

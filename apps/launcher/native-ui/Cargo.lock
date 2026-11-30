@@ -1035,7 +1035,6 @@ version = "0.1.0"
 dependencies = [
  "rune",
  "rune-kit",
- "rune-ui",
 ]
 
 [[package]]
@@ -2912,17 +2911,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rune-fx"
-version = "0.0.1"
-source = "git+https://github.com/UhhErix/rune?rev=cf1bda482232ec05949c1d5dcde673b6d1d264b4#cf1bda482232ec05949c1d5dcde673b6d1d264b4"
-dependencies = [
- "bytemuck",
- "rune-motion",
- "rune-staging",
- "wgpu",
-]
-
-[[package]]
 name = "rune-gpu"
 version = "0.0.1"
 source = "git+https://github.com/UhhErix/rune?rev=cf1bda482232ec05949c1d5dcde673b6d1d264b4#cf1bda482232ec05949c1d5dcde673b6d1d264b4"
@@ -3074,19 +3062,6 @@ dependencies = [
  "arrayref",
  "bytemuck",
  "strict-num",
-]
-
-[[package]]
-name = "rune-ui"
-version = "0.1.0"
-source = "git+https://github.com/UhhErix/rune?rev=cf1bda482232ec05949c1d5dcde673b6d1d264b4#cf1bda482232ec05949c1d5dcde673b6d1d264b4"
-dependencies = [
- "bytemuck",
- "rune",
- "rune-fx",
- "rune-kit",
- "rune-motion",
- "wgpu",
 ]
 
 [[package]]

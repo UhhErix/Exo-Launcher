@@ -8,18 +8,17 @@ use crate::{
 };
 use exo_kit::{
     BG, CAPTION_BUTTON_GAP, CAPTION_BUTTON_HEIGHT, CAPTION_BUTTON_WIDTH, CAPTION_CAPSULE_PAD,
-    CAPTION_TRAILING_INSET, ExoGlass, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP,
-    GLASS_CONTAINER_SPACING, GlassBackdrop, PRESS_SCALE, PRIMARY_FG, RADIUS_CARD, RADIUS_PILL,
-    SPRING_BASE, SPRING_MOVE, SPRING_QUICK, TRANSPARENT, apply_glass_over, bad, exo_mark,
-    exo_titlebar, fg_muted, focus_ring_color, glass_capsule_over, glass_enter, good, hover_fill,
-    icon_camera, icon_chat, icon_chat_filled, icon_close, icon_grid, icon_grid_filled,
-    icon_library, icon_library_filled, icon_minimize, icon_mouse, icon_mouse_filled, icon_music,
-    icon_music_filled, icon_settings, icon_settings_filled, icon_sparkles, icon_sparkles_filled,
-    icon_store, icon_store_filled, icon_volume, icon_volume_low, icon_volume_off,
-    icon_win_maximize, icon_win_restore, popover_transition_for, pressed_fill, primary_hover_fill,
-    primary_press_fill, recording, recording_border, recording_fill, selected_fill,
-    set_motion_reduced, set_text_scale, slider_drag_fraction, slider_range, slider_track,
-    type_body, type_label, type_section, type_small,
+    CAPTION_TRAILING_INSET, ExoScrollBar, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, GAP, Ground,
+    MOTION_IN, MOTION_OUT, Material, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
+    TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y, TOP_BAR_X, TOP_TAB_H, TRANSPARENT, bad, bar_capsule,
+    exo_titlebar, fg_secondary, focus_ring_color, good, hover_fill, icon_camera, icon_chat,
+    icon_chat_filled, icon_close, icon_grid, icon_grid_filled, icon_library, icon_library_filled,
+    icon_minimize, icon_mouse, icon_mouse_filled, icon_music, icon_music_filled, icon_settings,
+    icon_settings_filled, icon_sparkles, icon_sparkles_filled, icon_store, icon_store_filled,
+    icon_volume, icon_volume_low, icon_volume_off, icon_win_maximize, icon_win_restore, material,
+    popover_transition_for, pressed_fill, primary_hover_fill, primary_press_fill, recording,
+    scale_enter, selected_fill, set_motion_reduced, set_text_scale, slider_drag_fraction,
+    slider_range, slider_track, type_control, type_detail, type_label, window_glyph_ink,
 };
 use rune::{
     Align, Cursor, Cx, El, Phase, ScrollFade, ScrollSpec, Side, SpringPair, Transition, col, el,
@@ -425,7 +424,7 @@ impl AppState {
 
     pub fn note_top_bar_pointer_move(&mut self, window_y: f32, tx: &mut rune::Tx) -> bool {
         let now = self.chrome.top_bar_auto.clock_s.get();
-        let in_top = window_y <= exo_kit::TITLEBAR_HEIGHT;
+        let in_top = window_y <= exo_kit::TOP_BAR_H;
         self.chrome.top_bar_auto.pointer_in_top_edge.set(in_top);
         self.chrome.top_bar_auto.last_input_s.set(now);
         let active_unpaused = matches!(
@@ -739,22 +738,22 @@ fn top_bar_transition(reduced: bool) -> Transition {
     } else {
         Transition::offset(0.0, -56.0).combined(Transition::opacity())
     };
-    tr.springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
+    tr.springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn mini_player_transition() -> Transition {
     let enter =
-        Transition::offset(0.0, -8.0).combined(glass_enter(0.96, rune::Vec2::new(0.5, 0.5)));
+        Transition::offset(0.0, -8.0).combined(scale_enter(0.96, rune::Vec2::new(0.5, 0.5)));
     let exit = Transition::offset(0.0, -6.0)
         .combined(Transition::scale(0.98))
         .combined(Transition::opacity());
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_MOVE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 fn room_transition(dir: f32) -> Transition {
     let enter = Transition::offset(12.0 * dir, 0.0).combined(Transition::opacity());
     let exit = Transition::opacity();
-    Transition::asymmetric(enter, exit).springs(SpringPair::new(SPRING_BASE, SPRING_QUICK))
+    Transition::asymmetric(enter, exit).springs(SpringPair::new(MOTION_IN, MOTION_OUT))
 }
 
 pub(crate) fn modal_scrim_active(s: &AppState) -> bool {
@@ -786,8 +785,8 @@ pub(crate) fn top_bar_over_media(s: &AppState) -> bool {
     full_bleed_home || game_hero || music_immersion || store_lightbox
 }
 
-pub(crate) fn top_bar_backdrop(s: &AppState) -> GlassBackdrop {
-    GlassBackdrop::from_media(top_bar_over_media(s))
+pub(crate) fn top_bar_backdrop(s: &AppState) -> Ground {
+    Ground::from_media(top_bar_over_media(s))
 }
 
 pub fn room_icon(room: Room, active: bool) -> El {
@@ -849,7 +848,7 @@ pub(crate) fn mini_volume_slider(s: &AppState, key: &'static str, width: f32) ->
     };
     let shown = level as f32;
     let vol_pct = (level * 100.0).round() as i32;
-    let track = slider_track(
+    let track = exo_kit::slider_bar(
         key,
         "Music volume",
         width,
@@ -898,29 +897,29 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
         .center()
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.toggle_mini_mute())
         .child(if muted {
-            icon_volume_off(16.0, fg_muted())
+            icon_volume_off(16.0, fg_secondary())
         } else if vol_pct < 50 {
-            icon_volume_low(16.0, fg_muted())
+            icon_volume_low(16.0, fg_secondary())
         } else {
-            icon_volume(16.0, fg_muted())
+            icon_volume(16.0, fg_secondary())
         });
 
-    let card = apply_glass_over(
+    let card = material(
         col()
             .key("mini-volume-popover")
             .role("dialog")
             .label("Music volume")
             .w(216.0)
-            .radius(RADIUS_CARD)
+            .radius(RADIUS_COVER)
             .continuous_corners()
-            .clip_rounded(RADIUS_CARD)
+            .clip_rounded(RADIUS_COVER)
             .hit()
             .cursor(Cursor::Default),
-        ExoGlass::Popover,
+        Material::Smoke,
         top_bar_backdrop(s),
     )
     .raise()
@@ -939,7 +938,7 @@ fn mini_volume_popover_layers(s: &AppState) -> Vec<El> {
             .center_y()
             .child(mute_icon_btn)
             .child(slider)
-            .child(text(format!("{vol_pct}%")).font(type_small()).color(FG)),
+            .child(text(format!("{vol_pct}%")).font(type_detail()).color(FG)),
     );
 
     vec![card]
@@ -965,10 +964,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         || s.settings_open
         || s.setup.beat.is_some();
     cx.set_titlebar(exo_titlebar());
+    cx.help_look(exo_kit::help_look());
     cx.caption_color(if has_modal_scrim {
-        fg_muted().alpha(0.28)
+        fg_secondary().alpha(0.28)
     } else {
-        fg_muted()
+        fg_secondary()
     });
 
     let insets = cx.chrome_insets();
@@ -1036,13 +1036,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .cursor(Cursor::Pointer)
         .press_scale(PRESS_SCALE)
         .w(search_w)
-        .h(36.0)
+        .h(TOP_BAR_CAPSULE_H)
         .center_y()
         .radius(RADIUS_PILL)
         .hover(hover_fill())
         .press(pressed_fill())
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press_tx(|s: &mut AppState, tx| {
             s.capture_menu_open = false;
             s.chrome.mini_volume_open = false;
@@ -1058,17 +1058,21 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             s.open_context_menu(ContextMenuTarget::SearchCapsule, p.x, p.y);
         });
     if search_compact {
-        search_row = search_row.justify_center().child(exo_mark(18.0, FG));
-    } else {
         search_row = search_row
-            .pl(10.0)
-            .pr(12.0)
-            .gap(10.0)
-            .child(exo_mark(18.0, FG))
-            .child(text("Search").font(type_body()).color(FG));
+            .justify_center()
+            .child(exo_kit::icon_search(16.0, exo_kit::fg_quiet()));
+    } else {
+        search_row = search_row.pl(17.0).pr(13.0).child(
+            text("Search")
+                .font(rune::TextStyle {
+                    weight: 500.0,
+                    ..type_control()
+                })
+                .color(exo_kit::fg_quiet()),
+        );
     }
     let top_backdrop = top_bar_backdrop(s);
-    let search = apply_glass_over(search_row, ExoGlass::Bar, top_backdrop);
+    let search = material(search_row, Material::Bar, top_backdrop);
 
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let discord_badge_count = s.chrome.discord_badge_count;
@@ -1077,7 +1081,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         13.0
     };
-    let nav = glass_capsule_over("nav-capsule", top_backdrop)
+    let nav = bar_capsule("nav-capsule", top_backdrop)
         .role("tablist")
         .focus_group()
         .children(Room::NAV_TABS.into_iter().map(|room| {
@@ -1089,15 +1093,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .then(|| discord_badge_el(discord_badge_count, true, active))
                 .flatten();
             let base = row()
-                .h(30.0)
+                .h(TOP_TAB_H)
                 .px(nav_px)
                 .gap(6.0)
                 .center_y()
-                .child(room_icon(room, false))
-                .child(
-                    el().pt(1.0)
-                        .child(text(room.label()).font(type_section()).color(FG)),
-                )
+                .child(text(room.label()).font(type_control()).color(FG))
                 .children(badge);
             let mut tab = el()
                 .key(room.key())
@@ -1110,13 +1110,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .cursor(Cursor::Pointer)
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
-                .h(30.0)
+                .h(TOP_TAB_H)
                 .radius(RADIUS_PILL)
                 .fill(TRANSPARENT)
                 .hover(if active { TRANSPARENT } else { hover_fill() })
                 .press(if active { TRANSPARENT } else { pressed_fill() })
-                .hover_motion(SPRING_QUICK, SPRING_BASE)
-                .motion(SPRING_QUICK)
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .motion(MOTION_OUT)
                 .on_press(move |s: &mut AppState| {
                     s.input_mode = InputMode::Pointer;
                     s.switch_room(room);
@@ -1138,19 +1138,15 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .key("nav-active-pill")
                         .matched("nav-active-pill")
                         .matched_crop()
-                        .motion(SPRING_MOVE)
+                        .motion(MOTION_IN)
                         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .h(30.0)
+                        .h(TOP_TAB_H)
                         .px(nav_px)
                         .gap(6.0)
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(FG)
-                        .child(room_icon(room, true))
-                        .child(
-                            el().pt(1.0)
-                                .child(text(room.label()).font(type_section()).color(PRIMARY_FG)),
-                        )
+                        .child(text(room.label()).font(type_control()).color(PRIMARY_FG))
                         .children(badge_active),
                 );
             }
@@ -1187,18 +1183,17 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .gap(7.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(recording_fill())
-            .border(1.0, recording_border())
+            .fill(TRANSPARENT)
             .hover(recording().alpha(0.24))
             .press(recording().alpha(0.32))
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| s.capture_act("record"))
             .on_secondary_press(|s: &mut AppState, p, _| {
                 s.open_context_menu(ContextMenuTarget::CaptureButton, p.x, p.y);
             })
             .child(el().size(7.0, 7.0).radius(RADIUS_PILL).fill(recording()))
-            .child(text("Recording").font(type_small()).color(FG))
+            .child(text("Recording").font(type_detail()).color(FG))
     } else {
         el().key("top-capture-btn")
             .role("button")
@@ -1220,8 +1215,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| {
                 s.close_context_menu();
                 s.close_dropdown();
@@ -1236,7 +1231,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 if s.capture_menu_open || s.media.captures_open {
                     FG
                 } else {
-                    fg_muted()
+                    fg_secondary()
                 },
             ))
             .children(replay_on.then(|| {
@@ -1277,12 +1272,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             })
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .transition(
                 Transition::scale(0.92)
                     .combined(Transition::opacity())
-                    .springs(SpringPair::new(SPRING_BASE, SPRING_QUICK)),
+                    .springs(SpringPair::new(MOTION_IN, MOTION_OUT)),
             )
             .on_press(|s: &mut AppState| {
                 s.close_context_menu();
@@ -1292,7 +1287,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(exo_kit::icon_download(15.0, FG))
             .children(pct.map(|p| {
                 text(format!("{p}%"))
-                    .font(type_small().features("'tnum' 1"))
+                    .font(type_detail().features("'tnum' 1"))
                     .color(FG)
             }))
     });
@@ -1308,7 +1303,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .cursor(Cursor::Pointer)
         .press_on_down()
         .press_scale(PRESS_SCALE)
-        .size(34.0, 30.0)
+        .size(CAPTION_BUTTON_WIDTH, CAPTION_BUTTON_HEIGHT)
         .center()
         .radius(RADIUS_PILL)
         .fill(if settings_active { FG } else { TRANSPARENT })
@@ -1322,8 +1317,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         } else {
             pressed_fill()
         })
-        .hover_motion(SPRING_QUICK, SPRING_BASE)
-        .motion(SPRING_QUICK)
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .motion(MOTION_OUT)
         .on_press(|s: &mut AppState| s.toggle_settings())
         .on_secondary_press(|s: &mut AppState, p, _| {
             s.open_context_menu(ContextMenuTarget::SettingsButton, p.x, p.y);
@@ -1331,15 +1326,13 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(if settings_active {
             icon_settings_filled(16.0, PRIMARY_FG)
         } else {
-            icon_settings(16.0, fg_muted())
+            icon_settings(16.0, window_glyph_ink())
         });
 
-    let divider = el().size(1.0, 16.0).mx(3.0).fill(selected_fill());
-
-    let mut tools = apply_glass_over(
+    let mut tools = material(
         row()
             .key("titlebar-tools")
-            .h(36.0)
+            .h(TOP_BAR_CAPSULE_H)
             .pl(CAPTION_CAPSULE_PAD)
             .pr(CAPTION_CAPSULE_PAD)
             .gap(CAPTION_BUTTON_GAP)
@@ -1347,9 +1340,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .radius(RADIUS_PILL)
             .children(downloads_btn)
             .child(capture_btn)
-            .child(settings_btn)
-            .child(divider),
-        ExoGlass::Bar,
+            .child(settings_btn),
+        Material::Bar,
         top_backdrop,
     );
 
@@ -1375,10 +1367,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .fill(TRANSPARENT)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press_tx(|_s: &mut AppState, tx| tx.minimize())
-            .child(icon_minimize(16.0, fg_muted()));
+            .child(icon_minimize(16.0, window_glyph_ink()));
 
         let win_max = el()
             .key("win-max")
@@ -1400,16 +1392,16 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .fill(if max_hover { hover_fill() } else { TRANSPARENT })
             .hover(if max_hover { TRANSPARENT } else { hover_fill() })
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press_tx(|s: &mut AppState, tx| {
                 s.chrome.window_maximized = !s.chrome.window_maximized;
                 tx.toggle_maximized();
             })
             .child(if maximized {
-                icon_win_restore(16.0, fg_muted())
+                icon_win_restore(16.0, window_glyph_ink())
             } else {
-                icon_win_maximize(16.0, fg_muted())
+                icon_win_maximize(16.0, window_glyph_ink())
             });
 
         let win_close = el()
@@ -1429,14 +1421,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .fill(TRANSPARENT)
             .hover(hover_fill())
             .press(pressed_fill())
-            .hover_motion(SPRING_QUICK, SPRING_BASE)
-            .motion(SPRING_QUICK)
+            .hover_motion(MOTION_IN, MOTION_OUT)
+            .motion(MOTION_OUT)
             .on_press_tx(|_s: &mut AppState, tx| tx.close_window())
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .center()
                     .group_opacity(1.0, 0.0)
-                    .child(icon_close(16.0, fg_muted())),
+                    .child(icon_close(16.0, window_glyph_ink())),
             )
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1450,9 +1442,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let mini_left_gap = 12.0;
     let mini_right_gap = GAP;
-    let right_pin = GAP;
+    let right_pin = TOP_BAR_X;
     let tools_rect = cx.layout("titlebar-tools");
-    let min_tools_w = if is_recording { 306.0 } else { 193.0 };
+    let min_tools_w = if is_recording { 299.0 } else { 186.0 };
     let tools_w = tools_rect
         .map(|r| r[2].max(min_tools_w))
         .unwrap_or(min_tools_w);
@@ -1470,11 +1462,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .key("shell-top-fade")
         .inert()
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(exo_kit::TITLEBAR_HEIGHT + 12.0)
+        .h(exo_kit::TOP_BAR_H + 12.0)
         .child(
             el().key("shell-top-bar-solid")
                 .w_full()
-                .h(exo_kit::TITLEBAR_HEIGHT)
+                .h(exo_kit::TOP_BAR_H)
                 .fill(BG),
         )
         .child(el().w_full().h(12.0).linear_gradient(
@@ -1485,12 +1477,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let show_bar = !s.top_bar_hidden();
     let bar_tr = top_bar_transition(s.effective_reduce_motion());
     let mut top_bar = el().key("top-bar").transition(bar_tr).window_drag();
-    if top_backdrop.is_media() {
-        top_bar = top_bar.glass_container(GLASS_CONTAINER_SPACING);
+    if top_backdrop.is_art() {
+        top_bar = top_bar.glass_group();
     }
     let top_bar = top_bar
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(exo_kit::TITLEBAR_HEIGHT)
+        .h(exo_kit::TOP_BAR_H)
         .on_hover_change(|s: &mut AppState, inside, tx| {
             s.note_top_bar_top_edge_hover(inside, tx);
         })
@@ -1514,8 +1506,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         })
         .child(
             row()
-                .pin(Some(GAP), Some(8.0), None, None)
-                .h(36.0)
+                .pin(Some(TOP_BAR_X), Some(TOP_BAR_CAPSULE_Y), None, None)
+                .h(TOP_BAR_CAPSULE_H)
                 .center_y()
                 .gap(8.0)
                 .child(search)
@@ -1523,8 +1515,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .child(
             row()
-                .pin(Some(0.0), Some(8.0), Some(0.0), None)
-                .h(36.0)
+                .pin(Some(0.0), Some(TOP_BAR_CAPSULE_Y), Some(0.0), None)
+                .h(TOP_BAR_CAPSULE_H)
                 .gap(8.0)
                 .justify_center()
                 .center_y()
@@ -1534,7 +1526,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             el().key("mini-player-slot")
                 .pin(None, Some(0.0), Some(mini_right_pin), None)
                 .w(mini_available_w)
-                .h(exo_kit::TITLEBAR_HEIGHT)
+                .h(exo_kit::TOP_BAR_H)
                 .clip_rounded(0.0)
                 .child(
                     row()
@@ -1547,8 +1539,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .child(
             row()
-                .pin(None, Some(8.0), Some(right_pin), None)
-                .h(36.0)
+                .pin(None, Some(TOP_BAR_CAPSULE_Y), Some(right_pin), None)
+                .h(TOP_BAR_CAPSULE_H)
                 .center_y()
                 .child(tools),
         );
@@ -1610,7 +1602,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
                 )
             };
-            scroll.child(page).amoled_page_scroll_bar()
+            scroll.child(page).exo_page_scroll_bar()
         }
     });
 
@@ -1752,7 +1744,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         root = root.child(
             el().key("top-bar-drag-strip")
                 .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(exo_kit::TITLEBAR_HEIGHT)
+                .h(exo_kit::TOP_BAR_H)
                 .hit()
                 .window_drag()
                 .on_hover(|s: &mut AppState| {
@@ -1773,7 +1765,7 @@ mod tests {
     use rune::{Env, Runtime};
 
     #[test]
-    fn titlebar_tools_capsule_matches_react_geometry() {
+    fn titlebar_tools_capsule_matches_stage_geometry() {
         let mut rt = Runtime::new(
             AppState::default(),
             view,
@@ -1782,16 +1774,35 @@ mod tests {
         );
         rt.frame(0.0);
         let (tools, _) = rt.presented("titlebar-tools").expect("titlebar-tools");
-        assert!((tools[0] - 1717.0).abs() < 1.0, "tools x={}", tools[0]);
-        assert!((tools[1] - 8.0).abs() < 0.5, "tools y={}", tools[1]);
-        assert!((tools[2] - 193.0).abs() < 1.0, "tools w={}", tools[2]);
-        assert!((tools[3] - 36.0).abs() < 0.5, "tools h={}", tools[3]);
         assert!(
-            ((tools[0] + tools[2]) - (1920.0 - GAP)).abs() < 1.0,
+            (tools[1] - TOP_BAR_CAPSULE_Y).abs() < 0.5,
+            "tools y={}",
+            tools[1]
+        );
+        assert!((tools[2] - 186.0).abs() < 1.0, "tools w={}", tools[2]);
+        assert!(
+            (tools[3] - TOP_BAR_CAPSULE_H).abs() < 0.5,
+            "tools h={}",
+            tools[3]
+        );
+        assert!(
+            ((tools[0] + tools[2]) - (1920.0 - TOP_BAR_X)).abs() < 1.0,
             "tools right={} expected {}",
             tools[0] + tools[2],
-            1920.0 - GAP
+            1920.0 - TOP_BAR_X
         );
+        let (search, _) = rt.presented("search-capsule").expect("search-capsule");
+        assert!(
+            (search[0] - TOP_BAR_X).abs() < 0.5,
+            "search x={}",
+            search[0]
+        );
+        assert!(
+            (search[1] - TOP_BAR_CAPSULE_Y).abs() < 0.5,
+            "search y={}",
+            search[1]
+        );
+        assert!((search[2] - 200.0).abs() < 0.5, "search w={}", search[2]);
     }
 
     #[test]
@@ -1861,7 +1872,64 @@ mod tests {
     }
 
     #[test]
-    fn nav_capsule_centered_at_react_width_on_1080p() {
+    fn rooms_draw_no_outlined_shapes() {
+        use crate::pc_state::SettingsSection;
+        use crate::settings_shell::tests::{app_settings, discord_settings};
+        use rune::render::KIND_RECT;
+        let room = |room: Room| {
+            let mut s = AppState::with_demo_games();
+            if room == Room::Discord {
+                s.discord = crate::discord_state::DiscordState::demo();
+            }
+            s.switch_room(room);
+            s
+        };
+        let scenes = [
+            ("library", room(Room::Library)),
+            ("store", room(Room::Store)),
+            ("discord", room(Room::Discord)),
+            ("music", room(Room::Music)),
+            ("devices", room(Room::Devices)),
+            ("exo-ai", room(Room::ExoAi)),
+            ("apps", room(Room::Apps)),
+            ("settings", app_settings(SettingsSection::General)),
+            (
+                "discord-settings",
+                discord_settings(crate::discord_state::DiscordSettingsPage::Chat),
+            ),
+        ];
+        let mut offenders = Vec::new();
+        for (name, state) in scenes {
+            let mut rt = Runtime::new(state, view, (1440.0, 900.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            for inst in &rt.instances {
+                let width = inst.params[0];
+                if inst.params[1] != KIND_RECT || width <= 0.0 || inst.border[3] <= 0.01 {
+                    continue;
+                }
+                let cutout = [BG.r, BG.g, BG.b]
+                    .iter()
+                    .zip(inst.border)
+                    .all(|(want, got)| (want - got).abs() < 0.01);
+                let ring = width >= 1.9 && inst.border[3] >= 0.99;
+                let divider = inst.uv.iter().any(|w| *w > 0.0) && inst.uv.contains(&0.0);
+                if !cutout && !ring && !divider {
+                    offenders.push((name, inst.rect, width, inst.border));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "only dividers, cutouts and solid selection or speaking rings may draw a line around a shape: {offenders:?}"
+        );
+    }
+
+    #[test]
+    fn nav_capsule_is_centered_words_only_on_1080p() {
         let mut rt = Runtime::new(
             AppState::default(),
             view,
@@ -1876,10 +1944,20 @@ mod tests {
             "nav center_x={center_x} expected ~960"
         );
         assert!(
-            nav[2] >= 624.0 && nav[2] <= 648.0,
-            "nav width={} expected ~636",
+            nav[2] >= 440.0 && nav[2] <= 540.0,
+            "nav width={} expected words-only tabs (~489)",
             nav[2]
         );
+        assert!((nav[1] - TOP_BAR_CAPSULE_Y).abs() < 0.5, "nav y={}", nav[1]);
+        assert!((nav[3] - TOP_BAR_CAPSULE_H).abs() < 0.5, "nav h={}", nav[3]);
+        for room in Room::NAV_TABS {
+            let (tab, _) = rt.presented(room.key()).expect("nav tab");
+            assert!(
+                (tab[3] - TOP_TAB_H).abs() < 0.5,
+                "{room:?} tab h={}",
+                tab[3]
+            );
+        }
     }
 
     #[test]
@@ -2275,7 +2353,7 @@ mod tests {
             .presented("top-bar-drag-strip")
             .unwrap_or_else(|| panic!("{label}: top-bar-drag-strip must be present when hidden"));
         assert!(
-            drag_rect[1].abs() < 0.5 && (drag_rect[3] - exo_kit::TITLEBAR_HEIGHT).abs() < 0.5,
+            drag_rect[1].abs() < 0.5 && (drag_rect[3] - exo_kit::TOP_BAR_H).abs() < 0.5,
             "{label}: drag strip rect={drag_rect:?}"
         );
         assert!(
@@ -2369,6 +2447,11 @@ mod tests {
         assert!(
             rt.presented("top-bar").is_some(),
             "{label}: top-bar must return immediately when surface closes"
+        );
+        advance_seconds(&mut rt, 0.5);
+        assert!(
+            rt.presented("top-bar").is_some(),
+            "{label}: top-bar stays once the surface is closed"
         );
         assert!(
             rt.wake_deadline().is_none(),
@@ -2719,7 +2802,7 @@ mod tests {
     }
 
     fn render_topbar_autohide_proof_inner() {
-        use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
+        use rune::render::{Gpu, Offscreen};
         use std::path::PathBuf;
 
         let out_dir = PathBuf::from(std::env::var("EXO_PROOF_DIR").unwrap_or_else(|_| {
@@ -2732,7 +2815,7 @@ mod tests {
         std::fs::create_dir_all(&out_dir).expect("create proof dir");
 
         let gpu = Gpu::headless();
-        let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut render_pair = |prefix: &str, state: AppState| {
             let (w, h) = (1920u32, 1080u32);
@@ -2742,8 +2825,7 @@ mod tests {
                 (w as f32, h as f32),
                 Env::new(true, 1.0),
             );
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.poll = Some(|st: &mut AppState, now: f64, tx: &mut rune::Tx| {
                 st.tick_shell_heartbeat(now, tx)
             });
@@ -2847,8 +2929,7 @@ mod tests {
                 ..Default::default()
             });
             let mut rt = Runtime::new(st, super::view, (w as f32, h as f32), Env::new(true, 1.0));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.settle_all();
             rt.frame(1.0 / 60.0);
@@ -2901,8 +2982,7 @@ mod tests {
             imm_zoom.media.music_volume = 0.75;
             imm_zoom.media.music_volume_known = true;
             let mut rt = Runtime::new(imm_zoom, super::view, (lw, lh), Env::new(true, scale));
-            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-            rt.set_glass_policy(rune::GlassPolicy::Glass);
+            exo_kit::proof::as_window(&mut rt);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();

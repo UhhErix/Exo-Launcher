@@ -16,8 +16,8 @@ use exo_hid_devices::{
     dev_mock_devices,
 };
 use exo_kit::{
-    BadgeTone, Btn, Chip, FG, ListRow, ROW_CONTROL_GAP, ROW_PAD_X, ROW_PAD_Y, chip_row, controls,
-    fg_faint, icon_mouse, list_card, status_badge, type_control,
+    Btn, CONTROL_GAP, Chip, FG, INSET_X, ListRow, ROW_PAD_Y, Tone, chip_row, controls, fg_tertiary,
+    icon_mouse, list_section, status_text, type_control,
 };
 use exo_rpc::{
     ActionResult, METHOD_MOUSE_PROFILES_GET, METHOD_MOUSE_PROFILES_SET, MouseDataReply,
@@ -439,7 +439,7 @@ fn mouse_row(label: impl Into<String>, detail: Option<impl Into<String>>, contro
 }
 
 fn mouse_panel_block(child: El) -> El {
-    col().w_full().px(ROW_PAD_X).py(ROW_PAD_Y).child(child)
+    col().w_full().px(INSET_X).py(ROW_PAD_Y).child(child)
 }
 
 pub(crate) fn mouse_page(
@@ -464,7 +464,7 @@ pub(crate) fn mouse_page(
                 status: status_line,
                 media: device_hero_media(
                     None,
-                    icon_mouse(56.0, fg_faint()),
+                    icon_mouse(56.0, fg_tertiary()),
                     Some(format!("device-media-{}", dev.id)),
                 ),
                 stats: Vec::new(),
@@ -492,7 +492,7 @@ pub(crate) fn mouse_page(
             .and_then(|u| s.device_image(u, scale));
     let media = device_hero_media(
         hero_img,
-        icon_mouse(56.0, fg_faint()),
+        icon_mouse(56.0, fg_tertiary()),
         Some(format!("device-media-{}", dev.id)),
     );
 
@@ -522,13 +522,13 @@ pub(crate) fn mouse_page(
 
     if let Some(ref err) = ui.write_error {
         col_a.push(
-            list_card(
+            list_section(
                 None,
                 None,
                 vec![
                     ListRow::new("Changes paused")
                         .error(Some(err.clone()))
-                        .control(Btn::secondary("mouse-clear-err", "Dismiss").on_press(
+                        .control(Btn::quiet("mouse-clear-err", "Dismiss").on_press(
                             |s: &mut AppState| {
                                 s.pc.mouse_ui.write_error = None;
                             },
@@ -547,12 +547,12 @@ pub(crate) fn mouse_page(
             "Updated"
         };
         col_a.push(
-            list_card(
+            list_section(
                 None,
                 None,
                 vec![
                     ListRow::new(note.clone())
-                        .control(status_badge(badge_label.into(), BadgeTone::Good))
+                        .control(status_text(badge_label.into(), Tone::Good))
                         .build(),
                 ],
             )
@@ -576,7 +576,7 @@ pub(crate) fn mouse_page(
                 mouse_row(
                     "Preview supported models",
                     Some("Try mouse settings without changing connected hardware."),
-                    status_badge("Preview".into(), BadgeTone::Neutral),
+                    status_text("Preview".into(), Tone::Neutral),
                 ),
                 mouse_panel_block(model_chips),
             ],
@@ -611,7 +611,7 @@ pub(crate) fn mouse_page(
                     .apply_edit(Instant::now(), WritePersistence::CommitFlash, |_| {});
                 s.persist_mouse_profiles_to_host();
             }),
-        Btn::secondary("mouse-reset", "Reset").on_press(|s: &mut AppState| {
+        Btn::quiet("mouse-reset", "Reset").on_press(|s: &mut AppState| {
             s.pc.mouse_ui
                 .activate_named_profile("profile-default", Instant::now());
         }),
@@ -647,10 +647,10 @@ pub(crate) fn mouse_page(
     let dpi_controls = row()
         .w_full()
         .flex_wrap()
-        .gap(ROW_CONTROL_GAP)
+        .gap(CONTROL_GAP)
         .center_y()
         .child(
-            Btn::secondary("mouse-dpi-minus-big", "−200")
+            Btn::quiet("mouse-dpi-minus-big", "−200")
                 .aria_label("Decrease DPI by 200")
                 .compact()
                 .disabled(at_min_dpi)
@@ -665,7 +665,7 @@ pub(crate) fn mouse_page(
                 }),
         )
         .child(
-            Btn::secondary("mouse-dpi-minus", format!("−{step}"))
+            Btn::quiet("mouse-dpi-minus", format!("−{step}"))
                 .aria_label(format!("Decrease DPI by {step}"))
                 .compact()
                 .disabled(at_min_dpi)
@@ -685,7 +685,7 @@ pub(crate) fn mouse_page(
                 .color(FG),
         )
         .child(
-            Btn::secondary("mouse-dpi-plus", format!("+{step}"))
+            Btn::quiet("mouse-dpi-plus", format!("+{step}"))
                 .aria_label(format!("Increase DPI by {step}"))
                 .compact()
                 .disabled(at_max_dpi)
@@ -700,7 +700,7 @@ pub(crate) fn mouse_page(
                 }),
         )
         .child(
-            Btn::secondary("mouse-dpi-plus-big", "+200")
+            Btn::quiet("mouse-dpi-plus-big", "+200")
                 .aria_label("Increase DPI by 200")
                 .compact()
                 .disabled(at_max_dpi)
@@ -726,9 +726,9 @@ pub(crate) fn mouse_page(
         row()
             .w_full()
             .justify_end()
-            .gap(ROW_CONTROL_GAP)
+            .gap(CONTROL_GAP)
             .child(
-                Btn::secondary("mouse-dpi-add", "Add stage")
+                Btn::quiet("mouse-dpi-add", "Add stage")
                     .compact()
                     .disabled(!can_add_stage)
                     .on_press(|s: &mut AppState| {
@@ -747,7 +747,7 @@ pub(crate) fn mouse_page(
                     }),
             )
             .child(
-                Btn::secondary("mouse-dpi-remove", "Remove stage")
+                Btn::quiet("mouse-dpi-remove", "Remove stage")
                     .compact()
                     .disabled(!can_remove_stage)
                     .on_press(|s: &mut AppState| {
@@ -877,7 +877,7 @@ pub(crate) fn mouse_page(
             "Sensor rotation",
             Some("Compensates for natural wrist tilt (−30° to +30°)."),
             controls(vec![
-                Btn::secondary("mouse-rot-minus", "−1°")
+                Btn::quiet("mouse-rot-minus", "−1°")
                     .aria_label("Decrease sensor rotation by one degree")
                     .compact()
                     .disabled(deg <= caps.rotation_min_deg)
@@ -889,7 +889,7 @@ pub(crate) fn mouse_page(
                         );
                     }),
                 text(format!("{deg:+}°")).font(type_control()).color(FG),
-                Btn::secondary("mouse-rot-plus", "+1°")
+                Btn::quiet("mouse-rot-plus", "+1°")
                     .aria_label("Increase sensor rotation by one degree")
                     .compact()
                     .disabled(deg >= caps.rotation_max_deg)
@@ -910,7 +910,7 @@ pub(crate) fn mouse_page(
             "Click delay",
             Some("Helps prevent accidental double-clicks."),
             controls(vec![
-                Btn::secondary("mouse-deb-minus", "−1 ms")
+                Btn::quiet("mouse-deb-minus", "−1 ms")
                     .aria_label("Decrease click delay by one millisecond")
                     .compact()
                     .disabled(ms <= caps.debounce_min_ms)
@@ -922,7 +922,7 @@ pub(crate) fn mouse_page(
                         );
                     }),
                 text(format!("{ms} ms")).font(type_control()).color(FG),
-                Btn::secondary("mouse-deb-plus", "+1 ms")
+                Btn::quiet("mouse-deb-plus", "+1 ms")
                     .aria_label("Increase click delay by one millisecond")
                     .compact()
                     .disabled(ms >= caps.debounce_max_ms)
@@ -1008,12 +1008,12 @@ pub(crate) fn mouse_page(
     let mut auto_rows = vec![mouse_row(
         "Automatic profile switching",
         Some("Switches your mouse profile when a linked game comes into focus."),
-        status_badge(
+        status_text(
             format!("{rule_count} {rule_word}"),
             if rule_count > 0 {
-                BadgeTone::Good
+                Tone::Good
             } else {
-                BadgeTone::Neutral
+                Tone::Neutral
             },
         ),
     )];
@@ -1042,7 +1042,7 @@ pub(crate) fn mouse_page(
             );
         }
         row_actions.push(
-            Btn::secondary(format!("mouse-rule-del-{}", rule.id), "Remove")
+            Btn::quiet(format!("mouse-rule-del-{}", rule.id), "Remove")
                 .compact()
                 .on_press(move |s: &mut AppState| {
                     s.pc.mouse_ui.remove_game_rule(&gid_remove);
@@ -1062,16 +1062,16 @@ pub(crate) fn mouse_page(
                 .w_full()
                 .justify_between()
                 .center_y()
-                .gap(ROW_CONTROL_GAP)
+                .gap(CONTROL_GAP)
                 .child(
-                    Btn::secondary("mouse-auto-desktop", "Return to desktop")
+                    Btn::quiet("mouse-auto-desktop", "Return to desktop")
                         .compact()
                         .on_press(|s: &mut AppState| {
                             s.pc.mouse_ui.simulate_game_focus(None);
                         }),
                 )
                 .child(
-                    Btn::secondary("mouse-rule-add-apex", "Link Apex Legends")
+                    Btn::quiet("mouse-rule-add-apex", "Link Apex Legends")
                         .compact()
                         .on_press(|s: &mut AppState| {
                             s.pc.mouse_ui
@@ -1085,10 +1085,10 @@ pub(crate) fn mouse_page(
 
     let mut diag_rows = Vec::new();
     let port_tone = match active.usb_topology.port_class {
-        UsbPortClass::CpuDirect => BadgeTone::Good,
-        UsbPortClass::Chipset => BadgeTone::Warn,
-        UsbPortClass::ExternalHub => BadgeTone::Bad,
-        UsbPortClass::Unknown => BadgeTone::Neutral,
+        UsbPortClass::CpuDirect => Tone::Good,
+        UsbPortClass::Chipset => Tone::Warn,
+        UsbPortClass::ExternalHub => Tone::Bad,
+        UsbPortClass::Unknown => Tone::Neutral,
     };
     let port_label = match active.usb_topology.port_class {
         UsbPortClass::CpuDirect => "CPU-direct USB",
@@ -1099,27 +1099,24 @@ pub(crate) fn mouse_page(
     diag_rows.push(mouse_row(
         "USB port",
         active.usb_topology.warning.clone(),
-        status_badge(port_label.into(), port_tone),
+        status_text(port_label.into(), port_tone),
     ));
 
     if let Some(ref poll) = ui.last_polling {
         let tone = match poll.health {
-            PollingHealth::Good => BadgeTone::Good,
-            PollingHealth::Warn => BadgeTone::Warn,
-            PollingHealth::Bad => BadgeTone::Bad,
+            PollingHealth::Good => Tone::Good,
+            PollingHealth::Warn => Tone::Warn,
+            PollingHealth::Bad => Tone::Bad,
         };
         let desc = format!(
             "{} Hz measured · {:.1}% jitter",
             format_thousands(poll.measured_hz.round() as usize),
             poll.jitter_pct
         );
-        let mut poll_controls = vec![status_badge(
-            format!("{:.1}% jitter", poll.jitter_pct),
-            tone,
-        )];
+        let mut poll_controls = vec![status_text(format!("{:.1}% jitter", poll.jitter_pct), tone)];
         if is_standalone {
             poll_controls.push(
-                Btn::secondary("mouse-poll-remeasure", "Measure")
+                Btn::quiet("mouse-poll-remeasure", "Measure")
                     .compact()
                     .on_press(|s: &mut AppState| {
                         s.pc.mouse_ui.run_mock_polling_sample();
@@ -1137,10 +1134,7 @@ pub(crate) fn mouse_page(
         diag_rows.push(mouse_row(
             "USB interrupt core",
             Some("Keeps mouse input on a dedicated processor core."),
-            status_badge(
-                format!("Core {}", plan.recommended_logical_cpu),
-                BadgeTone::Good,
-            ),
+            status_text(format!("Core {}", plan.recommended_logical_cpu), Tone::Good),
         ));
     }
 
@@ -1148,7 +1142,7 @@ pub(crate) fn mouse_page(
         diag_rows.push(mouse_row(
             format!("{suite} not needed"),
             Some("Exo talks to this mouse directly with no extra background app."),
-            status_badge("Built in".into(), BadgeTone::Good),
+            status_text("Built in".into(), Tone::Good),
         ));
     }
 

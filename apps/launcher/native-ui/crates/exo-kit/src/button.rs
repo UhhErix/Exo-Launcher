@@ -1,125 +1,153 @@
-use crate::glass::{ExoGlass, apply_glass};
+use crate::material::{Ground, Material, material};
 use crate::tokens::{
-    ACTIVITY_PERIOD, BTN_GAP, BTN_H, BTN_H_COMPACT, BTN_PAD_X, BTN_PAD_X_COMPACT, CHIP_GAP, CHIP_H,
-    CHIP_PAD_X, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, ICON_BTN_SIZE,
-    ICON_BTN_SIZE_COMPACT, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, SPRING_BASE, SPRING_QUICK,
-    TRANSPARENT, bad, control_border, danger_armed_hover_fill, danger_armed_press_fill,
-    danger_hover_fill, danger_press_fill, focus_ring_color, glass_still_control_fill, hover_fill,
-    pill_icon_pad, pill_pad_x, pressed_fill, primary_hover_fill, primary_press_fill, type_control,
+    ACTIVITY_PERIOD, CONTROL_GAP, CONTROL_H, CONTROL_H_COMPACT, CONTROL_H_HERO, CONTROL_ICON_GAP,
+    CONTROL_PAD_X, CONTROL_PAD_X_COMPACT, CONTROL_PAD_X_HERO, DISABLED_ALPHA, FG,
+    FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG,
+    PRIMARY_HERO_PAD_X, RADIUS_PILL, RADIUS_TAG, TAG_H, TRANSPARENT, bad, chip_on_glass,
+    fg_on_art_faint, fg_tertiary, focus_ring_color, hover_fill, pressed_fill, primary_hover_fill,
+    primary_press_fill, tag_fill, type_control, type_control_hero, type_detail, type_tag,
 };
-use rune::{Color, Cursor, El, LoopSpec, Tx, el, row, text};
+use rune::{Color, Cursor, El, LoopSpec, Shape, Tx, canvas, el, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BtnKind {
     Primary,
-    Secondary,
-    Danger,
     Quiet,
+    Plain,
+    Destructive,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BtnSize {
     Standard,
+    Hero,
     Compact,
 }
 
 impl BtnSize {
     pub const fn height(self) -> f32 {
         match self {
-            Self::Standard => BTN_H,
-            Self::Compact => BTN_H_COMPACT,
+            Self::Standard => CONTROL_H,
+            Self::Hero => CONTROL_H_HERO,
+            Self::Compact => CONTROL_H_COMPACT,
         }
     }
 
     pub const fn pad_x(self) -> f32 {
         match self {
-            Self::Standard => BTN_PAD_X,
-            Self::Compact => BTN_PAD_X_COMPACT,
+            Self::Standard => CONTROL_PAD_X,
+            Self::Hero => CONTROL_PAD_X_HERO,
+            Self::Compact => CONTROL_PAD_X_COMPACT,
         }
     }
 
     pub const fn icon_size(self) -> f32 {
         match self {
-            Self::Standard => ICON_BTN_SIZE,
-            Self::Compact => ICON_BTN_SIZE_COMPACT,
+            Self::Hero => 18.0,
+            _ => 16.0,
         }
     }
 
-    pub const fn spinner_size(self) -> f32 {
+    pub fn font(self) -> rune::TextStyle {
         match self {
-            Self::Standard => 14.0,
-            Self::Compact => 12.0,
+            Self::Hero => type_control_hero(),
+            _ => type_control(),
         }
     }
 }
 
 pub fn spinner(key: impl Into<String>, size: f32, color: Color) -> El {
-    let dot = (size * 0.22).clamp(2.5, 3.5);
+    let w = (size * 0.12).clamp(1.5, 2.5);
+    let ring = |from: f32, to: f32| -> Vec<[f32; 2]> {
+        let steps = 24;
+        (0..=steps)
+            .map(|i| {
+                let t = from + (to - from) * i as f32 / steps as f32;
+                let r = 12.0 - w * 12.0 / size;
+                [12.0 + r * t.cos(), 12.0 + r * t.sin()]
+            })
+            .collect()
+    };
+    let tau = std::f32::consts::TAU;
+    let track = Shape::new().view_box(24.0, 24.0).stroke(
+        ring(0.0, tau),
+        w * 24.0 / size,
+        color.alpha(0.22),
+    );
+    let arc = Shape::new().view_box(24.0, 24.0).stroke(
+        ring(-tau * 0.25, tau * 0.05),
+        w * 24.0 / size,
+        color,
+    );
     el().key(key)
         .size(size, size)
+        .child(canvas(track).size(size, size).absolute(0.0, 0.0))
         .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(size * 0.5)
-                .border(1.5, color.alpha(0.24)),
-        )
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            el().absolute(0.0, 0.0)
+                .size(size, size)
                 .looping(LoopSpec::rotation(f64::from(ACTIVITY_PERIOD)))
-                .child(
-                    el().pin(Some((size - dot) * 0.5), Some(0.0), None, None)
-                        .size(dot, dot)
-                        .radius(dot * 0.5)
-                        .fill(color),
-                ),
+                .child(canvas(arc).size(size, size)),
         )
 }
 
-fn button_ink(kind: BtnKind, armed: bool) -> Color {
+fn ink(kind: BtnKind) -> Color {
     match kind {
         BtnKind::Primary => PRIMARY_FG,
-        BtnKind::Secondary | BtnKind::Quiet => FG,
-        BtnKind::Danger if armed => PRIMARY_FG,
-        BtnKind::Danger => bad(),
+        BtnKind::Quiet | BtnKind::Plain => FG,
+        BtnKind::Destructive => bad(),
     }
 }
 
-fn apply_button_surface(
-    node: El,
-    kind: BtnKind,
-    glass: bool,
-    armed: bool,
-    interactive: bool,
-) -> El {
+fn surface(node: El, kind: BtnKind, ground: Ground, interactive: bool) -> El {
     let styled = match kind {
         BtnKind::Primary => node.fill(FG),
-        BtnKind::Secondary if glass => apply_glass(node, ExoGlass::Control),
-        BtnKind::Secondary => node
-            .fill(glass_still_control_fill())
-            .border(1.0, control_border()),
-        BtnKind::Danger if armed => node.fill(bad()),
-        BtnKind::Danger if glass => apply_glass(node, ExoGlass::Control),
-        BtnKind::Danger => node
-            .fill(glass_still_control_fill())
-            .border(1.0, control_border()),
-        BtnKind::Quiet => node.fill(TRANSPARENT),
+        BtnKind::Quiet | BtnKind::Destructive => material(node, Material::Control, ground),
+        BtnKind::Plain => node.fill(TRANSPARENT),
     };
     if !interactive {
         return styled;
     }
     let (hover, press) = match kind {
         BtnKind::Primary => (primary_hover_fill(), primary_press_fill()),
-        BtnKind::Secondary | BtnKind::Quiet => (hover_fill(), pressed_fill()),
-        BtnKind::Danger if armed => (danger_armed_hover_fill(), danger_armed_press_fill()),
-        BtnKind::Danger => (danger_hover_fill(), danger_press_fill()),
+        BtnKind::Quiet | BtnKind::Destructive => (ground.control_hover(), ground.control_pressed()),
+        BtnKind::Plain => (hover_fill(), pressed_fill()),
     };
-    let mut out = styled
+    let out = styled
         .hover(hover)
         .press(press)
-        .hover_motion(SPRING_QUICK, SPRING_BASE);
-    if kind == BtnKind::Quiet {
-        out = out.focus_fill(hover_fill());
+        .hover_motion(MOTION_IN, MOTION_OUT);
+    if kind == BtnKind::Plain {
+        out.focus_fill(hover_fill())
+    } else {
+        out
     }
-    out
+}
+
+fn interaction(node: El, interactive: bool, busy: bool, disabled: bool) -> El {
+    let mut node = node
+        .hit()
+        .disabled(!interactive)
+        .focusable(interactive)
+        .cursor(if interactive {
+            Cursor::Pointer
+        } else {
+            Cursor::NotAllowed
+        })
+        .motion(MOTION_OUT);
+    if busy {
+        node = node.busy(true);
+    }
+    if interactive {
+        node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
+            FOCUS_RING_WIDTH,
+            FOCUS_RING_OFFSET,
+            focus_ring_color(),
+        )
+    } else if disabled && !busy {
+        node.opacity(DISABLED_ALPHA)
+    } else {
+        node
+    }
 }
 
 pub struct Btn {
@@ -129,8 +157,8 @@ pub struct Btn {
     label: String,
     aria_label: Option<String>,
     icon: Option<El>,
-    glass: bool,
-    armed: bool,
+    trailing: Option<El>,
+    ground: Ground,
     disabled: bool,
     busy: bool,
     checked: Option<bool>,
@@ -146,8 +174,8 @@ impl Btn {
             label: label.into(),
             aria_label: None,
             icon: None,
-            glass: false,
-            armed: false,
+            trailing: None,
+            ground: Ground::Void,
             disabled: false,
             busy: false,
             checked: None,
@@ -159,16 +187,16 @@ impl Btn {
         Self::new(BtnKind::Primary, key, label)
     }
 
-    pub fn secondary(key: impl Into<String>, label: impl Into<String>) -> Self {
-        Self::new(BtnKind::Secondary, key, label)
-    }
-
-    pub fn danger(key: impl Into<String>, label: impl Into<String>) -> Self {
-        Self::new(BtnKind::Danger, key, label)
-    }
-
     pub fn quiet(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self::new(BtnKind::Quiet, key, label)
+    }
+
+    pub fn plain(key: impl Into<String>, label: impl Into<String>) -> Self {
+        Self::new(BtnKind::Plain, key, label)
+    }
+
+    pub fn destructive(key: impl Into<String>, label: impl Into<String>) -> Self {
+        Self::new(BtnKind::Destructive, key, label)
     }
 
     pub fn size(mut self, size: BtnSize) -> Self {
@@ -176,9 +204,12 @@ impl Btn {
         self
     }
 
-    pub fn compact(mut self) -> Self {
-        self.size = BtnSize::Compact;
-        self
+    pub fn hero(self) -> Self {
+        self.size(BtnSize::Hero)
+    }
+
+    pub fn compact(self) -> Self {
+        self.size(BtnSize::Compact)
     }
 
     pub fn icon(mut self, icon: El) -> Self {
@@ -191,14 +222,18 @@ impl Btn {
         self
     }
 
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
+    pub fn trailing(mut self, trailing: El) -> Self {
+        self.trailing = Some(trailing);
         self
     }
 
-    pub fn armed(mut self, armed: bool) -> Self {
-        self.armed = armed;
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
+    }
+
+    pub fn on_art(self, over_art: bool) -> Self {
+        self.ground(Ground::from_media(over_art))
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -226,80 +261,56 @@ impl Btn {
         self
     }
 
+    fn interactive(&self) -> bool {
+        !self.disabled && !self.busy
+    }
+
     pub fn build(self) -> El {
-        let interactive = !self.disabled && !self.busy;
-        let ink = button_ink(self.kind, self.armed);
-        let aria = self.aria_label.unwrap_or_else(|| self.label.clone());
-        let has_leading_icon = !self.busy && self.icon.is_some();
-        let pill_h = self.size.height();
-        let pill_pad = self.size.pad_x();
-        let pill_icon = self.size.icon_size();
+        let interactive = self.interactive();
+        let ink = ink(self.kind);
+        let h = self.size.height();
+        let pad = if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
+            PRIMARY_HERO_PAD_X
+        } else {
+            self.size.pad_x()
+        };
+        let lead = self.busy || self.icon.is_some();
         let mut node = row()
             .key(self.key.clone())
             .role("button")
-            .label(aria)
-            .h(pill_h)
-            .px(pill_pad_x(pill_h, pill_pad))
-            .gap(BTN_GAP)
+            .label(self.aria_label.unwrap_or_else(|| self.label.clone()))
+            .h(h)
+            .pl(if lead { pad - 3.0 } else { pad })
+            .pr(pad)
+            .gap(CONTROL_ICON_GAP)
             .justify_center()
             .center_y()
-            .radius(RADIUS_PILL)
-            .hit()
-            .disabled(!interactive)
-            .focusable(interactive)
-            .cursor(if interactive {
-                Cursor::Pointer
-            } else {
-                Cursor::NotAllowed
-            })
-            .motion(SPRING_QUICK);
-
-        if self.busy {
-            node = node.busy(true);
-        }
+            .radius(RADIUS_PILL);
         if let Some(on) = self.checked {
             node = node.checked(on);
         }
         if let Some(open) = self.expanded {
             node = node.expanded(open);
         }
-        if interactive {
-            node = node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
-                FOCUS_RING_WIDTH,
-                FOCUS_RING_OFFSET,
-                focus_ring_color(),
-            );
-        } else if self.disabled && !self.busy {
-            node = node.opacity(DISABLED_ALPHA);
-        }
-
-        node = apply_button_surface(node, self.kind, self.glass, self.armed, interactive);
-
-        if has_leading_icon {
-            node = node.pl(pill_icon_pad(pill_h, pill_icon));
-        }
-
+        node = interaction(node, interactive, self.busy, self.disabled);
+        node = surface(node, self.kind, self.ground, interactive);
         if self.busy {
-            node = node.child(spinner(
-                format!("{}-spinner", self.key),
-                self.size.spinner_size(),
-                ink,
-            ));
+            node = node.child(spinner(format!("{}-spinner", self.key), 14.0, ink));
         } else if let Some(ic) = self.icon {
             node = node.child(ic);
         }
-
-        node.child(text(self.label).font(type_control()).color(ink))
+        node.child(text(self.label).font(self.size.font()).color(ink))
+            .children(self.trailing)
     }
 
     pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
-        let interactive = !self.disabled && !self.busy;
+        let interactive = self.interactive();
         let node = self.build();
         if interactive { node.on_press(f) } else { node }
     }
 
     pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        let interactive = !self.disabled && !self.busy;
+        let interactive = self.interactive();
         let node = self.build();
         if interactive {
             node.on_press_tx(f)
@@ -309,40 +320,34 @@ impl Btn {
     }
 }
 
-pub fn btn(kind: BtnKind, key: impl Into<String>, label: impl Into<String>) -> Btn {
-    Btn::new(kind, key, label)
-}
-
 pub struct IconBtn {
     kind: BtnKind,
-    size: BtnSize,
-    custom_size: Option<f32>,
+    size: f32,
     key: String,
     label: String,
     icon: El,
-    glass: bool,
-    armed: bool,
+    ground: Ground,
     disabled: bool,
     busy: bool,
     checked: Option<bool>,
     expanded: Option<bool>,
+    tooltip: bool,
 }
 
 impl IconBtn {
     pub fn new(kind: BtnKind, key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
         Self {
             kind,
-            size: BtnSize::Standard,
-            custom_size: None,
+            size: CONTROL_H,
             key: key.into(),
             label: label.into(),
             icon,
-            glass: false,
-            armed: false,
+            ground: Ground::Void,
             disabled: false,
             busy: false,
             checked: None,
             expanded: None,
+            tooltip: true,
         }
     }
 
@@ -350,45 +355,39 @@ impl IconBtn {
         Self::new(BtnKind::Primary, key, label, icon)
     }
 
-    pub fn secondary(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
-        Self::new(BtnKind::Secondary, key, label, icon)
-    }
-
-    pub fn danger(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
-        Self::new(BtnKind::Danger, key, label, icon)
-    }
-
     pub fn quiet(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
         Self::new(BtnKind::Quiet, key, label, icon)
     }
 
+    pub fn plain(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
+        Self::new(BtnKind::Plain, key, label, icon)
+    }
+
+    pub fn destructive(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
+        Self::new(BtnKind::Destructive, key, label, icon)
+    }
+
     pub fn size(mut self, size: BtnSize) -> Self {
+        self.size = size.height();
+        self
+    }
+
+    pub fn compact(self) -> Self {
+        self.size(BtnSize::Compact)
+    }
+
+    pub fn size_px(mut self, size: f32) -> Self {
         self.size = size;
         self
     }
 
-    pub fn compact(mut self) -> Self {
-        self.size = BtnSize::Compact;
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
     }
 
-    pub fn size_px(mut self, size: f32) -> Self {
-        self.custom_size = Some(size);
-        self
-    }
-
-    pub(crate) fn custom_size(self, size: f32) -> Self {
-        self.size_px(size)
-    }
-
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
-        self
-    }
-
-    pub fn armed(mut self, armed: bool) -> Self {
-        self.armed = armed;
-        self
+    pub fn on_art(self, over_art: bool) -> Self {
+        self.ground(Ground::from_media(over_art))
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -411,29 +410,27 @@ impl IconBtn {
         self
     }
 
+    pub fn tooltip(mut self, show: bool) -> Self {
+        self.tooltip = show;
+        self
+    }
+
+    fn interactive(&self) -> bool {
+        !self.disabled && !self.busy
+    }
+
     pub fn build(self) -> El {
-        let interactive = !self.disabled && !self.busy;
-        let dim = self.custom_size.unwrap_or_else(|| self.size.icon_size());
-        let ink = button_ink(self.kind, self.armed);
+        let interactive = self.interactive();
+        let ink = ink(self.kind);
         let mut node = el()
             .key(self.key.clone())
             .role("button")
-            .label(self.label)
-            .size(dim, dim)
+            .label(self.label.clone())
+            .size(self.size, self.size)
             .center()
-            .radius(RADIUS_PILL)
-            .hit()
-            .disabled(!interactive)
-            .focusable(interactive)
-            .cursor(if interactive {
-                Cursor::Pointer
-            } else {
-                Cursor::NotAllowed
-            })
-            .motion(SPRING_QUICK);
-
-        if self.busy {
-            node = node.busy(true);
+            .radius(RADIUS_PILL);
+        if self.tooltip {
+            node = node.help(self.label);
         }
         if let Some(on) = self.checked {
             node = node.checked(on);
@@ -441,37 +438,23 @@ impl IconBtn {
         if let Some(open) = self.expanded {
             node = node.expanded(open);
         }
-        if interactive {
-            node = node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
-                FOCUS_RING_WIDTH,
-                FOCUS_RING_OFFSET,
-                focus_ring_color(),
-            );
-        } else if self.disabled && !self.busy {
-            node = node.opacity(DISABLED_ALPHA);
-        }
-
-        node = apply_button_surface(node, self.kind, self.glass, self.armed, interactive);
-
+        node = interaction(node, interactive, self.busy, self.disabled);
+        node = surface(node, self.kind, self.ground, interactive);
         if self.busy {
-            node.child(spinner(
-                format!("{}-spinner", self.key),
-                self.size.spinner_size(),
-                ink,
-            ))
+            node.child(spinner(format!("{}-spinner", self.key), 14.0, ink))
         } else {
             node.child(self.icon)
         }
     }
 
     pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
-        let interactive = !self.disabled && !self.busy;
+        let interactive = self.interactive();
         let node = self.build();
         if interactive { node.on_press(f) } else { node }
     }
 
     pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        let interactive = !self.disabled && !self.busy;
+        let interactive = self.interactive();
         let node = self.build();
         if interactive {
             node.on_press_tx(f)
@@ -481,24 +464,114 @@ impl IconBtn {
     }
 }
 
-pub fn icon_btn(
-    kind: BtnKind,
-    key: impl Into<String>,
-    label: impl Into<String>,
+pub struct ToolPill {
+    key: String,
+    label: String,
     icon: El,
-) -> IconBtn {
-    IconBtn::new(kind, key, label, icon)
+    count: Option<String>,
+    ground: Ground,
+    expanded: Option<bool>,
+    disabled: bool,
+}
+
+impl ToolPill {
+    pub fn new(key: impl Into<String>, label: impl Into<String>, icon: El) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            icon,
+            count: None,
+            ground: Ground::Void,
+            expanded: None,
+            disabled: false,
+        }
+    }
+
+    pub fn count(mut self, count: impl Into<String>) -> Self {
+        self.count = Some(count.into());
+        self
+    }
+
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
+        self
+    }
+
+    pub fn expanded(mut self, open: bool) -> Self {
+        self.expanded = Some(open);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn build(self) -> El {
+        let interactive = !self.disabled;
+        let aria = match &self.count {
+            Some(c) => format!("{} {c}", self.label),
+            None => self.label.clone(),
+        };
+        let count_ink = if self.ground.is_art() {
+            fg_on_art_faint()
+        } else {
+            fg_tertiary()
+        };
+        let mut node = row()
+            .key(self.key)
+            .role("button")
+            .label(aria)
+            .h(CONTROL_H)
+            .pl(12.0)
+            .pr(15.0)
+            .gap(7.0)
+            .center_y()
+            .radius(RADIUS_PILL);
+        if let Some(open) = self.expanded {
+            node = node.expanded(open);
+        }
+        node = interaction(node, interactive, false, self.disabled);
+        node = surface(node, BtnKind::Quiet, self.ground, interactive);
+        node.child(self.icon)
+            .child(text(self.label).font(type_control()).color(FG))
+            .children(self.count.map(|c| {
+                text(c)
+                    .font(rune::TextStyle {
+                        weight: 500.0,
+                        ..type_control()
+                    })
+                    .color(count_ink)
+            }))
+    }
+
+    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
+        let interactive = !self.disabled;
+        let node = self.build();
+        if interactive { node.on_press(f) } else { node }
+    }
+
+    pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        let interactive = !self.disabled;
+        let node = self.build();
+        if interactive {
+            node.on_press_tx(f)
+        } else {
+            node
+        }
+    }
 }
 
 pub struct Chip {
     key: String,
     label: String,
     aria_label: Option<String>,
+    count: Option<String>,
     active: bool,
     role: &'static str,
     icon: Option<El>,
     min_w: Option<f32>,
-    glass: bool,
+    ground: Ground,
     disabled: bool,
 }
 
@@ -508,11 +581,12 @@ impl Chip {
             key: key.into(),
             label: label.into(),
             aria_label: None,
+            count: None,
             active,
             role: "tab",
             icon: None,
             min_w: None,
-            glass: false,
+            ground: Ground::Void,
             disabled: false,
         }
     }
@@ -524,6 +598,11 @@ impl Chip {
 
     pub fn icon_opt(mut self, icon: Option<El>) -> Self {
         self.icon = icon;
+        self
+    }
+
+    pub fn count(mut self, count: impl Into<String>) -> Self {
+        self.count = Some(count.into());
         self
     }
 
@@ -542,9 +621,13 @@ impl Chip {
         self
     }
 
-    pub fn glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
+    pub fn ground(mut self, ground: Ground) -> Self {
+        self.ground = ground;
         self
+    }
+
+    pub fn on_art(self, over_art: bool) -> Self {
+        self.ground(Ground::from_media(over_art))
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -554,76 +637,65 @@ impl Chip {
 
     pub fn build(self) -> El {
         let interactive = !self.disabled;
-        let aria = self.aria_label.unwrap_or_else(|| self.label.clone());
+        let aria = self.aria_label.unwrap_or_else(|| match &self.count {
+            Some(c) => format!("{} {c}", self.label),
+            None => self.label.clone(),
+        });
         let mut node = row()
             .key(self.key)
             .role(self.role)
             .label(aria)
             .checked(self.active)
             .focus_selected(self.active)
-            .h(CHIP_H)
-            .px(pill_pad_x(CHIP_H, CHIP_PAD_X))
-            .gap(BTN_GAP)
+            .h(CONTROL_H)
+            .px(15.0)
+            .gap(7.0)
             .justify_center()
             .center_y()
-            .radius(RADIUS_PILL)
-            .hit()
-            .disabled(self.disabled)
-            .focusable(interactive)
-            .cursor(if interactive {
-                Cursor::Pointer
-            } else {
-                Cursor::NotAllowed
-            })
-            .motion(SPRING_QUICK);
-
+            .radius(RADIUS_PILL);
         if let Some(mw) = self.min_w {
             node = node.min_w(mw);
         }
-
-        if interactive {
-            node = node.press_on_down().press_scale(PRESS_SCALE).focus_ring(
-                FOCUS_RING_WIDTH,
-                FOCUS_RING_OFFSET,
-                focus_ring_color(),
-            );
+        node = interaction(node, interactive, false, self.disabled);
+        let (ink, count_ink) = if self.active {
+            (PRIMARY_FG, crate::tokens::chip_count_on_primary())
         } else {
-            node = node.opacity(DISABLED_ALPHA);
-        }
-
-        let ink = if self.active { PRIMARY_FG } else { FG };
-        node = if self.active {
-            let styled = node.fill(FG);
-            if interactive {
-                styled
-                    .hover(primary_hover_fill())
-                    .press(primary_press_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-            } else {
-                styled
-            }
-        } else {
-            let styled = if self.glass {
-                apply_glass(node, ExoGlass::Control)
-            } else {
-                node.fill(glass_still_control_fill())
-                    .border(1.0, control_border())
-            };
-            if interactive {
-                styled
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .hover_motion(SPRING_QUICK, SPRING_BASE)
-            } else {
-                styled
-            }
+            (
+                crate::tokens::chip_ink(),
+                if self.ground.is_art() {
+                    fg_on_art_faint()
+                } else {
+                    fg_tertiary()
+                },
+            )
         };
-
+        node = if self.active {
+            surface(node, BtnKind::Primary, self.ground, interactive)
+        } else if self.ground == Ground::Glass {
+            let styled = node.fill(chip_on_glass());
+            if interactive {
+                styled
+                    .hover(self.ground.control_hover())
+                    .press(self.ground.control_pressed())
+                    .hover_motion(MOTION_IN, MOTION_OUT)
+            } else {
+                styled
+            }
+        } else {
+            surface(node, BtnKind::Quiet, self.ground, interactive)
+        };
         if let Some(ic) = self.icon {
             node = node.child(ic);
         }
-
         node.child(text(self.label).font(type_control()).color(ink))
+            .children(self.count.map(|c| {
+                text(c)
+                    .font(rune::TextStyle {
+                        weight: 500.0,
+                        ..type_control()
+                    })
+                    .color(count_ink)
+            }))
     }
 
     pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
@@ -651,8 +723,31 @@ pub fn chip_row(chips: impl IntoIterator<Item = El>) -> El {
     row()
         .role("tablist")
         .focus_group()
-        .gap(CHIP_GAP)
+        .gap(CONTROL_GAP)
         .center_y()
         .flex_wrap()
         .children(chips)
+}
+
+pub fn discount_tag(percent: i32) -> El {
+    el().h(TAG_H)
+        .px(7.0)
+        .radius(RADIUS_TAG)
+        .center()
+        .fill(tag_fill())
+        .label(format!("{percent}% off"))
+        .child(
+            text(format!("-{}%", percent.abs()))
+                .font(type_tag())
+                .color(FG),
+        )
+}
+
+pub fn was_price(price: impl Into<String>) -> El {
+    let price = price.into();
+    let len = price.len();
+    text(price)
+        .font(type_detail())
+        .color(fg_tertiary())
+        .strike(0, len, Some(fg_tertiary()))
 }
