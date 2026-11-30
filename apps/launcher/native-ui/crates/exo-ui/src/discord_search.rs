@@ -508,9 +508,12 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             if offset > 0 {
                 let prev = offset.saturating_sub(25);
                 pager = pager.child(
-                    Btn::quiet("dc-search-prev", "Previous")
-                        .compact()
-                        .disabled(s.discord.chat.search_loading)
+                    IconBtn::quiet(
+                        "dc-search-prev",
+                        "Previous page",
+                        exo_kit::icon_chevron_left(16.0, FG),
+                    )
+                    .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
                 );
             } else {
@@ -524,9 +527,12 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
             if offset + 25 < total {
                 let next = offset + 25;
                 pager = pager.child(
-                    Btn::quiet("dc-search-next", "Next")
-                        .compact()
-                        .disabled(s.discord.chat.search_loading)
+                    IconBtn::quiet(
+                        "dc-search-next",
+                        "Next page",
+                        exo_kit::icon_chevron_right(16.0, FG),
+                    )
+                    .disabled(s.discord.chat.search_loading)
                         .on_press(move |s: &mut AppState| s.set_search_offset(next)),
                 );
             } else {

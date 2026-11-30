@@ -200,12 +200,25 @@ fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
         .child(
             IconBtn::quiet("tg-icon", "Camera", crate::icons::icon_video(16.0, FG))
                 .checked_icon(crate::icons::icon_video_filled(16.0, FG).key("tg-icon-twin"))
+                .selected_look()
                 .checked(s.on)
                 .on_press(|st: &mut ToggleProbe| st.on = !st.on),
         )
         .child(
+            IconBtn::plain("tg-state-only", "Favourite", crate::icons::icon_star(16.0, warn()))
+                .checked(s.on)
+                .build(),
+        )
+        .child(
+            Btn::quiet("tg-quiet-state-only", "Saved")
+                .icon(crate::icons::icon_check(16.0, good()).key("tg-saved-glyph"))
+                .checked(s.on)
+                .build(),
+        )
+        .child(
             Btn::quiet("tg-btn", "Pinned")
                 .icon(crate::icons::icon_pin(16.0, FG))
+                .selected_look()
                 .checked(s.on)
                 .build(),
         )
@@ -232,6 +245,18 @@ fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
     assert!(rt.state.on);
     assert_eq!(fill_of(&rt, "tg-icon"), FG, "on is the white selected fill");
     assert_eq!(fill_of(&rt, "tg-btn"), FG);
+    assert_eq!(
+        fill_of(&rt, "tg-state-only"),
+        TRANSPARENT,
+        "checked without selected_look is state only"
+    );
+    assert_eq!(fill_of(&rt, "tg-quiet-state-only"), control_fill());
+    let saved = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("tg-saved-glyph"))
+        .expect("saved glyph");
+    assert_eq!(saved.text_color, Some(good()), "a caller's icon colour is kept");
     let twin = rt
         .elements()
         .into_iter()
