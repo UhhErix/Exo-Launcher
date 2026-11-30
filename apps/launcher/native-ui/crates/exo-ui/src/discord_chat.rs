@@ -56,10 +56,9 @@ const COMPOSER_H: f32 = 50.0;
 const COMPOSER_PAD: f32 = 8.0;
 const TYPING_H: f32 = 26.0;
 pub(crate) const PICKER_BOTTOM: f32 = CHAT_PAD_B + TYPING_H + COMPOSER_H + 14.0;
-const HEADER_SEARCH_W: f32 = 200.0;
+pub(crate) const HEADER_SEARCH_W: f32 = 200.0;
 const TIMELINE_FADE_TOP: f32 = 40.0;
 const EMBED_W: f32 = 520.0;
-const EMBED_MAX_W: f32 = 560.0;
 const EMBED_PAD_TOP: f32 = 4.0;
 
 const QUICK_EMOJIS: &[(&str, &str)] = &[
@@ -1300,8 +1299,9 @@ fn embed_card(
 
     row()
         .key(format!("dc-embed-{msg_id}-{embed_idx}"))
-        .w(EMBED_W)
-        .max_w(EMBED_MAX_W)
+        .w_full()
+        .min_w(0.0)
+        .max_w(EMBED_W)
         .pt(EMBED_PAD_TOP)
         .child(inner)
 }
@@ -1951,8 +1951,9 @@ fn render_component_node(
                 ));
             }
             row()
-                .w(EMBED_W)
-                .max_w(EMBED_MAX_W)
+                .w_full()
+                .min_w(0.0)
+                .max_w(EMBED_W)
                 .pt(EMBED_PAD_TOP)
                 .child(inner)
         }
