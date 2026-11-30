@@ -107,7 +107,7 @@ fn props_btn(
     };
     builder
         .ground(if danger_armed {
-            Ground::Art
+            Ground::Void
         } else {
             Ground::Glass
         })
@@ -128,7 +128,7 @@ fn props_danger_btn(
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     Btn::destructive(key, label)
-        .ground(Ground::Art)
+        .ground(Ground::Void)
         .compact()
         .disabled(disabled)
         .on_press_tx(on_press)

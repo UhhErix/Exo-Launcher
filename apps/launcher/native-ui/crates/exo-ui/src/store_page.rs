@@ -2191,10 +2191,10 @@ impl AppState {
             return out;
         }
         if let Some(home) = &self.store_home {
-            if let Some(hero) = home
-                .hero
+            let hero_items = dedupe_tiles(&home.hero);
+            if let Some(hero) = hero_items
                 .get(self.store_hero_index)
-                .or_else(|| home.hero.first())
+                .or_else(|| hero_items.first())
             {
                 let _ = push_id(&hero.app_id);
             }
@@ -2587,7 +2587,7 @@ fn hero_errors(s: &AppState, facts: &PageFacts<'_>, offers: &[StoreOffer]) -> Ve
             Some(
                 Btn::quiet("sg-wishlist-retry", "Try again")
                     .compact()
-                    .ground(facts.ground)
+                    .ground(Ground::Void)
                     .busy(s.store_ext.wishlist_busy)
                     .on_press(move |s: &mut AppState| {
                         s.store_toggle_wishlist(tile.clone(), on);

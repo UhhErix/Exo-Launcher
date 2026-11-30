@@ -604,16 +604,18 @@ impl AppState {
             .cloned()
         {
             let mut images = self.images.borrow_mut();
-            for max_dim in [1920.0, 1440.0, 320.0] {
+            for max_dim in [1920.0, 1440.0, 600.0, 320.0] {
                 let dim = bucket_dim(max_dim);
                 let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&url));
                 images.remove(&key);
             }
             let thumb = thumb_of_screenshot(&url);
             if thumb != url {
-                let dim = bucket_dim(320.0);
-                let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&thumb));
-                images.remove(&key);
+                for max_dim in [600.0, 320.0] {
+                    let dim = bucket_dim(max_dim);
+                    let key = format!("rem:{}@{dim:.0}", remote_art::canonical_cache_key(&thumb));
+                    images.remove(&key);
+                }
             }
         }
         self.store_ext.screenshot_retry_seq = self.store_ext.screenshot_retry_seq.wrapping_add(1);

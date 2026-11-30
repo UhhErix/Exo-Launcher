@@ -197,7 +197,7 @@ impl Price {
         }
         let clean = price_text.filter(|s| !s.is_empty());
         let has_price = clean.is_some()
-            || (final_cents.is_some() && !(final_cents == Some(0) && initial.is_none()));
+            || final_cents.is_some_and(|c| c > 0 || (c == 0 && initial.is_some_and(|i| i > 0)));
         let now = has_price
             .then(|| {
                 clean
@@ -4911,5 +4911,41 @@ mod tests {
             }
         }
         assert_eq!(place, Some(serde_json::json!([2, 16])), "Trailer 2 of 16");
+    }
+
+    #[test]
+    fn unpriced_zero_zero_tile_is_not_shown_as_free() {
+        let coming_soon = StoreTile {
+            app_id: "990001".into(),
+            name: "Unpriced Game".into(),
+            final_cents: Some(0),
+            initial: Some(0),
+            discount: 0,
+            soon: true,
+            when: Some("2027".into()),
+            ..Default::default()
+        };
+        let price = Price::of_tile(&coming_soon);
+        assert!(price.is_empty(), "{price:?}");
+        assert_eq!(price.now, None);
+
+        let free_game = StoreTile {
+            free: true,
+            ..coming_soon.clone()
+        };
+        assert_eq!(Price::of_tile(&free_game).now.as_deref(), Some("Free"));
+
+        let giveaway = StoreTile {
+            final_cents: Some(0),
+            initial: Some(1999),
+            discount: 100,
+            currency: Some("USD".into()),
+            soon: false,
+            ..coming_soon
+        };
+        let giveaway_price = Price::of_tile(&giveaway);
+        assert_eq!(giveaway_price.now.as_deref(), Some("Free"));
+        assert_eq!(giveaway_price.was.as_deref(), Some("$19.99"));
+        assert_eq!(giveaway_price.discount, 100);
     }
 }
