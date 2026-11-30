@@ -4400,7 +4400,7 @@ mod tests {
                 &|s| {
                     s.push_rich_notice(RichNoticeSpec {
                         key_id: Some("proof-prog".into()),
-                        title: Some("Exo 0.2 beta".into()),
+                        title: Some("Exo 4.1.0".into()),
                         text: "Downloading · 64%".into(),
                         progress: Some(Some(0.64)),
                         sticky: Some(true),

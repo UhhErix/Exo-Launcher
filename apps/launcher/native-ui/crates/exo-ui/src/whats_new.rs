@@ -405,15 +405,10 @@ pub fn update_words(status: &str, percent: Option<f64>) -> (String, Option<f32>)
 
 pub fn version_label(version: &str) -> String {
     let shown = version.trim().trim_start_matches('v');
-    let core = shown.split(['+', '-']).next().unwrap_or(shown);
-    let mut parts = core.split('.').map(|part| part.parse::<u32>().ok());
-    match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(4), Some(minor)) => match parts.next().flatten().unwrap_or(0) {
-            0 => format!("0.{} beta", minor + 1),
-            patch => format!("0.{}.{patch} beta", minor + 1),
-        },
-        _ => shown.to_string(),
-    }
+    shown
+        .split_once('+')
+        .map_or(shown, |(core, _)| core)
+        .to_string()
 }
 
 pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
@@ -1536,11 +1531,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_label_names_the_4_line_as_the_beta_and_leaves_older_releases_alone() {
-        assert_eq!(version_label("4.0.0"), "0.1 beta");
-        assert_eq!(version_label("v4.0.0+16da8f0b"), "0.1 beta");
-        assert_eq!(version_label("4.0.2"), "0.1.2 beta");
-        assert_eq!(version_label("4.1.0-dev"), "0.2 beta");
+    fn version_label_is_the_real_version_without_the_v_or_the_build_metadata() {
+        assert_eq!(version_label("4.0.0"), "4.0.0");
+        assert_eq!(version_label("v4.0.0+16da8f0b"), "4.0.0");
+        assert_eq!(version_label(" 4.1.0\r\n"), "4.1.0");
+        assert_eq!(version_label("4.1.0-dev"), "4.1.0-dev");
+        assert_eq!(version_label("v4.1.0-dev+16da8f0b"), "4.1.0-dev");
         assert_eq!(version_label("3.31.4"), "3.31.4");
         assert_eq!(version_label("5.0.0"), "5.0.0");
         assert_eq!(version_label(""), "");
