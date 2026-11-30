@@ -1,10 +1,11 @@
 use crate::tokens::{
-    BG, FG, HEADER_BACKDROP, MOTION_ART_FADE, MOTION_OUT, ON_ART_BACKDROP, RADIUS_FLOAT,
-    RADIUS_PILL, RADIUS_RAISED, RADIUS_TOOLTIP, SMOKE_BACKDROP, TOOLTIP_H, bar_fill, bar_still,
-    control_fill, control_fill_raised, control_hover, control_pressed, fg_quiet, fg_secondary,
-    fg_tertiary, header_glass_tint, header_still, on_art_fill, on_art_hover, on_art_pressed,
-    on_art_still, on_art_veil, quiet_on_glass, raised, raised_highlight, shadow_contact,
-    shadow_deep, shadow_raised, smoke_still, smoke_tint, top_highlight, type_tooltip,
+    BG, FG, HEADER_BACKDROP, MOTION_ART_FADE, MOTION_FLIGHT, MOTION_OUT, ON_ART_BACKDROP,
+    RADIUS_FLOAT, RADIUS_PILL, RADIUS_RAISED, RADIUS_TOOLTIP, SMOKE_BACKDROP, TOOLTIP_H, bar_fill,
+    bar_still, control_fill, control_fill_raised, control_hover, control_pressed, fg_quiet,
+    fg_secondary, fg_tertiary, header_glass_tint, header_still, on_art_fill, on_art_hover,
+    on_art_pressed, on_art_still, on_art_veil, panel_highlight, panel_still, panel_tint,
+    quiet_on_glass, raised, raised_highlight, shadow_contact, shadow_deep, shadow_raised,
+    smoke_still, smoke_tint, top_highlight, type_tooltip,
 };
 use rune::{
     Color, El, GlassPolicy, HelpLook, LiquidGlass, Pixels, Shadow, SpringPair, SurfaceFit,
@@ -125,7 +126,7 @@ impl Shaped {
         self.clip
             || matches!(
                 self.material,
-                Material::Smoke | Material::Dialog | Material::Raised
+                Material::Smoke | Material::Dialog | Material::Raised | Material::Panel
             )
     }
 }
@@ -141,6 +142,7 @@ pub enum Material {
     Smoke,
     Dialog,
     Raised,
+    Panel,
     Control,
     Bar,
     Header,
@@ -150,7 +152,7 @@ impl Material {
     pub const fn shape(self) -> Shape {
         match self {
             Self::Smoke => Shape::Radius(RADIUS_FLOAT),
-            Self::Dialog | Self::Raised => Shape::Radius(RADIUS_RAISED),
+            Self::Dialog | Self::Raised | Self::Panel => Shape::Radius(RADIUS_RAISED),
             Self::Control | Self::Bar => Shape::Pill,
             Self::Header => Shape::Square,
         }
@@ -190,10 +192,11 @@ impl Material {
                 header_glass_tint(),
                 header_still(),
             ),
+            Self::Panel if ground.is_art() => (50.0, 1.5, 1.0, panel_tint(), panel_still()),
             Self::Control if ground.is_art() => {
                 (30.0, 1.0, ON_ART_BACKDROP, on_art_veil(), on_art_still())
             }
-            Self::Dialog | Self::Bar | Self::Control | Self::Raised => return None,
+            Self::Dialog | Self::Bar | Self::Control | Self::Raised | Self::Panel => return None,
         };
         Some(quiet_glass(blur, saturation, backdrop, tint, still))
     }
@@ -272,6 +275,14 @@ pub fn material(node: El, surface: impl Into<Shaped>, ground: Ground) -> El {
             .fill(raised())
             .shadow(40.0, 120.0, shadow_raised())
             .box_shadow(inset_highlight(raised_highlight())),
+        Material::Panel => match m.glass(ground) {
+            Some(glass) => shaped
+                .liquid_glass(glass)
+                .box_shadow(inset_highlight(panel_highlight())),
+            None => shaped
+                .fill(raised())
+                .box_shadow(inset_highlight(raised_highlight())),
+        },
         Material::Control => match m.glass(ground) {
             Some(glass) => shaped.liquid_glass(glass),
             None => shaped.fill(ground.control_fill()),
@@ -327,6 +338,7 @@ pub struct Ambient<'a> {
     left_shade: f32,
     bottom_shade: f32,
     dim: f32,
+    flight: Option<String>,
 }
 
 impl<'a> Ambient<'a> {
@@ -340,7 +352,13 @@ impl<'a> Ambient<'a> {
             left_shade: 0.55,
             bottom_shade: 0.0,
             dim: 0.0,
+            flight: None,
         }
+    }
+
+    pub fn flight(mut self, matched: Option<String>) -> Self {
+        self.flight = matched;
+        self
     }
 
     pub fn dim(mut self, alpha: f32) -> Self {
@@ -395,16 +413,20 @@ impl<'a> Ambient<'a> {
                 .blur(70.0),
         );
         let darken = full().fill(Color::BLACK.alpha(0.64));
+        let mut picture = el()
+            .key(format!("ambient-hero-{}", self.key))
+            .w_full()
+            .h_full()
+            .pixels_fit(art, SurfaceFit::Fill)
+            .surface_anchor_fraction(self.focus.0, self.focus.1);
+        if let Some(id) = self.flight {
+            picture = picture.matched(id).motion(MOTION_FLIGHT);
+        }
         let sharp = el()
             .pin(Some(0.0), Some(0.0), Some(0.0), None)
             .h(hero_h)
             .clip_fade_linear(0.0, 0.0, 0.0, hero_h * (1.0 - self.fade_from))
-            .child(
-                el().w_full()
-                    .h_full()
-                    .pixels_fit(art, SurfaceFit::Fill)
-                    .surface_anchor_fraction(self.focus.0, self.focus.1),
-            );
+            .child(picture);
         let shade_left = full().linear_gradient(
             std::f32::consts::FRAC_PI_2,
             [(0.0, BG.alpha(self.left_shade)), (0.55, BG.alpha(0.0))],
@@ -464,6 +486,7 @@ mod tests {
             (Material::Control, Ground::Art),
             (Material::Bar, Ground::Art),
             (Material::Header, Ground::Art),
+            (Material::Panel, Ground::Art),
         ] {
             let glass = m.glass(g).expect("blurred material");
             assert!(!glass.is_interactive(), "{m:?}");
@@ -521,6 +544,7 @@ mod tests {
             (Material::Raised, Ground::Void),
             (Material::Bar, Ground::Void),
             (Material::Dialog, Ground::Void),
+            (Material::Panel, Ground::Void),
         ] {
             let mut rt = Runtime::new((m, g), probe, (400.0, 200.0), Env::new(true, 1.0));
             rt.set_glass_policy(EXO_GLASS_POLICY);
@@ -532,6 +556,24 @@ mod tests {
                 .count();
             assert_eq!(draws, 0, "{m:?} on {g:?} must not blur");
         }
+    }
+
+    #[test]
+    fn panel_is_the_glass_panel_over_art() {
+        let mut rt = Runtime::new(
+            (Material::Panel, Ground::Art),
+            probe,
+            (400.0, 200.0),
+            Env::new(true, 1.0),
+        );
+        rt.set_glass_policy(EXO_GLASS_POLICY);
+        rt.frame(0.0);
+        let sh = rt.liquid_glass_frame().shapes[0];
+        assert!((sh.tone[2] - 1.5).abs() < 1e-6, "saturation 1.5");
+        assert!((sh.tone[3] - 50.0).abs() < 1e-3, "blur 50");
+        assert!((sh.tint[3] - 0.07).abs() < 1e-3, "white 7%");
+        assert_eq!(Material::Panel.radius(), RADIUS_RAISED);
+        assert!(!Material::Panel.floats());
     }
 
     #[test]

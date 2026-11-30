@@ -334,10 +334,16 @@ fn page_header_starts_at_88_and_turns_to_glass_when_content_scrolls_under() {
         (header[1] - TOP_BAR_H).abs() <= 1.0,
         "header holds under the top bar: {header:?}"
     );
+    let compact = rect(&rt, "pf-title");
+    let ratio = compact[3] / title[3];
+    assert!(
+        (ratio - 22.0 / 30.0).abs() < 0.05,
+        "title is laid out at 22 once scrolled: {title:?} -> {compact:?}"
+    );
     let scale = rt.presented_pose("pf-title").expect("title").scale();
     assert!(
-        (scale - 22.0 / 30.0).abs() < 0.02,
-        "title shrinks to 22: {scale}"
+        (scale - 1.0).abs() < 0.01,
+        "the compact title is laid out, not scaled: {scale}"
     );
 }
 
@@ -1165,10 +1171,55 @@ fn ring_around(inner: [f32; 4], gap: f32, width: f32) -> [f32; 4] {
 }
 
 #[test]
+fn page_header_lays_out_the_compact_title_once_content_scrolls_under_it() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        page_frame("All games")
+            .key("pf")
+            .count(Some("48".into()))
+            .status(el().key("pf-status").size(80.0, 30.0))
+            .children((0..40).map(|i| el().key(format!("pf-row-{i}")).w_full().h(60.0)))
+            .build()
+    }
+    let mut rt = runtime((), view, (1280.0, 800.0));
+    let gap = |rt: &Runtime<()>, title: &str| {
+        let t = rect(rt, title);
+        (rect(rt, "pf-status")[0] - (t[0] + t[2]), t)
+    };
+    let (gap_rest, rest) = gap(&rt, "pf-header-title-full");
+    rt.update(|_, tx| tx.scroll_to_instant("pf", 0.0, 400.0));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    rt.frame(1.0);
+    let (gap_compact, compact) = gap(&rt, "pf-header-title-compact");
+    assert!(
+        compact[3] < rest[3] && compact[2] < rest[2],
+        "compact title is laid out at the compact size: rest {rest:?} compact {compact:?}"
+    );
+    assert!(
+        (gap_compact - gap_rest).abs() < 1.0,
+        "what follows the title keeps its gap: {gap_rest} vs {gap_compact}"
+    );
+    assert!(
+        rt.presented("pf-header-title-full").is_none(),
+        "the full-size title has faded out and left the layout"
+    );
+    rt.update(|_, tx| tx.scroll_to_instant("pf", 0.0, 0.0));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.settle_all();
+    rt.frame(1.0);
+    let (gap_back, back) = gap(&rt, "pf-header-title-full");
+    assert!((back[3] - rest[3]).abs() < 0.5 && (gap_back - gap_rest).abs() < 1.0);
+}
+
+#[test]
 fn gallery_emits_no_border_outside_rings_and_dividers() {
     for ground in [GalleryGround::Void, GalleryGround::Art] {
         let rt = gallery_runtime(ground, (1920, 1200));
-        let rings: Vec<[f32; 4]> = ["g-cover-a-tile", "g-cover-b-tile"]
+        let rings: Vec<[f32; 4]> = ["g-cover-a-tile", "g-cover-b-tile", "g-cover-c-tile"]
             .iter()
             .map(|k| ring_around(rect(&rt, k), ART_RING_GAP, ART_RING_WIDTH))
             .collect();

@@ -7,12 +7,13 @@ use crate::scrollbar::ExoScrollBar;
 use crate::tokens::{
     BG, COLUMN_GAP, CONTROL_GAP, DIALOG_MAX_W, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH,
     LABEL_VALUE_GAP, LIST_ROW_PAD_X, MOTION_IN, MOTION_OUT, PAGE_BOTTOM, PAGE_SCROLL_FADE_BOTTOM,
-    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP,
-    ROW_MIN_H, ROW_PRESS_SCALE, SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, TOAST_H, TOP_BAR_H, bad,
-    fg_secondary, fg_tertiary, focus_ring_color, good, hairline, hairline_strong, hover_fill,
-    pressed_fill, scaled, scrim_fill, selected_fill, type_body, type_control, type_dialog_title,
-    type_label, type_metric, type_metric_unit, type_page_title, type_page_title_compact,
-    type_row_title, type_section, type_title, warn,
+    PAGE_SCROLL_FADE_TOP, PAGE_TOP, PAGE_X, PANEL_PAD_BOTTOM, PANEL_PAD_TOP, PANEL_PAD_X,
+    PENDING_BAR_H, RADIUS_FIELD, RADIUS_PILL, ROW_GAP, ROW_MIN_H, ROW_PRESS_SCALE,
+    SECTION_HEAD_PAD, SECTION_HEAD_TO_ROWS, TOAST_H, TOP_BAR_H, bad, fg_secondary, fg_tertiary,
+    focus_ring_color, good, hairline, hairline_strong, hover_fill, pressed_fill, scaled,
+    scrim_fill, selected_fill, type_body, type_control, type_dialog_title, type_label, type_metric,
+    type_metric_unit, type_page_title, type_page_title_compact, type_panel_title, type_row_title,
+    type_section, type_title, warn,
 };
 use rune::{
     Align, Color, Cursor, El, Live, ScrollFade, ScrollPos, ScrollSpec, Tx, col, el, row, text,
@@ -409,7 +410,7 @@ pub fn slider_control(track: El, value: impl Into<String>) -> El {
     crate::controls::slider_with_value(track, value_field(value, None))
 }
 
-type HeaderLives = HashMap<String, (Live<f32>, Live<f32>)>;
+type HeaderLives = HashMap<String, Live<f32>>;
 
 thread_local! {
     static HEADER_SCROLL: RefCell<HeaderLives> = RefCell::new(HashMap::new());
@@ -418,32 +419,40 @@ thread_local! {
 const HEADER_REVEAL: f32 = 28.0;
 const HEADER_ROW_H: f32 = 64.0;
 
-fn header_lives(key: &str) -> (Live<f32>, Live<f32>) {
+fn header_glass_live(key: &str) -> Live<f32> {
     HEADER_SCROLL.with(|cell| {
         let mut map = cell.borrow_mut();
         if map.len() > 64 && !map.contains_key(key) {
             map.clear();
         }
         map.entry(key.to_owned())
-            .or_insert_with(|| (Live::new(0.0), Live::new(1.0)))
+            .or_insert_with(|| Live::new(0.0))
             .clone()
     })
 }
 
 pub fn header_scroll_tracker(key: &str) -> impl Fn(ScrollPos) + 'static {
-    let (glass, scale) = header_lives(key);
-    let compact = type_page_title_compact().size / type_page_title().size;
+    let glass = header_glass_live(key);
     move |at: ScrollPos| {
-        let t = (at.offset[1] / HEADER_REVEAL).clamp(0.0, 1.0);
-        glass.set(t);
-        scale.set(1.0 - t * (1.0 - compact));
+        glass.set((at.offset[1] / HEADER_REVEAL).clamp(0.0, 1.0));
     }
 }
 
+pub fn header_anchor_key(key: &str) -> String {
+    format!("{key}-anchor")
+}
+
+pub fn header_anchor(key: &str) -> El {
+    el().key(header_anchor_key(key))
+        .w_full()
+        .h(0.0)
+        .a11y_hidden()
+}
 pub struct PageHeader {
     key: String,
     title: String,
     title_key: Option<String>,
+    count: Option<String>,
     leading: Option<El>,
     status: Option<El>,
     actions: Vec<El>,
@@ -457,12 +466,18 @@ impl PageHeader {
             key: key.into(),
             title: title.into(),
             title_key: None,
+            count: None,
             leading: None,
             status: None,
             actions: Vec::new(),
             sticky: true,
             scrolled: None,
         }
+    }
+
+    pub fn count(mut self, count: Option<String>) -> Self {
+        self.count = count;
+        self
     }
 
     pub fn scrolled(mut self, scrolled: bool) -> Self {
@@ -501,21 +516,47 @@ impl PageHeader {
     }
 
     pub fn build(self) -> El {
-        let (glass_live, scale_live) = header_lives(&self.key);
-        if let Some(on) = self.scrolled {
-            let compact = type_page_title_compact().size / type_page_title().size;
-            glass_live.snap(if on { 1.0 } else { 0.0 });
-            scale_live.snap(if on { compact } else { 1.0 });
-        }
-        let mut title = text(self.title)
-            .font(type_page_title())
-            .color(FG)
-            .truncate()
-            .origin(0.0, 0.5)
-            .live_scale(scale_live.smooth(MOTION_IN));
+        let glass_live = header_glass_live(&self.key);
+        let compact = match self.scrolled {
+            Some(on) => {
+                glass_live.snap(if on { 1.0 } else { 0.0 });
+                on
+            }
+            None => {
+                rune::memo::window_layout_with(&header_anchor_key(&self.key), |r| r[1] < TOP_BAR_H)
+                    .unwrap_or(false)
+            }
+        };
+        let size = if compact {
+            type_page_title_compact()
+        } else {
+            type_page_title()
+        };
+        let mut title = text(self.title).font(size).color(FG).truncate();
         if let Some(k) = self.title_key {
             title = title.key(k);
         }
+        let title = row()
+            .key(format!(
+                "{}-title-{}",
+                self.key,
+                if compact { "compact" } else { "full" }
+            ))
+            .min_w(0.0)
+            .gap(LABEL_VALUE_GAP)
+            .center_y()
+            .transition(
+                rune::Transition::opacity().springs(rune::SpringPair::new(MOTION_IN, MOTION_OUT)),
+            )
+            .child(title.shrink())
+            .children(self.count.map(|count| {
+                text(count)
+                    .font(rune::TextStyle {
+                        weight: 500.0,
+                        ..size
+                    })
+                    .color(fg_tertiary())
+            }));
         let glass = material(
             el().key(format!("{}-glass", self.key))
                 .pin(Some(-PAGE_X), Some(-TOP_BAR_H), Some(-PAGE_X), Some(0.0))
@@ -544,7 +585,8 @@ impl PageHeader {
             .h(HEADER_ROW_H)
             .gap(16.0)
             .justify_between()
-            .center_y();
+            .center_y()
+            .motion(MOTION_IN);
         if self.sticky {
             header = header.sticky_top(TOP_BAR_H);
         }
@@ -562,6 +604,7 @@ pub struct PageFrame {
     key: Option<String>,
     title: String,
     title_key: Option<String>,
+    count: Option<String>,
     leading: Option<El>,
     status: Option<El>,
     actions: Vec<El>,
@@ -577,6 +620,7 @@ impl PageFrame {
             key: None,
             title: title.into(),
             title_key: None,
+            count: None,
             leading: None,
             status: None,
             actions: Vec::new(),
@@ -594,6 +638,11 @@ impl PageFrame {
 
     pub fn title_key(mut self, key: impl Into<String>) -> Self {
         self.title_key = Some(key.into());
+        self
+    }
+
+    pub fn count(mut self, count: Option<String>) -> Self {
+        self.count = count;
         self
     }
 
@@ -649,6 +698,7 @@ impl PageFrame {
         );
         let mut header = PageHeader::new(header_key.clone(), self.title)
             .sticky(self.scrollable)
+            .count(self.count)
             .actions(self.actions);
         if let Some(k) = self.title_key {
             header = header.title_key(k);
@@ -662,6 +712,7 @@ impl PageFrame {
         let mut inner = col()
             .w_full()
             .gap(self.gap)
+            .child(header_anchor(&header_key).mb(-self.gap))
             .child(header.build())
             .children(self.children);
         if let Some(mw) = self.max_w {
@@ -1558,6 +1609,34 @@ pub fn popover_row(
                 .font(crate::tokens::type_detail())
                 .color(fg_tertiary())
         }))
+}
+
+pub fn panel(key: impl Into<String>, title: Option<&str>, ground: Ground) -> El {
+    material(
+        col()
+            .key(key)
+            .min_w(0.0)
+            .pt(PANEL_PAD_TOP)
+            .px(PANEL_PAD_X)
+            .pb(PANEL_PAD_BOTTOM),
+        Material::Panel,
+        ground,
+    )
+    .children(title.map(|t| {
+        text(t.to_string())
+            .font(type_panel_title())
+            .color(FG)
+            .role("heading")
+            .pb(SECTION_HEAD_TO_ROWS)
+    }))
+}
+
+pub fn panel_row_ground(ground: Ground) -> Ground {
+    if ground.is_art() {
+        Ground::Glass
+    } else {
+        Ground::Raised
+    }
 }
 
 pub fn columns(left: El, right: El) -> El {

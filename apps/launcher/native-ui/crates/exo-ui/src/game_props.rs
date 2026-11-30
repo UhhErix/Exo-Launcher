@@ -5,11 +5,12 @@ use crate::game_actions::{
 };
 use crate::state::{AppState, HostStatus, InputMode, OpenDropdown};
 use exo_kit::{
-    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN, MOTION_OUT, PRIMARY_FG, RADIUS_PILL,
-    RADIUS_RAISED, SelectDismissCb, SelectMenuSpec, SelectOption, SelectTrigger, Switch,
-    TRANSPARENT, Tone, bad, control_fill, fg_secondary, focus_ring_color, hairline, hover_fill,
-    icon_refresh, icon_rotate_ccw, icon_upload, pressed_fill, progress_bar, select_menu_layers,
-    select_trigger, status_text, type_body, type_control, type_detail, type_title,
+    Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, LABEL_VALUE_GAP, MOTION_IN,
+    PANEL_ROW_PAD_Y, RADIUS_PILL, SECTION_HEAD_TO_ROWS, SelectDismissCb, SelectMenuSpec,
+    SelectOption, SelectTrigger, Switch, Tabs, Tone, bad, divider, divider_strong, fg_secondary,
+    icon_refresh, icon_rotate_ccw, icon_upload, panel, progress_bar, quiet_on_glass,
+    select_menu_layers, select_trigger, spinner, status_text, type_body, type_detail,
+    type_panel_title, type_row_title,
 };
 use exo_rpc::{Game, GameProperties};
 use rune::{Align, Cursor, El, Tx, col, edit_access, el, row, text, text_input};
@@ -25,7 +26,7 @@ fn props_row(
     let title_row = if let Some(ic) = leading {
         row().gap(8.0).center_y().child(ic).child(
             text(title.to_string())
-                .font(type_control())
+                .font(type_row_title())
                 .color(FG)
                 .w_full()
                 .wrap(),
@@ -33,7 +34,7 @@ fn props_row(
     } else {
         row().center_y().child(
             text(title.to_string())
-                .font(type_control())
+                .font(type_row_title())
                 .color(FG)
                 .w_full()
                 .wrap(),
@@ -80,11 +81,14 @@ fn props_row(
             ),
         );
     }
-    el().w_full()
-        .py(12.0)
-        .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-        .child(box_col)
+    el().w_full().py(PANEL_ROW_PAD_Y).child(box_col)
+}
+
+pub(crate) fn glass_select<S: 'static>(
+    spec: SelectTrigger,
+    on_toggle: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) -> El {
+    select_trigger(spec.ground(Ground::Glass), on_toggle)
 }
 
 fn props_btn(
@@ -102,6 +106,7 @@ fn props_btn(
         Btn::quiet(key, label)
     };
     builder
+        .ground(Ground::Glass)
         .compact()
         .icon_opt(icon)
         .disabled(disabled)
@@ -119,6 +124,7 @@ fn props_danger_btn(
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
     Btn::destructive(key, label)
+        .ground(Ground::Glass)
         .compact()
         .disabled(disabled)
         .on_press_tx(on_press)
@@ -213,15 +219,10 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
         let gid_save = game.id.clone();
         let initial = props.launch_options.clone().unwrap_or_default();
         let launch_input = row()
-            .w(220.0)
-            .min_w(0.0)
-            .max_w(260.0)
             .h(32.0)
             .px(12.0)
             .center_y()
-            .radius(RADIUS_PILL)
-            .fill(control_fill())
-            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .fill(quiet_on_glass())
             .cursor(Cursor::Text)
             .child(
                 text_input(&s.props_launch_opts, type_body())
@@ -245,6 +246,11 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
                         }
                     }),
             );
+        let launch_input = exo_kit::focus_within_rings(
+            row().w(220.0).min_w(0.0).max_w(260.0),
+            launch_input,
+            RADIUS_PILL,
+        );
         let mut right = row().gap(8.0).center_y();
         if busy == Some("launchOptions") {
             right = right.child(text("Saving…").font(type_detail()).color(fg_secondary()));
@@ -273,7 +279,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             .find(|c| c.value == cur_val)
             .map(|c| c.label.as_str())
             .unwrap_or("Set elsewhere");
-        let lang_pill = select_trigger(
+        let lang_pill = glass_select(
             SelectTrigger::new("gp-language-select", "Language", label)
                 .open(s.open_dropdown == Some(OpenDropdown::GameLanguage))
                 .disabled(locked || busy.is_some())
@@ -382,7 +388,7 @@ fn general_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
             "with" => "Launch with anti-cheat",
             _ => "Set elsewhere",
         };
-        let trigger = select_trigger(
+        let trigger = glass_select(
             SelectTrigger::new("gp-anticheat-select", "Anti-cheat", label)
                 .open(s.open_dropdown == Some(OpenDropdown::GameAntiCheat))
                 .disabled(locked || busy.is_some())
@@ -798,7 +804,7 @@ fn files_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
             {
                 r = r.child(pending_confirm_pill(p, game.id.clone(), gamepad_focus));
             }
-            r.child(select_trigger(
+            r.child(glass_select(
                 SelectTrigger::new("gp-folder-select", "Library folder", display)
                     .open(s.open_dropdown == Some(OpenDropdown::GameFolder))
                     .disabled(locked || busy.is_some())
@@ -926,7 +932,7 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
     {
         beta_right = beta_right.child(pending_confirm_pill(p, game.id.clone(), gamepad_focus));
     }
-    beta_right = beta_right.child(select_trigger(
+    beta_right = beta_right.child(glass_select(
         SelectTrigger::new("gp-beta-select", "Beta", label)
             .open(s.open_dropdown == Some(OpenDropdown::GameBeta))
             .disabled(locked || busy.is_some())
@@ -946,15 +952,10 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
         let gid_click = game.id.clone();
         let has_code = !s.game_page.beta_code.text.trim().is_empty();
         let code_input = row()
-            .w(220.0)
-            .min_w(0.0)
-            .max_w(260.0)
             .h(32.0)
             .px(12.0)
             .center_y()
-            .radius(RADIUS_PILL)
-            .fill(control_fill())
-            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+            .fill(quiet_on_glass())
             .cursor(Cursor::Text)
             .child(
                 text_input(&s.game_page.beta_code, type_body())
@@ -979,6 +980,11 @@ fn betas_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El> {
                         }
                     }),
             );
+        let code_input = exo_kit::focus_within_rings(
+            row().w(220.0).min_w(0.0).max_w(260.0),
+            code_input,
+            RADIUS_PILL,
+        );
         let check_btn = props_btn(
             "gp-beta-code-check",
             if busy == Some("betaCode") {
@@ -1096,41 +1102,59 @@ fn content_section(s: &AppState, game: &Game, props: &GameProperties) -> Vec<El>
     rows
 }
 
-pub fn properties_card(s: &AppState, game: &Game) -> El {
+fn joined_rows(rows: Vec<El>) -> Vec<El> {
+    let mut out = Vec::with_capacity(rows.len() * 2);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            out.push(divider());
+        }
+        out.push(r);
+    }
+    out
+}
+
+pub fn properties_panel(s: &AppState, game: &Game, ground: Ground, lead_rows: Vec<El>) -> El {
     let gamepad_focus = s.input_mode == InputMode::Gamepad;
     let props = s.game_props.as_ref();
 
-    let mut head = row()
+    let head = row()
         .w_full()
-        .pt(18.0)
-        .px(20.0)
-        .pb(14.0)
+        .pb(SECTION_HEAD_TO_ROWS)
+        .gap(12.0)
         .justify_between()
         .center_y()
-        .child(text("Properties").font(type_title()).color(FG));
-    if props.is_some_and(|p| p.running) {
-        head = head.child(status_text("Playing".to_string(), Tone::Good));
-    }
+        .child(
+            text("Properties")
+                .font(type_panel_title())
+                .color(FG)
+                .role("heading"),
+        )
+        .children(
+            props
+                .is_some_and(|p| p.running)
+                .then(|| status_text("Playing".to_string(), Tone::Good)),
+        );
 
-    let mut card = col()
-        .key("gp-props-card")
-        .w(0.0)
-        .grow(1.0)
-        .min_w(340.0)
-        .clip_rounded(RADIUS_RAISED)
-        .child(head);
+    let card = panel("gp-props-card", None, ground).child(head);
 
     let Some(props) = props else {
-        let body = if let Some(ref err) = s.game_page.props_load_error {
+        let mut rows = lead_rows;
+        rows.push(if let Some(ref err) = s.game_page.props_load_error {
             row()
+                .key("gp-props-error")
                 .w_full()
-                .py(14.0)
-                .px(20.0)
+                .py(PANEL_ROW_PAD_Y)
                 .gap(12.0)
                 .justify_between()
                 .center_y()
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-                .child(text(err.clone()).font(type_detail()).color(bad()))
+                .child(
+                    text(err.clone())
+                        .font(type_detail())
+                        .color(bad())
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
+                )
                 .child(props_btn(
                     "gp-props-retry",
                     "Try again",
@@ -1141,17 +1165,21 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
                     |st, _| st.reload_game_properties(),
                 ))
         } else {
-            el().w_full()
-                .py(18.0)
-                .px(20.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+            row()
+                .key("gp-props-loading")
+                .role("status")
+                .w_full()
+                .py(PANEL_ROW_PAD_Y)
+                .gap(LABEL_VALUE_GAP)
+                .center_y()
+                .child(spinner("gp-props-spinner", 14.0, fg_secondary()))
                 .child(
                     text("Reading properties…")
                         .font(type_detail())
                         .color(fg_secondary()),
                 )
-        };
-        return card.child(body);
+        });
+        return card.children(joined_rows(rows));
     };
 
     let sections = sections_for(props);
@@ -1166,71 +1194,29 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
         .position(|(sid, _)| *sid == active_section)
         .unwrap_or(0);
 
-    let tab_bar = row()
-        .role("tablist")
-        .label("Properties sections")
-        .focus_group()
-        .px(20.0)
-        .pb(12.0)
-        .gap(6.0)
-        .flex_wrap()
-        .children(sections.iter().enumerate().map(|(i, (sec_id, label))| {
-            let active = i == active_idx;
-            let sec_copy = *sec_id;
-            let key = if i == 0 {
-                "gp-props".to_string()
-            } else {
-                format!("gp-prop-tab-{i}")
-            };
-            let base = row().py(6.0).px(12.0).center().child(
-                text(label.clone())
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            );
-            let mut btn = el()
-                .key(key)
-                .role("tab")
-                .label(label.clone())
-                .checked(active)
-                .focus_selected(active)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-                .hit()
-                .press_on_down()
-                .radius(RADIUS_PILL)
-                .fill(if active { TRANSPARENT } else { control_fill() })
-                .hover(if active { TRANSPARENT } else { hover_fill() })
-                .press(if active { TRANSPARENT } else { pressed_fill() })
-                .hover_motion(MOTION_IN, MOTION_OUT)
-                .motion(MOTION_OUT)
-                .on_press(move |st: &mut AppState| {
-                    st.input_mode = InputMode::Pointer;
-                    st.select_props_section(sec_copy, i);
-                })
-                .child(base);
-            if active {
-                btn = btn.child(
-                    row()
-                        .key("gp-props-pill")
-                        .matched("gp-props-pill")
-                        .matched_crop()
-                        .motion(MOTION_IN)
-                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .py(6.0)
-                        .px(12.0)
-                        .center()
-                        .radius(RADIUS_PILL)
-                        .fill(FG)
-                        .child(text(label.clone()).font(type_detail()).color(PRIMARY_FG)),
-                );
+    let ids: Rc<Vec<PropsSectionId>> = Rc::new(sections.iter().map(|(sid, _)| *sid).collect());
+    let mut tabs = Tabs::new(
+        "gp-prop-tab",
+        "Properties sections",
+        active_idx.to_string(),
+        move |st: &mut AppState, value: &str, _| {
+            if let Ok(i) = value.parse::<usize>()
+                && let Some(sec) = ids.get(i)
+            {
+                st.input_mode = InputMode::Pointer;
+                st.select_props_section(*sec, i);
             }
-            btn
-        }));
+        },
+    );
+    for (i, (_, label)) in sections.iter().enumerate() {
+        tabs = tabs.tab(i.to_string(), label.clone());
+    }
 
-    card = card.child(tab_bar);
-
-    let section_rows = match active_section {
+    let mut section_rows = Vec::new();
+    if active_section == PropsSectionId::General || sections.len() < 2 {
+        section_rows.extend(lead_rows);
+    }
+    section_rows.extend(match active_section {
         PropsSectionId::General => general_section(s, game, props),
         PropsSectionId::Files => files_section(s, game, props),
         PropsSectionId::Betas => betas_section(s, game, props),
@@ -1242,14 +1228,36 @@ pub fn properties_card(s: &AppState, game: &Game) -> El {
             None,
             artwork_tools(s, game, false),
         )],
-    };
+    });
 
-    let body = col()
-        .key(format!("gp-props-body-{active_idx}"))
-        .w_full()
-        .children(section_rows);
-
-    card.child(body)
+    card.child(
+        col()
+            .w_full()
+            .pt(6.0)
+            .pb(4.0)
+            .child(
+                row()
+                    .key("gp-prop-tabs-scroll")
+                    .w_full()
+                    .mx(-FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
+                    .my(-FOCUS_RING_WIDTH - FOCUS_RING_OFFSET)
+                    .py(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET)
+                    .scroll_x()
+                    .clip_fade_linear(0.0, 0.0, 24.0, 0.0)
+                    .child(
+                        tabs.hairline(false)
+                            .build()
+                            .px(FOCUS_RING_WIDTH + FOCUS_RING_OFFSET),
+                    ),
+            )
+            .child(divider_strong()),
+    )
+    .child(
+        col()
+            .key(format!("gp-props-body-{active_idx}"))
+            .w_full()
+            .children(joined_rows(section_rows)),
+    )
 }
 
 pub fn dropdown_overlay(s: &AppState, which: OpenDropdown) -> Vec<El> {

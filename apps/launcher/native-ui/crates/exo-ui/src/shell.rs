@@ -1574,7 +1574,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             music::view(s, scale)
         } else if matches!(s.room, Room::Devices | Room::ExoAi | Room::Apps) {
             pc::view(s, scale)
-        } else if full_bleed_home {
+        } else if full_bleed_home || library::owns_scroll(s) {
             library::view(s, scale)
         } else {
             let page = match s.room {

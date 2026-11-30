@@ -1,8 +1,7 @@
 use crate::state::AppState;
 use exo_kit::{
-    Btn, CONTROL_H, Chip, FG, MOTION_OUT, RADIUS_COVER, RADIUS_PILL, ROW_GAP, ROW_PAD_Y, bad,
-    chip_row, fg_secondary, good, hairline, icon_check, placeholder_fill, raised, type_control,
-    type_detail, type_section, warn,
+    Btn, CONTROL_H, Chip, FG, LABEL_VALUE_GAP, MOTION_OUT, PANEL_ROW_PAD_Y, RADIUS_PILL, ROW_GAP,
+    bad, chip_row, fg_secondary, good, icon_check, type_control, type_detail, type_row_title, warn,
 };
 use exo_rpc::{FrameGenRoute, Game, GameFrameGen};
 use rune::{El, SpringPair, Transition, col, el, row, text};
@@ -189,7 +188,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
         .gap(3.0)
         .child(
             text("Frame generation")
-                .font(type_section())
+                .font(type_row_title())
                 .color(FG)
                 .w_full()
                 .wrap(),
@@ -227,14 +226,16 @@ pub fn view(s: &AppState, game: &Game) -> El {
     let right = tag.map(|label| {
         row()
             .key("gp-fg-auto")
-            .h(28.0)
-            .px(11.0)
+            .role("status")
+            .label(label.clone())
+            .h(exo_kit::CONTROL_H_COMPACT)
+            .px(exo_kit::CONTROL_PAD_X_COMPACT)
             .gap(6.0)
             .center_y()
             .radius(RADIUS_PILL)
-            .fill(raised())
+            .fill(exo_kit::quiet_on_glass())
             .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
-            .child(icon_check(12.0, good()))
+            .child(icon_check(14.0, FG))
             .child(text(label).font(type_control()).color(FG))
     });
 
@@ -262,6 +263,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
                     route_short_label(Some(rt)),
                     active,
                 )
+                .ground(exo_kit::Ground::Glass)
                 .disabled(s.frame_gen_busy)
                 .on_press(move |st: &mut AppState| st.request_game_frame_gen(&gid, &rid)),
             );
@@ -270,6 +272,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
             let gid = game.id.clone();
             chips.push(
                 Chip::new("gp-fg-route-off", "Off", is_off)
+                    .ground(exo_kit::Ground::Glass)
                     .disabled(s.frame_gen_busy)
                     .on_press(move |st: &mut AppState| st.request_game_frame_gen(&gid, "off")),
             );
@@ -285,13 +288,10 @@ pub fn view(s: &AppState, game: &Game) -> El {
     let risk_box = pending_risk.map(|pending| {
         col()
             .key("gp-fg-risk-confirm-box")
+            .role("alert")
             .w_full()
-            .mt(8.0)
-            .px(12.0)
-            .py(10.0)
-            .gap(10.0)
-            .radius(RADIUS_COVER)
-            .fill(placeholder_fill())
+            .mt(LABEL_VALUE_GAP)
+            .gap(LABEL_VALUE_GAP)
             .child(
                 text(curly(&pending.warning))
                     .key("gp-fg-risk-warning")
@@ -308,12 +308,14 @@ pub fn view(s: &AppState, game: &Game) -> El {
                     .center_y()
                     .child(
                         Btn::quiet("gp-fg-risk-cancel", "Cancel")
+                            .ground(exo_kit::Ground::Glass)
                             .compact()
                             .disabled(s.frame_gen_busy)
                             .on_press(|st: &mut AppState| st.cancel_game_frame_gen_risk()),
                     )
                     .child(
                         Btn::destructive("gp-fg-risk-confirm", "Turn on frame generation")
+                            .ground(exo_kit::Ground::Glass)
                             .compact()
                             .disabled(s.frame_gen_busy)
                             .on_press(|st: &mut AppState| st.confirm_game_frame_gen_risk()),
@@ -324,9 +326,7 @@ pub fn view(s: &AppState, game: &Game) -> El {
     col()
         .key("gp-fg-row")
         .w_full()
-        .py(ROW_PAD_Y)
-        .px(20.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
+        .py(PANEL_ROW_PAD_Y)
         .child(
             row()
                 .w_full()

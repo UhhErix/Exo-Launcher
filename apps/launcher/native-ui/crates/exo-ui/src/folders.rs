@@ -5,14 +5,14 @@ use crate::library_state::{
 };
 use crate::state::{AppState, ContextMenuTarget, InputMode, LibrarySort};
 use exo_kit::{
-    BG, Btn, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, FOLDER_COLOR_IDS, IconBtn, MOTION_FLIGHT,
-    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_SMALL, SelectOption, SelectTrigger, TOP_BAR_H, bad, fg_secondary, focus_ring_color,
-    folder_color_label, folder_color_mix_black, folder_color_swatch, hover_fill, icon_check,
-    icon_edit, icon_image_upload, icon_zoom_in, icon_zoom_out, modal_card_transition,
-    modal_scrim_transition, on_art_fill, pressed_fill, scrim_fill, search_field,
-    select_menu_layers, select_trigger, slider_drag_fraction, slider_range, slider_track,
-    smoke_still, status_dot_color, type_body, type_detail, type_section, type_title,
+    BG, Btn, FG, FOCUS_RING_OFFSET, FOLDER_COLOR_IDS, IconBtn, MOTION_FLIGHT, MOTION_IN,
+    MOTION_OUT, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_SMALL,
+    SelectOption, SelectTrigger, TOP_BAR_H, bad, fg_secondary, folder_color_label,
+    folder_color_mix_black, folder_color_swatch, hover_fill, icon_check, icon_edit,
+    icon_image_upload, icon_zoom_in, icon_zoom_out, modal_card_transition, modal_scrim_transition,
+    on_art_fill, pressed_fill, scrim_fill, search_field, select_menu_layers, select_trigger,
+    slider_drag_fraction, slider_range, slider_track, smoke_still, status_dot_color, type_body,
+    type_detail, type_row_title, type_section, type_title,
 };
 use exo_rpc::Game;
 use rune::{
@@ -27,6 +27,7 @@ fn folder_art_el_refs(
     color: &'static str,
     art_url: Option<&str>,
     papers: &[&Game],
+    game_count: usize,
     s: &AppState,
     scale: f32,
     hovered: bool,
@@ -72,43 +73,45 @@ fn folder_art_el_refs(
         }
     }
 
-    let flap_h = h * 0.58;
-    let mut flap = exo_kit::material(
-        col()
-            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-            .h(flap_h)
-            .px(12.0)
-            .pb(12.0)
-            .justify_end()
-            .gap(2.0)
-            .continuous_corners(),
-        Material::Control
-            .shaped(exo_kit::Shape::Radius(RADIUS_COVER))
-            .clipped(),
-        exo_kit::Ground::from_media(art_url.is_some()),
-    );
-
-    if art_url.is_none() {
-        flap = flap.linear_gradient(
+    let caption = col()
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(h * 0.5)
+        .px(14.0)
+        .pb(14.0)
+        .justify_end()
+        .gap(4.0)
+        .inert()
+        .linear_gradient(
             std::f32::consts::PI,
             [
-                (0.0, folder_color_swatch(color, 0.30)),
-                (0.5, folder_color_swatch(color, 0.24)),
-                (1.0, folder_color_swatch(color, 0.46)),
+                (0.0, BG.alpha(0.0)),
+                (0.45, BG.alpha(0.55)),
+                (1.0, BG.alpha(0.86)),
             ],
+        )
+        .child(
+            row()
+                .gap(7.0)
+                .center_y()
+                .child(status_dot_color(folder_color_swatch(color, 1.0), 7.0, None))
+                .child(
+                    text(name.to_owned())
+                        .font(type_row_title())
+                        .color(FG)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        )
+        .child(
+            text(format!(
+                "{game_count} {}",
+                if game_count == 1 { "game" } else { "games" }
+            ))
+            .font(type_detail())
+            .color(FG.alpha(0.70)),
         );
-    } else {
-        flap = flap.fill(on_art_fill());
-    }
 
-    flap = flap.child(
-        text(name.to_owned())
-            .font(type_section())
-            .color(FG)
-            .truncate(),
-    );
-
-    art.child(flap)
+    art.child(caption)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -138,6 +141,7 @@ fn folder_card_inner(
         folder_color,
         folder_art,
         papers,
+        game_count,
         s,
         scale,
         hovered,
@@ -167,7 +171,6 @@ fn folder_card_inner(
         ))
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
         .hit()
         .hover_group()
         .press_on_down()
@@ -313,7 +316,12 @@ fn folder_card_inner(
     if drop_into_active {
         card = exo_kit::art_selection(card, true);
     }
-    card = card.focus_ring(2.0, 3.0, FG);
+    let ring_at = if drop_into_active {
+        exo_kit::ART_RING_GAP + exo_kit::ART_RING_WIDTH + FOCUS_RING_OFFSET
+    } else {
+        exo_kit::ART_RING_GAP
+    };
+    card = exo_kit::focus_rings_at(card, RADIUS_COVER, ring_at);
 
     if let Some(bar) = s.lib.folder_reorder.indicator(folder_index, FG) {
         card = card.child(bar);
@@ -404,25 +412,19 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
     };
 
     let title_el = if s.lib.folder_renaming {
-        el().w(260.0)
-            .h(36.0)
-            .px(12.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(on_art_fill())
-            .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .child(
-                text_input(&s.lib.folder_rename_input, type_title())
-                    .key("folder-panel-rename-input")
-                    .label("Folder name")
-                    .grow(1.0)
-                    .single_line()
-                    .color(FG)
-                    .on_edit(edit_access(|s: &mut AppState| {
-                        &mut s.lib.folder_rename_input
-                    }))
-                    .on_submit(|s: &mut AppState, _| s.commit_folder_rename()),
-            )
+        let field = row().h(36.0).px(12.0).center_y().fill(on_art_fill()).child(
+            text_input(&s.lib.folder_rename_input, type_title())
+                .key("folder-panel-rename-input")
+                .label("Folder name")
+                .grow(1.0)
+                .single_line()
+                .color(FG)
+                .on_edit(edit_access(|s: &mut AppState| {
+                    &mut s.lib.folder_rename_input
+                }))
+                .on_submit(|s: &mut AppState, _| s.commit_folder_rename()),
+        );
+        exo_kit::focus_within_rings(el().w(260.0), field, RADIUS_PILL)
     } else {
         let mut btn = row()
             .key("folder-panel-title-btn")
@@ -430,7 +432,6 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
             .label(format!("Rename folder {}", folder.name))
             .cursor(Cursor::Text)
             .focusable(true)
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
             .hit()
             .press_on_down()
             .press_scale(PRESS_SCALE)
@@ -457,7 +458,8 @@ pub fn folder_panel_overlay(s: &AppState, scale: f32) -> Vec<El> {
                 None,
             ));
         }
-        btn.child(text(folder.name.clone()).font(type_title()).color(FG))
+        exo_kit::focus_rings(btn, RADIUS_PILL)
+            .child(text(folder.name.clone()).font(type_title()).color(FG))
     };
 
     let sort_trigger = select_trigger(
@@ -606,7 +608,6 @@ fn folder_panel_game_tile(
         .label(game.title.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
-        .focus_ring(2.0, 3.0, FG)
         .hit()
         .press_on_down()
         .press_scale(PRESS_SCALE)
@@ -626,6 +627,7 @@ fn folder_panel_game_tile(
             s.open_context_menu(ContextMenuTarget::GameCard(gid_ctx.clone()), p.x, p.y);
         })
         .child(art);
+    tile = exo_kit::focus_rings_at(tile, RADIUS_COVER, exo_kit::ART_RING_GAP);
 
     if allow_reorder {
         tile = tile
@@ -830,7 +832,6 @@ fn folder_sheet_body(
                 .focus_selected(selected)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
-                .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
                 .hit()
                 .press_on_down()
                 .press_scale(PRESS_SCALE)
@@ -846,35 +847,33 @@ fn folder_sheet_body(
                         sh.color = cid;
                     }
                 });
-            exo_kit::art_selection(sw, selected)
+            let ring_at = if selected {
+                exo_kit::ART_RING_GAP + exo_kit::ART_RING_WIDTH + FOCUS_RING_OFFSET
+            } else {
+                FOCUS_RING_OFFSET
+            };
+            exo_kit::art_selection(exo_kit::focus_rings_at(sw, RADIUS_PILL, ring_at), selected)
         })
         .collect();
 
-    let name_field = row()
-        .grow(1.0)
-        .min_w(260.0)
-        .h(36.0)
-        .px(12.0)
-        .center_y()
-        .radius(RADIUS_PILL)
-        .fill(on_art_fill())
-        .focus_visible_within_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .child(
-            text_input(&sheet.name, type_body())
-                .key("folder-sheet-name-input")
-                .label("Folder name")
-                .grow(1.0)
-                .single_line()
-                .color(FG)
-                .placeholder("Folder name", fg_secondary())
-                .on_edit(edit_access(|s: &mut AppState| {
-                    match s.lib.folder_sheet.as_mut() {
-                        Some(sheet) => &mut sheet.name,
-                        None => &mut s.ui_discard_edit,
-                    }
-                }))
-                .on_submit(|s: &mut AppState, _| s.save_folder_sheet()),
-        );
+    let name_bar = row().h(36.0).px(12.0).center_y().fill(on_art_fill()).child(
+        text_input(&sheet.name, type_body())
+            .key("folder-sheet-name-input")
+            .label("Folder name")
+            .grow(1.0)
+            .single_line()
+            .color(FG)
+            .placeholder("Folder name", fg_secondary())
+            .on_edit(edit_access(|s: &mut AppState| {
+                match s.lib.folder_sheet.as_mut() {
+                    Some(sheet) => &mut sheet.name,
+                    None => &mut s.ui_discard_edit,
+                }
+            }))
+            .on_submit(|s: &mut AppState, _| s.save_folder_sheet()),
+    );
+    let name_field =
+        exo_kit::focus_within_rings(row().grow(1.0).min_w(260.0), name_bar, RADIUS_PILL);
 
     let top_row = row()
         .w_full()
@@ -1002,7 +1001,6 @@ fn folder_sheet_body(
                             .checked(on)
                             .cursor(Cursor::Pointer)
                             .focusable(true)
-                            .focus_ring(2.0, 3.0, FG)
                             .hit()
                             .press_on_down()
                             .press_scale(PRESS_SCALE)
@@ -1027,6 +1025,12 @@ fn folder_sheet_body(
                                     .radius(RADIUS_SMALL)
                                     .clip_rounded(RADIUS_SMALL),
                             );
+                        let ring_at = if on {
+                            exo_kit::ART_RING_GAP + exo_kit::ART_RING_WIDTH + FOCUS_RING_OFFSET
+                        } else {
+                            exo_kit::ART_RING_GAP
+                        };
+                        tile = exo_kit::focus_rings_at(tile, RADIUS_SMALL, ring_at);
                         if on {
                             tile = exo_kit::art_selection(tile, true).child(
                                 el().pin(None, Some(6.0), Some(6.0), None)
@@ -1182,8 +1186,7 @@ fn folder_cropper_body(
         })
         .hit();
     if !crop.busy {
-        stage = stage
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
+        stage = exo_kit::focus_rings(stage, RADIUS_COVER)
             .on_drag(move |s: &mut AppState, drag, _| {
                 let Some(c) = s.lib.folder_cropper.as_mut() else {
                     return;

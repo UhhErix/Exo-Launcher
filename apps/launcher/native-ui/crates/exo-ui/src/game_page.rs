@@ -1,23 +1,21 @@
 use crate::game_actions::{
-    PrimaryActionKind, format_played_opt, format_relative_last_played, format_size, hosted_buy_url,
-    install_verb, is_installing_game, is_noise_status, primary_cta_label, resolve_primary_action,
-    transfer_for_game, transfer_meta_line, transfer_share, unavailable_reason,
+    PrimaryActionKind, hosted_buy_url, install_verb, is_installing_game, is_noise_status,
+    primary_cta_label, resolve_primary_action, transfer_for_game, transfer_meta_line,
+    transfer_share, unavailable_reason,
 };
-use crate::game_perf::performance_card;
-use crate::game_props::{artwork_tools, properties_card};
-use crate::state::{AppState, InputMode, title_hue};
+use crate::game_perf::performance_rows;
+use crate::game_props::properties_panel;
+use crate::state::{AppState, ContextMenuTarget, InputMode};
 use exo_kit::{
-    BG, Btn, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, Ground, MOTION_FLIGHT,
-    MOTION_IN, MOTION_OUT, Material, PAGE_X, PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL,
-    RADIUS_RAISED, TRANSPARENT, control_fill, control_hover, control_pressed, fg_secondary,
-    focus_ring_color, hairline, hover_fill, icon_chevron_left, icon_download, icon_external,
-    icon_folder, icon_pause, icon_play, icon_stop, icon_users, material, on_art_fill, pressed_fill,
-    primary_hover_fill, primary_press_fill, progress_bar, quiet_icon_button, store_logo,
-    store_logo_mono, store_logo_or_fallback, type_control, type_detail, type_page_title,
-    type_section, type_tabular, type_title, warn,
+    Ambient, Btn, CONTROL_GAP, DISABLED_ALPHA, FG, Ground, HeroHeight, IconBtn, LABEL_VALUE_GAP,
+    MOTION_IN, MOTION_OUT, PAGE_X, PANEL_GAP, PRESS_SCALE, PRIMARY_FG, RADIUS_PILL, SECTION_GAP,
+    TOP_BAR_H, Tone, divider, fg_on_art, fg_secondary, hover_fill, icon_chevron_left,
+    icon_download, icon_external, icon_pause, icon_play, icon_stop, meta_spans, panel,
+    pressed_fill, progress_bar, progress_bar_fill, status_line, store_logo, store_logo_mono,
+    type_detail, type_display, type_metric_compact, type_metric_unit,
 };
 use exo_rpc::{Game, GameVariant, InstallProgress};
-use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text};
+use rune::{Align, Cursor, El, SpringPair, SurfaceFit, Transition, col, el, row, text};
 
 fn store_display_name(store: &str) -> String {
     match store.to_ascii_lowercase().as_str() {
@@ -36,162 +34,111 @@ fn store_display_name(store: &str) -> String {
     }
 }
 
-fn game_shared_badge(game: &Game, backdrop: Ground) -> Option<El> {
+fn shared_row(game: &Game) -> Option<El> {
     if !game.family_shared {
         return None;
     }
-    let label = match game.shared_by.as_deref().filter(|s| !s.is_empty()) {
+    let detail = match game.shared_by.as_deref().filter(|s| !s.is_empty()) {
         Some(who) => format!("Shared by {who}"),
-        None => "Steam Family".into(),
+        None => "Shared with your Steam Family".into(),
     };
-    Some(material(
-        row()
+    Some(
+        exo_kit::ListRow::new("Steam Family")
             .key("gp-shared-badge")
-            .h(30.0)
-            .px(12.0)
-            .gap(5.0)
-            .center_y()
-            .child(icon_users(12.0, FG))
-            .child(text(label).font(type_detail()).color(FG)),
-        Material::Control,
-        backdrop,
-    ))
+            .divider(false)
+            .detail(Some(detail))
+            .build(),
+    )
 }
 
-fn game_store_pill(
-    game: &Game,
-    variants: &[GameVariant],
-    locked: bool,
-    backdrop: Ground,
-) -> Option<El> {
-    if variants.len() > 1 {
-        let pills = variants.iter().map(|v| {
-            let is_on = v.id == game.id;
-            let vid = v.id.clone();
-            let interactive = !locked && !is_on;
-            let mut btn = row()
-                .key(format!("gp-source-{}", v.id))
-                .role("button")
-                .label(store_display_name(&v.store))
-                .checked(is_on)
-                .focus_selected(is_on)
-                .h(26.0)
-                .px(10.0)
-                .gap(6.0)
-                .center_y()
-                .radius(RADIUS_PILL)
-                .fill(if is_on { FG } else { TRANSPARENT })
-                .hit()
-                .disabled(locked)
-                .focusable(!locked)
-                .cursor(if locked {
-                    Cursor::NotAllowed
-                } else if is_on {
-                    Cursor::Default
-                } else {
-                    Cursor::Pointer
-                })
-                .motion(MOTION_OUT);
-            if !locked {
-                btn = btn.focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color());
-            } else {
-                btn = btn.opacity(DISABLED_ALPHA);
-            }
-            if interactive {
-                btn = btn
-                    .press_on_down()
-                    .press_scale(PRESS_SCALE)
-                    .hover(hover_fill())
-                    .press(pressed_fill())
-                    .hover_motion(MOTION_IN, MOTION_OUT)
-                    .on_press(move |st: &mut AppState| st.select_game_source(&vid));
-            }
-            let logo = if is_on {
-                store_logo_mono(&v.store, 14.0, PRIMARY_FG)
-            } else {
-                store_logo(&v.store, 14.0)
-            };
-            if let Some(logo) = logo {
-                btn = btn.child(logo);
-            }
-            btn = btn.child(
-                text(store_display_name(&v.store))
-                    .font(type_detail())
-                    .color(if is_on { PRIMARY_FG } else { FG }),
-            );
-            if v.update_available {
-                btn = btn.child(el().size(5.0, 5.0).radius(RADIUS_PILL).fill(if is_on {
-                    PRIMARY_FG
-                } else {
-                    FG
-                }));
-            }
-            btn
-        });
-        return Some(material(
-            row()
-                .key("gp-sources-pill")
-                .role("tablist")
-                .label("Game sources")
-                .focus_group()
-                .h(34.0)
-                .px(4.0)
-                .gap(2.0)
-                .center_y()
-                .children(pills),
-            Material::Control,
-            backdrop,
-        ));
-    }
-
-    if game.is_add_portable {
+fn sources_row(game: &Game, variants: &[GameVariant], locked: bool) -> Option<El> {
+    if variants.len() < 2 {
         return None;
     }
-
-    Some(material(
-        row()
-            .h(34.0)
-            .px(12.0)
-            .gap(8.0)
+    let pills = variants.iter().map(|v| {
+        let is_on = v.id == game.id;
+        let vid = v.id.clone();
+        let interactive = !locked && !is_on;
+        let mut btn = row()
+            .key(format!("gp-source-{}", v.id))
+            .role("button")
+            .label(store_display_name(&v.store))
+            .checked(is_on)
+            .focus_selected(is_on)
+            .h(exo_kit::CONTROL_H_COMPACT - 2.0 * exo_kit::SEGMENT_PAD)
+            .px(10.0)
+            .gap(6.0)
             .center_y()
-            .child(store_logo_or_fallback(&game.store, 15.0))
-            .child(text(game.store_display()).font(type_control()).color(FG)),
-        Material::Control,
-        backdrop,
-    ))
-}
-
-fn primary_pill(key: &'static str, label: String, icon: Option<El>) -> El {
-    let has_icon = icon.is_some();
-    let mut btn = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
-        .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-        .hit()
-        .cursor(Cursor::Pointer)
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .min_w(196.0)
-        .h(44.0)
-        .px(exo_kit::pill_pad_x(44.0, 22.0))
-        .gap(8.0)
-        .justify_center()
+            .radius(RADIUS_PILL)
+            .fill(if is_on { FG } else { exo_kit::TRANSPARENT })
+            .hit()
+            .disabled(locked)
+            .focusable(!locked)
+            .cursor(if locked {
+                Cursor::NotAllowed
+            } else if is_on {
+                Cursor::Default
+            } else {
+                Cursor::Pointer
+            })
+            .motion(MOTION_OUT);
+        if !locked {
+            btn = exo_kit::focus_rings(btn, RADIUS_PILL);
+        } else {
+            btn = btn.opacity(DISABLED_ALPHA);
+        }
+        if interactive {
+            btn = btn
+                .press_on_down()
+                .press_scale(PRESS_SCALE)
+                .hover(hover_fill())
+                .press(pressed_fill())
+                .hover_motion(MOTION_IN, MOTION_OUT)
+                .on_press(move |st: &mut AppState| st.select_game_source(&vid));
+        }
+        let logo = if is_on {
+            store_logo_mono(&v.store, 14.0, PRIMARY_FG)
+        } else {
+            store_logo(&v.store, 14.0)
+        };
+        if let Some(logo) = logo {
+            btn = btn.child(logo);
+        }
+        btn = btn.child(
+            text(store_display_name(&v.store))
+                .font(type_detail())
+                .color(if is_on { PRIMARY_FG } else { FG }),
+        );
+        if v.update_available {
+            btn = btn.child(
+                el().size(5.0, 5.0)
+                    .radius(RADIUS_PILL)
+                    .fill(if is_on { PRIMARY_FG } else { FG })
+                    .a11y_hidden(),
+            );
+        }
+        btn
+    });
+    let group = row()
+        .key("gp-sources-pill")
+        .role("tablist")
+        .label("Game sources")
+        .focus_group()
+        .h(exo_kit::CONTROL_H_COMPACT)
+        .px(exo_kit::SEGMENT_PAD)
+        .gap(2.0)
         .center_y()
         .radius(RADIUS_PILL)
-        .fill(FG)
-        .hover(primary_hover_fill())
-        .press(primary_press_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT);
-    if let Some(ic) = icon {
-        btn = btn.child(ic);
-    }
-    if has_icon {
-        btn = btn.pl(exo_kit::CONTROL_PAD_X_HERO - 4.0);
-    }
-    btn.child(text(label).font(type_section()).color(PRIMARY_FG))
+        .fill(exo_kit::quiet_on_glass())
+        .children(pills);
+    Some(
+        exo_kit::ListRow::new("Source")
+            .key("gp-sources-row")
+            .divider(false)
+            .detail(Some("Which store's copy Play starts"))
+            .control(group)
+            .build(),
+    )
 }
 
 fn primary_action_view(
@@ -200,8 +147,8 @@ fn primary_action_view(
     progress: Option<&InstallProgress>,
     queued: bool,
     paused: bool,
-    hero_glass: bool,
-) -> El {
+    ground: Ground,
+) -> (El, Option<El>) {
     let action = resolve_primary_action(game);
     let buy_url = hosted_buy_url(game);
     let busy = s.game_page.primary_busy;
@@ -217,7 +164,7 @@ fn primary_action_view(
         "Cancel download?"
     };
 
-    let (btn_key, label, icon, disabled, danger_fill) = if let Some(prog) = progress {
+    let (btn_key, label, icon, disabled, danger) = if let Some(prog) = progress {
         let verb = install_verb(prog, action);
         let text_label = if cancel_armed {
             cancel_q.to_string()
@@ -237,7 +184,7 @@ fn primary_action_view(
         (
             "gp-resume",
             "Resume download".into(),
-            Some(icon_play(14.0, PRIMARY_FG)),
+            Some(icon_play(16.0, PRIMARY_FG)),
             busy,
             false,
         )
@@ -251,7 +198,7 @@ fn primary_action_view(
             },
             None,
             false,
-            false,
+            dequeue_armed,
         )
     } else if game.can_stop {
         (
@@ -261,7 +208,7 @@ fn primary_action_view(
             } else {
                 "Close game".into()
             },
-            Some(icon_stop(14.0, PRIMARY_FG)),
+            Some(icon_stop(16.0, PRIMARY_FG)),
             busy,
             false,
         )
@@ -269,7 +216,7 @@ fn primary_action_view(
         (
             "gp-buy",
             primary_cta_label(game, action, buy_url),
-            Some(icon_external(14.0, PRIMARY_FG)),
+            Some(icon_external(16.0, PRIMARY_FG)),
             busy,
             false,
         )
@@ -286,9 +233,11 @@ fn primary_action_view(
             primary_cta_label(game, action, buy_url)
         };
         let ic = match action {
-            PrimaryActionKind::Install => Some(icon_download(14.0, PRIMARY_FG)),
-            PrimaryActionKind::Play => Some(icon_play(14.0, PRIMARY_FG)),
-            PrimaryActionKind::Update | PrimaryActionKind::None => None,
+            PrimaryActionKind::Install | PrimaryActionKind::Update => {
+                Some(icon_download(16.0, PRIMARY_FG))
+            }
+            PrimaryActionKind::Play => Some(icon_play(16.0, PRIMARY_FG)),
+            PrimaryActionKind::None => None,
         };
         let dis = busy || action == PrimaryActionKind::None;
         let key = match action {
@@ -305,37 +254,19 @@ fn primary_action_view(
     let has_prog = progress.is_some();
     let can_cancel = progress.is_some_and(|p| p.can_cancel);
     let can_stop = game.can_stop;
+    let starting = busy && !has_prog && !paused && !waiting;
 
-    let mut primary_btn = if disabled {
-        row()
-            .key(btn_key)
-            .role("button")
-            .label(label.clone())
-            .disabled(true)
-            .focusable(false)
-            .min_w(196.0)
-            .h(44.0)
-            .px(22.0)
-            .gap(8.0)
-            .center()
-            .radius(RADIUS_PILL)
-            .fill(on_art_fill())
-            .opacity(DISABLED_ALPHA)
-            .cursor(Cursor::NotAllowed)
-            .child(
-                text(label.clone())
-                    .font(type_control())
-                    .color(fg_secondary()),
-            )
+    let builder = if danger {
+        Btn::destructive(btn_key, label).ground(ground)
     } else {
-        let mut btn = primary_pill(btn_key, label.clone(), icon);
-        if danger_fill {
-            btn = btn
-                .fill(control_fill())
-                .hover(control_hover())
-                .press(control_pressed());
-        }
-        btn = btn.on_press_tx(move |st: &mut AppState, tx| {
+        Btn::primary(btn_key, label)
+    };
+    let primary = builder
+        .hero()
+        .icon_opt(icon)
+        .busy(starting && action != PrimaryActionKind::None)
+        .disabled(disabled)
+        .on_press_tx(move |st: &mut AppState, tx| {
             if has_prog {
                 if can_cancel && st.arm_game_confirm("gp-cancel-transfer", tx) {
                     st.cancel_install(&gid);
@@ -369,100 +300,48 @@ fn primary_action_view(
                 PrimaryActionKind::None => {}
             }
         });
-        btn
-    };
 
-    if let Some(sh) = share {
-        let fill_w = (168.0 * sh as f32).max(if sh > 0.0 { 4.0 } else { 0.0 });
-        let edge = el()
-            .pin(None, Some(14.0), Some(0.0), Some(14.0))
-            .h(3.0)
-            .radius(RADIUS_PILL)
-            .fill(PRIMARY_FG.alpha(0.22))
-            .child(
-                el().w(fill_w)
-                    .h(3.0)
-                    .radius(RADIUS_PILL)
-                    .fill(PRIMARY_FG)
-                    .motion(MOTION_OUT),
-            );
-        primary_btn = el()
-            .clip_rounded(RADIUS_PILL)
-            .radius(RADIUS_PILL)
-            .child(primary_btn)
-            .child(edge);
-    }
-
-    let mut action_row = row().gap(10.0).center_y().child(primary_btn);
-
-    if let Some(prog) = progress
-        && prog.can_cancel
-    {
-        let gid_pause = game.id.clone();
-        let pause_btn = quiet_icon_button(
-            "gp-pause-transfer",
-            if action == PrimaryActionKind::Update {
-                "Pause update"
-            } else {
-                "Pause download"
-            },
-            44.0,
-            icon_pause(16.0, FG),
-            hero_glass,
-        )
-        .on_press(move |st: &mut AppState| st.pause_install(&gid_pause));
-        action_row = action_row.child(pause_btn);
-    }
-
-    if game.installed && !game.is_add_portable {
-        let id_folder = game.id.clone();
-        let folder_btn = quiet_icon_button(
-            "gp-folder",
-            "Open game folder",
-            44.0,
-            icon_folder(16.0, FG),
-            hero_glass,
-        )
-        .on_press(move |st: &mut AppState| st.open_game_folder(&id_folder));
-        action_row = action_row.child(folder_btn);
-    }
-
-    let mut stack = col().gap(8.0).child(action_row);
-
-    if let Some(prog) = progress {
+    let note = if let Some(prog) = progress {
         let meta = transfer_meta_line(prog, true);
-        if !meta.is_empty() {
-            stack = stack.child(
-                text(meta)
-                    .key("gp-transfer-meta")
-                    .font(type_detail())
-                    .color(fg_secondary()),
-            );
-        }
-    } else if !waiting
-        && !paused
-        && !busy
-        && let Some(reason) = unavailable_reason(game, action, buy_url)
-    {
-        stack = stack.child(
+        Some(
+            col()
+                .key("gp-transfer-note")
+                .gap(LABEL_VALUE_GAP)
+                .children(share.map(|sh| progress_bar(TRANSFER_BAR_W, sh as f32)))
+                .children((!meta.is_empty()).then(|| {
+                    text(meta)
+                        .key("gp-transfer-meta")
+                        .role("status")
+                        .font(type_detail())
+                        .color(fg_on_art())
+                })),
+        )
+    } else if !waiting && !paused && !busy {
+        unavailable_reason(game, action, buy_url).map(|reason| {
             text(reason)
                 .key("gp-action-reason")
                 .font(type_detail())
-                .color(fg_secondary()),
-        );
-    }
-
-    stack
+                .color(fg_on_art())
+        })
+    } else {
+        None
+    };
+    (primary, note)
 }
 
-const HERO_MIN_H: f32 = 420.0;
-const HERO_MAX_H: f32 = 680.0;
-const HERO_LOCKUP_MAX_W: f32 = 420.0;
-const HERO_LOCKUP_MAX_H: f32 = 120.0;
-const HERO_LOCKUP_MIN_W: f32 = 320.0;
-const HERO_LOCKUP_MIN_H: f32 = 92.0;
+pub(crate) const HERO_MIN_H: f32 = 420.0;
+pub(crate) const HERO_MAX_H: f32 = 680.0;
+const HERO_ART_FRACTION: f32 = 0.65;
+const PANELS_TOP_FRACTION: f32 = 0.665;
+const PANEL_INSET_X: f32 = 28.0;
+const TRANSFER_BAR_W: f32 = 240.0;
+const BACK_TOP: f32 = TOP_BAR_H + 6.0;
+const HERO_LOCKUP_MAX_W: f32 = 480.0;
+const HERO_LOCKUP_MAX_H: f32 = 160.0;
+const HERO_LOCKUP_MIN_W: f32 = 330.0;
+const HERO_LOCKUP_MIN_H: f32 = 120.0;
 
-fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
+pub(crate) fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
     let w = if window_width > 0.0 {
         window_width
     } else {
@@ -474,11 +353,114 @@ fn hero_lockup_slot_size(window_width: f32) -> (f32, f32) {
     (slot_w, slot_h)
 }
 
+fn identity(s: &AppState, game: &Game, scale: f32) -> El {
+    let (slot_w, slot_h) = hero_lockup_slot_size(s.chrome.top_bar_width);
+    let ready_logo = s.logo_image(game, scale).filter(|img| {
+        img.is_ready()
+            && img.error().is_none()
+            && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
+    });
+    let slot = col()
+        .key("gp-hero-lockup")
+        .w(slot_w)
+        .h(slot_h)
+        .justify_end()
+        .items_start();
+    if let Some(logo) = ready_logo {
+        let (lw, lh) = match logo.size() {
+            Some([pw, ph]) if pw > 0 && ph > 0 => {
+                let aspect = pw as f32 / ph as f32;
+                let w = (slot_h * aspect).min(slot_w);
+                (w, (w / aspect).min(slot_h))
+            }
+            _ => (slot_w, slot_h),
+        };
+        slot.child(
+            el().key("gp-hero-logo")
+                .role("img")
+                .label(game.title.clone())
+                .w(lw)
+                .h(lh)
+                .pixels_fit(logo.pixels(), SurfaceFit::Fit)
+                .surface_anchor(Align::Start, Align::End),
+        )
+    } else {
+        slot.child(
+            text(game.title.clone())
+                .key("gp-hero-title")
+                .role("heading")
+                .font(type_display())
+                .color(FG)
+                .w(slot_w.max(HERO_LOCKUP_MAX_W))
+                .max_lines(2),
+        )
+    }
+}
+
+fn achievements_panel(s: &AppState, ground: Ground) -> Option<El> {
+    let ex = s.game_extras.as_ref()?;
+    let total = ex.achievements_total.filter(|&t| t > 0)?;
+    let unlocked = ex.achievements_unlocked?;
+    let share = (unlocked as f32 / total as f32).clamp(0.0, 1.0);
+    let pct = (share * 100.0).round() as u32;
+    Some(
+        panel("gp-achievements", Some("Achievements"), ground)
+            .w(0.0)
+            .grow(0.62)
+            .min_w(200.0)
+            .child(
+                row()
+                    .key("gp-ach-count")
+                    .role("meter")
+                    .label(format!("{unlocked} of {total} achievements"))
+                    .mt(12.0)
+                    .gap(LABEL_VALUE_GAP)
+                    .items_end()
+                    .child(
+                        text(unlocked.to_string())
+                            .font(type_metric_compact())
+                            .color(FG),
+                    )
+                    .child(
+                        text(format!("of {total}"))
+                            .font(type_metric_unit())
+                            .color(fg_secondary())
+                            .pb(2.0),
+                    ),
+            )
+            .child(
+                el().w_full()
+                    .mt(14.0)
+                    .mb(LABEL_VALUE_GAP)
+                    .child(progress_bar_fill(share)),
+            )
+            .child(
+                text(format!("{pct}% unlocked"))
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .pb(PANEL_GAP),
+            ),
+    )
+}
+
+fn joined(rows: Vec<El>) -> Vec<El> {
+    let mut out = Vec::with_capacity(rows.len() * 2);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            out.push(divider());
+        }
+        out.push(r);
+    }
+    out
+}
+
 pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
     let game = s.active_game_view(base_game);
-    let hue = title_hue(&game.title);
-    let cover = s.cover_image(&game, scale);
-    let hero = s.hero_image(&game, scale);
+    let vh = if s.chrome.window_height > 0.0 {
+        s.chrome.window_height
+    } else {
+        1080.0
+    };
 
     let portable = game.is_add_portable;
     let store_page = !game.owned && !game.installed && !portable;
@@ -499,317 +481,205 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         });
     let host_locked = s.game_page.primary_busy || active_progress.is_some();
 
-    let mut hero_bg = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(BG);
-    if let Some(ref img) = hero {
-        hero_bg = hero_bg
-            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-            .surface_anchor_fraction(0.5, 0.22);
-    } else {
-        hero_bg =
-            hero_bg.linear_gradient(0.3, [(0.0, oklch(0.32, 0.14, hue).alpha(0.65)), (1.0, BG)]);
-    }
-
-    let hero_fade_v = el()
-        .key("gp-hero-scrim")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::PI,
-            [
-                (0.0, BG.alpha(0.0)),
-                (0.28, BG.alpha(0.06)),
-                (0.50, BG.alpha(0.56)),
-                (0.72, BG.alpha(0.86)),
-                (0.90, BG.alpha(0.95)),
-                (1.0, BG),
-            ],
-        );
-
-    let hero_fade_h = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [
-                (0.0, BG.alpha(0.50)),
-                (0.38, BG.alpha(0.20)),
-                (0.68, BG.alpha(0.0)),
-            ],
-        );
-
     let hero_glass = !crate::shell::modal_scrim_active(s);
-    let hero_backdrop = Ground::from_media(hero_glass);
-    let back_btn = Btn::quiet("gp-back", "Back to Library")
+    let ground = Ground::from_media(hero_glass);
+    let art = s
+        .hero_image(&game, scale)
+        .filter(|img| img.is_ready() && img.error().is_none());
+    let flight = s
+        .cover_flight_id
+        .clone()
+        .unwrap_or_else(|| format!("deck:{}", base_game.id));
+    let ambient = Ambient::new(
+        format!("game-{}", base_game.id),
+        art.as_ref().map(|img| img.pixels()),
+    )
+    .hero(HeroHeight::Points((vh * HERO_ART_FRACTION).round()))
+    .focus(0.5, 0.22)
+    .fade_from(0.5)
+    .left_shade(0.55)
+    .flight(Some(flight))
+    .build(vh);
+
+    let back_btn = Btn::quiet("gp-back", "Library")
+        .aria_label("Back to Library")
         .icon(icon_chevron_left(16.0, FG))
-        .on_art(hero_glass)
+        .ground(ground)
         .on_press_tx(|st: &mut AppState, tx| {
             st.input_mode = InputMode::Pointer;
             st.close_game_page_tx(tx);
         });
 
-    let right_meta = row()
-        .gap(8.0)
+    let (primary, note) = primary_action_view(s, &game, active_progress, queued, paused, ground);
+    let mut actions = row()
+        .key("gp-actions")
+        .gap(CONTROL_GAP)
         .center_y()
-        .flex_wrap()
-        .children(game_shared_badge(&game, hero_backdrop))
-        .children(game_store_pill(
-            &game,
-            &base_game.variants,
-            host_locked || s.game_page.art_action.is_some(),
-            hero_backdrop,
-        ));
-
-    let top_row = row()
-        .w_full()
-        .justify_between()
-        .center_y()
-        .flex_wrap()
-        .gap(12.0)
-        .child(back_btn)
-        .child(right_meta);
-
-    let flight_id = s
-        .cover_flight_id
-        .clone()
-        .unwrap_or_else(|| format!("deck:{}", base_game.id));
-    let mut poster = el()
-        .key(format!("gp-poster-{}", base_game.id))
-        .matched(flight_id)
-        .motion(MOTION_FLIGHT)
-        .w(148.0)
-        .h(222.0)
-        .radius(RADIUS_COVER)
-        .continuous_corners()
-        .clip_rounded(RADIUS_COVER);
-    if let Some(ref img) = cover {
-        poster = poster.child(crate::library::cover_picture(img.pixels(), 148.0, 222.0));
-    } else {
-        poster = poster.linear_gradient(
-            0.35,
-            [(0.0, oklch(0.46, 0.16, hue)), (1.0, oklch(0.12, 0.03, hue))],
+        .child(primary);
+    if let Some(prog) = active_progress
+        && prog.can_cancel
+    {
+        let gid_pause = game.id.clone();
+        actions = actions.child(
+            IconBtn::quiet(
+                "gp-pause-transfer",
+                if resolve_primary_action(&game) == PrimaryActionKind::Update {
+                    "Pause update"
+                } else {
+                    "Pause download"
+                },
+                icon_pause(16.0, FG),
+            )
+            .size_px(exo_kit::CONTROL_H_HERO)
+            .ground(ground)
+            .on_press(move |st: &mut AppState| st.pause_install(&gid_pause)),
         );
     }
-
-    let mut cover_col = col().gap(10.0).child(poster);
-    if artwork_enabled && !installed_actions {
-        cover_col = cover_col.child(artwork_tools(s, &game, host_locked));
+    if installed_actions {
+        let id_folder = game.id.clone();
+        actions = actions.child(
+            Btn::quiet("gp-folder", "Open folder")
+                .hero()
+                .ground(ground)
+                .on_press(move |st: &mut AppState| st.open_game_folder(&id_folder)),
+        );
     }
+    let more_open = matches!(
+        s.context_menu.as_ref().map(|m| &m.target),
+        Some(ContextMenuTarget::GameCard(cid)) if cid == &base_game.id
+    );
+    let id_more = base_game.id.clone();
+    actions = actions.child(
+        Btn::quiet("gp-more", "More")
+            .aria_label(format!("More for {}", game.title))
+            .hero()
+            .ground(ground)
+            .expanded(more_open)
+            .on_press(move |st: &mut AppState| {
+                st.input_mode = InputMode::Pointer;
+                st.open_context_menu_at_element(
+                    ContextMenuTarget::GameCard(id_more.clone()),
+                    "gp-more",
+                );
+            }),
+    );
 
-    let (slot_w, slot_h) = hero_lockup_slot_size(s.chrome.top_bar_width);
-    let ready_logo = s.logo_image(&game, scale).filter(|img| {
-        img.is_ready()
-            && img.error().is_none()
-            && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
+    let transfer_words = active_progress.map(|p| {
+        let verb = install_verb(p, resolve_primary_action(&game));
+        match transfer_share(p) {
+            Some(sh) => format!("{verb} · {}%", (sh * 100.0).round() as u64),
+            None => format!("{verb}…"),
+        }
     });
+    let meta = meta_spans(&crate::library::game_meta_groups(
+        &game,
+        transfer_words,
+        true,
+    ));
 
-    let identity = if let Some(logo) = ready_logo {
-        let (lw, lh) = match logo.size() {
-            Some([pw, ph]) if pw > 0 && ph > 0 => {
-                let aspect = pw as f32 / ph as f32;
-                let w = (slot_h * aspect).min(slot_w);
-                let h = (w / aspect).min(slot_h);
-                (w, h)
-            }
-            _ => (slot_w, slot_h),
-        };
-        col()
-            .key("gp-hero-lockup")
-            .w(slot_w)
-            .h(slot_h)
-            .justify_end()
-            .items_start()
-            .child(
-                el().key("gp-hero-logo")
-                    .role("img")
-                    .label(game.title.clone())
-                    .w(lw)
-                    .h(lh)
-                    .pixels_fit(logo.pixels(), SurfaceFit::Fit)
-                    .surface_anchor(Align::Start, Align::End),
-            )
-    } else {
-        col()
-            .key("gp-hero-lockup")
-            .w(slot_w)
-            .h(slot_h)
-            .justify_end()
-            .items_start()
-            .child(
-                text(game.title.clone())
-                    .key("gp-hero-title")
-                    .role("heading")
-                    .font(type_page_title())
-                    .color(FG)
-                    .w_full()
-                    .max_lines(2),
-            )
-    };
+    let status = s
+        .game_page
+        .status_msg
+        .as_ref()
+        .filter(|m| !m.trim().is_empty() && !is_noise_status(m))
+        .map(|m| {
+            status_line(m.clone(), Tone::Neutral)
+                .key("gp-live-status")
+                .role("status")
+                .color(fg_on_art())
+                .transition(Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)))
+        });
 
-    let left_identity =
-        row()
-            .gap(24.0)
-            .items_end()
-            .child(cover_col)
-            .child(col().gap(16.0).child(identity).child(primary_action_view(
-                s,
-                &game,
-                active_progress,
-                queued,
-                paused,
-                hero_glass,
-            )));
+    let lockup = col()
+        .key("gp-lockup")
+        .pl(PAGE_X - PANEL_INSET_X)
+        .child(identity(s, &game, scale))
+        .child(el().mt(18.0).child(meta))
+        .child(actions.mt(18.0))
+        .children(note.map(|n| n.mt(LABEL_VALUE_GAP)))
+        .children(status.map(|n| n.mt(LABEL_VALUE_GAP)));
 
-    let played_opt = format_played_opt(game.playtime_minutes);
-    let last_opt = format_relative_last_played(game.last_played_utc.as_deref());
-    let size_opt = game.size_bytes.filter(|&b| b > 0).map(format_size);
-    let ach_opt = s.game_extras.as_ref().and_then(|ex| {
-        let total = ex.achievements_total.filter(|&t| t > 0)?;
-        let unlocked = ex.achievements_unlocked?;
-        Some((
-            format!("{unlocked} / {total}"),
-            (unlocked as f32 / total as f32).clamp(0.0, 1.0),
-        ))
-    });
+    let panels_top = (vh * PANELS_TOP_FRACTION).round();
+    let zone_h = (panels_top - SECTION_GAP - PANEL_GAP).clamp(HERO_MIN_H, HERO_MAX_H);
+    let stage = col()
+        .key("gp-stage")
+        .w_full()
+        .h(zone_h)
+        .pt(BACK_TOP)
+        .px(PANEL_INSET_X)
+        .justify_between()
+        .child(row().child(back_btn))
+        .child(lockup);
+
     let drive_slowed = s
         .game_extras
         .as_ref()
         .and_then(|e| e.drive_heat.as_ref())
         .is_some_and(|h| h.slowed_seconds > 0.0);
 
-    let stat_col = |val: String, label: &'static str, bar: Option<f32>, divider: bool| {
-        let mut c = col()
-            .min_w(0.0)
-            .px(23.0)
-            .gap(3.0)
-            .child(
-                row()
-                    .key(format!("gp-stat-val-{label}"))
-                    .h(25.0)
-                    .center_y()
-                    .child(
-                        text(val)
-                            .font(type_tabular(type_title()))
-                            .color(FG)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                row()
-                    .h(16.0)
-                    .center_y()
-                    .child(text(label).font(type_detail()).color(FG.alpha(0.84))),
-            );
-        if let Some(p) = bar {
-            c = c.child(el().mt(4.0).child(progress_bar(82.0, p)));
-        }
-        if divider {
-            c = c.border_sides([0.0, 0.0, 0.0, 1.0], hairline());
-        }
-        c
-    };
+    let mut panels = row()
+        .key("gp-panels")
+        .w_full()
+        .mt(SECTION_GAP + PANEL_GAP)
+        .px(PANEL_INSET_X)
+        .gap(PANEL_GAP)
+        .items_stretch()
+        .transition(Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT)));
 
-    let mut stat_items: Vec<El> = Vec::new();
-    if let Some(v) = played_opt {
-        stat_items.push(stat_col(v, "Played", None, !stat_items.is_empty()));
-    }
-    if let Some(v) = last_opt {
-        stat_items.push(stat_col(v, "Last played", None, !stat_items.is_empty()));
-    }
-    if let Some(v) = size_opt {
-        let lbl = if game.installed { "Storage" } else { "Size" };
-        stat_items.push(stat_col(v, lbl, None, !stat_items.is_empty()));
-    }
-    if let Some((v, pct)) = ach_opt {
-        stat_items.push(stat_col(
-            v,
-            "Achievements",
-            Some(pct),
-            !stat_items.is_empty(),
-        ));
-    }
-
-    let stats_area = if !stat_items.is_empty() || drive_slowed {
-        let mut c = col().gap(10.0).items_end();
-        if !stat_items.is_empty() {
-            c = c.child(material(
-                row()
-                    .key("gp-stats-pill")
-                    .pt(13.0)
-                    .pb(15.0)
-                    .px(4.0)
-                    .items_start()
-                    .continuous_corners()
-                    .children(stat_items),
-                Material::Control
-                    .shaped(exo_kit::Shape::Radius(RADIUS_RAISED))
-                    .clipped(),
-                hero_backdrop,
-            ));
-        }
+    if installed_actions {
+        let mut rows = Vec::new();
         if drive_slowed {
-            c = c.child(
-                row()
+            rows.push(
+                exo_kit::ListRow::new("Drive")
                     .key("gp-drive-heat")
-                    .transition(
-                        Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)),
-                    )
-                    .py(6.0)
-                    .px(12.0)
-                    .radius(RADIUS_PILL)
-                    .fill(warn().alpha(0.14))
-                    .child(
-                        text("Your drive ran hot and slowed this game.")
-                            .font(type_detail())
-                            .color(warn()),
-                    ),
+                    .error(Some("Your drive ran hot and slowed this game."))
+                    .divider(false)
+                    .build(),
             );
         }
-        Some(c)
-    } else {
-        None
-    };
+        rows.extend(performance_rows(s, &game));
+        let perf = panel("gp-perf-card", Some("Performance"), ground)
+            .w(0.0)
+            .grow(1.1)
+            .min_w(340.0)
+            .children(joined(rows));
+        panels = panels.child(perf);
+    }
 
-    let hero_bar = row()
-        .w_full()
-        .justify_between()
-        .items_end()
-        .flex_wrap()
-        .gap(24.0)
-        .child(left_identity)
-        .children(stats_area);
-
-    let stage = el()
-        .key("gp-stage")
-        .w_full()
-        .grow(1.0)
-        .min_h(HERO_MIN_H)
-        .max_h(HERO_MAX_H)
-        .clip_rounded(0.0)
-        .fill(BG)
-        .child(hero_bg)
-        .child(hero_fade_v)
-        .child(hero_fade_h)
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .min_h(HERO_MIN_H)
-                .pt(56.0)
-                .px(PAGE_X)
-                .pb(20.0)
-                .justify_between()
-                .gap(16.0)
-                .child(top_row)
-                .child(hero_bar),
+    let mut lead_rows: Vec<El> = Vec::new();
+    lead_rows.extend(sources_row(
+        &game,
+        &base_game.variants,
+        host_locked || s.game_page.art_action.is_some(),
+    ));
+    lead_rows.extend(shared_row(&game));
+    if installed_actions {
+        panels = panels.child(
+            properties_panel(s, &game, ground, lead_rows)
+                .w(0.0)
+                .grow(1.0)
+                .min_w(320.0),
         );
-
-    let mut page = col()
-        .key(format!("game-page-{}", base_game.id))
-        .w_full()
-        .min_h(s.chrome.window_height)
-        .gap(12.0)
-        .pb(20.0)
-        .fill(BG);
+    } else if artwork_enabled || !lead_rows.is_empty() {
+        let mut rows = lead_rows;
+        if artwork_enabled {
+            rows.push(
+                exo_kit::ListRow::new("Cover")
+                    .key("gp-art-row")
+                    .divider(false)
+                    .control(crate::game_props::artwork_tools(s, &game, host_locked))
+                    .build(),
+            );
+        }
+        panels = panels.child(
+            panel("gp-props-card", Some("Properties"), ground)
+                .w(0.0)
+                .grow(1.0)
+                .min_w(320.0)
+                .children(joined(rows)),
+        );
+    }
+    panels = panels.children(achievements_panel(s, ground));
 
     let mut dismiss_slot =
         el().key("gp-dismiss-slot")
@@ -829,52 +699,16 @@ pub fn view(s: &AppState, base_game: &Game, scale: f32) -> El {
         );
     }
 
-    page = page.child(dismiss_slot).child(stage);
-
-    if installed_actions {
-        let card_enter = Transition::opacity().springs(SpringPair::new(MOTION_IN, MOTION_OUT));
-        let left_col = col()
-            .key("gp-lower-left")
-            .transition(card_enter)
-            .w(0.0)
-            .grow(1.15)
-            .min_w(340.0)
-            .gap(12.0)
-            .child(performance_card(s, &game));
-        let props_card = properties_card(s, &game).transition(card_enter);
-        let lower_cards = row()
-            .w_full()
-            .px(PAGE_X)
-            .gap(12.0)
-            .items_start()
-            .flex_wrap()
-            .child(left_col)
-            .child(props_card);
-        page = page.child(lower_cards);
-    }
-
-    if let Some(ref msg) = s.game_page.status_msg
-        && !msg.trim().is_empty()
-        && !is_noise_status(msg)
-    {
-        page = page.child(
-            row().w_full().justify_center().pt(4.0).child(
-                row()
-                    .key("gp-live-status")
-                    .transition(
-                        Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT)),
-                    )
-                    .max_w(480.0)
-                    .py(8.0)
-                    .px(16.0)
-                    .radius(RADIUS_PILL)
-                    .fill(on_art_fill())
-                    .child(text(msg.clone()).font(type_detail()).color(FG).truncate()),
-            ),
-        );
-    }
-
-    page.children(crate::game_perf::perf_sheet_overlay(s, &game))
+    col()
+        .key(format!("game-page-{}", base_game.id))
+        .w_full()
+        .min_h(vh)
+        .pb(SECTION_GAP)
+        .child(ambient)
+        .child(dismiss_slot)
+        .child(stage)
+        .child(panels)
+        .children(crate::game_perf::perf_sheet_overlay(s, &game))
 }
 
 #[cfg(test)]
@@ -963,24 +797,31 @@ mod tests {
             "frame cap row should be removed"
         );
 
-        let stat_keys = [
-            "gp-stat-val-Played",
-            "gp-stat-val-Last played",
-            "gp-stat-val-Storage",
-            "gp-stat-val-Achievements",
-        ];
-        let first_y = rt
-            .presented(stat_keys[0])
-            .expect("Played stat value presented")
-            .0[1];
-        for key in &stat_keys[1..] {
-            let (rect, _) = rt.presented(key).expect(key);
-            assert!(
-                (rect[1] - first_y).abs() <= 1.0,
-                "stat baseline {key} y={} missed Played y={first_y}",
-                rect[1]
-            );
-        }
+        let (ach_rect, _) = rt
+            .presented("gp-achievements")
+            .expect("achievements panel presented");
+        assert!(
+            (ach_rect[1] - perf_rect[1]).abs() <= 1.0 && (ach_rect[3] - perf_rect[3]).abs() <= 1.0,
+            "panels share one top and height: perf {perf_rect:?} achievements {ach_rect:?}"
+        );
+        assert!(
+            (props_rect[3] - perf_rect[3]).abs() <= 1.0,
+            "panels share one height: perf {perf_rect:?} props {props_rect:?}"
+        );
+        let tree = rt.accessibility_tree();
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("34 of 57 achievements")),
+            "achievements count is named"
+        );
+        assert!(
+            rt.presented("gp-stats-pill").is_none()
+                && rt
+                    .presented(&format!("gp-poster-{}", rt.state.games[0].id))
+                    .is_none(),
+            "no small cover or stats pill beside the hero: the art shows once"
+        );
     }
 
     #[test]
@@ -1371,6 +1212,9 @@ mod tests {
         assert!(rt.presented("props-through-steam-switch").is_some());
         assert!(rt.presented("gp-anticheat-select").is_some());
 
+        rt.update(|_, tx| tx.scroll_into_view("gp-smooth-motion-switch"));
+        rt.settle_all();
+        rt.frame(2.0 / 60.0);
         let (sx, sy) = rt
             .find("gp-smooth-motion-switch")
             .expect("gp-smooth-motion-switch");
@@ -1789,9 +1633,10 @@ mod tests {
             let rt_with_logo = run_once(1);
             let rt_failed_logo = run_once(2);
 
-            let (poster_no, _) = rt_no_logo
-                .presented("gp-poster-steam:1091500")
-                .expect("poster without logo");
+            assert!(
+                rt_no_logo.presented("gp-poster-steam:1091500").is_none(),
+                "no cover beside the hero"
+            );
             let (lockup_no, _) = rt_no_logo
                 .presented("gp-hero-lockup")
                 .expect("lockup without logo");
@@ -1803,13 +1648,8 @@ mod tests {
             let (folder_no, _) = rt_no_logo
                 .presented("gp-folder")
                 .expect("folder without logo");
-            let (stats_no, _) = rt_no_logo
-                .presented("gp-stats-pill")
-                .expect("stats without logo");
+            let (stats_no, _) = rt_no_logo.presented("gp-more").expect("more without logo");
 
-            let (poster_logo, _) = rt_with_logo
-                .presented("gp-poster-steam:1091500")
-                .expect("poster with logo");
             let (lockup_logo, _) = rt_with_logo
                 .presented("gp-hero-lockup")
                 .expect("lockup with logo");
@@ -1824,18 +1664,7 @@ mod tests {
             let (folder_logo, _) = rt_with_logo
                 .presented("gp-folder")
                 .expect("folder with logo");
-            let (stats_logo, _) = rt_with_logo
-                .presented("gp-stats-pill")
-                .expect("stats with logo");
-
-            assert!(
-                !rects_intersect(logo_rect, poster_logo),
-                "logo {logo_rect:?} intersects cover {poster_logo:?} at {vw}x{vh}"
-            );
-            assert!(
-                logo_rect[0] >= poster_logo[0] + poster_logo[2] - 0.5,
-                "logo must sit to the right of cover at {vw}x{vh}"
-            );
+            let (stats_logo, _) = rt_with_logo.presented("gp-more").expect("more with logo");
             let (max_w, max_h) = super::hero_lockup_slot_size(vw);
             assert!(
                 logo_rect[2] <= max_w + 0.5 && logo_rect[3] <= max_h + 0.5,
@@ -1861,11 +1690,11 @@ mod tests {
                 );
                 assert!(
                     (stats_logo[axis] - stats_no[axis]).abs() <= 0.5,
-                    "Stats rect shifted on axis {axis} at {vw}x{vh}: no_logo={stats_no:?} with_logo={stats_logo:?}"
+                    "More rect shifted on axis {axis} at {vw}x{vh}: no_logo={stats_no:?} with_logo={stats_logo:?}"
                 );
             }
 
-            let items_logo = [poster_logo, lockup_logo, play_logo, folder_logo, stats_logo];
+            let items_logo = [lockup_logo, play_logo, folder_logo, stats_logo];
             for (idx, r) in items_logo.iter().enumerate() {
                 assert!(
                     rect_within_viewport(*r, vw, vh),
@@ -1882,7 +1711,7 @@ mod tests {
                     );
                 }
             }
-            assert!(!rects_intersect(title_no, poster_no));
+            assert!(!rects_intersect(title_no, play_no));
             assert!(!rects_intersect(lockup_no, stats_no));
 
             let tree = rt_with_logo.accessibility_tree();
