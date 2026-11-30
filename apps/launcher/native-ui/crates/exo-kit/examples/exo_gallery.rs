@@ -19,7 +19,7 @@ fn init() -> Gallery {
     } else {
         GalleryGround::Void
     });
-    g.height = 1200.0;
+    g.height = 1440.0;
     if let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|l| {
         std::path::PathBuf::from(l)
             .join("ExoLauncher")
@@ -35,7 +35,7 @@ fn init() -> Gallery {
 }
 
 fn main() {
-    let mut spec = AppSpec::new("Exo kit", (1920.0, 1200.0), init, gallery_view);
+    let mut spec = AppSpec::new("Exo kit", (1920.0, 1440.0), init, gallery_view);
     spec.fonts = FONTS;
     spec.families = FONT_FAMILIES;
     App::new(spec)

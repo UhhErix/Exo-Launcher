@@ -183,6 +183,7 @@ pub struct Btn {
     busy: bool,
     checked: Option<bool>,
     expanded: Option<bool>,
+    pad_x: Option<f32>,
 }
 
 impl Btn {
@@ -202,7 +203,13 @@ impl Btn {
             busy: false,
             checked: None,
             expanded: None,
+            pad_x: None,
         }
+    }
+
+    pub fn pad_x(mut self, pad: f32) -> Self {
+        self.pad_x = Some(pad);
+        self
     }
 
     pub fn primary(key: impl Into<String>, label: impl Into<String>) -> Self {
@@ -304,11 +311,13 @@ impl Btn {
         let checked = self.checked == Some(true);
         let ink = ink(kind);
         let h = self.size.height();
-        let pad = if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
-            PRIMARY_HERO_PAD_X
-        } else {
-            self.size.pad_x()
-        };
+        let pad = self.pad_x.unwrap_or(
+            if self.kind == BtnKind::Primary && self.size == BtnSize::Hero {
+                PRIMARY_HERO_PAD_X
+            } else {
+                self.size.pad_x()
+            },
+        );
         let lead = self.busy || self.icon.is_some();
         let mut node = row()
             .key(self.key.clone())

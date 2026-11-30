@@ -337,8 +337,11 @@ pub fn cycle_room_subtab(s: &mut AppState, delta: isize) {
     }
     match s.room {
         Room::Store => {
-            let next = (s.store_tab as isize + delta).rem_euclid(3) as usize;
-            s.store_tab = next;
+            if s.store_tab == 1 {
+                s.store_show_home();
+            } else {
+                s.store_show_wishlist();
+            }
         }
         Room::Library => {
             s.library_all_games = !s.library_all_games;
