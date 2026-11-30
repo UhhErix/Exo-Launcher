@@ -124,6 +124,104 @@ pub struct ContextMenuSpec<S: 'static> {
     pub on_submenu: MenuSubmenuCb<S>,
 }
 
+thread_local! {
+    static MENU_ROOM: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+#[must_use = "the room holds only while the scope is alive"]
+pub struct MenuRoomScope {
+    previous: Option<(f32, f32)>,
+}
+
+impl MenuRoomScope {
+    pub fn enter(top: f32, bottom: f32) -> Self {
+        let room = (bottom > top).then_some((top, bottom));
+        Self {
+            previous: MENU_ROOM.with(|r| r.replace(room)),
+        }
+    }
+}
+
+impl Drop for MenuRoomScope {
+    fn drop(&mut self) {
+        MENU_ROOM.with(|r| r.set(self.previous));
+    }
+}
+
+pub fn menu_room() -> Option<(f32, f32)> {
+    MENU_ROOM.with(|r| r.get())
+}
+
+pub const MENU_SEPARATOR_H: f32 = 9.0;
+
+pub fn menu_height<S>(entries: &[MenuEntry<S>]) -> f32 {
+    2.0 * MENU_PAD
+        + entries
+            .iter()
+            .map(|e| match e {
+                MenuEntry::Separator => MENU_SEPARATOR_H,
+                MenuEntry::Section(_) | MenuEntry::Item(_) => MENU_ROW_H,
+            })
+            .sum::<f32>()
+}
+
+pub fn place_in_room(
+    anchor: MenuAnchor,
+    width: f32,
+    height: f32,
+    rect_of: impl Fn(&str) -> Option<[f32; 4]>,
+) -> MenuAnchor {
+    let Some((top, bottom)) = menu_room() else {
+        return anchor;
+    };
+    let h = height.min(bottom - top);
+    let (r, side, align, gap) = match &anchor {
+        MenuAnchor::Point(x, y) => ([*x, *y, *x, *y], Side::Bottom, Align::Start, 1.0),
+        MenuAnchor::Element {
+            key,
+            side,
+            align,
+            gap,
+        } => match (side, rect_of(key)) {
+            (Side::Top | Side::Bottom, Some([x, y, w, rh])) => {
+                ([x, y, x + w, y + rh], *side, *align, *gap)
+            }
+            _ => return anchor,
+        },
+    };
+    let below = r[3] + gap;
+    let above = r[1] - gap;
+    let fits_below = below >= top && below + h <= bottom;
+    let fits_above = above - h >= top && above <= bottom;
+    let keep = match side {
+        Side::Bottom => fits_below,
+        _ => fits_above,
+    };
+    if keep {
+        return anchor;
+    }
+    let x = match align {
+        Align::Start => r[0],
+        Align::Center => (r[0] + r[2] - width) * 0.5,
+        Align::End => r[2] - width,
+    };
+    let y = if fits_below {
+        below
+    } else if fits_above {
+        above - h
+    } else {
+        below.clamp(top, bottom - h)
+    };
+    MenuAnchor::Point(x, y - 1.0)
+}
+
+fn fit_room(menu: El) -> El {
+    match menu_room() {
+        Some((top, bottom)) => menu.max_h(bottom - top),
+        None => menu,
+    }
+}
+
 pub fn menu_surface(key: String, width: f32, origin: Vec2, rows: Vec<El>) -> El {
     let scroll = col()
         .key(format!("{key}-scroll"))
@@ -157,7 +255,7 @@ pub fn menu_hint(hint: impl Into<String>) -> El {
 
 pub fn menu_separator() -> El {
     el().w_full()
-        .py(4.0)
+        .py((MENU_SEPARATOR_H - 1.0) * 0.5)
         .px(MENU_ROW_PAD_X)
         .child(el().w_full().h(1.0).fill(hairline()))
         .a11y_hidden()
@@ -545,6 +643,7 @@ fn build_context_menu_layers<S: 'static>(
     } = spec;
 
     let mut menu_nodes = Vec::with_capacity(3);
+    let anchor = place_in_room(anchor, width, menu_height(&entries), |_| None);
 
     let (anchor_key, side, align, gap, origin) = match anchor {
         MenuAnchor::Point(x, y) => {
@@ -580,7 +679,7 @@ fn build_context_menu_layers<S: 'static>(
         &on_submenu,
     );
 
-    let mut main_menu = menu_surface(format!("{id}-menu"), width, origin, rows)
+    let mut main_menu = fit_room(menu_surface(format!("{id}-menu"), width, origin, rows))
         .raise()
         .role("menu")
         .focus_group()
@@ -605,12 +704,12 @@ fn build_context_menu_layers<S: 'static>(
             &on_dismiss,
             &on_submenu,
         );
-        let sub_menu = menu_surface(
+        let sub_menu = fit_room(menu_surface(
             format!("{id}-submenu"),
             (width - 40.0).max(156.0),
             Vec2::new(0.0, 0.0),
             sub_rows,
-        )
+        ))
         .raise()
         .role("menu")
         .focus_group()

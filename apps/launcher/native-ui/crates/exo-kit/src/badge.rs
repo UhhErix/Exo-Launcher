@@ -1,7 +1,7 @@
 use crate::material::{Ground, Material, material};
 use crate::tokens::{
     FG, MOTION_IN, MOTION_OUT, PRESS_SCALE, PRIMARY_FG, RADIUS_MENU_ROW, RADIUS_PILL, RADIUS_TAG,
-    TAG_H, hairline_strong, hover_fill, pressed_fill, type_control, type_count, type_tag,
+    TAG_H, hairline_strong, hover_fill, pressed_fill, type_count, type_tag,
 };
 use rune::{Color, Cursor, El, el, row, text};
 
@@ -98,21 +98,14 @@ pub fn quick_bar_divider() -> El {
         .a11y_hidden()
 }
 
-pub fn quick_action(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    icon: El,
-    expanded: bool,
-) -> El {
+pub fn quick_action(key: impl Into<String>, label: impl Into<String>, icon: El) -> El {
     let label = label.into();
-    let mut node = row()
+    let node = row()
         .key(key)
         .role("button")
         .label(label.clone())
-        .h(QUICK_ACTION_H)
-        .min_w(QUICK_ACTION_H)
-        .px(if expanded { 9.0 } else { 7.0 })
-        .gap(7.0)
+        .help(label)
+        .size(QUICK_ACTION_H, QUICK_ACTION_H)
         .justify_center()
         .center_y()
         .radius(RADIUS_MENU_ROW)
@@ -126,16 +119,7 @@ pub fn quick_action(
         .hover_motion(MOTION_IN, MOTION_OUT)
         .motion(MOTION_IN)
         .child(icon);
-    node = crate::focus::focus_rings(node, RADIUS_MENU_ROW);
-    if expanded {
-        node = node
-            .fill(hover_fill())
-            .pr(11.0)
-            .child(text(label).font(type_control()).color(FG));
-    } else {
-        node = node.help(label);
-    }
-    node
+    crate::focus::focus_rings(node, RADIUS_MENU_ROW)
 }
 
 #[cfg(test)]
@@ -153,7 +137,7 @@ mod tests {
         assert_eq!(count_text(-3), "0");
     }
 
-    fn probe(expanded: &bool, _: &mut Cx<bool>) -> El {
+    fn probe(_: &bool, _: &mut Cx<bool>) -> El {
         col()
             .w_full()
             .h_full()
@@ -175,15 +159,9 @@ mod tests {
                         "qa-react",
                         "Add reaction",
                         el().size(16.0, 16.0),
-                        false,
                     ))
                     .child(quick_bar_divider())
-                    .child(quick_action(
-                        "qa-reply",
-                        "Reply",
-                        el().size(16.0, 16.0),
-                        *expanded,
-                    )),
+                    .child(quick_action("qa-reply", "Reply", el().size(16.0, 16.0))),
             )
     }
 
@@ -216,29 +194,28 @@ mod tests {
     }
 
     #[test]
-    fn the_hovered_quick_action_grows_to_show_its_name() {
+    fn quick_actions_are_square_icons_named_by_their_tooltip() {
         let mut rt = Runtime::new(false, probe, (600.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
-        let (closed, _) = rt.presented("qa-reply").expect("reply");
-        assert_eq!(closed[2], QUICK_ACTION_H, "icon only at rest");
-        rt.update(|s, _| *s = true);
-        rt.frame(1.0);
-        rt.settle_all();
-        rt.frame(2.0);
-        let (open, _) = rt.presented("qa-reply").expect("reply");
-        assert!(
-            open[2] > QUICK_ACTION_H + 30.0,
-            "expanded shows the word: {open:?}"
-        );
+        for key in ["qa-react", "qa-reply"] {
+            let (r, _) = rt.presented(key).expect("quick action");
+            assert_eq!((r[2], r[3]), (QUICK_ACTION_H, QUICK_ACTION_H), "{key}");
+        }
         let (bar, _) = rt.presented("bar").expect("bar");
         assert_eq!(bar[3], QUICK_BAR_H);
-        let names: Vec<_> = rt
+        let named: Vec<_> = rt
             .elements()
             .iter()
             .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("qa-")))
-            .map(|e| e.label.clone().unwrap_or_default())
+            .map(|e| (e.label.clone().unwrap_or_default(), e.help.clone()))
             .collect();
-        assert_eq!(names, vec!["Add reaction", "Reply"]);
+        assert_eq!(
+            named,
+            vec![
+                ("Add reaction".to_string(), Some("Add reaction".to_string())),
+                ("Reply".to_string(), Some("Reply".to_string())),
+            ]
+        );
     }
 }

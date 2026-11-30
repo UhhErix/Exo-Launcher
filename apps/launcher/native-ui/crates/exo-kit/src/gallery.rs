@@ -375,20 +375,17 @@ fn badges_row() -> El {
                     "g-qa-react",
                     "Add reaction",
                     crate::icons::icon_smile(16.0, FG),
-                    false,
                 ))
                 .child(quick_bar_divider())
                 .child(quick_action(
                     "g-qa-reply",
                     "Reply",
                     crate::icons::icon_reply(16.0, FG),
-                    true,
                 ))
                 .child(quick_action(
                     "g-qa-more",
                     "More",
                     crate::icons::icon_more_horiz(16.0, FG),
-                    false,
                 )),
         )
 }

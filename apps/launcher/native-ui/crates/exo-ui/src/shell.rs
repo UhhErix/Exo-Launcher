@@ -960,6 +960,10 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         top_bar_backdrop(s).muted_ink()
     });
 
+    let _menu_room = exo_kit::MenuRoomScope::enter(
+        exo_kit::TOP_BAR_CAPSULE_Y + exo_kit::TOP_BAR_CAPSULE_H,
+        s.chrome.window_height - 8.0,
+    );
     let insets = cx.chrome_insets();
     let scale = cx.env().scale;
 

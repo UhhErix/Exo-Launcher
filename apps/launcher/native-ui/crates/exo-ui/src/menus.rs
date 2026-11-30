@@ -360,58 +360,6 @@ fn discord_audio_quick_entries(s: &AppState, input: bool) -> Vec<MenuEntry<AppSt
     items
 }
 
-const WINDOW_MARGIN: f32 = 8.0;
-
-fn keep_below_bar(
-    anchor: MenuAnchor,
-    width: f32,
-    menu_h: Option<f32>,
-    window_h: f32,
-    rect_of: impl Fn(&str) -> Option<[f32; 4]>,
-) -> MenuAnchor {
-    let Some(h) = menu_h.filter(|h| *h > 0.0 && window_h > 0.0) else {
-        return anchor;
-    };
-    let top = exo_kit::TOP_BAR_CAPSULE_Y + exo_kit::TOP_BAR_CAPSULE_H;
-    let bottom = window_h - WINDOW_MARGIN;
-    let (r, side, align, gap) = match &anchor {
-        MenuAnchor::Point(x, y) => ([*x, *y, *x, *y], Side::Bottom, Align::Start, 1.0),
-        MenuAnchor::Element {
-            key,
-            side,
-            align,
-            gap,
-        } => match (side, rect_of(key)) {
-            (Side::Top | Side::Bottom, Some([x, y, w, h])) => {
-                ([x, y, x + w, y + h], *side, *align, *gap)
-            }
-            _ => return anchor,
-        },
-    };
-    let fits_below = r[3] + gap + h <= bottom;
-    let fits_above = r[1] - gap - h >= top;
-    let keep = match side {
-        Side::Bottom => fits_below,
-        _ => fits_above,
-    };
-    if keep {
-        return anchor;
-    }
-    let x = match align {
-        Align::Start => r[0],
-        Align::Center => (r[0] + r[2] - width) * 0.5,
-        Align::End => r[2] - width,
-    };
-    let y = if fits_below {
-        r[3] + gap - 1.0
-    } else if fits_above {
-        r[1] - gap - h - 1.0
-    } else {
-        (bottom - h).max(top) - 1.0
-    };
-    MenuAnchor::Point(x.max(WINDOW_MARGIN), y)
-}
-
 pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
     let Some(ref cm) = s.context_menu else {
         return Vec::new();
@@ -2173,13 +2121,9 @@ pub fn context_menu_overlay(s: &AppState, cx: &rune::Cx<AppState>) -> Vec<El> {
     if is_library_card_menu && let Some(ref rf) = return_focus {
         live_refs.push(rf.as_str());
     }
-    let anchor = keep_below_bar(
-        anchor,
-        width,
-        cx.layout_size(&format!("{menu_id}-menu")).map(|sz| sz[1]),
-        s.chrome.window_height,
-        |k| cx.window_layout(k),
-    );
+    let anchor = exo_kit::place_in_room(anchor, width, exo_kit::menu_height(&entries), |k| {
+        cx.window_layout(k)
+    });
     let spec = ContextMenuSpec {
         id: menu_id,
         anchor,
@@ -2466,6 +2410,139 @@ mod tests {
     use crate::state::{AppState, ContextMenuTarget, Room};
     use exo_kit::{TOP_BAR_CAPSULE_H, TOP_BAR_CAPSULE_Y};
     use rune::{Env, Runtime};
+
+    fn room_targets(s: &AppState, room: Room) -> Vec<ContextMenuTarget> {
+        let mut out = vec![
+            ContextMenuTarget::SearchCapsule,
+            ContextMenuTarget::SettingsButton,
+            ContextMenuTarget::CaptureButton,
+            ContextMenuTarget::NavTab(room),
+        ];
+        if room == Room::Library {
+            out.push(ContextMenuTarget::GameCard(s.games[0].id.clone()));
+        }
+        if room == Room::Discord {
+            out.push(ContextMenuTarget::DiscordStatusMenu);
+            out.push(ContextMenuTarget::DiscordAudioQuick { input: true });
+            if let Some(msg) = s
+                .discord
+                .chat
+                .messages_by_channel
+                .get("ch-general")
+                .and_then(|l| l.first())
+            {
+                out.push(ContextMenuTarget::DiscordMessage {
+                    channel_id: "ch-general".into(),
+                    guild_id: Some("g-exo".into()),
+                    message_id: msg.id.clone(),
+                    author_id: msg.author.id.clone(),
+                    author_name: msg.display_name().to_string(),
+                    content: msg.content.clone(),
+                    mine: false,
+                    pinned: msg.pinned,
+                });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_rooms_context_menus_and_submenus_stay_inside_the_room_at_every_edge() {
+        let top = TOP_BAR_CAPSULE_Y + TOP_BAR_CAPSULE_H;
+        let rooms = [
+            Room::Library,
+            Room::Store,
+            Room::Discord,
+            Room::Music,
+            Room::Devices,
+            Room::ExoAi,
+            Room::Apps,
+        ];
+        let mut checked = 0;
+        let mut submenus = 0;
+        for (w, h) in [(1280.0, 800.0), (1920.0, 1080.0), (1040.0, 660.0)] {
+            for room in rooms {
+                let mut s = AppState::with_demo_games();
+                s.switch_room(room);
+                if room == Room::Discord {
+                    s.open_discord_guild("g-exo");
+                    s.open_discord_channel("ch-general");
+                }
+                let targets = room_targets(&s, room);
+                let mut rt = Runtime::new(s, shell::view, (w, h), Env::new(true, 1.0));
+                rt.frame(0.0);
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                let points = [
+                    (4.0, 10.0),
+                    (w - 4.0, top + 2.0),
+                    (4.0, h - 4.0),
+                    (w - 4.0, h - 4.0),
+                    (w * 0.5, h * 0.5),
+                    (w - 4.0, h * 0.5),
+                ];
+                for target in &targets {
+                    for (i, &(x, y)) in points.iter().enumerate() {
+                        let subs: &[Option<usize>] = if i == 0 || i == 3 {
+                            &[None, Some(0), Some(1), Some(2), Some(3)]
+                        } else {
+                            &[None]
+                        };
+                        for &sub in subs {
+                            let target = target.clone();
+                            rt.update(move |s, _| {
+                                s.close_context_menu();
+                                s.open_context_menu(target, x, y);
+                                if let Some(cm) = s.context_menu.as_mut() {
+                                    cm.open_submenu = sub;
+                                }
+                            });
+                            rt.frame(2.0 / 60.0);
+                            for e in rt
+                                .elements()
+                                .iter()
+                                .filter(|e| e.role == "menu" && !e.exiting)
+                            {
+                                let r = e.rect;
+                                assert!(
+                                    r[1] >= top - 0.5 && r[1] + r[3] <= h - 8.0 + 0.5,
+                                    "{w}x{h} {room:?} first frame of {:?} at ({x}, {y}): {r:?}",
+                                    e.key
+                                );
+                            }
+                            rt.settle_all();
+                            rt.frame(3.0 / 60.0);
+                            for key in rt
+                                .elements()
+                                .iter()
+                                .filter(|e| e.role == "menu" && !e.exiting)
+                                .filter_map(|e| e.key.clone())
+                                .collect::<Vec<_>>()
+                            {
+                                let Some((r, _)) = rt.presented(&key) else {
+                                    continue;
+                                };
+                                assert!(
+                                    r[1] >= top - 0.5
+                                        && r[1] + r[3] <= h - 8.0 + 0.5
+                                        && r[0] >= 8.0 - 0.5
+                                        && r[0] + r[2] <= w - 8.0 + 0.5,
+                                    "{w}x{h} {room:?} {key} opened at ({x}, {y}) submenu {sub:?} sits at {r:?}"
+                                );
+                                checked += 1;
+                                if key.ends_with("-submenu") {
+                                    submenus += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                rt.update(|s, _| s.close_context_menu());
+            }
+        }
+        assert!(checked > 300, "only {checked} menus checked");
+        assert!(submenus > 20, "only {submenus} submenus checked");
+    }
 
     #[test]
     fn nav_tab_context_menu_anchors_below_top_bar() {
