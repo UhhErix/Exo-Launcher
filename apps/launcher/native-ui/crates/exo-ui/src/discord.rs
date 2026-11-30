@@ -1810,6 +1810,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             icon_mic(16.0, FG)
         },
     )
+    .help("Right-click or Shift+F10 to choose a microphone")
     .on_press(|s: &mut AppState| s.toggle_discord_mute())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
         s.load_discord_audio();
@@ -1830,6 +1831,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
             icon_headphones(16.0, FG)
         },
     )
+    .help("Right-click or Shift+F10 to choose speakers")
     .on_press(|s: &mut AppState| s.toggle_discord_deafen())
     .on_secondary_press(|s: &mut AppState, _x, _y| {
         s.load_discord_audio();
@@ -6370,6 +6372,123 @@ mod tests {
     }
 
     #[test]
+    fn audio_device_menus_open_from_the_keyboard() {
+        use crate::state::ContextMenuTarget;
+        use rune::{Key, KeyEvent, Mods};
+        let mut rt = Runtime::new(
+            demo_discord_state(true),
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let opened =
+            |rt: &Runtime<AppState>| match rt.state.context_menu.as_ref().map(|c| &c.target) {
+                Some(ContextMenuTarget::DiscordAudioQuick { input }) => Some(*input),
+                _ => None,
+            };
+        let focusable = |rt: &Runtime<AppState>, key: &str| {
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some(key) && e.focusable && !e.inert)
+        };
+        assert!(focusable(&rt, "dc-me-mute") && focusable(&rt, "dc-me-deafen"));
+
+        rt.update(|_, tx| tx.focus("dc-me-mute", true));
+        rt.frame(2.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::ContextMenu,
+            mods: Mods::default(),
+        });
+        rt.frame(3.0 / 60.0);
+        rt.settle_all();
+        rt.frame(4.0 / 60.0);
+        assert_eq!(
+            opened(&rt),
+            Some(true),
+            "the Menu key on Mute opens the microphones"
+        );
+        assert!(rt.presented("dc-audio-quick-menu-menu").is_some());
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        rt.frame(5.0 / 60.0);
+        assert!(rt.state.context_menu.is_none());
+
+        rt.update(|_, tx| tx.focus("dc-me-deafen", true));
+        rt.frame(6.0 / 60.0);
+        rt.key(KeyEvent {
+            key: Key::Function(10),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        });
+        rt.frame(7.0 / 60.0);
+        assert_eq!(
+            opened(&rt),
+            Some(false),
+            "Shift+F10 on Deafen opens the speakers"
+        );
+    }
+
+    #[test]
+    fn hovering_across_the_quick_bar_commits_nothing() {
+        let mut s = AppState::with_demo_games();
+        s.switch_room(Room::Discord);
+        s.open_discord_guild("g-exo");
+        s.open_discord_channel("ch-general");
+        let mid = s
+            .discord
+            .chat
+            .messages_by_channel
+            .get("ch-general")
+            .and_then(|l| l.last())
+            .map(|m| m.id.clone())
+            .expect("message");
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        let mut t = 0.0;
+        rt.frame(t);
+        settle_frames(&mut rt, &mut t, 4);
+        let (row, _) = rt
+            .presented(&format!("dc-msg-row-{mid}"))
+            .expect("message row");
+        rt.pointer_move(row[0] + row[2] * 0.3, row[1] + row[3] * 0.6);
+        settle_frames(&mut rt, &mut t, 30);
+        let bar = format!("dc-msg-actions-{mid}");
+        let actions: Vec<[f32; 4]> = rt
+            .elements()
+            .iter()
+            .filter(|e| e.role == "button" && e.path.contains(&bar))
+            .map(|e| e.rect)
+            .collect();
+        assert!(
+            actions.len() >= 5,
+            "the quick bar has its actions: {actions:?}"
+        );
+        let before = rune::commit_generation();
+        for r in actions.iter().chain(actions.iter().rev()) {
+            rt.pointer_move(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+            rt.frame(t);
+        }
+        assert_eq!(
+            rune::commit_generation() - before,
+            0,
+            "hovering across the quick bar commits nothing, so no message row is rebuilt"
+        );
+        rt.update(|s, _| s.discord.dm_search_open = !s.discord.dm_search_open);
+        rt.frame(t);
+        assert!(
+            rune::commit_generation() > before,
+            "a real state change does commit"
+        );
+    }
+
+    #[test]
     fn hovered_message_shows_the_quick_bar_and_more_opens_the_menu() {
         let mut s = AppState::with_demo_games();
         s.switch_room(Room::Discord);
@@ -7235,7 +7354,12 @@ mod tests {
                 && let Some((r, _)) = rt.presented(&format!("dc-msg-row-{mid}"))
             {
                 rt.pointer_move(r[0] + r[2] * 0.3, r[1] + r[3] * 0.6);
-                rt.update(|s, _| s.discord.chat.quick_hover = Some(format!("dc-msg-reply-{mid}")));
+                for i in 0..20 {
+                    rt.frame(0.2 + i as f64 / 60.0);
+                }
+                if let Some((q, _)) = rt.presented(&format!("dc-msg-reply-{mid}")) {
+                    rt.pointer_move(q[0] + q[2] * 0.5, q[1] + q[3] * 0.5);
+                }
             }
         };
         let dm_state = || {

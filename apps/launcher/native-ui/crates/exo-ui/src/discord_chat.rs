@@ -2553,12 +2553,7 @@ fn hash_message_row_version(
         .hash(&mut h);
     s.discord.active_guild_id.hash(&mut h);
     (s.discord.chat.emoji_picker_for.as_deref() == Some(msg.id.as_str())).hash(&mut h);
-    s.discord
-        .chat
-        .quick_hover
-        .as_deref()
-        .filter(|k| k.ends_with(msg.id.as_str()))
-        .hash(&mut h);
+    crate::discord::menu_open_on(s, &format!("dc-msg-more-{}", msg.id)).hash(&mut h);
     s.discord.chat.unread_marker.get(channel_id).hash(&mut h);
     s.discord.revealed_spoilers.contains(&msg.id).hash(&mut h);
     (s.discord.chat.highlighted_message_id.as_deref() == Some(msg.id.as_str())).hash(&mut h);
@@ -3218,22 +3213,7 @@ fn message_row(
     let msg_content_for_edit = msg.content.clone();
     let is_pinned = msg.pinned;
 
-    let qa_hover = s.discord.chat.quick_hover.clone();
-    let qa = |key: String, label: &str, icon: El| -> El {
-        let expanded = qa_hover.as_deref() == Some(key.as_str());
-        let k = key.clone();
-        quick_action(key, label.to_string(), icon, expanded).on_hover_change(
-            move |s: &mut AppState, on, tx| {
-                if on {
-                    s.discord.chat.quick_hover = Some(k.clone());
-                } else if s.discord.chat.quick_hover.as_deref() == Some(k.as_str()) {
-                    s.discord.chat.quick_hover = None;
-                } else {
-                    tx.live_only();
-                }
-            },
-        )
-    };
+    let qa = |key: String, label: &str, icon: El| -> El { quick_action(key, label, icon) };
     let mut actions = quick_bar(format!("dc-msg-actions-{}", msg.id), "Message actions");
     for &(em, em_name) in QUICK_EMOJIS.iter().take(3) {
         let cid_q = channel_id.to_string();
@@ -3348,10 +3328,8 @@ fn message_row(
                 }),
         );
     }
-    let keep_bar = show_emoji_bar
-        || qa_hover
-            .as_deref()
-            .is_some_and(|k| k.ends_with(msg.id.as_str()));
+    let keep_bar =
+        show_emoji_bar || crate::discord::menu_open_on(s, &format!("dc-msg-more-{}", msg.id));
     let actions = el()
         .pin(None, Some(-QUICK_BAR_RISE), Some(LINE_PAD_X), None)
         .group_opacity(if keep_bar { 1.0 } else { 0.0 }, 1.0)

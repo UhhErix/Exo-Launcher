@@ -520,6 +520,75 @@ fn switch_is_44_by_26_and_disabled_never_fires() {
     assert!(node("Locked").is_disabled());
 }
 
+fn room_menu_entries(n: usize) -> Vec<MenuEntry<usize>> {
+    let mut entries = vec![MenuEntry::item(
+        MenuItem::new("rm-sub", "More").submenu(
+            (0..n)
+                .map(|i| MenuEntry::item(MenuItem::new(format!("rs-{i}"), format!("Sub {i}"))))
+                .collect(),
+        ),
+    )];
+    for i in 0..n {
+        if i % 5 == 4 {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::item(MenuItem::new(
+            format!("rm-{i}"),
+            format!("Item {i}"),
+        )));
+    }
+    entries
+}
+
+fn room_menu_view(n: &usize, _: &mut Cx<usize>) -> El {
+    let _room = crate::menu::MenuRoomScope::enter(48.0, 652.0);
+    el().w_full()
+        .h_full()
+        .fill(BG)
+        .key("room-row")
+        .child(
+            el().key("room-anchor")
+                .absolute(600.0, 560.0)
+                .size(10.0, 10.0),
+        )
+        .children(context_menu_layers(ContextMenuSpec {
+            id: "room".into(),
+            anchor: MenuAnchor::Point(600.0, 560.0),
+            width: 220.0,
+            open_submenu: Some(0),
+            return_focus: None,
+            gamepad_focus: false,
+            entries: room_menu_entries(*n),
+            on_dismiss: Rc::new(|_: &mut usize, _| {}),
+            on_submenu: Rc::new(|_: &mut usize, _, _| {}),
+        }))
+}
+
+#[test]
+fn menu_height_is_exact_and_a_room_scope_keeps_menus_and_submenus_inside_it() {
+    for n in [4usize, 9, 30] {
+        let rt = runtime(n, room_menu_view, (1040.0, 660.0));
+        let (menu, _) = rt.presented("room-menu").expect("menu");
+        let entries = room_menu_entries(n);
+        let want = crate::menu::menu_height(&entries);
+        if want <= 652.0 - 48.0 {
+            assert!(
+                (menu[3] - want).abs() <= 0.5,
+                "{n} entries: estimated {want}, laid out {}",
+                menu[3]
+            );
+        }
+        for key in ["room-menu", "room-submenu"] {
+            let (r, _) = rt.presented(key).unwrap_or_else(|| panic!("{key}"));
+            assert!(
+                r[1] >= 48.0 - 0.5 && r[1] + r[3] <= 652.0 + 0.5,
+                "{n} entries: {key} at {r:?} leaves the room 48..652"
+            );
+            assert!(r[0] >= 7.5 && r[0] + r[2] <= 1040.0 - 7.5, "{key} at {r:?}");
+        }
+    }
+}
+
 #[derive(Default)]
 struct MenuProbe {
     menu_open: bool,
