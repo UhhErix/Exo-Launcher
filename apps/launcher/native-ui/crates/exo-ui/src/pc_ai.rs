@@ -725,7 +725,7 @@ fn metric_cell(
         } else {
             bindings.tone.value_color()
         })
-        .pressable(format!("Show {title} details"), open);
+        .pressable(format!("{title}, show details"), open);
     let counting_down =
         menu == PcPartMenu::GpuLive && s.pc.power_guard_ui.live.shutdown_countdown_secs.is_some();
     if let Some(ref alert) = bindings.alert
@@ -1392,7 +1392,7 @@ fn auto_tune_hardware_row(
     } else {
         "GPU overclock and undervolt"
     };
-    let tune_label = if is_cpu { "Tune CPU" } else { "Tune GPU" };
+    let tune_label = if is_cpu { "Tune, CPU" } else { "Tune, GPU" };
     let ready = matches!(part.state.as_str(), "ready" | "crashed");
     let part_id = part.id.clone();
 
@@ -1575,7 +1575,7 @@ fn auto_tune_network_row(s: &AppState) -> Option<El> {
                     )
                     .child(
                         Btn::quiet("ai-review-network", "Review")
-                            .aria_label("Review network settings")
+                            .aria_label("Review, network settings")
                             .on_press_tx(|s: &mut AppState, tx| {
                                 toggle_part_menu(s, PcPartMenu::NetworkReview, tx);
                             }),
@@ -2247,7 +2247,7 @@ fn auto_tune_section_view(s: &AppState) -> El {
         .build()
     } else if is_complete {
         Btn::primary("ai-run-again", "Run again")
-            .aria_label("Run auto tune again")
+            .aria_label("Run again, auto tune")
             .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     } else {
         Btn::primary("ai-run-auto-tune", "Run auto tune")
@@ -2280,7 +2280,6 @@ fn auto_tune_section_view(s: &AppState) -> El {
                     "Put everything back"
                 },
             )
-            .aria_label("Put everything back")
             .on_press_tx(|s: &mut AppState, tx| {
                 if !s.is_confirm_armed("auto-tune:undo") {
                     s.arm_confirm_key("auto-tune:undo", tx);
@@ -3378,6 +3377,338 @@ mod tests {
             s.pc.part_menu = menu;
             check(s, &format!("{menu:?}"));
         }
+    }
+
+    fn names_off_their_label(rt: &Runtime<AppState>) -> (Vec<String>, Vec<String>) {
+        let elements = rt.elements();
+        let inside = |mut at: usize, root: usize| loop {
+            if at == root {
+                break true;
+            }
+            match elements[at].parent {
+                Some(up) => at = up,
+                None => break false,
+            }
+        };
+        let words_in = |root: usize| -> Vec<&str> {
+            elements
+                .iter()
+                .enumerate()
+                .filter(|(i, e)| !e.exiting && inside(*i, root))
+                .filter_map(|(_, e)| e.text.as_deref())
+                .filter(|t| t.chars().count() > 1)
+                .collect()
+        };
+        let starts = |name: &str, words: &[&str]| {
+            words
+                .iter()
+                .any(|w| name == *w || name.starts_with(&format!("{w}, ")))
+        };
+        let own = ["button", "tab", "link", "menuitem", "radio"];
+        let beside = ["checkbox", "switch", "slider"];
+        let top_bar = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some("top-bar"))
+            .expect("top bar");
+        let mut checked = Vec::new();
+        let mut off = Vec::new();
+        for (i, e) in elements.iter().enumerate() {
+            if e.exiting || e.inert || inside(i, top_bar) {
+                continue;
+            }
+            let labelled_beside = beside.contains(&e.role);
+            if !labelled_beside && !own.contains(&e.role) {
+                continue;
+            }
+            let Some(name) = e.label.as_deref() else {
+                continue;
+            };
+            let good = if labelled_beside {
+                let alone = |root: usize| {
+                    elements
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, o)| !o.exiting && o.role == e.role && inside(*j, root))
+                        .count()
+                        == 1
+                };
+                std::iter::successors(Some(i), |at| elements[*at].parent)
+                    .take_while(|at| alone(*at))
+                    .any(|at| starts(name, &words_in(at)))
+            } else {
+                let words = words_in(i);
+                words.is_empty() || starts(name, &words)
+            };
+            checked.push(e.key.clone().unwrap_or_default());
+            if !good {
+                off.push(format!(
+                    "{} `{}` named {name:?} beside {:?}",
+                    e.role,
+                    e.key.as_deref().unwrap_or(""),
+                    words_in(i)
+                ));
+            }
+        }
+        (checked, off)
+    }
+
+    type Scene = (String, Box<dyn Fn() -> AppState>);
+
+    fn scene(name: impl Into<String>, build: impl Fn() -> AppState + 'static) -> Scene {
+        (name.into(), Box::new(build))
+    }
+
+    fn name_home() -> AppState {
+        let mut s = stage_state();
+        s.pc.hw_sensors_ui = hub_demo_state(false, true).pc.hw_sensors_ui;
+        s.pc.auto_tune_completed_at = Some(1_763_800_000);
+        s
+    }
+
+    fn name_gaming() -> AppState {
+        let mut s = hub_demo_state(true, false);
+        s.ingest_live_sample_for_test(demo_live_sample(1, true), None);
+        s
+    }
+
+    fn name_menu(menu: crate::pc_state::PcPartMenu) -> AppState {
+        let mut s = if menu == crate::pc_state::PcPartMenu::Fps {
+            name_gaming()
+        } else {
+            name_home()
+        };
+        s.pc.display_state = Some(two_full_screens());
+        s.pc.hdr = Some(crate::pc_hdr::demo_hdr_internal_state());
+        s.pc.gpu_tuning_ui = crate::gpu_tuning::GpuManualTuningUiState::demo();
+        s.pc.part_menu = Some(menu);
+        s
+    }
+
+    fn name_apps() -> AppState {
+        let mut s = AppState::default();
+        s.switch_room(Room::Apps);
+        s
+    }
+
+    fn name_apps_armed() -> AppState {
+        let mut s = name_apps();
+        let first =
+            s.pc.apps_list
+                .as_ref()
+                .and_then(|l| l.programs.first().map(|p| p.id.clone()))
+                .expect("demo app");
+        s.arm_or_confirm_uninstall(&first);
+        s
+    }
+
+    fn name_apps_leftovers() -> AppState {
+        let mut s = name_apps();
+        s.pc.apps_tidy = Some(crate::pc_state::RemovedAppEntry {
+            id: "tidy".into(),
+            name: "Old RGB Suite".into(),
+            find: Some(exo_rpc::AppFind {
+                defaults: vec![".png".into()],
+                items: vec![exo_rpc::AppLeftover {
+                    id: 1,
+                    kind: "folder".into(),
+                    path: "C:\\ProgramData\\OldRgb".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            message: None,
+            cleared_line: None,
+            undo_token: None,
+            undone: false,
+            review_open: true,
+            picks: Default::default(),
+            error: None,
+        });
+        s
+    }
+
+    fn name_apps_startup() -> AppState {
+        let mut s = name_apps();
+        s.pc.apps_sub_tab = crate::pc_state::AppsSubTab::Startup;
+        s.pc.startup_bg_open = true;
+        if let Some(list) = s.pc.startup_list.as_mut() {
+            for (id, name, lock) in [
+                ("run:off", "Helper tray", None),
+                ("run:needed", "WebView updater", Some("updater")),
+            ] {
+                list.items.push(exo_rpc::StartupItem {
+                    id: id.into(),
+                    name: name.into(),
+                    command: format!("{id}.exe"),
+                    source: "run".into(),
+                    locked: lock.is_some(),
+                    lock_kind: lock.map(str::to_string),
+                    ..Default::default()
+                });
+            }
+            list.removed.push(exo_rpc::StartupRemovedItem {
+                id: "run:gone".into(),
+                name: "Old launcher".into(),
+                ..Default::default()
+            });
+        }
+        s
+    }
+
+    fn name_scenes() -> Vec<Scene> {
+        use crate::pc_state::PcPartMenu;
+        let mut scenes = vec![
+            scene("home", name_home),
+            scene("gaming home", name_gaming),
+            scene("busy home", proof_state),
+            scene("auto tune running", || {
+                let mut s = name_home();
+                s.pc.auto_tune_running = true;
+                s
+            }),
+            scene("auto tune finished", || {
+                let mut s = name_home();
+                s.pc.auto_tune_finished = true;
+                s
+            }),
+            scene("driver consent", || {
+                let mut s = proof_state();
+                s.pc.gpu_driver_consent_open = true;
+                s
+            }),
+            scene("apps", name_apps),
+            scene("apps parts", || {
+                let mut s = name_apps();
+                s.pc.apps_parts_open = true;
+                s
+            }),
+            scene("apps select", || {
+                let mut s = name_apps();
+                s.pc.apps_select_mode = true;
+                s
+            }),
+            scene("apps armed", name_apps_armed),
+            scene("apps leftovers", name_apps_leftovers),
+            scene("apps startup", name_apps_startup),
+        ];
+        for armed in ["auto-tune:undo", "tune:gpu"] {
+            scenes.push(scene(format!("armed {armed}"), move || {
+                let mut s = name_home();
+                s.armed_confirm = Some((armed.into(), f64::MAX));
+                s
+            }));
+        }
+        scenes.push(scene("amd control panel", || {
+            let mut s = name_menu(PcPartMenu::Graphics);
+            if let Some(profile) = s.pc.gpu_profile.as_mut() {
+                profile.vendor = Some("amd".into());
+            }
+            s
+        }));
+        scenes.push(scene("calibrated display", || {
+            let mut s = name_menu(PcPartMenu::Display);
+            if let Some(hdr) = s.pc.hdr.as_mut() {
+                hdr.calibration = Some(exo_rpc::HdrCalibration {
+                    global_brightness: 80,
+                    enabled: true,
+                    ..Default::default()
+                });
+            }
+            s
+        }));
+        for menu in [
+            PcPartMenu::Cpu,
+            PcPartMenu::GpuLive,
+            PcPartMenu::Memory,
+            PcPartMenu::Drives,
+            PcPartMenu::Network,
+            PcPartMenu::DisplayLive,
+            PcPartMenu::Fps,
+            PcPartMenu::Graphics,
+            PcPartMenu::Display,
+            PcPartMenu::Board,
+            PcPartMenu::Sessions,
+            PcPartMenu::NetworkReview,
+        ] {
+            scenes.push(scene(format!("{menu:?}"), move || name_menu(menu)));
+        }
+        for fixture in 0..3 {
+            scenes.push(scene(format!("tuning fixture {fixture}"), move || {
+                let mut s = name_home();
+                s.pc.part_menu = Some(PcPartMenu::Graphics);
+                let state = match fixture {
+                    0 => crate::gpu_tuning::demo_amd_rdna3_state(),
+                    1 => crate::gpu_tuning::demo_intel_arc_state(false),
+                    _ => crate::gpu_tuning::demo_locked_laptop_state(),
+                };
+                s.pc.gpu_tuning_ui.sync_from_host(state, true);
+                s
+            }));
+        }
+        for scanning in [false, true] {
+            scenes.push(scene(format!("storage scanning {scanning}"), move || {
+                let mut s = name_home();
+                s.pc.exo_ai_storage_open = true;
+                s.pc.storage_scanning = scanning;
+                s
+            }));
+        }
+        scenes
+    }
+
+    #[test]
+    fn exo_ai_and_apps_control_names_start_with_the_visible_label() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut total = 0;
+        let mut off = std::collections::BTreeSet::new();
+        for (scene, build) in name_scenes() {
+            let mut rt = Runtime::new(build(), shell::view, (1280.0, 2800.0), Env::new(true, 1.0));
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            settle(&mut rt, &mut t);
+            let (checked, bad) = names_off_their_label(&rt);
+            total += checked.len();
+            seen.extend(checked);
+            if scene == "apps" {
+                assert!(
+                    rt.elements()
+                        .iter()
+                        .any(|e| e.role == "textbox" && e.label.as_deref() == Some("Search, apps")),
+                    "the search field is named after its Search placeholder"
+                );
+            }
+            off.extend(bad.into_iter().map(|b| format!("{scene}: {b}")));
+        }
+        assert!(total > 300, "checked only {total} controls");
+        for key in [
+            "ai-run-again",
+            "ai-undo-auto-tune",
+            "ai-tune-gpu",
+            "ai-review-network",
+            "live-tile-fps",
+            "exo-ai-health-memory-fix",
+            "storage-scan",
+            "gpu-open-panel",
+            "gpu-vf-curve-plot",
+            "gpu-fan-curve-plot",
+            "hdr-laptop-cal-toggle",
+            "apps-sort-size",
+            "apps-show-unused",
+            "apps-defaults-tidy",
+            "apps-pick-tidy-1",
+            "app-pick-app:obs",
+            "app-confirm-app:obs",
+            "startup-sw-st:steam",
+            "startup-sw-run:needed",
+            "startup-rm-st:broken",
+        ] {
+            assert!(seen.contains(key), "no scene shows {key}");
+        }
+        assert!(
+            off.is_empty(),
+            "a control's name starts with its visible label, then a comma:\n{}",
+            off.into_iter().collect::<Vec<_>>().join("\n")
+        );
     }
 
     #[test]
@@ -6261,12 +6592,12 @@ mod tests {
 
         let tree = rt.accessibility_tree();
         for label in [
-            "Show Processor details",
-            "Show Graphics details",
-            "Show Memory details",
-            "Show Drives details",
-            "Show Network details",
-            "Show Display details",
+            "Processor, show details",
+            "Graphics, show details",
+            "Memory, show details",
+            "Drives, show details",
+            "Network, show details",
+            "Display, show details",
             "Sessions",
         ] {
             let (_, node) = tree

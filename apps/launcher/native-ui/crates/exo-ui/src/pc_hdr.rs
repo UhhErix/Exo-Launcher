@@ -375,7 +375,7 @@ pub(crate) fn hdr_rows_view(s: &AppState) -> Option<El> {
                     .child(
                         Switch::new(
                             "hdr-laptop-cal-toggle",
-                            "Use the calibrated brightness when HDR games open",
+                            "Laptop HDR calibration, use the calibrated brightness when HDR games open",
                             c.enabled,
                         )
                         .on_press(move |s: &mut AppState| {

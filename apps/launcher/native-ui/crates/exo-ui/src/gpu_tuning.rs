@@ -1264,7 +1264,11 @@ fn vf_curve_view(
     let mut plot_overlay = el()
         .key("gpu-vf-curve-plot")
         .role("slider")
-        .label("Voltage curve editor")
+        .label(if is_amd {
+            "Voltage curve offset, editor"
+        } else {
+            "Voltage curve, editor"
+        })
         .range_value(
             f64::from(active.offset_mhz),
             f64::from(offset_range.min),
@@ -1604,7 +1608,7 @@ fn fan_curve_view(
     let mut plot_overlay = el()
         .key("gpu-fan-curve-plot")
         .role("slider")
-        .label("GPU fan curve editor")
+        .label("Fan curve, editor")
         .range_value(
             f64::from(active.speed_percent),
             f64::from(min_s),

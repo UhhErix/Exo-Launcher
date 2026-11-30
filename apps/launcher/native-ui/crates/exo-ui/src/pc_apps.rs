@@ -225,7 +225,7 @@ fn defaults_row(name: &str, types: &[String], key_prefix: &str) -> Option<El> {
         false,
         None,
         Btn::quiet(format!("apps-defaults-{key_prefix}"), "Default apps")
-            .aria_label("Open default apps settings")
+            .aria_label("Default apps, open settings")
             .compact()
             .on_press(|s: &mut AppState| s.open_default_apps()),
     ))
@@ -430,7 +430,7 @@ fn find_entry_rows(entry: &RemovedAppEntry, is_tidy: bool, busy: bool) -> Vec<El
                     .center_y()
                     .child(checkbox_btn(
                         format!("apps-pick-{key_pfx}-{}", item.id),
-                        format!("Clear {}", item.path),
+                        format!("{}, clear", item.path),
                         picked,
                         move |s: &mut AppState| {
                             let target = match eid_pick.as_deref() {
@@ -686,7 +686,7 @@ fn ready_section(s: &AppState, programs: &[InstalledAppItem]) -> Option<El> {
             false,
             None,
             Btn::quiet("apps-show-unused", "Show")
-                .aria_label("Show unused apps")
+                .aria_label("Show, unused apps")
                 .compact()
                 .on_press(|s: &mut AppState| {
                     s.pc.apps_only_unused = true;
@@ -728,7 +728,7 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
         let id_pick = app.id.clone();
         checkbox_btn(
             format!("app-pick-{}", app.id),
-            format!("Select {}", app.name),
+            format!("{}, select", app.name),
             picked,
             move |s: &mut AppState| {
                 if !s.pc.apps_picked.remove(&id_pick) {
@@ -789,7 +789,7 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
     } else if is_armed {
         let confirm_btn = Btn::destructive(format!("app-confirm-{}", app.id), "Confirm uninstall")
             .compact()
-            .aria_label(format!("Confirm uninstall {}", app.name))
+            .aria_label(format!("Confirm uninstall, {}", app.name))
             .on_press(move |s: &mut AppState| s.arm_or_confirm_uninstall(&id))
             .on_key(|s: &mut AppState, ev, _| {
                 if ev.key == Key::Escape && s.pc.armed_uninstall.is_some() {
@@ -811,7 +811,7 @@ fn app_table_row(app: &InstalledAppItem, s: &AppState, show_last_used: bool) -> 
     } else {
         let uninstall_btn = Btn::quiet(format!("app-uninst-{}", app.id), action_word)
             .compact()
-            .aria_label(format!("{action_word} {}", app.name))
+            .aria_label(format!("{action_word}, {}", app.name))
             .disabled(disabled)
             .on_press(move |s: &mut AppState| s.arm_or_confirm_uninstall(&id));
         row()
@@ -913,7 +913,7 @@ fn sort_head_btn(key: &'static str, label: &'static str, by: AppsSortBy, s: &App
     let node = el()
         .key(key)
         .role("button")
-        .label(format!("Sort by {label}"))
+        .label(format!("{label}, sort"))
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hit()
@@ -1371,7 +1371,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
         } else {
             Switch::new(
                 format!("startup-sw-{}", g.item.id),
-                format!("Turn off {}", g.item.name),
+                format!("{}, start with Windows", g.item.name),
                 true,
             )
             .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false))
@@ -1407,13 +1407,13 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
             row()
         } else if r.needed_by_exo {
             Btn::primary(format!("startup-sw-{}", r.id), "Turn on")
-                .aria_label(format!("Turn on {}", r.name))
+                .aria_label(format!("Turn on, {}", r.name))
                 .compact()
                 .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), true))
         } else {
             Switch::new(
                 format!("startup-sw-{}", r.id),
-                format!("Turn on {}", r.name),
+                format!("{}, start with Windows", r.name),
                 false,
             )
             .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), true))
@@ -1463,7 +1463,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     String::new(),
                     err,
                     Btn::quiet(format!("startup-rm-{}", g.item.id), "Remove")
-                        .aria_label(format!("Remove {} from startup", g.item.name))
+                        .aria_label(format!("Remove, {} from startup", g.item.name))
                         .compact()
                         .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false)),
                 )
@@ -1608,7 +1608,7 @@ pub(crate) fn apps_room(s: &AppState) -> El {
         )
         .on_press(|s: &mut AppState| s.pc.apps_sub_tab = AppsSubTab::Startup),
     ]);
-    let search = SearchField::new("apps-search-input", &s.pc.apps_query, "Search apps")
+    let search = SearchField::new("apps-search-input", &s.pc.apps_query, "Search, apps")
         .placeholder("Search")
         .width(240.0)
         .on_edit(edit_access(|s: &mut AppState| &mut s.pc.apps_query));

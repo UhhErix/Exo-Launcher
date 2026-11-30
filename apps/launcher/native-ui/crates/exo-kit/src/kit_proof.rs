@@ -1956,12 +1956,12 @@ fn stage_view(s: &StageProbe, _: &mut Cx<StageProbe>) -> El {
         .child(metric_row(vec![
             Metric::live("Graphics", &s.live)
                 .key("sp-live")
-                .pressable("Graphics details", false)
+                .pressable("Graphics, show details", false)
                 .build()
                 .on_press(|s: &mut StageProbe| s.opened += 1),
             Metric::new("Network", "12")
                 .key("sp-selected")
-                .pressable("Network details", true)
+                .pressable("Network, show details", true)
                 .build(),
         ]))
         .child(
@@ -2017,7 +2017,7 @@ fn click(rt: &mut Runtime<StageProbe>, key: &str, at: f64) {
 #[test]
 fn live_metric_is_a_named_button_and_its_unit_follows_the_value() {
     let mut rt = stage_runtime();
-    assert!(has_a11y(&rt, "Graphics details", "Button"));
+    assert!(has_a11y(&rt, "Graphics, show details", "Button"));
     click(&mut rt, "sp-live", 1.0);
     assert_eq!(rt.state.opened, 1);
     assert!((fill_of(&rt, "sp-selected").a - selected_fill().a).abs() < 0.005);

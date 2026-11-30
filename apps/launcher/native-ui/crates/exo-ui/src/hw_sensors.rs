@@ -1080,7 +1080,7 @@ fn health_check_row(
     });
     line.control(
         Btn::quiet(format!("{key}-fix"), "How to fix")
-            .aria_label(format!("How to fix: {label}"))
+            .aria_label(format!("How to fix, {label}"))
             .expanded(open)
             .on_press(move |s: &mut AppState| {
                 let open = &mut s.pc.hw_sensors_ui.fix_open;

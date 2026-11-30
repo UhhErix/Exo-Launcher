@@ -282,7 +282,7 @@ fn graphics_menu_body(s: &AppState) -> El {
                 None,
                 Btn::quiet("gpu-open-panel", "Open")
                     .ground(Ground::Raised)
-                    .aria_label("Open GPU control panel")
+                    .aria_label("Open, GPU control panel")
                     .on_press(|s: &mut AppState| s.open_gpu_control_panel()),
             ));
         }
