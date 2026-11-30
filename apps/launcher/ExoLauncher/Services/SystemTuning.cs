@@ -173,7 +173,7 @@ internal sealed partial class SystemTuning(SystemTuning.ISystem system, string p
         ("FACEITService", "FACEIT Anti-Cheat"),
     ];
 
-    internal const string IntegrityWarning = "Less secure: Windows stops checking that every driver is signed and safe, which is what keeps malicious drivers out. Only for a PC you keep clean. Up to about 5-10% more frames in some games. Takes a restart.";
+    internal const string IntegrityWarning = "Less secure: Windows stops checking that every driver is signed and safe, which is what keeps malicious drivers out. Only for a PC you keep clean. May help some games. Not measured on this PC. Takes a restart.";
 
     internal interface ISystem
     {

@@ -253,9 +253,14 @@ mod tests {
             "Unlimited"
         );
         assert_eq!(format_drs_value(DRS_LOW_LATENCY_MODE, Some(2)), "Ultra");
+        assert_eq!(format_drs_value(DRS_POWER_MANAGEMENT, Some(0)), "Adaptive");
         assert_eq!(
             format_drs_value(DRS_POWER_MANAGEMENT, Some(1)),
             "Prefer maximum performance"
+        );
+        assert_eq!(
+            format_drs_value(DRS_POWER_MANAGEMENT, Some(5)),
+            "Optimal power"
         );
         assert_eq!(
             format_drs_value(DRS_LOW_LATENCY_MODE, None),

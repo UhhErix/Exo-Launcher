@@ -407,7 +407,7 @@ public sealed class SystemTuningTests : IDisposable
         Assert.Equal([ServicesKey, IntegrityKey], items.Where(i => i.OptIn).Select(i => i.Key));
         Assert.Contains("Downloaded Maps Manager", items.Single(i => i.Key == ServicesKey).Detail, StringComparison.Ordinal);
         Assert.DoesNotContain("Program Compatibility", items.Single(i => i.Key == ServicesKey).Detail, StringComparison.Ordinal);
-        Assert.Equal(IntegrityWarning, items.Single(i => i.Key == IntegrityKey).Detail);
+        Assert.Equal("Less secure: Windows stops checking that every driver is signed and safe, which is what keeps malicious drivers out. Only for a PC you keep clean. May help some games. Not measured on this PC. Takes a restart.", items.Single(i => i.Key == IntegrityKey).Detail);
     }
 
     [Fact]

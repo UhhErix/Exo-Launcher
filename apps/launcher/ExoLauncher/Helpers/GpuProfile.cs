@@ -115,11 +115,11 @@ internal static partial class GpuProfile
         Default(0x00D5E9C6), Default(0x00D5E9C7), Default(0x105E2A1D),
         Leave(0xB0D384C0), Leave(0xB0CC0875),                      // Smooth Motion: the player's (adds lag when on)
 
-        // System: NVIDIA's per-game Resizable BAR list, global Power management Normal (Prefer max performance runs per-game),
+        // System: NVIDIA's per-game Resizable BAR list, global Power management Adaptive (0 per NPI; per-game max is elsewhere),
         // shader cache on while idle, and compute defaults.
         Default(0x000F00BA), Default(0x000F00BB), Default(0x000BFA21),     // rBAR switch, options, v2 switch (616.56+)
         Default(0x00198FFF), Set(0x00EAD189, 3),                   // shader cache on; compile shaders while idle (High: done sooner)
-        Default(0x00211020), Default(0x00C63A79), Default(0x00DB3858), Set(PowerManagement, 0), // global power: Normal (per-game sets Prefer max performance)
+        Default(0x00211020), Default(0x00C63A79), Default(0x00DB3858), Set(PowerManagement, 0), // global power: Adaptive (per-game max is written by GameGraphicsFeatures)
         Default(0x10ECECC9), Default(0x50166C5E), Default(0x20C1221E),
         Default(0x202888C1), Default(0x209DF23E), Default(0x20378242), Default(0x206194D6), Default(0x206C28C4), Default(0x2072C5A3),
 
@@ -286,7 +286,7 @@ internal static partial class GpuProfile
         var list = new List<SettingDetail>
         {
             new("lowLatency", "Low latency mode", LatencyWord(variant.LowLatency), liveLatency is null ? null : LatencyWord(liveLatency), StateOf(GraphicsCatalog.LowLatencyState, GraphicsCatalog.UltraLowLatency, GraphicsCatalog.PreRenderedFrames)),
-            new("power", "Power management", "Normal (per-game max)", values.TryGetValue(PowerManagement, out var pwr) && pwr is { } pv ? (pv == 1 ? "Prefer max performance" : "Normal") : null, StateOf(PowerManagement)),
+            new("power", "Power management", "Adaptive", values.TryGetValue(PowerManagement, out var pwr) && pwr is { } pv ? (pv == 1 ? "Prefer max performance" : "Adaptive") : null, StateOf(PowerManagement)),
             new("textureFiltering", "Texture filtering", "Quality", values.TryGetValue(TextureFilteringQuality, out var tf) && tf is { } tv ? (tv == 0 ? "Quality" : tv == 0x14 ? "High performance" : GraphicsCatalog.ValueOf(TextureFilteringQuality, tv)) : null, StateOf(TextureFilteringQuality)),
             new("shaderCache", "Shader cache", limitedCache ? "Driver default" : "Unlimited",
                 values.TryGetValue(ShaderCacheSize, out var sc) ? (sc == CacheUnlimited ? "Unlimited" : sc is null ? "Driver default" : GraphicsCatalog.ValueOf(ShaderCacheSize, sc.Value)) : null,

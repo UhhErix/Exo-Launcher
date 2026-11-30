@@ -214,10 +214,10 @@ public sealed class GpuProfileTests
     [InlineData(10)]
     [InlineData(30)]
     [InlineData(50)]
-    public void GlobalProfileKeepsNormalPowerAndQualityTextureFiltering(int series)
+    public void GlobalProfileKeepsAdaptivePowerAndQualityTextureFiltering(int series)
     {
         var profile = Profile(series);
-        Assert.Equal(0u, profile[GpuProfile.PowerManagement]);          // global power: Normal (Prefer max performance runs per-game)
+        Assert.Equal(0u, profile[GpuProfile.PowerManagement]);          // global power: Adaptive (per-game max is written by GameGraphicsFeatures)
         Assert.Equal(0u, profile[GpuProfile.TextureFilteringQuality]);  // texture filtering: Quality
         Assert.Equal(3u, profile[0x00EAD189]);                          // compile shaders while idle: High
         Assert.Null(profile[0x10D2BB16]);                               // anisotropic filtering stays the game's own
@@ -251,5 +251,7 @@ public sealed class GpuProfileTests
         Assert.Equal("On", details.Single(d => d.Key == "rebar").Value);
         Assert.Contains("Less than 50 GB free", details.Single(d => d.Key == "shaderCache").Note);
         Assert.Equal("Off", details.Single(d => d.Key == "gsync").Value);
+        Assert.Equal("Adaptive", details.Single(d => d.Key == "power").Value);
+        Assert.Equal("Quality", details.Single(d => d.Key == "textureFiltering").Value);
     }
 }

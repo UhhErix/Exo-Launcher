@@ -118,6 +118,18 @@ public sealed class NetworkBestTests : IDisposable
     }
 
     [Fact]
+    public void Read_NamesDnsByReachabilityAndLatencyTesting()
+    {
+        var (best, system) = Make();
+        system.List.Add(Ethernet());
+        var dns = best.Read().Items.Single(i => i.Key == DnsKey);
+        Assert.Equal("DNS provider check", dns.Label);
+        Assert.Equal("Tests DNS providers for reachability and latency, then turns on encrypted DNS.", dns.Detail);
+        Assert.DoesNotContain("fastest", dns.Label, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("racing", dns.Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Apply_RecordsFirst_RunsOneScriptWithACheckAfterEachItem_AndSaysNothingWhenAllWent()
     {
         var (best, system) = Make();

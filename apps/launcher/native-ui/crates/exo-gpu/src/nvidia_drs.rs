@@ -182,9 +182,9 @@ pub fn format_drs_value(id: u32, raw: Option<u32>) -> String {
             _ => format!("0x{v:X}"),
         },
         DRS_POWER_MANAGEMENT => match v {
-            0 => "Optimal power".into(),
+            0 => "Adaptive".into(),
             1 => "Prefer maximum performance".into(),
-            5 => "Normal".into(),
+            5 => "Optimal power".into(),
             _ => format!("0x{v:X}"),
         },
         DRS_TEXTURE_FILTERING_QUALITY => match v {
