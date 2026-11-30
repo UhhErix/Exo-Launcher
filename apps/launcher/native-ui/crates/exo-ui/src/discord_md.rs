@@ -1380,13 +1380,13 @@ mod tests {
             assert_eq!(
                 lift_accent_color(hex(readable, 1.0)),
                 hex(readable, 1.0),
-                "{readable:06x} already reads, so it keeps its colour"
+                "{readable:06x} already reads, so it keeps its color"
             );
         }
         let lifted = lift_accent_color(hex(0x5865f2, 1.0));
         assert!(
             contrast(lifted, name_grounds()[5].1) < 5.2,
-            "the lift stops near 4.5:1 rather than washing the colour out: {lifted:?}"
+            "the lift stops near 4.5:1 rather than washing the color out: {lifted:?}"
         );
         let role_color = hex(0x992d22, 1.0);
         let no_ch = |_: &str| None;

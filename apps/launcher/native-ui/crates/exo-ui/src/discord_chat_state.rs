@@ -2137,6 +2137,33 @@ pub fn id_before(id: &str) -> String {
         .unwrap_or_else(|_| id.to_string())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn resolve_unread_marker(
+    page: &[DiscordMessage],
+    last_read: Option<&str>,
+) -> Option<String> {
+    let lr = last_read.map(str::trim).filter(|s| !s.is_empty())?;
+    let last = page.last()?;
+    if page.len() < 2 || last.id == lr {
+        return None;
+    }
+    let before_last = &page[..page.len() - 1];
+    if let Ok(lr_num) = lr.parse::<u64>() {
+        if last.id.parse::<u64>().is_ok_and(|n| n <= lr_num) {
+            return None;
+        }
+        return before_last
+            .iter()
+            .rev()
+            .find(|m| m.id.parse::<u64>().is_ok_and(|n| n <= lr_num))
+            .map(|m| m.id.clone());
+    }
+    before_last
+        .iter()
+        .find(|m| m.id == lr)
+        .map(|m| m.id.clone())
+}
+
 pub fn parse_date_range_ms(raw: &str, now_ms: i64) -> Option<(i64, i64)> {
     let t = raw.trim().to_ascii_lowercase();
     let day_ms: i64 = 86_400_000;
@@ -3124,7 +3151,16 @@ impl AppState {
                         merged.append(entry);
                         *entry = merged;
                     } else {
+                        let marker = resolve_unread_marker(&page, rep.last_read.as_deref());
                         *entry = page;
+                        match marker {
+                            Some(id) => {
+                                s.discord.chat.unread_marker.insert(cid.clone(), id);
+                            }
+                            None => {
+                                s.discord.chat.unread_marker.remove(&cid);
+                            }
+                        }
                     }
                     if !is_older {
                         s.backfill_dm_line(&cid);
@@ -3611,6 +3647,23 @@ impl AppState {
 
     pub fn mark_discord_message_unread(&mut self, channel_id: &str, message_id: &str) {
         let before_id = id_before(message_id);
+        if let Some(prev_id) = self
+            .discord
+            .chat
+            .messages_by_channel
+            .get(channel_id)
+            .and_then(|list| {
+                list.iter()
+                    .position(|m| m.id == message_id)
+                    .and_then(|i| i.checked_sub(1))
+                    .map(|i| list[i].id.clone())
+            })
+        {
+            self.discord
+                .chat
+                .unread_marker
+                .insert(channel_id.to_string(), prev_id);
+        }
         if self.status != HostStatus::Connected {
             self.notice = Some("Marked unread".into());
             return;
@@ -8287,5 +8340,38 @@ mod tests {
 
         s.discord.chat.composer = TextEdit::new("/play song");
         assert!(!s.dismiss_discord_chat_layer());
+    }
+
+    #[test]
+    fn resolve_unread_marker_tracks_exact_deleted_and_caught_up_snowflakes() {
+        let mk = |id: &str| DiscordMessage {
+            id: id.into(),
+            ..Default::default()
+        };
+        let page = vec![mk("100"), mk("200"), mk("300")];
+        assert_eq!(resolve_unread_marker(&page, None), None);
+        assert_eq!(resolve_unread_marker(&page, Some("")), None);
+        assert_eq!(resolve_unread_marker(&page, Some("300")), None);
+        assert_eq!(resolve_unread_marker(&page, Some("350")), None);
+        assert_eq!(
+            resolve_unread_marker(&page, Some("200")).as_deref(),
+            Some("200")
+        );
+        assert_eq!(
+            resolve_unread_marker(&page, Some("250")).as_deref(),
+            Some("200")
+        );
+        assert_eq!(resolve_unread_marker(&page, Some("50")), None);
+
+        let mut s = AppState::with_demo_games();
+        s.discord
+            .chat
+            .messages_by_channel
+            .insert("ch-u".into(), page);
+        s.mark_discord_message_unread("ch-u", "300");
+        assert_eq!(
+            s.discord.chat.unread_marker.get("ch-u").map(String::as_str),
+            Some("200")
+        );
     }
 }

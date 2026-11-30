@@ -4598,6 +4598,7 @@ pub fn timeline_and_composer(
                     .role("button")
                     .label("GIF")
                     .help("GIFs")
+                    .expanded(picker_open && s.discord.chat.picker.tab == ExpressionTab::Gif)
                     .h(CONTROL_H)
                     .min_w(CONTROL_H)
                     .px(8.0)
@@ -5730,6 +5731,7 @@ pub fn header_tools(s: &AppState, search_label: &str) -> El {
         )
         .child(search)
 }
+
 #[cfg(test)]
 mod tests {
     use crate::shell;

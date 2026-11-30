@@ -80,6 +80,7 @@ const FRIEND_COL_MIN: f32 = 340.0;
 const FRIENDS_SEARCH_W: f32 = 220.0;
 const SHELF_GAP_ACTIVE: f32 = 12.0;
 const ACTIVE_TILE_MIN: f32 = 250.0;
+const ACTIVE_COMPACT_MIN: f32 = 340.0;
 const ACTIVE_TILE_RATIO: f32 = 0.17;
 const ACTIVE_TILE_MIN_H: f32 = 150.0;
 const ACTIVE_TILE_MAX_H: f32 = 210.0;
@@ -100,6 +101,7 @@ const ACTIVE_COMPACT_H: f32 = 56.0;
 const TILE_LOGO_H: f32 = 56.0;
 const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
+const PEOPLE_MIN_WINDOW_W: f32 = 1120.0;
 const MEMBER_ROW_H: f32 = 48.0;
 const MEMBER_GROUP_GAP: f32 = 20.0;
 const MEMBERS_GAP: f32 = 8.0;
@@ -2273,7 +2275,7 @@ fn dm_sidebar(s: &AppState, sc: f32, scale: f32) -> El {
         nav_row(
             "dc-band-shop",
             "Shop",
-            icon_shop(20.0, fg_quiet()),
+            icon_shop(20.0, if s.discord.shop_open { FG } else { fg_quiet() }),
             s.discord.shop_open,
             0,
         )
@@ -3155,26 +3157,26 @@ fn server_left_rail(s: &AppState, guild: &DiscordGuild, sc: f32, scale: f32) -> 
     )
     .ground(Ground::from_media(on_art))
     .on_press(move |s: &mut AppState| {
-            if let Some(ch) = s
-                .discord
-                .channels_by_guild
-                .get(&gid_inv)
-                .and_then(|c| {
-                    c.channels
-                        .iter()
-                        .find(|x| {
-                            s.discord.active_channel_id.as_deref() == Some(x.id.as_str())
-                                && x.kind != "category"
-                        })
-                        .or_else(|| c.channels.iter().find(|x| x.kind == "text"))
-                })
-                .cloned()
-            {
-                s.open_discord_invite_dialog(&gname_inv, &ch.id, &ch.name);
-            } else {
-                s.discord_server_action("invite", json!({ "guildId": gid_inv }));
-            }
-        });
+        if let Some(ch) = s
+            .discord
+            .channels_by_guild
+            .get(&gid_inv)
+            .and_then(|c| {
+                c.channels
+                    .iter()
+                    .find(|x| {
+                        s.discord.active_channel_id.as_deref() == Some(x.id.as_str())
+                            && x.kind != "category"
+                    })
+                    .or_else(|| c.channels.iter().find(|x| x.kind == "text"))
+            })
+            .cloned()
+        {
+            s.open_discord_invite_dialog(&gname_inv, &ch.id, &ch.name);
+        } else {
+            s.discord_server_action("invite", json!({ "guildId": gid_inv }));
+        }
+    });
 
     let head_row = row()
         .w_full()
@@ -3402,7 +3404,7 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
                     .clip_rounded(RADIUS_TAG * 0.67)
                     .pixels_fit(img.pixels(), SurfaceFit::Fill),
             );
-        } else if let Some(ic) = activity_icon(friend.activity_type, 14.0, fg_tertiary()) {
+        } else if let Some(ic) = activity_icon(friend.activity_type, 16.0, fg_tertiary()) {
             sub = sub.child(ic);
         }
     }
@@ -4243,7 +4245,13 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         pane = pane.child(shelf.children(tiles));
                     }
                     if !compact.is_empty() {
-                        let cols = fit.clamp(1, 3);
+                        let cols = if s.discord.main_width <= 1.0 {
+                            2
+                        } else {
+                            (((w + SHELF_GAP_ACTIVE) / (ACTIVE_COMPACT_MIN * sc + SHELF_GAP_ACTIVE))
+                                .floor() as usize)
+                                .clamp(1, 3)
+                        };
                         let rows = compact.len().div_ceil(cols);
                         let mut grid = col()
                             .key("dc-friends-active-compact")
@@ -4265,7 +4273,12 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     }
                 }
             }
-            if listed.is_empty() {
+            let empty_pane = if tab == DiscordFriendsTab::Online && q.is_empty() {
+                online.is_empty()
+            } else {
+                listed.is_empty()
+            };
+            if empty_pane {
                 pane = pane.child(empty(if !q.is_empty() {
                     "No match by that name."
                 } else if friends.is_empty() {
@@ -4367,10 +4380,7 @@ fn channel_topic_fits(s: &AppState, name: &str, topic: &str) -> bool {
     }
     let measure = |t: &str, font: TextStyle| rune::text::measure(t, &[], font, None).0;
     let title_w = 30.0 + measure(name, type_page_title()).min(STAGE_TITLE_MAX_W);
-    let pinned_w = 16.0
-        + exo_kit::CONTROL_ICON_GAP
-        + measure("Pinned", type_control())
-        + 2.0 * exo_kit::CONTROL_PAD_X;
+    let pinned_w = exo_kit::CONTROL_H;
     let search_w = if main < NARROW_HEAD_W {
         exo_kit::CONTROL_H
     } else {
@@ -4470,12 +4480,8 @@ fn channel_or_dm_stage(s: &AppState, sc: f32, scale: f32) -> El {
                     .icon(icon_phone(16.0, FG))
                     .on_press(move |s: &mut AppState| s.join_discord_voice(None, &dm_id))
             };
-            let video = IconBtn::quiet(
-                "dc-dm-video",
-                "Video call",
-                exo_kit::icon_camera(16.0, FG),
-            )
-            .disabled(in_call)
+            let video = IconBtn::quiet("dc-dm-video", "Video call", exo_kit::icon_camera(16.0, FG))
+                .disabled(in_call)
                 .on_press(move |s: &mut AppState| s.join_discord_voice(None, &dm_id_vid));
             let tools = row()
                 .gap(CONTROL_GAP)
@@ -4894,6 +4900,9 @@ fn member_row(s: &AppState, gid: &str, m: &exo_rpc::DiscordMember, sc: f32, scal
 
 fn right_members_panel(s: &AppState, sc: f32, scale: f32) -> Option<El> {
     if !s.discord.show_members {
+        return None;
+    }
+    if s.chrome.top_bar_width > 1.0 && s.chrome.top_bar_width < PEOPLE_MIN_WINDOW_W * sc {
         return None;
     }
     let people_w = 300.0 * sc;
@@ -6837,6 +6846,75 @@ mod tests {
             rt.presented("dc-active-200002").is_none(),
             "Kai's Counter-Strike 2 tile folds into Ada's"
         );
+    }
+
+    #[test]
+    fn friends_online_tab_shows_empty_message_when_all_friends_are_offline() {
+        let mut s = demo_discord_state(true);
+        for f in &mut s.discord.friends {
+            if f.kind == "friend" {
+                f.status = "offline".into();
+                f.activity = None;
+                f.rich = None;
+            }
+        }
+        s.discord.friends_tab = super::DiscordFriendsTab::Online;
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let has_empty = rt
+            .elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Nobody is online right now."));
+        assert!(
+            has_empty,
+            "online tab must show empty copy when all friends are offline"
+        );
+    }
+
+    #[test]
+    fn narrow_and_125_percent_windows_drop_people_panel_so_chat_and_composer_never_collide() {
+        for (w, h) in [(960.0, 720.0), (1024.0, 640.0)] {
+            let mut dm_state = demo_discord_state(true);
+            dm_state.open_discord_dm("dm-ada");
+            let mut rt = Runtime::new(dm_state, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            assert!(
+                rt.presented("dc-dm-info").is_none(),
+                "{w}x{h}: DM profile panel gives way under 1120px"
+            );
+            let (composer, _) = rt.presented("dc-composer").expect("composer");
+            let (send, _) = rt.presented("dc-composer-send").expect("send");
+            assert!(
+                send[0] + send[2] <= composer[0] + composer[2] + 0.5,
+                "{w}x{h}: send button {send:?} stays inside composer {composer:?}"
+            );
+            let (title, _) = rt.presented("dc-dm-title").expect("dm title");
+            let (call, _) = rt.presented("dc-dm-call").expect("dm call");
+            assert!(
+                title[0] + title[2] <= call[0] + 0.5,
+                "{w}x{h}: title {title:?} does not collide with Call {call:?}"
+            );
+
+            let mut srv_state = demo_discord_state(true);
+            srv_state.open_discord_guild("g-exo");
+            srv_state.open_discord_channel("ch-general");
+            let mut rt = Runtime::new(srv_state, shell::view, (w, h), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            rt.frame(2.0 / 60.0);
+            assert!(
+                rt.presented("dc-members-panel").is_none(),
+                "{w}x{h}: server members panel gives way under 1120px"
+            );
+        }
     }
 
     #[test]

@@ -1553,6 +1553,7 @@ impl AppState {
             for ch in &mut chans.channels {
                 ch.unread = false;
                 ch.mentions = 0;
+                self.discord.chat.unread_marker.remove(&ch.id);
             }
         }
         if self.status != HostStatus::Connected {

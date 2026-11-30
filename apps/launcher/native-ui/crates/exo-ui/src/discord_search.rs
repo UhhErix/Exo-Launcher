@@ -514,7 +514,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                         exo_kit::icon_chevron_left(16.0, FG),
                     )
                     .disabled(s.discord.chat.search_loading)
-                        .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
+                    .on_press(move |s: &mut AppState| s.set_search_offset(prev)),
                 );
             } else {
                 pager = pager.child(el());
@@ -533,7 +533,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                         exo_kit::icon_chevron_right(16.0, FG),
                     )
                     .disabled(s.discord.chat.search_loading)
-                        .on_press(move |s: &mut AppState| s.set_search_offset(next)),
+                    .on_press(move |s: &mut AppState| s.set_search_offset(next)),
                 );
             } else {
                 pager = pager.child(el());

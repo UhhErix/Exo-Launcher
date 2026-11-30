@@ -265,15 +265,19 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                 .child(
                     IconBtn::quiet(
                         "dc-stream-fs",
-                        if fs { "Compact stream" } else { "Expand stream" },
+                        if fs {
+                            "Compact stream"
+                        } else {
+                            "Expand stream"
+                        },
                         icon_maximize(16.0, FG),
                     )
                     .selected_look()
                     .checked(fs)
                     .on_press(|s: &mut AppState| {
-                            s.discord.voice_ui.fullscreen_stream =
-                                !s.discord.voice_ui.fullscreen_stream;
-                        }),
+                        s.discord.voice_ui.fullscreen_stream =
+                            !s.discord.voice_ui.fullscreen_stream;
+                    }),
                 )
                 .child(
                     IconBtn::quiet("dc-stream-stop", "Stop watching", icon_close(16.0, FG))
@@ -2376,9 +2380,10 @@ pub fn voice_stage_view(
                     .color(FG),
             )
     } else {
-        let leave_btn = IconBtn::destructive("dc-voice-leave", "Leave call", icon_phone_off(20.0, bad()))
-            .on_press(|s: &mut AppState| s.leave_discord_voice())
-            .size(40.0, 40.0);
+        let leave_btn =
+            IconBtn::destructive("dc-voice-leave", "Leave call", icon_phone_off(20.0, bad()))
+                .on_press(|s: &mut AppState| s.leave_discord_voice())
+                .size(40.0, 40.0);
 
         row()
             .key("dc-voice-bar")

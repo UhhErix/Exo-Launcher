@@ -205,9 +205,13 @@ fn toggle_view(s: &ToggleProbe, cx: &mut Cx<ToggleProbe>) -> El {
                 .on_press(|st: &mut ToggleProbe| st.on = !st.on),
         )
         .child(
-            IconBtn::plain("tg-state-only", "Favourite", crate::icons::icon_star(16.0, warn()))
-                .checked(s.on)
-                .build(),
+            IconBtn::plain(
+                "tg-state-only",
+                "Favorite",
+                crate::icons::icon_star(16.0, warn()),
+            )
+            .checked(s.on)
+            .build(),
         )
         .child(
             Btn::quiet("tg-quiet-state-only", "Saved")
@@ -256,7 +260,11 @@ fn a_checked_quiet_control_draws_selected_with_its_filled_twin() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("tg-saved-glyph"))
         .expect("saved glyph");
-    assert_eq!(saved.text_color, Some(good()), "a caller's icon colour is kept");
+    assert_eq!(
+        saved.text_color,
+        Some(good()),
+        "a caller's icon color is kept"
+    );
     let twin = rt
         .elements()
         .into_iter()
