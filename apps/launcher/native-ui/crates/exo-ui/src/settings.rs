@@ -466,7 +466,7 @@ pub(crate) fn about_details_text(s: &AppState) -> String {
     let mut lines = Vec::new();
     match raw_ver {
         Some(v) => lines.push(format!(
-            "Exo Launcher {} (build {v})",
+            "Exo Launcher {}",
             crate::whats_new::version_label(v)
         )),
         None => lines.push("Exo Launcher".to_string()),
@@ -1409,7 +1409,7 @@ mod tests {
         s.pc.settings_query = rune::TextEdit::new("cache");
         s.wp4.caches_busy = true;
         s.pc.system_about = Some(exo_rpc::SystemAbout {
-            version: Some("4.0.0".into()),
+            version: Some("v4.0.0+16da8f0b".into()),
             windows: Some("Windows 11 Pro".into()),
             gpu: Some("NVIDIA GeForce RTX 4080".into()),
             ..Default::default()
@@ -1422,16 +1422,15 @@ mod tests {
 
         let a11y = rt.a11y_json();
         assert!(
-            a11y.contains("Exo Launcher 0.1 beta"),
-            "About should display the single beta label"
+            a11y.contains("Exo Launcher 4.0.0"),
+            "About should display the real version"
         );
         assert!(
-            !a11y.contains("4.0.0"),
-            "Raw build version 4.0.0 must not appear visibly on About"
+            !a11y.contains("16da8f0b"),
+            "Build metadata must not appear visibly on About"
         );
         let details = super::about_details_text(&rt.state);
-        assert!(details.contains("Exo Launcher 0.1 beta"));
-        assert!(details.contains("4.0.0"));
+        assert_eq!(details.lines().next(), Some("Exo Launcher 4.0.0"));
 
         let scroll = rect(&rt, "settings-scroll");
         let payload = rect(&rt, "privacy-payload-0");
@@ -1633,7 +1632,7 @@ mod tests {
             s.wp4.shaders_present = true;
             s.wp4.privacy_viewing = tab == SettingsSection::About;
             s.wp4.privacy_payloads = Some(vec![
-                "{\"event\":\"launch_summary\",\"exo\":\"0.1-beta\",\"store\":\"steam\",\"duration_ms\":420,\"payload\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}".into(),
+                "{\"event\":\"launch_summary\",\"exo\":\"4.1.0\",\"store\":\"steam\",\"duration_ms\":420,\"payload\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}".into(),
             ]);
             s.media.capture_status = Some(exo_rpc::CaptureStatusReply {
                 ok: true,

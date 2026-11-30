@@ -24,16 +24,21 @@ internal static class InstalledAppsEntry
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(KeyPath, writable: true);
-            if (key?.GetValue("UninstallString") is not string) return;
-            // A build run from anywhere but the installed folder leaves the installed Exo's entry alone.
-            if (key.GetValue("InstallLocation") is not string where || !SameFolder(where, AppContext.BaseDirectory)) return;
-            Set(key, "DisplayVersion", VersionLabel.Of(version));
-            Set(key, "Publisher", Publisher);
-            Set(key, "URLInfoAbout", Web);
-            Set(key, "URLUpdateInfo", Web);
-            Set(key, "HelpLink", Help);
+            if (key is not null) Write(key, version);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+    }
+
+    internal static void Write(RegistryKey key, string version)
+    {
+        if (key.GetValue("UninstallString") is not string) return;
+        // A build run from anywhere but the installed folder leaves the installed Exo's entry alone.
+        if (key.GetValue("InstallLocation") is not string where || !SameFolder(where, AppContext.BaseDirectory)) return;
+        Set(key, "DisplayVersion", VersionLabel.Of(version));
+        Set(key, "Publisher", Publisher);
+        Set(key, "URLInfoAbout", Web);
+        Set(key, "URLUpdateInfo", Web);
+        Set(key, "HelpLink", Help);
     }
 
     internal static bool SameFolder(string a, string b) =>

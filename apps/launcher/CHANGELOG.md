@@ -2,6 +2,7 @@
 
 ## Unreleased
 - **The quiet Exo look is back.** Exo's monochrome look is back on a near-black “Void” background, with the new Katagami typeface and original icons. Settings is one roomy column again, Devices cards are bigger, PC spec popovers and Discord menus are fixed so menus no longer appear behind chats, the opening animation plays again, and concentric corners and balanced pill buttons complete the look. _Checked in code only._
+- **Version numbers are back.** Exo shows its real version (4.x) in Settings › About, What's New, Setup and Windows' Installed apps. _Checked in code only._
 
 ## 4.1.0 — November 29, 2026
 - **Exo is now 0.2 beta.** Build `4.1.0` reads as `0.2 beta` in Settings › About, What's New, Setup, and Windows' Installed apps. Report anything odd from Settings › About › Report a problem. _Checked in code only._
