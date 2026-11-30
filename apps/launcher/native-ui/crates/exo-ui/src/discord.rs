@@ -6942,7 +6942,7 @@ mod tests {
                 g.cover_url = cover.is_some().then(|| cover_url.clone());
             }
         }
-        let extra = [("balatro", "200011"), ("silksong", "200004")];
+        let extra = [("balatro", "200011")];
         for (name, friend) in extra {
             if let Some(img) = load(&format!("{name}-library_hero.jpg"), 1280) {
                 let url = art_url(name, "hero");
@@ -7207,6 +7207,39 @@ mod tests {
                         if let Some((r, _)) = rt.presented(&format!("dc-msg-row-{mid}")) {
                             rt.pointer_move(r[0] + r[2] * 0.3, r[1] + r[3] * 0.6);
                         }
+                        for i in 0..20 {
+                            rt.frame(0.2 + i as f64 / 60.0);
+                        }
+                        Run::tap(rt, &format!("dc-msg-more-{mid}"));
+                    }
+                },
+            );
+            capture_with(
+                &format!("discord-menu-top-{tag}.png"),
+                dims,
+                channel_state(),
+                &|rt| {
+                    let head = rt
+                        .presented("dc-channel-header")
+                        .map(|(r, _)| r[1] + r[3])
+                        .unwrap_or(0.0);
+                    let ids: Vec<String> = rt
+                        .state
+                        .discord
+                        .chat
+                        .messages_by_channel
+                        .get("ch-general")
+                        .map(|l| l.iter().map(|m| m.id.clone()).collect())
+                        .unwrap_or_default();
+                    let top = ids
+                        .iter()
+                        .filter_map(|id| {
+                            let (r, _) = rt.presented(&format!("dc-msg-row-{id}"))?;
+                            (r[1] >= head).then(|| (r, id.clone()))
+                        })
+                        .min_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+                    if let Some((r, mid)) = top {
+                        rt.pointer_move(r[0] + r[2] * 0.3, r[1] + r[3] * 0.5);
                         for i in 0..20 {
                             rt.frame(0.2 + i as f64 / 60.0);
                         }
