@@ -468,6 +468,7 @@ pub struct Segmented<S: 'static> {
     options: Vec<(String, String)>,
     selected: String,
     ground: Ground,
+    disabled: bool,
     on_pick: PickCb<S>,
 }
 
@@ -484,8 +485,14 @@ impl<S: 'static> Segmented<S> {
             options: Vec::new(),
             selected: selected.into(),
             ground: Ground::current(),
+            disabled: false,
             on_pick: Rc::new(on_pick),
         }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
     }
 
     pub fn option(mut self, value: impl Into<String>, label: impl Into<String>) -> Self {
@@ -500,6 +507,7 @@ impl<S: 'static> Segmented<S> {
 
     pub fn build(self) -> El {
         let key = self.key;
+        let disabled = self.disabled;
         let segments = self.options.into_iter().map(|(value, label)| {
             let on = value == self.selected;
             let pick = Rc::clone(&self.on_pick);
@@ -515,26 +523,33 @@ impl<S: 'static> Segmented<S> {
                 .center_y()
                 .radius(RADIUS_PILL)
                 .hit()
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .press_on_down()
-                .motion(MOTION_OUT)
-                .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx));
-            seg = crate::focus::focus_rings(seg, RADIUS_PILL).child(
-                text(label).font(type_control()).color(if on {
-                    FG
+                .disabled(disabled)
+                .focusable(!disabled)
+                .cursor(if disabled {
+                    Cursor::NotAllowed
                 } else {
-                    self.ground.muted_ink()
-                }),
-            );
-            seg = if on {
-                seg.fill(segment_selected())
+                    Cursor::Pointer
+                })
+                .motion(MOTION_OUT);
+            if !disabled {
+                seg = seg
+                    .press_on_down()
+                    .on_press_tx(move |s: &mut S, tx| pick(s, &picked, tx));
+                seg = crate::focus::focus_rings(seg, RADIUS_PILL);
+            }
+            seg = seg.child(text(label).font(type_control()).color(if on {
+                FG
             } else {
-                seg.hover(hover_fill()).hover_motion(MOTION_IN, MOTION_OUT)
-            };
+                self.ground.muted_ink()
+            }));
+            if on {
+                seg = seg.fill(segment_selected());
+            } else if !disabled {
+                seg = seg.hover(hover_fill()).hover_motion(MOTION_IN, MOTION_OUT);
+            }
             seg
         });
-        material(
+        let group = material(
             row()
                 .key(key.clone())
                 .role("radiogroup")
@@ -547,7 +562,12 @@ impl<S: 'static> Segmented<S> {
             Material::Control,
             self.ground,
         )
-        .children(segments)
+        .children(segments);
+        if disabled {
+            group.opacity(DISABLED_ALPHA)
+        } else {
+            group
+        }
     }
 }
 

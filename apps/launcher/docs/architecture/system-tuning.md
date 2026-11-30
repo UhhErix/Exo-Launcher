@@ -21,7 +21,7 @@ already done elsewhere in Exo is not done twice (see the last table).
    a key out of Off: only a switch turned on does that. Each key also goes through `TuningPolicy`: a refused item or a
    V-gated one (an installed anti-cheat that needs it) is dropped from the list before anything runs. And the step adds
    `ipconfig /flushdns` and a standby-list purge. The native Exo AI stage reports one line for the whole step ("Windows,
-   interrupts, network, game priority & overlays tuned"); it does not name the items, so `services` and `memCompression`
+   interrupts, network, game priority and overlays tuned"); it does not name the items, so `services` and `memCompression`
    are shown only on their own rows in Best settings afterwards.
 2. Each item's current value is recorded, and the record saved, before anything changes.
 3. One elevated step (`ReplacedApps.RemoveAsAdminAsync`: one Windows prompt however many lines): a System Restore point

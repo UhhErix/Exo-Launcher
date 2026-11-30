@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use exo_kit::{
-    FG, MOTION_IN, MOTION_OUT, Tone, bad, fg_secondary, status_text, type_detail, type_title, warn,
+    Btn, CONTROL_GAP, FG, Ground, ListRow, MOTION_IN, MOTION_OUT, ROW_PAD_Y, STACK_GAP, Tone, bad,
+    fg_secondary, section_head_status, status_text, type_detail, type_title, warn,
 };
 use exo_power_guard::backends::nvidia::try_set_nvidia_power_limit_w;
 use exo_power_guard::guard::{
@@ -18,8 +19,7 @@ use exo_power_guard::types::{
 use rune::{El, LineCap, Shape, SpringPair, Transition, canvas, col, row, text};
 
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
-use crate::pc_ai::{card_head, card_title, exo_card};
-use crate::pc_menus::{menu_btn, menu_row};
+
 use crate::state::{AppState, NoticeTone, Room};
 
 #[cfg(windows)]
@@ -926,6 +926,15 @@ pub(crate) fn status_summary(pg: &PowerGuardUiState) -> (&'static str, Tone) {
     power_guard_status(pg)
 }
 
+fn cancel_shutdown_button(rem: u32) -> El {
+    Btn::destructive(
+        "pg-card-cancel-shutdown",
+        format!("Cancel shutdown ({rem} s)"),
+    )
+    .ground(Ground::Raised)
+    .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown())
+}
+
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn card_view(s: &AppState) -> El {
     let pg = &s.pc.power_guard_ui;
@@ -937,7 +946,7 @@ pub(crate) fn card_view(s: &AppState) -> El {
         .map(|snap| format_throttle_badge(snap.throttle_flags))
         .filter(|(_, tone)| !matches!(tone, Tone::Good));
 
-    let mut badges = row().gap(6.0).center_y();
+    let mut badges = row().gap(CONTROL_GAP).center_y();
     if let Some((word, tone)) = throttle {
         badges = badges.child(status_text(word, tone));
     }
@@ -947,11 +956,15 @@ pub(crate) fn card_view(s: &AppState) -> El {
             .transition(Transition::scale(0.94).springs(SpringPair::new(MOTION_IN, MOTION_OUT))),
     );
 
-    let mut card = exo_card("exo-ai-power-guard-card")
-        .gap(10.0)
-        .child(card_head(
-            card_title("exo-ai-power-guard-title", "Power guard"),
-            badges,
+    let mut card = col()
+        .key("exo-ai-power-guard-card")
+        .w_full()
+        .gap(CONTROL_GAP * 1.5)
+        .child(section_head_status(
+            "exo-ai-power-guard-title",
+            "Power guard",
+            None,
+            Some(badges),
         ))
         .child(
             text(POWER_GUARD_PROMISE)
@@ -966,8 +979,7 @@ pub(crate) fn card_view(s: &AppState) -> El {
         let mut tiles = row()
             .key("exo-ai-power-guard-live")
             .w_full()
-            .gap(20.0)
-            .pt(4.0)
+            .gap(STACK_GAP)
             .items_start();
         for r in live {
             tiles = tiles.child(reading_view(r));
@@ -991,16 +1003,7 @@ pub(crate) fn card_view(s: &AppState) -> El {
     }
 
     if let Some(rem) = pg.live.shutdown_countdown_secs {
-        card = card.child(
-            menu_btn(
-                "pg-card-cancel-shutdown".into(),
-                format!("Cancel shutdown ({rem} s)"),
-                false,
-                true,
-                false,
-            )
-            .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
-        );
+        card = card.child(cancel_shutdown_button(rem));
     }
 
     if let Some(ref note) = pg.live.last_action_note {
@@ -1019,34 +1022,27 @@ pub(crate) fn view(s: &AppState) -> El {
         .as_ref()
         .map(format_headline_metrics)
         .filter(|m| !m.is_empty());
-    let mut wrap = col().w_full().child(menu_row(
-        "Power guard",
-        detail,
-        None,
-        status_text(status_word.into(), status_tone),
-    ));
-    if let Some((critical, msg)) = gpu_tile_warning(pg) {
-        wrap = wrap.child(
-            text(msg)
-                .font(type_detail())
-                .color(if critical { bad() } else { warn() })
-                .w_full()
-                .wrap()
-                .pb(6.0),
-        );
-    }
+    let warning = gpu_tile_warning(pg);
+    let (alert, error) = match warning {
+        Some((true, msg)) => (None, Some(msg)),
+        Some((false, msg)) => (Some(msg), None),
+        None => (None, None),
+    };
+    let mut wrap = col().w_full().child(
+        ListRow::new("Power guard")
+            .open()
+            .detail(detail)
+            .warning(alert)
+            .error(error)
+            .control(status_text(status_word.into(), status_tone))
+            .build(),
+    );
     if let Some(rem) = pg.live.shutdown_countdown_secs {
         wrap = wrap.child(
-            row().w_full().pb(8.0).child(
-                menu_btn(
-                    "pg-card-cancel-shutdown".into(),
-                    format!("Cancel shutdown ({rem} s)"),
-                    false,
-                    true,
-                    false,
-                )
-                .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
-            ),
+            row()
+                .w_full()
+                .pt(ROW_PAD_Y)
+                .child(cancel_shutdown_button(rem)),
         );
     }
     if let Some(ref note) = pg.live.last_action_note {
@@ -1056,12 +1052,11 @@ pub(crate) fn view(s: &AppState) -> El {
                 .color(FG)
                 .w_full()
                 .wrap()
-                .pb(4.0),
+                .pt(CONTROL_GAP),
         );
     }
     wrap
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

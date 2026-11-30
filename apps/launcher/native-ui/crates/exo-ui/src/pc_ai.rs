@@ -1,5 +1,5 @@
-use crate::hw_sensors::{LIVE_SPARK_H, LIVE_SPARK_LEN, LiveTileBindings, LiveTone};
-use crate::pc_menus::{driver_row_view, menu_btn, menu_btn_builder};
+use crate::hw_sensors::LiveTileBindings;
+use crate::pc_menus::driver_row_view;
 use crate::pc_state::{
     AutoTuneStageStatus, PcPartMenu, PcTab, compute_initial_auto_tune_stages,
     count_pending_auto_tune, trim_stop,
@@ -15,18 +15,16 @@ use crate::shaders_board::{
 };
 use crate::state::{AppState, HostStatus, title_hue};
 use exo_kit::{
-    ACTIVITY_PERIOD, BG, Btn, ExoScrollBar, FG, GAP, INSET_Y, MOTION_IN, MOTION_OUT, PAGE_X,
-    PRESS_SCALE, PRIMARY_FG, RADIUS_COVER, RADIUS_PILL, RADIUS_RAISED, STAGGER_STEP, TOP_BAR_H,
-    Tone, bad, control_fill, fg_secondary, fg_tertiary, good, hairline, hover_fill, icon_check,
-    icon_chevron_right, icon_cpu, icon_gamepad, icon_hard_drive, icon_link, icon_monitor,
-    icon_server, icon_zap, placeholder_fill, pressed_fill, primary_button, progress_bar, scaled,
-    scrim_fill, selected_fill, status_text, track_fill, type_body, type_control, type_detail,
-    type_page_title, type_section, type_title, warn,
+    Btn, CONTROL_GAP, FG, ListRow, METRIC_DETAIL_GAP, MOTION_IN, MOTION_OUT, Metric, PAGE_X,
+    PRESS_SCALE, RADIUS_COVER, RADIUS_PILL, ROW_GAP, ROW_PAD_Y, SECTION_GAP, SECTION_STATUS_GAP,
+    SHELF_GAP, STACK_GAP, STAGGER_STEP, STATUS_DOT, STATUS_DOT_GAP, Tone, activity_bar, bad,
+    columns, control_fill, divider, fg_secondary, fg_tertiary, metric_row, page_frame, row_note,
+    scrim_fill, section_head, section_head_status, section_status, spinner, status_dot,
+    status_text, track_fill, type_control, type_detail, type_label, type_section, warn,
 };
 use exo_rpc::{DriverEntry, RuntimeItem, RuntimesProgress, TunePart};
 use rune::{
-    Cursor, El, LoopSpec, MotionIntent, ScrollFade, ScrollSpec, SpringPair, SurfaceFit, TextStyle,
-    Transition, col, el, oklch, row, text,
+    Cursor, El, MotionIntent, SpringPair, SurfaceFit, Transition, col, el, oklch, row, text,
 };
 use serde_json::json;
 
@@ -156,31 +154,25 @@ fn format_windows_label(about: Option<&exo_rpc::SystemAbout>) -> String {
     }
 }
 
-const EXO_AI_STACK_BELOW_W: f32 = 1440.0;
+const EXO_AI_STACK_BELOW_W: f32 = 1080.0;
+const METRICS_WRAP_BELOW_W: f32 = 1120.0;
+const METRICS_WRAPPED_COLUMNS: usize = 3;
+const HEADER_TO_METRICS: f32 = 23.0;
+const SHADER_TILE_MIN_W: f32 = 150.0;
+const SHADER_TILE_GAP: f32 = SHELF_GAP;
+const SHADER_ROWS: usize = 2;
 
 fn exo_ai_stacks(window_w: f32) -> bool {
     window_w > 0.0 && window_w < EXO_AI_STACK_BELOW_W
 }
 
-const LEFT_COL_GROW: f32 = 1.12;
-pub(crate) const INSET_X: f32 = 20.0;
-const SHADER_TILE_MIN_W: f32 = 150.0;
-const SHADER_TILE_GAP: f32 = 14.0;
-const SHADER_ROWS: usize = 2;
-
 fn shader_columns(window_w: f32) -> usize {
     if window_w <= 0.0 {
-        return 5;
+        return 7;
     }
     let page = (window_w - 2.0 * PAGE_X).max(0.0);
-    let card = if exo_ai_stacks(window_w) {
-        page
-    } else {
-        (page - GAP) / (LEFT_COL_GROW + 1.0)
-    };
-    let inner = card - 2.0 * INSET_X;
-    let fit = ((inner + SHADER_TILE_GAP) / (SHADER_TILE_MIN_W + SHADER_TILE_GAP)).floor();
-    (fit.max(0.0) as usize).clamp(3, 8)
+    let fit = ((page + SHADER_TILE_GAP) / (SHADER_TILE_MIN_W + SHADER_TILE_GAP)).floor();
+    (fit.max(0.0) as usize).clamp(3, 10)
 }
 
 fn rise() -> Transition {
@@ -197,63 +189,6 @@ fn enters(node: El, step: f32) -> El {
 
 fn swap() -> Transition {
     Transition::opacity().springs(SpringPair::new(MOTION_OUT, MOTION_OUT))
-}
-
-fn pop() -> Transition {
-    Transition::scale(0.6)
-        .allow_small_scale()
-        .springs(SpringPair::new(MOTION_IN, MOTION_OUT))
-}
-
-fn activity_bar(key: String, fraction: Option<f32>) -> El {
-    let track = row()
-        .key(key)
-        .w_full()
-        .h(3.0)
-        .radius(1.5)
-        .fill(track_fill())
-        .clip_rounded(1.5);
-    match fraction {
-        Some(f) => {
-            let f = f.clamp(0.0, 1.0);
-            track
-                .child(el().grow(f).h_full().radius(1.5).fill(FG).motion(MOTION_IN))
-                .child(el().grow(1.0 - f).h_full().motion(MOTION_IN))
-        }
-        None => track.child(el().w_frac(0.3).h_full().radius(1.5).fill(FG).looping(
-            LoopSpec::slide(f64::from(ACTIVITY_PERIOD), [-1.0, 0.0], [3.4, 0.0]),
-        )),
-    }
-}
-
-pub(crate) fn exo_card(key: &'static str) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .pt(16.0)
-        .px(INSET_X)
-        .pb(16.0)
-        .radius(RADIUS_RAISED)
-        .continuous_corners()
-}
-
-pub(crate) fn card_title(key: &'static str, title: impl Into<String>) -> El {
-    text(title.into())
-        .key(key)
-        .font(type_title())
-        .color(FG)
-        .truncate()
-}
-
-pub(crate) fn card_head(title: El, right: El) -> El {
-    row()
-        .w_full()
-        .min_h(32.0)
-        .gap(12.0)
-        .justify_between()
-        .center_y()
-        .child(title.min_w(0.0).shrink())
-        .child(right)
 }
 
 fn format_link_speed(mbps: f64) -> String {
@@ -402,7 +337,7 @@ pub(crate) fn part_facts(s: &AppState, menu: PcPartMenu) -> PartFacts {
                 note: health_detail("ramchannel").or_else(|| health_detail("ram")),
             }
         }
-        PcPartMenu::Network => {
+        PcPartMenu::Network | PcPartMenu::NetworkReview => {
             if let Some(n) = some(about.and_then(|a| a.network.as_deref())) {
                 rows.push(("Connection", n));
             }
@@ -772,77 +707,42 @@ pub(crate) fn friendly_display_name(raw: &str, index: usize, total: usize) -> St
     trimmed.to_string()
 }
 
-fn live_sparkline_view(key: &'static str, bindings: &LiveTileBindings) -> El {
-    let mut bars = row()
-        .key(format!("{key}-spark"))
-        .w_full()
-        .h(LIVE_SPARK_H)
-        .gap(1.0)
-        .items_end()
-        .inert();
-    for slot in bindings.spark_offsets.iter().take(LIVE_SPARK_LEN) {
-        let mut bar = el()
-            .w_full()
-            .h(LIVE_SPARK_H)
-            .radius(1.0)
-            .fill(fg_tertiary())
-            .live_offset(slot);
-        if matches!(bindings.tone, LiveTone::Warn | LiveTone::Bad) {
-            bar = bar.live_fill(&bindings.spark_color);
-        }
-        bars = bars.child(el().grow(1.0).h(LIVE_SPARK_H).clip_rounded(0.0).child(bar));
-    }
-    bars
-}
-
-struct LiveTileSpec<'a> {
+fn metric_cell(
+    s: &AppState,
     key: &'static str,
     title: &'static str,
-    icon: El,
-    bindings: &'a LiveTileBindings,
+    bindings: &LiveTileBindings,
     menu: PcPartMenu,
-    open: bool,
-    show_graph: bool,
-    extra_footer: Option<El>,
-}
-
-fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
-    let LiveTileSpec {
-        key,
-        title,
-        icon,
-        bindings,
-        menu,
-        open,
-        show_graph,
-        extra_footer,
-    } = spec;
-    let mut card = col()
+) -> El {
+    let open = s.pc.part_menu == Some(menu)
+        || (menu == PcPartMenu::GpuLive && s.pc.part_menu == Some(PcPartMenu::Graphics))
+        || (menu == PcPartMenu::DisplayLive && s.pc.part_menu == Some(PcPartMenu::Display));
+    let waiting = bindings.metric.value.get().as_ref() == "—";
+    let mut metric = Metric::live(title, &bindings.metric)
         .key(key)
-        .role("button")
-        .label(format!("Show {} details", title))
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .focus_ring(2.0, 0.0, FG)
-        .hit()
-        .press_on_down()
-        .press_scale(PRESS_SCALE)
-        .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .grow(1.0)
-        .min_w(0.0)
-        .px(16.0)
-        .py(INSET_Y)
-        .gap(6.0)
-        .radius(RADIUS_RAISED)
-        .continuous_corners()
-        .fill(if open {
-            selected_fill()
+        .value_color(if waiting {
+            fg_tertiary()
         } else {
-            placeholder_fill()
+            bindings.tone.value_color()
         })
+        .pressable(format!("Show {title} details"), open);
+    let counting_down =
+        menu == PcPartMenu::GpuLive && s.pc.power_guard_ui.live.shutdown_countdown_secs.is_some();
+    if let Some(ref alert) = bindings.alert
+        && !counting_down
+    {
+        metric = metric.note(
+            text(alert.clone())
+                .key(format!("{key}-alert"))
+                .font(type_detail())
+                .color(bindings.tone.value_color())
+                .w_full()
+                .wrap()
+                .mt(METRIC_DETAIL_GAP),
+        );
+    }
+    metric
+        .build()
         .on_press_tx(move |s: &mut AppState, tx| toggle_part_menu(s, menu, tx))
         .on_key(move |s: &mut AppState, ev, tx| {
             let activate = ev.mods == rune::Mods::default()
@@ -855,255 +755,86 @@ fn live_tile_view(spec: LiveTileSpec<'_>) -> El {
                 false
             }
         })
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(8.0)
-                .child(
-                    row()
-                        .gap(7.0)
-                        .center_y()
-                        .min_w(0.0)
-                        .child(el().size(15.0, 15.0).center().child(icon))
-                        .child(
-                            text(title)
-                                .font(TextStyle {
-                                    weight: 500.0,
-                                    ..type_detail()
-                                })
-                                .color(fg_secondary())
-                                .truncate(),
-                        ),
-                )
-                .child(icon_chevron_right(
-                    13.0,
-                    if open { FG } else { fg_tertiary() },
-                )),
-        )
-        .child(
-            text("")
-                .key(format!("{key}-val"))
-                .live_text(&bindings.primary)
-                .font(type_title())
-                .color(bindings.tone.value_color())
-                .w_full()
-                .truncate_fade(),
-        );
-
-    let details = col()
-        .w_full()
-        .gap(1.0)
-        .child(
-            text("")
-                .key(format!("{key}-sub-a"))
-                .live_text(&bindings.secondary_a)
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .truncate_fade(),
-        )
-        .child(
-            text("")
-                .key(format!("{key}-sub-b"))
-                .live_text(&bindings.secondary_b)
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .truncate_fade(),
-        );
-
-    if show_graph {
-        card = card.child(live_sparkline_view(key, bindings));
-    }
-    card = card.child(details);
-
-    if let Some(ref alert) = bindings.alert {
-        card = card.child(
-            text(alert.clone())
-                .key(format!("{key}-alert"))
-                .font(type_detail())
-                .color(bindings.tone.value_color())
-                .w_full()
-                .truncate(),
-        );
-    }
-    if let Some(foot) = extra_footer {
-        card = card.child(foot);
-    }
-    card
 }
 
-fn live_strip_columns(window_w: f32) -> usize {
-    if window_w > 0.0 && window_w < 960.0 {
-        2
-    } else {
-        3
-    }
-}
-
-fn live_strip_view(s: &AppState) -> El {
+fn metrics_view(s: &AppState) -> El {
     let live = &s.pc.hw_sensors_ui.live;
-    let open = |m: PcPartMenu| s.pc.part_menu == Some(m);
-    let gpu_shutdown_btn = s.pc.power_guard_ui.live.shutdown_countdown_secs.map(|rem| {
-        menu_btn(
-            "pg-card-cancel-shutdown".into(),
-            format!("Cancel shutdown ({rem} s)"),
-            false,
-            true,
-            false,
-        )
-        .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown())
-    });
-
-    let tiles: Vec<El> = vec![
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-cpu",
-            title: "Processor",
-            icon: icon_cpu(15.0, fg_secondary()),
-            bindings: &live.cpu,
-            menu: PcPartMenu::Cpu,
-            open: open(PcPartMenu::Cpu),
-            show_graph: true,
-            extra_footer: None,
-        }),
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-gpu",
-            title: "Graphics",
-            icon: icon_gamepad(15.0, fg_secondary()),
-            bindings: &live.gpu,
-            menu: PcPartMenu::GpuLive,
-            open: open(PcPartMenu::GpuLive) || open(PcPartMenu::Graphics),
-            show_graph: true,
-            extra_footer: gpu_shutdown_btn,
-        }),
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-memory",
-            title: "Memory",
-            icon: icon_server(15.0, fg_secondary()),
-            bindings: &live.memory,
-            menu: PcPartMenu::Memory,
-            open: open(PcPartMenu::Memory),
-            show_graph: false,
-            extra_footer: None,
-        }),
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-drives",
-            title: "Drives",
-            icon: icon_hard_drive(15.0, fg_secondary()),
-            bindings: &live.drives,
-            menu: PcPartMenu::Drives,
-            open: open(PcPartMenu::Drives),
-            show_graph: true,
-            extra_footer: None,
-        }),
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-network",
-            title: "Network",
-            icon: icon_link(15.0, fg_secondary()),
-            bindings: &live.network,
-            menu: PcPartMenu::Network,
-            open: open(PcPartMenu::Network),
-            show_graph: true,
-            extra_footer: None,
-        }),
-        live_tile_view(LiveTileSpec {
-            key: "live-tile-display",
-            title: "Display",
-            icon: icon_monitor(15.0, fg_secondary()),
-            bindings: &live.display,
-            menu: PcPartMenu::DisplayLive,
-            open: open(PcPartMenu::DisplayLive) || open(PcPartMenu::Display),
-            show_graph: false,
-            extra_footer: None,
-        }),
-    ];
-
-    let fps_tile = if live.last_fps_shown {
-        Some(live_tile_view(LiveTileSpec {
-            key: "live-tile-fps",
-            title: "Game",
-            icon: icon_zap(15.0, fg_secondary()),
-            bindings: &live.fps,
-            menu: PcPartMenu::Fps,
-            open: open(PcPartMenu::Fps),
-            show_graph: true,
-            extra_footer: None,
-        }))
-    } else {
-        None
-    };
+    let mut cells: Vec<El> = Vec::new();
+    if live.last_fps_shown {
+        cells.push(metric_cell(
+            s,
+            "live-tile-fps",
+            "Game",
+            &live.fps,
+            PcPartMenu::Fps,
+        ));
+    }
+    for (key, title, bindings, menu) in [
+        ("live-tile-cpu", "Processor", &live.cpu, PcPartMenu::Cpu),
+        ("live-tile-gpu", "Graphics", &live.gpu, PcPartMenu::GpuLive),
+        (
+            "live-tile-memory",
+            "Memory",
+            &live.memory,
+            PcPartMenu::Memory,
+        ),
+        (
+            "live-tile-drives",
+            "Drives",
+            &live.drives,
+            PcPartMenu::Drives,
+        ),
+        (
+            "live-tile-network",
+            "Network",
+            &live.network,
+            PcPartMenu::Network,
+        ),
+        (
+            "live-tile-display",
+            "Display",
+            &live.display,
+            PcPartMenu::DisplayLive,
+        ),
+    ] {
+        cells.push(metric_cell(s, key, title, bindings, menu));
+    }
 
     let window_w = s.chrome.top_bar_width;
-    let cols = live_strip_columns(window_w);
-    let mut strip = col()
-        .key("exo-ai-live-strip")
-        .w_full()
-        .gap(10.0)
-        .child(text("Live").font(type_section()).color(fg_secondary()));
-
+    let per_row = if window_w > 0.0 && window_w < METRICS_WRAP_BELOW_W {
+        METRICS_WRAPPED_COLUMNS
+    } else {
+        cells.len()
+    };
+    let mut strip = col().key("exo-ai-live-strip").w_full().gap(STACK_GAP);
+    let mut rest = cells.into_iter().peekable();
     let mut row_idx = 0usize;
-    if let Some(game_tile) = fps_tile {
-        if window_w == 0.0 || window_w >= EXO_AI_STACK_BELOW_W {
-            let mut hw = tiles.into_iter();
-            let mut top = row()
-                .key(format!("exo-ai-live-row-{row_idx}"))
-                .w_full()
-                .gap(10.0)
-                .items_start()
-                .child(game_tile);
-            for _ in 0..3 {
-                if let Some(tile) = hw.next() {
-                    top = top.child(tile);
-                }
-            }
-            strip = strip.child(top);
-            row_idx += 1;
-
-            let mut bottom = row()
-                .key(format!("exo-ai-live-row-{row_idx}"))
-                .w_full()
-                .gap(10.0)
-                .items_start();
-            for tile in hw {
-                bottom = bottom.child(tile);
-            }
-            return strip.child(bottom);
+    while rest.peek().is_some() {
+        let mut line: Vec<El> = rest.by_ref().take(per_row).collect();
+        while line.len() < per_row {
+            line.push(el());
         }
-        strip = strip.child(
-            row()
-                .key(format!("exo-ai-live-row-{row_idx}"))
-                .w_full()
-                .gap(10.0)
-                .items_start()
-                .child(game_tile),
-        );
+        strip = strip.child(metric_row(line).key(format!("exo-ai-live-row-{row_idx}")));
         row_idx += 1;
     }
-
-    let mut it = tiles.into_iter();
-    loop {
-        let mut r = row()
-            .key(format!("exo-ai-live-row-{row_idx}"))
-            .w_full()
-            .gap(10.0)
-            .items_start();
-        let mut count = 0usize;
-        for _ in 0..cols {
-            if let Some(tile) = it.next() {
-                r = r.child(tile);
-                count += 1;
-            }
-        }
-        if count == 0 {
-            break;
-        }
-        for _ in count..cols {
-            r = r.child(el().grow(1.0).min_w(0.0));
-        }
-        strip = strip.child(r);
-        row_idx += 1;
+    if let Some(rem) = s.pc.power_guard_ui.live.shutdown_countdown_secs {
+        strip = strip.child(
+            ListRow::new("Power guard")
+                .open()
+                .key("exo-ai-power-guard-shutdown")
+                .error(
+                    crate::power_guard::gpu_tile_warning(&s.pc.power_guard_ui)
+                        .map(|(_, message)| message),
+                )
+                .control(
+                    Btn::destructive(
+                        "pg-card-cancel-shutdown",
+                        format!("Cancel shutdown ({rem} s)"),
+                    )
+                    .on_press(|s: &mut AppState| s.cancel_power_guard_shutdown()),
+                )
+                .build(),
+        );
     }
     strip
 }
@@ -1458,7 +1189,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
     }
     if tile.live_active || !tile.pill.is_empty() {
         let pill_text = if tile.live_active {
-            text("")
+            text("Compiling 100%")
                 .key(format!("shader-pill-text-{}", tile.id))
                 .live_text(&s.pc.shaders_board.live.active_pill)
                 .font(type_detail())
@@ -1552,7 +1283,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
             .busy(busy)
             .cursor(Cursor::Pointer)
             .focusable(true)
-            .focus_ring(2.0, 2.0, FG)
+            .no_focus_ring()
             .hit()
             .press_on_down()
             .press_scale(PRESS_SCALE)
@@ -1602,10 +1333,7 @@ fn shader_tile_view(s: &AppState, tile: &ShaderTile, scale: f32, step: f32) -> E
                 ),
         );
     } else if let Some(progress) = tile.progress {
-        node = node.child(activity_bar(
-            format!("shader-progress-{}", tile.id),
-            progress,
-        ));
+        node = node.child(activity_bar(progress).key(format!("shader-progress-{}", tile.id)));
     }
     enters(node, step)
 }
@@ -1641,6 +1369,17 @@ fn tune_metrics(part: &TunePart) -> Vec<(&'static str, String)> {
     out
 }
 
+fn state_word(key: String, word: &str, tone: Tone) -> El {
+    text(word.to_string())
+        .key(key)
+        .font(type_detail())
+        .color(if tone == Tone::Warn {
+            warn()
+        } else {
+            fg_tertiary()
+        })
+}
+
 fn auto_tune_hardware_row(
     part: &TunePart,
     name: String,
@@ -1651,15 +1390,18 @@ fn auto_tune_hardware_row(
     let role_label = if is_cpu {
         "CPU undervolt (Curve Optimizer)"
     } else {
-        "GPU overclock & undervolt"
+        "GPU overclock and undervolt"
     };
     let tune_label = if is_cpu { "Tune CPU" } else { "Tune GPU" };
     let ready = matches!(part.state.as_str(), "ready" | "crashed");
     let part_id = part.id.clone();
 
-    let mut actions = row().gap(6.0).center_y();
+    let mut actions = row().gap(CONTROL_GAP).center_y();
     if let Some((badge_word, _, badge_tone)) = tune_part_state_info(part) {
-        actions = actions.child(status_text(badge_word.into(), badge_tone));
+        actions = actions.child(
+            state_word(format!("tune-state-{}", part.id), badge_word, badge_tone)
+                .mr(CONTROL_GAP - 2.0),
+        );
     }
     if ready {
         let blocked = part.blocked.is_some();
@@ -1673,20 +1415,15 @@ fn auto_tune_hardware_row(
         } else {
             "Start the test?".to_string()
         };
-        let lbl = if is_armed {
-            armed_lbl
-        } else {
-            tune_label.to_string()
-        };
         let pid = part_id.clone();
         let ck = confirm_key.clone();
         let pid_key = part_id.clone();
         let ck_key = confirm_key;
         let tune_key = format!("ai-tune-{}", if is_cpu { "cpu" } else { "gpu" });
         let mut btn = if is_armed {
-            Btn::primary(tune_key, lbl)
+            Btn::quiet(tune_key, armed_lbl)
         } else {
-            Btn::quiet(tune_key, lbl)
+            Btn::quiet(tune_key, "Tune").aria_label(tune_label)
         }
         .disabled(blocked)
         .on_press_tx(move |s: &mut AppState, tx| {
@@ -1718,72 +1455,27 @@ fn auto_tune_hardware_row(
         let pid = part_id.clone();
         let pid_key = part_id.clone();
         actions = actions.child(
-            menu_btn(
-                format!("tune-stop-{}", part.id),
-                "Stop",
-                false,
-                false,
-                false,
-            )
-            .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "stop"))
-            .on_key(move |s: &mut AppState, ev, _| {
-                if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() {
-                    s.run_system_tune_action(&pid_key, "stop");
-                    true
-                } else {
-                    false
-                }
-            }),
+            Btn::quiet(format!("tune-stop-{}", part.id), "Stop")
+                .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "stop"))
+                .on_key(move |s: &mut AppState, ev, _| {
+                    if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() {
+                        s.run_system_tune_action(&pid_key, "stop");
+                        true
+                    } else {
+                        false
+                    }
+                }),
         );
     } else if part.can_undo {
         let pid = part_id.clone();
         actions = actions.child(
-            menu_btn(
-                format!("tune-undo-{}", part.id),
-                "Undo",
-                false,
-                false,
-                false,
-            )
-            .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "undo")),
+            Btn::quiet(format!("tune-undo-{}", part.id), "Undo")
+                .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "undo")),
         );
     }
 
-    let mut row_wrap = col().w_full().py(10.0).gap(6.0).child(
-        row()
-            .w_full()
-            .min_h(36.0)
-            .justify_between()
-            .center_y()
-            .gap(10.0)
-            .child(
-                row()
-                    .gap(10.0)
-                    .center_y()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .child(el().size(16.0, 16.0).center().child(if is_cpu {
-                        icon_cpu(15.0, fg_secondary())
-                    } else {
-                        icon_gamepad(15.0, fg_secondary())
-                    }))
-                    .child(
-                        col()
-                            .gap(2.0)
-                            .min_w(0.0)
-                            .grow(1.0)
-                            .child(text(role_label).font(type_section()).color(FG))
-                            .child(
-                                text(name)
-                                    .font(type_detail())
-                                    .color(fg_secondary())
-                                    .truncate(),
-                            ),
-                    ),
-            )
-            .child(actions),
-    );
-
+    let mut warning = None;
+    let mut below = None;
     if part.state == "testing" {
         let mins = part
             .minutes_left
@@ -1797,14 +1489,12 @@ fn auto_tune_hardware_row(
             }
             _ => None,
         };
-        row_wrap = row_wrap.child(
+        below = Some(
             col()
                 .w_full()
-                .gap(4.0)
-                .child(activity_bar(
-                    format!("tune-progress-{}", part.id),
-                    done_share,
-                ))
+                .mt(CONTROL_GAP)
+                .gap(CONTROL_GAP)
+                .child(activity_bar(done_share).key(format!("tune-progress-{}", part.id)))
                 .child(
                     text(lbl.clone())
                         .key(format!("tune-progress-text-{}-{lbl}", part.id))
@@ -1816,41 +1506,83 @@ fn auto_tune_hardware_row(
     } else if part.state == "tuned" {
         let metrics = tune_metrics(part);
         if !metrics.is_empty() {
-            let mut mrow = row().gap(16.0).center_y();
+            let mut mrow = row().mt(CONTROL_GAP).gap(STACK_GAP).center_y().flex_wrap();
             for (k, v) in metrics {
                 mrow = mrow.child(
                     row()
-                        .gap(5.0)
+                        .gap(CONTROL_GAP - 2.0)
                         .center_y()
-                        .child(text(k).font(type_detail()).color(fg_secondary()))
+                        .child(text(k).font(type_detail()).color(fg_tertiary()))
                         .child(text(v).font(type_detail()).color(FG)),
                 );
             }
-            row_wrap = row_wrap.child(mrow);
+            below = Some(mrow);
         }
     } else if part.state == "needs-driver" {
-        row_wrap = row_wrap.child(
-            text("CPU undervolting isn’t available on this PC without a signed sensor driver. Graphics tuning and Windows optimizations still work.")
-                .key(format!("tune-needs-driver-{}", part.id))
-                .font(type_detail())
-                .color(fg_secondary())
-                .wrap(),
+        below = Some(
+            col().w_full().mt(CONTROL_GAP).child(
+                text("CPU undervolting isn’t available on this PC without a signed sensor driver. Graphics tuning and Windows optimizations still work.")
+                    .key(format!("tune-needs-driver-{}", part.id))
+                    .font(type_detail())
+                    .color(fg_secondary())
+                    .w_full()
+                    .wrap(),
+            ),
         );
     } else {
-        let detail = part
+        warning = part
             .blocked
             .as_deref()
-            .or_else(|| (part.state == "crashed").then_some("Returned to stock after instability"));
-        if let Some(d) = detail {
-            row_wrap = row_wrap.child(text(d.to_string()).font(type_detail()).color(warn()).wrap());
-        }
+            .or_else(|| (part.state == "crashed").then_some("Returned to stock after instability"))
+            .map(str::to_string);
     }
 
-    if let Some(err) = error {
-        row_wrap = row_wrap.child(text(err.clone()).font(type_detail()).color(bad()).wrap());
-    }
+    ListRow::new(role_label)
+        .open()
+        .key(format!("ai-part-{}", part.id))
+        .detail(Some(name))
+        .warning(warning)
+        .error(error.cloned())
+        .control(actions)
+        .below(below)
+        .build()
+}
 
-    row_wrap
+fn auto_tune_network_row(s: &AppState) -> Option<El> {
+    let item =
+        s.pc.health
+            .as_ref()?
+            .items
+            .iter()
+            .find(|i| i.key == "network")?;
+    let word = if item.applied {
+        "Tuned"
+    } else {
+        "Not tuned yet"
+    };
+    Some(
+        ListRow::new("Network")
+            .open()
+            .key("ai-part-network")
+            .detail(Some(item.detail.clone()))
+            .control(
+                row()
+                    .gap(CONTROL_GAP)
+                    .center_y()
+                    .child(
+                        state_word("tune-state-network".into(), word, Tone::Neutral)
+                            .mr(CONTROL_GAP - 2.0),
+                    )
+                    .child(
+                        Btn::quiet("ai-review-network", "Review")
+                            .aria_label("Review network settings")
+                            .on_press_tx(|s: &mut AppState, tx| {
+                                toggle_part_menu(s, PcPartMenu::NetworkReview, tx);
+                            }),
+                    ),
+            )
+            .build(),
+    )
 }
 
 fn runtime_mb(bytes: u64) -> String {
@@ -1898,14 +1630,8 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
     let mut sec = col()
         .key("pc-runtimes-section")
         .w_full()
-        .pt(14.0)
-        .gap(6.0)
-        .child(el().w_full().h(1.0).fill(hairline()))
-        .child(
-            el().w_full()
-                .pt(8.0)
-                .child(text("Game runtimes").font(type_section()).color(FG)),
-        );
+        .mt(STACK_GAP)
+        .child(section_head("Game runtimes", None));
 
     if let Some(ref mode) = s.pc.runtimes_running {
         let prog = s.pc.runtimes_progress.as_ref();
@@ -1917,27 +1643,21 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
             _ => None,
         });
         let downloading = prog.is_none_or(|p| matches!(p.phase.as_str(), "download" | "verify"));
-        let mut r = row().w_full().justify_between().center_y().gap(10.0).child(
+        let cancel = downloading.then(|| {
+            Btn::quiet("runtimes-cancel", "Cancel")
+                .disabled(s.pc.runtimes_canceling)
+                .on_press(|s: &mut AppState| s.run_runtimes_cancel())
+        });
+        let mut line = ListRow::new(words).open().below(Some(
             col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(4.0)
-                .child(text(words).font(type_detail()).color(fg_secondary()).wrap())
-                .child(progress_bar(360.0, share.unwrap_or(0.35))),
-        );
-        if downloading {
-            r = r.child(
-                menu_btn_builder(
-                    "runtimes-cancel".into(),
-                    "Cancel",
-                    false,
-                    false,
-                    s.pc.runtimes_canceling,
-                )
-                .on_press(|s: &mut AppState| s.run_runtimes_cancel()),
-            );
+                .w_full()
+                .mt(CONTROL_GAP)
+                .child(activity_bar(Some(share.unwrap_or(0.35)))),
+        ));
+        if let Some(cancel) = cancel {
+            line = line.control(cancel);
         }
-        sec = sec.child(r);
+        sec = sec.child(line.build());
     } else if any_work {
         let mut parts = Vec::new();
         if !missing.is_empty() {
@@ -1960,36 +1680,29 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
             "Update"
         };
         sec = sec.child(
-            row()
-                .w_full()
-                .min_h(54.0)
-                .py(10.0)
-                .justify_between()
-                .center_y()
-                .gap(8.0)
-                .child(text(status_txt).font(type_detail()).color(fg_secondary()))
-                .child(
+            ListRow::new(status_txt)
+                .open()
+                .control(
                     row()
-                        .gap(6.0)
+                        .gap(CONTROL_GAP)
                         .child(
-                            menu_btn("runtimes-install".into(), action_word, true, false, false)
+                            Btn::quiet("runtimes-install", action_word)
                                 .on_press(|s: &mut AppState| s.run_runtimes_install("update")),
                         )
                         .child(
-                            menu_btn("runtimes-repair".into(), "Repair all", false, false, false)
+                            Btn::quiet("runtimes-repair", "Repair all")
                                 .on_press(|s: &mut AppState| s.run_runtimes_install("repair")),
                         ),
-                ),
+                )
+                .build(),
         );
     }
 
     if let Some((ref note, is_err)) = s.pc.runtimes_note {
-        sec = sec.child(
-            text(note.clone())
-                .font(type_detail())
-                .color(if is_err { bad() } else { fg_secondary() })
-                .wrap(),
-        );
+        sec = sec.child(row_note(
+            note.clone(),
+            if is_err { bad() } else { fg_secondary() },
+        ));
     }
 
     for item in items.iter().filter(|i| {
@@ -2030,23 +1743,14 @@ fn runtimes_section_view(s: &AppState) -> Option<El> {
                 item.latest
             )
         };
-        sec = sec.child(el().w_full().h(1.0).fill(hairline())).child(
-            row()
-                .w_full()
-                .min_h(58.0)
-                .py(10.0)
-                .justify_between()
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(item.name.clone()).font(type_control()).color(FG))
-                        .child(text(detail).font(type_detail()).color(fg_secondary())),
-                )
-                .children(right),
-        );
+        let mut line = ListRow::new(item.name.clone())
+            .open()
+            .key(format!("runtime-{}", item.id))
+            .detail(Some(detail));
+        if let Some(right) = right {
+            line = line.control(right);
+        }
+        sec = sec.child(line.build());
     }
 
     Some(sec)
@@ -2063,7 +1767,7 @@ fn driver_row_name(item: &DriverEntry) -> String {
     }
 }
 
-fn updates_card_view(s: &AppState) -> El {
+fn updates_section_view(s: &AppState) -> El {
     let drivers_state = s.pc.drivers_state.as_ref();
     let health = s.pc.health.as_ref();
     let gpu_drv = s.pc.gpu_driver.as_ref();
@@ -2109,55 +1813,64 @@ fn updates_card_view(s: &AppState) -> El {
     let busy_reason = drivers_state.and_then(|d| d.busy.as_deref());
 
     let checking = s.pc.updates_checking > 0;
+    let checked = drivers_state.is_some_and(|d| d.ok || !d.items.is_empty());
     let status_word = if checking {
         "Checking".to_string()
     } else if working {
         String::new()
-    } else if waiting == 0 {
+    } else if waiting > 0 {
+        format!("{waiting} available")
+    } else if checked {
         "Up to date".to_string()
     } else {
-        format!("{waiting} available")
+        "Not checked yet".to_string()
     };
-    let mut head_right = row().gap(10.0).center_y();
-    if checking {
-        head_right = head_right.child(exo_kit::spinner("updates-check-spin", 12.0, FG));
-    }
-    if !status_word.is_empty() {
-        head_right = head_right.child(
-            text(status_word.clone())
-                .key(format!("exo-ai-updates-status-{status_word}"))
-                .transition(swap())
-                .font(type_body())
-                .color(if waiting > 0 && !checking {
-                    warn()
-                } else {
-                    fg_secondary()
-                }),
-        );
-    }
+    let status_color = if checking {
+        fg_secondary()
+    } else if waiting > 0 {
+        warn()
+    } else if checked {
+        fg_secondary()
+    } else {
+        fg_tertiary()
+    };
+    let status = (!status_word.is_empty()).then(|| {
+        row()
+            .gap(CONTROL_GAP)
+            .center_y()
+            .child(
+                section_status(format!("exo-ai-updates-status-{status_word}"), &status_word)
+                    .transition(swap())
+                    .color(status_color),
+            )
+            .children(checking.then(|| spinner("updates-check-spin", 12.0, FG)))
+    });
+    let mut actions = row().gap(CONTROL_GAP).center_y();
     if !checking && !working {
-        head_right = head_right.child(
-            menu_btn("updates-check".into(), "Check", false, false, false)
-                .on_press(|s: &mut AppState| s.check_updates_now()),
+        actions = actions.child(
+            Btn::quiet("updates-check", "Check").on_press(|s: &mut AppState| s.check_updates_now()),
         );
     }
     if installable {
-        head_right = head_right.child(
-            menu_btn_builder(
-                "drivers-update-all".into(),
+        actions = actions.child(
+            Btn::quiet(
+                "drivers-update-all",
                 if working { "Updating…" } else { "Update all" },
-                true,
-                false,
-                working || busy_reason.is_some(),
             )
+            .disabled(working || busy_reason.is_some())
             .on_press(|s: &mut AppState| s.run_drivers_update_all()),
         );
     }
 
-    let mut card = exo_card("exo-ai-updates-card").gap(4.0).child(card_head(
-        card_title("exo-ai-updates-title", "Updates"),
-        head_right.busy(checking),
-    ));
+    let mut section = col()
+        .key("exo-ai-updates-card")
+        .w_full()
+        .child(section_head_status(
+            "exo-ai-updates-title",
+            "Updates",
+            status,
+            Some(actions.busy(checking)),
+        ));
 
     let restart = drivers_state.is_some_and(|d| d.restart);
     let blocked_err = s.pc.drivers_error.clone().or_else(|| {
@@ -2173,66 +1886,41 @@ fn updates_card_view(s: &AppState) -> El {
         } else {
             "Updates"
         };
-        card = card.child(
-            col()
-                .w_full()
-                .pt(6.0)
-                .gap(2.0)
-                .child(
-                    text(lbl)
-                        .font(type_control())
-                        .color(if restart { warn() } else { FG }),
-                )
-                .children(blocked_err.map(|e| text(e).font(type_detail()).color(bad()).wrap())),
-        );
+        section = if working {
+            section.child(ListRow::new(lbl).open().error(blocked_err).build())
+        } else {
+            section
+                .children(restart.then(|| row_note(lbl, warn())))
+                .children(blocked_err.map(|e| row_note(e, bad())))
+        };
     }
 
     if gpu_shown && let Some(drv_row) = driver_row_view(s) {
-        card = card.child(drv_row);
+        section = section.child(drv_row);
     }
 
     if let Some(chip) = chipset_item {
         let ctrl = if chip.busy {
-            menu_btn("chipset-busy".into(), "Updating…", false, false, true)
+            Btn::quiet("chipset-busy", "Updating…")
+                .disabled(true)
+                .build()
         } else if let Some(ref url) = chip.url {
             let u = url.clone();
-            menu_btn("chipset-url".into(), "Update", false, false, false)
+            Btn::quiet("chipset-url", "Update")
                 .on_press(move |s: &mut AppState| s.open_external_url(&u))
         } else if chip.applied {
             status_text("Restart to finish".into(), Tone::Warn)
         } else {
-            menu_btn("chipset-upd".into(), "Update", false, false, false)
+            Btn::quiet("chipset-upd", "Update")
                 .on_press(|s: &mut AppState| s.run_health_action("chipset"))
         };
-        card = card.child(
-            col()
-                .w_full()
-                .child(el().w_full().h(1.0).fill(hairline()))
-                .child(
-                    row()
-                        .w_full()
-                        .py(8.0)
-                        .justify_between()
-                        .center_y()
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(text(chip.label.clone()).font(type_control()).color(FG))
-                                .children(
-                                    ((chip.busy || chip.applied) && !chip.detail.is_empty()).then(
-                                        || {
-                                            text(chip.detail.clone())
-                                                .font(type_detail())
-                                                .color(fg_secondary())
-                                                .wrap()
-                                        },
-                                    ),
-                                ),
-                        )
-                        .child(ctrl),
-                ),
+        section = section.child(
+            ListRow::new(chip.label.clone())
+                .open()
+                .key("update-chipset")
+                .detail((chip.busy || chip.applied).then(|| chip.detail.clone()))
+                .control(ctrl)
+                .build(),
         );
     }
 
@@ -2266,17 +1954,15 @@ fn updates_card_view(s: &AppState) -> El {
             };
             let ctrl = if ready {
                 let is_armed = armed == Some("bios-update");
-                menu_btn_builder(
-                    "bios-restart-upd".into(),
+                Btn::destructive(
+                    "bios-restart-upd",
                     if is_armed {
                         "Restart now?"
                     } else {
                         "Restart to update"
                     },
-                    false,
-                    true,
-                    busy.is_some(),
                 )
+                .disabled(busy.is_some())
                 .on_press(|s: &mut AppState| {
                     if s.pc.armed_confirm.as_deref() == Some("bios-update") {
                         s.run_bios_update("restart");
@@ -2286,41 +1972,18 @@ fn updates_card_view(s: &AppState) -> El {
                 })
             } else {
                 let ver = item.latest.as_deref().unwrap_or("update");
-                menu_btn_builder(
-                    "bios-prepare".into(),
-                    format!("Prepare BIOS {ver}"),
-                    false,
-                    false,
-                    busy.is_some(),
-                )
-                .on_press(|s: &mut AppState| s.run_bios_update("prepare"))
+                Btn::quiet("bios-prepare", format!("Prepare BIOS {ver}"))
+                    .disabled(busy.is_some())
+                    .on_press(|s: &mut AppState| s.run_bios_update("prepare"))
             };
-            card = card.child(
-                col()
-                    .w_full()
-                    .child(el().w_full().h(1.0).fill(hairline()))
-                    .child(
-                        row()
-                            .w_full()
-                            .py(8.0)
-                            .gap(10.0)
-                            .justify_between()
-                            .center_y()
-                            .child(
-                                col()
-                                    .grow(1.0)
-                                    .min_w(0.0)
-                                    .gap(2.0)
-                                    .child(text("BIOS").font(type_control()).color(FG))
-                                    .children((!det.is_empty()).then(|| {
-                                        text(det).font(type_detail()).color(fg_secondary()).wrap()
-                                    }))
-                                    .children(s.pc.bios_error.as_ref().map(|e| {
-                                        text(e.clone()).font(type_detail()).color(bad()).wrap()
-                                    })),
-                            )
-                            .child(ctrl),
-                    ),
+            section = section.child(
+                ListRow::new("BIOS")
+                    .open()
+                    .key("update-bios")
+                    .detail(Some(det))
+                    .error(s.pc.bios_error.clone())
+                    .control(ctrl)
+                    .build(),
             );
             continue;
         }
@@ -2371,104 +2034,76 @@ fn updates_card_view(s: &AppState) -> El {
                         .map(|src| format!("Open {src}"))
                         .unwrap_or_else(|| "Open".into())
                 });
-            menu_btn(format!("drv-page-{}", item.id), word, false, false, false)
-                .on_press(move |s: &mut AppState| s.open_external_url(&url))
+            Some(
+                Btn::quiet(format!("drv-page-{}", item.id), word)
+                    .on_press(move |s: &mut AppState| s.open_external_url(&url)),
+            )
         } else if item.how == "install" && item.app {
             let ck = format!("driver-app:{}", item.id);
             let is_armed = armed == Some(ck.as_str());
             let did = item.id.clone();
-            menu_btn_builder(
-                format!("drv-inst-{}", item.id),
-                if is_armed {
-                    format!("Install {}?", item.name)
-                } else {
-                    "Install".into()
-                },
-                is_armed,
-                false,
-                working
-                    || busy_reason.is_some()
-                    || step.and_then(|st| st.working.as_ref()).is_some(),
+            Some(
+                Btn::quiet(
+                    format!("drv-inst-{}", item.id),
+                    if is_armed {
+                        format!("Install {}?", item.name)
+                    } else {
+                        "Install".into()
+                    },
+                )
+                .disabled(
+                    working
+                        || busy_reason.is_some()
+                        || step.and_then(|st| st.working.as_ref()).is_some(),
+                )
+                .on_press(move |s: &mut AppState| {
+                    if s.pc.armed_confirm.as_deref() == Some(ck.as_str()) {
+                        s.run_driver_install(&did);
+                    } else {
+                        s.pc.armed_confirm = Some(ck.clone());
+                    }
+                }),
             )
-            .on_press(move |s: &mut AppState| {
-                if s.pc.armed_confirm.as_deref() == Some(ck.as_str()) {
-                    s.run_driver_install(&did);
-                } else {
-                    s.pc.armed_confirm = Some(ck.clone());
-                }
-            })
         } else if item.how == "install" {
             let did = item.id.clone();
-            menu_btn_builder(
-                format!("drv-upd-{}", item.id),
-                if step.and_then(|st| st.working.as_ref()).is_some() {
-                    "Updating…"
-                } else {
-                    "Install"
-                },
-                false,
-                false,
-                working || busy_reason.is_some(),
+            Some(
+                Btn::quiet(
+                    format!("drv-upd-{}", item.id),
+                    if step.and_then(|st| st.working.as_ref()).is_some() {
+                        "Updating…"
+                    } else {
+                        "Install"
+                    },
+                )
+                .disabled(working || busy_reason.is_some())
+                .on_press(move |s: &mut AppState| s.run_driver_install(&did)),
             )
-            .on_press(move |s: &mut AppState| s.run_driver_install(&did))
         } else {
-            row()
+            None
         };
 
-        card = card.child(
-            col()
-                .w_full()
-                .child(el().w_full().h(1.0).fill(hairline()))
-                .child(
-                    row()
-                        .w_full()
-                        .py(8.0)
-                        .gap(10.0)
-                        .justify_between()
-                        .center_y()
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(text(driver_row_name(item)).font(type_control()).color(FG))
-                                .children(detail.map(|d| {
-                                    text(d).font(type_detail()).color(fg_secondary()).wrap()
-                                }))
-                                .children(
-                                    err.map(|e| text(e).font(type_detail()).color(bad()).wrap()),
-                                ),
-                        )
-                        .child(ctrl),
-                ),
-        );
+        let mut line = ListRow::new(driver_row_name(item))
+            .open()
+            .key(format!("update-{}", item.id))
+            .detail(detail)
+            .error(err);
+        if let Some(ctrl) = ctrl {
+            line = line.control(ctrl);
+        }
+        section = section.child(line.build());
     }
 
     for (id, name, current) in &s.pc.controller_firmwares {
         if !current {
             let clean = name.trim_end_matches(" Wireless Controller");
-            card = card.child(
-                col()
-                    .w_full()
-                    .child(el().w_full().h(1.0).fill(hairline()))
-                    .child(
-                        row()
-                            .w_full()
-                            .py(8.0)
-                            .justify_between()
-                            .center_y()
-                            .child(
-                                text(format!("{clean} firmware"))
-                                    .font(type_control())
-                                    .color(FG),
-                            )
-                            .child(
-                                menu_btn(format!("ctrl-fw-{id}"), "Open Sony", false, false, false)
-                                    .on_press(|s: &mut AppState| {
-                                        s.open_external_url(SONY_CTRL_URL)
-                                    }),
-                            ),
-                    ),
+            section = section.child(
+                ListRow::new(format!("{clean} firmware"))
+                    .open()
+                    .control(
+                        Btn::quiet(format!("ctrl-fw-{id}"), "Open Sony")
+                            .on_press(|s: &mut AppState| s.open_external_url(SONY_CTRL_URL)),
+                    )
+                    .build(),
             );
         }
     }
@@ -2484,57 +2119,28 @@ fn updates_card_view(s: &AppState) -> El {
             Some(n) => format!("{} {n}", rel.name),
             None => rel.name.clone(),
         };
-        card = card.child(
-            col()
-                .w_full()
-                .child(el().w_full().h(1.0).fill(hairline()))
-                .child(
-                    row()
-                        .w_full()
-                        .py(8.0)
-                        .justify_between()
-                        .center_y()
-                        .child(text(lbl).font(type_control()).color(FG))
-                        .child(
-                            menu_btn(
-                                "win-update-open".into(),
-                                "Open Windows Update",
-                                false,
-                                false,
-                                false,
-                            )
-                            .on_press(|s: &mut AppState| {
-                                s.open_external_url("ms-settings:windowsupdate");
-                            }),
-                        ),
-                ),
+        section = section.child(
+            ListRow::new(lbl)
+                .open()
+                .control(
+                    Btn::quiet("win-update-open", "Open Windows Update").on_press(
+                        |s: &mut AppState| {
+                            s.open_external_url("ms-settings:windowsupdate");
+                        },
+                    ),
+                )
+                .build(),
         );
     }
 
     if let Some(rt_sec) = runtimes_section_view(s) {
-        card = card.child(rt_sec);
+        section = section.child(rt_sec);
     }
 
-    card
+    section
 }
 
-pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
-    if s.pc.exo_ai_storage_open || s.pc.pc_tab == PcTab::Storage {
-        return exo_ai_storage_view(s);
-    }
-
-    let about = s.pc.system_about.as_ref();
-    let cpu_name = about
-        .and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))
-        .unwrap_or("Processor");
-    let gpu_name =
-        s.pc.gpu_profile
-            .as_ref()
-            .and_then(|p| p.gpu.as_deref())
-            .or(s.pc.gpu_short_name.as_deref())
-            .or_else(|| about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref())))
-            .unwrap_or("Graphics");
-
+fn autopilot_status(s: &AppState) -> El {
     let gaming = s.pc.exo_ai.as_ref().is_some_and(|a| a.gaming.active)
         || s.games.iter().any(|g| g.is_running);
     let testing =
@@ -2542,7 +2148,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             .as_ref()
             .is_some_and(|t| t.parts.iter().any(|p| p.state == "testing"));
     let autopilot_on = s.pc.autopilot.as_ref().is_none_or(|a| a.on);
-    let autopilot_line = if gaming {
+    let line = if gaming {
         match s
             .pc
             .exo_ai
@@ -2566,63 +2172,45 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
     } else if testing {
         "Calibrating hardware".into()
     } else if autopilot_on {
-        "Autopilot active".into()
+        "Autopilot on".into()
     } else {
         "Autopilot paused".into()
     };
-
-    let busy_now = gaming || testing || s.pc.auto_tune_running;
-    let header = row()
-        .key("exo-ai-head")
-        .w_full()
-        .min_h(36.0)
-        .gap(12.0)
-        .justify_between()
+    let busy = gaming || testing || s.pc.auto_tune_running;
+    let tone = if busy {
+        Tone::Warn
+    } else if autopilot_on {
+        Tone::Good
+    } else {
+        Tone::Neutral
+    };
+    row()
+        .key("exo-ai-autopilot-status")
+        .gap(STATUS_DOT_GAP)
         .center_y()
-        .child(text("Exo AI").font(type_page_title()).color(FG))
+        .child(status_dot(tone, STATUS_DOT, None).key("exo-ai-live-dot"))
         .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(
-                    row()
-                        .key("exo-ai-autopilot-status")
-                        .gap(7.0)
-                        .center_y()
-                        .child(el().key("exo-ai-live-dot").size(6.0, 6.0).radius(3.0).fill(
-                            if busy_now {
-                                warn()
-                            } else if autopilot_on {
-                                good()
-                            } else {
-                                fg_tertiary()
-                            },
-                        ))
-                        .child(
-                            text(autopilot_line.clone())
-                                .key(format!("exo-ai-live-text-{autopilot_line}"))
-                                .transition(swap())
-                                .font(type_detail())
-                                .color(fg_secondary()),
-                        ),
-                )
-                .child(
-                    Btn::quiet("exo-ai-sessions-btn", "Sessions")
-                        .compact()
-                        .on_press_tx(|s: &mut AppState, tx| {
-                            toggle_part_menu(s, PcPartMenu::Sessions, tx);
-                        }),
-                )
-                .child(Btn::quiet("pc-tab-storage", "Storage").compact().on_press(
-                    |s: &mut AppState| {
-                        s.pc.part_menu = None;
-                        s.pc.exo_ai_storage_open = true;
-                        s.scan_storage_space();
-                    },
-                )),
-        );
+            text(line.clone())
+                .key(format!("exo-ai-live-text-{line}"))
+                .transition(swap())
+                .font(type_label())
+                .color(fg_secondary())
+                .truncate(),
+        )
+}
 
-    let live_strip = live_strip_view(s);
+fn auto_tune_section_view(s: &AppState) -> El {
+    let about = s.pc.system_about.as_ref();
+    let cpu_name = about
+        .and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))
+        .unwrap_or("Processor");
+    let gpu_name =
+        s.pc.gpu_profile
+            .as_ref()
+            .and_then(|p| p.gpu.as_deref())
+            .or(s.pc.gpu_short_name.as_deref())
+            .or_else(|| about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref())))
+            .unwrap_or("Graphics");
 
     let pending = count_pending_auto_tune(&s.pc, &s.settings);
     let is_complete = !s.pc.auto_tune_running
@@ -2650,80 +2238,40 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         })
         .count();
 
-    let tune_action: El = if s.pc.auto_tune_running {
-        let progress = format!("Optimizing · {stages_finished} of {stage_total}");
-        row()
-            .key("ai-run-auto-tune")
-            .h(32.0)
-            .px(14.0)
-            .gap(8.0)
-            .center_y()
-            .radius(RADIUS_PILL)
-            .fill(placeholder_fill())
-            .busy(true)
-            .child(exo_kit::spinner("ai-run-auto-tune-spin", 13.0, FG))
-            .child(
-                text(progress.clone())
-                    .key(format!("ai-run-auto-tune-{progress}"))
-                    .transition(swap())
-                    .font(type_control())
-                    .color(FG),
-            )
+    let run = if s.pc.auto_tune_running {
+        Btn::quiet(
+            "ai-run-auto-tune",
+            format!("Optimizing · {stages_finished} of {stage_total}"),
+        )
+        .busy(true)
+        .build()
     } else if is_complete {
-        Btn::quiet("ai-run-again", "Run again")
+        Btn::primary("ai-run-again", "Run again")
             .aria_label("Run auto tune again")
             .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     } else {
-        primary_button(
-            "ai-run-auto-tune",
-            "Run auto tune",
-            Some(icon_zap(14.0, PRIMARY_FG)),
-        )
-        .h(32.0)
-        .px(16.0)
-        .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
+        Btn::primary("ai-run-auto-tune", "Run auto tune")
+            .on_press(|s: &mut AppState| s.run_auto_tune_pipeline())
     };
 
-    let playbook_badge: Option<El> = if s.pc.auto_tune_running {
+    let status = if s.pc.auto_tune_running {
         None
     } else if is_complete {
-        let badge_text = if has_untuned_hw {
-            "Settings tuned"
+        Some(if has_untuned_hw {
+            "Settings tuned".to_string()
         } else {
-            "Tuned"
-        };
-        Some(
-            row()
-                .key("exo-ai-auto-tune-badge-complete")
-                .transition(pop())
-                .gap(6.0)
-                .center_y()
-                .child(icon_check(13.0, good()))
-                .child(
-                    text(badge_text)
-                        .key("exo-ai-auto-tune-status")
-                        .font(TextStyle::new(scaled(12.0), 500.0))
-                        .color(good()),
-                ),
-        )
-    } else if let Some(n) = pending
-        && n > 0
-    {
-        Some(
-            text(format!("{n} ready"))
-                .key("exo-ai-auto-tune-status")
-                .transition(swap())
-                .font(TextStyle::new(scaled(12.0), 500.0))
-                .color(warn()),
-        )
+            "Tuned".to_string()
+        })
     } else {
-        None
+        pending.filter(|&n| n > 0).map(|n| format!("{n} ready"))
     };
+    let status =
+        status.map(|words| section_status("exo-ai-auto-tune-status", &words).transition(swap()));
 
-    let mut tune_actions = row().gap(8.0).center_y();
+    let mut actions = row().gap(CONTROL_GAP).center_y();
     if !s.pc.auto_tune_running && has_auto_tune_undo(s) {
         let undo_armed = s.is_confirm_armed("auto-tune:undo");
-        tune_actions = tune_actions.child(
+        actions = actions.child(
             Btn::quiet(
                 "ai-undo-auto-tune",
                 if undo_armed {
@@ -2743,7 +2291,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             }),
         );
     }
-    tune_actions = tune_actions.child(tune_action);
+    actions = actions.child(run);
 
     let last_run_line = if s.pc.auto_tune_running {
         stages
@@ -2770,70 +2318,47 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         "Ready to tune power, display, network and Windows settings.".into()
     };
 
-    let mut auto_tune_card = exo_card("exo-ai-auto-tune-card")
-        .gap(8.0)
-        .child(card_head(
-            row()
-                .gap(12.0)
-                .center_y()
-                .child(card_title("exo-ai-auto-tune-title", "Auto tune"))
-                .children(playbook_badge),
-            tune_actions,
-        ))
-        .child(
-            text(last_run_line)
-                .key("exo-ai-auto-tune-summary")
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .wrap(),
-        );
+    let mut section = col()
+        .key("exo-ai-auto-tune-card")
+        .w_full()
+        .child(section_head_status(
+            "exo-ai-auto-tune-title",
+            "Auto tune",
+            status,
+            Some(actions),
+        ));
 
     if s.pc.auto_tune_running {
-        auto_tune_card = auto_tune_card.child(activity_bar(
-            "exo-ai-auto-tune-progress".into(),
-            Some(stages_finished as f32 / stage_total as f32),
-        ));
+        section = section.child(
+            activity_bar(Some(stages_finished as f32 / stage_total as f32))
+                .key("exo-ai-auto-tune-progress"),
+        );
     }
 
-    if let Some(ref tune) = s.pc.auto_tune
-        && !tune.parts.is_empty()
-    {
-        let mut hw_wrap = col()
-            .key("exo-ai-tune-hw-wrap")
-            .w_full()
-            .pt(2.0)
-            .child(el().w_full().h(1.0).fill(hairline()));
-        for (idx, part) in tune.parts.iter().enumerate() {
-            if idx > 0 {
-                hw_wrap = hw_wrap.child(el().w_full().h(1.0).fill(hairline()));
-            }
+    if let Some(ref tune) = s.pc.auto_tune {
+        let mut parts: Vec<&TunePart> = tune.parts.iter().collect();
+        parts.sort_by_key(|p| p.id == "ryzen");
+        for part in parts {
             let name = if part.id == "ryzen" {
                 cpu_name.to_string()
             } else {
                 gpu_name.to_string()
             };
-            hw_wrap = hw_wrap.child(auto_tune_hardware_row(
+            section = section.child(auto_tune_hardware_row(
                 part,
                 name,
                 s.pc.tune_errors.get(&part.id),
                 s.armed_confirm.as_ref().map(|(k, _)| k.as_str()),
             ));
         }
-        auto_tune_card = auto_tune_card.child(hw_wrap);
     }
 
-    let health_card = crate::hw_sensors::health_card_view(s);
-    let updates_card = updates_card_view(s);
+    section
+        .children(auto_tune_network_row(s))
+        .child(row_note(last_run_line, fg_tertiary()).key("exo-ai-auto-tune-summary"))
+}
 
-    let left_col = col()
-        .key("exo-ai-left-col")
-        .grow(LEFT_COL_GROW)
-        .min_w(0.0)
-        .gap(10.0)
-        .child(enters(auto_tune_card, 0.0))
-        .child(enters(health_card, 1.5));
-
+fn shaders_section_view(s: &AppState, scale: f32) -> El {
     let cols = shader_columns(s.chrome.top_bar_width);
     let cap = cols * SHADER_ROWS;
     let show_all = s.pc.shaders_show_all;
@@ -2939,7 +2464,7 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         (Vec::new(), 0usize, board.summary)
     };
 
-    let mut shader_rows = col().w_full().gap(18.0);
+    let mut shader_rows = col().w_full().gap(STACK_GAP);
     for (row_idx, chunk) in shader_list.chunks(cols).enumerate() {
         let mut r = row().w_full().gap(SHADER_TILE_GAP).items_start();
         for (col_idx, tile) in chunk.iter().enumerate() {
@@ -2960,16 +2485,13 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         let total = total_shader_count;
         shader_rows = shader_rows.child(
             row().w_full().justify_center().child(
-                menu_btn(
-                    "shaders-show-all".into(),
+                Btn::quiet(
+                    "shaders-show-all",
                     if show_all {
                         "Show fewer".to_string()
                     } else {
                         format!("Show all {total}")
                     },
-                    false,
-                    false,
-                    false,
                 )
                 .expanded(show_all)
                 .on_press(|s: &mut AppState| s.pc.shaders_show_all = !s.pc.shaders_show_all),
@@ -2977,20 +2499,18 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         );
     }
 
-    let mut shader_actions = row().gap(8.0).center_y();
+    let mut actions = row().gap(CONTROL_GAP).center_y();
     if board.present {
-        shader_actions = shader_actions.child(
-            menu_btn_builder(
-                "shaders-refresh".into(),
+        actions = actions.child(
+            Btn::quiet(
+                "shaders-refresh",
                 if board.scanning {
                     "Scanning…"
                 } else {
                     "Refresh"
                 },
-                false,
-                false,
-                board.scan_disabled,
             )
+            .disabled(board.scan_disabled)
             .on_press(|s: &mut AppState| {
                 if s.pc.shaders_board.core.present {
                     s.run_shaders_steps("scan", vec![("scan", json!({}))]);
@@ -3000,64 +2520,48 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
             }),
         );
 
+        let stop = || {
+            Btn::quiet("shaders-stop", "Stop").on_press(|s: &mut AppState| {
+                s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
+            })
+        };
         match board.header_action {
             ShaderHeaderAction::None => {}
             ShaderHeaderAction::Retry { show_stop } => {
-                shader_actions = shader_actions.child(
-                    menu_btn_builder("shaders-retry".into(), "Try again", true, false, false)
+                actions = actions.child(
+                    Btn::quiet("shaders-retry", "Try again")
                         .on_press(|s: &mut AppState| s.retry_stalled_shaders()),
                 );
                 if show_stop {
-                    shader_actions = shader_actions.child(
-                        menu_btn_builder("shaders-stop".into(), "Stop", false, false, false)
-                            .on_press(|s: &mut AppState| {
-                                s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
-                            }),
-                    );
+                    actions = actions.child(stop());
                 }
             }
             ShaderHeaderAction::PauseStop { paused } => {
-                shader_actions = shader_actions
+                actions = actions
                     .child(
-                        menu_btn_builder(
-                            "shaders-pause".into(),
-                            if paused { "Resume" } else { "Pause" },
-                            false,
-                            false,
-                            false,
-                        )
-                        .on_press(move |s: &mut AppState| {
-                            let m = if paused {
-                                "queue.resume"
-                            } else {
-                                "queue.pause"
-                            };
-                            s.run_shaders_steps("pause", vec![(m, json!({}))]);
-                        }),
-                    )
-                    .child(
-                        menu_btn_builder("shaders-stop".into(), "Stop", false, false, false)
-                            .on_press(|s: &mut AppState| {
-                                s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
+                        Btn::quiet("shaders-pause", if paused { "Resume" } else { "Pause" })
+                            .on_press(move |s: &mut AppState| {
+                                let m = if paused {
+                                    "queue.resume"
+                                } else {
+                                    "queue.pause"
+                                };
+                                s.run_shaders_steps("pause", vec![(m, json!({}))]);
                             }),
-                    );
+                    )
+                    .child(stop());
             }
             ShaderHeaderAction::StopOnly => {
-                shader_actions = shader_actions.child(
-                    menu_btn_builder("shaders-stop".into(), "Stop", false, false, false).on_press(
-                        |s: &mut AppState| {
-                            s.run_shaders_steps("stop", vec![("queue.stop", json!({}))]);
-                        },
-                    ),
-                );
+                actions = actions.child(stop());
             }
             ShaderHeaderAction::Compile {
                 disabled,
                 ready_ids,
                 can_start_queue,
             } => {
-                shader_actions = shader_actions.child(
-                    menu_btn_builder("shaders-compile".into(), "Compile", false, false, disabled)
+                actions = actions.child(
+                    Btn::quiet("shaders-compile", "Compile")
+                        .disabled(disabled)
                         .on_press(move |s: &mut AppState| {
                             if !ready_ids.is_empty() || can_start_queue {
                                 let mut steps = Vec::new();
@@ -3075,186 +2579,173 @@ pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
         }
     }
 
-    let summary_node = match summary_view {
+    let summary = match summary_view {
         ShaderSummaryView::LiveWorking => Some(
-            text("")
-                .key("exo-ai-shaders-summary")
-                .live_text(&s.pc.shaders_board.live.summary)
-                .font(type_detail())
-                .color(fg_secondary())
-                .w_full()
-                .truncate_fade(),
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(SECTION_STATUS_GAP)
+                .center_y()
+                .child(text("·").font(type_section()).color(fg_secondary()))
+                .child(
+                    text("")
+                        .key("exo-ai-shaders-summary")
+                        .live_text(&s.pc.shaders_board.live.summary)
+                        .font(type_section())
+                        .color(fg_secondary())
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate_fade(),
+                ),
         ),
-        ShaderSummaryView::Static(shader_summary) => Some(
-            text(shader_summary.clone())
-                .key(format!("exo-ai-shaders-summary-{shader_summary}"))
-                .transition(swap())
-                .font(type_detail())
-                .color(fg_secondary())
-                .truncate(),
+        ShaderSummaryView::Static(words) => Some(
+            section_status(format!("exo-ai-shaders-summary-{words}"), &words).transition(swap()),
         ),
         ShaderSummaryView::None => None,
     };
 
-    let mut shaders_card = exo_card("exo-ai-shaders-card")
-        .child(card_head(
-            col()
-                .gap(2.0)
-                .min_w(0.0)
-                .child(card_title("exo-ai-shaders-title", "Shaders"))
-                .children(summary_node),
-            shader_actions,
-        ))
-        .child(el().w_full().mt(10.0).h(1.0).fill(hairline()));
+    let mut section = col()
+        .key("exo-ai-shaders-card")
+        .w_full()
+        .child(section_head_status(
+            "exo-ai-shaders-title",
+            "Shaders",
+            summary,
+            Some(actions),
+        ));
 
     if let Some(reduced_line) = board.reduced_line {
-        shaders_card = shaders_card.child(
-            el().w_full().py(8.0).child(
-                text(reduced_line)
-                    .key("exo-ai-shaders-reduced")
-                    .font(type_detail())
-                    .color(fg_secondary())
-                    .wrap(),
-            ),
-        );
+        section =
+            section.child(row_note(reduced_line, fg_secondary()).key("exo-ai-shaders-reduced"));
     }
     if let Some(stalled_line) = board.stalled_line {
-        shaders_card = shaders_card.child(
-            el().w_full().py(8.0).child(
-                text(stalled_line)
-                    .key("exo-ai-shaders-stalled")
-                    .font(type_detail())
-                    .color(warn())
-                    .wrap(),
-            ),
-        );
+        section = section.child(row_note(stalled_line, warn()).key("exo-ai-shaders-stalled"));
     }
     if let Some((off_msg, cache_disabled)) = board.cache_off {
-        shaders_card = shaders_card.child(
-            row()
-                .w_full()
-                .py(8.0)
-                .justify_between()
-                .center_y()
-                .child(text(off_msg).font(type_detail()).color(warn()).wrap())
-                .child(
-                    menu_btn_builder(
-                        "shaders-cache-unlimited".into(),
-                        "Set unlimited",
-                        true,
-                        false,
-                        cache_disabled,
+        section = section
+            .child(
+                row()
+                    .w_full()
+                    .py(ROW_PAD_Y)
+                    .gap(ROW_GAP)
+                    .justify_between()
+                    .center_y()
+                    .child(
+                        text(off_msg)
+                            .font(type_detail())
+                            .color(warn())
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .wrap(),
                     )
-                    .on_press(|s: &mut AppState| {
-                        s.run_shaders_steps(
-                            "cache-limit",
-                            vec![("driver.setCacheLimit", json!({ "index": 12 }))],
-                        );
-                    }),
-                ),
-        );
+                    .child(
+                        Btn::quiet("shaders-cache-unlimited", "Set unlimited")
+                            .disabled(cache_disabled)
+                            .on_press(|s: &mut AppState| {
+                                s.run_shaders_steps(
+                                    "cache-limit",
+                                    vec![("driver.setCacheLimit", json!({ "index": 12 }))],
+                                );
+                            }),
+                    ),
+            )
+            .child(divider());
     }
     if let Some((old_note, free_disabled)) = board.old_driver_note {
-        shaders_card = shaders_card.child(
-            row().w_full().py(6.0).justify_end().child(
-                menu_btn_builder(
-                    "shaders-free-old".into(),
-                    format!("Free old cache ({old_note})"),
-                    false,
-                    false,
-                    free_disabled,
-                )
-                .on_press(|s: &mut AppState| {
-                    s.run_shaders_steps("free-old", vec![("cache.freeOldDriver", json!({}))]);
-                }),
+        section = section.child(
+            row().w_full().pt(STACK_GAP / 2.0).justify_end().child(
+                Btn::quiet("shaders-free-old", format!("Free old cache ({old_note})"))
+                    .disabled(free_disabled)
+                    .on_press(|s: &mut AppState| {
+                        s.run_shaders_steps("free-old", vec![("cache.freeOldDriver", json!({}))]);
+                    }),
             ),
         );
     }
     if let Some(err) = board.error_line {
-        shaders_card = shaders_card.child(
-            el().w_full().py(4.0).child(
-                text(err)
-                    .key("exo-ai-shaders-error")
-                    .font(type_detail())
-                    .color(bad())
-                    .wrap(),
-            ),
-        );
+        section = section.child(row_note(err, bad()).key("exo-ai-shaders-error"));
     }
     if !board.present && shader_list.is_empty() {
         if let Some(msg) = board.empty_message {
-            shaders_card = shaders_card.child(
-                el().w_full().py(16.0).child(
-                    text(msg)
-                        .key("exo-ai-shaders-missing")
-                        .font(type_body())
-                        .color(fg_secondary())
-                        .wrap(),
-                ),
-            );
+            section = section.child(row_note(msg, fg_secondary()).key("exo-ai-shaders-missing"));
         }
     } else if shader_list.is_empty() && !board.scanning {
         if let Some(msg) = board.empty_message {
-            shaders_card = shaders_card.child(
-                el().w_full()
-                    .py(16.0)
-                    .child(text(msg).font(type_body()).color(fg_secondary())),
-            );
+            section = section.child(row_note(msg, fg_secondary()));
         }
     } else {
-        shaders_card = shaders_card.child(el().w_full().pt(12.0).child(shader_rows));
+        section = section.child(el().w_full().pt(STACK_GAP).child(shader_rows));
     }
 
-    let right_col = col()
-        .key("exo-ai-right-col")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(10.0)
-        .child(enters(updates_card, 1.0))
-        .child(enters(shaders_card, 3.0));
+    section
+}
 
-    col().key("room-exo-ai").w_full().h_full().fill(BG).child(
+pub(crate) fn exo_ai_room(s: &AppState, scale: f32) -> El {
+    if s.pc.exo_ai_storage_open || s.pc.pc_tab == PcTab::Storage {
+        return exo_ai_storage_view(s);
+    }
+
+    let auto_tune = enters(auto_tune_section_view(s), 0.0);
+    let health = enters(crate::hw_sensors::health_card_view(s), 1.5);
+    let updates = enters(updates_section_view(s), 1.0);
+    let column = |key: &'static str| col().key(key).min_w(0.0).gap(SECTION_GAP);
+
+    let grid = if exo_ai_stacks(s.chrome.top_bar_width) {
         col()
-            .key("exo-ai-scroll")
+            .key("exo-ai-grid")
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .pt(TOP_BAR_H + 12.0)
-            .px(PAGE_X)
-            .pb(20.0)
-            .gap(12.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .scroll_fade(
-                ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_TOP)
-                    .with_end(ScrollFade::strength(exo_kit::PAGE_SCROLL_FADE_BOTTOM)),
+            .gap(SECTION_GAP)
+            .child(
+                column("exo-ai-left-col")
+                    .w_full()
+                    .child(auto_tune)
+                    .child(health),
             )
-            .child(header)
-            .child(live_strip)
-            .child(if exo_ai_stacks(s.chrome.top_bar_width) {
-                col()
-                    .key("exo-ai-grid")
-                    .w_full()
-                    .gap(GAP)
-                    .child(left_col.w_full())
-                    .child(right_col.w_full())
-            } else {
-                row()
-                    .key("exo-ai-grid")
-                    .w_full()
-                    .items_start()
-                    .gap(GAP)
-                    .child(left_col)
-                    .child(right_col)
-            })
-            .exo_page_scroll_bar(),
-    )
+            .child(column("exo-ai-right-col").w_full().child(updates))
+    } else {
+        columns(
+            column("exo-ai-left-col").child(auto_tune).child(updates),
+            column("exo-ai-right-col").child(health),
+        )
+        .key("exo-ai-grid")
+    };
+
+    page_frame("Exo AI")
+        .key("exo-ai-scroll")
+        .title_key("exo-ai-head")
+        .gap(HEADER_TO_METRICS)
+        .action(autopilot_status(s))
+        .action(Btn::quiet("exo-ai-sessions-btn", "Sessions").on_press_tx(
+            |s: &mut AppState, tx| {
+                toggle_part_menu(s, PcPartMenu::Sessions, tx);
+            },
+        ))
+        .action(
+            Btn::quiet("pc-tab-storage", "Storage").on_press(|s: &mut AppState| {
+                s.pc.part_menu = None;
+                s.pc.exo_ai_storage_open = true;
+                s.scan_storage_space();
+            }),
+        )
+        .child(
+            col()
+                .key("exo-ai-body")
+                .w_full()
+                .gap(SECTION_GAP)
+                .child(metrics_view(s))
+                .child(grid)
+                .child(enters(shaders_section_view(s, scale), 3.0)),
+        )
+        .build()
 }
 
 pub(crate) fn part_menu_layers(s: &AppState) -> Vec<El> {
     crate::pc_menus::part_menu_layers(s)
 }
+
+#[cfg(test)]
+#[path = "pc_ai_stage_proof.rs"]
+mod stage_proof;
 
 #[cfg(test)]
 mod tests {
@@ -3267,119 +2758,107 @@ mod tests {
     fn exo_ai_stacks_columns_in_a_narrow_window_and_offers_shaders() {
         assert!(!super::exo_ai_stacks(0.0));
         assert!(!super::exo_ai_stacks(1920.0));
+        assert!(!super::exo_ai_stacks(1280.0));
         let mut state = AppState::default();
         state.set_shaders_addon(&crate::shaders_board::ShaderAddonNotice {
             present: false,
             ..Default::default()
         });
         state.switch_room(Room::ExoAi);
-        let mut rt = Runtime::new(state, shell::view, (1100.0, 800.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
-        rt.settle_all();
-        rt.frame(2.0 / 60.0);
+        let mut rt = Runtime::new(state, shell::view, (1000.0, 800.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        settle(&mut rt, &mut t);
 
         assert!(super::exo_ai_stacks(rt.state.chrome.top_bar_width));
-        let (health_rect, _) = rt
-            .presented("exo-ai-health-card")
-            .expect("exo-ai-health-card");
-        let (upd_rect, _) = rt
-            .presented("exo-ai-updates-card")
-            .expect("exo-ai-updates-card");
-        assert!((upd_rect[0] - health_rect[0]).abs() < 1.0);
-        assert!(upd_rect[1] > health_rect[1] + health_rect[3] - 1.0);
-        assert!((health_rect[0] - exo_kit::PAGE_X).abs() < 1.0);
+        let rect = |rt: &Runtime<AppState>, key: &str| {
+            rt.presented(key)
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .0
+        };
+        let tune = rect(&rt, "exo-ai-auto-tune-card");
+        let health = rect(&rt, "exo-ai-health-card");
+        let updates = rect(&rt, "exo-ai-updates-card");
+        let shaders = rect(&rt, "exo-ai-shaders-card");
+        for (above, below) in [(tune, health), (health, updates), (updates, shaders)] {
+            assert!((below[0] - above[0]).abs() < 1.0, "{above:?} {below:?}");
+            assert!(
+                (below[1] - (above[1] + above[3]) - exo_kit::SECTION_GAP).abs() < 1.5,
+                "stacked sections sit one section gap apart: {above:?} {below:?}"
+            );
+        }
+        assert!((health[0] - exo_kit::PAGE_X).abs() < 1.0);
         assert!(rt.presented("exo-ai-live-strip").is_some());
         assert!(rt.find("shaders-get").is_none());
         assert!(rt.presented("exo-ai-shaders-missing").is_some());
     }
 
     #[test]
-    fn exo_ai_bento_balance_header_alignment_and_blur_cap() {
-        let mut state = AppState::default();
-        let extra: Vec<_> = state
-            .pc
-            .shader_games
-            .iter()
-            .enumerate()
-            .map(|(i, g)| exo_rpc::ShaderPrepareGame {
-                id: format!("{}-row2-{i}", g.id),
-                title: g.title.clone(),
-                state: g.state.clone(),
-                message: g.message.clone(),
-            })
-            .collect();
-        state.pc.shader_games.extend(extra);
-        state.switch_room(Room::ExoAi);
-        let mut rt = Runtime::new(state, shell::view, (1920.0, 1080.0), Env::new(true, 1.0));
-        rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
-        rt.frame(0.0);
-        rt.settle_all();
-        rt.frame(1.0 / 60.0);
+    fn exo_ai_open_columns_align_and_draw_no_blur_or_glass() {
+        for size in [(1280.0_f32, 800.0_f32), (1920.0, 1080.0)] {
+            let mut state = AppState::default();
+            state.switch_room(Room::ExoAi);
+            let mut rt = Runtime::new(state, shell::view, size, Env::new(true, 1.0));
+            rt.set_max_backdrop_blurs(exo_kit::EXO_MAX_BACKDROP_BLURS);
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            settle(&mut rt, &mut t);
 
-        let blurs = rt
-            .instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_BACKDROP_BLUR)
-            .count();
-        assert_eq!(blurs, 0);
-        let glass_shapes = rt.liquid_glass_frame().shapes.len();
-        assert_eq!(
-            glass_shapes, 0,
-            "Exo AI over pure AMOLED black should shut off Liquid Glass, got {glass_shapes}"
-        );
+            let blurs = rt
+                .instances
+                .iter()
+                .filter(|i| i.params[1] == KIND_BACKDROP_BLUR)
+                .count();
+            assert_eq!(blurs, 0);
+            assert_eq!(
+                rt.liquid_glass_frame().shapes.len(),
+                0,
+                "nothing blurs over plain Void at rest"
+            );
 
-        let (live_rect, _) = rt
-            .presented("exo-ai-live-strip")
-            .expect("exo-ai-live-strip");
-        let (health_rect, _) = rt
-            .presented("exo-ai-health-card")
-            .expect("exo-ai-health-card");
-        let (upd_rect, _) = rt
-            .presented("exo-ai-updates-card")
-            .expect("exo-ai-updates-card");
-        let (auto_card, _) = rt
-            .presented("exo-ai-auto-tune-title")
-            .expect("exo-ai-auto-tune-title");
-        assert!(
-            auto_card[1] > live_rect[1] + live_rect[3] - 1.0,
-            "Auto Tune should sit below the Live strip"
-        );
-        assert!(
-            upd_rect[0] > health_rect[0],
-            "Updates card should sit in the right column beside Auto Tune and Health"
-        );
-        assert!(
-            health_rect[1] > auto_card[1],
-            "Health card should sit below Auto Tune in the left column"
-        );
-        assert!(rt.presented("exo-ai-hw-card").is_none());
-        assert!(rt.presented("exo-ai-power-guard-card").is_none());
-        assert!(
-            rt.presented("exo-ai-health").is_some()
-                || rt.presented("exo-ai-health-checking").is_some()
-        );
-        let (shaders_rect, _) = rt
-            .presented("exo-ai-shaders-card")
-            .expect("exo-ai-shaders-card");
-        assert!(
-            (shaders_rect[0] - upd_rect[0]).abs() < 1.0 && shaders_rect[1] > upd_rect[1],
-            "Shaders should sit under Updates in the right column"
-        );
+            let rect = |key: &str| {
+                rt.presented(key)
+                    .unwrap_or_else(|| panic!("missing {key}"))
+                    .0
+            };
+            let metrics = rect("exo-ai-live-strip");
+            let tune = rect("exo-ai-auto-tune-card");
+            let health = rect("exo-ai-health-card");
+            let updates = rect("exo-ai-updates-card");
+            let shaders = rect("exo-ai-shaders-card");
+            let content = size.0 - 2.0 * exo_kit::PAGE_X;
+            assert!((metrics[0] - exo_kit::PAGE_X).abs() < 1.0);
+            assert!((metrics[2] - content).abs() < 1.0);
+            assert!(
+                (tune[1] - (metrics[1] + metrics[3]) - exo_kit::SECTION_GAP).abs() < 1.5,
+                "the columns start one section gap under the metrics: {metrics:?} {tune:?}"
+            );
+            assert!((health[1] - tune[1]).abs() < 1.0, "{tune:?} {health:?}");
+            assert!(
+                (health[0] - (tune[0] + tune[2]) - exo_kit::COLUMN_GAP).abs() < 1.0,
+                "{tune:?} {health:?}"
+            );
+            assert!((health[0] + health[2] - (size.0 - exo_kit::PAGE_X)).abs() < 1.0);
+            assert!(
+                (tune[2] / health[2] - 1.25).abs() < 0.01,
+                "{tune:?} {health:?}"
+            );
+            assert!((updates[0] - tune[0]).abs() < 1.0 && updates[1] > tune[1] + tune[3]);
+            assert!((shaders[2] - content).abs() < 1.0 && shaders[1] > updates[1]);
+            assert!(rt.presented("exo-ai-hw-card").is_none());
+            assert!(rt.presented("exo-ai-power-guard-card").is_none());
+        }
     }
 
     #[test]
-    fn exo_ai_shader_tiles_show_whole_portrait_covers_across_the_card() {
-        for (size, across) in [((1920.0, 1080.0), 5usize), ((1280.0, 720.0), 7)] {
+    fn exo_ai_shader_tiles_show_whole_portrait_covers_across_the_page() {
+        for (size, across) in [((1920.0, 1080.0), 10usize), ((1280.0, 720.0), 7)] {
             let mut rt = Runtime::new(proof_state(), shell::view, size, Env::new(true, 1.0));
-            rt.frame(0.0);
-            rt.settle_all();
-            rt.frame(1.0 / 60.0);
-            rt.settle_all();
-            rt.frame(2.0 / 60.0);
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            settle(&mut rt, &mut t);
             assert_eq!(super::shader_columns(rt.state.chrome.top_bar_width), across);
-            let (card, _) = rt
+            let (section, _) = rt
                 .presented("exo-ai-shaders-card")
                 .expect("exo-ai-shaders-card");
             let (first, _) = rt
@@ -3398,7 +2877,8 @@ mod tests {
                 .collect();
             let first_row = tops.iter().filter(|t| (*t - first[1]).abs() < 1.0).count();
             assert_eq!(first_row, across.min(tops.len()));
-            assert!(first[0] + first[2] < card[0] + card[2]);
+            assert!((first[0] - section[0]).abs() < 1.0);
+            assert!(first[0] + first[2] < section[0] + section[2]);
             assert!(
                 first[3] > first[2] * 1.5 + 30.0,
                 "tile should hold a 2:3 cover plus its name, got {first:?}"
@@ -3413,6 +2893,491 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("shaders-refresh").is_some());
         assert!(rt.find("shaders-compile").is_some());
+    }
+    fn stage_state() -> AppState {
+        let mut s = hub_demo_state(false, false);
+        s.pc.health = Some(exo_rpc::PcHealth {
+            ok: true,
+            items: [
+                ("network", "Network", "DNS, adapter and game priority", true),
+                ("net-dns", "DNS", "Cloudflare 1.1.1.1", true),
+                ("net-tcp", "Game priority", "Games go out first", false),
+            ]
+            .into_iter()
+            .map(|(key, label, detail, applied)| exo_rpc::PcHealthItem {
+                key: key.into(),
+                label: label.into(),
+                detail: detail.into(),
+                applied,
+                ..Default::default()
+            })
+            .collect(),
+            ..Default::default()
+        });
+        s
+    }
+
+    fn unnamed_controls(rt: &Runtime<AppState>) -> Vec<String> {
+        use rune::accesskit::Role;
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                matches!(
+                    n.role(),
+                    Role::Button | Role::CheckBox | Role::Switch | Role::Slider | Role::RadioButton
+                )
+            })
+            .filter(|(_, n)| n.label().is_none_or(|l| l.trim().is_empty()))
+            .map(|(id, n)| format!("{id:?} {:?}", n.role()))
+            .collect()
+    }
+
+    #[test]
+    fn exo_ai_every_control_has_a_name_on_the_page_and_in_its_layers() {
+        use crate::pc_state::PcPartMenu;
+        for menu in [
+            None,
+            Some(PcPartMenu::Cpu),
+            Some(PcPartMenu::Network),
+            Some(PcPartMenu::Graphics),
+            Some(PcPartMenu::Display),
+            Some(PcPartMenu::Board),
+            Some(PcPartMenu::Sessions),
+            Some(PcPartMenu::NetworkReview),
+        ] {
+            let mut s = stage_state();
+            s.pc.part_menu = menu;
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 1400.0), Env::new(true, 1.0));
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            let unnamed = unnamed_controls(&rt);
+            assert!(unnamed.is_empty(), "{menu:?}: {unnamed:?}");
+        }
+    }
+
+    #[test]
+    fn exo_ai_page_scrolls_under_a_header_that_turns_to_glass() {
+        let mut rt = Runtime::new(
+            stage_state(),
+            shell::view,
+            (1280.0, 800.0),
+            Env::new(true, 1.0),
+        );
+        exo_kit::proof::as_window(&mut rt);
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        let (title, _) = rt.presented("exo-ai-head").expect("page title");
+        let (strip, _) = rt.presented("exo-ai-live-strip").expect("metrics");
+        let resting = rt.liquid_glass_frame().shapes.len();
+
+        rt.update(|_, tx| tx.scroll_to_instant("exo-ai-scroll", 0.0, 400.0));
+        settle(&mut rt, &mut t);
+        settle(&mut rt, &mut t);
+        let (pinned, _) = rt.presented("exo-ai-head").expect("pinned title");
+        let (moved, _) = rt.presented("exo-ai-live-strip").expect("metrics");
+        assert!(
+            strip[1] - moved[1] > 300.0,
+            "the page scrolls: {strip:?} {moved:?}"
+        );
+        assert!(
+            (pinned[1] - title[1]).abs() < 24.0 && pinned[1] >= exo_kit::TOP_BAR_H - 1.0,
+            "the title stays pinned under the top bar: {title:?} {pinned:?}"
+        );
+        assert!(
+            pinned[3] < title[3],
+            "the title shrinks: {title:?} {pinned:?}"
+        );
+        assert!(
+            rt.liquid_glass_frame().shapes.len() > resting,
+            "the header turns to glass once content is under it"
+        );
+    }
+
+    #[test]
+    fn exo_ai_shader_focus_ring_sits_outside_the_cover_and_is_not_clipped() {
+        for keyboard in [false, true] {
+            let mut rt = Runtime::new(
+                proof_state(),
+                shell::view,
+                (1280.0, 1500.0),
+                Env::new(true, 1.0),
+            );
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            let (tile, _) = rt.presented("shader-game-demo:hades2").expect("first tile");
+            let reach = exo_kit::ART_RING_GAP + exo_kit::ART_RING_WIDTH;
+            assert!(tile[0] - reach >= 0.0 && tile[0] + tile[2] + reach <= 1280.0);
+            if keyboard {
+                rt.update(|_, tx| tx.focus("shader-game-demo:hades2", true));
+            } else {
+                rt.pointer_move(tile[0] + tile[2] / 2.0, tile[1] + tile[3] / 3.0);
+            }
+            settle(&mut rt, &mut t);
+            settle(&mut rt, &mut t);
+            let mut rings: Vec<[f32; 4]> = rt
+                .instances
+                .iter()
+                .filter(|i| {
+                    i.params[0] > 0.0
+                        && i.border[3] > 0.0
+                        && (i.rect[0] - tile[0]).abs() < 8.0
+                        && (i.rect[1] - tile[1]).abs() < 8.0
+                })
+                .map(|i| i.rect)
+                .collect();
+            rings.dedup();
+            assert_eq!(rings.len(), 1, "keyboard {keyboard}: one ring, {rings:?}");
+            let ring = rings[0];
+            assert!(
+                (ring[0] - (tile[0] - reach)).abs() < 1.0,
+                "{ring:?} {tile:?}"
+            );
+            assert!(
+                (ring[2] - (tile[2] + 2.0 * reach)).abs() < 1.0,
+                "{ring:?} {tile:?}"
+            );
+            assert!(
+                ring[3] < tile[3],
+                "the ring hugs the cover: {ring:?} {tile:?}"
+            );
+        }
+    }
+    #[test]
+    fn exo_ai_metrics_wrap_three_to_a_row_in_a_narrow_window() {
+        for (width, per_row) in [(1280.0_f32, 6usize), (1000.0, 3)] {
+            let mut rt = Runtime::new(
+                stage_state(),
+                shell::view,
+                (width, 900.0),
+                Env::new(true, 1.0),
+            );
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            settle(&mut rt, &mut t);
+            let tops: Vec<f32> = ["cpu", "gpu", "memory", "drives", "network", "display"]
+                .iter()
+                .map(|part| {
+                    rt.presented(&format!("live-tile-{part}"))
+                        .expect("metric")
+                        .0[1]
+                })
+                .collect();
+            let first = tops.iter().filter(|y| (**y - tops[0]).abs() < 1.0).count();
+            assert_eq!(first, per_row, "{width}: {tops:?}");
+        }
+    }
+
+    #[test]
+    fn exo_ai_network_review_lists_each_setting_and_returns_focus() {
+        let mut rt = Runtime::new(
+            stage_state(),
+            shell::view,
+            (1280.0, 900.0),
+            Env::new(true, 1.0),
+        );
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        assert!(rt.accessibility_action("ai-review-network", rune::accesskit::Action::Click, None));
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state.pc.part_menu,
+            Some(crate::pc_state::PcPartMenu::NetworkReview)
+        );
+        let a11y = rt.a11y_json();
+        for words in [
+            "Cloudflare 1.1.1.1",
+            "Games go out first",
+            "Check connection",
+        ] {
+            assert!(a11y.contains(words), "network review is missing {words}");
+        }
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        settle(&mut rt, &mut t);
+        assert_eq!(rt.state.pc.part_menu, None);
+        let focused = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.focused)
+            .and_then(|el| el.key);
+        assert_eq!(focused.as_deref(), Some("ai-review-network"));
+    }
+
+    #[test]
+    fn exo_ai_health_puts_issues_first_and_shows_the_fix_on_request() {
+        let mut s = hub_demo_state(false, true);
+        let findings = &mut s.pc.hw_sensors_ui.audit.as_mut().expect("audit").findings;
+        findings.clear();
+        findings.push(exo_sensors::sentinel::SentinelFinding {
+            kind: exo_sensors::sentinel::SentinelKind::PcieLinkDrop,
+            severity: exo_sensors::sentinel::SentinelSeverity::Warning,
+            title: "Running below its top speed under load".into(),
+            detail: String::new(),
+            fix_hint: "Reseat the graphics card.".into(),
+        });
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 1500.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        let top = |rt: &Runtime<AppState>, key: &str| rt.presented(key).expect("health row").0[1];
+        for fine in ["memory", "drives", "stability"] {
+            assert!(
+                top(&rt, "exo-ai-health-link") < top(&rt, &format!("exo-ai-health-{fine}")),
+                "the issue comes before {fine}"
+            );
+        }
+        assert!(rt.find("exo-ai-health-link-fix-words").is_none());
+        rune::motion_gate::Run::tap(&mut rt, "exo-ai-health-link-fix");
+        settle(&mut rt, &mut t);
+        assert!(rt.presented("exo-ai-health-link-fix-words").is_some());
+        assert!(rt.a11y_json().contains("Reseat the graphics card."));
+        rune::motion_gate::Run::tap(&mut rt, "exo-ai-health-link-fix");
+        settle(&mut rt, &mut t);
+        assert!(rt.find("exo-ai-health-link-fix-words").is_none());
+    }
+
+    #[test]
+    fn gpu_tuning_changes_wait_in_the_pending_bar_until_applied_or_discarded() {
+        let mut s = stage_state();
+        s.pc.gpu_tuning_ui = crate::gpu_tuning::GpuManualTuningUiState::demo();
+        s.pc.part_menu = Some(crate::pc_state::PcPartMenu::Graphics);
+        let mut rt = Runtime::new(s, shell::view, (1280.0, 900.0), Env::new(true, 1.0));
+        let mut t = 0.0;
+        settle(&mut rt, &mut t);
+        assert!(rt.find("gpu-tune-apply").is_none(), "nothing to apply yet");
+
+        let change = |s: &mut AppState| {
+            let draft = s.pc.gpu_tuning_ui.draft.as_mut().expect("draft");
+            draft.core_clock_offset_mhz = Some(105);
+            draft.power_limit_percent = Some(110);
+        };
+        rt.update(move |s, _| change(s));
+        settle(&mut rt, &mut t);
+        let a11y = rt.a11y_json();
+        assert!(a11y.contains("2 changes"));
+        assert!(a11y.contains("Changed from +75 MHz"));
+        assert!(a11y.contains("Changed from 105 %"));
+
+        rune::motion_gate::Run::tap(&mut rt, "gpu-tune-discard");
+        settle(&mut rt, &mut t);
+        assert!(rt.find("gpu-tune-apply").is_none());
+        assert_eq!(
+            rt.state
+                .pc
+                .gpu_tuning_ui
+                .draft
+                .as_ref()
+                .and_then(|d| d.core_clock_offset_mhz),
+            Some(75)
+        );
+
+        rt.update(move |s, _| change(s));
+        settle(&mut rt, &mut t);
+        rune::motion_gate::Run::tap(&mut rt, "gpu-tune-apply");
+        settle(&mut rt, &mut t);
+        assert_eq!(
+            rt.state
+                .pc
+                .gpu_tuning_ui
+                .state
+                .as_ref()
+                .and_then(|st| st.current.core_clock_offset_mhz),
+            Some(105)
+        );
+        assert!(
+            rt.find("gpu-tune-apply").is_none(),
+            "the bar leaves once applied"
+        );
+    }
+
+    #[test]
+    fn exo_ai_updates_say_not_checked_until_a_check_completes() {
+        let unchecked = || {
+            let mut s = stage_state();
+            s.pc.drivers_state = None;
+            s.pc.gpu_driver = None;
+            s.pc.runtimes = None;
+            s
+        };
+        let says = |rt: &Runtime<AppState>, words: &str| {
+            rt.presented(&format!("exo-ai-updates-status-{words}"))
+                .is_some()
+        };
+        let open = |s: AppState| {
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 1500.0), Env::new(true, 1.0));
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            rt
+        };
+
+        let mut rt = open(unchecked());
+        assert!(says(&rt, "Not checked yet"));
+        assert!(!says(&rt, "Up to date"));
+        assert!(rt.find("updates-check").is_some());
+
+        rt.update(|s, _| {
+            s.pc.drivers_state = Some(exo_rpc::DriversState {
+                ok: true,
+                ..Default::default()
+            });
+        });
+        let mut t = 1.0;
+        settle(&mut rt, &mut t);
+        settle(&mut rt, &mut t);
+        assert!(says(&rt, "Up to date"));
+        assert!(!says(&rt, "Not checked yet"));
+
+        let mut failed = unchecked();
+        failed.pc.updates_checked = true;
+        failed.pc.drivers_error = Some("Couldn’t check for driver updates. Try again.".into());
+        let rt = open(failed);
+        assert!(says(&rt, "Not checked yet"));
+        assert!(!says(&rt, "Up to date"));
+
+        let mut waiting = unchecked();
+        waiting.pc.runtimes = Some(vec![exo_rpc::RuntimeItem {
+            id: "vc".into(),
+            name: "Visual C++".into(),
+            state: "outdated".into(),
+            bulk: true,
+            ..Default::default()
+        }]);
+        assert!(says(&open(waiting), "1 available"));
+    }
+
+    fn row_titles_by_section(rt: &Runtime<AppState>) -> Vec<Vec<String>> {
+        let mut sections = vec![Vec::new()];
+        for e in rt.elements().into_iter().filter(|e| !e.exiting) {
+            let Some(key) = e.key.as_deref() else {
+                continue;
+            };
+            if key.starts_with("pc-group-")
+                || (key.starts_with("exo-ai-") && key.ends_with("-title"))
+            {
+                sections.push(Vec::new());
+            } else if (key.starts_with("set-label-") || key.ends_with("-label"))
+                && let Some(words) = e.text
+            {
+                sections.last_mut().expect("section").push(words);
+            }
+        }
+        sections
+    }
+
+    fn two_full_screens() -> exo_rpc::DisplayState {
+        let screen = |id: &str, main: bool| exo_rpc::DisplayScreen {
+            id: id.into(),
+            name: format!("Screen {id}"),
+            main,
+            hdr_supported: true,
+            vendor: Some("nvidia".into()),
+            refresh: 165,
+            refreshes: vec![60, 165],
+            color: Some(exo_rpc::OutputColor {
+                format: "rgb".into(),
+                bpc: 8,
+                full: true,
+            }),
+            supported: [
+                ("rgb", 8, true),
+                ("rgb", 8, false),
+                ("rgb", 10, true),
+                ("422", 10, false),
+            ]
+            .into_iter()
+            .map(|(format, bpc, full)| exo_rpc::OutputColor {
+                format: format.into(),
+                bpc,
+                full,
+            })
+            .collect(),
+            ddc: Some(exo_rpc::DisplayDdc {
+                brightness: Some(60),
+                brightness_max: 100,
+                contrast: Some(50),
+                contrast_max: 100,
+                ..Default::default()
+            }),
+            adjust: Some(exo_rpc::DisplayAdjust {
+                nvidia: Some(true),
+                controls: [
+                    ("brightness", "Brightness"),
+                    ("contrast", "Contrast"),
+                    ("gamma", "Gamma"),
+                    ("vibrance", "Digital vibrance"),
+                    ("hue", "Hue"),
+                ]
+                .into_iter()
+                .map(|(key, label)| exo_rpc::ColorControl {
+                    key: key.into(),
+                    label: label.into(),
+                    value: 50.0,
+                    max: 100.0,
+                    step: 1.0,
+                    normal: 50.0,
+                    ..Default::default()
+                })
+                .collect(),
+            }),
+            ..Default::default()
+        };
+        exo_rpc::DisplayState {
+            ok: true,
+            displays: vec![screen("d1", true), screen("d2", false)],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn exo_ai_no_two_rows_in_a_section_share_a_title() {
+        use crate::pc_state::PcPartMenu;
+        let check = |s: AppState, place: &str| {
+            let mut rt = Runtime::new(s, shell::view, (1280.0, 2800.0), Env::new(true, 1.0));
+            let mut t = 0.0;
+            settle(&mut rt, &mut t);
+            let sections = row_titles_by_section(&rt);
+            for titles in &sections {
+                let mut seen = std::collections::HashSet::new();
+                for title in titles {
+                    assert!(seen.insert(title), "{place}: two rows titled {title:?}");
+                }
+            }
+            sections.concat()
+        };
+
+        for hdr in [
+            crate::pc_hdr::demo_hdr_internal_state(),
+            crate::pc_hdr::demo_hdr_external_state(),
+        ] {
+            let mut s = stage_state();
+            s.pc.display_state = Some(two_full_screens());
+            s.pc.hdr = Some(hdr);
+            s.pc.part_menu = Some(PcPartMenu::Display);
+            let titles = check(s, "Display and HDR");
+            for title in [
+                "HDR on this screen",
+                "HDR brightness",
+                "HDR calibration",
+                "Color mode",
+                "Digital vibrance",
+            ] {
+                assert!(titles.iter().any(|t| t == title), "{title}: {titles:?}");
+            }
+        }
+        for menu in [
+            None,
+            Some(PcPartMenu::Cpu),
+            Some(PcPartMenu::Graphics),
+            Some(PcPartMenu::Board),
+            Some(PcPartMenu::Network),
+            Some(PcPartMenu::NetworkReview),
+        ] {
+            let mut s = stage_state();
+            s.pc.part_menu = menu;
+            check(s, &format!("{menu:?}"));
+        }
     }
 
     #[test]
@@ -3525,8 +3490,7 @@ mod tests {
         let mut capture_with =
             |name: &str, (w, h): (u32, u32), s: AppState, prep: &dyn Fn(&mut Runtime<AppState>)| {
                 let mut rt =
-                    Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-                exo_kit::proof::as_window(&mut rt);
+                    exo_kit::proof::Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
                 rt.frame(0.0);
                 rt.frame(1.0 / 60.0);
                 rt.settle_all();
@@ -3799,9 +3763,11 @@ mod tests {
         let (card, _) = rt
             .presented("exo-ai-auto-tune-card")
             .expect("exo-ai-auto-tune-card");
+        let rows = rt.state.pc.auto_tune.as_ref().map_or(0, |t| t.parts.len()) + 1;
+        let row_h = 74.0;
         assert!(
-            card[3] < 220.0,
-            "Auto Tune card should stay compact without a 6-stage wall, got h={}",
+            card[3] < 47.0 + rows as f32 * row_h + 40.0,
+            "Auto tune is its header, one row per part and a note, without a 6-stage wall, got h={} for {rows} rows",
             card[3]
         );
         assert!(rt.presented("exo-ai-auto-tune-summary").is_some());
@@ -5349,8 +5315,7 @@ mod tests {
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
-            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            exo_kit::proof::as_window(&mut rt);
+            let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -5808,14 +5773,13 @@ mod tests {
                 samples_before + 1,
                 "live sample must be consumed on the live path"
             );
-            assert_eq!(
-                rt.state.pc.hw_sensors_ui.live.cpu.primary.get().as_ref(),
-                "47%"
-            );
-            assert_eq!(
-                rt.state.pc.hw_sensors_ui.live.gpu.primary.get().as_ref(),
-                "33%"
-            );
+            for (part, load) in [
+                (&rt.state.pc.hw_sensors_ui.live.cpu, "47"),
+                (&rt.state.pc.hw_sensors_ui.live.gpu, "33"),
+            ] {
+                assert_eq!(part.metric.value.get().as_ref(), load);
+                assert_eq!(part.metric.unit.get().as_ref(), "%");
+            }
 
             rt.update(|st, _| st.switch_room(Room::Library));
             rt.frame(3.0);
@@ -6092,8 +6056,7 @@ mod tests {
         let mut renderer = exo_kit::proof::window_renderer(&gpu);
 
         let mut capture = |name: &str, (w, h): (u32, u32), s: AppState| {
-            let mut rt = Runtime::new(s, shell::view, (w as f32, h as f32), Env::new(true, 1.0));
-            exo_kit::proof::as_window(&mut rt);
+            let mut rt = exo_kit::proof::Proof::runtime(s, shell::view, (w as f32, h as f32), 1.0);
             rt.frame(0.0);
             rt.frame(1.0 / 60.0);
             rt.settle_all();
@@ -6168,19 +6131,12 @@ mod tests {
         let mut t = 0.0;
         settle(&mut rt, &mut t);
 
-        assert!(rt.presented("live-tile-cpu-spark").is_some());
-        assert!(rt.presented("live-tile-gpu-spark").is_some());
-        assert!(rt.presented("live-tile-drives-spark").is_some());
-        assert!(rt.presented("live-tile-network-spark").is_some());
-        assert!(
-            rt.presented("live-tile-memory-spark").is_none(),
-            "Memory tile must not draw a flat sparkline graph"
-        );
-        assert!(
-            rt.presented("live-tile-display-spark").is_none(),
-            "Display tile must show facts only with no sparkline graph"
-        );
-
+        for tile in ["cpu", "gpu", "memory", "drives", "network", "display"] {
+            assert!(
+                rt.presented(&format!("live-tile-{tile}-spark")).is_none(),
+                "the home metrics are numbers only; graphs live in the popovers"
+            );
+        }
         let commits_before = rt.stats.commits;
         let started = std::time::Instant::now();
         for step in 1..=5 {
@@ -6207,19 +6163,19 @@ mod tests {
             "live tile sample updates must not trigger full view commits (got {commits_delta})"
         );
 
-        let last_net_bar = rt
-            .state
-            .pc
-            .hw_sensors_ui
-            .live
-            .network
-            .spark_offsets
-            .last()
-            .expect("spark slot")
-            .get()[1];
+        let net = &rt.state.pc.hw_sensors_ui.live.network.metric;
+        assert_eq!(
+            net.value.get().as_ref(),
+            "0",
+            "zero reads as 0, never a dash"
+        );
+        assert_eq!(net.unit.get().as_ref(), "Mbps");
+
+        rt.update(|st, _| st.pc.part_menu = Some(crate::pc_state::PcPartMenu::Cpu));
+        settle(&mut rt, &mut t);
         assert!(
-            (last_net_bar - crate::hw_sensors::LIVE_SPARK_H).abs() < 0.01,
-            "zero sparkline values must draw nothing (y == LIVE_SPARK_H), got y={last_net_bar}"
+            rt.presented("five-min-graph-canvas").is_some(),
+            "the processor popover draws its history"
         );
 
         rt.update(|st, _| st.pc.part_menu = Some(crate::pc_state::PcPartMenu::DisplayLive));
@@ -6228,8 +6184,19 @@ mod tests {
             rt.presented("five-min-graph-canvas").is_none(),
             "Display popover must show facts only without a graph"
         );
-    }
 
+        rt.update(|st, _| {
+            for _ in 0..crate::hw_sensors::LIVE_HISTORY_CAP {
+                st.pc.hw_sensors_ui.live.mem_ring.push(Some(52.0));
+            }
+            st.pc.part_menu = Some(crate::pc_state::PcPartMenu::Memory);
+        });
+        settle(&mut rt, &mut t);
+        assert!(
+            rt.presented("five-min-graph-canvas").is_none(),
+            "a flat memory history must not draw a graph"
+        );
+    }
     #[test]
     fn exo_ai_auto_tune_and_processor_card_share_cpu_undervolt_state() {
         let mut s = proof_state();

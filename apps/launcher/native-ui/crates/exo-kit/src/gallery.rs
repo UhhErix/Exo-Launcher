@@ -1,5 +1,6 @@
 use crate::art::{AmbientHero, CoverTile, Lift, art_image, meta_line, shelf};
 use crate::button::{Btn, Chip, IconBtn, ToolPill, chip_row, discount_tag, was_price};
+use crate::chart::trace_chart;
 use crate::components::{bar_capsule, top_tab};
 use crate::controls::{
     Segmented, Switch, Tabs, search_field, slider_with_value, text_field_on, value_field_on,
@@ -10,9 +11,9 @@ use crate::icons::{
     icon_sparkles, icon_star, icon_trash, icon_win_maximize,
 };
 use crate::layout::{
-    ConfirmDialog, EmptyTone, ListRow, Metric, PageHeader, PendingBar, Toast, Tone, empty_state,
-    list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface, section_head,
-    status_text, toast_action,
+    ConfirmDialog, EmptyTone, ListRow, LiveMetric, Metric, PageHeader, PendingBar, Toast, Tone,
+    empty_state, list_section, metric_row, panel, panel_row_ground, popover_row, popover_surface,
+    section_head, section_head_status, section_status, status_text, toast_action,
 };
 use crate::material::{Ambient, Ground, HeroHeight, help_look};
 use crate::menu::{
@@ -25,7 +26,9 @@ use crate::tokens::{
     TOP_BAR_H, TOP_BAR_X, bad, fg_secondary, fg_tertiary, focus_ring_color, good, type_control,
     type_menu, type_section,
 };
-use rune::{Cx, El, Pixels, TextEdit, Vec2, col, el, row, text, text_input};
+use rune::{Cx, El, Pixels, ScrollSpec, TextEdit, Vec2, col, el, row, text, text_input};
+
+const GALLERY_TOP: f32 = 76.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GalleryGround {
@@ -489,6 +492,88 @@ fn art_column(s: &Gallery) -> El {
         ))
 }
 
+fn open_rows_column(s: &Gallery) -> El {
+    let ground = Ground::from_media(s.ground == GalleryGround::Art);
+    let live = LiveMetric::new("—");
+    live.set("61", "°C", "142 W");
+    let load = [18.0, 24.0, 22.0, 41.0, 63.0, 58.0, 66.0, 47.0, 52.0].map(Some);
+    col()
+        .key("g-col-open")
+        .w(1060.0)
+        .gap(14.0)
+        .child(label("Open rows, live metrics, charts, held changes"))
+        .child(
+            row()
+                .w_full()
+                .gap(44.0)
+                .items_start()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(section_head_status(
+                            "g-open-title",
+                            "Health",
+                            Some(section_status("g-open-status", "1 issue")),
+                            None,
+                        ))
+                        .child(
+                            ListRow::new("Graphics link")
+                                .open()
+                                .key("g-open-warning")
+                                .warning(Some("Running below its top speed"))
+                                .below(Some(
+                                    text("Reseat the graphics card.")
+                                        .font(type_control())
+                                        .color(fg_secondary())
+                                        .mt(CONTROL_GAP),
+                                ))
+                                .control(
+                                    Btn::quiet("g-open-fix", "How to fix")
+                                        .ground(ground)
+                                        .build(),
+                                )
+                                .build(),
+                        ),
+                )
+                .child(col().grow(1.0).min_w(0.0).child(metric_row(vec![
+                        Metric::live("Graphics", &live)
+                            .key("g-live-metric")
+                            .pressable("Graphics, 61 degrees", false)
+                            .build(),
+                        Metric::new("Network", "12")
+                            .unit("ms")
+                            .detail("Ethernet")
+                            .pressable("Network, 12 milliseconds", true)
+                            .build(),
+                    ]))),
+        )
+        .child(trace_chart("g-trace", "Graphics load", &load, (0.0, 100.0)))
+        .child(
+            row()
+                .gap(CONTROL_GAP)
+                .center_y()
+                .child(
+                    Segmented::new("g-seg-off", "Fan mode", "auto", |_: &mut Gallery, _, _| {})
+                        .option("auto", "Auto")
+                        .option("manual", "Manual")
+                        .ground(ground)
+                        .disabled(true)
+                        .build(),
+                )
+                .child(
+                    PendingBar::new(
+                        "g-pending-off",
+                        "1 change",
+                        |_: &mut Gallery, _| {},
+                        |_: &mut Gallery, _| {},
+                    )
+                    .disabled(true)
+                    .bar(),
+                ),
+        )
+}
+
 fn floating_column(s: &Gallery) -> El {
     let _ = s;
     let menu_entries = || {
@@ -671,17 +756,29 @@ pub fn gallery_view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(top_bar(s))
         .child(
             col()
-                .pin(Some(PAGE_X), Some(76.0), Some(0.0), None)
-                .gap(40.0)
+                .key("g-scroll")
+                .pin(Some(0.0), Some(GALLERY_TOP), Some(0.0), Some(0.0))
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(
-                    row()
-                        .gap(44.0)
-                        .items_start()
-                        .child(controls_column(s))
-                        .child(page_column(s))
-                        .child(art_column(s)),
-                )
-                .child(floating_column(s)),
+                    col()
+                        .w_full()
+                        .pl(PAGE_X)
+                        .pb(PAGE_X)
+                        .gap(40.0)
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(44.0)
+                                .items_start()
+                                .child(controls_column(s))
+                                .child(page_column(s))
+                                .child(art_column(s)),
+                        )
+                        .child(floating_column(s))
+                        .child(open_rows_column(s)),
+                ),
         )
         .child(
             text(match s.ground {

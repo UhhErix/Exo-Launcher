@@ -2,10 +2,13 @@ use crate::events::HostEventKind;
 use crate::pc_menus::menu_row;
 use crate::state::{AppState, HostStatus};
 use exo_kit::{
-    BG, Btn, CONTROL_GAP, Chip, DISABLED_ALPHA, FG, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MOTION_IN,
-    MOTION_OUT, RADIUS_COVER, Switch, Tone, bad, chip_row, fg_secondary, focus_ring_color, good,
-    hairline, placeholder_fill, progress_bar_fill, slider_drag_fraction, slider_range,
-    slider_track, status_text, type_control, type_detail, warn,
+    Btn, CHANGED_DOT, CHANGED_DOT_GAP, CHART_AXIS_W, CHART_PLOT_H, CHART_PLOT_PAD, CONTROL_GAP,
+    DISABLED_ALPHA, FG, Ground, ListRow, MOTION_OUT, Metric, PendingBar, RADIUS_PILL, RADIUS_SMALL,
+    ROW_PAD_Y, SECTION_GAP, SHEET_PAD_X, SHEET_SLIDER_W, SHEET_VALUE_W, SHEET_WIDE_W, STACK_GAP,
+    Segmented, Switch, TRACE_W, Tone, bad, chart_grid, chart_point, chart_trace, divider,
+    fg_secondary, fg_tertiary, focus_rings, good, metric_row_dense, progress_bar_fill, raised,
+    scaled, section_head, slider_drag_fraction, slider_range, slider_track, status_text, type_body,
+    type_control, type_detail, type_row_title, type_tabular, warn,
 };
 use exo_rpc::{
     GpuFanChannelCurve, GpuFanPoint, GpuManualProfile, GpuManualTuningState, GpuStabilityProgress,
@@ -13,17 +16,20 @@ use exo_rpc::{
     METHOD_GPU_TUNING_APPLY, METHOD_GPU_TUNING_RESET, METHOD_GPU_TUNING_STATE,
     METHOD_GPU_TUNING_TEST, METHOD_GPU_TUNING_UNDERVOLT, METHOD_GPU_TUNING_WAIVER,
 };
-use rune::{Color, Cursor, El, Key, LineCap, Phase, Shape, canvas, col, el, row, text};
+use rune::{Align, Color, Cursor, El, Key, LineCap, Phase, Shape, canvas, col, el, row, text};
 use serde_json::json;
 
-const CURVE_WIDTH: f32 = 420.0;
-const VF_HEIGHT: f32 = 176.0;
-const FAN_HEIGHT: f32 = 160.0;
-const VF_PAD_L: f32 = 44.0;
-const FAN_PAD_L: f32 = 40.0;
-const PAD_R: f32 = 14.0;
-const PAD_T: f32 = 14.0;
-const PAD_B: f32 = 26.0;
+const CURVE_WIDTH: f32 = SHEET_WIDE_W - 2.0 * SHEET_PAD_X;
+const VF_HEIGHT: f32 = CHART_PLOT_H;
+const FAN_HEIGHT: f32 = CHART_PLOT_H;
+const VF_PAD_L: f32 = CHART_AXIS_W;
+const FAN_PAD_L: f32 = CHART_AXIS_W;
+const PAD_R: f32 = CHART_PLOT_PAD * 2.0;
+const PAD_T: f32 = CHART_PLOT_PAD;
+const PAD_B: f32 = CHART_PLOT_PAD;
+const AXIS_LABEL_W: f32 = 56.0;
+const AXIS_LABEL_DROP: f32 = 8.0;
+const AXIS_ROW_H: f32 = 18.0;
 
 pub struct GpuManualTuningUiState {
     pub state: Option<Box<GpuManualTuningState>>,
@@ -846,15 +852,6 @@ impl AppState {
     }
 }
 
-fn circle_pts(cx: f32, cy: f32, r: f32, steps: usize) -> Vec<[f32; 2]> {
-    (0..=steps)
-        .map(|i| {
-            let a = (i as f32 / steps as f32) * std::f32::consts::TAU;
-            [cx + r * a.cos(), cy + r * a.sin()]
-        })
-        .collect()
-}
-
 fn add_dashed_polyline(mut shape: Shape, pts: &[[f32; 2]], width: f32, color: Color) -> Shape {
     for seg in pts.windows(2) {
         let [x0, y0] = seg[0];
@@ -880,22 +877,38 @@ fn add_dashed_polyline(mut shape: Shape, pts: &[[f32; 2]], width: f32, color: Co
     shape
 }
 
-#[allow(clippy::too_many_arguments)]
-fn range_slider_row(
+struct SliderRow<'a> {
     key: &'static str,
     label: &'static str,
-    range: &GpuTuningRange,
+    range: &'a GpuTuningRange,
     value: Option<i32>,
+    applied: Option<i32>,
     unit: &'static str,
     signed: bool,
     disabled: bool,
     dragging: bool,
+}
+
+fn range_slider_row(
+    spec: SliderRow<'_>,
     on_change: impl Fn(&mut AppState, i32) + Clone + 'static,
 ) -> Option<El> {
+    let SliderRow {
+        key,
+        label,
+        range,
+        value,
+        applied,
+        unit,
+        signed,
+        disabled,
+        dragging,
+    } = spec;
     if !range.supported {
         return None;
     }
     let current = value.unwrap_or(range.default_val);
+    let was = applied.unwrap_or(range.default_val);
     let span = (range.max - range.min).max(1) as f32;
     let frac = ((current - range.min) as f32 / span).clamp(0.0, 1.0);
     let val_text = format_range_value(current, unit, signed);
@@ -904,7 +917,7 @@ fn range_slider_row(
     let mut slider = slider_track(
         format!("gpu-tune-slider-{key}"),
         label,
-        140.0,
+        SHEET_SLIDER_W,
         frac,
         dragging && !disabled,
         disabled,
@@ -939,15 +952,25 @@ fn range_slider_row(
         move |s: &mut AppState, v| on_change(s, clamp_to_range(v.round() as i32, &r_keys)),
     );
 
-    Some(menu_row(
-        label,
-        Some(format!("{} to {} {unit}", range.min, range.max)),
-        None,
-        row().gap(10.0).center_y().child(slider).child(
-            el().w(74.0)
-                .child(text(val_text).font(type_detail()).color(FG)),
-        ),
-    ))
+    Some(
+        ListRow::new(label)
+            .open()
+            .key(format!("gpu-tune-row-{key}"))
+            .detail(Some(format!("{} to {} {unit}", range.min, range.max)))
+            .changed(
+                (current != was)
+                    .then(|| format!("Changed from {}", format_range_value(was, unit, signed))),
+            )
+            .control(
+                row().gap(CONTROL_GAP * 1.5).center_y().child(slider).child(
+                    row()
+                        .w(scaled(SHEET_VALUE_W))
+                        .justify_end()
+                        .child(text(val_text).font(type_tabular(type_control())).color(FG)),
+                ),
+            )
+            .build(),
+    )
 }
 
 fn plain_status_line(raw: &str) -> String {
@@ -985,48 +1008,175 @@ fn plain_tuning_note(raw: &str) -> String {
     raw.to_string()
 }
 
-fn status_header(state: &GpuManualTuningState) -> El {
+fn vf_points_differ(a: Option<&[GpuVfPoint]>, b: Option<&[GpuVfPoint]>) -> bool {
+    let key = |p: &GpuVfPoint| (p.voltage_mv, p.offset_mhz);
+    a.map(|a| a.iter().map(key).collect::<Vec<_>>())
+        != b.map(|b| b.iter().map(key).collect::<Vec<_>>())
+}
+
+fn fan_points_differ(a: &GpuManualProfile, b: &GpuManualProfile, fans: i32) -> bool {
+    (0..fans.max(1) as usize).any(|fan| {
+        let key = |p: &GpuFanPoint| (p.temp_c, p.speed_percent);
+        active_fan_points(a, fan)
+            .iter()
+            .map(key)
+            .collect::<Vec<_>>()
+            != active_fan_points(b, fan)
+                .iter()
+                .map(key)
+                .collect::<Vec<_>>()
+    })
+}
+
+pub fn pending_changes(state: &GpuManualTuningState, draft: &GpuManualProfile) -> usize {
+    let applied = draft_from_state(state);
+    let mut changes = usize::from(draft.mode != applied.mode);
+    if draft.mode != "manual" {
+        return changes;
+    }
+    let caps = &state.capabilities;
+    changes += [
+        (draft.core_clock_offset_mhz, applied.core_clock_offset_mhz),
+        (draft.core_min_clock_mhz, applied.core_min_clock_mhz),
+        (draft.core_max_clock_mhz, applied.core_max_clock_mhz),
+        (draft.voltage_mv, applied.voltage_mv),
+        (draft.voltage_offset_mv, applied.voltage_offset_mv),
+        (
+            draft.memory_clock_offset_mhz,
+            applied.memory_clock_offset_mhz,
+        ),
+        (draft.memory_max_clock_mhz, applied.memory_max_clock_mhz),
+        (draft.power_limit_percent, applied.power_limit_percent),
+        (draft.power_limit_watts, applied.power_limit_watts),
+        (draft.temp_limit_c, applied.temp_limit_c),
+        (draft.clock_lock_mhz, applied.clock_lock_mhz),
+    ]
+    .iter()
+    .filter(|(now, was)| now != was)
+    .count();
+    changes += usize::from(draft.memory_timing_level != applied.memory_timing_level);
+    changes += usize::from(draft.zero_rpm != applied.zero_rpm);
+    changes += usize::from(
+        caps.supports_curve_editor
+            && vf_points_differ(draft.vf_curve.as_deref(), applied.vf_curve.as_deref()),
+    );
+    changes += usize::from(
+        (caps.supports_hardware_fan_curve || caps.supports_software_fan_curve)
+            && fan_points_differ(draft, &applied, caps.fan_count),
+    );
+    changes
+}
+
+pub(crate) fn pending_bar(s: &AppState) -> Option<El> {
+    let ui = &s.pc.gpu_tuning_ui;
+    let (state, draft) = (ui.state.as_deref()?, ui.draft.as_deref()?);
+    if state.capabilities.locked_by_maker || needs_waiver(&state.capabilities) {
+        return None;
+    }
+    let changes = pending_changes(state, draft);
+    if changes == 0 {
+        return None;
+    }
+    let words = format!("{changes} change{}", if changes == 1 { "" } else { "s" });
+    Some(
+        PendingBar::new(
+            "gpu-tune",
+            words,
+            |s: &mut AppState, _| {
+                let ui = &mut s.pc.gpu_tuning_ui;
+                ui.clear_drags();
+                ui.armed_reset = false;
+                ui.draft = ui.state.as_deref().map(|st| Box::new(draft_from_state(st)));
+            },
+            |s: &mut AppState, _| s.gpu_tuning_apply(),
+        )
+        .busy(ui.busy)
+        .disabled(controls_disabled(state, draft) || ui.waiver_busy)
+        .bar(),
+    )
+}
+
+fn live_readings(state: &GpuManualTuningState) -> Option<El> {
     let live = &state.live;
-    let mut telemetry = row().gap(10.0).center_y();
-    if let Some(t) = live.temp_c {
-        telemetry = telemetry.child(
-            text(format!("{} °C", t.round() as i32))
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    }
-    if let Some(clk) = live.clock_mhz {
-        telemetry = telemetry.child(
-            text(format!("{clk} MHz"))
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    }
-    if let Some(w) = live.watts {
-        telemetry = telemetry.child(
-            text(format!("{} W", w.round() as i32))
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    }
-    row()
+    let readings: Vec<(&str, &str, Option<String>, &str)> = vec![
+        (
+            "temp",
+            "Temperature",
+            live.temp_c.map(|t| format!("{}", t.round() as i32)),
+            "°C",
+        ),
+        (
+            "clock",
+            "Core clock",
+            live.clock_mhz.map(|c| c.to_string()),
+            "MHz",
+        ),
+        (
+            "power",
+            "Power",
+            live.watts.map(|w| format!("{}", w.round() as i32)),
+            "W",
+        ),
+        ("fan", "Fan", live.fan_percent.map(|f| f.to_string()), "%"),
+    ];
+    let cells: Vec<El> = readings
+        .into_iter()
+        .filter_map(|(key, label, value, unit)| {
+            value.map(|v| {
+                Metric::new(label, v)
+                    .key(format!("gpu-live-{key}"))
+                    .unit(unit)
+                    .build()
+            })
+        })
+        .collect();
+    (!cells.is_empty()).then(|| {
+        metric_row_dense(cells)
+            .key("gpu-tune-readings")
+            .pt(STACK_GAP / 2.0)
+            .pb(STACK_GAP / 2.0)
+    })
+}
+
+fn status_header(state: &GpuManualTuningState) -> El {
+    col()
         .key("gpu-tune-status")
         .w_full()
-        .min_h(24.0)
-        .py(4.0)
-        .gap(12.0)
-        .justify_between()
+        .pt(STACK_GAP / 2.0)
+        .child(
+            text(plain_status_line(&state.status_line))
+                .font(type_detail())
+                .color(status_color(state))
+                .w_full()
+                .wrap(),
+        )
+        .children(live_readings(state))
+        .child(divider())
+}
+
+fn changed_mark(words: &str) -> El {
+    row()
+        .gap(CHANGED_DOT_GAP)
         .center_y()
         .child(
-            col().grow(1.0).min_w(0.0).child(
-                text(plain_status_line(&state.status_line))
-                    .font(type_detail())
-                    .color(status_color(state))
-                    .w_full()
-                    .wrap(),
-            ),
+            el().size(CHANGED_DOT, CHANGED_DOT)
+                .radius(RADIUS_PILL)
+                .fill(FG),
         )
-        .child(telemetry)
+        .child(text(words.to_string()).font(type_detail()).color(FG))
+}
+
+fn axis_label(key: String, x: f32, words: String) -> El {
+    el().key(key)
+        .absolute(x - AXIS_LABEL_W / 2.0, 0.0)
+        .w(AXIS_LABEL_W)
+        .child(
+            text(words)
+                .font(type_tabular(type_detail()))
+                .color(fg_tertiary())
+                .align(Align::Center)
+                .w_full(),
+        )
 }
 
 fn vf_curve_view(
@@ -1035,6 +1185,7 @@ fn vf_curve_view(
     is_amd: bool,
     selected: usize,
     disabled: bool,
+    changed: bool,
 ) -> Option<El> {
     if points.is_empty() {
         return None;
@@ -1070,17 +1221,16 @@ fn vf_curve_view(
         PAD_T + plot_h - ((f - min_f) as f32 / (max_f - min_f).max(1) as f32) * plot_h
     };
 
-    let mut shape = Shape::new().view_box(CURVE_WIDTH, VF_HEIGHT);
-    for frac in [0.0_f32, 0.25, 0.5, 0.75, 1.0] {
-        let y = PAD_T + plot_h * frac;
-        shape = shape.line(
-            [VF_PAD_L, y],
-            [CURVE_WIDTH - PAD_R, y],
-            1.0,
-            LineCap::Butt,
-            hairline(),
-        );
-    }
+    let grid: Vec<f32> = [0.0_f32, 0.25, 0.5, 0.75, 1.0]
+        .iter()
+        .map(|frac| PAD_T + plot_h * frac)
+        .collect();
+    let mut shape = chart_grid(
+        Shape::new().view_box(CURVE_WIDTH, VF_HEIGHT),
+        VF_PAD_L,
+        CURVE_WIDTH - PAD_R,
+        &grid,
+    );
 
     let base_pts: Vec<[f32; 2]> = points
         .iter()
@@ -1096,16 +1246,11 @@ fn vf_curve_view(
         })
         .collect();
 
-    shape = add_dashed_polyline(shape, &base_pts, 1.5, fg_secondary().alpha(0.65));
-    shape = shape.stroke(active_pts.clone(), 2.0, FG);
+    shape = add_dashed_polyline(shape, &base_pts, TRACE_W, fg_tertiary());
+    shape = chart_trace(shape, active_pts.clone());
 
-    for (idx, [cx, cy]) in active_pts.iter().enumerate() {
-        let is_sel = idx == sel;
-        let r = if is_sel { 6.0 } else { 4.5 };
-        let fill_col = if is_sel { good() } else { BG };
-        let ring = circle_pts(*cx, *cy, r, 16);
-        shape = shape.fill(ring.clone(), fill_col);
-        shape = shape.stroke(ring, 2.0, FG);
+    for (idx, point) in active_pts.iter().enumerate() {
+        shape = chart_point(shape, *point, idx == sel, raised());
     }
 
     let pts_for_drag = points.to_vec();
@@ -1136,19 +1281,14 @@ fn vf_curve_view(
         })
         .w_full()
         .h(VF_HEIGHT)
-        .radius(RADIUS_COVER)
-        .fill(BG)
+        .radius(RADIUS_SMALL)
         .motion(MOTION_OUT)
         .child(canvas(shape).w_full().h(VF_HEIGHT));
 
     if disabled {
         plot_overlay = plot_overlay.opacity(DISABLED_ALPHA);
     } else {
-        plot_overlay = plot_overlay
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hover(placeholder_fill())
-            .press(placeholder_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
+        plot_overlay = focus_rings(plot_overlay, RADIUS_SMALL)
             .on_drag(move |s: &mut AppState, d, _| {
                 if pts_for_drag.is_empty() {
                     return;
@@ -1309,37 +1449,27 @@ fn vf_curve_view(
 
     for (frac_idx, frac) in [0.0_f32, 0.5, 1.0].iter().enumerate() {
         let freq = (max_f as f32 - frac * (max_f - min_f) as f32).round() as i32;
-        let top = PAD_T + plot_h * frac - 6.0;
+        let top = PAD_T + plot_h * frac - AXIS_LABEL_DROP;
         plot_overlay = plot_overlay.child(
             el().key(format!("gpu-vf-y-{frac_idx}"))
-                .absolute(6.0, top.max(2.0))
+                .absolute(0.0, top.max(0.0))
                 .child(
                     text(format!("{freq}"))
-                        .font(type_detail())
-                        .color(fg_secondary()),
+                        .font(type_tabular(type_detail()))
+                        .color(fg_tertiary()),
                 ),
         );
     }
 
-    let x_labels = row()
-        .w_full()
-        .px(12.0)
-        .justify_between()
-        .child(
-            text(format!("{} mV", points[0].voltage_mv))
-                .font(type_detail())
-                .color(fg_secondary()),
-        )
-        .child(
-            text(format!("{} mV", points[points.len() / 2].voltage_mv))
-                .font(type_detail())
-                .color(fg_secondary()),
-        )
-        .child(
-            text(format!("{} mV", points[points.len() - 1].voltage_mv))
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
+    let x_labels = el().w_full().h(AXIS_ROW_H).children(
+        [0, points.len() / 2, points.len() - 1]
+            .into_iter()
+            .enumerate()
+            .map(|(i, at)| {
+                let mv = points[at].voltage_mv;
+                axis_label(format!("gpu-vf-x-{i}"), x_for_v(mv), format!("{mv} mV"))
+            }),
+    );
 
     let off_txt = if active.offset_mhz >= 0 {
         format!("+{}", active.offset_mhz)
@@ -1353,14 +1483,15 @@ fn vf_curve_view(
         if is_amd { "mV" } else { "MHz" }
     );
 
-    let mut meta_row = row()
-        .gap(CONTROL_GAP)
-        .center_y()
-        .child(text(meta_txt).font(type_detail()).color(fg_secondary()));
+    let mut meta_row = row().gap(CONTROL_GAP).center_y().child(
+        text(meta_txt)
+            .font(type_tabular(type_detail()))
+            .color(fg_secondary()),
+    );
     if !is_amd {
         meta_row = meta_row.child(
             Btn::quiet("gpu-vf-flatten", "Flatten right")
-                .compact()
+                .ground(Ground::Raised)
                 .disabled(disabled)
                 .on_press(move |s: &mut AppState| {
                     let idx = s.pc.gpu_tuning_ui.selected_vf_point;
@@ -1378,27 +1509,17 @@ fn vf_curve_view(
         col()
             .key("gpu-vf-curve")
             .w_full()
-            .pt(10.0)
-            .pb(4.0)
-            .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .gap(8.0)
-                    .child(
-                        text(if is_amd {
-                            "Voltage curve offset"
-                        } else {
-                            "Voltage curve"
-                        })
-                        .font(type_control())
-                        .color(FG),
-                    )
-                    .child(meta_row),
-            )
+            .pt(SECTION_GAP / 2.0)
+            .gap(CONTROL_GAP * 1.5)
+            .child(section_head(
+                if is_amd {
+                    "Voltage curve offset"
+                } else {
+                    "Voltage curve"
+                },
+                Some(meta_row),
+            ))
+            .children(changed.then(|| changed_mark("Changed from the applied curve")))
             .child(plot_overlay)
             .child(x_labels),
     )
@@ -1416,6 +1537,7 @@ fn fan_curve_view(
     zero_rpm: bool,
     needs_resident: bool,
     disabled: bool,
+    changed: bool,
 ) -> Option<El> {
     if points.is_empty() {
         return None;
@@ -1451,31 +1573,22 @@ fn fan_curve_view(
         PAD_T + plot_h - ((sp - min_s) as f32 / (max_s - min_s).max(1) as f32) * plot_h
     };
 
-    let mut shape = Shape::new().view_box(CURVE_WIDTH, FAN_HEIGHT);
-    for pct in [0, 25, 50, 75, 100] {
-        let y = y_for_s(pct);
-        shape = shape.line(
-            [FAN_PAD_L, y],
-            [CURVE_WIDTH - PAD_R, y],
-            1.0,
-            LineCap::Butt,
-            hairline(),
-        );
-    }
+    let grid: Vec<f32> = [0, 25, 50, 75, 100].into_iter().map(y_for_s).collect();
+    let mut shape = chart_grid(
+        Shape::new().view_box(CURVE_WIDTH, FAN_HEIGHT),
+        FAN_PAD_L,
+        CURVE_WIDTH - PAD_R,
+        &grid,
+    );
 
     let line_pts: Vec<[f32; 2]> = points
         .iter()
         .map(|p| [x_for_t(p.temp_c), y_for_s(p.speed_percent)])
         .collect();
-    shape = shape.stroke(line_pts.clone(), 2.0, FG);
+    shape = chart_trace(shape, line_pts.clone());
 
-    for (idx, [cx, cy]) in line_pts.iter().enumerate() {
-        let is_sel = idx == sel;
-        let r = if is_sel { 6.0 } else { 4.5 };
-        let fill_col = if is_sel { good() } else { BG };
-        let ring = circle_pts(*cx, *cy, r, 16);
-        shape = shape.fill(ring.clone(), fill_col);
-        shape = shape.stroke(ring, 2.0, FG);
+    for (idx, point) in line_pts.iter().enumerate() {
+        shape = chart_point(shape, *point, idx == sel, raised());
     }
 
     let pts_drag = points.to_vec();
@@ -1508,19 +1621,14 @@ fn fan_curve_view(
         })
         .w_full()
         .h(FAN_HEIGHT)
-        .radius(RADIUS_COVER)
-        .fill(BG)
+        .radius(RADIUS_SMALL)
         .motion(MOTION_OUT)
         .child(canvas(shape).w_full().h(FAN_HEIGHT));
 
     if disabled {
         plot_overlay = plot_overlay.opacity(DISABLED_ALPHA);
     } else {
-        plot_overlay = plot_overlay
-            .focus_ring(FOCUS_RING_WIDTH, FOCUS_RING_OFFSET, focus_ring_color())
-            .hover(placeholder_fill())
-            .press(placeholder_fill())
-            .hover_motion(MOTION_IN, MOTION_OUT)
+        plot_overlay = focus_rings(plot_overlay, RADIUS_SMALL)
             .on_drag(move |s: &mut AppState, d, _| {
                 if pts_drag.is_empty() {
                     return;
@@ -1632,56 +1740,61 @@ fn fan_curve_view(
     }
 
     for (i, pct) in [100, 50, 0].iter().enumerate() {
-        let top = y_for_s(*pct) - 6.0;
+        let top = y_for_s(*pct) - AXIS_LABEL_DROP;
         plot_overlay = plot_overlay.child(
             el().key(format!("gpu-fan-y-{i}"))
-                .absolute(6.0, top.max(2.0))
+                .absolute(0.0, top.max(0.0))
                 .child(
                     text(format!("{pct}%"))
-                        .font(type_detail())
-                        .color(fg_secondary()),
+                        .font(type_tabular(type_detail()))
+                        .color(fg_tertiary()),
                 ),
         );
     }
 
-    let mut x_labels = row().w_full().px(12.0).justify_between();
-    for pt in points {
-        x_labels = x_labels.child(
-            text(format!("{}°", pt.temp_c))
-                .font(type_detail())
-                .color(fg_secondary()),
-        );
-    }
+    let x_labels = el()
+        .w_full()
+        .h(AXIS_ROW_H)
+        .children(points.iter().enumerate().map(|(i, pt)| {
+            axis_label(
+                format!("gpu-fan-x-{i}"),
+                x_for_t(pt.temp_c),
+                format!("{}°", pt.temp_c),
+            )
+        }));
 
-    let mut meta = row().gap(CONTROL_GAP).center_y().flex_wrap().child(
+    let mut meta = row().gap(CONTROL_GAP * 1.5).center_y().flex_wrap().child(
         text(format!("{} °C → {}%", active.temp_c, active.speed_percent))
-            .font(type_detail())
+            .font(type_tabular(type_detail()))
             .color(fg_secondary()),
     );
     if fan_count > 1 {
-        let channels = (0..(fan_count as usize)).map(|idx| {
-            Chip::new(
-                format!("gpu-fan-ch-{idx}"),
-                format!("Fan {}", idx + 1),
-                selected_fan == idx,
-            )
-            .disabled(disabled)
-            .on_press(move |s: &mut AppState| {
-                s.pc.gpu_tuning_ui.selected_fan = idx;
-            })
-        });
-        meta = meta.child(chip_row(channels));
+        let mut channels = Segmented::new(
+            "gpu-fan-ch",
+            "Fan",
+            selected_fan.to_string(),
+            |s: &mut AppState, value, _| {
+                if let Ok(idx) = value.parse() {
+                    s.pc.gpu_tuning_ui.selected_fan = idx;
+                }
+            },
+        )
+        .ground(Ground::Raised)
+        .disabled(disabled);
+        for idx in 0..(fan_count as usize) {
+            channels = channels.option(idx.to_string(), format!("Fan {}", idx + 1));
+        }
+        meta = meta.child(channels.build());
     }
     if supports_zero_rpm {
         let next_zero = !zero_rpm;
         meta = meta.child(
             row()
-                .gap(6.0)
+                .gap(CONTROL_GAP)
                 .center_y()
                 .child(text("Zero RPM").font(type_detail()).color(fg_secondary()))
                 .child(
                     Switch::new("gpu-fan-zero-rpm", "Zero RPM", zero_rpm)
-                        .compact()
                         .disabled(disabled)
                         .on_press(move |s: &mut AppState| {
                             if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
@@ -1695,19 +1808,10 @@ fn fan_curve_view(
     let mut box_el = col()
         .key("gpu-fan-curve")
         .w_full()
-        .pt(10.0)
-        .pb(4.0)
-        .gap(8.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
-                .gap(8.0)
-                .child(text("Fan curve").font(type_control()).color(FG))
-                .child(meta),
-        )
+        .pt(SECTION_GAP / 2.0)
+        .gap(CONTROL_GAP * 1.5)
+        .child(section_head("Fan curve", Some(meta)))
+        .children(changed.then(|| changed_mark("Changed from the applied curve")))
         .child(plot_overlay)
         .child(x_labels);
 
@@ -1715,7 +1819,7 @@ fn fan_curve_view(
         box_el = box_el.child(
             text("Software fan curves stay active while Exo is open; automatic fan control restores when Exo closes.")
                 .font(type_detail())
-                .color(fg_secondary())
+                .color(fg_tertiary())
                 .w_full()
                 .wrap(),
         );
@@ -1741,11 +1845,8 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
     let mut box_el = col()
         .key("gpu-tune-test-box")
         .w_full()
-        .px(12.0)
-        .py(10.0)
-        .gap(8.0)
-        .radius(RADIUS_COVER)
-        .fill(placeholder_fill());
+        .pt(ROW_PAD_Y)
+        .gap(CONTROL_GAP);
     if test.running {
         let step_lbl = test
             .current_step
@@ -1756,10 +1857,10 @@ fn test_progress_box(test: &GpuStabilityProgress) -> Option<El> {
                 row()
                     .w_full()
                     .justify_between()
-                    .child(text(step_lbl).font(type_detail()).color(FG))
+                    .child(text(step_lbl).font(type_row_title()).color(FG))
                     .child(
                         text(format!("{}/{} s", test.elapsed_sec, test.total_sec))
-                            .font(type_detail())
+                            .font(type_tabular(type_detail()))
                             .color(fg_secondary()),
                     ),
             )
@@ -1795,11 +1896,11 @@ pub(crate) fn view(s: &AppState) -> El {
     let waiver_needed = needs_waiver(caps);
     let testing = state.test.running;
     let disabled = controls_disabled(state, draft) || ui.busy || ui.waiver_busy;
+    let applied = draft_from_state(state);
 
     let mut root = col()
         .key("gpu-manual-tuning")
         .w_full()
-        .gap(10.0)
         .child(status_header(state));
 
     if locked {
@@ -1815,30 +1916,47 @@ pub(crate) fn view(s: &AppState) -> El {
             .as_deref()
             .map(plain_tuning_note)
             .or_else(|| caps.persistence_note.as_deref().map(plain_tuning_note));
-        let is_manual = draft.mode == "manual";
         let state_is_manual = state.mode == "manual";
         let mode_disabled = testing || ui.busy || ui.waiver_busy;
-        let mode_ctrl = chip_row([
-            Chip::new("gpu-tune-mode-auto", "Auto", !is_manual)
-                .disabled(mode_disabled)
-                .on_press(move |s: &mut AppState| {
+        let mode_ctrl = Segmented::new(
+            "gpu-tune-mode",
+            "Tuning mode",
+            draft.mode.clone(),
+            move |s: &mut AppState, value, _| {
+                if value == "auto" {
                     s.pc.gpu_tuning_ui.clear_drags();
-                    if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                        d.mode = "auto".into();
-                    }
-                    if state_is_manual {
-                        s.gpu_tuning_reset();
-                    }
-                }),
-            Chip::new("gpu-tune-mode-manual", "Manual", is_manual)
-                .disabled(mode_disabled)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                        d.mode = "manual".into();
-                    }
-                }),
-        ]);
-        root = root.child(menu_row("Tuning mode", mode_detail, None, mode_ctrl));
+                }
+                if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
+                    d.mode = value.to_string();
+                }
+                if value == "auto" && state_is_manual {
+                    s.gpu_tuning_reset();
+                }
+            },
+        )
+        .option("auto", "Auto")
+        .option("manual", "Manual")
+        .ground(Ground::Raised)
+        .disabled(mode_disabled)
+        .build();
+        let mode_changed = (draft.mode != applied.mode).then(|| {
+            format!(
+                "Changed from {}",
+                if applied.mode == "manual" {
+                    "Manual"
+                } else {
+                    "Auto"
+                }
+            )
+        });
+        root = root.child(
+            ListRow::new("Tuning mode")
+                .open()
+                .detail(mode_detail)
+                .changed(mode_changed)
+                .control(mode_ctrl)
+                .build(),
+        );
 
         if waiver_needed {
             let waiver_copy = caps.waiver_text.clone().unwrap_or_else(|| {
@@ -1848,14 +1966,11 @@ pub(crate) fn view(s: &AppState) -> El {
                 col()
                     .key("gpu-tune-waiver")
                     .w_full()
-                    .px(14.0)
-                    .py(12.0)
-                    .gap(10.0)
-                    .radius(RADIUS_COVER)
-                    .fill(placeholder_fill())
+                    .py(ROW_PAD_Y)
+                    .gap(CONTROL_GAP * 1.5)
                     .child(
                         text(waiver_copy)
-                            .font(type_detail())
+                            .font(type_body())
                             .color(fg_secondary())
                             .w_full()
                             .wrap(),
@@ -1863,7 +1978,6 @@ pub(crate) fn view(s: &AppState) -> El {
                     .child(
                         row().w_full().justify_end().child(
                             Btn::primary("gpu-tune-waiver-accept", "I understand. Unlock tuning")
-                                .compact()
                                 .busy(ui.waiver_busy)
                                 .disabled(ui.busy)
                                 .on_press(|s: &mut AppState| s.gpu_tuning_accept_waiver()),
@@ -1879,111 +1993,104 @@ pub(crate) fn view(s: &AppState) -> El {
                 "MHz"
             };
             let amd_power_signed = caps.vendor == "amd";
-            let sliders: Vec<Option<El>> = vec![
+            let dragging = ui.dragging_slider;
+            let slider = |key: &'static str,
+                          label: &'static str,
+                          range: &GpuTuningRange,
+                          value: Option<i32>,
+                          was: Option<i32>,
+                          unit: &'static str,
+                          signed: bool,
+                          set: fn(&mut GpuManualProfile, i32)| {
                 range_slider_row(
+                    SliderRow {
+                        key,
+                        label,
+                        range,
+                        value,
+                        applied: was,
+                        unit,
+                        signed,
+                        disabled,
+                        dragging: dragging == Some(key),
+                    },
+                    move |s: &mut AppState, v| {
+                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
+                            set(d, v);
+                        }
+                    },
+                )
+            };
+            let sliders: Vec<Option<El>> = vec![
+                slider(
                     "coreClockOffsetMhz",
                     "Core clock offset",
                     &caps.core_clock_offset_mhz,
                     draft.core_clock_offset_mhz,
+                    applied.core_clock_offset_mhz,
                     "MHz",
                     true,
-                    disabled,
-                    ui.dragging_slider == Some("coreClockOffsetMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.core_clock_offset_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.core_clock_offset_mhz = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "coreMinClockMhz",
                     "GPU min clock",
                     &caps.core_min_clock_mhz,
                     draft.core_min_clock_mhz,
+                    applied.core_min_clock_mhz,
                     "MHz",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("coreMinClockMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.core_min_clock_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.core_min_clock_mhz = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "coreMaxClockMhz",
                     "GPU max clock",
                     &caps.core_max_clock_mhz,
                     draft.core_max_clock_mhz,
+                    applied.core_max_clock_mhz,
                     "MHz",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("coreMaxClockMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.core_max_clock_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.core_max_clock_mhz = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "voltageMv",
                     "GPU voltage",
                     &caps.voltage_mv,
                     draft.voltage_mv,
+                    applied.voltage_mv,
                     "mV",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("voltageMv"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.voltage_mv = Some(v);
-                        }
-                    },
+                    |d, v| d.voltage_mv = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "voltageOffsetMv",
                     "Voltage offset",
                     &caps.voltage_offset_mv,
                     draft.voltage_offset_mv,
+                    applied.voltage_offset_mv,
                     "mV",
                     true,
-                    disabled,
-                    ui.dragging_slider == Some("voltageOffsetMv"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.voltage_offset_mv = Some(v);
-                        }
-                    },
+                    |d, v| d.voltage_offset_mv = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "memoryClockOffsetMhz",
                     "Memory clock offset",
                     &caps.memory_clock_offset_mhz,
                     draft.memory_clock_offset_mhz,
+                    applied.memory_clock_offset_mhz,
                     "MHz",
                     true,
-                    disabled,
-                    ui.dragging_slider == Some("memoryClockOffsetMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.memory_clock_offset_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.memory_clock_offset_mhz = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "memoryMaxClockMhz",
                     "VRAM clock limit",
                     &caps.memory_max_clock_mhz,
                     draft.memory_max_clock_mhz,
+                    applied.memory_max_clock_mhz,
                     vram_unit,
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("memoryMaxClockMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.memory_max_clock_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.memory_max_clock_mhz = Some(v),
                 ),
             ];
             for item in sliders.into_iter().flatten() {
@@ -1995,86 +2102,77 @@ pub(crate) fn view(s: &AppState) -> El {
                     .memory_timing_level
                     .as_deref()
                     .or_else(|| caps.memory_timing_levels.first().map(String::as_str))
-                    .unwrap_or("");
-                let pills = chip_row(caps.memory_timing_levels.iter().enumerate().map(
-                    |(idx, level)| {
-                        let lv = level.clone();
-                        Chip::new(
-                            format!("gpu-mem-timing-{idx}"),
-                            level.clone(),
-                            current_lvl == level,
-                        )
-                        .disabled(disabled)
-                        .on_press(move |s: &mut AppState| {
-                            if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                                d.memory_timing_level = Some(lv.clone());
-                            }
-                        })
+                    .unwrap_or("")
+                    .to_string();
+                let levels = caps.memory_timing_levels.clone();
+                let mut timing = Segmented::new(
+                    "gpu-mem-timing",
+                    "Memory timing",
+                    current_lvl,
+                    |s: &mut AppState, value, _| {
+                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
+                            d.memory_timing_level = Some(value.to_string());
+                        }
                     },
-                ));
-                root = root.child(menu_row("Memory timing", None, None, pills));
+                )
+                .ground(Ground::Raised)
+                .disabled(disabled);
+                for level in &levels {
+                    timing = timing.option(level.clone(), level.clone());
+                }
+                let was = (draft.memory_timing_level != applied.memory_timing_level)
+                    .then(|| applied.memory_timing_level.clone())
+                    .flatten()
+                    .map(|was| format!("Changed from {was}"));
+                root = root.child(
+                    ListRow::new("Memory timing")
+                        .open()
+                        .changed(was)
+                        .control(timing.build())
+                        .build(),
+                );
             }
 
             let tail_sliders: Vec<Option<El>> = vec![
-                range_slider_row(
+                slider(
                     "powerLimitPercent",
                     "Power limit",
                     &caps.power_limit_percent,
                     draft.power_limit_percent,
+                    applied.power_limit_percent,
                     "%",
                     amd_power_signed,
-                    disabled,
-                    ui.dragging_slider == Some("powerLimitPercent"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.power_limit_percent = Some(v);
-                        }
-                    },
+                    |d, v| d.power_limit_percent = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "powerLimitWatts",
                     "Power limit",
                     &caps.power_limit_watts,
                     draft.power_limit_watts,
+                    applied.power_limit_watts,
                     "W",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("powerLimitWatts"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.power_limit_watts = Some(v);
-                        }
-                    },
+                    |d, v| d.power_limit_watts = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "tempLimitC",
                     "Temperature limit",
                     &caps.temp_limit_c,
                     draft.temp_limit_c,
+                    applied.temp_limit_c,
                     "°C",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("tempLimitC"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.temp_limit_c = Some(v);
-                        }
-                    },
+                    |d, v| d.temp_limit_c = Some(v),
                 ),
-                range_slider_row(
+                slider(
                     "clockLockMhz",
                     "Maximum clock limit",
                     &caps.clock_lock_mhz,
                     draft.clock_lock_mhz,
+                    applied.clock_lock_mhz,
                     "MHz",
                     false,
-                    disabled,
-                    ui.dragging_slider == Some("clockLockMhz"),
-                    |s, v| {
-                        if let Some(ref mut d) = s.pc.gpu_tuning_ui.draft {
-                            d.clock_lock_mhz = Some(v);
-                        }
-                    },
+                    |d, v| d.clock_lock_mhz = Some(v),
                 ),
             ];
             for item in tail_sliders.into_iter().flatten() {
@@ -2091,9 +2189,14 @@ pub(crate) fn view(s: &AppState) -> El {
                 } else {
                     &caps.core_clock_offset_mhz
                 };
-                if let Some(vf_el) =
-                    vf_curve_view(vf_pts, offset_range, is_amd, ui.selected_vf_point, disabled)
-                {
+                if let Some(vf_el) = vf_curve_view(
+                    vf_pts,
+                    offset_range,
+                    is_amd,
+                    ui.selected_vf_point,
+                    disabled,
+                    vf_points_differ(Some(vf_pts), applied.vf_curve.as_deref()),
+                ) {
                     root = root.child(vf_el);
                 }
             }
@@ -2111,6 +2214,7 @@ pub(crate) fn view(s: &AppState) -> El {
                     draft.zero_rpm == Some(true),
                     caps.needs_resident_for_fan_curve,
                     disabled,
+                    fan_points_differ(draft, &applied, caps.fan_count),
                 ) {
                     root = root.child(fan_el);
                 }
@@ -2131,7 +2235,7 @@ pub(crate) fn view(s: &AppState) -> El {
         } else {
             "Find my undervolt"
         };
-        let dur_60 = ui.duration != "5m";
+        let duration = if ui.duration == "5m" { "5m" } else { "60s" };
         let dur_disabled = testing || waiver_needed || ui.busy || ui.waiver_busy;
         let test_disabled = waiver_needed
             || ui.busy
@@ -2142,21 +2246,24 @@ pub(crate) fn view(s: &AppState) -> El {
             .gap(CONTROL_GAP)
             .center_y()
             .flex_wrap()
-            .child(chip_row([
-                Chip::new("gpu-tune-dur-60s", "60 s", dur_60)
-                    .disabled(dur_disabled)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.gpu_tuning_ui.duration = "60s".into();
-                    }),
-                Chip::new("gpu-tune-dur-5m", "5 min", !dur_60)
-                    .disabled(dur_disabled)
-                    .on_press(|s: &mut AppState| {
-                        s.pc.gpu_tuning_ui.duration = "5m".into();
-                    }),
-            ]))
+            .child(
+                Segmented::new(
+                    "gpu-tune-dur",
+                    "Test length",
+                    duration,
+                    |s: &mut AppState, value, _| {
+                        s.pc.gpu_tuning_ui.duration = value.to_string();
+                    },
+                )
+                .option("60s", "60 s")
+                .option("5m", "5 min")
+                .ground(Ground::Raised)
+                .disabled(dur_disabled)
+                .build(),
+            )
             .child(
                 Btn::quiet("gpu-tune-test", test_label)
-                    .compact()
+                    .ground(Ground::Raised)
                     .disabled(test_disabled)
                     .on_press(|s: &mut AppState| s.gpu_tuning_toggle_test()),
             );
@@ -2168,7 +2275,7 @@ pub(crate) fn view(s: &AppState) -> El {
                 || (testing && state.test.kind != "undervolt");
             left_actions = left_actions.child(
                 Btn::quiet("gpu-tune-undervolt", uv_label)
-                    .compact()
+                    .ground(Ground::Raised)
                     .disabled(uv_disabled)
                     .on_press(|s: &mut AppState| s.gpu_tuning_toggle_undervolt()),
             );
@@ -2177,9 +2284,13 @@ pub(crate) fn view(s: &AppState) -> El {
         let mut right_actions = row().gap(CONTROL_GAP).center_y().flex_wrap();
         if state.paused_after_crash && state.can_reapply {
             let reapply_disabled = waiver_needed || testing || ui.busy || ui.waiver_busy;
-            right_actions = right_actions.child(
+            let reapply = if pending_changes(state, draft) == 0 {
                 Btn::primary("gpu-tune-reapply", "Re-apply")
-                    .compact()
+            } else {
+                Btn::quiet("gpu-tune-reapply", "Re-apply").ground(Ground::Raised)
+            };
+            right_actions = right_actions.child(
+                reapply
                     .disabled(reapply_disabled)
                     .on_press(|s: &mut AppState| s.gpu_tuning_reapply()),
             );
@@ -2190,36 +2301,28 @@ pub(crate) fn view(s: &AppState) -> El {
             "Reset"
         };
         let reset_disabled = waiver_needed || testing || ui.busy || ui.waiver_busy;
-        right_actions = right_actions
-            .child(
-                Btn::destructive("gpu-tune-reset", reset_label)
-                    .compact()
-                    .disabled(reset_disabled)
-                    .on_press(|s: &mut AppState| {
-                        if s.pc.gpu_tuning_ui.armed_reset {
-                            s.gpu_tuning_reset();
-                        } else {
-                            s.pc.gpu_tuning_ui.armed_reset = true;
-                        }
-                    }),
-            )
-            .child(
-                Btn::primary("gpu-tune-apply", "Apply")
-                    .compact()
-                    .disabled(disabled)
-                    .on_press(|s: &mut AppState| s.gpu_tuning_apply()),
-            );
+        right_actions = right_actions.child(
+            Btn::destructive("gpu-tune-reset", reset_label)
+                .ground(Ground::Raised)
+                .disabled(reset_disabled)
+                .on_press(|s: &mut AppState| {
+                    if s.pc.gpu_tuning_ui.armed_reset {
+                        s.gpu_tuning_reset();
+                    } else {
+                        s.pc.gpu_tuning_ui.armed_reset = true;
+                    }
+                }),
+        );
 
         root = root.child(
             row()
                 .key("gpu-tune-actions")
                 .w_full()
-                .pt(8.0)
-                .gap(8.0)
+                .pt(SECTION_GAP / 2.0)
+                .gap(CONTROL_GAP)
                 .justify_between()
                 .center_y()
                 .flex_wrap()
-                .border_sides([1.0, 0.0, 0.0, 0.0], hairline())
                 .motion(MOTION_OUT)
                 .child(left_actions)
                 .child(right_actions),
@@ -2235,7 +2338,8 @@ pub(crate) fn view(s: &AppState) -> El {
                 .font(type_detail())
                 .color(bad())
                 .w_full()
-                .wrap(),
+                .wrap()
+                .pt(CONTROL_GAP),
         );
     }
 

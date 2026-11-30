@@ -541,12 +541,13 @@ impl AppState {
                                         } else if fan_ok {
                                             (
                                                 AutoTuneStageStatus::Done,
-                                                "Exo power plan, Autopilot, Power guard & automatic GPU fans on".into(),
+                                                "Exo power plan, Autopilot, Power guard and automatic GPU fans on".into(),
                                             )
                                         } else {
                                             (
                                                 AutoTuneStageStatus::Done,
-                                                "Exo power plan, Autopilot & Power guard on".into(),
+                                                "Exo power plan, Autopilot and Power guard on"
+                                                    .into(),
                                             )
                                         }
                                     }
@@ -625,7 +626,8 @@ impl AppState {
                             if problems.is_empty() {
                                 (
                                     AutoTuneStageStatus::Done,
-                                    "Driver profile, best refresh & output scaling applied".into(),
+                                    "Driver profile, best refresh and output scaling applied"
+                                        .into(),
                                 )
                             } else {
                                 (AutoTuneStageStatus::Warn, problems.join(" · "))
@@ -750,12 +752,12 @@ impl AppState {
                             } else if needs_restart {
                                 (
                                     AutoTuneStageStatus::Done,
-                                    "Windows, interrupts, network, game priority & overlays tuned (restart to finish)".into(),
+                                    "Windows, interrupts, network, game priority and overlays tuned (restart to finish)".into(),
                                 )
                             } else {
                                 (
                                     AutoTuneStageStatus::Done,
-                                    "Windows, interrupts, network, game priority & overlays tuned"
+                                    "Windows, interrupts, network, game priority and overlays tuned"
                                         .into(),
                                 )
                             }
@@ -943,7 +945,7 @@ impl AppState {
                             } else {
                                 (
                                     AutoTuneStageStatus::Done,
-                                    "Graphics & chipset drivers up to date".into(),
+                                    "Graphics and chipset drivers up to date".into(),
                                 )
                             }
                         }
