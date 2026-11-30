@@ -276,6 +276,7 @@ pub enum PcPartMenu {
     Fps,
     Sessions,
     NetworkReview,
+    CpuTuning,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -584,6 +585,7 @@ pub struct SettingsAndPcState {
     pub bios_error: Option<String>,
     pub board_restart_error: Option<(String, String)>,
     pub armed_confirm: Option<String>,
+    pub sheet_return: Option<(PcPartMenu, &'static str)>,
     pub autopilot_expanded_report: Option<String>,
     pub autopilot_error: Option<String>,
     pub network_busy: Option<String>,
@@ -1017,6 +1019,7 @@ impl SettingsAndPcState {
             bios_error: None,
             board_restart_error: None,
             armed_confirm: None,
+            sheet_return: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
             network_busy: None,
@@ -1566,6 +1569,7 @@ impl SettingsAndPcState {
             bios_error: None,
             board_restart_error: None,
             armed_confirm: None,
+            sheet_return: None,
             autopilot_expanded_report: None,
             autopilot_error: None,
             network_busy: None,

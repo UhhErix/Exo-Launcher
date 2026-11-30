@@ -1219,7 +1219,7 @@ fn page_header_lays_out_the_compact_title_once_content_scrolls_under_it() {
 #[test]
 fn gallery_emits_no_border_outside_rings_and_dividers() {
     for ground in [GalleryGround::Void, GalleryGround::Art] {
-        let rt = gallery_runtime(ground, (1920, 1600));
+        let rt = gallery_runtime(ground, (1920, 1720));
         for key in [
             "g-open-warning",
             "g-live-metric",
@@ -1295,7 +1295,7 @@ fn render_kit_gallery() {
         (GalleryGround::Void, "kit-gallery-void"),
         (GalleryGround::Art, "kit-gallery-art"),
     ] {
-        for size in [(1920u32, 1200u32), (1920, 1600)] {
+        for size in [(1920u32, 1200u32), (1920, 1720)] {
             let mut g = Gallery::new(ground);
             g.height = size.1 as f32;
             g.art = if ground == GalleryGround::Art {

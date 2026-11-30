@@ -267,7 +267,7 @@ fn home() -> AppState {
         ok: true,
         parts: vec![
             exo_rpc::TunePart {
-                id: "gpu".into(),
+                id: "nvidia".into(),
                 state: "ready".into(),
                 minutes: 15.0,
                 ..Default::default()
@@ -587,7 +587,7 @@ fn checking() -> AppState {
     s.pc.hw_sensors_ui.busy = true;
     s.pc.drivers_error = Some("Windows Update is busy. Try again in a few minutes.".into());
     s.pc.tune_errors.insert(
-        "gpu".into(),
+        "nvidia".into(),
         "The test didn’t start. Close running games and try again.".into(),
     );
     if let Some(ref mut tune) = s.pc.auto_tune {
@@ -735,6 +735,7 @@ fn render_stage() {
         ("sheet-network", PcPartMenu::NetworkReview),
         ("sheet-display", PcPartMenu::Display),
         ("sheet-tuning", PcPartMenu::Graphics),
+        ("sheet-cpu-tuning", PcPartMenu::CpuTuning),
     ] {
         sheet.shot(name, move || menu(which), none);
     }

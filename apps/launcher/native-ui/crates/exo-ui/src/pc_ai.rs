@@ -258,7 +258,7 @@ pub(crate) fn part_facts(s: &AppState, menu: PcPartMenu) -> PartFacts {
     };
     let mut rows: Vec<(&'static str, String)> = Vec::new();
     match menu {
-        PcPartMenu::Cpu => {
+        PcPartMenu::Cpu | PcPartMenu::CpuTuning => {
             if let Some(m) = some(about.and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))) {
                 rows.push(("Model", m));
             }
@@ -659,6 +659,7 @@ pub(crate) fn toggle_part_menu(s: &mut AppState, menu: PcPartMenu, tx: &mut rune
     let opening = s.pc.part_menu != Some(menu);
     s.pc.part_menu = if opening { Some(menu) } else { None };
     s.pc.armed_confirm = None;
+    s.pc.sheet_return = None;
     if opening {
         tx.focus("pc-part-menu-close", false);
         if matches!(menu, PcPartMenu::Graphics | PcPartMenu::GpuLive) {
@@ -667,6 +668,13 @@ pub(crate) fn toggle_part_menu(s: &mut AppState, menu: PcPartMenu, tx: &mut rune
             s.refresh_hdr_state();
         }
     }
+}
+
+fn open_tune_sheet(s: &mut AppState, menu: PcPartMenu, opener: &'static str, tx: &mut rune::Tx) {
+    s.disarm_confirm();
+    s.pc.part_menu = None;
+    toggle_part_menu(s, menu, tx);
+    s.pc.sheet_return = Some((menu, opener));
 }
 
 pub(crate) fn friendly_display_name(raw: &str, index: usize, total: usize) -> String {
@@ -714,9 +722,7 @@ fn metric_cell(
     bindings: &LiveTileBindings,
     menu: PcPartMenu,
 ) -> El {
-    let open = s.pc.part_menu == Some(menu)
-        || (menu == PcPartMenu::GpuLive && s.pc.part_menu == Some(PcPartMenu::Graphics))
-        || (menu == PcPartMenu::DisplayLive && s.pc.part_menu == Some(PcPartMenu::Display));
+    let open = s.pc.part_menu == Some(menu);
     let waiting = bindings.metric.value.get().as_ref() == "—";
     let mut metric = Metric::live(title, &bindings.metric)
         .key(key)
@@ -1380,30 +1386,102 @@ fn state_word(key: String, word: &str, tone: Tone) -> El {
         })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TunePlace {
+    Home,
+    Sheet,
+}
+
+fn tune_part_name(s: &AppState, id: &str) -> String {
+    let about = s.pc.system_about.as_ref();
+    if id == "ryzen" {
+        about
+            .and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))
+            .unwrap_or("Processor")
+    } else {
+        s.pc.gpu_profile
+            .as_ref()
+            .and_then(|p| p.gpu.as_deref())
+            .or(s.pc.gpu_short_name.as_deref())
+            .or_else(|| about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref())))
+            .unwrap_or("Graphics")
+    }
+    .to_string()
+}
+
+fn tune_row(s: &AppState, part: &TunePart, place: TunePlace) -> El {
+    auto_tune_hardware_row(
+        part,
+        tune_part_name(s, &part.id),
+        s.pc.tune_errors.get(&part.id),
+        s.armed_confirm.as_ref().map(|(k, _)| k.as_str()),
+        place,
+        part.id == "ryzen" || crate::gpu_tuning::pending_bar(s).is_none(),
+    )
+}
+
+pub(crate) fn tune_sheet_row(s: &AppState, cpu: bool) -> Option<El> {
+    let parts = &s.pc.auto_tune.as_ref()?.parts;
+    let part = parts.iter().find(|p| (p.id == "ryzen") == cpu)?;
+    Some(tune_row(s, part, TunePlace::Sheet))
+}
+
 fn auto_tune_hardware_row(
     part: &TunePart,
     name: String,
     error: Option<&String>,
     armed: Option<&str>,
+    place: TunePlace,
+    may_lead: bool,
 ) -> El {
     let is_cpu = part.id == "ryzen";
+    let (own, at) = match place {
+        TunePlace::Home => ("ai", ""),
+        TunePlace::Sheet => ("sheet", "sheet-"),
+    };
     let role_label = if is_cpu {
         "CPU undervolt (Curve Optimizer)"
     } else {
         "GPU overclock and undervolt"
     };
-    let tune_label = if is_cpu { "Tune, CPU" } else { "Tune, GPU" };
     let ready = matches!(part.state.as_str(), "ready" | "crashed");
     let part_id = part.id.clone();
 
     let mut actions = row().gap(CONTROL_GAP).center_y();
     if let Some((badge_word, _, badge_tone)) = tune_part_state_info(part) {
         actions = actions.child(
-            state_word(format!("tune-state-{}", part.id), badge_word, badge_tone)
-                .mr(CONTROL_GAP - 2.0),
+            state_word(
+                format!("{at}tune-state-{}", part.id),
+                badge_word,
+                badge_tone,
+            )
+            .mr(CONTROL_GAP - 2.0),
         );
     }
-    if ready {
+    let tune_key = format!("{own}-tune-{}", if is_cpu { "cpu" } else { "gpu" });
+    if ready && place == TunePlace::Home {
+        let blocked = part.blocked.is_some();
+        let (menu, opener, label) = if is_cpu {
+            (PcPartMenu::CpuTuning, "ai-tune-cpu", "Tune, CPU")
+        } else {
+            (PcPartMenu::Graphics, "ai-tune-gpu", "Tune, GPU")
+        };
+        let mut btn = Btn::quiet(tune_key, "Tune")
+            .aria_label(label)
+            .disabled(blocked)
+            .on_press_tx(move |s: &mut AppState, tx| open_tune_sheet(s, menu, opener, tx));
+        if !blocked {
+            btn = btn.on_key(move |s: &mut AppState, ev, tx| {
+                if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() {
+                    open_tune_sheet(s, menu, opener, tx);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        actions = actions.child(btn);
+    } else if ready {
         let blocked = part.blocked.is_some();
         let confirm_key = format!("tune:{}", part.id);
         let is_armed = armed == Some(confirm_key.as_str());
@@ -1419,11 +1497,16 @@ fn auto_tune_hardware_row(
         let ck = confirm_key.clone();
         let pid_key = part_id.clone();
         let ck_key = confirm_key;
-        let tune_key = format!("ai-tune-{}", if is_cpu { "cpu" } else { "gpu" });
-        let mut btn = if is_armed {
+        let mut btn = if is_armed && may_lead {
+            Btn::primary(tune_key, armed_lbl)
+        } else if is_armed {
             Btn::quiet(tune_key, armed_lbl)
         } else {
-            Btn::quiet(tune_key, "Tune").aria_label(tune_label)
+            Btn::quiet(tune_key, "Start test").aria_label(if is_cpu {
+                "Start test, CPU"
+            } else {
+                "Start test, GPU"
+            })
         }
         .disabled(blocked)
         .on_press_tx(move |s: &mut AppState, tx| {
@@ -1455,7 +1538,7 @@ fn auto_tune_hardware_row(
         let pid = part_id.clone();
         let pid_key = part_id.clone();
         actions = actions.child(
-            Btn::quiet(format!("tune-stop-{}", part.id), "Stop")
+            Btn::quiet(format!("{at}tune-stop-{}", part.id), "Stop")
                 .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "stop"))
                 .on_key(move |s: &mut AppState, ev, _| {
                     if ev.key == rune::Key::Enter && ev.mods == rune::Mods::default() {
@@ -1469,7 +1552,7 @@ fn auto_tune_hardware_row(
     } else if part.can_undo {
         let pid = part_id.clone();
         actions = actions.child(
-            Btn::quiet(format!("tune-undo-{}", part.id), "Undo")
+            Btn::quiet(format!("{at}tune-undo-{}", part.id), "Undo")
                 .on_press(move |s: &mut AppState| s.run_system_tune_action(&pid, "undo")),
         );
     }
@@ -1494,10 +1577,10 @@ fn auto_tune_hardware_row(
                 .w_full()
                 .mt(CONTROL_GAP)
                 .gap(CONTROL_GAP)
-                .child(activity_bar(done_share).key(format!("tune-progress-{}", part.id)))
+                .child(activity_bar(done_share).key(format!("{at}tune-progress-{}", part.id)))
                 .child(
                     text(lbl.clone())
-                        .key(format!("tune-progress-text-{}-{lbl}", part.id))
+                        .key(format!("{at}tune-progress-text-{}-{lbl}", part.id))
                         .transition(swap())
                         .font(type_detail())
                         .color(fg_secondary()),
@@ -1522,7 +1605,7 @@ fn auto_tune_hardware_row(
         below = Some(
             col().w_full().mt(CONTROL_GAP).child(
                 text("CPU undervolting isn’t available on this PC without a signed sensor driver. Graphics tuning and Windows optimizations still work.")
-                    .key(format!("tune-needs-driver-{}", part.id))
+                    .key(format!("{at}tune-needs-driver-{}", part.id))
                     .font(type_detail())
                     .color(fg_secondary())
                     .w_full()
@@ -1539,7 +1622,7 @@ fn auto_tune_hardware_row(
 
     ListRow::new(role_label)
         .open()
-        .key(format!("ai-part-{}", part.id))
+        .key(format!("{own}-part-{}", part.id))
         .detail(Some(name))
         .warning(warning)
         .error(error.cloned())
@@ -2200,18 +2283,6 @@ fn autopilot_status(s: &AppState) -> El {
 }
 
 fn auto_tune_section_view(s: &AppState) -> El {
-    let about = s.pc.system_about.as_ref();
-    let cpu_name = about
-        .and_then(|a| a.processor.as_deref().or(a.cpu.as_deref()))
-        .unwrap_or("Processor");
-    let gpu_name =
-        s.pc.gpu_profile
-            .as_ref()
-            .and_then(|p| p.gpu.as_deref())
-            .or(s.pc.gpu_short_name.as_deref())
-            .or_else(|| about.and_then(|a| a.graphics.as_deref().or(a.gpu.as_deref())))
-            .unwrap_or("Graphics");
-
     let pending = count_pending_auto_tune(&s.pc, &s.settings);
     let is_complete = !s.pc.auto_tune_running
         && (s.pc.auto_tune_completed_at.is_some()
@@ -2338,17 +2409,7 @@ fn auto_tune_section_view(s: &AppState) -> El {
         let mut parts: Vec<&TunePart> = tune.parts.iter().collect();
         parts.sort_by_key(|p| p.id == "ryzen");
         for part in parts {
-            let name = if part.id == "ryzen" {
-                cpu_name.to_string()
-            } else {
-                gpu_name.to_string()
-            };
-            section = section.child(auto_tune_hardware_row(
-                part,
-                name,
-                s.pc.tune_errors.get(&part.id),
-                s.armed_confirm.as_ref().map(|(k, _)| k.as_str()),
-            ));
+            section = section.child(tune_row(s, part, TunePlace::Home));
         }
     }
 
@@ -2498,6 +2559,11 @@ fn shaders_section_view(s: &AppState, scale: f32) -> El {
         );
     }
 
+    let preparing_left =
+        s.pc.shader_games
+            .iter()
+            .any(|g| g.state != "prepared" && g.state != "running");
+    let mut compile_idle = false;
     let mut actions = row().gap(CONTROL_GAP).center_y();
     if board.present {
         actions = actions.child(
@@ -2558,9 +2624,10 @@ fn shaders_section_view(s: &AppState, scale: f32) -> El {
                 ready_ids,
                 can_start_queue,
             } => {
+                compile_idle = ready_ids.is_empty() && !can_start_queue && !preparing_left;
                 actions = actions.child(
                     Btn::quiet("shaders-compile", "Compile")
-                        .disabled(disabled)
+                        .disabled(disabled || compile_idle)
                         .on_press(move |s: &mut AppState| {
                             if !ready_ids.is_empty() || can_start_queue {
                                 let mut steps = Vec::new();
@@ -2603,6 +2670,8 @@ fn shaders_section_view(s: &AppState, scale: f32) -> El {
         ShaderSummaryView::None => None,
     };
 
+    let says_why = summary.is_some()
+        || (shader_list.is_empty() && !board.scanning && board.empty_message.is_some());
     let mut section = col()
         .key("exo-ai-shaders-card")
         .w_full()
@@ -2613,6 +2682,11 @@ fn shaders_section_view(s: &AppState, scale: f32) -> El {
             Some(actions),
         ));
 
+    if compile_idle && !says_why {
+        section = section.child(
+            row_note("Nothing to compile".to_string(), fg_secondary()).key("exo-ai-shaders-idle"),
+        );
+    }
     if let Some(reduced_line) = board.reduced_line {
         section =
             section.child(row_note(reduced_line, fg_secondary()).key("exo-ai-shaders-reduced"));
@@ -2748,6 +2822,7 @@ mod stage_proof;
 
 #[cfg(test)]
 mod tests {
+    use crate::pc_state::PcPartMenu;
     use crate::shell;
     use crate::state::{AppState, Room};
     use rune::render::KIND_BACKDROP_BLUR;
@@ -3591,9 +3666,17 @@ mod tests {
             scene("apps leftovers", name_apps_leftovers),
             scene("apps startup", name_apps_startup),
         ];
-        for armed in ["auto-tune:undo", "tune:gpu"] {
+        scenes.push(scene("armed auto-tune:undo", || {
+            let mut s = name_home();
+            s.armed_confirm = Some(("auto-tune:undo".into(), f64::MAX));
+            s
+        }));
+        for (menu, armed) in [
+            (PcPartMenu::Graphics, "tune:nvidia"),
+            (PcPartMenu::CpuTuning, "tune:ryzen"),
+        ] {
             scenes.push(scene(format!("armed {armed}"), move || {
-                let mut s = name_home();
+                let mut s = name_menu(menu);
                 s.armed_confirm = Some((armed.into(), f64::MAX));
                 s
             }));
@@ -3629,6 +3712,7 @@ mod tests {
             PcPartMenu::Board,
             PcPartMenu::Sessions,
             PcPartMenu::NetworkReview,
+            PcPartMenu::CpuTuning,
         ] {
             scenes.push(scene(format!("{menu:?}"), move || name_menu(menu)));
         }
@@ -3684,6 +3768,8 @@ mod tests {
             "ai-run-again",
             "ai-undo-auto-tune",
             "ai-tune-gpu",
+            "sheet-tune-gpu",
+            "sheet-tune-cpu",
             "ai-review-network",
             "live-tile-fps",
             "exo-ai-health-memory-fix",
@@ -5247,6 +5333,298 @@ mod tests {
         );
     }
 
+    fn press(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt
+            .find(key)
+            .unwrap_or_else(|| panic!("{key} is not on screen"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .unwrap_or_else(|| panic!("{key} is not on screen"))
+    }
+
+    fn disabled(rt: &Runtime<AppState>, name: &str) -> bool {
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some(name) && n.is_disabled())
+    }
+
+    fn resting_host() -> AppState {
+        let part = |id: &str, minutes: f64| exo_rpc::TunePart {
+            id: id.into(),
+            state: "ready".into(),
+            minutes,
+            ..Default::default()
+        };
+        let mut s = AppState::default();
+        s.switch_room(Room::ExoAi);
+        s.status = super::HostStatus::Connected;
+        s.pc.hw_sensors_ui = hub_demo_state(false, true).pc.hw_sensors_ui;
+        s.pc.auto_tune_completed_at = Some(1_763_800_000);
+        s.pc.auto_tune = Some(exo_rpc::AutoTuneState {
+            ok: true,
+            parts: vec![part("ryzen", 78.0), part("nvidia", 15.0)],
+            ..Default::default()
+        });
+        s.pc.health = stage_state().pc.health;
+        s.pc.drivers_error = Some("The last check did not finish.".into());
+        s.pc.shader_games.clear();
+        shader_library(&mut s, true);
+        s
+    }
+
+    fn shader_library(s: &mut AppState, waiting_to_compile: bool) {
+        s.apply_shaders_snapshot(
+            &crate::shaders_board::ShaderSnapshot {
+                rev: 0,
+                status: Some("idle".into()),
+                games: Some(vec![crate::shaders_board::ShaderSnapshotGame {
+                    id: "steam:1091500".into(),
+                    name: "Cyberpunk 2077".into(),
+                    in_add_all_ready: waiting_to_compile,
+                    tone: (!waiting_to_compile).then(|| "good".to_string()),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            },
+            None,
+        );
+    }
+
+    fn host_runtime(state: AppState) -> Runtime<AppState> {
+        let mut rt = Runtime::new(
+            state,
+            crate::shell::view,
+            (1440.0, 2800.0),
+            Env::new(true, 1.0),
+        );
+        rt.poll = Some(crate::poll_state);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    #[test]
+    fn exo_ai_row_tune_buttons_open_their_tuning_sheet_on_a_resting_host() {
+        for (row, menu, start, id) in [
+            (
+                "ai-tune-cpu",
+                PcPartMenu::CpuTuning,
+                "sheet-tune-cpu",
+                "ryzen",
+            ),
+            (
+                "ai-tune-gpu",
+                PcPartMenu::Graphics,
+                "sheet-tune-gpu",
+                "nvidia",
+            ),
+            (
+                "ai-tune-gpu",
+                PcPartMenu::Graphics,
+                "sheet-tune-gpu",
+                "radeon",
+            ),
+        ] {
+            let part = format!("tune:{id}");
+            let part = part.as_str();
+            for way in ["pointer", "accessibility", "keyboard"] {
+                let mut state = resting_host();
+                if id == "radeon" {
+                    state.pc.auto_tune.as_mut().expect("parts").parts[1].id = id.into();
+                }
+                let mut rt = host_runtime(state);
+                match way {
+                    "pointer" => {
+                        let (x, y) = rt.find(row).expect("row button");
+                        rt.pointer_down(x, y);
+                        rt.pointer_up(x, y);
+                    }
+                    "accessibility" => {
+                        assert!(rt.accessibility_action(row, rune::accesskit::Action::Click, None))
+                    }
+                    _ => {
+                        rt.update(|_, tx| tx.focus(row, true));
+                        rt.frame(1.0 / 60.0);
+                        rt.key(rune::KeyEvent {
+                            key: rune::Key::Enter,
+                            mods: rune::Mods::default(),
+                        });
+                    }
+                }
+                rt.frame(1.0 / 60.0);
+                rt.settle_all();
+                rt.frame(6.0);
+                assert_eq!(rt.state.pc.part_menu, Some(menu), "{row} by {way}");
+                assert!(!rt.state.is_confirm_armed(part), "{row} by {way}");
+                element(&rt, "pc-part-menu-close");
+                element(&rt, start);
+
+                press(&mut rt, "pc-part-menu-close");
+                assert_eq!(rt.state.pc.part_menu, None, "{row} by {way}");
+                assert!(element(&rt, row).focused, "{row} takes focus back");
+
+                press(&mut rt, row);
+                let (x, y) = rt.find(start).expect("start");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(1.0 / 60.0);
+                assert!(rt.state.is_confirm_armed(part), "{start} asks first");
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(1.0 / 60.0);
+                assert!(!rt.state.is_confirm_armed(part), "{start} then runs");
+                assert_eq!(rt.state.pc.part_menu, Some(menu));
+            }
+        }
+    }
+
+    #[test]
+    fn exo_ai_blocked_row_tune_is_disabled_and_says_why() {
+        let mut s = resting_host();
+        for part in &mut s.pc.auto_tune.as_mut().expect("parts").parts {
+            part.blocked = Some(format!("Close the game to test the {}.", part.id));
+        }
+        let mut rt = host_runtime(s);
+        for (row, why) in [
+            ("ai-tune-cpu", "Close the game to test the ryzen."),
+            ("ai-tune-gpu", "Close the game to test the nvidia."),
+        ] {
+            let name = if row == "ai-tune-cpu" {
+                "Tune, CPU"
+            } else {
+                "Tune, GPU"
+            };
+            assert!(disabled(&rt, name), "{row} is disabled");
+            press(&mut rt, row);
+            assert_eq!(rt.state.pc.part_menu, None, "{row} opens nothing");
+            assert!(
+                rt.elements().iter().any(|e| e.text.as_deref() == Some(why)),
+                "{row} shows why"
+            );
+        }
+    }
+
+    #[test]
+    fn exo_ai_home_buttons_each_act_on_a_resting_host() {
+        type Acted = fn(&AppState) -> bool;
+        let buttons: [(&str, Acted); 8] = [
+            ("exo-ai-sessions-btn", |s| {
+                s.pc.part_menu == Some(PcPartMenu::Sessions)
+            }),
+            ("pc-tab-storage", |s| {
+                s.pc.exo_ai_storage_open && s.pc.storage_scanning
+            }),
+            ("ai-review-network", |s| {
+                s.pc.part_menu == Some(PcPartMenu::NetworkReview)
+            }),
+            ("updates-check", |s| s.pc.drivers_error.is_none()),
+            ("exo-ai-health-recheck", |s| s.pc.hw_sensors_ui.busy),
+            ("shaders-refresh", |s| {
+                s.pc.shaders_busy.as_deref() == Some("scan")
+            }),
+            ("shaders-compile", |s| {
+                s.pc.shaders_busy.as_deref() == Some("compile")
+            }),
+            ("ai-undo-auto-tune", |s| {
+                s.is_confirm_armed("auto-tune:undo")
+            }),
+        ];
+        for (key, acted) in buttons {
+            let mut rt = host_runtime(resting_host());
+            assert!(!acted(&rt.state), "{key} starts untouched");
+            let (x, y) = rt
+                .find(key)
+                .unwrap_or_else(|| panic!("{key} is not on screen"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+            assert!(acted(&rt.state), "{key} did nothing");
+        }
+    }
+
+    #[test]
+    fn exo_ai_put_everything_back_asks_then_puts_back_on_a_resting_host() {
+        let mut rt = host_runtime(resting_host());
+        let (x, y) = rt.find("ai-undo-auto-tune").expect("undo");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pc.auto_tune_completed_at.is_some());
+        assert_eq!(
+            element(&rt, "ai-undo-auto-tune").label.as_deref(),
+            Some("Put everything back?")
+        );
+        rt.frame(0.5);
+        let (x, y) = rt.find("ai-undo-auto-tune").expect("armed undo");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.is_confirm_armed("auto-tune:undo"));
+        assert!(rt.state.pc.auto_tune_completed_at.is_none());
+    }
+
+    #[test]
+    fn exo_ai_compile_with_nothing_to_compile_is_disabled_and_says_why() {
+        for (tone, why) in [
+            ("good", "All games are ready"),
+            ("warn", "Nothing to compile"),
+        ] {
+            let mut s = resting_host();
+            shader_library(&mut s, false);
+            s.apply_shaders_snapshot(
+                &crate::shaders_board::ShaderSnapshot {
+                    rev: 0,
+                    status: Some("idle".into()),
+                    games: Some(vec![crate::shaders_board::ShaderSnapshotGame {
+                        id: "steam:1091500".into(),
+                        name: "Cyberpunk 2077".into(),
+                        tone: Some(tone.into()),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                },
+                None,
+            );
+            let mut rt = host_runtime(s);
+            assert!(disabled(&rt, "Compile"), "Compile is off with {tone} games");
+            press(&mut rt, "shaders-compile");
+            assert_eq!(rt.state.pc.shaders_busy, None);
+            assert!(
+                rt.elements().iter().any(|e| e.text.as_deref() == Some(why)),
+                "the section says {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn exo_ai_graphics_tile_drops_its_open_fill_when_the_tuning_sheet_replaces_the_popover() {
+        let mut rt = host_runtime(resting_host());
+        let resting = element(&rt, "live-tile-gpu").fill;
+        press(&mut rt, "live-tile-gpu");
+        assert_eq!(rt.state.pc.part_menu, Some(PcPartMenu::GpuLive));
+        assert_ne!(element(&rt, "live-tile-gpu").fill, resting);
+        press(&mut rt, "pop-action-gpu-tools");
+        assert_eq!(rt.state.pc.part_menu, Some(PcPartMenu::Graphics));
+        element(&rt, "sheet-tune-gpu");
+        for _ in 0..4 {
+            rt.frame(0.5);
+        }
+        let under = element(&rt, "live-tile-gpu");
+        assert_eq!(under.fill, resting);
+        assert_eq!((under.hover, under.press), (0.0, 0.0));
+    }
+
     #[test]
     fn tune_cpu_and_gpu_arm_with_content_sized_buttons_and_stop_works_via_keyboard_and_a11y() {
         let mut s = AppState::default();
@@ -5282,8 +5660,12 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let (cpu_before, _) = rt.presented("ai-tune-cpu").expect("ai-tune-cpu");
-        let (cx, cy) = rt.find("ai-tune-cpu").expect("find ai-tune-cpu");
+        press(&mut rt, "ai-tune-cpu");
+        assert_eq!(rt.state.pc.part_menu, Some(PcPartMenu::CpuTuning));
+        assert!(!rt.state.is_confirm_armed("tune:ryzen"));
+
+        let (cpu_before, _) = rt.presented("sheet-tune-cpu").expect("sheet-tune-cpu");
+        let (cx, cy) = rt.find("sheet-tune-cpu").expect("find sheet-tune-cpu");
         rt.pointer_down(cx, cy);
         rt.pointer_up(cx, cy);
         rt.frame(2.0 / 60.0);
@@ -5295,7 +5677,9 @@ mod tests {
             "ready"
         );
         assert!(rt.state.is_confirm_armed("tune:ryzen"));
-        let (cpu_armed, _) = rt.presented("ai-tune-cpu").expect("ai-tune-cpu armed");
+        let (cpu_armed, _) = rt
+            .presented("sheet-tune-cpu")
+            .expect("sheet-tune-cpu armed");
         assert!(cpu_before[2] < 160.0, "Tune CPU should hug its label");
         assert!(
             cpu_armed[2] > cpu_before[2],
@@ -5307,13 +5691,20 @@ mod tests {
         rt.frame(5.0);
         assert!(!rt.state.is_confirm_armed("tune:ryzen"));
 
-        let (gx, gy) = rt.find("ai-tune-gpu").expect("find ai-tune-gpu");
-        let (gpu_before, _) = rt.presented("ai-tune-gpu").expect("ai-tune-gpu");
+        press(&mut rt, "pc-part-menu-close");
+        press(&mut rt, "ai-tune-gpu");
+        assert_eq!(rt.state.pc.part_menu, Some(PcPartMenu::Graphics));
+        assert!(!rt.state.is_confirm_armed("tune:gpu"));
+
+        let (gx, gy) = rt.find("sheet-tune-gpu").expect("find sheet-tune-gpu");
+        let (gpu_before, _) = rt.presented("sheet-tune-gpu").expect("sheet-tune-gpu");
         rt.pointer_down(gx, gy);
         rt.pointer_up(gx, gy);
         rt.frame(1.0 / 60.0);
         assert!(rt.state.is_confirm_armed("tune:gpu"));
-        let (gpu_armed, _) = rt.presented("ai-tune-gpu").expect("ai-tune-gpu armed");
+        let (gpu_armed, _) = rt
+            .presented("sheet-tune-gpu")
+            .expect("sheet-tune-gpu armed");
         assert!(gpu_before[2] < 160.0, "Tune GPU should hug its label");
         assert!(
             gpu_armed[2] > gpu_before[2],
@@ -5330,7 +5721,13 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let (cx, cy) = rt.find("ai-tune-cpu").expect("find ai-tune-cpu again");
+        if rt.state.pc.part_menu.is_some() {
+            press(&mut rt, "pc-part-menu-close");
+        }
+        press(&mut rt, "ai-tune-cpu");
+        let (cx, cy) = rt
+            .find("sheet-tune-cpu")
+            .expect("find sheet-tune-cpu again");
         rt.pointer_down(cx, cy);
         rt.pointer_up(cx, cy);
         rt.frame(1.0 / 60.0);
@@ -5343,6 +5740,22 @@ mod tests {
             "testing"
         );
 
+        assert!(rt.accessibility_action(
+            "sheet-tune-stop-ryzen",
+            rune::accesskit::Action::Click,
+            None
+        ));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.pc.auto_tune.as_ref().unwrap().parts[0].state,
+            "ready"
+        );
+        press(&mut rt, "pc-part-menu-close");
+
+        rt.update(|st, _| {
+            st.pc.auto_tune.as_mut().unwrap().parts[0].state = "testing".into();
+        });
+        rt.frame(1.0 / 60.0);
         assert!(rt.accessibility_action("tune-stop-ryzen", rune::accesskit::Action::Click, None));
         rt.frame(1.0 / 60.0);
         assert_eq!(
@@ -5547,6 +5960,10 @@ mod tests {
 
         Run::tap(&mut run.rt, "ai-tune-gpu");
         run.step();
+        assert_eq!(
+            run.rt.state.pc.part_menu, None,
+            "blocked Tune GPU button must not open its sheet"
+        );
         assert!(
             !run.rt.state.is_confirm_armed("tune:gpu"),
             "blocked Tune GPU button must not fire"

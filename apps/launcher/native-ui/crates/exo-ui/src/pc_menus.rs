@@ -238,8 +238,24 @@ pub(crate) fn driver_row_view(s: &AppState) -> Option<El> {
     ))
 }
 
+fn cpu_tuning_body(s: &AppState) -> El {
+    let facts = crate::pc_ai::part_facts(s, PcPartMenu::CpuTuning);
+    let mut body = col()
+        .w_full()
+        .children(crate::pc_ai::tune_sheet_row(s, true));
+    for (label, value) in facts.rows {
+        body = body.child(fact_row(label, value));
+    }
+    body.children(facts.note.map(|note| row_note(note, warn())))
+}
+
 fn graphics_menu_body(s: &AppState) -> El {
     let mut body = col().w_full();
+    if let Some(auto) = crate::pc_ai::tune_sheet_row(s, false) {
+        body = body
+            .child(section_head_keyed("pc-group-Auto tune", "Auto tune", None))
+            .child(auto);
+    }
     if let Some(drv) = driver_row_view(s) {
         body = body.child(drv);
     }
@@ -1496,6 +1512,7 @@ fn popover_single_action(s: &AppState, which: PcPartMenu) -> Option<El> {
                         .ground(Ground::Glass)
                         .on_press_tx(|s: &mut AppState, tx| {
                             s.pc.part_menu = Some(PcPartMenu::Graphics);
+                            s.pc.sheet_return = None;
                             s.load_gpu_manual_tuning();
                             tx.focus("pc-part-menu-close", false);
                         }),
@@ -1850,6 +1867,8 @@ fn network_menu_body(s: &AppState) -> El {
 fn close_part_menu(s: &mut AppState) {
     s.pc.part_menu = None;
     s.pc.armed_confirm = None;
+    s.pc.sheet_return = None;
+    s.disarm_confirm();
 }
 
 fn part_sheet(s: &AppState, which: PcPartMenu) -> El {
@@ -1878,6 +1897,12 @@ fn part_sheet(s: &AppState, which: PcPartMenu) -> El {
             "ai-review-network",
             network_menu_body(s),
         ),
+        PcPartMenu::CpuTuning => (
+            "CPU tuning",
+            "Close CPU tuning",
+            "live-tile-cpu",
+            cpu_tuning_body(s),
+        ),
         _ => (
             "GPU tuning",
             "Close GPU tuning details",
@@ -1885,6 +1910,10 @@ fn part_sheet(s: &AppState, which: PcPartMenu) -> El {
             graphics_menu_body(s),
         ),
     };
+    let anchor =
+        s.pc.sheet_return
+            .filter(|(menu, _)| *menu == which)
+            .map_or(anchor, |(_, opener)| opener);
     let wide = matches!(which, PcPartMenu::Graphics | PcPartMenu::GpuLive);
     let head = col().w_full().child(
         row()
