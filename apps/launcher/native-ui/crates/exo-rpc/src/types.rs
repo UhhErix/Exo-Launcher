@@ -1910,6 +1910,14 @@ pub enum HostEvent {
 mod cover_policy_tests {
     use super::*;
 
+    #[test]
+    fn settings_saved_with_the_retired_discord_layout_still_load() {
+        let s: LauncherSettings =
+            serde_json::from_str(r#"{"discordLayout":"classic","textSize":"large"}"#)
+                .expect("an old settings payload with discordLayout loads");
+        assert_eq!(s.text_size.as_deref(), Some("large"));
+    }
+
     fn rocket_league_game() -> Game {
         Game {
             id: "epic:Sugar".into(),

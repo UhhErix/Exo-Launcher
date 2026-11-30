@@ -114,7 +114,7 @@ pub(crate) fn dc_modal_header_bar(
                         .truncate(),
                 )
                 .child(
-                    IconBtn::plain(close_key, "Close dialog", icon_close(14.0, fg_secondary()))
+                    IconBtn::plain(close_key, "Close dialog", icon_close(16.0, fg_secondary()))
                         .compact()
                         .on_press(on_close),
                 ),
@@ -208,7 +208,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
-                    .dc_focus(0.0)
+                    .dc_focus(RADIUS_SMALL)
                     .on_press(move |s: &mut AppState| s.toggle_create_dm_friend(&fid));
             }
             frow = frow
@@ -231,7 +231,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .truncate(),
                 );
             if picked {
-                frow = frow.child(icon_check(14.0, FG));
+                frow = frow.child(icon_check(16.0, FG));
             }
             list = list.child(frow);
         }
@@ -271,7 +271,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                             IconBtn::plain(
                                 "dc-cdm-close",
                                 "Close new conversation",
-                                icon_close(14.0, fg_secondary()),
+                                icon_close(16.0, fg_secondary()),
                             )
                             .compact()
                             .on_press(|s: &mut AppState| s.discord.chat.create_dm = None),
@@ -298,7 +298,7 @@ pub fn create_dm_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .center_y()
                         .radius(RADIUS_SMALL)
                         .fill(on_art_fill())
-                        .child(icon_search(13.0, fg_secondary()))
+                        .child(icon_search(16.0, fg_secondary()))
                         .child(
                             text_input(&dlg.query, type_detail())
                                 .key("dc-cdm-find")
@@ -402,7 +402,7 @@ pub fn poll_creator_overlay(s: &AppState) -> Option<El> {
                 IconBtn::destructive(
                     format!("dc-poll-ans-rm-{i}"),
                     format!("Remove answer {}", i + 1),
-                    icon_trash(13.0, bad()),
+                    icon_trash(16.0, bad()),
                 )
                 .compact()
                 .on_press(move |s: &mut AppState| {
@@ -649,7 +649,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 r = r.child(el().grow(1.0));
             }
             if mine {
-                r = r.child(icon_check(13.0, FG));
+                r = r.child(icon_check(16.0, FG));
             }
             r = r.child(
                 text(format!("{cnt} · {pct}%"))
@@ -707,7 +707,7 @@ pub fn poll_card(s: &AppState, msg: &DiscordMessage, poll: &DiscordPoll, scale: 
                 btn = btn.child(el().grow(1.0));
             }
             if picked {
-                btn = btn.child(icon_check(13.0, FG));
+                btn = btn.child(icon_check(16.0, FG));
             }
             answers_col = answers_col.child(btn);
         }
@@ -978,7 +978,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     IconBtn::plain(
                         "dc-inv-close",
                         "Close invite dialog",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.discord.chat.invite_dialog = None),
@@ -1002,7 +1002,7 @@ pub fn invite_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             .center_y()
             .radius(RADIUS_SMALL)
             .fill(on_art_fill())
-            .child(icon_search(13.0, fg_secondary()))
+            .child(icon_search(16.0, fg_secondary()))
             .child(
                 text_input(&dlg.query, type_detail())
                     .key("dc-inv-search")
@@ -1205,7 +1205,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                 scale,
             ));
         } else {
-            r = r.child(icon_hash(14.0, fg_secondary()));
+            r = r.child(icon_hash(16.0, fg_secondary()));
         }
         r = r
             .child(
@@ -1222,7 +1222,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                     .color(fg_secondary()),
             );
         if on {
-            r = r.child(icon_check(14.0, FG));
+            r = r.child(icon_check(16.0, FG));
         }
         list = list.child(r);
     }
@@ -1248,7 +1248,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                             IconBtn::plain(
                                 "dc-fwd-close",
                                 "Close forward dialog",
-                                icon_close(14.0, fg_secondary()),
+                                icon_close(16.0, fg_secondary()),
                             )
                             .compact()
                             .on_press(|s: &mut AppState| s.discord.chat.forward_dialog = None),
@@ -1263,7 +1263,7 @@ pub fn forward_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
                         .center_y()
                         .radius(RADIUS_SMALL)
                         .fill(on_art_fill())
-                        .child(icon_search(13.0, fg_secondary()))
+                        .child(icon_search(16.0, fg_secondary()))
                         .child(
                             text_input(&dlg.query, type_detail())
                                 .key("dc-fwd-search")
@@ -1489,7 +1489,7 @@ pub fn report_dialog_overlay(s: &AppState) -> Option<El> {
                         }
                     })
                     .child(text(reason).font(type_detail()).color(FG))
-                    .child(if active { icon_check(13.0, FG) } else { el() }),
+                    .child(if active { icon_check(16.0, FG) } else { el() }),
             );
         }
         body = body.child(reasons);
@@ -1747,7 +1747,7 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
     }
     banner = banner.child(
         el().pin(None, Some(10.0), Some(10.0), None).child(
-            IconBtn::quiet("dc-pf-close", "Close profile", icon_close(13.0, FG))
+            IconBtn::quiet("dc-pf-close", "Close profile", icon_close(16.0, FG))
                 .compact()
                 .on_press(|s: &mut AppState| s.discord.chat.profile_dialog = None),
         ),
@@ -1772,14 +1772,14 @@ pub fn profile_dialog_overlay(s: &AppState, scale: f32) -> Option<El> {
             actions = actions.child(
                 Btn::quiet("dc-pf-add-btn", "Add friend")
                     .compact()
-                    .icon(icon_user_plus(13.0, FG))
+                    .icon(icon_user_plus(16.0, FG))
                     .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         } else if rel == 3 {
             actions = actions.child(
                 Btn::quiet("dc-pf-acc-btn", "Accept")
                     .compact()
-                    .icon(icon_check(13.0, FG))
+                    .icon(icon_check(16.0, FG))
                     .on_press(move |s: &mut AppState| s.accept_discord_friend(&uid_add)),
             );
         }
@@ -2378,7 +2378,7 @@ fn profile_roles_section(s: &AppState) -> El {
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(PRESS_SCALE)
-                    .dc_focus(0.0)
+                    .dc_focus(RADIUS_PILL)
                     .on_press(move |s: &mut AppState| s.change_profile_role(&rid_rm, false));
             } else {
                 rm = rm.opacity(DISABLED_ALPHA);
@@ -2462,7 +2462,7 @@ fn profile_roles_section(s: &AppState) -> El {
                     .hover_motion(MOTION_IN, MOTION_OUT)
                     .press_on_down()
                     .press_scale(ROW_PRESS_SCALE)
-                    .dc_focus(0.0)
+                    .dc_focus(RADIUS_SMALL)
                     .on_press(move |s: &mut AppState| s.change_profile_role(&rid, true));
             } else {
                 opt = opt.opacity(DISABLED_ALPHA);

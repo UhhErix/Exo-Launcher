@@ -258,9 +258,9 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                     .compact()
                     .checked(mix.stream_muted)
                     .icon(if mix.stream_muted {
-                        icon_volume_off(13.0, bad())
+                        icon_volume_off(16.0, bad())
                     } else {
-                        icon_volume(13.0, FG)
+                        icon_volume(16.0, FG)
                     })
                     .on_press(move |s: &mut AppState| {
                         s.set_discord_user_mix(&uid_mute, None, None, Some(!mix.stream_muted));
@@ -270,7 +270,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                     Btn::quiet("dc-stream-fs", if fs { "Compact" } else { "Expand" })
                         .compact()
                         .checked(fs)
-                        .icon(icon_maximize(13.0, FG))
+                        .icon(icon_maximize(16.0, FG))
                         .on_press(|s: &mut AppState| {
                             s.discord.voice_ui.fullscreen_stream =
                                 !s.discord.voice_ui.fullscreen_stream;
@@ -279,7 +279,7 @@ fn stream_theater(s: &AppState, user_id: &str, members: &[DiscordVoiceMember]) -
                 .child(
                     Btn::quiet("dc-stream-stop", "Stop")
                         .compact()
-                        .icon(icon_close(13.0, FG))
+                        .icon(icon_close(16.0, FG))
                         .on_press(|s: &mut AppState| s.stop_watching_discord_stream()),
                 ),
         );
@@ -622,7 +622,7 @@ fn golive_modal(s: &AppState) -> El {
     let close_btn = IconBtn::plain(
         "dc-gl-close",
         "Close share screen",
-        icon_close(15.0, fg_secondary()),
+        icon_close(16.0, fg_secondary()),
     )
     .compact()
     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::None));
@@ -686,9 +686,9 @@ fn golive_modal(s: &AppState) -> El {
                         .on_press(|s: &mut AppState| s.discord.voice_ui.golive_step_chosen = None),
                     )
                     .child(if chosen.kind == "screen" {
-                        icon_monitor(18.0, FG)
+                        icon_monitor(20.0, FG)
                     } else {
-                        icon_app_window(18.0, FG)
+                        icon_app_window(20.0, FG)
                     })
                     .child(
                         text(title.clone())
@@ -828,7 +828,7 @@ fn golive_modal(s: &AppState) -> El {
             }))
             .child(
                 Btn::primary("dc-gl-start", "Start stream")
-                    .icon(icon_screen_share(14.0, PRIMARY_FG))
+                    .icon(icon_screen_share(16.0, PRIMARY_FG))
                     .on_press(|s: &mut AppState| {
                         s.discord.voice_ui.golive_preview_shown = true;
                         s.start_discord_golive();
@@ -1108,7 +1108,7 @@ fn soundboard_section(heading: &str, items: &[&DiscordSoundItem]) -> El {
                 .hover(hover_fill())
                 .press(pressed_fill())
                 .hover_motion(MOTION_IN, MOTION_OUT)
-                .dc_focus(0.0)
+                .dc_focus(RADIUS_COVER)
                 .on_press(move |s: &mut AppState| s.play_discord_sound(&s_clone));
         }
         grid = grid.child(
@@ -1165,7 +1165,7 @@ fn soundboard_popover(s: &AppState) -> El {
                         .center_y()
                         .radius(RADIUS_PILL)
                         .fill(BG)
-                        .child(icon_search(13.0, fg_secondary()))
+                        .child(icon_search(16.0, fg_secondary()))
                         .child(
                             text_input(&s.discord.voice_ui.soundboard_query, type_detail())
                                 .key("dc-sb-search")
@@ -1193,9 +1193,9 @@ fn soundboard_popover(s: &AppState) -> El {
                                     "Mute soundboard"
                                 },
                                 if sb_muted || sb_vol == 0 {
-                                    icon_volume_off(14.0, fg_secondary())
+                                    icon_volume_off(16.0, fg_secondary())
                                 } else {
-                                    icon_volume(14.0, FG)
+                                    icon_volume(16.0, FG)
                                 },
                             )
                             .compact()
@@ -1270,7 +1270,7 @@ fn soundboard_popover(s: &AppState) -> El {
                     IconBtn::plain(
                         "dc-sb-close",
                         "Close soundboard",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::None)),
@@ -1413,7 +1413,7 @@ fn audio_diag_popover(s: &AppState) -> El {
                     IconBtn::plain(
                         "dc-audio-close",
                         "Close audio panel",
-                        icon_close(14.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .compact()
                     .on_press(|s: &mut AppState| s.open_voice_panel(VoicePanel::None)),
@@ -1518,7 +1518,7 @@ fn audio_diag_popover(s: &AppState) -> El {
     let footer = row().w_full().px(16.0).py(12.0).justify_end().child(
         Btn::quiet("dc-aud-open-settings", "Voice and video settings")
             .compact()
-            .icon(icon_settings(13.0, FG))
+            .icon(icon_settings(16.0, FG))
             .on_press(|s: &mut AppState| {
                 s.discord.voice_ui.panel = VoicePanel::None;
                 s.open_discord_settings(DiscordSettingsPage::Voice);
@@ -1588,6 +1588,7 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                 .hit()
                 .press_on_down()
                 .self_start()
+                .min_w(0.0)
                 .gap(7.0)
                 .center_y()
                 .radius(RADIUS_TAG)
@@ -1603,7 +1604,9 @@ pub fn call_dock(s: &AppState) -> Option<El> {
                         "Connecting"
                     })
                     .font(type_control())
-                    .color(tone),
+                    .color(tone)
+                    .min_w(0.0)
+                    .truncate(),
                 ),
         )
         .child(
@@ -1822,7 +1825,7 @@ pub fn voice_stage_view(
             .center()
             .motion(MOTION_OUT)
             .on_press(|s: &mut AppState| s.toggle_voice_chat())
-            .child(icon_chat(15.0, if chat_open { PRIMARY_FG } else { FG })),
+            .child(icon_chat(16.0, if chat_open { PRIMARY_FG } else { FG })),
     );
 
     let voice_head = row()
@@ -1976,7 +1979,7 @@ pub fn voice_stage_view(
                             },
                         )
                         .compact()
-                        .icon(icon_hand(14.0, FG))
+                        .icon(icon_hand(16.0, FG))
                         .on_press(move |s: &mut AppState| {
                             s.set_discord_stage_state(&g1, &c1, None, None, Some(!req));
                         }),
@@ -2149,7 +2152,7 @@ pub fn voice_stage_view(
                 .child(
                     Btn::destructive("dc-golive-stop-top", "Stop sharing")
                         .compact()
-                        .icon(icon_close(13.0, bad()))
+                        .icon(icon_close(16.0, bad()))
                         .on_press(|s: &mut AppState| s.stop_discord_golive()),
                 ),
         );
@@ -2382,13 +2385,13 @@ pub fn voice_stage_view(
             IconBtn::destructive(
                 "dc-voice-leave",
                 "Leave call",
-                icon_phone_off(18.0, PRIMARY_FG),
+                icon_phone_off(20.0, PRIMARY_FG),
             )
             .on_press(|s: &mut AppState| s.leave_discord_voice())
             .size(40.0, 40.0)
         } else {
             Btn::destructive("dc-voice-leave", "Leave call")
-                .icon(icon_phone_off(18.0, PRIMARY_FG))
+                .icon(icon_phone_off(20.0, PRIMARY_FG))
                 .on_press(|s: &mut AppState| s.leave_discord_voice())
                 .h(40.0)
         };
@@ -2418,9 +2421,9 @@ pub fn voice_stage_view(
                     muted,
                     compact_bar,
                     if muted {
-                        icon_mic_off(18.0, bad())
+                        icon_mic_off(20.0, bad())
                     } else {
-                        icon_mic(18.0, FG)
+                        icon_mic(20.0, FG)
                     },
                 )
                 .on_press(|s: &mut AppState| s.toggle_discord_mute())
@@ -2441,9 +2444,9 @@ pub fn voice_stage_view(
                     deaf,
                     compact_bar,
                     if deaf {
-                        icon_headphones_off(18.0, bad())
+                        icon_headphones_off(20.0, bad())
                     } else {
-                        icon_headphones(18.0, FG)
+                        icon_headphones(20.0, FG)
                     },
                 )
                 .on_press(|s: &mut AppState| s.toggle_discord_deafen())
@@ -2467,7 +2470,7 @@ pub fn voice_stage_view(
                     cam,
                     false,
                     compact_bar,
-                    icon_video(18.0, if cam { PRIMARY_FG } else { FG }),
+                    icon_video(20.0, if cam { PRIMARY_FG } else { FG }),
                 )
                 .on_press(|s: &mut AppState| s.toggle_discord_camera()),
             )
@@ -2484,7 +2487,7 @@ pub fn voice_stage_view(
                     is_golive,
                     false,
                     compact_bar,
-                    icon_screen_share(18.0, if is_golive { PRIMARY_FG } else { FG }),
+                    icon_screen_share(20.0, if is_golive { PRIMARY_FG } else { FG }),
                 )
                 .on_press(move |s: &mut AppState| {
                     if is_golive {
@@ -2565,7 +2568,7 @@ pub fn voice_stage_view(
             row()
                 .gap(8.0)
                 .center_y()
-                .child(icon_volume(15.0, fg_secondary()))
+                .child(icon_volume(16.0, fg_secondary()))
                 .child(
                     text(ch.name.clone())
                         .font(type_section())
@@ -2577,7 +2580,7 @@ pub fn voice_stage_view(
             IconBtn::plain(
                 "dc-voice-chat-close",
                 "Close channel chat",
-                icon_close(14.0, fg_secondary()),
+                icon_close(16.0, fg_secondary()),
             )
             .compact()
             .on_press(|s: &mut AppState| s.toggle_voice_chat()),
@@ -2692,7 +2695,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                             s.join_discord_voice(None, &cid_ans);
                             s.open_active_voice_channel();
                         })
-                        .child(icon_phone(15.0, PRIMARY_FG)),
+                        .child(icon_phone(16.0, PRIMARY_FG)),
                 )
                 .child(
                     el().key("dc-ring-video")
@@ -2718,7 +2721,7 @@ pub fn incoming_call_overlay(s: &AppState) -> Option<El> {
                             s.toggle_discord_camera();
                             s.open_active_voice_channel();
                         })
-                        .child(icon_video(15.0, FG)),
+                        .child(icon_video(16.0, FG)),
                 )
                 .child(
                     el().key("dc-ring-decline")

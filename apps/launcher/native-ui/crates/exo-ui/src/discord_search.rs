@@ -199,7 +199,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                 .justify_between()
                 .center_y()
                 .child(
-                    row().gap(6.0).center_y().child(icon_pin(13.0, FG)).child(
+                    row().gap(6.0).center_y().child(icon_pin(16.0, FG)).child(
                         text(format!("Pinned · {}", s.discord.chat.pins.len()))
                             .font(type_section())
                             .color(FG),
@@ -210,7 +210,7 @@ pub fn pins_drawer(s: &AppState, scale: f32) -> El {
                         "dc-drawer-close".into(),
                         "Close drawer",
                         false,
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                 ),
@@ -239,7 +239,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                 row()
                     .gap(6.0)
                     .center_y()
-                    .child(icon_search(13.0, FG))
+                    .child(icon_search(16.0, FG))
                     .child(text("Search").font(type_section()).color(FG)),
             )
             .child(
@@ -269,7 +269,7 @@ pub fn search_drawer(s: &AppState, scale: f32) -> El {
                             "dc-drawer-close".into(),
                             "Close drawer",
                             false,
-                            icon_close(13.0, fg_secondary()),
+                            icon_close(16.0, fg_secondary()),
                         )
                         .on_press(|s: &mut AppState| s.discord.chat.drawer = ChatDrawer::None),
                     ),
@@ -627,7 +627,7 @@ pub fn inbox_panel(s: &AppState, sc: f32, scale: f32) -> El {
                         "dc-inbox-close".into(),
                         "Close inbox",
                         false,
-                        icon_close(13.0, fg_secondary()),
+                        icon_close(16.0, fg_secondary()),
                     )
                     .on_press(|s: &mut AppState| s.discord.inbox_open = false),
                 ),
@@ -719,7 +719,7 @@ fn inbox_for_you_list(s: &AppState, scale: f32) -> El {
                     .role("button")
                     .label(item.body.clone().unwrap_or_else(|| "Notification".into()))
                     .focusable(true)
-                    .dc_focus(0.0)
+                    .dc_focus(RADIUS_COVER)
                     .hover(hover_fill())
                     .press(pressed_fill())
                     .hover_motion(MOTION_IN, MOTION_OUT)
@@ -794,7 +794,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                             format!("dc-un-gread-{gid}"),
                             "Mark server read",
                             false,
-                            icon_check(13.0, fg_secondary()),
+                            icon_check(16.0, fg_secondary()),
                         )
                         .on_press(move |s: &mut AppState| s.mark_unread_server_read(&gid_read)),
                     ),
@@ -840,7 +840,7 @@ fn inbox_unreads_list(s: &AppState, scale: f32) -> El {
                                         s.open_discord_guild(&gid_open);
                                         s.open_discord_channel(&cid_open);
                                     })
-                                    .child(icon_hash(13.0, fg_secondary()))
+                                    .child(icon_hash(16.0, fg_secondary()))
                                     .child(text(ch.name.clone()).font(type_detail()).color(FG)),
                             )
                             .child(

@@ -3110,7 +3110,7 @@ pub fn custom_status_modal(s: &AppState) -> El {
     );
     actions.push(
         Btn::primary("dc-cstatus-save", "Save")
-            .icon(icon_check(14.0, PRIMARY_FG))
+            .icon(icon_check(16.0, PRIMARY_FG))
             .on_press(|s: &mut AppState| s.save_discord_custom_status_ext(false)),
     );
 

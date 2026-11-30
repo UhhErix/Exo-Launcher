@@ -2882,6 +2882,14 @@ impl AppState {
         scale: f32,
         room: CacheRoom,
     ) -> RemoteImageStatus {
+        let owned = Self::game_art_urls(game, extra, wide);
+        let has_local = game.is_some_and(|g| {
+            (wide && !self.art_base.hero_paths(g).is_empty())
+                || !self.art_base.sanitized_portrait_paths(g).is_empty()
+        });
+        if owned.is_empty() && !has_local {
+            return RemoteImageStatus::Failed;
+        }
         if self.image_cache.is_none() {
             return RemoteImageStatus::Loading;
         }
@@ -2912,7 +2920,6 @@ impl AppState {
                 return RemoteImageStatus::Loaded(img);
             }
         }
-        let owned = Self::game_art_urls(game, extra, wide);
         let urls: Vec<&str> = owned.iter().map(String::as_str).collect();
         if let Some(img) = self.remote_image_chain(&urls, max_dim, scale, room) {
             return RemoteImageStatus::Loaded(img);
