@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCanvasKit, solidPath } from './icons/geometry.mjs';
-import { compare, lintSmall } from './icons/verify.mjs';
+import { GAP_ALLOWLIST, compare, lintSmall, tightGaps } from './icons/verify.mjs';
 
 const USAGE = `node tools/gen-icons.mjs [--check | --verify]   (run from apps/launcher/; npm ci --prefix tools first)
   (no flag)  write generated.rs and sources.rs from the SVG sources
   --check    fail when the checked-in Rust differs from what the sources generate
-  --verify   rasterise every source and every checked-in glyph at 8x and fail when they differ`;
+  --verify   rasterise every source and every checked-in glyph at 8x, fail when they differ or a 16 px
+             source breaks its drawing rules (needs no npm packages)`;
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ASSETS = path.join(APP, 'native-ui/crates/exo-kit/assets/icons');
 const OUT_DIR = path.join(APP, 'native-ui/crates/exo-kit/src/icons');
@@ -144,6 +145,7 @@ function verify() {
   const failures = [];
   let renders = 0;
   let worst = 0;
+  const unused = new Set(Object.keys(GAP_ALLOWLIST));
   for (const name of listNames()) {
     for (const glyph of [name, `${name}-fill`]) {
       for (const { view, dir, stroke } of SIZES) {
@@ -152,7 +154,11 @@ function verify() {
         const tag = table.get(glyph)?.[view];
         const body = bodies.get(tag);
         renders++;
-        if (view === 16) failures.push(...lintSmall(svg).map((p) => `${file}: ${p}`));
+        if (view === 16) {
+          const gaps = tightGaps(svg);
+          if (gaps.length) unused.delete(glyph);
+          failures.push(...[...lintSmall(svg), ...(glyph in GAP_ALLOWLIST ? [] : gaps)].map((p) => `${file}: ${p}`));
+        }
         if (!body) {
           failures.push(`${file}: no generated glyph`);
           continue;
@@ -170,8 +176,9 @@ function verify() {
       }
     }
   }
+  failures.push(...[...unused].map((glyph) => `${glyph}: the gap allowlist entry is no longer needed`));
   for (const failure of failures) console.error(failure);
-  console.log(`icons verified at 8x: ${renders} renders, ${failures.length} failures, worst difference ${(worst * 100).toFixed(3)}% of ink`);
+  console.log(`icons verified at 8x: ${renders} renders, ${failures.length} failures, worst difference ${(worst * 100).toFixed(3)}% of ink, ${Object.keys(GAP_ALLOWLIST).length} gap exceptions`);
   return failures.length ? 1 : 0;
 }
 

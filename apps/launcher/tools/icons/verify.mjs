@@ -242,6 +242,108 @@ export function compare(source, generated, view) {
 
 const DECIMALS = /\d\.\d{3,}/;
 
+export const GAP_ALLOWLIST = {
+  settings: 'the hub ring and the six teeth are separate strokes that fuse into one solid cog body',
+  'settings-fill': 'the disc and the six teeth are separate shapes that fuse into one solid cog body',
+  'folder-open-fill': 'the two filled panels overlap as strokes and are parted by a 1.75 px knockout, so the visible gap is the knockout',
+};
+
+const STROKE_16 = 1.75;
+const MIN_GAP = 1;
+const MAX_RUN = 2;
+const STEP = 0.1;
+const MEETING = 0.2;
+const JOINT_REACH = 4;
+
+function walkStroke(points) {
+  const samples = [{ p: points[0], s: 0 }];
+  let length = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let k = Math.floor(length / STEP) + 1; k * STEP <= length + span; k++) {
+      const t = (k * STEP - length) / span;
+      samples.push({ p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], s: k * STEP });
+    }
+    length += span;
+  }
+  return { samples, length };
+}
+
+function inside(point, shapes) {
+  return shapes.some((lines) => {
+    let winding = 0;
+    for (const { points } of lines) {
+      for (let i = 0; i < points.length; i++) {
+        const [x1, y1] = points[i];
+        const [x2, y2] = points[(i + 1) % points.length];
+        if (y1 <= point[1] === y2 <= point[1]) continue;
+        if (x1 + ((point[1] - y1) * (x2 - x1)) / (y2 - y1) > point[0]) winding += y2 > y1 ? 1 : -1;
+      }
+    }
+    return winding !== 0;
+  });
+}
+
+export function tightGaps(svg) {
+  const drawn = svg.replace(/<mask[\s\S]*?<\/mask>/g, '');
+  const strokes = [];
+  const filled = [];
+  const found = [];
+  for (const group of drawn.matchAll(/<g fill="currentColor">([\s\S]*?)<\/g>|<(path|circle)([^>]*?)\/?>/g)) {
+    const elements = group[1] === undefined ? [[group[2], group[3], false]] : [...group[1].matchAll(/<(path|circle)([^>]*?)\/?>/g)].map((m) => [m[1], m[2], true]);
+    for (const [tag, raw, grouped] of elements) {
+      const a = attributes(raw);
+      const lines = elementLines(tag, a);
+      const solid = a.fill === 'currentColor' || (grouped && a.fill !== 'none');
+      if (solid) filled.push(lines);
+      if (a.stroke === 'none') continue;
+      if (tag === 'circle' && !solid && 2 * Number(a.r) - STROKE_16 < MIN_GAP) found.push(`a counter under ${MIN_GAP} px in the circle at ${a.cx} ${a.cy}`);
+      for (const line of lines) strokes.push({ ...walkStroke(line.points), closed: line.closed });
+    }
+  }
+  const apart = (stroke, i, j) => {
+    const d = Math.abs(stroke.samples[i].s - stroke.samples[j].s);
+    return stroke.closed ? Math.min(d, stroke.length - d) : d;
+  };
+  for (const [first, a] of strokes.entries()) {
+    for (const [second, b] of strokes.entries()) {
+      const nearest = a.samples.map(({ p }, i) => {
+        let best = null;
+        for (let j = 0; j < b.samples.length; j++) {
+          if (first === second && apart(a, i, j) <= 2 * JOINT_REACH) continue;
+          const d = Math.hypot(p[0] - b.samples[j].p[0], p[1] - b.samples[j].p[1]);
+          if (!best || d < best.d) best = { d, q: b.samples[j].p };
+        }
+        return best;
+      });
+      const meetings = nearest.flatMap((n, i) => (n && n.d <= MEETING ? [i] : []));
+      let run = [];
+      for (let i = 0; i <= a.samples.length; i++) {
+        const n = nearest[i];
+        const tight = n && n.d < STROKE_16 + MIN_GAP - 0.005
+          && !meetings.some((m) => apart(a, i, m) <= JOINT_REACH)
+          && !inside([(a.samples[i].p[0] + n.q[0]) / 2, (a.samples[i].p[1] + n.q[1]) / 2], filled);
+        if (tight) {
+          run.push({ p: a.samples[i].p, q: n.q, d: n.d });
+          continue;
+        }
+        if (run.length) {
+          const along = (run.length - 1) * STEP;
+          const across = Math.max(...run.map((r) => Math.hypot(r.q[0] - run[0].q[0], r.q[1] - run[0].q[1])));
+          if (along > MAX_RUN && across > MAX_RUN) {
+            const middle = run[run.length >> 1];
+            const gap = Math.min(...run.map((r) => r.d)) - STROKE_16;
+            found.push(`strokes ${gap.toFixed(2)} px apart for ${along.toFixed(1)} px near ${middle.p.map((v) => v.toFixed(1)).join(' ')}`);
+          }
+        }
+        run = [];
+      }
+    }
+  }
+  return [...new Set(found)];
+}
+
 export function lintSmall(svg) {
   const problems = [];
   const root = svg.match(/<svg[^>]*>/)?.[0] ?? '';
