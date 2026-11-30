@@ -645,7 +645,7 @@ fn unread_dot_row(color: Color) -> El {
     el().size(8.0, 8.0).radius(4.0).fill(color)
 }
 
-fn icon_btn(key: String, label: &'static str, active: bool, danger: bool, icon: El) -> El {
+fn icon_btn(key: String, label: impl Into<String>, active: bool, danger: bool, icon: El) -> El {
     let fill = if danger {
         bad().alpha(0.20)
     } else if active {
@@ -2807,11 +2807,7 @@ fn me_panel(s: &AppState, sc: f32, scale: f32) -> El {
     let deaf_btn = el()
         .key("dc-me-deafen")
         .role("button")
-        .label(if deaf {
-            "Unmute all audio"
-        } else {
-            "Mute all audio"
-        })
+        .label(if deaf { "Undeafen" } else { "Deafen" })
         .checked(deaf)
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -4236,7 +4232,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-msg-{}", friend.id),
-                        "Message friend",
+                        format!("Message {}", friend.name),
                         false,
                         false,
                         icon_chat(16.0, FG),
@@ -4246,7 +4242,7 @@ fn friend_card(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El 
                 .child(
                     icon_btn(
                         format!("dc-fr-more-{}", friend.id),
-                        "Open friend options",
+                        format!("Open options for {}", friend.name),
                         false,
                         false,
                         icon_more_horiz(16.0, FG),

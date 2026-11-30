@@ -2689,7 +2689,7 @@ fn profile_editor_overlay(s: &AppState) -> Option<El> {
             .py(CARD_PAD_Y)
             .justify_end()
             .child(
-                Btn::primary("gp-picker-done", "Choose games").on_press(|s: &mut AppState| {
+                Btn::primary("gp-picker-done", "Done").on_press(|s: &mut AppState| {
                     if let Some(ref mut e) = s.pc.controller_ui.profile_editor {
                         e.game_picker_open = false;
                     }

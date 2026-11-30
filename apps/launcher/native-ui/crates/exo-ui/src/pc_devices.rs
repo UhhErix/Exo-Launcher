@@ -314,6 +314,7 @@ fn device_showcase_card_sized(
     };
 
     let port_warn = dev.port.as_ref().and_then(|p| match p.better.as_deref() {
+        Some("free") => Some("Plug into a motherboard USB port"),
         Some("hub") => Some("Plug in without the hub"),
         _ => None,
     });

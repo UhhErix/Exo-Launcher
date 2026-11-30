@@ -391,6 +391,14 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                 warn,
                 false,
                 Btn::secondary("set-acct-passkey-remove", "Remove passkey")
+                    .aria_label(format!(
+                        "Remove passkey {}",
+                        if item.label.is_empty() {
+                            "Windows passkey"
+                        } else {
+                            item.label.as_str()
+                        }
+                    ))
                     .disabled(s.wp4.account_passkey_busy)
                     .on_press(move |s: &mut AppState| s.wp4_account_passkey_delete(pid.clone())),
             ));
@@ -518,7 +526,7 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                         row()
                             .gap(12.0)
                             .center_y()
-                            .child(text(label).font(type_body()).color(FG))
+                            .child(text(label.clone()).font(type_body()).color(FG))
                             .child(text(used).font(type_small()).color(fg_muted())),
                     );
                     if !sess.this_pc {
@@ -536,17 +544,18 @@ pub fn account_section(s: &AppState) -> Vec<Group> {
                                 )
                                 .child(
                                     Btn::danger(format!("set-acct-rev-go-{dev}"), "Sign out PC?")
+                                        .aria_label(format!("Sign out {label}?"))
                                         .armed(true)
                                         .on_press(move |s: &mut AppState| {
                                             s.wp4_revoke_account_session(dev.clone())
                                         }),
                                 )
                         } else {
-                            Btn::secondary(format!("set-acct-rev-{dev}"), "Sign out PC").on_press(
-                                move |s: &mut AppState| {
+                            Btn::secondary(format!("set-acct-rev-{dev}"), "Sign out PC")
+                                .aria_label(format!("Sign out {label}"))
+                                .on_press(move |s: &mut AppState| {
                                     s.wp4.account_session_confirm_remove = Some(dev.clone())
-                                },
-                            )
+                                })
                         };
                         r = r.child(ctrl);
                     }

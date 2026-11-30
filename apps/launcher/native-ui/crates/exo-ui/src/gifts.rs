@@ -183,7 +183,11 @@ fn gift_card_row(gift: &StoreGift, s: &AppState, scale: f32) -> El {
     let id_acc = gift.id.clone();
     let confirm_key_cb = decline_confirm_key.clone();
 
-    let decline_label = "Decline gift";
+    let decline_label = if decline_armed {
+        "Decline gift? They get a refund"
+    } else {
+        "Decline gift"
+    };
     let decline_btn = Btn::danger(format!("gift-decline-{key}"), decline_label)
         .armed(decline_armed)
         .disabled(busy)

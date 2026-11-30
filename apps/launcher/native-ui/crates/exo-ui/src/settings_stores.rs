@@ -666,7 +666,7 @@ fn riot_id_row(s: &AppState, hi: bool) -> El {
     let control = if editing {
         let next_save = draft.clone();
         let saved_cancel = saved_id.clone();
-        let save_btn = Btn::secondary("set-riot-save", "Save changes")
+        let save_btn = Btn::secondary("set-riot-save", "Save Riot ID")
             .disabled(!ready || busy)
             .on_press(move |s: &mut AppState| {
                 s.wp4_save_riot_id(next_save.clone());
@@ -749,7 +749,7 @@ fn riot_baseline_row(s: &AppState, hi: bool) -> El {
         let t = parse_hours_input(&s.wp4.riot_tft_input.text);
         let ready =
             matches!((v, l, t), (Ok(a), Ok(b), Ok(c)) if a.is_some() || b.is_some() || c.is_some());
-        let save_btn = Btn::secondary("set-riot-base-save", "Save changes")
+        let save_btn = Btn::secondary("set-riot-base-save", "Save starting hours")
             .disabled(!ready || busy)
             .on_press(|s: &mut AppState| s.wp4_save_riot_baseline());
         row()

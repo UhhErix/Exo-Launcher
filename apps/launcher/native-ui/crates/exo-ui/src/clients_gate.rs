@@ -169,7 +169,7 @@ pub fn clients_step_view(s: &AppState) -> El {
     }
     let checking = s.wp4.clients_checking;
     let msg = if s.wp4.clients_failures > 1 {
-        "Exo couldn’t check your stores again. Check that Steam and Epic’s files are readable, then try again."
+        "Exo still couldn’t check your stores. Check that Steam and Epic’s files are readable, then try again."
     } else {
         "Exo couldn’t check your stores. Check that Steam and Epic’s files are readable, then try again."
     };

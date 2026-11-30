@@ -6513,7 +6513,7 @@ pub fn shop_view(s: &AppState, scale: f32) -> El {
         }
     } else {
         col().w_full().padding(18.0).child(
-            text("Shop previews not available yet.")
+            text("Shop previews aren’t available yet.")
                 .font(type_body())
                 .color(fg_muted()),
         )

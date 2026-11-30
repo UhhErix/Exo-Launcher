@@ -142,7 +142,7 @@ const TOUR_STEPS: [TourStepSpec; 9] = [
     TourStepSpec {
         id: "exoai",
         title: "Exo AI and Apps",
-        body: "Run Auto Tune, update GPU and chipset drivers, inspect shaders and storage, or switch to Apps to clean leftovers and Windows startup clutter.",
+        body: "Run Auto tune, update GPU and chipset drivers, inspect shaders and storage, or switch to Apps to clean leftovers and Windows startup clutter.",
         hint: None,
         shortcut: Some("Ctrl+6"),
         room: Room::ExoAi,
@@ -1163,7 +1163,7 @@ fn setup_restore_card(s: &AppState) -> Option<El> {
         .w_full()
         .padding(18.0)
         .gap(10.0)
-        .child(text("Restore data").font(type_body()).color(FG))
+        .child(text("Backup found").font(type_body()).color(FG))
         .child(
             text(format!(
                 "Exo found a backup from {day}: your settings, library folders, collections, custom covers, playtime and notes. You sign in again afterward."
@@ -1292,6 +1292,7 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
                 )
                 .child(
                     Btn::danger(format!("setup-clean-go-{id}"), question)
+                        .aria_label(format!("{question} {}", app.name))
                         .armed(true)
                         .disabled(busy_other)
                         .on_press(move |s: &mut AppState| {
@@ -1310,6 +1311,7 @@ fn setup_cleanup_card(s: &AppState) -> Option<El> {
             }
             r.child(
                 Btn::danger(format!("setup-clean-{id}"), label)
+                    .aria_label(format!("{label} {}", app.name))
                     .disabled(busy_other)
                     .on_press(move |s: &mut AppState| {
                         s.wp4.replaced_confirm = Some(id.clone());

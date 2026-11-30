@@ -447,7 +447,7 @@ pub fn store_shelf_row(
         );
 
     if can_prev || can_next {
-        let prev_label = if title.eq_ignore_ascii_case("More like this") {
+        let prev_label = if title.to_ascii_lowercase().starts_with("more ") {
             "Show previous games".to_string()
         } else {
             format!("Show previous games in {title}")
@@ -462,7 +462,7 @@ pub fn store_shelf_row(
                 }
             });
 
-        let next_label = if title.eq_ignore_ascii_case("More like this") {
+        let next_label = if title.to_ascii_lowercase().starts_with("more ") {
             "Show more games like this".to_string()
         } else {
             format!("Show more games in {title}")

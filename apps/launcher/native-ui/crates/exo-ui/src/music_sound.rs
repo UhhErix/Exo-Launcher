@@ -2731,6 +2731,8 @@ fn build_library_row_entries(
             } else {
                 "Remove from library?"
             }
+        } else if is_folder {
+            "Delete folder"
         } else if own {
             "Delete playlist"
         } else {

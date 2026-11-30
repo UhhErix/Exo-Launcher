@@ -2492,16 +2492,8 @@ pub fn voice_stage_view(
             .child(
                 bar_word_btn(
                     "dc-voice-deafen",
-                    if deaf {
-                        "Unmute all audio"
-                    } else {
-                        "Mute all audio"
-                    },
-                    if deaf {
-                        "Unmute all audio"
-                    } else {
-                        "Mute all audio"
-                    },
+                    if deaf { "Undeafen" } else { "Deafen" },
+                    if deaf { "Undeafen" } else { "Deafen" },
                     false,
                     deaf,
                     compact_bar,

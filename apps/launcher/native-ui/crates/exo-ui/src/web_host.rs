@@ -672,7 +672,7 @@ pub fn overlay_layers(s: &AppState) -> Vec<El> {
         .child(
             glass_icon_circle_opt(
                 "web-host-close",
-                "Close window",
+                "Close page",
                 30.0,
                 icon_close(14.0, FG),
                 false,

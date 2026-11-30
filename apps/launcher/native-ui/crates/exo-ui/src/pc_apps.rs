@@ -1462,7 +1462,7 @@ fn startup_tab_body(s: &AppState, q: &str) -> El {
                     String::new(),
                     err,
                     Btn::secondary(format!("startup-rm-{}", g.item.id), "Remove")
-                        .aria_label("Remove broken startup entry")
+                        .aria_label(format!("Remove {} from startup", g.item.name))
                         .compact()
                         .on_press(move |s: &mut AppState| s.toggle_startup_ids(ids.clone(), false)),
                 )

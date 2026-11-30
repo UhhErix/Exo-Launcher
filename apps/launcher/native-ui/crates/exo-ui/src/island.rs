@@ -638,11 +638,7 @@ pub fn capsule(s: &AppState, scale: f32, available_w: f32) -> Option<El> {
         ))
         .child(island_btn(
             "island-deafen",
-            if voice.deafened {
-                "Unmute all audio"
-            } else {
-                "Mute all audio"
-            },
+            if voice.deafened { "Undeafen" } else { "Deafen" },
             if voice.deafened {
                 icon_headphones_off(15.0, bad())
             } else {

@@ -1628,17 +1628,15 @@ fn view_all_games(s: &AppState, scale: f32) -> El {
         let note_text = shelf_note.unwrap_or("No games match").to_string();
         let mut actions = Vec::new();
         if found_count.is_some() {
-            actions.push(
-                Btn::secondary("reset-filters", "Clear search and filters").on_press(
-                    |s: &mut AppState| {
-                        s.filters.clear();
-                        s.library_show_hidden = false;
-                        s.library_search.text.clear();
-                        s.library_search.sync_invariants();
-                        s.bump_library_revision();
-                    },
-                ),
-            );
+            actions.push(Btn::secondary("reset-filters", "Show all games").on_press(
+                |s: &mut AppState| {
+                    s.filters.clear();
+                    s.library_show_hidden = false;
+                    s.library_search.text.clear();
+                    s.library_search.sync_invariants();
+                    s.bump_library_revision();
+                },
+            ));
         }
         col().w_full().py(40.0).center().child(empty_state(
             note_text,

@@ -578,6 +578,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                     let gid = line.game_id.clone();
                     acts.push(
                         Btn::secondary(format!("dl-pause-{}", line.game_id), "Pause download")
+                            .aria_label(format!("Pause {}", line.title))
                             .icon(icon_pause(14.0, FG))
                             .compact()
                             .disabled(busy)
@@ -649,6 +650,7 @@ pub fn layers(s: &AppState) -> Vec<El> {
                 let gid_rm = line.game_id.clone();
                 let acts = vec![
                     Btn::secondary(format!("dl-resume-{}", line.game_id), "Resume download")
+                        .aria_label(format!("Resume {}", line.title))
                         .icon(icon_play(14.0, FG))
                         .compact()
                         .disabled(busy)
