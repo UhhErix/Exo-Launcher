@@ -412,7 +412,9 @@ impl AppState {
         let prev = self.pc.controller_ui.watching_id.clone();
         if prev.as_deref() != Some(id.as_str()) {
             self.stop_controller_watch();
-            self.pc.controller_ui.live = None;
+            if self.status != HostStatus::Standalone {
+                self.pc.controller_ui.live = None;
+            }
             self.pc.controller_ui.trigger_most_l2 = 0;
             self.pc.controller_ui.trigger_most_r2 = 0;
             self.pc.controller_ui.trigger_swept = None;
@@ -1752,7 +1754,8 @@ fn polling_panel(s: &AppState, card: &PeripheralCard) -> Section {
     let mut ctl_items = Vec::new();
     if let Some(ref p) = ui.polling {
         let prefix = if p.changes { "At least " } else { "" };
-        ctl_items.push(value_words(format!("{prefix}{:.0} Hz", p.rate), Tone::Good));
+        let rate = format_thousands(p.rate.round() as usize);
+        ctl_items.push(value_words(format!("{prefix}{rate} Hz"), Tone::Good));
     }
     ctl_items.push(
         named_after(
@@ -2225,18 +2228,13 @@ fn port_panel(port: &exo_rpc::PeripheralPort) -> Section {
     }
     if port.better.as_deref() == Some("free") {
         rows.push(device_row(
-            "Use a free processor USB port",
+            "Move it to a processor USB port",
             None,
             None,
             None,
         ));
     } else if port.better.as_deref() == Some("hub") {
-        rows.push(device_row(
-            "Plug it straight into the PC, not into a hub",
-            None,
-            None,
-            None,
-        ));
+        rows.push(device_row("Plug it straight into the PC", None, None, None));
     }
     detail_section("USB port", None, rows)
 }
@@ -2944,30 +2942,24 @@ pub fn controller_page(s: &AppState, card: &PeripheralCard, display_name: String
     let usb = pad_settable(card.connection.as_deref());
     let firmware = read.and_then(|r| r.firmware.as_ref());
 
-    let charge = card
-        .battery
-        .map(|b| (b * 100.0).round() as i32)
-        .or_else(|| ui.live.as_ref().and_then(|l| l.battery));
-    let charging = ui.live.as_ref().is_some_and(|l| l.charging);
-
+    let reading = crate::pc_devices::controller_reading(s, card);
     let mut metrics = Vec::new();
-    if let Some(pct) = charge {
-        metrics.push(Metric::new("Battery", pct.to_string()).unit("%").detail(
-            if charging && pct < 100 {
-                "Charging"
-            } else if charging {
-                "Charged"
-            } else {
-                "On battery"
-            },
-        ));
+    if let Some(pct) = reading.battery {
+        let metric = Metric::new("Battery", pct.to_string()).unit("%");
+        metrics.push(match reading.charging {
+            Some(true) if pct < 100 => metric.detail("Charging"),
+            Some(true) => metric.detail("Charged"),
+            Some(false) => metric.detail("On battery"),
+            None => metric,
+        });
     }
-    if let Some(ref p) = ui.polling {
-        metrics.push(
-            Metric::new("Polling", format_thousands(p.rate.round() as usize))
-                .unit("Hz")
-                .detail(if p.changes { "At least" } else { "Measured" }),
-        );
+    if let Some(hz) = reading.polling {
+        let metric = Metric::new("Polling", format_thousands(hz)).unit("Hz");
+        metrics.push(match reading.measured {
+            Some(true) => metric.detail("Measured"),
+            Some(false) => metric.detail("At least"),
+            None => metric,
+        });
     }
     let mut meta = vec![crate::pc_devices::connection_line(card)];
     meta.extend(card.color.clone());

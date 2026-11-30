@@ -18,8 +18,8 @@ use exo_hid_devices::{
     dev_mock_devices,
 };
 use exo_kit::{
-    Btn, Chip, ListRow, Metric, PendingBar, Tone, chip_row, controls, divider, slider_range,
-    slider_with_value, value_field,
+    Btn, Chip, ListRow, Metric, PendingBar, Segmented, Tone, chip_row, controls, divider,
+    slider_range, slider_with_value, value_field,
 };
 use exo_rpc::{
     ActionResult, METHOD_MOUSE_PROFILES_GET, METHOD_MOUSE_PROFILES_SET, MouseDataReply,
@@ -136,6 +136,20 @@ impl NativeMouseUiState {
             profiles_loaded: false,
             mock_active_game: None,
         }
+    }
+
+    pub fn sample_index(&self, name: &str) -> Option<usize> {
+        let name = name.to_ascii_lowercase();
+        self.devices.iter().position(|m| {
+            let model = m.model_name.to_ascii_lowercase();
+            model.contains(&name) || name.contains(&m.vendor.display_name().to_ascii_lowercase())
+        })
+    }
+
+    pub fn sample_for(&self, name: &str) -> Option<&ManagedMouseDevice> {
+        self.sample_index(name)
+            .and_then(|index| self.devices.get(index))
+            .or_else(|| self.active_device())
     }
 
     pub fn active_device(&self) -> Option<&ManagedMouseDevice> {
@@ -357,17 +371,12 @@ impl AppState {
         self.pc.mouse_panel_rect = None;
         self.pc.mouse_panel_visible = false;
 
-        if let Some(dev_name) = self
+        if let Some(idx) = self
             .pc
             .devices
             .as_ref()
             .and_then(|d| d.devices.iter().find(|item| item.id == dev_id))
-            .map(|d| d.name.to_ascii_lowercase())
-            && let Some(idx) = self.pc.mouse_ui.devices.iter().position(|m| {
-                let model = m.model_name.to_ascii_lowercase();
-                model.contains(&dev_name)
-                    || dev_name.contains(&m.vendor.display_name().to_ascii_lowercase())
-            })
+            .and_then(|d| self.pc.mouse_ui.sample_index(&d.name))
         {
             self.pc.mouse_ui.select_device(idx);
         }
@@ -438,6 +447,20 @@ impl AppState {
             });
         }
     }
+}
+
+const NARROW_RATE_OPTIONS: usize = 6;
+
+fn short_rate(hz: u16) -> String {
+    if hz >= 1000 && hz.is_multiple_of(1000) {
+        format!("{}k", hz / 1000)
+    } else {
+        hz.to_string()
+    }
+}
+
+fn rate_words(hz: u16) -> String {
+    format!("{} Hz", format_thousands(usize::from(hz)))
 }
 
 fn format_hz(hz: u16) -> String {
@@ -632,7 +655,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
 
     let profiles = segmented(
         "mouse-prof",
-        "Mouse profile",
+        "Profiles",
         ui.active_profile_id.clone(),
         ui.profiles
             .iter()
@@ -692,10 +715,11 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
         (steps * step).clamp(min_dpi, max_dpi)
     };
     let span = (max_dpi.saturating_sub(min_dpi) as f32).max(1.0);
+    let stage_name = format!("Stage {}", stage_index + 1);
     let dpi_track = release_slider(
         s,
         "mouse-dpi-slider",
-        "Active stage DPI",
+        format!("{stage_name}, DPI"),
         slider_width(s),
         active_dpi.saturating_sub(min_dpi) as f32 / span,
         false,
@@ -718,7 +742,7 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
     );
     let stages = segmented(
         "mouse-dpi-stage",
-        "DPI stage",
+        "DPI stages",
         stage_index.to_string(),
         cfg.dpi_stages
             .iter()
@@ -734,7 +758,6 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
     );
     let can_add_stage = cfg.dpi_stages.len() < caps.max_dpi_stages as usize;
     let can_remove_stage = cfg.dpi_stages.len() > 1;
-    let stage_name = format!("Stage {}", stage_index + 1);
     let mut dpi_rows = vec![
         ListRow::new("DPI stages")
             .detail(Some("Pick the stage the mouse uses now"))
@@ -753,11 +776,11 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             .changed(was(&|c| {
                 c.dpi_stages
                     .get(stage_index)
-                    .map(|st| format!("{} DPI", st.dpi))
+                    .map(|st| format!("{} DPI", format_thousands(st.dpi as usize)))
             }))
             .control(slider_with_value(
                 dpi_track,
-                value_field(active_dpi.to_string(), Some("DPI")),
+                value_field(format_thousands(active_dpi as usize), Some("DPI")),
             ))
             .build(),
         device_row(
@@ -835,24 +858,31 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
             ])),
         ),
     ];
-    let polling = segmented(
+    let many = caps.polling_rates_hz.len() > NARROW_RATE_OPTIONS;
+    let crowded = many && narrow_column(s);
+    let mut polling = Segmented::new(
         "mouse-poll",
         "Polling",
         cfg.polling_hz.to_string(),
-        caps.polling_rates_hz
-            .iter()
-            .map(|&hz| (hz.to_string(), format_hz(hz)))
-            .collect(),
-        false,
-        |s, value| {
+        |s: &mut AppState, value: &str, _| {
             if let Ok(hz) = value.parse() {
                 edit_ram(s, |c| c.polling_hz = hz);
                 s.pc.mouse_ui.run_mock_polling_sample();
             }
         },
     );
-    let polling_row = ListRow::new("Polling").changed(was(&|c| Some(format_hz(c.polling_hz))));
-    let mut motion_rows = vec![if narrow_column(s) {
+    for &hz in &caps.polling_rates_hz {
+        polling = if crowded {
+            let short = short_rate(hz);
+            let name = format!("{short}, {}", rate_words(hz));
+            polling.option_named(hz.to_string(), short, name)
+        } else {
+            polling.option(hz.to_string(), format_hz(hz))
+        };
+    }
+    let polling = polling.build();
+    let polling_row = ListRow::new("Polling").changed(was(&|c| Some(rate_words(c.polling_hz))));
+    let mut motion_rows = vec![if many || narrow_column(s) {
         polling_row.below(Some(polling)).build()
     } else {
         polling_row.control(polling).build()
@@ -1112,8 +1142,8 @@ pub(crate) fn mouse_page(s: &AppState, dev: &PeripheralCard, display_name: Strin
         let summary = format!(
             "{} · {} DPI · {}",
             rule.profile_name,
-            rule.config.active_dpi(),
-            format_hz(rule.config.polling_hz)
+            format_thousands(rule.config.active_dpi() as usize),
+            rate_words(rule.config.polling_hz)
         );
         let mut row_actions = Vec::new();
         if is_standalone {

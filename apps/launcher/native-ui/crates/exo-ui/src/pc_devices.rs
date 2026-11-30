@@ -1,4 +1,4 @@
-use crate::devices_audio::{format_local_datetime, format_thousands, port_words};
+use crate::devices_audio::{format_local_datetime, format_thousands, port_term, port_words};
 use crate::devices_stage::{
     DetailPage, Section, detail_page, detail_section, device_row, device_switch_press, footnote,
     note_row, port_advice, port_advice_row, row_below, segmented, slider_width, status_line,
@@ -12,16 +12,16 @@ use exo_kit::{
     DEVICE_EMPTY_MIN_H, DEVICE_FIGURE_DROP, DEVICE_FIGURE_LH, DEVICE_HEADER_BOTTOM,
     DEVICE_IDENTITY_MIN_W, DEVICE_IDENTITY_SHARE, DEVICE_LIST_TOP, DEVICE_MEDIUM_W,
     DEVICE_NAME_GAP, DEVICE_NAME_LH, DEVICE_ROW_PAD_Y, DEVICE_SKELETON_ROWS, DEVICE_STATUS_GAP,
-    DEVICE_TRAILING_GAP, DEVICE_TRAILING_W, DEVICE_WIDE_W, EmptyTone, FG, KEY_LED_H, KEY_LED_W,
-    KEY_NOTE_MIN_H, KEYCAP_GAP, KEYCAP_H, LABEL_VALUE_GAP, ListRow, LiveMetric,
+    DEVICE_TRAILING_GAP, DEVICE_TRAILING_W, DEVICE_WIDE_W, EmptyTone, FG, IconBtn, KEY_LED_H,
+    KEY_LED_W, KEY_NOTE_MIN_H, KEYCAP_GAP, KEYCAP_H, LABEL_VALUE_GAP, ListRow, LiveMetric,
     METRIC_LIST_DETAIL_GAP, MOTION_IN, MOTION_OUT, Metric, PAGE_BOTTOM, PAGE_X, PRESS_SCALE,
     PRIMARY_FG, RADIUS_PILL, RADIUS_SMALL, RADIUS_TAG, SKELETON_CATEGORY, SKELETON_FIGURE,
     SKELETON_LABEL, SKELETON_NAME, SKELETON_STATUS, SPINNER_ROW, STATUS_ROW_H, Segmented, Tone,
     back_pill, empty_state, fg_secondary, fg_tertiary, focus_rings, hover_fill, icon_chevron_right,
-    icon_external, icon_heart, open_list, open_row, page_frame, placeholder_fill, popover_surface,
-    popover_transition_for, pressed_fill, progress_bar_fill, scaled, segment_selected,
-    slider_range, slider_with_value, spinner, track_fill, type_body, type_control, type_detail,
-    type_label, type_section, type_title, value_field,
+    icon_external, icon_heart, icon_refresh, open_list, open_row, page_frame, placeholder_fill,
+    popover_surface, popover_transition_for, pressed_fill, progress_bar_fill, scaled,
+    segment_selected, slider_range, slider_with_value, spinner, track_fill, type_body,
+    type_control, type_detail, type_label, type_section, type_title, value_field,
 };
 use exo_rpc::keyboard_layouts::{KeyCap, KeyKind, build_keyboard_layout, find_key};
 use exo_rpc::{KeyboardReadReply, PeripheralCard};
@@ -44,15 +44,17 @@ fn joined(how: &str, detail: Option<&str>) -> String {
 }
 
 fn port_state(port: &exo_rpc::PeripheralPort) -> Option<&'static str> {
-    if port.hubs > 0 {
-        return Some("through a USB hub");
-    }
-    port_advice(port)?;
-    Some(match port.r#where.as_deref() {
-        Some("chipset") => "chipset USB port",
-        Some("addin") => "add-in card USB port",
-        Some("dock") => "through a dock",
-        _ => "slower USB port",
+    let term = port_term(port)?;
+    let notable = port.hubs > 0
+        || matches!(port.r#where.as_deref(), Some("dock" | "bluetooth"))
+        || port_advice(port).is_some();
+    notable.then_some(match term {
+        "Processor USB" => "processor USB",
+        "Chipset USB" => "chipset USB",
+        "Add-in card USB" => "add-in card USB",
+        "Through a hub" => "through a hub",
+        "Through a dock" => "through a dock",
+        other => other,
     })
 }
 
@@ -199,17 +201,17 @@ impl Figure {
 }
 
 fn mouse_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
-    let sample = (s.status != HostStatus::Connected)
-        .then(|| s.pc.mouse_ui.active_device())
+    let sample = (s.status == HostStatus::Standalone)
+        .then(|| s.pc.mouse_ui.sample_for(&dev.name))
         .flatten();
-    let polling = dev
-        .polling_hz
-        .filter(|hz| *hz > 0)
-        .map(|hz| hz as usize)
-        .or_else(|| sample.map(|m| usize::from(m.config.polling_hz)));
+    let battery = sample
+        .and_then(|m| m.battery_pct.map(i32::from))
+        .or_else(|| dev.battery.map(format_battery_pct));
+    let polling = sample
+        .map(|m| usize::from(m.config.polling_hz))
+        .or_else(|| dev.polling_hz.filter(|hz| *hz > 0).map(|hz| hz as usize));
     [
-        dev.battery
-            .map(|b| Figure::new("Battery", format_battery_pct(b).to_string(), "%")),
+        battery.map(|pct| Figure::new("Battery", pct.to_string(), "%")),
         sample.map(|m| {
             Figure::new(
                 "Sensitivity",
@@ -278,53 +280,81 @@ fn audio_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES
         let (value, unit) = words.split_once(' ').unwrap_or((words.as_str(), ""));
         Figure::new("Sample rate", value, unit)
     });
-    let feature = if input {
-        audio
-            .filter(|_| shown.is_some())
-            .and_then(|a| noise_removal(&a.voice))
-            .map(|on| Figure::new("Noise removal", on_off(on), ""))
-    } else {
-        s.pc.audio_ui
-            .eq
-            .as_ref()
-            .map(|eq| Figure::new("Equalizer", on_off(equalizer_on(eq)), ""))
-    };
-    [level, rate, feature]
+    let equalizer = (!input)
+        .then(|| s.pc.audio_ui.eq.as_ref().and_then(equalizer_state))
+        .flatten()
+        .map(|state| Figure::new("Equalizer", state, ""));
+    [level, rate, equalizer]
 }
 
-pub(crate) fn on_off(on: bool) -> &'static str {
-    if on { "On" } else { "Off" }
-}
-
-pub(crate) fn noise_removal(voice: &exo_rpc::AudioVoiceInfo) -> Option<bool> {
+pub(crate) fn exo_voice_mode(voice: &exo_rpc::AudioVoiceInfo) -> Option<&'static str> {
     match voice.noise.as_str() {
-        "" => None,
-        noise => Some(noise != "off"),
+        "exo" | "ai" => Some("Exo Voice"),
+        "standard" => Some("Discord standard"),
+        "off" => Some("Off"),
+        _ => None,
     }
 }
 
-pub(crate) fn equalizer_on(eq: &exo_rpc::EqStateReply) -> bool {
+pub(crate) fn equalizer_state(eq: &exo_rpc::EqStateReply) -> Option<&'static str> {
     let apo = &eq.apo;
-    apo.on_output && !apo.restart && !apo.effects_off && !apo.needs_reenable && !eq.comparing
+    if !apo.system_eq_enabled && !(apo.installed && apo.native_available) {
+        return None;
+    }
+    let playing = apo.system_eq_enabled
+        && apo.on_output
+        && !apo.restart
+        && !apo.effects_off
+        && !apo.needs_reenable
+        && !eq.comparing;
+    if !playing {
+        return Some("Off");
+    }
+    let sound = eq
+        .playing
+        .as_ref()
+        .and_then(|p| p.sound.as_deref())
+        .unwrap_or(eq.sound.as_str());
+    let shapes = eq.headphone.is_some() || !matches!(sound, "" | "flat");
+    Some(if shapes { "On" } else { "Flat" })
+}
+
+pub(crate) struct ControllerReading {
+    pub battery: Option<i32>,
+    pub charging: Option<bool>,
+    pub polling: Option<usize>,
+    pub measured: Option<bool>,
+}
+
+pub(crate) fn controller_reading(s: &AppState, dev: &PeripheralCard) -> ControllerReading {
+    let ui = &s.pc.controller_ui;
+    let live = ui.live.as_ref().filter(|live| live.id == dev.id);
+    let measure = ui
+        .polling
+        .as_ref()
+        .filter(|_| ui.polling_id.as_deref() == Some(dev.id.as_str()));
+    ControllerReading {
+        battery: dev
+            .battery
+            .map(format_battery_pct)
+            .or_else(|| live.and_then(|live| live.battery)),
+        charging: live.map(|live| live.charging),
+        polling: measure
+            .map(|p| p.rate.round() as usize)
+            .or_else(|| dev.polling_hz.filter(|hz| *hz > 0).map(|hz| hz as usize)),
+        measured: measure.map(|p| !p.changes),
+    }
 }
 
 fn controller_figures(s: &AppState, dev: &PeripheralCard) -> [Option<Figure>; FIGURES] {
-    let ui = &s.pc.controller_ui;
-    let battery = dev.battery.map(format_battery_pct).or_else(|| {
-        ui.live
-            .as_ref()
-            .filter(|live| live.id == dev.id)
-            .and_then(|live| live.battery)
-    });
-    let polling = ui
-        .polling
-        .as_ref()
-        .filter(|_| ui.polling_id.as_deref() == Some(dev.id.as_str()))
-        .map(|p| p.rate.round() as usize)
-        .or_else(|| dev.polling_hz.filter(|hz| *hz > 0).map(|hz| hz as usize));
+    let reading = controller_reading(s, dev);
     [
-        battery.map(|pct| Figure::new("Battery", pct.to_string(), "%")),
-        polling.map(|hz| Figure::new("Polling", format_thousands(hz), "Hz")),
+        reading
+            .battery
+            .map(|pct| Figure::new("Battery", pct.to_string(), "%")),
+        reading
+            .polling
+            .map(|hz| Figure::new("Polling", format_thousands(hz), "Hz")),
         None,
     ]
 }
@@ -668,7 +698,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
         let active = kb.active_profile;
         let mut control = Segmented::new(
             "kb-prof",
-            "Keyboard profile",
+            "Profiles saved on the keyboard",
             active.to_string(),
             move |s: &mut AppState, value: &str, _| {
                 if let Ok(idx) = value.parse()
@@ -761,7 +791,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
             .map_or("", |(_, l)| *l);
         let preset_row = segmented(
             "kb-act-p",
-            "Actuation presets",
+            "Presets, actuation",
             selected,
             presets
                 .iter()
@@ -802,7 +832,7 @@ fn wooting_sections(s: &AppState, dev: &PeripheralCard, kb: &KeyboardReadReply) 
             None,
             Some(device_switch_press(
                 "kb-rt-toggle",
-                "Rapid Trigger",
+                "Reset a key the instant it lifts",
                 rt_on,
                 !can_write,
                 move |s: &mut AppState| {
@@ -1142,7 +1172,10 @@ fn generic_device_page(s: &AppState, dev: &PeripheralCard, display_name: String)
             "Polling",
             None,
             None,
-            Some(value_words(format!("{hz} Hz"), Tone::Neutral)),
+            Some(value_words(
+                format!("{} Hz", format_thousands(hz.max(0) as usize)),
+                Tone::Neutral,
+            )),
         ));
     }
     if let Some(ref port) = dev.port {
@@ -1602,8 +1635,7 @@ fn devices_home(s: &AppState, devices: &[PeripheralCard]) -> El {
     }
     let page = frame
         .action(
-            Btn::quiet("dev-rescan", "Rescan")
-                .aria_label("Rescan devices")
+            IconBtn::quiet("dev-rescan", "Rescan devices", icon_refresh(16.0, FG))
                 .busy(s.pc.devices_loading)
                 .on_press(|s: &mut AppState| s.load_pc_devices()),
         )
@@ -1689,39 +1721,49 @@ mod tests {
         assert_eq!(clean_device_name(&card("Starlight X"), &s), "Starlight X");
     }
 
+    fn shown_figures(s: &AppState, id: &str) -> Option<Vec<String>> {
+        let card = demo_card(s, id);
+        device_figures(s, &card).map(|figures| {
+            figures
+                .iter()
+                .map(|f| {
+                    f.as_ref().map_or_else(String::new, |f| {
+                        format!("{} {} {}", f.label, f.value, f.unit)
+                            .trim_end()
+                            .to_string()
+                    })
+                })
+                .collect()
+        })
+    }
+
+    fn demo_card(s: &AppState, id: &str) -> PeripheralCard {
+        s.pc.devices
+            .as_ref()
+            .and_then(|l| l.devices.iter().find(|d| d.id == id))
+            .cloned()
+            .expect("card")
+    }
+
+    fn words(list: &[&str]) -> Option<Vec<String>> {
+        Some(list.iter().map(|w| w.to_string()).collect())
+    }
+
     #[test]
     fn home_figures_come_from_what_exo_has_read() {
         let mut s = showcase(showcase_cards());
-        let card = |s: &AppState, id: &str| {
-            s.pc.devices
-                .as_ref()
-                .and_then(|l| l.devices.iter().find(|d| d.id == id))
-                .cloned()
-                .expect("card")
-        };
-        let shown = |s: &AppState, id: &str| -> Option<Vec<String>> {
-            device_figures(s, &card(s, id)).map(|figures| {
-                figures
-                    .iter()
-                    .map(|f| {
-                        f.as_ref().map_or_else(String::new, |f| {
-                            format!("{} {} {}", f.label, f.value, f.unit)
-                                .trim_end()
-                                .to_string()
-                        })
-                    })
-                    .collect()
-            })
-        };
-        let words = |list: &[&str]| Some(list.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            shown_figures(&s, "dev:mouse"),
+            words(&["Battery 91 %", "Sensitivity 800 DPI", "Polling 2,000 Hz"])
+        );
         s.status = HostStatus::Connected;
         assert_eq!(
-            shown(&s, "dev:mouse"),
-            words(&["Battery 84 %", "", "Polling 4,000 Hz"]),
-            "no DPI is invented for a mouse Exo has not read"
+            shown_figures(&s, "dev:mouse"),
+            words(&["Battery 91 %", "", "Polling 2,000 Hz"]),
+            "no sample reading stands in for a real mouse"
         );
         assert_eq!(
-            shown(&s, "dev:wooting"),
+            shown_figures(&s, "dev:wooting"),
             words(&[
                 "Actuation 0.4 mm",
                 "Rapid Trigger 0.15 mm",
@@ -1729,18 +1771,54 @@ mod tests {
             ])
         );
         assert_eq!(
-            shown(&s, "dev:out"),
-            words(&["Volume 74 %", "Sample rate 48 kHz", "Equalizer On"])
+            shown_figures(&s, "dev:out"),
+            words(&["Volume 74 %", "Sample rate 48 kHz", "Equalizer Off"])
         );
         assert_eq!(
-            shown(&s, "dev:mic"),
-            words(&["Level 88 %", "Sample rate 48 kHz", "Noise removal On"])
+            shown_figures(&s, "dev:pad"),
+            words(&["Battery 90 %", "Polling 1,000 Hz", ""])
         );
-        assert_eq!(
-            shown(&s, "dev:pad"),
-            words(&["Battery 95 %", "Polling 1,000 Hz", ""])
-        );
+        for noise in ["exo", "standard", "off", ""] {
+            if let Some(ref mut audio) = s.pc.audio {
+                audio.voice.noise = noise.into();
+            }
+            assert_eq!(
+                shown_figures(&s, "dev:mic"),
+                words(&["Level 88 %", "Sample rate 48 kHz", ""]),
+                "{noise}: a Discord setting is not a microphone reading"
+            );
+        }
+        let voice = |noise: &str| {
+            exo_voice_mode(&exo_rpc::AudioVoiceInfo {
+                noise: noise.into(),
+                ..Default::default()
+            })
+        };
+        assert_eq!(voice("exo"), Some("Exo Voice"));
+        assert_eq!(voice("standard"), Some("Discord standard"));
+        assert_eq!(voice("off"), Some("Off"));
+        assert_eq!(voice(""), None);
+        assert_eq!(voice("krisp"), None);
 
+        s.pc.audio_mic_id = Some("dev:other".into());
+        assert_eq!(
+            shown_figures(&s, "dev:mic"),
+            None,
+            "another mic's reading is not shown"
+        );
+        s.pc.audio = None;
+        s.pc.audio_ui.eq = None;
+        s.pc.keyboard = None;
+        assert_eq!(shown_figures(&s, "dev:out"), None);
+        assert_eq!(
+            shown_figures(&s, "dev:wooting"),
+            None,
+            "an unread keyboard has no cells"
+        );
+    }
+
+    #[test]
+    fn connection_lines_use_one_name_for_each_port() {
         let connected: Vec<(&str, String)> = showcase_cards()
             .iter()
             .map(|d| (kind_label(d), connection_line(d)))
@@ -1749,51 +1827,232 @@ mod tests {
             connected,
             [
                 ("Mouse", "Wireless".to_string()),
-                ("Keyboard", "Wired · through a USB hub".into()),
+                ("Keyboard", "Wired · through a hub".into()),
                 ("Headphones", "Wired · 3.5 mm".into()),
                 ("Microphone", "Wired · USB".into()),
                 ("Controller", "Wired · USB".into()),
             ]
         );
-        let mut other = card(&s, "dev:out");
-        other.model = Some("speakers".into());
-        other.connection = Some("bluetooth".into());
-        assert_eq!(kind_label(&other), "Speakers");
-        assert_eq!(connection_line(&other), "Wireless · Bluetooth");
-        other.port = Some(exo_rpc::PeripheralPort {
-            r#where: Some("chipset".into()),
-            better: Some("free".into()),
-            ..Default::default()
-        });
-        assert_eq!(connection_line(&other), "Wireless · chipset USB port");
+        let line = |place: &str, hubs: i32, better: Option<&str>| {
+            let mut card = showcase_cards()[3].clone();
+            card.port = Some(exo_rpc::PeripheralPort {
+                r#where: Some(place.into()),
+                hubs,
+                better: better.map(str::to_string),
+                ..Default::default()
+            });
+            connection_line(&card)
+        };
+        assert_eq!(line("dock", 1, None), "Wired · through a dock");
+        assert_eq!(line("dock", 0, None), "Wired · through a dock");
+        assert_eq!(line("bluetooth", 1, None), "Wired · Bluetooth");
+        assert_eq!(line("chipset", 2, None), "Wired · through a hub");
+        assert_eq!(line("chipset", 0, Some("free")), "Wired · chipset USB");
+        assert_eq!(line("addin", 0, Some("free")), "Wired · add-in card USB");
+        assert_eq!(line("chipset", 0, None), "Wired · USB");
+        assert_eq!(line("cpu", 0, None), "Wired · USB");
 
-        if let Some(ref mut eq) = s.pc.audio_ui.eq {
-            eq.comparing = true;
-        }
-        if let Some(ref mut audio) = s.pc.audio {
-            audio.voice.noise = "off".into();
-        }
-        assert_eq!(shown(&s, "dev:out").expect("out")[2], "Equalizer Off");
-        assert_eq!(shown(&s, "dev:mic").expect("mic")[2], "Noise removal Off");
-        if let Some(ref mut audio) = s.pc.audio {
-            audio.voice.noise.clear();
-        }
-        assert_eq!(shown(&s, "dev:mic").expect("mic")[2], "");
-        s.pc.audio_mic_id = Some("dev:other".into());
+        let advice = |place: &str, hubs: i32, better: &str| {
+            crate::devices_stage::port_advice_words(&exo_rpc::PeripheralPort {
+                r#where: Some(place.into()),
+                hubs,
+                better: Some(better.into()),
+                ..Default::default()
+            })
+            .expect("advice")
+        };
+        let (title, body) = advice("chipset", 0, "free");
+        assert_eq!(title, "Move it to a processor USB port");
+        assert!(body.ends_with("Now: Chipset USB."), "{body}");
+        let (title, body) = advice("cpu", 1, "hub");
+        assert_eq!(title, "Plug it straight into the PC");
+        assert!(body.ends_with("Now: through a hub."), "{body}");
+        assert!(!body.contains("full speed"));
+
+        let mut speakers = showcase_cards()[2].clone();
+        speakers.model = Some("speakers".into());
+        speakers.connection = Some("bluetooth".into());
+        assert_eq!(kind_label(&speakers), "Speakers");
+        assert_eq!(connection_line(&speakers), "Wireless · Bluetooth");
+    }
+
+    #[test]
+    fn the_equalizer_figure_follows_the_switch_the_page_shows() {
+        let state = |edit: &dyn Fn(&mut exo_rpc::EqStateReply)| {
+            let mut eq = crate::devices_audio::AudioEqUiState::demo()
+                .eq
+                .expect("demo equalizer");
+            eq.apo.system_eq_enabled = true;
+            edit(&mut eq);
+            equalizer_state(&eq)
+        };
         assert_eq!(
-            shown(&s, "dev:mic"),
-            None,
-            "another mic's reading is not shown"
+            state(&|eq| eq.apo.system_eq_enabled = false),
+            Some("Off"),
+            "installed and attached to the output, but switched off"
         );
-        s.pc.audio = None;
-        s.pc.audio_ui.eq = None;
-        s.pc.keyboard = None;
-        assert_eq!(shown(&s, "dev:out"), None);
+        assert!(
+            crate::devices_audio::AudioEqUiState::demo()
+                .eq
+                .is_some_and(|eq| eq.apo.installed && eq.apo.on_output)
+        );
+        assert_eq!(state(&|_| {}), Some("On"));
+        let flat = |eq: &mut exo_rpc::EqStateReply| {
+            eq.headphone = None;
+            eq.playing = None;
+            eq.sound = "flat".into();
+        };
+        assert_eq!(state(&flat), Some("Flat"));
         assert_eq!(
-            shown(&s, "dev:wooting"),
-            None,
-            "an unread keyboard has no cells"
+            state(&|eq| {
+                flat(eq);
+                eq.sound = "bass".into();
+            }),
+            Some("On")
         );
+        assert_eq!(
+            state(&|eq| {
+                flat(eq);
+                eq.playing = Some(exo_rpc::EqPlayingInfo {
+                    sound: Some("footsteps".into()),
+                    ..Default::default()
+                });
+            }),
+            Some("On")
+        );
+        let exclusions: [fn(&mut exo_rpc::EqStateReply); 5] = [
+            |eq| eq.apo.on_output = false,
+            |eq| eq.apo.restart = true,
+            |eq| eq.apo.effects_off = true,
+            |eq| eq.apo.needs_reenable = true,
+            |eq| eq.comparing = true,
+        ];
+        for exclude in exclusions {
+            assert_eq!(state(&exclude), Some("Off"));
+        }
+        assert_eq!(
+            state(&|eq| {
+                eq.apo.system_eq_enabled = false;
+                eq.apo.installed = false;
+            }),
+            None,
+            "not installed"
+        );
+        assert_eq!(
+            state(&|eq| {
+                eq.apo.system_eq_enabled = false;
+                eq.apo.native_available = false;
+            }),
+            None,
+            "without the system switch Exo cannot say"
+        );
+        let mut unread = showcase(showcase_cards());
+        unread.pc.audio_ui.eq = None;
+        assert_eq!(
+            shown_figures(&unread, "dev:out"),
+            words(&["Volume 74 %", "Sample rate 48 kHz", ""])
+        );
+    }
+
+    #[test]
+    fn every_demo_home_figure_matches_its_page() {
+        let devices = AppState::default()
+            .pc
+            .devices
+            .expect("demo devices")
+            .devices;
+        assert_eq!(devices.len(), 5);
+        let mut compared = 0;
+        for dev in &devices {
+            let mut home = AppState::default();
+            home.switch_room(crate::state::Room::Devices);
+            let figures: Vec<Figure> = device_figures(&home, dev)
+                .map(|f| f.into_iter().flatten().collect())
+                .unwrap_or_default();
+            let name = clean_device_name(dev, &home);
+            open_device(&mut home, dev.id.clone());
+            let rt = real_runtime(home, (1920.0, 1080.0), false);
+            let elements = rt.elements();
+            let page = elements
+                .iter()
+                .filter_map(|e| e.key.as_deref())
+                .find_map(|key| key.strip_suffix("-band"))
+                .expect("band")
+                .to_string();
+            let title = keyed(&elements, &format!("{page}-title")).expect("title");
+            assert_eq!(elements[title].text.as_deref(), Some(name.as_str()));
+            let mut header = std::collections::HashMap::new();
+            for i in 0..3 {
+                let Some(cell) = keyed(&elements, &format!("{page}-metric-{i}")) else {
+                    continue;
+                };
+                let label = elements
+                    .iter()
+                    .enumerate()
+                    .find(|(j, e)| e.text.is_some() && within(&elements, *j, cell))
+                    .and_then(|(_, e)| e.text.clone())
+                    .expect("label");
+                let part = |part: &str| {
+                    keyed(&elements, &format!("{page}-metric-{i}-{part}"))
+                        .and_then(|j| elements[j].text.clone())
+                        .unwrap_or_default()
+                };
+                header.insert(
+                    label,
+                    format!("{} {}", part("value"), part("unit"))
+                        .trim_end()
+                        .to_string(),
+                );
+            }
+            for figure in figures {
+                let shown = format!("{} {}", figure.value, figure.unit);
+                assert_eq!(
+                    header.get(figure.label).map(String::as_str),
+                    Some(shown.trim_end()),
+                    "{} {}: {header:?}",
+                    dev.id,
+                    figure.label
+                );
+                compared += 1;
+            }
+            let said: Vec<&str> = elements.iter().filter_map(|e| e.text.as_deref()).collect();
+            assert!(
+                said.iter().any(|w| w.starts_with(&connection_line(dev))),
+                "{}: {said:?}",
+                dev.id
+            );
+            if dev.kind == "controller" {
+                assert!(said.contains(&"Charging") && !said.contains(&"On battery"));
+            }
+            if dev.id == "dev:out" {
+                assert!(rt.find("eq-enable-native").is_some());
+                assert_eq!(header.get("Equalizer").map(String::as_str), Some("Off"));
+            }
+        }
+        assert_eq!(compared, 13);
+    }
+
+    #[test]
+    fn headphones_are_named_for_their_correction_and_still_say_which_device() {
+        let device = "Headphones (High Definition Audio Device)";
+        let mut s = AppState::default();
+        s.switch_room(crate::state::Room::Devices);
+        let card = demo_card(&s, "dev:out");
+        assert_eq!(card.name, device);
+        assert_eq!(clean_device_name(&card, &s), "Sennheiser HD 600");
+        open_device(&mut s, card.id.clone());
+        let rt = real_runtime(s, (1280.0, 800.0), false);
+        let meta = format!("Wired · 3.5 mm · {device}");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(meta.as_str())),
+            "{meta}"
+        );
+
+        let mut none = AppState::default();
+        none.pc.eq_headphone = None;
+        assert_eq!(clean_device_name(&card, &none), device);
     }
 
     #[test]
@@ -1854,38 +2113,21 @@ mod tests {
     }
 
     fn showcase_cards() -> Vec<PeripheralCard> {
-        let card = |id: &str, kind: &str, name: &str, connection: &str| PeripheralCard {
-            id: id.into(),
-            kind: kind.into(),
-            name: name.into(),
-            connection: Some(connection.into()),
-            lab: true,
-            ..Default::default()
-        };
-        let mouse = PeripheralCard {
-            battery: Some(0.84),
-            polling_hz: Some(4000),
-            ..card("dev:mouse", "mouse", "Starlight X", "wireless")
-        };
-        let keyboard = PeripheralCard {
-            port: Some(advised_port("free")),
-            ..card("dev:wooting", "keyboard", "Wooting 60HE v2", "usb")
-        };
-        let audio = PeripheralCard {
-            role: Some("output".into()),
-            ..card("dev:out", "audio", "Headphones", "jack")
-        };
-        let mic = PeripheralCard {
-            role: Some("input".into()),
-            ..card("dev:mic", "audio", "fifine Microphone", "usb")
-        };
-        let pad = PeripheralCard {
-            battery: Some(0.95),
-            polling_hz: Some(1000),
-            model: Some("dualsense-edge".into()),
-            ..card("dev:pad", "controller", "DualSense Edge", "usb")
-        };
-        vec![mouse, keyboard, audio, mic, pad]
+        let demo = AppState::default()
+            .pc
+            .devices
+            .expect("demo devices")
+            .devices;
+        ["dev:mouse", "dev:wooting", "dev:out", "dev:mic", "dev:pad"]
+            .iter()
+            .map(|id| {
+                let mut card = demo.iter().find(|d| d.id == *id).expect("demo").clone();
+                if card.kind == "keyboard" {
+                    card.port = Some(advised_port("free"));
+                }
+                card
+            })
+            .collect()
     }
 
     fn advised_port(better: &str) -> exo_rpc::PeripheralPort {
@@ -1902,17 +2144,6 @@ mod tests {
         s.switch_room(crate::state::Room::Devices);
         s.pc.devices = Some(exo_rpc::DevicesListReply { ok: true, devices });
         s.pc.device_card_order.clear();
-        let mut eq = crate::devices_audio::AudioEqUiState::demo();
-        if let Some(ref mut state) = eq.eq {
-            state.apo.system_eq_enabled = true;
-        }
-        s.pc.audio_ui = eq;
-        s.pc.eq_headphone = Some(exo_rpc::EqHeadphone {
-            id: "ziigaat-lush".into(),
-            name: "ZiiGaat Lush".into(),
-            source: "crinacle".into(),
-            form: "in-ear".into(),
-        });
         s
     }
 
@@ -2087,7 +2318,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(strips, SIZES.len() * 2 * 5, "{cells}");
+        assert_eq!(strips, SIZES.len() * 2 * 6, "{cells}");
         assert!(cells >= strips * 2, "{cells}");
     }
 
@@ -2289,8 +2520,8 @@ mod tests {
         let opened = |rt: &rune::Runtime<AppState>| rt.state.pc.selected_device_id.clone();
         let rt = home();
         let names = rt.a11y_json();
-        assert!(names.contains("Wooting 60HE v2, Keyboard, Wired · through a USB hub"));
-        assert!(names.contains("Starlight X, Mouse, Wireless"));
+        assert!(names.contains("Wooting 60HE+, Keyboard, Wired · through a hub"));
+        assert!(names.contains("Logitech G Pro X Superlight 2, Mouse, Wireless"));
         assert!(!names.contains("Customize"));
         for key in [
             "dev-name-dev:mic",
@@ -2323,7 +2554,7 @@ mod tests {
     #[test]
     fn show_me_how_is_its_own_tab_stop_and_opens_the_advice_not_the_page() {
         let mut rt = real_runtime(showcase(showcase_cards()), (1280.0, 800.0), false);
-        assert!(rt.a11y_json().contains("Show me how, Wooting 60HE v2"));
+        assert!(rt.a11y_json().contains("Show me how, Wooting 60HE+"));
         assert!(rt.find("devices-advice").is_none());
         rt.update(|_, tx| tx.focus("dev-card-dev:wooting", true));
         settle(&mut rt, 3.0);
@@ -2340,12 +2571,14 @@ mod tests {
         assert_eq!(rt.state.pc.advice_for.as_deref(), Some("dev:wooting"));
         assert!(rt.find("devices-advice").is_some());
         let shown: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-        for words in [
-            "Use a processor USB port",
-            "A free processor port gives it full speed. Now: Chipset USB, through a hub.",
-        ] {
-            assert!(shown.iter().any(|w| w == words), "{words}: {shown:?}");
-        }
+        assert!(
+            shown.iter().any(|w| w == "Move it to a processor USB port"),
+            "{shown:?}"
+        );
+        assert!(
+            shown.iter().any(|w| w.ends_with("Now: through a hub.")),
+            "{shown:?}"
+        );
         tap(&mut rt, rune::Key::Escape, 30.0);
         assert_eq!(rt.state.pc.advice_for, None);
         assert!(rt.find("devices-advice").is_none());
@@ -2436,13 +2669,13 @@ mod tests {
         for (id, title, other) in [
             (
                 "dev:out",
-                "Use a processor USB port",
-                "Plug in without the hub",
+                "Move it to a processor USB port",
+                "Plug it straight into the PC",
             ),
             (
                 "dev:mic",
-                "Plug in without the hub",
-                "Use a processor USB port",
+                "Plug it straight into the PC",
+                "Move it to a processor USB port",
             ),
         ] {
             let rt = real_runtime(warned(id), (1280.0, 2000.0), false);
@@ -2677,19 +2910,22 @@ mod tests {
 
         let home: fn() -> AppState = || showcase(showcase_cards());
         let scenes: Vec<Shot> = vec![
-            ("home-5", home, None),
-            ("home-1", || home_of(1), None),
-            ("home-9", || home_of(9), None),
-            ("home-9-scrolled", || home_of(9), Some(scroll)),
+            ("home-5", walked_home_demo, None),
+            ("home-warning", home, None),
             (
-                "home-fine",
+                "home-equalizer-on",
                 || {
                     let mut s = showcase(showcase_cards());
-                    s.pc.devices.as_mut().expect("devices").devices[1].port = None;
+                    if let Some(ref mut eq) = s.pc.audio_ui.eq {
+                        eq.apo.system_eq_enabled = true;
+                    }
                     s
                 },
                 None,
             ),
+            ("home-1", || home_of(1), None),
+            ("home-9", || home_of(9), None),
+            ("home-9-scrolled", || home_of(9), Some(scroll)),
             ("home-hover", home, Some(hover_row)),
             ("home-focus-row", home, Some(focus_row)),
             ("home-focus-pill", home, Some(focus_pill)),
@@ -2837,7 +3073,7 @@ mod tests {
                 );
             }
             for (name, state) in [
-                ("home-5", home),
+                ("home-5", walked_home_demo as fn() -> AppState),
                 ("microphone", || walked("dev:mic", |_| {})),
             ] {
                 let mut large = state();
@@ -2859,7 +3095,7 @@ mod tests {
             }
         }
         for (name, state) in [
-            ("home-5", home),
+            ("home-5", walked_home_demo as fn() -> AppState),
             ("home-9", || home_of(9)),
             ("microphone", || walked("dev:mic", |_| {})),
             ("headphones", || walked("dev:out", |_| {})),
@@ -2888,9 +3124,15 @@ mod tests {
             "devices-home-5-narrow-900x700.png".into(),
             (900, 700),
             1.0,
-            showcase(showcase_cards()),
+            walked_home_demo(),
             None,
         );
+    }
+
+    fn walked_home_demo() -> AppState {
+        let mut s = AppState::default();
+        s.switch_room(crate::state::Room::Devices);
+        s
     }
 
     fn mouse_changed() -> AppState {
@@ -2900,8 +3142,7 @@ mod tests {
                 exo_hid_devices::drivers::WritePersistence::VolatileRam,
                 |c| {
                     c.polling_hz = 8000;
-                    c.click_mode_left = exo_hid_devices::drivers::ClickMode::UltraClick;
-                    c.motion_sync = !c.motion_sync;
+                    c.lod = exo_hid_devices::drivers::LodLevel::High2Mm;
                 },
             );
         })
@@ -2912,9 +3153,7 @@ mod tests {
     fn walked(id: &str, edit: impl FnOnce(&mut AppState)) -> AppState {
         let mut s = AppState::default();
         s.switch_room(crate::state::Room::Devices);
-        s.pc.selected_device_id = Some(id.to_string());
-        s.pc.audio_ui = crate::devices_audio::AudioEqUiState::demo();
-        s.pc.controller_ui = crate::devices_controller::ControllerLabState::demo();
+        open_device(&mut s, id.to_string());
         edit(&mut s);
         s
     }
@@ -3096,6 +3335,7 @@ mod tests {
     #[test]
     fn devices_names_start_with_their_visible_words() {
         let mut off = Vec::new();
+        let mut icons = std::collections::HashSet::new();
         for (scene, state) in walk_scenes() {
             let mut rt = rune::Runtime::new(
                 state(),
@@ -3131,6 +3371,25 @@ mod tests {
                     let words = child.text.as_deref().filter(|t| !t.trim().is_empty())?;
                     (j == i || owner(j) == Some(i)).then_some(words)
                 }) else {
+                    let chrome = e.key.as_deref().is_none_or(|key| {
+                        ["mini-", "nav-", "top-", "win-", "search-"]
+                            .iter()
+                            .any(|prefix| key.starts_with(prefix))
+                    });
+                    let row = e
+                        .key
+                        .as_deref()
+                        .is_some_and(|key| key.starts_with("dev-card-"));
+                    if e.role == "button" && !chrome && !row {
+                        icons.insert(e.key.clone());
+                        let name = e.label.as_deref().unwrap_or_default();
+                        if name.is_empty() || e.help.as_deref() != Some(name) {
+                            off.push(format!(
+                                "{scene} {:?}: icon button named {name:?}, tooltip {:?}",
+                                e.key, e.help
+                            ));
+                        }
+                    }
                     continue;
                 };
                 let name = e.label.clone().unwrap_or_default();
@@ -3155,6 +3414,125 @@ mod tests {
             }
         }
         assert!(off.is_empty(), "{}", off.join("\n"));
+        assert!(
+            icons.contains(&Some("dev-rescan".to_string())) && icons.len() >= 5,
+            "{icons:?}"
+        );
+    }
+
+    #[test]
+    fn switches_sliders_and_selects_are_named_for_their_row() {
+        let mut off = Vec::new();
+        let mut checked = std::collections::HashSet::new();
+        for (scene, state) in walk_scenes() {
+            if scene.starts_with("home") {
+                continue;
+            }
+            let rt = real_runtime(state(), (1280.0, 4200.0), false);
+            let elements = rt.elements();
+            let titles: Vec<(usize, &str)> = elements
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|key| key.starts_with("set-label-") || key.ends_with("-label"))
+                })
+                .filter_map(|(i, e)| Some((i, e.text.as_deref()?)))
+                .collect();
+            for (i, e) in elements.iter().enumerate() {
+                let control = matches!(
+                    e.role,
+                    "switch" | "slider" | "combobox" | "radiogroup" | "spinbutton"
+                );
+                let shell = e
+                    .key
+                    .as_deref()
+                    .is_none_or(|key| key.starts_with("mini-") || key.starts_with("top-"));
+                if !control || e.inert || shell {
+                    continue;
+                }
+                let mut at = i;
+                let mut row: Vec<&str> = Vec::new();
+                if e.key.as_deref() == Some("mouse-prof") {
+                    let heading = "Profiles";
+                    assert!(elements.iter().any(|n| n.text.as_deref() == Some(heading)));
+                    assert_eq!(e.label.as_deref(), Some(heading));
+                    continue;
+                }
+                while let Some(up) = elements[at].parent {
+                    row = titles
+                        .iter()
+                        .filter(|(t, _)| within(&elements, *t, up))
+                        .map(|(_, words)| *words)
+                        .collect();
+                    if !row.is_empty() {
+                        break;
+                    }
+                    at = up;
+                }
+                let name = e.label.clone().unwrap_or_default();
+                checked.insert(e.key.clone());
+                let named =
+                    row.len() == 1 && name.to_lowercase().starts_with(&row[0].to_lowercase());
+                if !named {
+                    off.push(format!(
+                        "{scene} {:?} {}: row {row:?}, named {name:?}",
+                        e.key, e.role
+                    ));
+                }
+            }
+        }
+        off.sort();
+        off.dedup();
+        assert!(off.is_empty(), "{}", off.join("\n"));
+        assert!(checked.len() > 25, "{}", checked.len());
+    }
+
+    #[test]
+    fn rescan_is_an_icon_that_names_itself_and_shows_when_it_is_busy() {
+        let mut rt = real_runtime(showcase(showcase_cards()), (1280.0, 800.0), false);
+        let button = rect_of(&rt, "dev-rescan");
+        assert!(
+            (button[2] - exo_kit::CONTROL_H).abs() < 0.5 && button[2] == button[3],
+            "{button:?}"
+        );
+        assert!(rt.find("dev-rescan-spinner").is_none());
+        let words = |rt: &rune::Runtime<AppState>| {
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Rescan"))
+        };
+        assert!(!words(&rt));
+        let named = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dev-rescan"))
+            .expect("rescan");
+        assert_eq!(named.label.as_deref(), Some("Rescan devices"));
+        assert_eq!(named.help.as_deref(), Some("Rescan devices"));
+        let (x, y) = (button[0] + button[2] * 0.5, button[1] + button[3] * 0.5);
+        rt.pointer_move(x, y);
+        let delay = rt.help_delay;
+        rt.frame(10.0);
+        rt.frame(10.0 + delay + 0.1);
+        rt.settle_all();
+        rt.frame(11.0 + delay);
+        assert!(
+            rt.a11y_json().contains("Rescan devices"),
+            "the tooltip and the name read the same"
+        );
+
+        for reduced in [false, true] {
+            let mut busy = showcase(showcase_cards());
+            busy.pc.devices_loading = true;
+            busy.settings.reduce_motion = reduced;
+            let mut rt = real_runtime(busy, (1280.0, 800.0), false);
+            rt.set_system_reduced_motion(reduced);
+            rt.frame(4.0);
+            let spinner = rect_of(&rt, "dev-rescan-spinner");
+            assert!(spinner[2] > 8.0, "{reduced}: {spinner:?}");
+        }
     }
 
     #[test]

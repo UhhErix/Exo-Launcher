@@ -315,7 +315,6 @@ impl<'a> SearchField<'a> {
                 icon_close(14.0, self.ground.muted_ink()),
             )
             .size_px(26.0)
-            .tooltip(false)
         })
     }
 

@@ -3,7 +3,7 @@ use crate::devices_stage::{
     note_row, port_advice_row, slider_width, value_words,
 };
 use crate::notice::{NoticeActionKind, NoticeActionSpec, RichNoticeSpec};
-use crate::pc_devices::{noise_removal, on_off};
+use crate::pc_devices::{equalizer_state, exo_voice_mode};
 use crate::state::{AppState, HostStatus, InputMode, NoticeTone};
 use exo_kit::{
     Btn, CONTROL_GAP, FG, MENU_PAD, MENU_ROW_H, MENU_ROW_PAD_X, MOTION_IN, MOTION_OUT, Metric,
@@ -129,20 +129,20 @@ impl AudioEqUiState {
     }
 }
 
-pub fn port_words(port: &PeripheralPort) -> String {
-    let base = match port.r#where.as_deref() {
-        Some("cpu") => "Processor USB",
-        Some("chipset") => "Chipset USB",
-        Some("addin") => "Add-in card USB",
-        Some("dock") => return "Through a dock".into(),
-        Some("bluetooth") => return "Bluetooth".into(),
-        _ => return "Unknown".into(),
-    };
-    match port.hubs {
-        0 => base.into(),
-        1 => format!("{base}, through a hub"),
-        hubs => format!("{base}, through {hubs} hubs"),
+pub fn port_term(port: &PeripheralPort) -> Option<&'static str> {
+    match port.r#where.as_deref() {
+        Some("dock") => Some("Through a dock"),
+        Some("bluetooth") => Some("Bluetooth"),
+        _ if port.hubs > 0 => Some("Through a hub"),
+        Some("cpu") => Some("Processor USB"),
+        Some("chipset") => Some("Chipset USB"),
+        Some("addin") => Some("Add-in card USB"),
+        _ => None,
     }
+}
+
+pub fn port_words(port: &PeripheralPort) -> String {
+    port_term(port).unwrap_or("Unknown").into()
 }
 
 pub(crate) fn format_thousands(n: usize) -> String {
@@ -1542,9 +1542,9 @@ fn endpoint_section(
         let slider = slider_track(
             format!("aud-vol-slider-{prefix}"),
             if is_output {
-                "Output volume"
+                "Volume, output"
             } else {
-                "Microphone level"
+                "Level, microphone"
             },
             slider_width(s),
             shown_frac,
@@ -1674,12 +1674,12 @@ fn endpoint_section(
 fn voice_section(s: &AppState) -> Option<Section> {
     let voice = &s.pc.audio.as_ref()?.voice;
     let mut rows = Vec::new();
-    if let Some(on) = noise_removal(voice) {
+    if let Some(mode) = exo_voice_mode(voice) {
         rows.push(device_row(
             "Noise removal",
-            Some("Exo Voice cleans your microphone in Discord calls.".into()),
+            (mode == "Exo Voice").then(|| "Cleans your microphone in Discord calls".into()),
             None,
-            Some(value_words(on_off(on), Tone::Neutral)),
+            Some(value_words(mode, Tone::Neutral)),
         ));
     }
     rows.push(device_row(
@@ -1801,13 +1801,17 @@ pub fn audio_page(s: &AppState, dev: &PeripheralCard, display_name: String) -> E
     if !profiles.is_empty() {
         sections.push(detail_section("Sound", None, profiles));
     }
+    let mut metrics = endpoint_metrics(output, true);
+    if let Some(state) = s.pc.audio_ui.eq.as_ref().and_then(equalizer_state) {
+        metrics.push(Metric::new("Equalizer", state));
+    }
     audio_frame(
         s,
         dev,
         display_name,
         AudioPage {
             key: "room-devices-audio",
-            metrics: endpoint_metrics(output, true),
+            metrics,
             sections,
             footnote: Some(footnote(
                 "Corrections by AutoEq, sound by Equalizer APO",
@@ -1833,22 +1837,13 @@ pub fn microphone_page(s: &AppState, dev: &PeripheralCard, display_name: String)
         ));
     }
     sections.extend(voice_section(s));
-    let mut metrics = endpoint_metrics(mic, false);
-    let removal =
-        s.pc.audio
-            .as_ref()
-            .filter(|_| mic.is_some())
-            .and_then(|a| noise_removal(&a.voice));
-    if let Some(on) = removal {
-        metrics.push(Metric::new("Noise removal", on_off(on)).detail("Exo Voice"));
-    }
     audio_frame(
         s,
         dev,
         display_name,
         AudioPage {
             key: "room-devices-microphone",
-            metrics,
+            metrics: endpoint_metrics(mic, false),
             sections,
             footnote: None,
             layers,
@@ -1861,7 +1856,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_words_name_the_socket_and_its_hubs() {
+    fn port_words_name_one_socket_or_what_is_between() {
         let cpu = PeripheralPort {
             r#where: Some("cpu".into()),
             hubs: 0,
@@ -1874,7 +1869,13 @@ mod tests {
             hubs: 2,
             ..Default::default()
         };
-        assert_eq!(port_words(&hub), "Chipset USB, through 2 hubs");
+        assert_eq!(port_words(&hub), "Through a hub");
+        let docked = PeripheralPort {
+            r#where: Some("dock".into()),
+            hubs: 1,
+            ..Default::default()
+        };
+        assert_eq!(port_words(&docked), "Through a dock");
     }
 
     #[test]
@@ -2312,11 +2313,21 @@ mod tests {
             );
         }
 
-        for (noise, state) in [("exo", "On"), ("off", "Off")] {
+        let cleans = "Cleans your microphone in Discord calls";
+        for (noise, mode) in [
+            ("exo", "Exo Voice"),
+            ("standard", "Discord standard"),
+            ("off", "Off"),
+        ] {
             let mic = page("dev:mic", noise);
             assert!(mic.find("aud-mute-mic").is_some());
             assert!(mic.find("aud-vol-slider-mic").is_some());
             assert!(mic.find("aud-vol-slider-out").is_none() && mic.find("eq-compare").is_none());
+            assert!(mic.find("room-devices-microphone-metric-1").is_some());
+            assert!(
+                mic.find("room-devices-microphone-metric-2").is_none(),
+                "noise removal is not a device reading"
+            );
             let shown = words(&mic);
             for there in [
                 "Microphone",
@@ -2324,10 +2335,15 @@ mod tests {
                 "Noise removal",
                 "Input mode",
                 "Voice activity",
-                state,
+                mode,
             ] {
                 assert!(shown.iter().any(|w| w == there), "{there}: {shown:?}");
             }
+            assert_eq!(
+                shown.iter().any(|w| w == cleans),
+                mode == "Exo Voice",
+                "{noise}: {shown:?}"
+            );
             for removed in ["Noise suppression", "Input sensitivity", "Voice Focus"] {
                 assert!(!shown.iter().any(|w| w == removed), "{removed}");
             }

@@ -370,12 +370,12 @@ pub(crate) fn segmented(
 pub(crate) fn port_advice(port: &PeripheralPort) -> Option<(&'static str, &'static str)> {
     match port.better.as_deref() {
         Some("free") => Some((
-            "Use a processor USB port",
-            "A free processor port gives it full speed.",
+            "Move it to a processor USB port",
+            "Ports wired straight to the processor skip the chipset, so input arrives sooner.",
         )),
         Some("hub") => Some((
-            "Plug in without the hub",
-            "Plugged straight into the PC, it gets full speed.",
+            "Plug it straight into the PC",
+            "A hub adds a stop between it and the PC.",
         )),
         _ => None,
     }
@@ -384,6 +384,9 @@ pub(crate) fn port_advice(port: &PeripheralPort) -> Option<(&'static str, &'stat
 pub(crate) fn port_advice_words(port: &PeripheralPort) -> Option<(&'static str, String)> {
     let (title, how) = port_advice(port)?;
     let now = crate::devices_audio::port_words(port);
+    let now = now
+        .strip_prefix("Through")
+        .map_or(now.clone(), |rest| format!("through{rest}"));
     Some((title, format!("{how} Now: {now}.")))
 }
 

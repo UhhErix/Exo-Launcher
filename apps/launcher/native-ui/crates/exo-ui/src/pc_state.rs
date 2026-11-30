@@ -1301,19 +1301,19 @@ impl SettingsAndPcState {
                     PeripheralCard {
                         id: "dev:mouse".into(),
                         kind: "mouse".into(),
-                        name: "Logitech G PRO X SUPERLIGHT 2".into(),
+                        name: "Logitech G Pro X Superlight 2".into(),
                         brand: Some("Logitech".into()),
                         role: Some("Gaming mouse".into()),
                         connection: Some("wireless".into()),
-                        battery: Some(0.82),
-                        polling_hz: Some(4000),
+                        battery: Some(0.91),
+                        polling_hz: Some(2000),
                         lab: false,
                         ..Default::default()
                     },
                     PeripheralCard {
                         id: "dev:out".into(),
                         kind: "audio".into(),
-                        name: "Sennheiser HD 660S2 (DAC)".into(),
+                        name: "Headphones (High Definition Audio Device)".into(),
                         brand: Some("Sennheiser".into()),
                         role: Some("output".into()),
                         connection: Some("jack".into()),
@@ -1437,7 +1437,9 @@ impl SettingsAndPcState {
             device_card_order: Vec::new(),
             device_images: HashMap::new(),
             device_figures: RefCell::default(),
-            eq_headphone: None,
+            eq_headphone: crate::devices_audio::AudioEqUiState::demo()
+                .eq
+                .and_then(|eq| eq.headphone),
             advice_for: None,
             selected_device_id: None,
             mouse_panel_open: false,
