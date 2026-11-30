@@ -1521,7 +1521,7 @@ impl AppState {
                 if let Some(img) = self.hero_image(sel, scale) {
                     images.push(img);
                 }
-                if let Some(img) = self.logo_image(sel, scale) {
+                if let Some(img) = self.logo_image(sel, scale, CacheRoom::Library) {
                     images.push(img);
                 }
             }
@@ -2858,9 +2858,87 @@ impl AppState {
             .or_else(|| self.cover_image(game, scale))
     }
 
-    pub fn logo_image(&self, game: &Game, scale: f32) -> Option<Image> {
+    pub fn game_art_urls(game: Option<&Game>, extra: Option<&str>, wide: bool) -> Vec<String> {
+        let mut urls: Vec<String> = Vec::new();
+        if let Some(g) = game {
+            if wide {
+                urls.extend(g.hero_url.clone());
+                urls.extend(g.steam_hero_url());
+            }
+            urls.extend(g.cover_url.clone());
+            urls.extend(g.steam_portrait_url());
+        }
+        urls.extend(extra.map(str::to_string));
+        urls.dedup();
+        urls
+    }
+
+    pub fn game_art_in(
+        &self,
+        game: Option<&Game>,
+        extra: Option<&str>,
+        wide: bool,
+        max_dim: f32,
+        scale: f32,
+        room: CacheRoom,
+    ) -> RemoteImageStatus {
+        if self.image_cache.is_none() {
+            return RemoteImageStatus::Loading;
+        }
+        self.sync_budget_for_scale(scale);
+        let dim = bucket_dim(max_dim);
+        if let Some(g) = game {
+            let rev = g.art_revision.unwrap_or(0);
+            let local = if wide {
+                self.local_file_image(
+                    format!("hero:{}#{rev}@{dim:.0}", g.id),
+                    &self.art_base.hero_paths(g),
+                    dim,
+                    scale,
+                    room,
+                )
+            } else {
+                None
+            };
+            if let Some(img) = local.or_else(|| {
+                self.local_file_image(
+                    format!("cov-san:{}#{rev}@{dim:.0}", g.id),
+                    &self.art_base.sanitized_portrait_paths(g),
+                    dim,
+                    scale,
+                    room,
+                )
+            }) {
+                return RemoteImageStatus::Loaded(img);
+            }
+        }
+        let owned = Self::game_art_urls(game, extra, wide);
+        let urls: Vec<&str> = owned.iter().map(String::as_str).collect();
+        if let Some(img) = self.remote_image_chain(&urls, max_dim, scale, room) {
+            return RemoteImageStatus::Loaded(img);
+        }
+        let images = self.images.borrow();
+        let settled = urls.iter().all(|url| {
+            if !url.starts_with("https://")
+                || url.contains(".exo-launcher.local")
+                || remote_art::parse_allowed_https(url).is_none()
+            {
+                return true;
+            }
+            let canonical = remote_art::canonical_cache_key(url);
+            images.is_failed(&format!("rem:{canonical}@{dim:.0}"))
+                || images.is_failed(&remote_url_fail_key(&canonical))
+        });
+        if settled {
+            RemoteImageStatus::Failed
+        } else {
+            RemoteImageStatus::Loading
+        }
+    }
+
+    pub fn logo_image(&self, game: &Game, scale: f32, room: CacheRoom) -> Option<Image> {
         let url = game.steam_logo_url()?;
-        let logo = self.remote_image_in_room(&url, 640.0, scale, CacheRoom::Library)?;
+        let logo = self.remote_image_in_room(&url, 640.0, scale, room)?;
         let canonical = remote_art::canonical_cache_key(&url);
         let light_key = format!("logo-light:{canonical}");
         if let Some(Some(light)) = self
@@ -2876,12 +2954,12 @@ impl AppState {
             && logo.is_ready()
             && logo.error().is_none()
         {
-            self.check_logo_tone(url, canonical, scale);
+            self.check_logo_tone(url, canonical, scale, room);
         }
         Some(logo)
     }
 
-    fn check_logo_tone(&self, url: String, canonical: String, scale: f32) {
+    fn check_logo_tone(&self, url: String, canonical: String, scale: f32, room: CacheRoom) {
         let mut checked = self.logo_tone_checked.borrow_mut();
         if checked.len() >= LOGO_LIGHT_MAX {
             checked.clear();
@@ -2906,20 +2984,16 @@ impl AppState {
                             return false;
                         };
                         let light = cache.rgba(w, h, rgba);
-                        s.images.borrow_mut().insert(
-                            light_key,
-                            Some(light),
-                            CacheRoom::Library,
-                            640.0,
-                            scale,
-                        );
-                        s.room == Room::Library
+                        s.images
+                            .borrow_mut()
+                            .insert(light_key, Some(light), room, 640.0, scale);
+                        room == CacheRoom::Global || s.current_cache_room() == room
                     });
                 })
                 .ok();
         }
         #[cfg(not(windows))]
-        let _ = (url, canonical, scale);
+        let _ = (url, canonical, scale, room);
     }
 
     pub fn device_image(&self, url: &str, scale: f32) -> Option<Image> {
@@ -7734,6 +7808,123 @@ mod library_sort_and_confirm_tests {
             rt.wake_deadline()
         );
 
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    fn art_test_state(
+        tag: &str,
+    ) -> (
+        AppState,
+        std::path::PathBuf,
+        Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let cache_dir = std::env::temp_dir().join(format!("exo-ui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        let fetched: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&fetched);
+        let png = tiny_png();
+        let mut s = AppState::with_demo_games();
+        s.remote_cache_dir = Some(cache_dir.clone());
+        s.install_waker(Arc::new(|| {}));
+        s.room = Room::Discord;
+        s.test_remote_fetcher = Some(Arc::new(move |url, dir| {
+            log.lock().expect("lock").push(url.to_string());
+            let path = remote_art::cache_path_for(dir, url);
+            let _ = std::fs::write(&path, &png);
+            Some(path)
+        }));
+        (s, cache_dir, fetched)
+    }
+
+    fn steam_game(s: &AppState, app: &str) -> Game {
+        let mut g = s.games[0].clone();
+        g.id = format!("demo:art-{app}");
+        g.includes.clear();
+        g.variants.clear();
+        g.cover_url = None;
+        g.hero_url = None;
+        g.launch_target = Some(format!("steam://rungameid/{app}"));
+        g
+    }
+
+    #[test]
+    fn a_game_logo_landing_while_discord_is_open_repaints_discord() {
+        let (mut s, cache_dir, fetched) = art_test_state("logo-room");
+        let game = steam_game(&s, "730");
+        assert!(s.logo_image(&game, 1.0, s.current_cache_room()).is_none());
+        assert_eq!(fetched.lock().expect("lock").len(), 1);
+        let done: Vec<TestRemoteCompletion> =
+            s.test_remote_completions.borrow_mut().drain(..).collect();
+        assert_eq!(done.len(), 1);
+        for c in done {
+            assert_eq!(
+                c.room,
+                CacheRoom::Discord,
+                "the logo is fetched for the room that asked"
+            );
+            assert!(
+                s.finish_remote_image_fetch(
+                    &c.url,
+                    &c.inflight_key,
+                    c.key_owned,
+                    c.dim,
+                    c.scale,
+                    c.room,
+                    c.fetched,
+                ),
+                "a logo that lands while Discord is open repaints Discord"
+            );
+        }
+        assert!(s.logo_image(&game, 1.0, s.current_cache_room()).is_some());
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn tile_art_uses_disk_art_first_and_fetches_one_candidate_at_a_time() {
+        let (mut s, cache_dir, fetched) = art_test_state("tile-art");
+        let covers = cache_dir.join("covers");
+        std::fs::create_dir_all(&covers).expect("covers");
+        s.art_base.covers_dir = Some(covers.to_string_lossy().into_owned());
+        let on_disk = steam_game(&s, "570");
+        let hero = s.art_base.hero_paths(&on_disk)[0].clone();
+        std::fs::write(&hero, tiny_png()).expect("hero on disk");
+        let room = s.current_cache_room();
+        assert!(matches!(
+            s.game_art_in(Some(&on_disk), None, true, 640.0, 1.0, room),
+            RemoteImageStatus::Loaded(_)
+        ));
+        assert!(
+            fetched.lock().expect("lock").is_empty(),
+            "art already on disk is never fetched"
+        );
+
+        let mut remote = steam_game(&s, "1091500");
+        remote.hero_url = Some("https://cdn.discordapp.com/assets/tile/hero.png".into());
+        let album = "https://i.scdn.co/image/album";
+        for _ in 0..3 {
+            assert!(matches!(
+                s.game_art_in(Some(&remote), Some(album), true, 640.0, 1.0, room),
+                RemoteImageStatus::Loading
+            ));
+        }
+        assert_eq!(
+            fetched.lock().expect("lock").as_slice(),
+            ["https://cdn.discordapp.com/assets/tile/hero.png"],
+            "only the first candidate is in flight"
+        );
+        let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn tile_art_with_no_candidates_reports_failed_not_loading() {
+        let (s, cache_dir, fetched) = art_test_state("tile-none");
+        let room = s.current_cache_room();
+        assert!(matches!(
+            s.game_art_in(None, None, true, 640.0, 1.0, room),
+            RemoteImageStatus::Failed
+        ));
+        assert!(fetched.lock().expect("lock").is_empty());
         let _ = std::fs::remove_dir_all(&cache_dir);
     }
 

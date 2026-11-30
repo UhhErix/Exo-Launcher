@@ -8,7 +8,7 @@ use crate::discord_state::{
 use crate::discord_threads::parse_hex_color;
 use crate::discord_voice;
 use crate::media_state::can_listen_along;
-use crate::state::{AppState, ContextMenuTarget};
+use crate::state::{AppState, ContextMenuTarget, RemoteImageStatus};
 use exo_kit::{
     ART_RING_GAP, ART_RING_WIDTH, Btn, COLUMN_GAP, CONTROL_GAP, CONTROL_H, CUTOUT_W, PAGE_BOTTOM,
     PAGE_TOP, PAGE_X, PRESENCE_DOT, RADIUS_FIELD, RADIUS_TAG, SearchField, Tabs, Tone,
@@ -34,6 +34,7 @@ use exo_rpc::discord_types::{DiscordGuildTag, DiscordLook, DiscordNameplate, Dis
 use exo_rpc::local_time::to_local_date;
 use exo_rpc::{
     DiscordChannel, DiscordDm, DiscordFriend, DiscordGuild, DiscordMemberItem, DiscordRailItem,
+    DiscordRich,
 };
 use rune::{
     Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Shape, SpringPair, SurfaceFit,
@@ -95,6 +96,7 @@ const SERVER_BANNER_H: f32 = 104.0;
 const SPEAKING_RING_GAP: f32 = 2.0;
 const STAGE_TITLE_MAX_W: f32 = 360.0;
 const TILE_LOGO_W: f32 = 180.0;
+const ACTIVE_COMPACT_H: f32 = 56.0;
 const TILE_LOGO_H: f32 = 56.0;
 const PROFILE_BANNER_H: f32 = 104.0;
 pub(crate) const NARROW_HEAD_W: f32 = 760.0;
@@ -2550,6 +2552,10 @@ fn guild_voice_member_row(
     scale: f32,
 ) -> El {
     let speaking = s.discord.speaking.contains(&m.id);
+    let live = m.stream
+        || (s.discord.home.me.as_ref().is_some_and(|me| me.id == m.id)
+            && s.discord.voice.channel_id.as_deref() == Some(ch_id)
+            && s.discord.voice_ui.golive_state == "live");
     let mem_key = format!("dc-vc-mem-{ch_id}-{}", m.id);
     let mem_key_press = mem_key.clone();
     let gid_p = guild_id.to_string();
@@ -2562,7 +2568,7 @@ fn guild_voice_member_row(
     if speaking {
         state_words.push("speaking");
     }
-    if m.stream {
+    if live {
         state_words.push("live");
     }
     if m.deaf || m.server_deaf {
@@ -2635,7 +2641,7 @@ fn guild_voice_member_row(
             .grow(1.0)
             .truncate(),
     );
-    if m.stream {
+    if live {
         mrow = mrow.child(live_tag());
     }
     if m.deaf || m.server_deaf {
@@ -3282,12 +3288,17 @@ fn nameplate_backdrop(s: &AppState, plate: &DiscordNameplate, scale: f32) -> El 
     layer
 }
 
-fn friend_game<'a>(s: &'a AppState, friend: &DiscordFriend) -> Option<&'a exo_rpc::Game> {
-    let name = friend
+pub(crate) fn real_activity(friend: &DiscordFriend) -> Option<&DiscordRich> {
+    friend
         .rich
         .as_ref()
-        .map(|r| r.name.as_str())
-        .or(friend.activity.as_deref())?;
+        .filter(|r| matches!(r.activity_type, 0..=2) && !r.name.trim().is_empty())
+}
+
+fn friend_game<'a>(s: &'a AppState, friend: &DiscordFriend) -> Option<&'a exo_rpc::Game> {
+    let name = real_activity(friend)
+        .filter(|r| r.activity_type != 2)
+        .map(|r| r.name.as_str())?;
     let key = crate::store_page::title_identity(name);
     if key.is_empty() {
         return None;
@@ -3302,23 +3313,16 @@ fn friend_game<'a>(s: &'a AppState, friend: &DiscordFriend) -> Option<&'a exo_rp
     })
 }
 
-fn friend_art(s: &AppState, friend: &DiscordFriend, wide: bool, scale: f32) -> Option<rune::Image> {
-    let game = friend_game(s, friend);
-    let mut urls: Vec<String> = Vec::new();
-    if let Some(g) = game {
-        if wide {
-            urls.extend(g.hero_url.clone());
-            urls.extend(g.steam_hero_url());
-        }
-        urls.extend(g.cover_url.clone());
-        urls.extend(g.steam_portrait_url());
-    }
-    if let Some(img) = friend.rich.as_ref().and_then(|r| r.image.clone()) {
-        urls.push(img);
-    }
-    let dim = if wide { 640.0 } else { 64.0 };
-    urls.iter()
-        .find_map(|u| s.remote_image_sized(u, dim, scale))
+fn friend_art(s: &AppState, friend: &DiscordFriend, wide: bool, scale: f32) -> RemoteImageStatus {
+    let extra = real_activity(friend).and_then(|r| r.image.as_deref());
+    s.game_art_in(
+        friend_game(s, friend),
+        extra,
+        wide,
+        if wide { 640.0 } else { 64.0 },
+        scale,
+        s.current_cache_room(),
+    )
 }
 
 fn friend_dm_id(s: &AppState, friend: &DiscordFriend) -> Option<String> {
@@ -3408,7 +3412,7 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
 
     let mut sub = row().w_full().min_w(0.0).gap(6.0).center_y();
     if is_friend && !offline && friend.activity.is_some() {
-        if let Some(img) = friend_art(s, friend, false, scale) {
+        if let RemoteImageStatus::Loaded(img) = friend_art(s, friend, false, scale) {
             sub = sub.child(
                 el().size(16.0, 16.0)
                     .radius(RADIUS_TAG * 0.67)
@@ -3428,32 +3432,13 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
             .truncate(),
     );
 
-    let f_id_ctx = friend.id.clone();
+    let row_label = format!("{}, {}", friend.name, friend_line(friend));
     let mut card = row()
         .key(format!("dc-friend-{}", friend.id))
-        .role("button")
-        .label(format!("{}, {}", friend.name, friend_line(friend)))
-        .cursor(Cursor::Pointer)
-        .focusable(true)
+        .role("group")
+        .label(row_label.clone())
         .hit()
         .hover_group()
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .on_secondary_press(move |s: &mut AppState, pos, _| {
-            if let Some(f) = s.discord.friends.iter().find(|f| f.id == f_id_ctx) {
-                s.open_context_menu(
-                    ContextMenuTarget::DiscordMember {
-                        guild_id: None,
-                        user_id: f.id.clone(),
-                        name: f.name.clone(),
-                        username: f.username.clone(),
-                        in_voice: false,
-                    },
-                    pos.x,
-                    pos.y,
-                );
-            }
-        })
         .w_full()
         .min_w(0.0)
         .h(FRIEND_ROW_H * sc)
@@ -3462,14 +3447,41 @@ fn friend_row(s: &AppState, friend: &DiscordFriend, sc: f32, scale: f32) -> El {
         .center_y()
         .radius(RADIUS_FIELD)
         .hover(hover_fill())
-        .press(pressed_fill())
-        .hover_motion(MOTION_IN, MOTION_OUT)
-        .motion(MOTION_OUT)
-        .dc_focus(RADIUS_FIELD);
+        .hover_motion(MOTION_IN, MOTION_OUT);
 
     if is_friend {
         let uid_open = uid.clone();
-        card = card.on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid_open));
+        let f_id_ctx = friend.id.clone();
+        card = card.child(
+            el().key(format!("dc-friend-open-{}", friend.id))
+                .role("button")
+                .label(row_label)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(RADIUS_FIELD)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .hit()
+                .press_on_down()
+                .press(pressed_fill())
+                .motion(MOTION_OUT)
+                .dc_focus(RADIUS_FIELD)
+                .on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid_open))
+                .on_secondary_press(move |s: &mut AppState, pos, _| {
+                    if let Some(f) = s.discord.friends.iter().find(|f| f.id == f_id_ctx) {
+                        s.open_context_menu(
+                            ContextMenuTarget::DiscordMember {
+                                guild_id: None,
+                                user_id: f.id.clone(),
+                                name: f.name.clone(),
+                                username: f.username.clone(),
+                                in_voice: false,
+                            },
+                            pos.x,
+                            pos.y,
+                        );
+                    }
+                }),
+        );
     }
     if let Some(plate) = look.and_then(|l| l.nameplate.as_ref())
         && !offline
@@ -3722,32 +3734,17 @@ fn virtual_friend_grid(
         )
 }
 
-fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El {
+fn active_who(group: &[&DiscordFriend]) -> String {
     let friend = group[0];
-    let uid = friend.id.clone();
-    let others = &group[1..];
-    let who = match others.len() {
+    match group.len() - 1 {
         0 => friend.name.clone(),
-        1 => format!("{} and {}", friend.name, others[0].name),
+        1 => format!("{} and {}", friend.name, group[1].name),
         n => format!("{} and {n} more", friend.name),
-    };
-    let art = friend_art(s, friend, true, scale);
-    let logo = friend_game(s, friend)
-        .and_then(|g| s.logo_image(g, scale))
-        .filter(|img| {
-            img.is_ready()
-                && img.error().is_none()
-                && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
-        });
-    let game_name = friend
-        .rich
-        .as_ref()
-        .map(|r| r.name.clone())
-        .or_else(|| friend.activity.clone())
-        .unwrap_or_default();
-    let listen = can_listen_along(friend.rich.as_ref());
-    let ground = Ground::from_media(art.is_some());
-    let action = if listen {
+    }
+}
+
+fn active_action(friend: &DiscordFriend, ground: Ground) -> El {
+    if can_listen_along(friend.rich.as_ref()) {
         let rich = friend.rich.clone();
         let who = crate::media_state::ListenAlongFriend {
             id: friend.id.clone(),
@@ -3774,16 +3771,10 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
             .build()
             .hover_alone()
             .on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid_msg))
-    };
-    let face = match art {
-        Some(img) => el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .pixels_fit(img.pixels(), SurfaceFit::Fill)
-            .surface_anchor_fraction(0.5, 0.35),
-        None => el()
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(control_fill()),
-    };
+    }
+}
+
+fn active_faces(s: &AppState, group: &[&DiscordFriend], scale: f32) -> El {
     let mut faces = row().center_y();
     for (i, f) in group.iter().take(3).enumerate() {
         let face = avatar_with_look(
@@ -3804,22 +3795,64 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
             el().ml(ACTIVE_STACK_GAP).child(face)
         });
     }
+    faces
+}
+
+fn active_press(friend: &DiscordFriend, label: String, radius: f32) -> El {
+    let uid = friend.id.clone();
     el().key(format!("dc-active-{}", friend.id))
         .role("button")
-        .label(format!("{who}, {}", friend_line(friend)))
+        .label(label)
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .hit()
+        .press_on_down()
+        .dc_focus(radius)
+        .on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid))
+}
+
+fn active_tile(
+    s: &AppState,
+    group: &[&DiscordFriend],
+    art: Option<rune::Image>,
+    h: f32,
+    scale: f32,
+) -> El {
+    let friend = group[0];
+    let who = active_who(group);
+    let logo = art
+        .as_ref()
+        .and_then(|_| friend_game(s, friend))
+        .and_then(|g| s.logo_image(g, scale, s.current_cache_room()))
+        .filter(|img| {
+            img.is_ready()
+                && img.error().is_none()
+                && img.size().is_some_and(|[pw, ph]| pw > 0 && ph > 0)
+        });
+    let game_name = real_activity(friend)
+        .map(|r| r.name.clone())
+        .unwrap_or_default();
+    let ground = Ground::from_media(art.is_some());
+    let face = match art {
+        Some(img) => el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pixels_fit(img.pixels(), SurfaceFit::Fill)
+            .surface_anchor_fraction(0.5, 0.35),
+        None => el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(control_fill()),
+    };
+    el().key(format!("dc-active-{}-tile", friend.id))
+        .role("group")
+        .label(who.clone())
         .grow(1.0)
         .min_w(0.0)
         .h(h)
         .radius(RADIUS_COVER)
         .clip_rounded(RADIUS_COVER)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .hit()
         .hover_group()
-        .press_on_down()
-        .press_scale(ROW_PRESS_SCALE)
-        .dc_focus(RADIUS_COVER)
-        .on_press(move |s: &mut AppState| s.open_dm_with_friend(&uid))
         .child(face)
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -3839,6 +3872,11 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
                 .group_opacity(0.0, 1.0)
                 .inert(),
         )
+        .child(active_press(
+            friend,
+            format!("{who}, {}", friend_line(friend)),
+            RADIUS_COVER,
+        ))
         .child(match logo {
             Some(img) => {
                 let (lw, lh) = match img.size() {
@@ -3855,6 +3893,7 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
                     .h(lh)
                     .pixels_fit(img.pixels(), SurfaceFit::Fit)
                     .surface_anchor(rune::Align::Start, rune::Align::Start)
+                    .inert()
                     .a11y_hidden()
             }
             None => text(game_name)
@@ -3862,26 +3901,22 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
                 .font(type_title())
                 .color(FG)
                 .wrap()
-                .max_lines(2),
+                .max_lines(2)
+                .inert(),
         })
-        .child(el().pin(None, Some(14.0), Some(14.0), None).child(action))
         .child(
             row()
                 .pin(Some(16.0), None, Some(16.0), Some(15.0))
                 .gap(11.0)
                 .center_y()
-                .child(faces)
+                .inert()
+                .child(active_faces(s, group, scale))
                 .child(
                     col()
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(
-                            text(who.clone())
-                                .font(type_row_title())
-                                .color(FG)
-                                .truncate(),
-                        )
+                        .child(text(who).font(type_row_title()).color(FG).truncate())
                         .child(
                             text(friend_detail(friend))
                                 .font(type_detail())
@@ -3890,6 +3925,66 @@ fn active_tile(s: &AppState, group: &[&DiscordFriend], h: f32, scale: f32) -> El
                         ),
                 ),
         )
+        .child(
+            el().pin(None, Some(14.0), Some(14.0), None)
+                .child(active_action(friend, ground)),
+        )
+}
+
+fn compact_active_tile(s: &AppState, group: &[&DiscordFriend], sc: f32, scale: f32) -> El {
+    let friend = group[0];
+    let who = active_who(group);
+    let title = real_activity(friend)
+        .map(|r| r.name.clone())
+        .unwrap_or_default();
+    let detail = friend_detail(friend);
+    let sub = if detail.is_empty() || detail == title {
+        who.clone()
+    } else {
+        format!("{who} · {detail}")
+    };
+    row()
+        .key(format!("dc-active-{}-tile", friend.id))
+        .role("group")
+        .label(who.clone())
+        .w_full()
+        .min_w(0.0)
+        .h(ACTIVE_COMPACT_H * sc)
+        .px(14.0)
+        .gap(12.0)
+        .center_y()
+        .radius(RADIUS_COVER)
+        .fill(control_fill())
+        .hit()
+        .hover_group()
+        .hover(exo_kit::control_hover())
+        .hover_motion(MOTION_IN, MOTION_OUT)
+        .child(active_press(
+            friend,
+            format!("{who}, {}", friend_line(friend)),
+            RADIUS_COVER,
+        ))
+        .child(active_faces(s, group, scale))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(title)
+                        .key(format!("dc-active-title-{}", friend.id))
+                        .font(type_row_title())
+                        .color(FG)
+                        .truncate(),
+                )
+                .child(
+                    text(sub)
+                        .font(type_detail())
+                        .color(fg_secondary())
+                        .truncate(),
+                ),
+        )
+        .child(active_action(friend, Ground::Void))
 }
 
 fn friends_section(key: &'static str, title: String, aside: Option<String>) -> El {
@@ -4113,7 +4208,7 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                 let active: Vec<&DiscordFriend> = online
                     .iter()
                     .copied()
-                    .filter(|f| f.activity.is_some())
+                    .filter(|f| real_activity(f).is_some())
                     .collect();
                 if !active.is_empty() {
                     let w = s.discord.main_width.max(1.0);
@@ -4126,46 +4221,72 @@ fn friends_panel(s: &AppState, sc: f32, scale: f32) -> El {
                     };
                     let tile_h =
                         (w * ACTIVE_TILE_RATIO).clamp(ACTIVE_TILE_MIN_H, ACTIVE_TILE_MAX_H) * sc;
-                    let mut shelf = row()
+                    let shelf = row()
                         .key("dc-friends-grid-active")
                         .w_full()
                         .gap(SHELF_GAP_ACTIVE);
                     let mut groups: Vec<Vec<&DiscordFriend>> = Vec::new();
+                    let activity_key = |f: &DiscordFriend| {
+                        crate::store_page::title_identity(
+                            real_activity(f).map(|r| r.name.as_str()).unwrap_or(""),
+                        )
+                    };
                     for f in &active {
-                        let key = crate::store_page::title_identity(
-                            f.rich
-                                .as_ref()
-                                .map(|r| r.name.as_str())
-                                .or(f.activity.as_deref())
-                                .unwrap_or(""),
-                        );
-                        match groups.iter_mut().find(|g| {
-                            let g0 = g[0];
-                            crate::store_page::title_identity(
-                                g0.rich
-                                    .as_ref()
-                                    .map(|r| r.name.as_str())
-                                    .or(g0.activity.as_deref())
-                                    .unwrap_or(""),
-                            ) == key
-                        }) {
+                        let key = activity_key(f);
+                        match groups.iter_mut().find(|g| activity_key(g[0]) == key) {
                             Some(g) if !key.is_empty() => g.push(f),
                             _ => groups.push(vec![f]),
                         }
                     }
-                    for g in groups.iter().take(fit) {
-                        shelf = shelf.child(active_tile(s, g, tile_h, scale));
+                    let mut tiles: Vec<El> = Vec::new();
+                    let mut compact: Vec<El> = Vec::new();
+                    for g in &groups {
+                        match friend_art(s, g[0], true, scale) {
+                            RemoteImageStatus::Failed => {
+                                compact.push(compact_active_tile(s, g, sc, scale))
+                            }
+                            RemoteImageStatus::Loaded(img) if tiles.len() < fit => {
+                                tiles.push(active_tile(s, g, Some(img), tile_h, scale))
+                            }
+                            RemoteImageStatus::Loading if tiles.len() < fit => {
+                                tiles.push(active_tile(s, g, None, tile_h, scale))
+                            }
+                            _ => {}
+                        }
                     }
-                    for _ in groups.len().min(fit)..fit {
-                        shelf = shelf.child(el().grow(1.0).min_w(0.0));
+                    pane = pane.child(friends_section(
+                        "dc-friends-sec-active",
+                        "Active now".into(),
+                        None,
+                    ));
+                    let tiles_shown = !tiles.is_empty();
+                    if tiles_shown {
+                        for _ in tiles.len()..fit {
+                            tiles.push(el().grow(1.0).min_w(0.0));
+                        }
+                        pane = pane.child(shelf.children(tiles));
                     }
-                    pane = pane
-                        .child(friends_section(
-                            "dc-friends-sec-active",
-                            "Active now".into(),
-                            None,
-                        ))
-                        .child(shelf);
+                    if !compact.is_empty() {
+                        let cols = fit.clamp(1, 3);
+                        let rows = compact.len().div_ceil(cols);
+                        let mut grid = col()
+                            .key("dc-friends-active-compact")
+                            .w_full()
+                            .gap(SHELF_GAP_ACTIVE);
+                        let mut it = compact.into_iter();
+                        for _ in 0..rows {
+                            let mut line = el()
+                                .w_full()
+                                .equal_columns(cols)
+                                .gaps(0.0, SHELF_GAP_ACTIVE);
+                            for _ in 0..cols {
+                                line = line.child(it.next().unwrap_or_else(el));
+                            }
+                            grid = grid.child(line);
+                        }
+                        pane =
+                            pane.child(grid.pt(if tiles_shown { SHELF_GAP_ACTIVE } else { 0.0 }));
+                    }
                 }
             }
             if listed.is_empty() {
